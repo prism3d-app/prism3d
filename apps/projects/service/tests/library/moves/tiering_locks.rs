@@ -197,5 +197,15 @@ async fn cancellation_during_owner_commit_keeps_the_storage_policy_fenced() {
         m.case.detail(m.case.writer).await["location_id"],
         m.case.archive
     );
-    m.tiers().withdraw(m.case.writer, assignment).await.unwrap();
+    // A completed switch is no longer withdrawable. Verify the Storage fence
+    // itself was released and the assignment survived cancellation.
+    sqlx::query("select 1 from storage_policy_assignments where revision=$1 for update")
+        .bind(assignment.revision)
+        .fetch_one(&m.storage_db.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        m.tiers().withdraw(m.case.writer, assignment).await,
+        Err(StorageError::Conflict)
+    );
 }

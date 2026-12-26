@@ -156,6 +156,9 @@ async fn an_approved_switch_preserves_active_readers_and_never_reverts_when_the_
     assert_eq!(moved["receipt"]["destination"]["id"], m.case.archive);
     assert_eq!(moved["current"]["id"], m.case.archive);
     assert_eq!(moved["policies"], json!([]));
+    m.stale(json!({"action":"withdraw","operation":approved["assignment"]["operation"]}))
+        .await;
+    assert_eq!(m.status().await, moved);
     let offline = m.dest.with_extension("offline");
     tokio::fs::rename(&m.dest, &offline).await.unwrap();
     let outage = m.status().await;

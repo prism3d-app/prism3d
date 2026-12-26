@@ -3,15 +3,16 @@ use std::time::Duration;
 
 use futures_util::{StreamExt, TryStreamExt, stream};
 use prism3d_contracts::host::identity_v1::Caller;
-use prism3d_contracts::storage::objects_v1::StorageError;
+use prism3d_contracts::storage::objects_v1::{LocationId, StorageError};
 use prism3d_contracts::storage::warnings_v1::WarningState;
 use serde::Serialize;
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::policy::Policy;
 use super::{Error, Suggestion, Warning};
 use crate::registry::store::CatalogEntry;
-use crate::registry::{Admin, AdminError, Capacity, CapacitySettings, LocalRegistry};
+use crate::registry::{Admin, AdminError, Capacity, CapacitySettings};
 
 /// Non-secret view for the authenticated Admin. The owner can further restrict
 /// removal based on its own bindings without returning the underlying records.
@@ -100,7 +101,13 @@ pub(super) fn safe_key(name: &str) -> bool {
             .any(|c| c.is_control() || matches!(c, '/' | '\\'))
 }
 
+fn probe_cutoff() -> Instant {
+    // Leave two seconds of the request deadline for the final Host recheck.
+    Instant::now() + super::DEADLINE - Duration::from_secs(2)
+}
+
 pub(super) async fn load(admin: &Admin<'_>, caller: &Caller) -> Result<Overview, Error> {
+    let cutoff = probe_cutoff();
     admin.authorize(caller).await?;
     let registry = admin.registry;
     let entries = registry.store.catalog().await?;
@@ -142,12 +149,7 @@ pub(super) async fn load(admin: &Admin<'_>, caller: &Caller) -> Result<Overview,
         },
         roots,
         can_add_s3: registry.s3.is_some(),
-        // Bound parallel disk and remote probes while retaining the catalog order.
-        locations: stream::iter(entries)
-            .map(|entry| destination(registry, entry))
-            .buffered(4)
-            .try_collect()
-            .await?,
+        locations: destinations(entries, cutoff, |id| registry.capacity_settings(id)).await?,
         policies: policies.into_iter().map(Policy::from).collect(),
     };
     overview.protect(|id| used.contains(&id));
@@ -155,7 +157,30 @@ pub(super) async fn load(admin: &Admin<'_>, caller: &Caller) -> Result<Overview,
     Ok(overview)
 }
 
-async fn destination(registry: &LocalRegistry, entry: CatalogEntry) -> Result<Destination, Error> {
+async fn destinations<F>(
+    entries: Vec<CatalogEntry>,
+    cutoff: Instant,
+    probe: impl Fn(LocationId) -> F,
+) -> Result<Vec<Destination>, Error>
+where
+    F: Future<Output = Result<CapacitySettings, StorageError>>,
+{
+    // Bound parallel disk and remote probes while retaining the catalog order.
+    stream::iter(entries)
+        .map(|entry| {
+            let check = probe(entry.id.into());
+            destination(entry, cutoff, check)
+        })
+        .buffered(4)
+        .try_collect()
+        .await
+}
+
+async fn destination(
+    entry: CatalogEntry,
+    cutoff: Instant,
+    probe: impl Future<Output = Result<CapacitySettings, StorageError>>,
+) -> Result<Destination, Error> {
     let kind = if entry.bucket {
         "s3"
     } else if entry.initial {
@@ -172,9 +197,13 @@ async fn destination(registry: &LocalRegistry, entry: CatalogEntry) -> Result<De
         health: "unavailable",
         capacity: None,
     };
-    // A single slow mount must not hide the rest of the workshop.
-    let probe = registry.capacity_settings(entry.id.into());
-    let Ok(result) = tokio::time::timeout(Duration::from_secs(3), probe).await else {
+    // Never start queued I/O once the shared probe budget has expired.
+    let now = Instant::now();
+    if now >= cutoff {
+        return Ok(item);
+    }
+    let deadline = cutoff.min(now + Duration::from_secs(3));
+    let Ok(result) = tokio::time::timeout_at(deadline, probe).await else {
         return Ok(item);
     };
     let report = result.map_err(AdminError::from)?;
@@ -199,4 +228,62 @@ async fn destination(registry: &LocalRegistry, entry: CatalogEntry) -> Result<De
         ) => item.health = "unknown",
     }
     Ok(item)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::registry::LocationRevision;
+    use prism3d_contracts::storage::warnings_v1::Threshold;
+
+    async fn probe(id: LocationId, revision: Uuid) -> Result<CapacitySettings, StorageError> {
+        assert!(Uuid::from(id).as_u128() <= 9, "started a third batch");
+        if Uuid::from(id) != Uuid::from_u128(2) {
+            return std::future::pending().await;
+        }
+        Ok(CapacitySettings {
+            revision: LocationRevision(revision),
+            threshold: Threshold::Off,
+            admin_quota_bytes: None,
+            capacity: Ok(Capacity {
+                deployment_limit_bytes: Some(8192),
+                quota_bytes: Some(8192),
+                charged_bytes: 4096,
+                pending_bytes: 0,
+                local: None,
+            }),
+        })
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn stalled_batches_do_not_hide_completed_probes_or_consume_the_authorization_window() {
+        let revision = Uuid::new_v4();
+        let entries = (1..=12)
+            .map(|n| CatalogEntry {
+                id: Uuid::from_u128(n),
+                name: n.to_string(),
+                root_key: n.to_string(),
+                revision,
+                initial: false,
+                bucket: true,
+                retained: false,
+            })
+            .collect();
+        let start = Instant::now();
+        let report = destinations(entries, probe_cutoff(), |id| probe(id, revision))
+            .await
+            .unwrap();
+        assert!(start.elapsed() < super::super::DEADLINE);
+        assert_eq!(report.len(), 12);
+        assert_eq!(report[1].capacity.as_ref().unwrap().available_bytes, "4096");
+        assert_eq!(
+            report
+                .iter()
+                .filter(|item| item.health == "unavailable"
+                    && item.capacity.is_none()
+                    && !item.removable)
+                .count(),
+            11
+        );
+    }
 }

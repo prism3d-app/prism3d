@@ -162,7 +162,7 @@ impl ProjectTiering {
     /// Withdraw exactly the observed assignment, including a stale policy.
     ///
     /// # Errors
-    /// Rejects lost write access or an assignment changed by another writer.
+    /// Rejects lost write access, a changed assignment or a completed switch.
     pub async fn withdraw(
         &self,
         profile: Uuid,
@@ -174,13 +174,14 @@ impl ProjectTiering {
             .await
             .map_err(refusal)?;
         let saved = journal::load(&mut tx, project).await?;
-        let matches = saved
-            .as_ref()
-            .is_some_and(|row| row.assignment() == assignment);
+        let matching = saved.as_ref().filter(|row| row.assignment() == assignment);
+        if matching.is_some_and(|row| row.switched) {
+            return Err(StorageError::Conflict);
+        }
         let grant = &self.storage.grant;
         match metadata(self.port.unassign_policy(grant, assignment)).await {
             Ok(()) => (),
-            Err(StorageError::Conflict) if matches => {
+            Err(StorageError::Conflict) if matching.is_some() => {
                 // A lost Storage reply is not evidence of withdrawal. Only
                 // confirmed absence can finish the matching local operation.
                 if metadata(self.port.policy_assignment(grant, assignment.subject))
@@ -192,7 +193,7 @@ impl ProjectTiering {
             }
             Err(error) => return Err(error),
         }
-        if matches {
+        if matching.is_some() {
             journal::withdraw(&mut tx, assignment).await?;
         }
         tx.commit().await.map_err(database)

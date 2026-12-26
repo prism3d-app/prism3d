@@ -64,9 +64,16 @@ impl Workshop {
         let text = response.text().await.unwrap();
         assert!(!text.contains("sensitive-input")); // allow-text-assert: untrusted fields must not leak through error responses
         assert_eq!(status, expected, "{text}");
-        if expected == 204 {
-            assert!(text.is_empty());
-        }
+        let code = match expected {
+            204 => return assert!(text.is_empty()),
+            409 => "storage_conflict",
+            422 => "invalid_storage_settings",
+            _ => panic!("missing expected error code for {expected}"),
+        };
+        assert_eq!(
+            serde_json::from_str::<Value>(&text).unwrap(),
+            json!({"code":code})
+        );
     }
 
     async fn add_drive(&self) -> Value {
@@ -130,7 +137,9 @@ async fn policy_and_capacity_edits_do_not_expose_private_files_or_grant_a_move()
     w.edit(rename, 409).await;
     let updated = w.overview().await;
     assert_eq!(updated["locations"][0]["name"], "Backup disk");
-    w.edit(json!({"action":"quota","id":archive["id"],"revision":updated["locations"][0]["revision"],"bytes":"8192"}), 204).await;
+    let quota = json!({"action":"quota","id":archive["id"],"revision":updated["locations"][0]["revision"],"bytes":"8192"});
+    w.edit(quota.clone(), 204).await;
+    w.edit(quota, 409).await;
     let revision = &w.overview().await["locations"][0]["revision"];
     let warning = json!({"kind":"percent","value":20});
     w.edit(

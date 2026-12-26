@@ -3,6 +3,7 @@
 
 use axum::extract::{DefaultBodyLimit, State, rejection::JsonRejection};
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json, Router, middleware, routing::get};
 use prism3d_contracts::host::identity_v1::bind_caller_audience;
 use prism3d_storage::registry::Locations;
@@ -50,7 +51,7 @@ fn locations(state: &Library) -> Result<&Locations, ApiError> {
 async fn overview(
     State(state): State<Library>,
     Extension(admission): Extension<StorageSettingsAdmin>,
-) -> Result<Json<Catalog>, ApiError> {
+) -> Result<Json<Catalog>, Failure> {
     let locations = locations(&state)?;
     let (issuer, audience) = bind_caller_audience();
     let caller = issuer.issue(admission);
@@ -64,9 +65,7 @@ async fn overview(
     })
     .await
     .map_err(ApiError::storage_cause("read storage defaults"))??;
-    let mut storage = settings::read(locations, &identity, &caller)
-        .await
-        .map_err(failure)?;
+    let mut storage = settings::read(locations, &identity, &caller).await?;
     let store::Snapshot {
         revision,
         default_id,
@@ -109,19 +108,19 @@ async fn change(
     State(state): State<Library>,
     Extension(admission): Extension<StorageSettingsAdmin>,
     body: Result<Json<Edit>, JsonRejection>,
-) -> Result<StatusCode, ApiError> {
-    let Json(edit) =
-        body.map_err(|error| ApiError(error.status(), "Send valid Storage settings JSON."))?;
+) -> Result<StatusCode, Failure> {
+    let Json(edit) = body.map_err(|error| Failure(error.status(), settings::Error::Invalid))?;
     tokio::time::timeout(PROBE_TIMEOUT, async {
         match edit {
             Edit::Default(DefaultEdit::MakeDefault { id, revision }) => {
-                managed::save(&state, admission, LibraryEdit::MakeDefault { id, revision }).await
+                managed::save(&state, admission, LibraryEdit::MakeDefault { id, revision }).await?
             }
             Edit::Storage(Update::Remove { id, revision }) => {
-                managed::save(&state, admission, LibraryEdit::Remove { id, revision }).await
+                managed::save(&state, admission, LibraryEdit::Remove { id, revision }).await?
             }
-            Edit::Storage(update) => apply(&state, admission, update).await,
+            Edit::Storage(update) => apply(&state, admission, update).await?,
         }
+        Ok::<_, Failure>(())
     })
     .await
     .map_err(ApiError::storage_cause("save Storage settings"))??;
@@ -132,7 +131,7 @@ async fn apply(
     state: &Library,
     admission: StorageSettingsAdmin,
     update: Update,
-) -> Result<(), ApiError> {
+) -> Result<(), Failure> {
     let locations = locations(state)?;
     let (issuer, audience) = bind_caller_audience();
     let caller = issuer.issue(admission);
@@ -140,7 +139,7 @@ async fn apply(
     let name = match &update {
         Update::AddFilesystem { name, .. } | Update::AddS3 { name, .. } => Some((name, None)),
         Update::Rename { id, name, .. } => Some((name, Some(*id))),
-        Update::Remove { .. } => return Err(conflict()),
+        Update::Remove { .. } => return Err(conflict().into()),
         Update::Quota { .. }
         | Update::Suggest { .. }
         | Update::Warning { .. }
@@ -152,23 +151,50 @@ async fn apply(
     let Some((name, id)) = name else {
         return settings::apply(locations, &identity, &caller, update)
             .await
-            .map_err(failure);
+            .map_err(Failure::from);
     };
     let mut tx = state.pool.begin().await?;
     let mut snapshot = store::lock(&mut tx).await?;
     managed::reconcile(state, locations, &mut tx, &mut snapshot).await?;
     store::check_projected_name(&mut tx, name, id).await?;
-    settings::apply(locations, &identity, &caller, update)
-        .await
-        .map_err(failure)?;
+    settings::apply(locations, &identity, &caller, update).await?;
     managed::reconcile(state, locations, &mut tx, &mut snapshot).await?;
     tx.commit().await?;
     Ok(())
 }
 
-fn failure(error: settings::Error) -> ApiError {
-    ApiError(
-        StatusCode::from_u16(error.status()).expect("Storage uses standard HTTP statuses"),
-        error.code(),
-    )
+// This endpoint shares the Host Storage protocol, not the Library's message envelope.
+struct Failure(StatusCode, settings::Error);
+
+impl From<settings::Error> for Failure {
+    fn from(error: settings::Error) -> Self {
+        Self(
+            StatusCode::from_u16(error.status()).expect("Storage uses standard HTTP statuses"),
+            error,
+        )
+    }
+}
+
+impl From<ApiError> for Failure {
+    fn from(ApiError(status, _): ApiError) -> Self {
+        let reason = match status {
+            StatusCode::FORBIDDEN => settings::Error::Forbidden,
+            StatusCode::CONFLICT => settings::Error::Conflict,
+            StatusCode::UNPROCESSABLE_ENTITY => settings::Error::Invalid,
+            _ => settings::Error::Unavailable,
+        };
+        Self(status, reason)
+    }
+}
+
+impl From<sqlx::Error> for Failure {
+    fn from(error: sqlx::Error) -> Self {
+        ApiError::from(error).into()
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        (self.0, Json(serde_json::json!({"code": self.1.code()}))).into_response()
+    }
 }
