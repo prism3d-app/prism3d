@@ -6,6 +6,7 @@ use prism3d_contracts::storage::objects_v1::{OwnerId, StorageError};
 use crate::s3::{Bucket, Destination, S3Transport};
 
 use super::store::Binding;
+use super::{LocalRegistry, RegistryError};
 
 mod vault;
 
@@ -124,6 +125,17 @@ impl ProtectedBucket {
         self.custody.check()?;
         let (access, secret) = credentials.pair();
         Ok(Bucket::new(&self.address, access, secret, binding.marker))
+    }
+}
+
+impl LocalRegistry {
+    /// Check whether this catalog depends on an S3 deployment. Pending claims
+    /// need the original key and destination even before they are selectable.
+    ///
+    /// # Errors
+    /// Returns a registry error if the catalog cannot establish this dependency.
+    pub async fn has_bucket_claims(&self) -> Result<bool, RegistryError> {
+        self.store.has_bucket_claims().await
     }
 }
 

@@ -7,6 +7,18 @@ use super::{
 };
 
 impl Store {
+    pub(in crate::registry) async fn has_bucket_claims(&self) -> Result<bool, RegistryError> {
+        let claims = Query::select()
+            .expr(1)
+            .from(LOCATIONS)
+            .and_where(Expr::col("bucket_binding").is_not_null())
+            .take();
+        let query = Query::select().expr(Expr::exists(claims)).take();
+        with_pool!(self, query, |pool, sql, args| {
+            Ok(sqlx::query_scalar_with(sql, args).fetch_one(pool).await?)
+        })
+    }
+
     /// Remove just this unconfirmed claim after proof no marker PUT began.
     pub(in crate::registry) async fn cancel_bucket_claim(
         &self,

@@ -44,6 +44,8 @@ pub fn ingress_routes(mount: Option<Mount>) -> Router {
 }
 
 fn routes(gate: Gate, mount: Option<Mount>) -> Router {
+    // Never administer a partial deployment, even when local clips can run.
+    let mount = mount.filter(|mount| mount.settings_available);
     Router::new()
         .route("/api/storage/admin", get(read).put(apply))
         .layer(DefaultBodyLimit::max(EDIT_BYTES))

@@ -17,11 +17,7 @@ pub(super) fn managed(folder: &Path, storage: &Path) -> Command {
     command
 }
 
-#[tokio::test]
-async fn offline_conversion_is_explicit_restartable_and_exclusive_with_the_shipped_runtime() {
-    let folder = tempfile::tempdir().unwrap();
-    let path = folder.path();
-    let disk = storage();
+pub(super) async fn inline_clip(path: &Path) -> sqlx::SqlitePool {
     let mut schema = standalone_machines_command(path);
     assert!(schema.arg("migrate").status().await.unwrap().success());
     let machines = open_existing_sqlite(&path.join(common::machines::SQLITE_FILE)).await;
@@ -30,6 +26,15 @@ async fn offline_conversion_is_explicit_restartable_and_exclusive_with_the_shipp
          insert into timelapses(job_id, printer_id, printer_name, name, kind, state, video, duration)
          select id, randomblob(16), 'Test', 'History', 'layers', 'ready', x'01ff', 1.0 from jobs",
     ).execute(&machines).await.unwrap();
+    machines
+}
+
+#[tokio::test]
+async fn offline_conversion_is_explicit_restartable_and_exclusive_with_the_shipped_runtime() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path();
+    let disk = storage();
+    let machines = inline_clip(path).await;
     let reserve = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = reserve.local_addr().unwrap();
     drop(reserve);

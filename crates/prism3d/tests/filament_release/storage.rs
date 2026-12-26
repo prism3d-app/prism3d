@@ -107,6 +107,39 @@ impl Release {
         }
     }
 
+    async fn get(&self, path: &str) -> Response {
+        let url = reqwest::Url::parse(&self.url).unwrap().join(path).unwrap();
+        self.client
+            .get(url)
+            .header(header::COOKIE, &self.session)
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn only_storage_settings_unavailable(&self) {
+        self.denied(false, 401).await;
+        let edit = json!({"action":"add_filesystem","name":"Backup","root":"archive"});
+        for request in [
+            self.client.get(&self.url),
+            self.client.put(&self.url).json(&edit),
+        ] {
+            let response = request
+                .header(header::COOKIE, &self.session)
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), 503);
+            assert_eq!(
+                response.json::<Value>().await.unwrap(),
+                json!({"code":"storage_unavailable"})
+            );
+        }
+        let list = self.get("/api/printers").await;
+        assert_eq!(list.status(), 200);
+        assert_eq!(list.json::<Value>().await.unwrap(), json!([]));
+    }
+
     async fn stop(mut self) {
         self.host.close().await;
         stop(&mut self.child).await;
@@ -140,50 +173,39 @@ async fn storage_deployment_failure_leaves_only_settings_unavailable_without_man
         .env("PRISM3D_STORAGE_DIR", path.join("selected"))
         .env("PRISM3D_STORAGE_S3_DIR", &slots);
     let app = Release::start(&path, &mut command).await;
-    app.denied(false, 401).await;
-    let response = app
-        .client
-        .get(&app.url)
-        .header(header::COOKIE, &app.session)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 503);
-    assert_eq!(
-        response.json::<Value>().await.unwrap(),
-        json!({"code":"storage_unavailable"})
-    );
-    let printers = reqwest::Url::parse(&app.url)
-        .unwrap()
-        .join("/api/printers")
-        .unwrap();
-    let list = app
-        .client
-        .get(printers)
-        .header(header::COOKIE, &app.session)
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(list.status(), 200);
-    assert_eq!(list.json::<Value>().await.unwrap(), json!([]));
+    app.only_storage_settings_unavailable().await;
     app.stop().await;
     assert!(!path.join("prism3d-storage").exists());
     assert!(!slots.exists());
 }
 
 #[tokio::test]
-async fn storage_deployment_failure_still_stops_managed_clips() {
+async fn missing_unused_s3_mount_keeps_local_managed_clips_and_printers_available() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().canonicalize().unwrap();
     let clips = clips::storage();
+    let machines = clips::inline_clip(&path).await;
+    let mut convert = clips::managed(&path, clips.path());
+    convert.arg("migrate-clips");
+    assert!(convert.status().await.unwrap().success());
+    let (id, revision): (Uuid, Uuid) = sqlx::query_as(
+        "select id, revision from timelapses where media_id is not null and video is null",
+    )
+    .fetch_one(&machines)
+    .await
+    .unwrap();
     let mut command = clips::managed(&path, clips.path());
-    command.env("PRISM3D_STORAGE_S3_DIR", path.join("missing-s3"));
-    let output = tokio::time::timeout(Duration::from_secs(20), command.output())
-        .await
-        .expect("unavailable managed storage must stop startup")
-        .unwrap();
-    assert_eq!(output.status.code(), Some(1));
+    let slots = path.join("missing-s3");
+    command.env("PRISM3D_STORAGE_S3_DIR", &slots);
+    let app = Release::start(&path, &mut command).await;
+    app.only_storage_settings_unavailable().await;
+    let url = format!("/api/printers/timelapses/{id}/video?revision={revision}");
+    let video = app.get(&url).await;
+    assert_eq!(video.status(), 200);
+    assert_eq!(video.bytes().await.unwrap().as_ref(), [1, 255]);
+    app.stop().await;
     assert!(!path.join("prism3d-storage").exists());
+    assert!(!slots.exists());
 }
 
 #[tokio::test]

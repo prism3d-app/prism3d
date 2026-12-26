@@ -205,6 +205,93 @@ async fn storage_refuses_an_unreadable_catalog_instead_of_bootstrapping_another_
     assert_eq!(enrolled[0].id, installation.initial);
 }
 
+fn clip_directory() -> (tempfile::TempDir, std::path::PathBuf) {
+    use std::os::unix::fs::DirBuilderExt;
+
+    let disk = tempfile::tempdir().unwrap();
+    let directory = disk.path().canonicalize().unwrap().join("private");
+    std::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&directory)
+        .unwrap();
+    std::fs::create_dir(directory.join("clips")).unwrap();
+    (disk, directory)
+}
+
+#[tokio::test]
+async fn malformed_unused_s3_key_keeps_clip_custody_and_settings_recover_on_restart() {
+    let (disk, directory) = clip_directory();
+    let slots = disk.path().canonicalize().unwrap().join("slots");
+    tokio::fs::create_dir(&slots).await.unwrap();
+    tokio::fs::write(slots.join("slots.json"), "{}")
+        .await
+        .unwrap();
+    let key = slots.join("key");
+    tokio::fs::write(&key, "incomplete").await.unwrap();
+    let open = || Mount::clips(directory.clone(), None, None, Some(slots.clone()));
+    let clips = open().await.unwrap();
+    let installation = clips.installation;
+    assert!(!clips.registry.locations().can_enroll_bucket());
+    assert!(matches!(open().await, Err(MountError::Custody(_))));
+    drop(clips);
+
+    tokio::fs::write(key, "ac".repeat(32)).await.unwrap();
+    let restored = open().await.unwrap();
+    assert_eq!(restored.installation, installation);
+    let db = database().await;
+    let server = local(&db.pool, Some(restored)).await;
+    let response = request(&server, reqwest::Method::GET).send().await.unwrap();
+    assert_eq!(response.status(), 200);
+    let view: Value = response.json().await.unwrap();
+    assert_eq!(view["can_add_s3"], true);
+    assert_eq!(
+        view["locations"][0]["id"],
+        json!(uuid::Uuid::from(installation.initial))
+    );
+}
+
+#[tokio::test]
+async fn failed_s3_load_stops_managed_clips_for_pending_enrolled_or_unknown_claims() {
+    let (_disk, directory) = clip_directory();
+    let initial = Mount::clips(directory.clone(), None, None, None)
+        .await
+        .unwrap();
+    drop(initial);
+    let options =
+        sqlx::sqlite::SqliteConnectOptions::new().filename(directory.join("catalog.sqlite3"));
+    let catalog = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let slots = directory.join("missing");
+    let open = || Mount::clips(directory.clone(), None, None, Some(slots.clone()));
+
+    // Neither a pending claim nor an enrolled bucket needs a clip reference
+    // to depend on the key. Startup must not need to decrypt either one.
+    sqlx::query(
+        "insert into storage_locations
+         (id,name,name_key,revision,root_key,marker,bucket_binding,bucket_credentials)
+         values(randomblob(16),'Backup','backup',randomblob(16),'private-slot',
+                randomblob(16),randomblob(32),randomblob(64))",
+    )
+    .execute(&catalog)
+    .await
+    .unwrap();
+    assert!(matches!(open().await, Err(MountError::Deployment(_))));
+    sqlx::query("update storage_locations set bucket_ready=1 where root_key='private-slot'")
+        .execute(&catalog)
+        .await
+        .unwrap();
+    assert!(matches!(open().await, Err(MountError::Deployment(_))));
+    sqlx::query("alter table storage_locations rename to offline_locations")
+        .execute(&catalog)
+        .await
+        .unwrap();
+    assert!(matches!(
+        open().await,
+        Err(MountError::Registry(
+            prism3d_storage::registry::RegistryError::Database(_)
+        ))
+    ));
+}
+
 #[tokio::test]
 async fn storage_rejects_relative_paths_missing_parent_volumes_and_symlinks_before_writing() {
     let disk = tempfile::tempdir().unwrap();

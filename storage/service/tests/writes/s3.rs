@@ -654,6 +654,7 @@ async fn enrollment_can_retry_an_uncertain_marker_put_once_the_bucket_allows_it(
                 .await,
             Err(StorageError::Unavailable.into())
         );
+        assert!(!registry.has_bucket_claims().await.unwrap());
         s3.deny_uploads(".prism3d-storage-v1").await;
         assert_eq!(
             admin
@@ -666,6 +667,9 @@ async fn enrollment_can_retry_an_uncertain_marker_put_once_the_bucket_allows_it(
                 .await,
             Err(StorageError::Uncertain.into())
         );
+        // Startup must still see the unconfirmed claim without the deployment.
+        let catalog = fixture.connect().await;
+        assert!(catalog.has_bucket_claims().await.unwrap());
         s3.control
             .delete_bucket_policy()
             .bucket(&s3.name)
@@ -682,6 +686,7 @@ async fn enrollment_can_retry_an_uncertain_marker_put_once_the_bucket_allows_it(
             .await
             .unwrap();
         assert_eq!(resumed.name, "Same slot and name");
+        assert!(catalog.has_bucket_claims().await.unwrap());
         admin.probe_bucket(&caller, resumed.id).await.unwrap();
     })
     .await;

@@ -316,7 +316,12 @@ configuration cannot be loaded, **Settings → Storage** is unavailable. Standal
 Filament (including Supervisor ingress) and a Workshop without Projects or
 managed clips can still serve unrelated requests. Fix the selected storage
 directory or configuration and restart; the release won’t choose another
-catalog. Managed clips still require their registry at startup.
+catalog.
+
+Managed clips always require their registry at startup. If the configured S3
+mount fails to load, local clips can still run with Storage Settings unavailable
+only when the catalog confirms there are no pending or enrolled buckets.
+Otherwise, restore the original S3 configuration and key before restarting.
 
 ### Managed timelapses
 

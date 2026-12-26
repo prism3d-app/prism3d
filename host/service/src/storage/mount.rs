@@ -26,6 +26,7 @@ pub struct Mount {
     pub registry: Arc<LocalRegistry>,
     /// Stable Storage identity, including the initial local destination.
     pub installation: Installation,
+    pub(super) settings_available: bool,
     _lock: Arc<File>,
 }
 
@@ -106,10 +107,11 @@ impl Mount {
     }
 
     /// Open the pre-provisioned managed clip directory, retaining its root
-    /// keys, enrollment and admission ceiling across releases.
+    /// keys, enrollment and admission ceiling across releases. A failed S3
+    /// load disables only Settings if Storage confirms no bucket claims.
     ///
     /// # Errors
-    /// Rejects invalid configuration and failures opening the private catalog.
+    /// Rejects failures opening the private catalog or its required deployment.
     pub async fn clips(
         directory: PathBuf,
         archive: Option<PathBuf>,
@@ -146,8 +148,18 @@ impl Mount {
                 .with_local_quota(key, bytes)
                 .map_err(|_invalid| MountError::Quota)?;
         }
+        let mut settings_available = true;
         if let Some(slots) = slots {
-            registry = registry.with_s3(deployment::load(slots).await?);
+            match deployment::load(slots).await {
+                Ok(deployment) => registry = registry.with_s3(deployment),
+                Err(error) => {
+                    if matches!(primary, Primary::Local) || registry.has_bucket_claims().await? {
+                        return Err(error.into());
+                    }
+                    tracing::warn!(%error, "Unused S3 deployment failed; Storage Settings unavailable until restart");
+                    settings_available = false;
+                }
+            }
         }
         let installation = registry.installation().await?;
         match registry.location(installation.initial).await {
@@ -162,6 +174,7 @@ impl Mount {
         Ok(Self {
             registry: Arc::new(registry),
             installation,
+            settings_available,
             _lock: Arc::new(lock),
         })
     }
