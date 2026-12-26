@@ -75,7 +75,7 @@ jobs:
         run: python3 -B -m tools.ci.coverage.pr_publish collect
       - name: Transfer validated LCOV to the publish job
         if: steps.reports.outputs.merge != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0af93d22962f4752f3646cd9 # v7.0.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-coverage-${{ steps.reports.outputs.merge }}
           path: ${{ runner.temp }}/pr-coverage
