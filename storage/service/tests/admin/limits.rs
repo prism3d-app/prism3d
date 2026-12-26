@@ -219,6 +219,12 @@ async fn a_percentage_needs_a_positive_limit_and_an_outage_is_not_zero_space() {
         let report = admin.capacity_settings(&caller, id).await.unwrap();
         assert_eq!(report.capacity, Err(StorageError::Unavailable));
         assert_eq!(
+            admin
+                .edit_capacity(&caller, id, revision, QuotaBytes(Some(4096)))
+                .await,
+            Err(AdminError::Storage(StorageError::Unavailable))
+        );
+        assert_eq!(
             source.sample(id).await,
             Ok(WarningSample {
                 threshold,
@@ -226,6 +232,10 @@ async fn a_percentage_needs_a_positive_limit_and_an_outage_is_not_zero_space() {
             })
         );
         fs::rename(offline, mount).await.unwrap();
+        assert_eq!(
+            admin.capacity_settings(&caller, id).await.unwrap().revision,
+            revision
+        );
         assert_eq!(
             source.sample(id).await.unwrap().state,
             WarningState::AboveThreshold

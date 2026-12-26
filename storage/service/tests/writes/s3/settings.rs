@@ -276,7 +276,8 @@ async fn a_timed_out_list_can_resume_the_same_claim_through_settings() {
     let registry = LocalRegistry::sqlite(pool.clone(), Default::default())
         .await
         .unwrap();
-    let locations = Arc::new(registry.with_s3(deployment)).locations();
+    let registry = Arc::new(registry.with_s3(deployment));
+    let locations = registry.locations();
     let (host, caller) = session();
     // Stall the first connection after the durable claim, before any PUT.
     let mut original = add(&bucket, &endpoint);
@@ -300,6 +301,13 @@ async fn a_timed_out_list_can_resume_the_same_claim_through_settings() {
             .await
             .unwrap();
     assert_eq!(catalog(&locations, &host, &caller).await, json!([]));
+    // A pending claim is not a destination, even for a caller that knows its ID.
+    let warnings = registry.warning_source();
+    assert!(warnings.destinations().await.unwrap().is_empty());
+    assert_eq!(
+        warnings.sample(id.into()).await,
+        Err(StorageError::Conflict)
+    );
 
     // Restore the same endpoint, without changing the deployment fingerprint.
     let forward = async {
@@ -326,6 +334,7 @@ async fn a_timed_out_list_can_resume_the_same_claim_through_settings() {
         () = resume => (),
     }
     assert_eq!(marker(&bucket).await, expected.to_string().as_bytes());
+    assert_eq!(warnings.destinations().await.unwrap(), [id.into()]);
 }
 
 #[tokio::test]

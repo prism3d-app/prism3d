@@ -14,6 +14,8 @@ Choose **Add destination**. The choices depend on what the server operator has m
 
 If adding a bucket is interrupted, reload Storage first. If the bucket is still missing, enter the same name, endpoint, region and bucket, supply both current keys and choose **Test and save**. Don’t delete a marker or add files to the bucket. If the check still fails, ask the server operator to verify the original bucket and configuration.
 
+If adding a mount is interrupted, reload Storage. If the folder is listed as a destination, restore its original mount. If it was never registered but now contains a marker, Prism3D cannot prove who owns it. Ask the operator to preserve that folder, verify the catalog and provide a fresh empty folder for a new enrollment. Never delete the marker or replace a registered folder.
+
 Use **Check all** to refresh the list, or open one destination and choose **Check again**. A successful check confirms the destination’s identity now. It can’t promise that the next write will fit or that the bucket will accept it.
 
 To change keys, open the bucket and choose **Replace credentials**. Enter the new pair. A failed check leaves the original pair in place. If the connection drops while saving, reload before trying again.

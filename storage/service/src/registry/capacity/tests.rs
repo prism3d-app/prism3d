@@ -6,6 +6,20 @@ use super::*;
 use crate::registry::store::{Decision, Reservation};
 
 #[test]
+fn an_inconsistent_capacity_sample_is_not_a_low_space_warning() {
+    use crate::registry::LocationRevision;
+    use prism3d_contracts::storage::warnings_v1::Threshold;
+
+    let settings = CapacitySettings {
+        revision: LocationRevision(Uuid::new_v4()),
+        admin_quota_bytes: Some(8192),
+        threshold: Threshold::RemainingPercent(20),
+        capacity: Err(StorageError::Conflict),
+    };
+    assert_eq!(settings.warning(), Err(StorageError::Conflict));
+}
+
+#[test]
 fn only_percentages_follow_the_limit_and_both_use_available_disk_space() {
     use prism3d_contracts::storage::warnings_v1::{Threshold, WarningState};
     let evaluate = |threshold: Threshold, report: &Capacity| {

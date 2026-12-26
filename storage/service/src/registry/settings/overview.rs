@@ -236,6 +236,48 @@ mod tests {
     use crate::registry::LocationRevision;
     use prism3d_contracts::storage::warnings_v1::Threshold;
 
+    fn entry(n: u128, revision: Uuid) -> CatalogEntry {
+        CatalogEntry {
+            id: Uuid::from_u128(n),
+            name: n.to_string(),
+            root_key: n.to_string(),
+            revision,
+            initial: false,
+            bucket: true,
+            retained: false,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_probe_cannot_publish_an_obsolete_or_unauthorized_capacity_reading() {
+        let revision = Uuid::new_v4();
+        let stale = destination(
+            entry(2, revision),
+            probe_cutoff(),
+            probe(Uuid::from_u128(2).into(), Uuid::new_v4()),
+        );
+        assert_eq!(stale.await.err(), Some(Error::Conflict));
+        for (failure, expected) in [
+            (StorageError::Missing, Error::Conflict),
+            (StorageError::Conflict, Error::Conflict),
+            (StorageError::Forbidden, Error::Forbidden),
+        ] {
+            let report = CapacitySettings {
+                revision: LocationRevision(revision),
+                threshold: Threshold::Off,
+                admin_quota_bytes: None,
+                capacity: Err(failure),
+            };
+            let result = destination(
+                entry(2, revision),
+                probe_cutoff(),
+                std::future::ready(Ok(report)),
+            )
+            .await;
+            assert_eq!(result.err(), Some(expected));
+        }
+    }
+
     async fn probe(id: LocationId, revision: Uuid) -> Result<CapacitySettings, StorageError> {
         assert!(Uuid::from(id).as_u128() <= 9, "started a third batch");
         if Uuid::from(id) != Uuid::from_u128(2) {
@@ -258,17 +300,7 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn stalled_batches_do_not_hide_completed_probes_or_consume_the_authorization_window() {
         let revision = Uuid::new_v4();
-        let entries = (1..=12)
-            .map(|n| CatalogEntry {
-                id: Uuid::from_u128(n),
-                name: n.to_string(),
-                root_key: n.to_string(),
-                revision,
-                initial: false,
-                bucket: true,
-                retained: false,
-            })
-            .collect();
+        let entries = (1..=12).map(|n| entry(n, revision)).collect();
         let start = Instant::now();
         let report = destinations(entries, probe_cutoff(), |id| probe(id, revision))
             .await

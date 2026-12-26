@@ -6,7 +6,7 @@ use super::*;
 struct Workshop {
     api: Api,
     admin: Uuid,
-    _disk: tempfile::TempDir,
+    disk: tempfile::TempDir,
 }
 
 impl Workshop {
@@ -29,7 +29,7 @@ impl Workshop {
         Self {
             api: Api::start(Config::default().with_managed_storage(managed)).await,
             admin: Uuid::new_v4(),
-            _disk: disk,
+            disk,
         }
     }
 
@@ -68,6 +68,7 @@ impl Workshop {
             204 => return assert!(text.is_empty()),
             409 => "storage_conflict",
             422 => "invalid_storage_settings",
+            500 => "storage_unavailable",
             _ => panic!("missing expected error code for {expected}"),
         };
         assert_eq!(
@@ -108,6 +109,34 @@ async fn a_missing_registry_is_unavailable_not_an_empty_catalog() {
         response.json::<Value>().await.unwrap(),
         json!({"code":"storage_unavailable"})
     );
+}
+
+#[tokio::test]
+async fn a_missing_projects_settings_snapshot_cannot_enroll_a_mount() {
+    let w = Workshop::start().await;
+    // The Projects fence must be acquired before Storage writes a marker.
+    owner_sql!(
+        w.api.pool(),
+        sqlx::query("alter table project_storage_settings rename to missing_settings"),
+        execute
+    )
+    .unwrap();
+    w.edit(
+        json!({"action":"add_filesystem","root":"Drive","name":"sensitive-input"}),
+        500,
+    )
+    .await;
+    let mut drive = tokio::fs::read_dir(w.disk.path().join("Drive"))
+        .await
+        .unwrap();
+    assert!(drive.next_entry().await.unwrap().is_none());
+    owner_sql!(
+        w.api.pool(),
+        sqlx::query("alter table missing_settings rename to project_storage_settings"),
+        execute
+    )
+    .unwrap();
+    assert_eq!(w.add_drive().await["locations"][0]["name"], "Archive");
 }
 
 #[tokio::test]

@@ -94,6 +94,60 @@ async fn catalog_filters_paths_and_reports_an_offline_mount_without_redirecting(
 }
 
 #[tokio::test]
+async fn a_percentage_loses_its_low_reading_when_the_deployment_limit_disappears() {
+    on_both_engines(async |fixture| {
+        let registry = fixture
+            .connect()
+            .await
+            .with_local_quota(ROOT, 8192)
+            .unwrap();
+        let s = Session::open(registry).await;
+        let revision = &s.overview().await["locations"][0]["revision"];
+        let warning = json!({"kind":"percent","value":100});
+        s.save(json!({"action":"warning","id":s.initial,"revision":revision,"warning":warning}))
+            .await
+            .unwrap();
+        assert_eq!(s.overview().await["locations"][0]["capacity"]["low"], true);
+        drop(s);
+
+        let restarted = Session::open(fixture.connect().await).await;
+        let budget = &restarted.overview().await["locations"][0]["capacity"];
+        assert_eq!(budget["warning"], warning);
+        assert_eq!(budget["low"], Value::Null);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn settings_never_adopts_an_unregistered_filesystem_marker() {
+    on_both_engines(async |fixture| {
+        let s = Session::open(fixture.connect().await).await;
+        let path = fixture.path(OTHER);
+        let marker = path.join(".prism3d-storage");
+        let orphan = Uuid::new_v4().to_string();
+        fs::write(&marker, &orphan).await.unwrap();
+        let add = json!({"action":"add_filesystem","root":OTHER,"name":"Archive"});
+        assert_eq!(s.save(add).await, Err(Error::Conflict));
+        assert_eq!(fs::read_to_string(&marker).await.unwrap(), orphan);
+        assert_eq!(s.overview().await["locations"].as_array().unwrap().len(), 1);
+
+        // The operator preserves the failed attempt and provisions a fresh empty root.
+        let preserved = path.with_extension("preserved");
+        fs::rename(path, &preserved).await.unwrap();
+        fs::create_dir(path).await.unwrap();
+        assert_eq!(s.archive().await["health"], "available");
+        assert_ne!(fs::read_to_string(&marker).await.unwrap(), orphan);
+        assert_eq!(
+            fs::read_to_string(preserved.join(".prism3d-storage"))
+                .await
+                .unwrap(),
+            orphan
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn the_suggestion_survives_restart_and_cannot_select_a_missing_mount_or_be_removed() {
     on_both_engines(async |fixture| {
         let s = Session::open(fixture.connect().await).await;
