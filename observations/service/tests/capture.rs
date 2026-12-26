@@ -1,11 +1,8 @@
-use std::{future::Future, num::NonZeroU32, pin::Pin, sync::Arc};
+use std::{num::NonZeroU32, sync::Arc};
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
-    host::identity_v1::{
-        Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
-        bind_caller_audience,
-    },
+    host::identity_v1::{Caller, IdentityError, bind_caller_audience},
     observations::{
         capture_v1::{
             Consumer, Eligibility, Origin, Phase, PolicyError, Preset, Profile, Purpose, Required,
@@ -19,6 +16,12 @@ use prism3d_contracts::{
 };
 use prism3d_observations::capture::{Capture, Selection};
 use uuid::Uuid;
+
+#[path = "capture/durable.rs"]
+mod durable;
+#[path = "capture/host.rs"]
+mod host;
+use host::Host;
 
 fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()
@@ -51,37 +54,11 @@ fn machine(n: u128) -> Consumer {
     }
 }
 
-struct Host(CallerAudience);
-
-enum Session {
-    Admin,
-    Member,
-    Offline,
-}
-
-type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
-
-impl Identity for Host {
-    fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Decision<'a> {
-        Box::pin(async { Ok(Admission::Guest) })
-    }
-
-    fn authorize<'a>(&'a self, caller: &'a Caller, action: Action) -> Decision<'a> {
-        Box::pin(async move {
-            match self.0.evidence::<Session>(caller)? {
-                Session::Admin if action == Action::Administer => Ok(Admission::Profile(id(7))),
-                Session::Member | Session::Admin => Err(IdentityError::Forbidden),
-                Session::Offline => Err(IdentityError::Unavailable),
-            }
-        })
-    }
-}
-
 fn fixture() -> (Capture, Caller) {
     let (issuer, audience) = bind_caller_audience();
     (
         Capture::new(Arc::new(Host(audience)), 2.try_into().unwrap()),
-        issuer.issue(Session::Admin),
+        issuer.issue(Ok::<(), IdentityError>(())),
     )
 }
 
@@ -89,15 +66,21 @@ fn fixture() -> (Capture, Caller) {
 async fn only_current_admin_can_inspect_preview_or_replace_even_after_a_successful_preview() {
     let (issuer, audience) = bind_caller_audience();
     let mut owner = Capture::new(Arc::new(Host(audience)), 2.try_into().unwrap());
-    let admin = issuer.issue(Session::Admin);
+    let admin = issuer.issue(Ok::<(), IdentityError>(()));
     let saved = owner.settings(&admin).await.unwrap();
     let mut edit = saved.clone();
     edit.configuration.workshop = Preset::Diagnostics.schedule();
     assert_eq!(owner.preview(&admin, &edit).await.unwrap(), vec![]);
     let (_, other) = fixture();
     for (caller, refusal) in [
-        (issuer.issue(Session::Member), IdentityError::Forbidden),
-        (issuer.issue(Session::Offline), IdentityError::Unavailable),
+        (
+            issuer.issue(Err::<(), _>(IdentityError::Forbidden)),
+            IdentityError::Forbidden,
+        ),
+        (
+            issuer.issue(Err::<(), _>(IdentityError::Unavailable)),
+            IdentityError::Unavailable,
+        ),
         (other, IdentityError::NotAdmitted),
     ] {
         let error = PolicyError::Access(refusal);

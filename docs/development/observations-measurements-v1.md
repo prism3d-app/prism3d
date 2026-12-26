@@ -45,6 +45,13 @@ Filament remain the only installed writers of their respective readings.
   caller's limit and 4,096 points and gaps combined. Replay pages still
   return up to 4,096 unreduced inputs. These are work and allocation
   guards, not retention defaults.
+- The [durable recorder](observations-capture-v1.md#durable-selection)
+  selects purposes before admission. Schema 4 preserves older receipts as
+  visible to both graph and replay, without adding them to archives. New
+  graph queries ignore detector-only and archive-only rows, including when
+  looking up the outage predecessor. Replay filters to detector inputs
+  before computing positions. Coverage changes are read in the same snapshot
+  and bounded separately to 16,384 transitions per graph query.
 - Replay counts the binding-visible prefix and reads the corresponding page
   from one database snapshot. Expired evidence is retained for retry checks.
   Before treating an absent ID as new, the writer checks that the receipt

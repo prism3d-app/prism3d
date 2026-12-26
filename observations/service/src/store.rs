@@ -21,6 +21,15 @@ type Pool = Backend<sqlx::SqlitePool, sqlx::PgPool>;
 type Transaction =
     Backend<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Transaction<'static, sqlx::Postgres>>;
 
+impl Transaction {
+    async fn commit(self) -> Result<(), sqlx::Error> {
+        match self {
+            Self::Sqlite(tx) => tx.commit().await,
+            Self::Postgres(tx) => tx.commit().await,
+        }
+    }
+}
+
 macro_rules! with_backend {
     ($backend:expr, |$handle:pat_param, $builder:ident| $body:block) => {
         match $backend {
@@ -112,7 +121,9 @@ impl Store {
     }
 }
 
+mod coverage;
 mod dryer;
+pub(crate) mod policy;
 mod read;
 mod record;
 mod retention;
@@ -127,6 +138,8 @@ const SAMPLES: &str = "observations";
 const STREAMS: &str = "dryer_streams";
 const INPUTS: &str = "dryer_inputs";
 const RETENTION: &str = "graph_retention";
+const POLICY: &str = "capture_policy";
+const WINDOWS: &str = "capture_windows";
 
 fn capability(kind: Capability) -> &'static str {
     match kind {
@@ -139,8 +152,12 @@ fn capability(kind: Capability) -> &'static str {
 }
 
 fn series_row(series: Series) -> SelectStatement {
+    series_rows(SERIES, series)
+}
+
+fn series_rows(table: &'static str, series: Series) -> SelectStatement {
     Query::select()
-        .from(SERIES)
+        .from(table)
         .and_where(Expr::col("source").eq(Uuid::from(series.source)))
         .and_where(Expr::col("generation").eq(Uuid::from(series.generation)))
         .and_where(Expr::col("device").eq(Uuid::from(series.device)))

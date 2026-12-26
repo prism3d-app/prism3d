@@ -2,24 +2,25 @@ use std::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{
-    BindingScope, CommittedInput, Cursor, HistorySlice, Observation, ReadError, ReplayError,
-    ReplayPage, ReplayWindow, SourceGeneration, SourceId, TimeRange, VERSION,
+    BindingScope, CommittedInput, CoverageGap, Cursor, GapReason, HistorySlice, Observation,
+    ReadError, ReplayError, ReplayPage, ReplayWindow, Series, SourceGeneration, SourceId,
+    TimeRange, VERSION,
 };
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::{FromRow, postgres::PgRow, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{
-    Failure, Journal, Mode, SAMPLES, SOURCES, Store,
+    Failure, Journal, Mode, SAMPLES, SOURCES, Store, coverage,
     record::{EVIDENCE, Record},
     retention, series_row,
 };
 
 // Fit a week at one reading per minute (10,080) with room for changes
 // and outages. Bound the indexed read independently of the display budget.
-const MAX_GRAPH_INPUTS: u32 = 16_384;
+pub(super) const MAX_GRAPH_INPUTS: u32 = 16_384;
 
-fn at(time: DateTime<Utc>) -> Expr {
+pub(super) fn at(time: DateTime<Utc>) -> Expr {
     Expr::tuple([
         Expr::val(time.timestamp()),
         Expr::val(i64::from(time.timestamp_subsec_nanos())),
@@ -27,12 +28,16 @@ fn at(time: DateTime<Utc>) -> Expr {
 }
 
 fn scoped(scope: BindingScope) -> SelectStatement {
-    let mut rows = Query::select();
+    in_interval(samples(scope.series), scope.from, scope.until)
+}
+
+pub(super) fn samples(series: Series) -> SelectStatement {
     // The series key is unique. Scalar equality lets the time index supply
     // the requested order without sorting an unbounded set of series.
-    rows.from(SAMPLES)
-        .and_where(Expr::col("series_id").eq(series_row(scope.series).column("id").take()));
-    in_interval(rows, scope.from, scope.until)
+    Query::select()
+        .from(SAMPLES)
+        .and_where(Expr::col("series_id").eq(series_row(series).column("id").take()))
+        .take()
 }
 
 pub(super) fn in_interval(
@@ -65,6 +70,7 @@ fn unavailable(error: Failure) -> ReadError {
 
 fn ordered(scope: BindingScope, order: Order, limit: u64) -> SelectStatement {
     scoped(scope)
+        .and_where(Expr::col("graph").eq(true))
         .order_by("observed_seconds", order.clone())
         .order_by("nanos", order.clone())
         .order_by("position", order)
@@ -123,18 +129,23 @@ impl Store {
         &self,
         scope: BindingScope,
         range: TimeRange,
-    ) -> Result<(Option<TimeRange>, bool, Vec<Record>), Failure> {
+    ) -> Result<Option<(Vec<CoverageGap>, bool, Vec<Record>)>, Failure> {
         let mut tx = self.begin(Mode::Read).await?;
-        let Some(scope) = retention::retained(&mut tx, scope).await? else {
-            return Ok((Some(range), false, Vec::new()));
+        let retained = retention::retained(&mut tx, scope).await?;
+        let Some(scope) = retained.filter(|s| s.from < range.end()) else {
+            let gap = CoverageGap {
+                over: range,
+                reason: GapReason::Expired,
+            };
+            return Ok(Some((vec![gap], false, Vec::new())));
         };
-        if scope.from >= range.end() {
-            return Ok((Some(range), false, Vec::new()));
-        }
-        let expired = TimeRange::new(range.start(), scope.from);
+        let Some(coverage) = coverage::graph(&mut tx, scope, range).await? else {
+            return Ok(None);
+        };
         // A range can start during an outage. Look back only within this
         // binding, in the same snapshot, and never return the predecessor.
         let before = BindingScope {
+            from: coverage.lookback,
             until: Some(range.start()),
             ..scope
         };
@@ -151,7 +162,11 @@ impl Store {
             let state: Option<(String,)> = fetch!(tx, builder, prior, fetch_optional);
             let rows = fetch!(tx, builder, query, fetch_all);
             tx.commit().await?;
-            Ok((expired, state.is_some_and(|(q,)| q == "unavailable"), rows))
+            Ok(Some((
+                coverage.gaps,
+                state.is_some_and(|(q,)| q == "unavailable"),
+                rows,
+            )))
         })
     }
 
@@ -161,7 +176,11 @@ impl Store {
         range: TimeRange,
         budget: NonZeroU32,
     ) -> Result<HistorySlice, ReadError> {
-        let (expired, down, records) = self.graph(scope, range).await.map_err(unavailable)?;
+        let (gaps, down, records) = self
+            .graph(scope, range)
+            .await
+            .map_err(unavailable)?
+            .ok_or(ReadError::PointBudget)?;
         // The extra row is a refusal sentinel, never a truncated summary.
         if records.len() > usize::try_from(MAX_GRAPH_INPUTS).unwrap_or(usize::MAX) {
             return Err(ReadError::PointBudget);
@@ -170,7 +189,7 @@ impl Store {
             .into_iter()
             .map(|r| r.decode(scope.series).ok_or(ReadError::Unavailable))
             .collect::<Result<_, _>>()?;
-        crate::history::project(rows, range, budget, down, expired)
+        crate::history::project(rows, range, budget, down, gaps)
     }
 
     // The immutable journal retains receipts even after replay expiry. Verify
@@ -180,13 +199,19 @@ impl Store {
         totals: SelectStatement,
         mut scoped: SelectStatement,
         evidence: &[&'static str],
-        offset: u64,
-        limit: u64,
+        (offset, limit): (u64, u64),
+        detector: Option<BindingScope>,
     ) -> Result<Option<(i64, i64, Vec<T>)>, Failure>
     where
         T: Send + Unpin + for<'r> FromRow<'r, PgRow> + for<'r> FromRow<'r, SqliteRow>,
     {
-        with_backend!(self.begin(Mode::Read).await?, |mut tx, builder| {
+        let mut tx = self.begin(Mode::Read).await?;
+        if let Some(scope) = detector
+            && coverage::detector_gap(&mut tx, scope).await?
+        {
+            return Ok(None);
+        }
+        with_backend!(tx, |mut tx, builder| {
             let counts: Journal = fetch!(tx, builder, totals, fetch_one);
             if !counts.complete_through(counts.tail) {
                 return Ok(None);
@@ -225,10 +250,12 @@ impl Store {
         let (tail, floor, rows) = self
             .page::<Record>(
                 super::totals(scope.series),
-                scoped(scope),
+                scoped(scope)
+                    .and_where(Expr::col("detector").eq(true))
+                    .take(),
                 &EVIDENCE,
-                start,
-                limit.get().into(),
+                (start, limit.get().into()),
+                Some(scope),
             )
             .await
             .map_err(|error| match error {

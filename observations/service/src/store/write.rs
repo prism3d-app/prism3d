@@ -1,10 +1,15 @@
+use prism3d_contracts::observations::capture_v1::Purpose;
 use prism3d_contracts::observations::measurements_v1::{
     Observation, Series, SourceGeneration, SourceId, WriteError, WriteOutcome,
 };
 use sea_query::{Expr, ExprTrait, InsertStatement, OnConflict, Query, Returning, UpdateStatement};
 use uuid::Uuid;
 
-use super::{Journal, Mode, SAMPLES, SERIES, SOURCES, Store, capability, record, totals};
+use super::{
+    Journal, Mode, SERIES, SOURCES, Store, Transaction, WINDOWS, capability, record, series_rows,
+    totals,
+};
+use crate::capture::Selection;
 
 #[derive(Debug, thiserror::Error)]
 pub(crate) enum Error<R = WriteError> {
@@ -123,34 +128,77 @@ impl Store {
 
     pub(crate) async fn submit(&self, input: Observation) -> Result<WriteOutcome, Error> {
         let s = input.series;
-        with_backend!(self.begin(Mode::Write).await?, |mut tx, builder| {
-            if execute!(tx, builder, fence(s.source, s.generation, true)) != 1 {
-                return Err(WriteError::StaleSource.into());
-            }
-            let (series_id, position): (Uuid, i64) = fetch!(tx, builder, advance(s), fetch_one);
-            let prior = Query::select()
-                .columns(record::EVIDENCE)
-                .from(SAMPLES)
-                .and_where(Expr::col("series_id").eq(series_id))
-                .and_where(Expr::col("observation_id").eq(Uuid::from(input.id)))
-                .take();
-            let saved: Option<record::Record> = fetch!(tx, builder, prior, fetch_optional);
-            if let Some(saved) = saved {
-                // A retry must not consume the provisional tail, even on conflict.
-                tx.rollback().await?;
-                let committed = saved.decode(s).ok_or(WriteError::IdentityUnverifiable)?;
-                return Ok(input.check_retry(committed)?);
-            }
-            // The series lock is still held and advance reserved one position.
-            // A missing ID is not proof of novelty if the old prefix has holes.
-            let journal: Journal = fetch!(tx, builder, totals(s), fetch_one);
-            if !journal.complete_through(position - 1) {
-                tx.rollback().await?;
-                return Err(WriteError::IdentityUnverifiable.into());
-            }
-            execute!(tx, builder, record::insert(series_id, position, input));
-            tx.commit().await?;
+        let mut tx = self.begin(Mode::Write).await?;
+        lock_source(&mut tx, s).await?;
+        if let Some(outcome) = retry(&mut tx, input).await? {
+            return Ok(outcome);
+        }
+        // Once policy owns a series, a previously issued unrestricted
+        // producer cannot bypass it, even while all destinations are off.
+        let query = series_rows(WINDOWS, s)
+            .column("observed_seconds")
+            .limit(1)
+            .take();
+        let managed: Option<(i64,)> = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, query, fetch_optional)
         });
+        if managed.is_some() {
+            return Err(WriteError::Forbidden.into());
+        }
+        let purposes = Selection::from([Purpose::History, Purpose::Detector]);
+        append(&mut tx, input, &purposes).await?;
+        tx.commit().await?;
         Ok(WriteOutcome::Committed)
     }
+}
+
+pub(super) async fn lock_source(tx: &mut Transaction, series: Series) -> Result<(), Error> {
+    let lock = fence(series.source, series.generation, true);
+    let count = with_backend!(tx, |conn, builder| { execute!(*conn, builder, lock) });
+    if count != 1 {
+        return Err(WriteError::StaleSource.into());
+    }
+    Ok(())
+}
+
+// Check the receipt before sampling. A duplicate must neither advance a
+// sampler nor acquire new destinations after a policy edit.
+pub(super) async fn retry(
+    tx: &mut Transaction,
+    input: Observation,
+) -> Result<Option<WriteOutcome>, Error> {
+    let prior = super::read::samples(input.series)
+        .columns(record::EVIDENCE)
+        .and_where(Expr::col("observation_id").eq(Uuid::from(input.id)))
+        .take();
+    let saved: Option<record::Record> = with_backend!(tx, |conn, builder| {
+        fetch!(*conn, builder, prior, fetch_optional)
+    });
+    let Some(saved) = saved else { return Ok(None) };
+    let committed = saved
+        .decode(input.series)
+        .ok_or(WriteError::IdentityUnverifiable)?;
+    Ok(Some(input.check_retry(committed)?))
+}
+
+pub(super) async fn append(
+    tx: &mut Transaction,
+    input: Observation,
+    purposes: &Selection,
+) -> Result<(), Error> {
+    with_backend!(tx, |conn, builder| {
+        let (id, position): (Uuid, i64) = fetch!(*conn, builder, advance(input.series), fetch_one);
+        // The source lock is still held and advance reserved one position.
+        // A missing ID is not proof of novelty if the old prefix has holes.
+        let journal: Journal = fetch!(*conn, builder, totals(input.series), fetch_one);
+        if !journal.complete_through(position - 1) {
+            return Err(WriteError::IdentityUnverifiable.into());
+        }
+        execute!(
+            *conn,
+            builder,
+            record::insert(id, position, input, purposes)
+        );
+    });
+    Ok(())
 }

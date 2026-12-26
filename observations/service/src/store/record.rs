@@ -1,4 +1,5 @@
 use chrono::DateTime;
+use prism3d_contracts::observations::capture_v1::Purpose;
 use prism3d_contracts::observations::measurements_v1::{
     Finite, Observation, Quality, Reading, Series,
 };
@@ -6,6 +7,7 @@ use sea_query::{Expr, InsertStatement, Query};
 use uuid::Uuid;
 
 use super::SAMPLES;
+use crate::capture::Selection;
 
 pub(super) const EVIDENCE: [&str; 6] = [
     "observation_id",
@@ -55,7 +57,12 @@ impl Record {
     }
 }
 
-pub(super) fn insert(series_id: Uuid, position: i64, input: Observation) -> InsertStatement {
+pub(super) fn insert(
+    series_id: Uuid,
+    position: i64,
+    input: Observation,
+    purposes: &Selection,
+) -> InsertStatement {
     let (quality, value, target) = match input.reading {
         Reading::Unavailable => ("unavailable", None, None),
         Reading::Available {
@@ -72,7 +79,12 @@ pub(super) fn insert(series_id: Uuid, position: i64, input: Observation) -> Inse
     };
     Query::insert()
         .into_table(SAMPLES)
-        .columns(["series_id", "position"].into_iter().chain(EVIDENCE))
+        .columns(
+            ["series_id", "position"]
+                .into_iter()
+                .chain(EVIDENCE)
+                .chain(["graph", "detector", "archive"]),
+        )
         .values_panic([
             series_id.into(),
             position.into(),
@@ -82,6 +94,9 @@ pub(super) fn insert(series_id: Uuid, position: i64, input: Observation) -> Inse
             quality.into(),
             value.into(),
             target.into(),
+            purposes.contains(&Purpose::History).into(),
+            purposes.contains(&Purpose::Detector).into(),
+            purposes.contains(&Purpose::Archive).into(),
         ])
         .take()
 }

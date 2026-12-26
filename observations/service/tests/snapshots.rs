@@ -1,16 +1,19 @@
 use std::num::NonZeroU32;
 
 use chrono::DateTime;
+use prism3d_contracts::observations::capture_v1::{Consumer, Phase, Purpose, Sampling};
 use prism3d_contracts::observations::measurements_v1::{
-    BindingScope, Capability, Finite, HistoryReader, MeasurementWriter, Observation, Quality,
-    ReadPurpose, Reading, ReplayReader, Resource, ResourceOwner, Series, WriteOutcome,
-    bind_producer, bind_reader,
+    BindingScope, Capability, Finite, HistoryReader, Observation, ProducerGrant, Quality,
+    ReadPurpose, Reading, ReplayReader, Resource, ResourceOwner, Series, bind_reader,
 };
 use prism3d_contracts::snapshots_v1::{
     DatabaseFormat, ExternalRequirement, History, Module, OwnerAction, OwnerImage, OwnerVersion,
     SchemaVersion, SnapshotError, SnapshotKey,
 };
-use prism3d_observations::{GraphExpiry, Observations, StartError};
+use prism3d_observations::{
+    GraphExpiry, Observations, StartError,
+    capture::{Receipt, Recorder},
+};
 use prism3d_snapshots::{Config, Participant};
 use sqlx::{ConnectOptions, sqlite::SqliteConnectOptions};
 use tempfile::TempDir;
@@ -18,6 +21,8 @@ use uuid::Uuid;
 
 #[path = "snapshots/dryer.rs"]
 mod dryer;
+#[path = "capture/host.rs"]
+mod host;
 
 fn point() -> SnapshotKey {
     SnapshotKey {
@@ -65,7 +70,7 @@ async fn capture(owner: &Participant, format: DatabaseFormat) -> OwnerImage {
     assert_eq!(image.owner.module, Module::Observations);
     assert_eq!(image.owner.namespace, Uuid::from_u128(4).into());
     assert_eq!(image.image.owner_version, OwnerVersion(1));
-    assert_eq!(image.image.schema_version, SchemaVersion(3));
+    assert_eq!(image.image.schema_version, SchemaVersion(4));
     assert_eq!(image.image.format, format);
     assert!(report.objects.is_empty());
     assert_eq!(
@@ -117,14 +122,38 @@ fn series() -> Series {
     }
 }
 
-async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<u8> {
+async fn start_capture(owner: &Observations) -> (Recorder, ProducerGrant) {
     let series = series();
     owner
         .activate(series.source, None, series.generation)
         .await
         .unwrap();
-    let (producer, access) = bind_producer(series);
-    let writer = owner.writer(access);
+    let (mut writer, admin) = host::recorder(owner).await;
+    let mut edit = writer.policy().settings(&admin).await.unwrap();
+    for purpose in [Purpose::History, Purpose::Detector] {
+        edit.configuration
+            .workshop
+            .insert((Phase::Print, purpose), Sampling::Full);
+    }
+    let start = DateTime::from_timestamp(99, 0).unwrap();
+    writer.apply(&admin, edit, start).await.unwrap();
+    let consumer = Consumer {
+        scope: BindingScope {
+            from: start,
+            ..machine()
+        },
+        requirements: vec![],
+    };
+    let producer = writer
+        .register(series, vec![consumer], Phase::Print, start)
+        .await
+        .unwrap();
+    (writer, producer)
+}
+
+async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<u8> {
+    let series = series();
+    let (mut writer, producer) = start_capture(owner).await;
     let sample = |id, seconds, value| Observation {
         series,
         id: Uuid::from_u128(id).into(),
@@ -137,7 +166,7 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
     };
     assert_eq!(
         writer.submit(&producer, sample(9, 100, 21.5)).await,
-        Ok(WriteOutcome::Committed)
+        Ok(Receipt::Committed)
     );
     let before = dryer::at_capture();
     dryer::submit(owner, before.input).await;
@@ -159,8 +188,12 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
         .unwrap();
     assert_eq!(
         writer.submit(&producer, sample(10, 101, 25.0)).await,
-        Ok(WriteOutcome::Committed)
+        Ok(Receipt::Committed)
     );
+    writer
+        .retire(series, DateTime::from_timestamp(102, 0).unwrap())
+        .await
+        .unwrap();
     let after = dryer::after_capture();
     dryer::submit(owner, after.input).await;
     dryer::check_replay(owner, &[before, after]).await;
@@ -233,6 +266,17 @@ fn machine() -> BindingScope {
 // Inspect only in an isolated fixture. The restored IDs are not permission
 // to use the old database in a deployment that has already moved on.
 async fn check_cut(copy: &Observations) {
+    let (capture, admin) = host::recorder(copy).await;
+    let config = capture
+        .policy()
+        .settings(&admin)
+        .await
+        .unwrap()
+        .configuration;
+    assert_eq!(
+        config.workshop[&(Phase::Print, Purpose::Detector)],
+        Sampling::Full
+    );
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
     let scope = machine();
     let reader = copy.reader(access);
@@ -304,6 +348,10 @@ async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
         .execute(&mut *tx)
         .await
         .unwrap();
+    sqlx::query("delete from capture_policy")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
     let mut tables = std::collections::HashMap::<String, Vec<serde_json::Value>>::new();
     for line in std::str::from_utf8(bytes).unwrap().lines() {
         let (table, row) = serde_json::from_str(line).unwrap();
@@ -333,6 +381,8 @@ async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
     restore!("dryer_streams");
     restore!("dryer_inputs");
     restore!("graph_retention");
+    restore!("capture_policy");
+    restore!("capture_windows");
     assert!(tables.is_empty());
     tx.commit().await.unwrap();
     db
