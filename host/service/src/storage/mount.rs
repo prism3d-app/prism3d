@@ -148,19 +148,7 @@ impl Mount {
                 .with_local_quota(key, bytes)
                 .map_err(|_invalid| MountError::Quota)?;
         }
-        let mut settings_available = true;
-        if let Some(slots) = slots {
-            match deployment::load(slots).await {
-                Ok(deployment) => registry = registry.with_s3(deployment),
-                Err(error) => {
-                    if matches!(primary, Primary::Local) || registry.has_bucket_claims().await? {
-                        return Err(error.into());
-                    }
-                    tracing::warn!(%error, "Unused S3 deployment failed; Storage Settings unavailable until restart");
-                    settings_available = false;
-                }
-            }
-        }
+        let (registry, settings_available) = configure_buckets(registry, primary, slots).await?;
         let installation = registry.installation().await?;
         match registry.location(installation.initial).await {
             Ok(_) => (),
@@ -177,6 +165,28 @@ impl Mount {
             settings_available,
             _lock: Arc::new(lock),
         })
+    }
+}
+
+async fn configure_buckets(
+    registry: LocalRegistry,
+    primary: Primary,
+    slots: Option<PathBuf>,
+) -> Result<(LocalRegistry, bool), MountError> {
+    let Some(slots) = slots else {
+        return Ok((registry, true));
+    };
+    match deployment::load(slots).await {
+        Ok(deployment) => Ok((registry.with_s3(deployment), true)),
+        Err(error) => {
+            // Only local clips can run with a partial deployment. Even an
+            // unfinished enrollment needs the original S3 configuration.
+            if matches!(primary, Primary::Local) || registry.has_bucket_claims().await? {
+                return Err(error.into());
+            }
+            tracing::warn!(%error, "Unused S3 deployment failed; Storage Settings unavailable until restart");
+            Ok((registry, false))
+        }
     }
 }
 
