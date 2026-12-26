@@ -311,6 +311,13 @@ Optional settings for the process hosting Storage without Projects:
 Include all registered destinations and the catalog in stopped backups.
 Changing the selected root or replacing a bucket is not a recovery procedure.
 
+If the catalog cannot be locked, opened or migrated, or the trusted bucket
+configuration cannot be loaded, **Settings → Storage** is unavailable. Standalone
+Filament (including Supervisor ingress) and a Workshop without Projects or
+managed clips can still serve unrelated requests. Fix the selected storage
+directory or configuration and restart; the release won’t choose another
+catalog. Managed clips still require their registry at startup.
+
 ### Managed timelapses
 
 The Workshop without Projects can keep new recordings and edits in local
@@ -367,6 +374,15 @@ Keep the old release, databases, keys and files intact. Evaluate this release
 under a new Compose project or Helm release with fresh databases and separate
 Library storage. Don't reuse old volumes or claims, edit SQLx histories or
 restore an old shared dump into an owner database.
+
+**Storage rollback boundary:** Starting this release applies catalog migrations
+15 and 16 (quotas, warnings and the suggested destination), even before anyone
+opens Settings. A binary that only knows migrations 1–14 cannot reopen that
+catalog. This includes catalogs used by Projects or managed clips, on SQLite
+and PostgreSQL. To keep work accepted after startup, retain the upgraded
+catalog, owner databases and destinations together and use a compatible build
+or a forward fix. Reverting only the image is not a rollback. Restoring the
+complete stopped backup with its matching older release loses later changes.
 
 For ordinary restart or recreation, retain the existing volumes or claims,
 installation keys, and file destinations. Do not use `down -v` on a retained
