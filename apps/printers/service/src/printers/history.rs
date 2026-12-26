@@ -7,14 +7,15 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::Mutex;
 
+use prism3d_contracts::observations::capture_v1::Phase;
 use serde::Serialize;
 use uuid::Uuid;
 
 use super::status::PrinterStatus;
-use super::status::Readings;
 use crate::database::Pool;
 use shape::shape;
 
+mod channels;
 mod store;
 pub use store::{clear, keep};
 
@@ -41,7 +42,20 @@ struct Track {
     /// When samples past the retention period were last deleted, in Unix seconds.
     expired: Option<i64>,
     /// When the current job started, in Unix seconds, while there is one.
-    job: Option<(Option<String>, i64)>,
+    job: Option<ActiveJob>,
+}
+
+#[derive(Clone)]
+struct ActiveJob {
+    native: Option<String>,
+    name: Option<String>,
+    start: i64,
+}
+
+impl ActiveJob {
+    fn matches(&self, native: Option<&str>, name: Option<&str>) -> bool {
+        super::jobs::matches_job(self.native.as_deref(), self.name.as_deref(), native, name)
+    }
 }
 
 /// One series' value and target, by key: a toolhead's label, `nozzle`, `bed`, `chamber`, or
@@ -121,14 +135,16 @@ impl History {
         let mut tracks = self.tracks.lock().expect("history");
         let track = tracks.entry(id).or_default();
         let due = |last: Option<i64>| last.is_none_or(|last| now - last >= EVERY);
-        let mut readings = Vec::new();
         // While the printer does not answer, its job is not known to have ended.
         if status.state != "unavailable" {
             track.job = next_job(track.job.take(), status, now);
-            readings = status.readings.as_ref().map(series).unwrap_or_default();
         }
-        if readings.is_empty() || !due(track.sampled) {
-            readings.clear();
+        let readings = if due(track.sampled) {
+            channels::sample(status)
+        } else {
+            Vec::new()
+        };
+        if readings.is_empty() {
             if !due(track.expired) {
                 return None;
             }
@@ -148,11 +164,11 @@ impl History {
         range: Range,
         now: i64,
     ) -> sqlx::Result<View> {
-        let job_started = match self.job_started(id) {
-            Some(start) => Some(
-                store::open_job_start(pool, id)
+        let job_started = match self.active_job(id) {
+            Some(job) => Some(
+                store::open_job_start(pool, id, &job)
                     .await?
-                    .map_or(start, |open| std::cmp::min(open, start)),
+                    .map_or(job.start, |open| std::cmp::min(open, job.start)),
             ),
             None => None,
         };
@@ -162,9 +178,9 @@ impl History {
     }
 
     /// When the printer's current job started, while there is one.
-    fn job_started(&self, id: Uuid) -> Option<i64> {
+    fn active_job(&self, id: Uuid) -> Option<ActiveJob> {
         let tracks = self.tracks.lock().expect("history");
-        tracks.get(&id)?.job.as_ref().map(|(_, start)| *start)
+        tracks.get(&id)?.job.clone()
     }
 }
 
@@ -179,47 +195,29 @@ fn window(range: Range, job_started: Option<i64>, now: i64) -> i64 {
 
 /// The current job and when it started: the same job carries on, a new one starts at its printed
 /// time before now, and none is current once the printer reports no job printing or paused.
-fn next_job(
-    job: Option<(Option<String>, i64)>,
-    status: &PrinterStatus,
-    now: i64,
-) -> Option<(Option<String>, i64)> {
-    let current = matches!(status.job_state.as_deref(), Some("printing" | "paused"));
-    match job {
-        Some((name, start)) if current && name == status.job_name => Some((name, start)),
-        _ if current => {
-            let printed = status.print_duration.unwrap_or(0.0).max(0.0);
-            // A printed time no clock could count starts the job now.
-            let printed = crate::numbers::truncated::<i64>(printed.round()).unwrap_or(0);
-            Some((status.job_name.clone(), now - printed))
+fn next_job(job: Option<ActiveJob>, status: &PrinterStatus, now: i64) -> Option<ActiveJob> {
+    if !matches!(
+        channels::phase(status),
+        Some(Phase::Print | Phase::Preparation | Phase::Pause)
+    ) {
+        return None;
+    }
+    if let Some(mut job) = job
+        && ((status.job_id.is_none() && status.job_name.is_none())
+            || job.matches(status.job_id.as_deref(), status.job_name.as_deref()))
+    {
+        if job.native.is_none() {
+            job.native.clone_from(&status.job_id);
         }
-        _ => None,
+        return Some(job);
     }
-}
-
-/// Each series a poll read, as kept in a sample.
-fn series(readings: &Readings) -> Vec<Reading> {
-    let mut values = Vec::new();
-    if readings.toolheads.is_empty() {
-        values.extend(
-            readings
-                .nozzle
-                .map(|value| ("nozzle".to_string(), value, None)),
-        );
-    }
-    values.extend(readings.toolheads.iter().filter_map(|toolhead| {
-        let value = toolhead.temperature?;
-        Some((toolhead.label.clone(), value, toolhead.target))
-    }));
-    values.extend(readings.bed.map(|value| ("bed".to_string(), value, None)));
-    values.extend(
-        readings
-            .chamber
-            .map(|value| ("chamber".to_string(), value, None)),
-    );
-    let fans = readings.details.fans.iter();
-    values.extend(fans.map(|fan| (format!("fan:{}", fan.label), fan.percent, None)));
-    values
+    let printed = status.print_duration.unwrap_or(0.0).max(0.0);
+    let printed = crate::numbers::truncated::<i64>(printed.round()).unwrap_or(0);
+    Some(ActiveJob {
+        name: status.job_name.clone(),
+        native: status.job_id.clone(),
+        start: now.checked_sub(printed).unwrap_or(now),
+    })
 }
 
 #[path = "history_shape.rs"]

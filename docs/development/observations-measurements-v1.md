@@ -6,8 +6,8 @@ This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-re
 
 Run `cargo test --locked -p prism3d-observations` to exercise the
 [owner library](../../observations/service/src/lib.rs) on temporary SQLite
-files and disposable PostgreSQL. No package starts it yet. The existing
-printer and dryer capture paths are unchanged.
+files and disposable PostgreSQL. No package starts it yet. Machines and
+Filament remain the only installed writers of their respective readings.
 
 - A trusted release opens one owner per installation with independently
   verified installation and timeline IDs. A mismatch on reopen is a refusal,
@@ -61,6 +61,26 @@ Machines and registered measurement providers keep their connections. The releas
 The producer supplies normalized observation time and a stable ID per series. Capability fixes the unit: Celsius, relative humidity or fan percent on a 0–100 scale, watts, or kWh. A numeric reading is finite, marked measured or estimated, and can carry a separate target in the same unit. `Unavailable` carries neither value nor target. Actual zero watts is an available reading. A missing measurement is not a submission, and a switch is not a measurement capability.
 
 `Committed` acknowledges durable acceptance, not delivery to a consumer or retention for every capture purpose. An identical retry under the same series and ID returns `Duplicate` without a new replay position or a disclosure of the retained sample. Different evidence under that ID is `Conflict`, not an update. A delayed *different* observation gets its own ID and position even when its event time is older. Duplicate detection and committed position must agree on the same accepted input. To claim an ID is new, the owner must be able to exclude a previous acceptance, including after history pruning or restore. A retained receipt or a fenced producer retry domain may suffice; a missing graph row does not. If that cannot be proved, return `IdentityUnverifiable` instead of admitting a second copy. The deduplication horizon and the producer protocol that enforces it are not selected here.
+
+### Printer inputs
+
+Machines [normalizes fresh readings](../../apps/printers/service/src/printers/history/channels.rs)
+before projecting to the existing graph keys. The protocol adapter identifies
+each extruder and fan by its device-side key, not list order, display label or
+permission to control it. These local channel IDs are not serialized into
+card details. A channel is not a complete series: the release must still bind
+the source, generation and device. Do not turn a saved card back into input.
+
+The legacy graph cannot distinguish two simultaneous readings for the same
+browser key. Omit an ambiguous key rather than arbitrarily picking one, and
+keep unrelated channels. A heater target of zero is different from an absent
+target. The active nozzle is a fallback only when there are no individual
+toolheads. An unanswered poll cannot establish idle or end a print.
+
+The current print window uses the same native ID comparison as the Machines
+job journal, falling back to the name when an ID is missing. A saved open
+job can extend that window only for the current connection revision. Neither
+the graph nor its capture phase qualifies a recorded print or a device command.
 
 ## Authorized history
 

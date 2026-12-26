@@ -59,6 +59,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             bed_target: number(Some(printer), "target_bed"),
             chamber_target: None,
             toolheads: vec![Toolhead {
+                channel: Some(crate::printers::status::channel("prusalink:extruder:0")),
                 label: "T1".to_string(),
                 temperature: nozzle,
                 target: number(Some(printer), "target_nozzle"),

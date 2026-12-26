@@ -42,7 +42,7 @@ fn moonraker_until(off: Arc<AtomicBool>) -> axum::Router {
                     "print_stats": {"state": "printing", "filename": "bracket.gcode", "print_duration": 600.0},
                     "virtual_sdcard": {"progress": 0.5},
                     "extruder": {"temperature": 210.0, "target": 215.0},
-                    "heater_bed": {"temperature": 60.0},
+                    "heater_bed": {"temperature": 60.0, "target": 65.0},
                     "fan": {"speed": 0.8}
                 }}})))
             }),
@@ -114,6 +114,7 @@ async fn each_reading_a_session_polls_is_kept_for_the_panels_graphs() {
         tokio::time::sleep(std::time::Duration::from_millis(50)).await;
     }
     assert_eq!(bed["points"][0]["value"], 60.0);
+    assert_eq!(bed["points"][0]["target"], 65.0);
     assert_eq!(bed["stats"]["max"], 60.0);
     let job_started = bed["job_started"].as_i64().expect("a current job");
     assert_eq!(bed["from"].as_i64(), Some(job_started));

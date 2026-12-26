@@ -1,11 +1,23 @@
 //! What a printer reports, in terms that do not depend on its protocol.
 
+use prism3d_contracts::observations::measurements_v1::ChannelId;
 use serde::Deserialize;
 use serde::Serialize;
+use uuid::Uuid;
 
 pub(super) use crate::material_readings::{Filament, NozzleInfo, Slot, SlotTag};
 
 use super::errors::Raised;
+
+/// Normalize the device's channel key before discarding protocol details.
+/// The source, generation and device are separate parts of a series.
+pub(super) fn channel(key: &str) -> ChannelId {
+    Uuid::new_v5(
+        &Uuid::NAMESPACE_URL,
+        format!("prism3d:printers:{key}").as_bytes(),
+    )
+    .into()
+}
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct PrinterStatus {
@@ -190,6 +202,10 @@ pub struct AirDuct {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Fan {
+    /// Poll identity survives changes in control permission. A cached card
+    /// is not a source of new observations.
+    #[serde(skip)]
+    pub channel: Option<ChannelId>,
     pub label: String,
     pub percent: f64,
     /// The name Prism3D sets this fan's speed by; none for a fan the firmware runs itself, such
@@ -226,6 +242,9 @@ pub struct Unit {
 
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct Toolhead {
+    /// Physical extruder, independent of its label, order or active status.
+    #[serde(skip)]
+    pub channel: Option<ChannelId>,
     pub label: String,
     pub temperature: Option<f64>,
     pub target: Option<f64>,

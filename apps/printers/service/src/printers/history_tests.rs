@@ -9,11 +9,18 @@ use super::*;
 use crate::database::{query_pool, query_tx};
 use crate::printers::status::Details;
 use crate::printers::status::Fan;
+use crate::printers::status::Readings;
 use crate::printers::status::Toolhead;
 use crate::printers::store::{Connection, connection};
 use crate::test_database::Database;
 
 const START: i64 = 1_000_000;
+
+impl History {
+    fn job_started(&self, id: Uuid) -> Option<i64> {
+        self.active_job(id).map(|job| job.start)
+    }
+}
 
 async fn printer(pool: &Pool) -> Connection {
     let id = Uuid::new_v4();
@@ -124,17 +131,127 @@ async fn a_waiting_sample_cannot_put_old_readings_back_after_a_connection_edit()
 }
 
 #[tokio::test]
+async fn a_retired_session_at_the_same_address_cannot_write_or_prune_a_replacements_graph() {
+    let db = Database::new().await;
+    let old = printer(&db.pool).await;
+    let rotate = Query::update()
+        .table("printers")
+        .value("connection_revision", Uuid::new_v4())
+        .and_where(Expr::col("id").eq(old.id))
+        .take();
+    query_pool!(&db.pool, rotate, query_with, execute).unwrap();
+    let current = connection(&db.pool, old.id).await.unwrap().unwrap();
+    let history = History::default();
+    let sample = |at, value| {
+        Some(Sample {
+            at,
+            readings: vec![("bed".to_owned(), value, None)],
+        })
+    };
+    keep(&db.pool, &current, sample(START, 45.0)).await;
+    keep(&db.pool, &old, sample(START + KEPT + 1, 99.0)).await;
+    let view = history
+        .series(&db.pool, old.id, "bed", Range::Day, START)
+        .await
+        .unwrap();
+    assert_eq!(view.points, [point(0, 45.0)]);
+}
+
+#[tokio::test]
+async fn a_reprint_does_not_inherit_the_open_journal_interval_of_the_same_filename() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool).await;
+    let started = DateTime::from_timestamp(START, 0).unwrap();
+    let job = Query::insert()
+        .into_table("jobs")
+        .columns([
+            "id",
+            "printer_id",
+            "observed_binding",
+            "started_at",
+            "name",
+            "printer_job_id",
+        ])
+        .values_panic([
+            Expr::val(Uuid::new_v4()),
+            Expr::val(printer.id),
+            Expr::val(printer.revision),
+            Expr::val(started),
+            Expr::val("benchy.gcode"),
+            Expr::val("first"),
+        ])
+        .take();
+    query_pool!(&db.pool, job, query_with, execute).unwrap();
+    let history = History::default();
+    let mut poll = status(Some("printing"), Some(0.0), 210.0);
+    poll.job_id = Some("first".into());
+    keep(
+        &db.pool,
+        &printer,
+        history.note(printer.id, &poll, START + 5),
+    )
+    .await;
+    let original = history
+        .series(&db.pool, printer.id, "bed", Range::Print, START + 6)
+        .await
+        .unwrap();
+    assert_eq!(original.from, START);
+    poll.job_id = Some("second".into());
+    keep(
+        &db.pool,
+        &printer,
+        history.note(printer.id, &poll, START + 90),
+    )
+    .await;
+    assert_eq!(history.job_started(printer.id), Some(START + 90));
+    let reprint = history
+        .series(&db.pool, printer.id, "bed", Range::Print, START + 96)
+        .await
+        .unwrap();
+    assert_eq!(reprint.from, START + 90);
+    assert_eq!(reprint.points, [point(90, 60.0)]);
+}
+
+#[tokio::test]
+async fn bed_and_chamber_targets_survive_the_graph_round_trip_including_heater_off() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool).await;
+    let history = History::default();
+    let mut poll = status(None, None, 200.0);
+    let readings = poll.readings.as_mut().unwrap();
+    readings.bed_target = Some(0.0);
+    readings.chamber = Some(31.0);
+    readings.chamber_target = Some(35.0);
+    keep(&db.pool, &printer, history.note(printer.id, &poll, START)).await;
+    for (series, value, target) in [("bed", 60.0, 0.0), ("chamber", 31.0, 35.0)] {
+        let view = history
+            .series(&db.pool, printer.id, series, Range::Day, START)
+            .await
+            .unwrap();
+        assert_eq!(
+            view.points,
+            [Point {
+                target: Some(target),
+                ..point(0, value)
+            }]
+        );
+    }
+}
+
+#[tokio::test]
 async fn this_print_uses_the_journal_start_when_an_earlier_session_saw_it_first() {
     let db = Database::new().await;
     let printer = printer(&db.pool).await;
     let started = DateTime::from_timestamp(START + 60, 750_000_000).unwrap();
     let job = Query::insert()
         .into_table("jobs")
-        .columns(["id", "printer_id", "started_at"])
+        .columns(["id", "printer_id", "started_at", "observed_binding", "name"])
         .values_panic([
             Expr::val(Uuid::new_v4()),
             Expr::val(printer.id),
             Expr::val(started),
+            Expr::val(printer.revision),
+            Expr::val("benchy.gcode"),
         ])
         .take();
     query_pool!(&db.pool, job, query_with, execute).unwrap();
@@ -165,6 +282,7 @@ fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus
         readings: Some(Readings {
             bed: Some(60.0),
             toolheads: vec![Toolhead {
+                channel: Some(Uuid::from_u128(1).into()),
                 label: "Left".to_string(),
                 temperature: Some(nozzle),
                 target: Some(220.0),
@@ -173,6 +291,7 @@ fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus
             }],
             details: Details {
                 fans: vec![Fan {
+                    channel: Some(Uuid::from_u128(2).into()),
                     label: "Part".to_string(),
                     percent: 80.0,
                     id: None,
@@ -220,6 +339,81 @@ fn a_sample_is_taken_once_an_interval_whether_or_not_a_job_is_printing() {
         sampled_at(&history, id, idle.chain(printing)),
         [0, 60, 120, 180, 240]
     );
+}
+
+#[test]
+fn unknown_or_unavailable_inputs_cannot_become_idle_or_zero() {
+    let mut poll = status(None, None, 0.0);
+    assert_eq!(channels::phase(&poll), None);
+    poll.state = "unavailable".into();
+    poll.job_state = Some("standby".into());
+    assert_eq!(channels::phase(&poll), None);
+    assert!(channels::sample(&poll).is_empty());
+    poll.state = "connected".into();
+    let readings = poll.readings.as_mut().unwrap();
+    readings.bed = Some(f64::NAN);
+    readings.details.fans[0].percent = 101.0;
+    assert_eq!(
+        channels::sample(&poll),
+        [("Left".to_owned(), 0.0, Some(220.0))]
+    );
+    let readings = poll.readings.as_mut().unwrap();
+    readings.toolheads.clear();
+    readings.nozzle = Some(205.0);
+    assert_eq!(
+        channels::sample(&poll),
+        [("nozzle".to_owned(), 205.0, None)]
+    );
+}
+
+#[test]
+fn capture_phase_tracks_reported_work_and_does_not_resume_a_stale_preparation_step() {
+    for (state, phase) in [
+        ("standby", Some(Phase::Idle)),
+        ("printing", Some(Phase::Print)),
+        ("paused", Some(Phase::Pause)),
+        ("error", Some(Phase::Fault)),
+        ("cooldown", Some(Phase::Cooldown)),
+        ("unknown", None),
+    ] {
+        assert_eq!(channels::phase(&status(Some(state), None, 20.0)), phase);
+    }
+    let mut poll = status(Some("printing"), None, 20.0);
+    poll.readings.as_mut().unwrap().details.preparing = Some("Levelling".into());
+    assert_eq!(channels::phase(&poll), Some(Phase::Preparation));
+    poll.readings.as_mut().unwrap().details.layer = Some(1);
+    assert_eq!(channels::phase(&poll), Some(Phase::Print));
+}
+
+#[test]
+fn a_native_id_first_seen_during_a_pause_separates_the_next_reprint() {
+    let history = History::default();
+    let id = Uuid::nil();
+    let mut poll = status(Some("printing"), None, 200.0);
+    history.note(id, &poll, START);
+    poll.job_state = Some("paused".into());
+    poll.job_id = Some("a".into());
+    history.note(id, &poll, START + 30);
+    poll.job_name = Some("updated display name".into());
+    history.note(id, &poll, START + 40);
+    assert_eq!(history.job_started(id), Some(START));
+    poll.job_id = Some("b".into());
+    history.note(id, &poll, START + 60);
+    assert_eq!(history.job_started(id), Some(START + 60));
+}
+
+#[test]
+fn two_duct_fans_with_the_same_browser_key_cannot_supply_one_history_line() {
+    let status = crate::printers::bambu::parse_report(&serde_json::json!({
+        "print": {"bed_temper": 60, "device": {"airduct": {
+            "modeCur": 0, "modeList": [{"modeId": 0, "ctrl": [0x30]}],
+            "parts": [{"id": 0x30, "state": 20}, {"id": 0xF0, "state": 60}]
+        }}}
+    }));
+    let sample = History::default()
+        .note(Uuid::nil(), &status, START)
+        .unwrap();
+    assert_eq!(sample.readings, [("bed".to_owned(), 60.0, None)]);
 }
 
 #[test]
