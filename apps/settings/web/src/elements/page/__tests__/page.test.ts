@@ -350,6 +350,20 @@ test("unavailable Library sections restore focus to General without removing the
   expect(window.location.search).toBe("?category=projects");
 });
 
+test("history does not steal focus an owner has already restored before the next frame", async () => {
+  open("/settings?category=filament", [filament]);
+  const draft = await screen.findByRole("textbox", { name: "Example owner draft" });
+  fireEvent.click(tabs().getByRole("link", { name: "General" }));
+  await screen.findByRole("heading", { name: "Appearance" });
+
+  window.history.replaceState(null, "", "/settings?category=filament");
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  draft.focus();
+  await new Promise((resolve) => window.requestAnimationFrame(resolve));
+  expect(document.activeElement === draft).toBe(true);
+});
+
 test("category history retains an editor, while a replacement session discards it", async () => {
   const page = open("/settings?category=filament", [filament]);
   const draft = await screen.findByRole<HTMLInputElement>("textbox", { name: "Example owner draft" });

@@ -116,7 +116,11 @@ export class SettingsVisit extends LitElement {
     // Owner elements must release any native dialog in the old pane before
     // the document can move focus back into category navigation.
     this.ownerDocument.defaultView?.requestAnimationFrame(() => {
-      if (!this.address.target) focusActiveCategory(this);
+      if (this.address.target) return;
+      // A resumed editor may already have returned focus to its opener.
+      const active = this.ownerDocument.activeElement;
+      if (active && this.contains(active) && !active.closest("[hidden]") && !categoryOfFocus(this)) return;
+      focusActiveCategory(this);
     });
   }
 
