@@ -111,12 +111,12 @@ function outcome({ assignment, receipt, current }: Status) {
   if (!receipt) return assignment ? "unconfirmed" : "none";
   if (assignment && !sameAssignment(assignment, receipt)) return "unconfirmed";
   if (!assignment && !receipt.switched) return "interrupted";
-  if (receipt.stale) return "stale";
-  if (receipt.switched) return current.available ? "switched" : "outage";
-  return pending(receipt);
+  return receiptState(receipt, current.available);
 }
 
-function pending(receipt: NonNullable<Status["receipt"]>) {
+function receiptState(receipt: NonNullable<Status["receipt"]>, available: boolean) {
+  if (receipt.stale) return "stale";
+  if (receipt.switched) return available ? "switched" : "outage";
   if (receipt.blocked_step) return receipt.destination ? "incomplete" : "blocked";
   return receipt.destination ? "admitted" : "approved";
 }
