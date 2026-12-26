@@ -2,6 +2,7 @@
 //! alone is never permission to enumerate a project or switch its binding.
 mod execution;
 mod journal;
+pub(in crate::library) mod placement;
 
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -17,6 +18,7 @@ use uuid::Uuid;
 use super::selection::{Selection, database, select};
 use super::{ApiError, Library, Transaction, managed::ManagedStorage, store};
 use journal::Approval;
+pub(in crate::library) use journal::{MoveTotals, move_totals};
 
 // Catalog writes can settle after cancellation. A deadline bounds the
 // owner's lock lifetime, not the outcome of a dispatched SQL statement.
@@ -28,7 +30,8 @@ async fn metadata<T>(
         .map_err(|_elapsed| StorageError::Uncertain)?
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 #[repr(i16)]
 pub enum ProjectTierStep {
     Selection = 1,
@@ -63,6 +66,12 @@ pub struct ProjectTiering {
     state: Library,
     storage: ManagedStorage,
     port: Arc<LocalObjects<Arc<LocalRegistry>>>,
+}
+
+#[derive(Clone, Copy)]
+struct Writer {
+    profile: Uuid,
+    project: Uuid,
 }
 
 impl ProjectTiering {
@@ -109,6 +118,24 @@ impl ProjectTiering {
         previous: Option<PolicyAssignment>,
         policy: PolicyVersion,
     ) -> Result<PolicyAssignment, StorageError> {
+        self.commit_approval(
+            Writer { profile, project },
+            location_revision,
+            previous,
+            policy,
+            None,
+        )
+        .await
+    }
+
+    async fn commit_approval(
+        &self,
+        Writer { profile, project }: Writer,
+        location_revision: Uuid,
+        previous: Option<PolicyAssignment>,
+        policy: PolicyVersion,
+        reviewed: Option<[u8; 32]>,
+    ) -> Result<PolicyAssignment, StorageError> {
         let mut tx = self.state.pool.begin().await.map_err(database)?;
         let (source, revision) = store::writer_location(&mut tx, profile, project, true)
             .await
@@ -117,6 +144,9 @@ impl ProjectTiering {
             return Err(StorageError::Conflict);
         }
         let selection = select(&mut tx, &self.storage, project, source, true).await?;
+        if reviewed.is_some_and(|fingerprint| fingerprint != selection.fingerprint) {
+            return Err(StorageError::Conflict);
+        }
         let assignment = metadata(self.port.assign_policy(
             &self.storage.grant,
             PolicySubject(project),
@@ -132,7 +162,7 @@ impl ProjectTiering {
     /// Withdraw exactly the observed assignment, including a stale policy.
     ///
     /// # Errors
-    /// Rejects lost write access or an assignment changed by another writer.
+    /// Rejects lost write access, a changed assignment or a completed switch.
     pub async fn withdraw(
         &self,
         profile: Uuid,
@@ -144,13 +174,14 @@ impl ProjectTiering {
             .await
             .map_err(refusal)?;
         let saved = journal::load(&mut tx, project).await?;
-        let matches = saved
-            .as_ref()
-            .is_some_and(|row| row.assignment() == assignment);
+        let matching = saved.as_ref().filter(|row| row.assignment() == assignment);
+        if matching.is_some_and(|row| row.switched) {
+            return Err(StorageError::Conflict);
+        }
         let grant = &self.storage.grant;
         match metadata(self.port.unassign_policy(grant, assignment)).await {
             Ok(()) => (),
-            Err(StorageError::Conflict) if matches => {
+            Err(StorageError::Conflict) if matching.is_some() => {
                 // A lost Storage reply is not evidence of withdrawal. Only
                 // confirmed absence can finish the matching local operation.
                 if metadata(self.port.policy_assignment(grant, assignment.subject))
@@ -162,7 +193,7 @@ impl ProjectTiering {
             }
             Err(error) => return Err(error),
         }
-        if matches {
+        if matching.is_some() {
             journal::withdraw(&mut tx, assignment).await?;
         }
         tx.commit().await.map_err(database)

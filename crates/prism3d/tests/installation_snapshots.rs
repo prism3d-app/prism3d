@@ -143,7 +143,7 @@ async fn check_images(client: &Client, manifest: &Manifest, machines: Engine, pi
     let projects = 0x76ca_b827_5675_4551_9617_dc12_39e0_dd6f;
     let expected = [
         (Module::Host, 1, 3, other_group),
-        (Module::Storage, 2, 14, other_group),
+        (Module::Storage, 2, 16, other_group),
         (Module::Observations, 3, 1, SqliteOnlineBackup),
         (Module::Production, 4, 1, machine_group),
         (Module::Filament, 5, 2, other_group),

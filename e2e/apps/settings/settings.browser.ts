@@ -42,14 +42,21 @@ test("description popovers are mutually exclusive and dismiss without operating 
   expect(unexpected).toEqual([]);
 });
 
-test("the published Settings app lists only General without installed contributors", async ({ page }) => {
+test("Settings keeps platform categories without contributors and never probes Storage as a Member", async ({
+  page,
+}) => {
   const unexpected = await openSettings(page);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["settings"]);
   const categories = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(categories.getByRole("link")).toHaveText(["General"]);
+  await expect(categories.getByRole("link")).toHaveText(["General", "Storage"]);
   await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toHaveCount(0);
+  await categories.getByRole("link", { name: "Storage" }).press("Enter");
+  const notice = page.locator("#storage").getByRole("status");
+  await expect(notice).toHaveAttribute("data-state", "member");
+  await expect(notice).toBeVisible();
+  await expect(page.getByRole("button", { name: "Check all" })).toHaveCount(0);
   expect(unexpected).toEqual([]);
 });
 

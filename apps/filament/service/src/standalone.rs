@@ -2,6 +2,8 @@
 //! release mounts the common Host locally. Select the gate with each route
 //! group, never from a client-supplied URL prefix or a query parameter.
 
+use std::path::PathBuf;
+
 use axum::response::Redirect;
 use axum::routing::get;
 use axum::{Extension, Router};
@@ -25,6 +27,7 @@ pub async fn host(
     pool: HostPool,
     config: LocalConfig,
     home_assistant: HomeAssistantMonitor,
+    storage_path: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<LocalHost, StartError> {
     let web_index = crate::web::standalone_index(&settings.web_root).await?;
     let host = prepare_local(
@@ -38,16 +41,38 @@ pub async fn host(
     if let Some(code) = host.setup_code {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
-    let settings = settings_routes(
+    let routes = settings_routes(
         &host.identity,
         host.settings_key,
         Default::default(),
         home_assistant,
     );
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let routes = routes.merge(prism3d_host::storage::local_routes(
+        std::sync::Arc::new(prism3d_host::LocalIdentity::new(host.identity.clone())),
+        storage(&host.identity.pool, settings, storage_path).await,
+    ));
     Ok(LocalHost {
         identity: host.identity,
-        settings,
+        settings: routes,
     })
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(super) async fn storage(
+    host: &HostPool,
+    settings: &Settings,
+    storage_path: impl Fn(&str) -> Option<PathBuf>,
+) -> Option<prism3d_host::storage::Mount> {
+    let sqlite = host.sqlite().map(sqlx::SqlitePool::connect_options);
+    let volume = sqlite
+        .as_ref()
+        .map(|db| db.get_filename())
+        .or(match &settings.database {
+            crate::DatabaseConfig::Sqlite(path) => Some(path.as_path()),
+            crate::DatabaseConfig::Postgres(_) => None,
+        });
+    prism3d_host::storage::Mount::settings_only(volume, storage_path).await
 }
 
 pub fn routes(
