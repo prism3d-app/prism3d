@@ -53,7 +53,7 @@ class RequiredChecks(unittest.TestCase):
                     "inputs.reports-dir": "reports",
                     "github.run_id": "123",
                     "github.run_attempt": "2",
-                    "fromJSON(inputs.target).merge": "a" * 40,
+                    "fromJSON(inputs.target).commit": "a" * 40,
                     "fromJSON(inputs.target).base": "b" * 40,
                     "fromJSON(inputs.target).number": "17",
                 }
@@ -72,6 +72,12 @@ class RequiredChecks(unittest.TestCase):
                         "override_pr": "17",
                     },
                 )
+
+        notify = next(s for s in steps if s.get("with", {}).get("run_command") == "send-notifications")
+        self.assertEqual(
+            render(notify["with"]["override_commit"], {"fromJSON(inputs.target).commit": "a" * 40}),
+            "a" * 40,
+        )
 
 
 class EvidenceWorkflows(unittest.TestCase):

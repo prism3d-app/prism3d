@@ -139,8 +139,8 @@ def write_outputs(env: Mapping[str, str], values: Mapping[str, str]) -> None:
             print(f"{key}={value}", file=outputs)
 
 
-def index_merge(pr: MergeHead, root: Path, env: Mapping[str, str]) -> None:
-    """Give Codecov the tested tree's file list without checking out any PR files."""
+def index_merge(pr: MergeHead, root: Path, env: Mapping[str, str]) -> tuple[str, str]:
+    """Index the tested tree without checking it out, and return the merge and head tree IDs."""
     withheld = {"GITHUB_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_TOKEN", "ACTIONS_ID_TOKEN_REQUEST_URL"}
     git_env = {key: value for key, value in env.items() if key not in withheld}
     git = ["git", "-C", str(root)]
@@ -150,7 +150,7 @@ def index_merge(pr: MergeHead, root: Path, env: Mapping[str, str]) -> None:
         [
             *git,
             "fetch",
-            "--depth=1",
+            "--depth=2",
             "--filter=blob:none",
             "--no-tags",
             f"https://github.com/{REPOSITORY}.git",
@@ -161,6 +161,21 @@ def index_merge(pr: MergeHead, root: Path, env: Mapping[str, str]) -> None:
     if output([*git, "rev-parse", "FETCH_HEAD"], env=git_env).strip() != pr.merge:
         raise ToolError("Could not index the tested merge for Codecov")
     run([*git, "read-tree", pr.merge], env=git_env)
+    trees = [f"{sha}^{{tree}}" for sha in (pr.merge, pr.head)]
+    merge_tree, head_tree = output([*git, "rev-parse", *trees], env=git_env).split()
+    return merge_tree, head_tree
+
+
+def report_commit(pr: MergeHead, base: str, trees: tuple[str, str]) -> str:
+    """Codecov comments use the PR head. Only reuse merge LCOV for an identical comparison."""
+    merge_tree, head_tree = trees
+    if merge_tree == head_tree:
+        comparison = github.request(f"compare/{base}...{pr.head}?per_page=1&page=2")
+        if comparison["merge_base_commit"]["sha"] == base:
+            print(f"Codecov PR #{pr.number}: tested merge and PR head match; publishing coverage on {pr.head}")
+            return pr.head
+    print(f"Codecov PR #{pr.number}: publishing the tested merge only; update the branch for a Codecov comment")
+    return pr.merge
 
 
 def prepare(pr: MergeHead, env: Mapping[str, str]) -> str:
@@ -168,9 +183,10 @@ def prepare(pr: MergeHead, env: Mapping[str, str]) -> str:
     if not SHA.fullmatch(base):
         raise ValueError
     network = Path(env["RUNNER_TEMP"]) / "pr-coverage-tree"
-    index_merge(pr, network, env)
+    commit = report_commit(pr, base, index_merge(pr, network, env))
     return json.dumps(
         {
+            "commit": commit,
             "merge": pr.merge,
             "base": base,
             "head": pr.head,

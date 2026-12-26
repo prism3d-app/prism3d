@@ -8,7 +8,7 @@ inputs:
     description: Directory containing exactly one flag.lcov per selected flag
     required: true
   target:
-    description: Verified PR merge, parents, number and Git index directory as JSON; empty object for Main
+    description: Verified PR report commit, tested merge, parents, PR number and Git index as JSON; empty object for Main
     default: '{}'
 
 runs:
@@ -127,7 +127,7 @@ runs:
     - name: Wait for Codecov to merge the reports
       shell: bash
       env:
-        HEAD_SHA: ${{ fromJSON(inputs.target).merge || github.sha }}
+        HEAD_SHA: ${{ fromJSON(inputs.target).commit || github.sha }}
         COVERAGE_OWNERS: ${{ steps.reports.outputs.owners }}
       run: python3 -m tools.ci.coverage.codecov uploads
     - name: Check that the tested merge is still current before notification
@@ -148,4 +148,4 @@ runs:
         use_oidc: true
         fail_ci_if_error: true
         version: v11.4.0
-        override_commit: ${{ fromJSON(inputs.target).merge }}
+        override_commit: ${{ fromJSON(inputs.target).commit }}

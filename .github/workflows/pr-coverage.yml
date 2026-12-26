@@ -116,7 +116,7 @@ jobs:
           name: pr-coverage-${{ needs.collect.outputs.merge }}
           path: ${{ runner.temp }}/pr-coverage
           digest-mismatch: error
-      - name: Publish coverage for the tested merge
+      - name: Publish the verified PR coverage
         if: steps.fresh.outputs.target != ''
         uses: ./.github/actions/publish-coverage
         with:

@@ -16,6 +16,7 @@ from tools.process import ToolError, output
 from tools.workflows import load, step
 
 BASE, MERGE, HEAD = "a" * 40, "b" * 40, "c" * 40
+TREE = "e" * 40
 PR = Target(17, HEAD, MERGE, "d" * 32)
 REPORT = b"TN:\nSF:apps/printers/web/src/new.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n"
 RUN_OK = {"Result": "succeeded"}
@@ -44,6 +45,7 @@ class Publication(unittest.TestCase):
             "mergeable": True,
         }
         self.commit: github.Document = {"sha": MERGE, "parents": [{"sha": BASE}, {"sha": HEAD}]}
+        self.comparison: github.Document = {"merge_base_commit": {"sha": BASE}}
         self.statuses = [
             {
                 "state": "success",
@@ -66,7 +68,11 @@ class Publication(unittest.TestCase):
         self.enterContext(patch.object(resource, "setrlimit"))
 
     def request(self, path: str) -> github.Document:
-        return {"pulls/17": self.pull, f"git/commits/{MERGE}": self.commit}[path]
+        return {
+            "pulls/17": self.pull,
+            f"git/commits/{MERGE}": self.commit,
+            f"compare/{BASE}...{HEAD}?per_page=1&page=2": self.comparison,
+        }[path]
 
     def rwx(self, *args: str) -> str:
         match args:
@@ -200,7 +206,7 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.outputs(), {})
 
     def test_no_upload_or_notification_if_the_open_pr_changed(self) -> None:
-        with patch.object(pr_publish, "index_merge") as index:
+        with patch.object(pr_publish, "index_merge", return_value=(TREE, TREE)) as index:
             self.pull["merge_commit_sha"] = "0" * 40
             pr_publish.execute("prepare", self.env)
             index.assert_not_called()
@@ -211,6 +217,7 @@ class Publication(unittest.TestCase):
         self.assertEqual(
             json.loads(self.outputs()["target"]),
             {
+                "commit": HEAD,
                 "merge": MERGE,
                 "base": BASE,
                 "head": HEAD,
@@ -227,6 +234,15 @@ class Publication(unittest.TestCase):
         pr_publish.execute("current", self.env)
         self.assertEqual(self.outputs(), {})
 
+    def test_different_trees_or_merge_bases_can_only_publish_a_merge_report(self) -> None:
+        for tree, merge_base in (("f" * 40, BASE), (TREE, "0" * 40)):
+            with self.subTest(tree=tree, merge_base=merge_base):
+                self.comparison["merge_base_commit"] = {"sha": merge_base}
+                with patch.object(pr_publish, "index_merge", return_value=(TREE, tree)):
+                    pr_publish.execute("prepare", self.env)
+                target = json.loads(self.outputs()["target"])
+                self.assertEqual((target["commit"], target["head"], target["base"]), (MERGE, HEAD, BASE))
+
     def test_untrusted_workflow_cannot_collect_or_prepare(self) -> None:
         for command in ("collect", "prepare", "current"):
             with self.assertRaisesRegex(ToolError, "trusted main"):
@@ -240,11 +256,13 @@ class TreeIndex(unittest.TestCase):
         source = root / "source"
         output(["git", "init", "-q", str(source)])
         git = ["git", "-C", str(source)]
+        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.org"]
+        output([*git, *identity, "commit", "--allow-empty", "--no-gpg-sign", "-qm", "Base"])
         (source / "new.ts").write_text("export const measured = true;\n")
         output([*git, "add", "--", "new.ts"])
-        identity = ["-c", "user.name=Test", "-c", "user.email=test@example.org"]
         output([*git, *identity, "commit", "--no-gpg-sign", "-qm", "Source"])
-        sha = output([*git, "rev-parse", "HEAD"]).strip()
+        head, base, tree = output([*git, "rev-parse", "HEAD", "HEAD^", "HEAD^{tree}"]).split()
+        sha = output([*git, *identity, "commit-tree", tree, "-p", base, "-p", head, "-m", "Tested merge"]).strip()
         output([*git, "update-ref", "refs/pull/17/merge", sha])
         env = dict(os.environ) | {
             "GIT_CONFIG_COUNT": "2",
@@ -254,11 +272,11 @@ class TreeIndex(unittest.TestCase):
             "GIT_CONFIG_VALUE_1": "true",
         }
         destination = root / "index"
-        pr_publish.index_merge(MergeHead(17, HEAD, sha), destination, env)
+        self.assertEqual(pr_publish.index_merge(MergeHead(17, head, sha), destination, env), (tree, tree))
         self.assertEqual(output(["git", "-C", str(destination), "ls-files"]).splitlines(), ["new.ts"])
         self.assertEqual({path.name for path in destination.iterdir()}, {".git"})
         with self.assertRaisesRegex(ToolError, "Could not index"):
-            pr_publish.index_merge(MergeHead(17, HEAD, MERGE), root / "stale", env)
+            pr_publish.index_merge(MergeHead(17, head, MERGE), root / "stale", env)
 
 
 class Workflow(unittest.TestCase):

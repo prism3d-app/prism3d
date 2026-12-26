@@ -1536,10 +1536,13 @@ to an older one.
 The collector matches the tested merge and both parents against GitHub, then passes only
 validated owner LCOV to a separate GitHub OIDC job. That job checks out only trusted workflow
 code. It indexes the tested Git tree for Codecov's file list without checking out PR files.
-It uploads one report per selected owner to the **tested merge SHA**, with the PR number and
-exact first parent. This preserves line numbers when the head and merge trees differ. For
-partial uploads, the collector waits for complete coverage on that exact first parent so that
-unselected flags can carry forward.
+It uploads one report per selected owner, with the PR number and exact tested first parent.
+Codecov's native PR comment needs coverage on the **PR head SHA**. The publisher uses that
+SHA only if the head has the identical tested tree and its merge base is the tested first
+parent. If either differs, the publisher uploads to the tested merge SHA instead of
+misattributing coverage. For a native PR comment in that case, update the PR branch from
+`main` and rerun RWX. For partial uploads, the collector waits for complete coverage on that
+exact first parent so that unselected flags can carry forward.
 
 The publisher rechecks the open PR's merge before uploading and again before requesting
 evaluation after all selected reports are processed. Codecov posts the advisory comment
