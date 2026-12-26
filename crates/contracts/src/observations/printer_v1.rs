@@ -4,17 +4,36 @@
 use std::{future::Future, num::NonZeroU32, pin::Pin};
 
 use chrono::{DateTime, TimeDelta, Utc};
+use uuid::Uuid;
 
 use super::{
     capture_v1::Phase,
     measurements_v1::{
-        BindingScope, Finite, HistoryGrant, HistorySlice, Observation, ObservationId, ReadError,
-        Reading, TimeRange, WriteError,
+        BindingRevision, BindingScope, Capability, ChannelId, Finite, HistoryGrant, HistorySlice,
+        Observation, ObservationId, ReadError, Reading, Series, TimeRange, WriteError,
     },
 };
+use crate::machines::MachineId;
 
-mod series;
-pub use series::series;
+/// Printer channels share one dedicated source namespace. A new connection
+/// revision cannot reuse the previous generation, even at the same address.
+#[must_use]
+pub fn series(
+    machine: MachineId,
+    revision: BindingRevision,
+    capability: Capability,
+    channel: ChannelId,
+) -> Series {
+    let id = Uuid::from(machine);
+    let name = format!("prism3d:machines:printer-source:{id}");
+    Series {
+        source: Uuid::new_v5(&Uuid::NAMESPACE_URL, name.as_bytes()).into(),
+        generation: Uuid::from(revision).into(),
+        device: id.into(),
+        capability,
+        channel,
+    }
+}
 
 /// A channel in a fresh poll. Missing data may change the capture phase
 /// without submitting a reading. Only an explicit outage is `Unavailable`.

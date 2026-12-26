@@ -300,6 +300,9 @@ async fn a_replacement_with_the_same_filename_cannot_inherit_the_old_printers_gr
         .unwrap();
     assert_eq!(edited.status(), StatusCode::NO_CONTENT);
     common::listed_when(&w.app, WAIT, |p| p["bed_temp"] == 42.0).await;
+    // A live status is not an acknowledgement of the prior graph's
+    // retirement. Wait for the new generation's first accepted sample.
+    bed_when(&w.app, &id, |g| g["stats"]["now"] == 42.0).await;
     single_reading(&graph(&w.app, &id, "bed", "7d").await, 42.0, Some(65.0));
 }
 
