@@ -33,17 +33,38 @@ async function saved(page: Page, quota: string | null, warning: object) {
   });
 }
 
-test("a phone edits both warning units; a stale tab cannot overwrite the saved quota", async ({ page, context }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+async function configure(page: Page, edit: object) {
+  const catalog = await page.request.get(path);
+  expect(catalog.status()).toBe(200);
+  const { locations } = await catalog.json();
+  const { id, revision } = locations.find(({ kind }: { kind: string }) => kind === "local");
+  const response = await page.request.put(path, { data: { ...edit, id, revision } });
+  expect(response.status()).toBe(204);
+}
+
+async function openLocal(page: Page) {
   await page.goto("/settings?category=storage");
-  const local = "Workshop Library";
-  await action(page, local).press("Enter");
+  await action(page, "Workshop Library").press("Enter");
+}
+
+const quota = { action: "quota", bytes: "8589934592" };
+const percent = { kind: "percent", value: 20 };
+
+test("a hard quota persists in exact bytes", async ({ page }) => {
+  await configure(page, { action: "warning", warning: { kind: "off" } });
+  await configure(page, { action: "quota", bytes: null });
+  await openLocal(page);
   await editQuota(page, "8");
   await save(page, "Save quota");
-  await saved(page, "8589934592", { kind: "off" });
+  await saved(page, quota.bytes, { kind: "off" });
+});
+
+test("a stale tab cannot overwrite a newer warning by saving its quota", async ({ page, context }) => {
+  await configure(page, quota);
+  await configure(page, { action: "warning", warning: { kind: "off" } });
+  await openLocal(page);
   const stale = await context.newPage();
-  await stale.goto("/settings?category=storage");
-  await action(stale, local).click();
+  await openLocal(stale);
   await editQuota(stale, "12");
 
   await action(page, "Edit warning").click();
@@ -53,17 +74,34 @@ test("a phone edits both warning units; a stale tab cannot overwrite the saved q
   await save(stale, "Save quota", 409);
   await expect(stale.locator('[data-code="conflict"]')).toBeVisible();
   await stale.close();
-  await saved(page, "8589934592", { kind: "percent", value: 20 });
+  await saved(page, quota.bytes, percent);
+});
 
-  await page.reload();
-  await action(page, local).click();
+test("switching a percentage warning to GiB preserves the hard quota", async ({ page }) => {
+  await configure(page, quota);
+  await configure(page, { action: "warning", warning: percent });
+  await openLocal(page);
   await action(page, "Edit warning").click();
   await expect(page.getByRole("radio", { name: "Percent" })).toBeChecked();
   await page.getByRole("radio", { name: "GiB" }).check();
   await page.getByLabel("Warn at or below (GiB)").fill("1");
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await save(page, "Save warning");
-  await saved(page, "8589934592", { kind: "bytes", value: "1073741824" });
+  await saved(page, quota.bytes, { kind: "bytes", value: "1073741824" });
+});
+
+test("a phone fits the warning editor and its preview without horizontal scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openLocal(page);
+  await action(page, "Edit warning").click();
+  await page.getByRole("radio", { name: "GiB" }).check();
+  await page.getByLabel("Warn at or below (GiB)").fill("1");
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test("turning off a percentage warning allows clearing the last quota", async ({ page }) => {
+  await configure(page, quota);
+  await configure(page, { action: "warning", warning: percent });
+  await openLocal(page);
   await action(page, "Edit warning").click();
   await page.getByRole("radio", { name: "Off" }).check();
   await save(page, "Save warning");

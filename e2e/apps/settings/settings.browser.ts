@@ -53,7 +53,9 @@ test("Settings keeps platform categories without contributors and never probes S
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toHaveCount(0);
   await categories.getByRole("link", { name: "Storage" }).press("Enter");
-  await expect(page.getByText(/Only a workshop Admin can manage/)).toBeVisible();
+  const notice = page.locator("#storage").getByRole("status");
+  await expect(notice).toHaveAttribute("data-state", "member");
+  await expect(notice).toBeVisible();
   await expect(page.getByRole("button", { name: "Check all" })).toHaveCount(0);
   expect(unexpected).toEqual([]);
 });

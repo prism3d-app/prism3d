@@ -93,7 +93,13 @@ async function personalSettings(page: Page) {
   await expect(providers).toContainText(/no settings key/i);
   await expect(providers.getByRole("button", { name: "Add a provider" })).toBeEnabled();
   const categories = page.getByRole("navigation", { name: "Settings categories" });
-  await expect(categories.getByRole("link")).toHaveText(["General", "Filament", "Storage"]);
+  const listed = () =>
+    categories
+      .getByRole("link")
+      .evaluateAll((links: HTMLAnchorElement[]) =>
+        links.map((link) => new URL(link.href).searchParams.get("category")),
+      );
+  await expect.poll(listed).toEqual([null, "filament", "storage"]);
   await categories.getByRole("link", { name: "General" }).press("Tab");
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(filament).toBeFocused();

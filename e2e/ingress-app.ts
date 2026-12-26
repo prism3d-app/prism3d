@@ -448,7 +448,9 @@ test("a Member can maintain inventory from a phone, not administer integrations"
   await member.api(addresses, 403, { headers });
   await member.api("/api/storage/admin", 403, { headers });
   await page.getByRole("link", { name: "Storage", exact: true }).click();
-  await expect(page.getByText(/Only a workshop Admin can manage/)).toBeVisible();
+  const notice = page.locator("#storage").getByRole("status");
+  await expect(notice).toHaveAttribute("data-state", "member");
+  await expect(notice).toBeVisible();
   await expect(page.getByRole("button", { name: "Check all" })).toHaveCount(0);
   const data = { name: "Not permitted", network: "192.0.2.77" };
   await member.api(addresses, 403, { headers, method: "POST", data });
