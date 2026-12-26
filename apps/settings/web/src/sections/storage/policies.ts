@@ -58,8 +58,17 @@ export function policies(view: View) {
   );
 }
 
-const approval = html`<p data-impact="approval">Saving the rule cannot move data. It invalidates prior approvals.
-  Existing assignments require fresh approval in the owning app.</p>`;
+const approvalAdvice = {
+  "approvals-invalidated": "Prior approvals become invalid.",
+  "owner-reapproval": "Existing assignments require fresh approval in the owning app.",
+};
+
+function approval(view: View) {
+  return html`<p>Saving the rule cannot move data. ${Object.entries(approvalAdvice).map(
+    ([consequence, advice]) =>
+      html`<span role="note" id="${view.prefix}-${consequence}" data-consequence=${consequence}>${advice}</span> `,
+  )}</p>`;
+}
 
 function impact(view: View) {
   return card(
@@ -77,7 +86,7 @@ export function policyDetail(view: View, policy: Policy) {
       policy.name,
       html`
       <p>Saved policy · ${describe(view, policy)}</p>
-      ${approval}
+      ${approval(view)}
       ${unavailable(view)}
       <div class="settings-page-storage-actions">
         ${action(view, "Edit policy", edit(view, policy), true)}
@@ -176,10 +185,13 @@ export function reviewPolicy(view: View, { policy, draft }: Extract<Screen, { ki
       html`
       ${policy ? html`<p>Current: ${policy.name} · ${describe(view, policy)}</p>` : nothing}
       <p>Proposed: ${draft.name} · ${describe(view, draft)}</p>
-      ${approval}
+      ${approval(view)}
       ${ready ? nothing : html`<p role="alert" data-code="unavailable">Restore the unavailable destination before saving.</p>`}
       <div class="settings-page-storage-actions">
         <button type="button" data-action="primary" ?disabled=${view.busy || !ready}
+          aria-describedby=${Object.keys(approvalAdvice)
+            .map((key) => `${view.prefix}-${key}`)
+            .join(" ")}
           @click=${() => view.save({ action: "save_policy", ...draft, id: policy?.id ?? null, revision: policy?.revision ?? null })}>
           Save policy
         </button>

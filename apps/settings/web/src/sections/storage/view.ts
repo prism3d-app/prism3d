@@ -21,6 +21,10 @@ function overview(view: View) {
     ${policies(view)}`;
 }
 
+function moveCount(label: string, count: number) {
+  return html`<label>${label}: <output>${count}</output></label>`;
+}
+
 function moves(view: View, installed: readonly InstalledSettingsOwner[]) {
   const issues = view.data.locations.filter(blocked);
   const { transfers, project_moves } = view.data;
@@ -30,15 +34,21 @@ function moves(view: View, installed: readonly InstalledSettingsOwner[]) {
       html`
       ${
         project_moves
-          ? html`<p>Whole projects · Current approvals</p>
-          <p data-moves="projects">Waiting: ${project_moves.waiting} · Copy admitted: ${project_moves.admitted} ·
-            Blocked: ${project_moves.blocked} · Incomplete: ${project_moves.incomplete} · Switched: ${project_moves.switched}</p>`
+          ? html`<p><span id="${view.prefix}-projects">Whole projects</span> · Current approvals</p>
+          <div role="group" aria-labelledby="${view.prefix}-projects">
+            ${moveCount("Waiting", project_moves.waiting)} · ${moveCount("Copy admitted", project_moves.admitted)} ·
+            ${moveCount("Blocked", project_moves.blocked)} · ${moveCount("Incomplete", project_moves.incomplete)} ·
+            ${moveCount("Switched", project_moves.switched)}
+          </div>`
           : nothing
       }
       ${
         transfers
-          ? html`<p data-moves="objects">Individual objects · Awaiting switch: ${transfers.pending} · Switched: ${transfers.switched}</p>
-            <p data-moves="readers">Active storage readers: ${transfers.readers}</p>`
+          ? html`<div role="group" aria-labelledby="${view.prefix}-objects">
+            <span id="${view.prefix}-objects">Individual objects</span> · ${moveCount("Awaiting switch", transfers.pending)} ·
+            ${moveCount("Switched", transfers.switched)}
+          </div>
+          <p>${moveCount("Active storage readers", transfers.readers)}</p>`
           : nothing
       }
       <p>Check progress and incomplete moves in the owning app. A copy is not a completed move.</p>

@@ -152,7 +152,7 @@ function policy(value: unknown): Policy {
 
 function root(value: unknown) {
   const key = label(value);
-  requireValid(!/[/\\]/.test(key) && key !== "." && key !== "..");
+  requireValid(!/[/\\]/.test(key));
   return key;
 }
 

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import {
   bucket,
   cleanup,
@@ -73,6 +73,19 @@ test("empty standalone storage has no project default or configuration the opera
   await screen.findByRole("button", { name: "Cancel" });
   expect(screen.queryByRole("button", { name: "Approved mount" })).toBeNull();
   expect(screen.queryByRole("button", { name: "S3-compatible bucket" })).toBeNull();
+});
+
+test.each([".", ".."])("root alias %s loads alongside other destinations and is submitted unchanged", async (root) => {
+  const { writes } = open({ ...data, roots: [...data.roots, root] });
+  await screen.findByRole("button", { name: local.name });
+  await click("Add destination");
+  await click("Approved mount");
+  await screen.findByRole("option", { name: root });
+  enter("Name", "Share");
+  pick("Folder", root);
+  await submit("Check and save");
+  await state("saved");
+  expect(writes()).toEqual([{ action: "add_filesystem", name: "Share", root }]);
 });
 
 test("mount setup retains the approved choice and name after a failed check, then reloads the actual result", async () => {
@@ -157,7 +170,11 @@ test("rotation does not expose saved credentials or retain rejected keys, and do
   enter("New secret key", "new-secret");
   await submit("Test and save");
   await state("saving");
-  await submit("Test and save");
+  const saving = screen.getByRole<HTMLButtonElement>("button", { name: "Test and save" });
+  expect(saving.disabled).toBe(true);
+  // Exercise the busy handler even if a second submit event bypasses the disabled button.
+  if (!saving.form) throw new Error("Expected a credential form");
+  fireEvent.submit(saving.form);
   expect(key.value).toBe("");
   pending.resolve({ status: 204 });
   await state("saved");
@@ -289,16 +306,40 @@ test("move status distinguishes incomplete copies from switches and refreshes th
   const project_moves = { waiting: 2, admitted: 1, blocked: 3, incomplete: 5, switched: 6 };
   const { api } = open({ ...data, transfers, project_moves });
   await click("Move status");
-  const region = await screen.findByRole("region", { name: "Move status" });
-  const counts = (group: string) => region.querySelector(`[data-moves=${group}]`)?.textContent?.match(/\d+/g);
-  expect(counts("projects")).toEqual(["2", "1", "3", "5", "6"]);
-  expect(counts("objects")).toEqual(["4", "0"]);
-  expect(counts("readers")).toEqual(["12"]);
-  api.route(`GET ${path}`, { body: { ...data, transfers: { pending: 3, switched: 1, readers: 0 } } });
+  const moves = within(await screen.findByRole("region", { name: "Move status" }));
+  const count = (name: string, group?: string) => {
+    const scope = group ? within(moves.getByRole("group", { name: group })) : moves;
+    const value = scope.getByRole("status", { name: `${name}:` }).textContent?.trim();
+    expect(value).toBeTruthy();
+    return Number(value);
+  };
+  const totals = () => ({
+    project_moves: {
+      waiting: count("Waiting", "Whole projects"),
+      admitted: count("Copy admitted", "Whole projects"),
+      blocked: count("Blocked", "Whole projects"),
+      incomplete: count("Incomplete", "Whole projects"),
+      switched: count("Switched", "Whole projects"),
+    },
+    transfers: {
+      pending: count("Awaiting switch", "Individual objects"),
+      switched: count("Switched", "Individual objects"),
+      readers: count("Active storage readers"),
+    },
+  });
+  expect(totals()).toEqual({ project_moves, transfers });
+  const refreshed = {
+    project_moves: { waiting: 1, admitted: 2, blocked: 0, incomplete: 4, switched: 10 },
+    transfers: { pending: 3, switched: 1, readers: 0 },
+  };
+  api.route(`GET ${path}`, { body: { ...data, ...refreshed } });
   await click("Check again");
-  await waitFor(() => expect(counts("objects")).toEqual(["3", "1"]));
-  expect(counts("readers")).toEqual(["0"]);
-  expect(counts("projects")).toBeUndefined();
+  await state("checked");
+  expect(totals()).toEqual(refreshed);
+  api.route(`GET ${path}`, { body: { ...data, transfers } });
+  await click("Check again");
+  await state("checked");
+  expect(moves.queryByRole("group", { name: "Whole projects" })).toBeNull();
 });
 
 test.each([401, 403])("on %i during an edit no cached data or operations remain", async (status) => {
@@ -327,6 +368,7 @@ test("a check outage retains disabled readings but an access failure hides them"
 
 test.each([
   { roots: ["/private"] },
+  { roots: ["folder\\private"] },
   { locations: [{ ...local, capacity: { ...local.capacity, free_bytes: 5 } }] },
   { policies: [{ ...data.policies[0], transition: {} }] },
 ])("invalid storage data is rejected before display and a later read can recover", async (invalid) => {

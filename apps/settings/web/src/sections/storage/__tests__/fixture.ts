@@ -6,7 +6,7 @@ import type { SectionContext, SettingsSession } from "../../../../../../../share
 import type { Capacity, Destination, Policy, StorageSettings } from "../api";
 import { SettingsStorage } from "../section";
 
-export { click, enter, submit } from "../../sign-in/__tests__/fixture";
+export { click, click as submit, enter } from "../../sign-in/__tests__/fixture";
 
 export const capacity: Capacity = {
   charged_bytes: "85899345920",

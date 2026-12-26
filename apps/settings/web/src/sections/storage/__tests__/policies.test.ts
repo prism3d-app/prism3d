@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
-import { screen, waitFor } from "@testing-library/dom";
+import { screen, waitFor, within } from "@testing-library/dom";
+import { json, listOf, record } from "../../sign-in/session";
 import {
   bucket,
   capacity,
@@ -111,34 +112,61 @@ test("a stale default edit cannot overwrite a newer Library decision", async () 
   expect(writes()[1]).toEqual({ action: "make_default", id: local.id, revision: "new" });
 });
 
-test("new projects default only offers verified destinations with budget and invalidates the Library caches", async () => {
+test("new projects default only offers verified destinations with budget", async () => {
   const full = { ...local, id: "full", name: "No budget", capacity: { ...capacity, available_bytes: "0" } };
-  const { api, runtime, writes } = open({ ...data, locations: [local, mount, bucket, full] });
+  const { element, writes } = open({ ...data, locations: [local, mount, bucket, full] });
+  await click("New projects");
+  await screen.findByRole("combobox", { name: "Destination" });
+  const unavailable = screen.getAllByRole<HTMLOptionElement>("option").filter((option) => option.disabled);
+  expect(unavailable.map((option) => option.value)).toEqual([mount.id, full.id]);
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Make default" });
+  expect(save.disabled).toBe(true);
+  pick("Destination", local.id);
+  await element.updateComplete;
+  expect(save.disabled).toBe(true);
+  pick("Destination", bucket.id);
+  await element.updateComplete;
+  expect(save.disabled).toBe(false);
+  expect(writes()).toEqual([]);
+});
+
+test("saving the new project default updates both retained Library readers", async () => {
+  const { api, runtime, writes } = open();
+  let defaultId = local.id;
+  api.route(`PUT ${path}`, () => {
+    defaultId = bucket.id;
+    return { status: 204 };
+  });
+  const retained: Record<string, unknown> = {};
   const readers = ["settings", "destinations"].map((resource) => {
     const key = `storage/${resource}`;
-    api.route(`GET /api/projects/${key}`, { body: [] });
+    api.route(`GET /api/projects/${key}`, () => ({
+      body: { locations: [local, bucket].map(({ id }) => ({ id, is_default: id === defaultId })) },
+    }));
     return runtime.watch(
-      { owner: { id: "projects" }, key: ["storage", resource], read: ({ request }) => request(key) },
-      () => {},
+      {
+        owner: { id: "projects" },
+        key: ["storage", resource],
+        async read({ request }) {
+          const snapshot = await json(await request(key));
+          if (!record(snapshot) || !listOf(snapshot["locations"], record)) throw new Error("Invalid Library snapshot");
+          return snapshot["locations"].find((item) => item["is_default"])?.["id"];
+        },
+      },
+      (value) => {
+        if (value.status === "ready") retained[resource] = value.data;
+      },
     );
   });
   try {
+    await waitFor(() => expect(retained).toEqual({ settings: local.id, destinations: local.id }));
     await click("New projects");
     await screen.findByRole("combobox", { name: "Destination" });
-    const unavailable = screen.getAllByRole<HTMLOptionElement>("option").filter((option) => option.disabled);
-    expect(unavailable.map((option) => option.value)).toEqual([mount.id, full.id]);
-    const submit = screen.getByRole<HTMLButtonElement>("button", { name: "Make default" });
-    expect(submit.disabled).toBe(true);
-    pick("Destination", local.id);
-    await waitFor(() => expect(submit.disabled).toBe(true));
     pick("Destination", bucket.id);
-    await waitFor(() => expect(submit.disabled).toBe(false));
-    expect(writes()).toEqual([]);
     await click("Make default");
     await state("saved");
     expect(writes()).toEqual([{ action: "make_default", id: bucket.id, revision: "projects-2" }]);
-    expect(api.sent("GET", "/api/projects/storage/destinations")).toHaveLength(2);
-    expect(api.sent("GET", "/api/projects/storage/settings")).toHaveLength(2);
+    await waitFor(() => expect(retained).toEqual({ settings: bucket.id, destinations: bucket.id }));
   } finally {
     for (const reader of readers) reader.unsubscribe();
   }
@@ -151,9 +179,13 @@ test("reviewing a new policy includes approval impact, never exposes private con
   enter("Name", "Keep local");
   pick("Initial destination", local.id);
   await submit("Review policy");
-  const impact = await screen.findByRole("region", { name: "Review policy" });
+  const review = within(await screen.findByRole("region", { name: "Review policy" }));
   expect(screen.getByRole("region", { name: "Existing content" })).toBeTruthy();
-  expect(impact.querySelector("[data-impact=approval]")?.textContent?.trim().length).toBeGreaterThan(0);
+  const notes = review.getAllByRole("note");
+  expect(notes.map((note) => note.dataset["consequence"])).toEqual(["approvals-invalidated", "owner-reapproval"]);
+  for (const note of notes) expect(note.textContent?.trim().length).toBeGreaterThan(0);
+  const description = notes.map((note) => note.textContent?.trim()).join(" ");
+  expect(review.getByRole("button", { name: "Save policy", description })).toBeTruthy();
   expect(document.body.textContent).not.toContain("secret-file.3mf"); // allow-text-assert: no private project data
   expect(writes()).toEqual([]);
   await click("Back");

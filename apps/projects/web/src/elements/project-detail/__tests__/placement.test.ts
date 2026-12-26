@@ -89,20 +89,26 @@ test("a lost withdrawal acknowledgement checks for a replacement without retryin
   expect(sent("POST", path).map((r) => r.body)).toEqual([{ action: "withdraw", operation: "abc" }]);
 });
 
-test("a no-transition rule offers stay, but another rule's response cannot enable approval", async () => {
+test("a no-transition rule offers stay", async () => {
   const local = { ...rule, transition: null };
-  const { click, state, ui, route } = await open({ ...empty, policies: [local] });
+  const { click, state, route } = await open({ ...empty, policies: [local] });
   await click("Choose policy");
   route(write, { body: { ...assessment, rule: local, impact: { kind: "stay" } } });
   await click(/Local first/);
   await state("stay");
-  await click("Cancel");
-  await click("Choose policy");
-  route(write, { body: { ...assessment, rule: offline } });
-  await click(/Local first/);
-  await state("failed");
-  expect(ui.queryByRole("button", { name: "Approve placement" })).toBeNull();
 });
+
+test.each([{ id: "other" }, { revision: "older" }])(
+  "a preview with a mismatched %j cannot enable approval",
+  async (mismatch) => {
+    const { click, state, ui, route } = await open();
+    await click("Choose policy");
+    route(write, { body: { ...assessment, rule: { ...rule, ...mismatch } } });
+    await click(/Local first/);
+    await state("failed");
+    expect(ui.queryByRole("button", { name: "Approve placement" })).toBeNull();
+  },
+);
 
 test("a writer reviews the entire estimate and approves only the server's reviewed selection", async () => {
   const { click, state, ui, route, sent } = await open();
