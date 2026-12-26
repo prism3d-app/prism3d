@@ -22,6 +22,7 @@ pub(super) async fn watch(
     changes: Changes,
     mut cursor: i64,
     mut nudges: broadcast::Receiver<Uuid>,
+    mut samples: Option<broadcast::Receiver<(Uuid, Uuid)>>,
 ) {
     let mut ticks = tokio::time::interval(GATHER);
     ticks.set_missed_tick_behavior(MissedTickBehavior::Skip);
@@ -40,9 +41,34 @@ pub(super) async fn watch(
                     };
                     heap.missed = true;
                 }
+                if let Some(samples) = &mut samples {
+                    gather_samples(&source, samples, &mut heap);
+                }
                 if heap != Heap::default() {
                     changes.send(source.message(std::mem::take(&mut heap)).await);
                 }
+            }
+        }
+    }
+}
+
+fn gather_samples(
+    source: &Source,
+    samples: &mut broadcast::Receiver<(Uuid, Uuid)>,
+    heap: &mut Heap,
+) {
+    // Ignore any journal entries from legacy readings in this configuration.
+    heap.sampled.clear();
+    for _ in 0..samples.len() {
+        match samples.try_recv() {
+            Ok((id, revision)) => {
+                if source.sessions.watched_revision(id) == Some(revision) {
+                    heap.add(Heard::Sampled(id));
+                }
+            }
+            Err(_) => {
+                heap.add(Heard::Missed);
+                break;
             }
         }
     }

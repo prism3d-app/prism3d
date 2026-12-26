@@ -125,6 +125,7 @@ mod coverage;
 mod dryer;
 pub(crate) mod policy;
 mod read;
+mod reclaim;
 mod record;
 mod retention;
 mod start;
@@ -172,18 +173,31 @@ struct Journal {
     floor: i64,
     retained: i64,
     last: i64,
+    // Paired dryer journals never release receipts.
+    #[sqlx(default)]
+    reclaimed: i64,
 }
 
 impl Journal {
     // Positions are positive and unique within a series. Count and maximum
     // together prove that no receipt in the expected prefix is missing.
     fn complete_through(&self, expected: i64) -> bool {
-        self.retained == expected && self.last == expected
+        if self.reclaimed == 0 {
+            return self.retained == expected && self.last == expected;
+        }
+        // Only replay can discount exact, committed graph-only deletions.
+        // An append checks tail - 1 and must still prove an intact prefix.
+        expected == self.tail
+            && self.last <= expected
+            && self.retained.checked_add(self.reclaimed) == Some(expected)
     }
 }
 
 fn totals(series: Series) -> SelectStatement {
-    journal_totals(series_row(series), SAMPLES, "series_id")
+    let counts = series_row(series).column("reclaimed").take();
+    journal_totals(counts, SAMPLES, "series_id")
+        .expr_as(Expr::col("reclaimed").max().if_null(0_i64), "reclaimed")
+        .take()
 }
 
 fn journal_totals(

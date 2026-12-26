@@ -21,6 +21,10 @@ use uuid::Uuid;
 mod durable;
 #[path = "capture/host.rs"]
 mod host;
+#[path = "capture/printers.rs"]
+mod printers;
+#[path = "capture/workload.rs"]
+mod workload;
 use host::Host;
 
 fn id<T: From<Uuid>>(n: u128) -> T {

@@ -25,7 +25,7 @@ use super::camera::Cameras;
 use super::drying::Drying;
 use super::errors;
 use super::finish_photo::{self, Finish};
-use super::history::{self, History, unix_now};
+use super::history::History;
 use super::jobs::Jobs;
 use super::pictures::Pictures;
 use super::plate_image::Fetched;
@@ -299,7 +299,7 @@ impl Session {
             let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
             // Retire the previous job's pictures before the new status can be read.
             let finished = self.settle_photos(&update);
-            self.keep(&update).await;
+            self.keep(&update, observed_at).await;
             let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
@@ -349,19 +349,6 @@ impl Session {
             StatusError::Unreachable => "printer stopped answering",
         };
         tracing::warn!(printer = %self.id, address = %self.printer.address, "{reason}");
-    }
-
-    /// Only the registered task may retire the last plate image or add a sample.
-    /// Keep the registration locked through both changes, never through I/O.
-    async fn keep(&mut self, update: &PrinterStatus) {
-        let sample = {
-            let tasks = self.tasks.lock().expect("printer sessions");
-            Self::is_current(&tasks, self.id).then(|| {
-                self.fetched.observe(&self.plate_images, self.id, update);
-                self.history.note(self.id, update, unix_now())
-            })
-        };
-        history::keep(&self.pool, &self.printer, sample.flatten()).await;
     }
 
     /// Whether this task is still the one registered for its printer.

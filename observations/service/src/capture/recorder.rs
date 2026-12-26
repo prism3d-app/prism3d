@@ -107,6 +107,7 @@ impl Capture {
             at,
             enabled,
             resume: false,
+            registrations: Vec::new(),
         }
     }
 }
@@ -161,6 +162,7 @@ impl Recorder {
         let (grant, stream) = self.capture.registration(series, consumers, phase, at)?;
         let mut window = self.capture.window(series, phase, at);
         window.resume = !self.capture.streams.contains_key(&series);
+        window.registrations = stream.consumers.iter().map(|c| c.scope.into()).collect();
         self.epoch = self.store.control(self.epoch, None, &[window]).await?;
         self.capture.streams.insert(series, stream);
         self.capture.advance();
@@ -215,6 +217,7 @@ impl Recorder {
             at,
             enabled: Selection::new(),
             resume: false,
+            registrations: Vec::new(),
         };
         self.epoch = self.store.control(self.epoch, None, &[window]).await?;
         self.capture.retire(series);
@@ -232,6 +235,17 @@ impl Recorder {
         grant: &ProducerGrant,
         input: Observation,
     ) -> Result<Receipt, WriteError> {
+        self.record(grant, input).await.map(|(receipt, _)| receipt)
+    }
+
+    /// Detector and archive commits are not graph invalidations.
+    pub(crate) async fn record(
+        &mut self,
+        grant: &ProducerGrant,
+        input: Observation,
+    ) -> Result<(Receipt, bool), WriteError> {
+        use prism3d_contracts::observations::capture_v1::Purpose;
+
         let limit = self.capture.buffer_limit;
         let stream = self.capture.authorized_stream(grant, input)?;
         let mut staged = stream.clone();
@@ -245,6 +259,9 @@ impl Recorder {
         if receipt == Receipt::Committed {
             let _ = self.notices.send(input.series);
         }
-        Ok(receipt)
+        Ok((
+            receipt,
+            receipt == Receipt::Committed && selected.contains(&Purpose::History),
+        ))
     }
 }

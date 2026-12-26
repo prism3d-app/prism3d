@@ -929,6 +929,8 @@ macro_rules! both {
 mod graph;
 #[path = "measurements/retention.rs"]
 mod retention;
+#[path = "measurements/tiers.rs"]
+mod tiers;
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
 both!(

@@ -1,11 +1,14 @@
 //! Expire a graph independently of the shared observation and replay journal.
 
-use chrono::DateTime;
+use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{BindingScope, Resource};
-use sea_query::{Expr, ExprTrait, InsertStatement, OnConflict, Query};
+use sea_query::{Expr, ExprTrait, InsertStatement, OnConflict, Query, UnionType};
 use uuid::Uuid;
 
-use super::{Failure, Mode, RETENTION, Store, Transaction, capability, write::Error};
+use super::{
+    Failure, Mode, RETENTION, Store, Transaction, capability, series_row,
+    write::{self, Error},
+};
 use crate::{GraphBinding, GraphExpiry};
 
 fn key(binding: GraphBinding) -> [(&'static str, Expr); 8] {
@@ -27,6 +30,31 @@ fn key(binding: GraphBinding) -> [(&'static str, Expr); 8] {
 }
 
 const BOUNDARY: [&str; 2] = ["keep_seconds", "keep_nanos"];
+
+// Retain the union of registrations, even across rebindings and restarts.
+// A pre-existing expiry (including Clear) must survive registration.
+pub(super) async fn register(tx: &mut Transaction, binding: GraphBinding) -> Result<(), Error> {
+    let fields = key(binding);
+    let columns = fields.iter().map(|(name, _)| *name);
+    let conflict = OnConflict::columns(columns.clone())
+        .value("registered", true)
+        .to_owned();
+    let initial = [
+        Expr::val(DateTime::<Utc>::MIN_UTC.timestamp()),
+        Expr::val(0_i32),
+        Expr::val(true),
+    ];
+    let insert = Query::insert()
+        .into_table(RETENTION)
+        .columns(columns.chain(BOUNDARY).chain(["registered"]))
+        .values_panic(fields.into_iter().map(|(_, value)| value).chain(initial))
+        .on_conflict(conflict)
+        .take();
+    with_backend!(tx, |conn, builder| {
+        execute!(*conn, builder, insert);
+    });
+    Ok(())
+}
 
 fn advance(binding: GraphBinding, expiry: GraphExpiry) -> InsertStatement {
     let fields = key(binding);
@@ -65,11 +93,32 @@ impl Store {
         expiry: GraphExpiry,
     ) -> Result<bool, Error> {
         let statement = advance(binding, expiry);
-        with_backend!(self.begin(Mode::Write).await?, |mut tx, builder| {
+        let mut tx = self.begin(Mode::Write).await?;
+        // Expiry can precede registration, but once the source exists a new
+        // binding's expiry must be ordered with the release inventory check.
+        write::lock_generation(&mut tx, binding.series).await?;
+        with_backend!(tx, |mut tx, builder| {
             let changed = execute!(tx, builder, statement);
             tx.commit().await?;
             Ok(changed == 1)
         })
+    }
+}
+
+pub(super) fn cutoff(seconds: i64, nanos: i32) -> Result<DateTime<Utc>, sqlx::Error> {
+    u32::try_from(nanos)
+        .ok()
+        .and_then(|n| DateTime::from_timestamp(seconds, n))
+        .ok_or_else(|| sqlx::Error::Decode("invalid graph retention boundary".into()))
+}
+
+pub(super) fn expiry(seconds: Option<i64>, nanos: Option<i32>) -> Result<GraphExpiry, sqlx::Error> {
+    match (seconds, nanos) {
+        (None, None) => Ok(GraphExpiry::Clear),
+        (Some(s), Some(n)) => Ok(GraphExpiry::Before(cutoff(s, n)?)),
+        _ => Err(sqlx::Error::Decode(
+            "partial graph retention boundary".into(),
+        )),
     }
 }
 
@@ -84,19 +133,22 @@ pub(super) async fn retained(
     for (name, value) in key(scope.into()) {
         query.and_where(Expr::col(name).eq(value));
     }
-    let row: Option<(Option<i64>, Option<i32>)> = with_backend!(tx, |conn, builder| {
-        fetch!(*conn, builder, query, fetch_optional)
+    // Even a new grant without its own retention row must see Expired,
+    // not apparently complete history with silently missing samples.
+    let released = series_row(scope.series)
+        .columns(["released_seconds", "released_nanos"])
+        .and_where(Expr::col("released_seconds").is_not_null())
+        .take();
+    query.union(UnionType::All, released);
+    // Each side is an exact key lookup, at most two rows in one round trip.
+    let rows: Vec<(Option<i64>, Option<i32>)> = with_backend!(tx, |conn, builder| {
+        fetch!(*conn, builder, query, fetch_all)
     });
-    match row {
-        None => Ok(Some(scope)),
-        Some((None, None)) => Ok(None),
-        Some((seconds, nanos)) => {
-            let cutoff = seconds
-                .zip(nanos)
-                .and_then(|(s, n)| DateTime::from_timestamp(s, n.try_into().ok()?))
-                .ok_or_else(|| sqlx::Error::Decode("invalid graph retention boundary".into()))?;
-            scope.from = std::cmp::max(scope.from, cutoff);
-            Ok(Some(scope))
+    for (seconds, nanos) in rows {
+        match expiry(seconds, nanos)? {
+            GraphExpiry::Clear => return Ok(None),
+            GraphExpiry::Before(at) => scope.from = std::cmp::max(scope.from, at),
         }
     }
+    Ok(Some(scope))
 }

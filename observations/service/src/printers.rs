@@ -1,0 +1,313 @@
+//! Installation-side adapter for dedicated printer sensors. The release
+//! retains the concrete handle and gives Machines only `PrinterGraphs`.
+
+use std::{
+    collections::HashMap,
+    num::{NonZeroU16, NonZeroU32},
+    sync::Arc,
+};
+
+use chrono::{DateTime, TimeDelta, Utc};
+use prism3d_contracts::{
+    host::identity_v1::{Caller, Identity},
+    observations::{
+        capture_v1::{Consumer, Phase, PolicyError, Revision, Settings},
+        measurements_v1::{
+            BindingScope, Capability, HistoryAccess, HistoryGrant, Observation, ProducerGrant,
+            ReadError, Resource, Series, TimeRange, WriteError,
+        },
+        printer_v1::{Graph, Input, PrinterGraphs, Reply, series},
+    },
+};
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+use crate::{
+    GraphExpiry, GraphPolicy, Observations, PrinterRelease, TieredReader,
+    capture::{CaptureError, Recorder},
+};
+
+/// One recorder for the installation, serialized with policy edits and
+/// retirement. Reads use separate owner snapshots, never the sampler lock.
+pub struct PrinterHistory {
+    owner: Arc<Observations>,
+    capture: Mutex<Active>,
+    reader: TieredReader,
+    policy: GraphPolicy,
+    overrides: HashMap<Series, GraphPolicy>,
+}
+
+struct Active {
+    recorder: Recorder,
+    channels: HashMap<Series, Channel>,
+}
+
+struct Channel {
+    grant: ProducerGrant,
+    scope: BindingScope,
+    phase: Phase,
+    expired_at: Option<DateTime<Utc>>,
+}
+
+impl Observations {
+    /// Bind a trusted Machines issuer to a fresh process-local sampler.
+    /// Reopen the saved policy, never install an implicit recording default.
+    ///
+    /// # Errors
+    /// Refuse unavailable, corrupt or mismatched owner state.
+    pub async fn printer_history(
+        self: &Arc<Self>,
+        access: HistoryAccess,
+        identity: Arc<dyn Identity>,
+        buffer_limit: NonZeroU16,
+        policy: GraphPolicy,
+    ) -> Result<Arc<PrinterHistory>, ReadError> {
+        let recorder = self.recorder(identity, buffer_limit).await?;
+        Ok(Arc::new(PrinterHistory {
+            owner: self.clone(),
+            reader: self.tiered_reader(access),
+            policy,
+            overrides: HashMap::new(),
+            capture: Mutex::new(Active {
+                recorder,
+                channels: HashMap::new(),
+            }),
+        }))
+    }
+}
+
+fn dedicated(scope: BindingScope) -> Result<Series, WriteError> {
+    let Resource::Machine(machine) = scope.resource else {
+        return Err(WriteError::Forbidden);
+    };
+    let s = scope.series;
+    if scope.until.is_some()
+        || !matches!(s.capability, Capability::Temperature | Capability::FanSpeed)
+        || s != series(machine, scope.revision, s.capability, s.channel)
+    {
+        return Err(WriteError::Forbidden);
+    }
+    Ok(s)
+}
+
+impl PrinterHistory {
+    /// Supply trusted per-series age policies at composition, before sharing
+    /// this handle. An override never reopens an expired boundary.
+    pub fn set_policy(&mut self, series: Series, policy: GraphPolicy) {
+        self.overrides.insert(series, policy);
+    }
+
+    fn policy(&self, series: Series) -> &GraphPolicy {
+        self.overrides.get(&series).unwrap_or(&self.policy)
+    }
+
+    /// Read current settings through the registered Host authority.
+    ///
+    /// # Errors
+    /// Refuse a caller without current administration rights.
+    pub async fn settings(&self, caller: &Caller) -> Result<Settings, PolicyError> {
+        self.capture
+            .lock()
+            .await
+            .recorder
+            .policy()
+            .settings(caller)
+            .await
+    }
+
+    /// Commit an approved capture edit between inputs.
+    ///
+    /// # Errors
+    /// Reject denied or stale edits and unverified owner state.
+    pub async fn apply(
+        &self,
+        caller: &Caller,
+        edit: Settings,
+        at: DateTime<Utc>,
+    ) -> Result<Revision, CaptureError> {
+        self.capture
+            .lock()
+            .await
+            .recorder
+            .apply(caller, edit, at)
+            .await
+    }
+
+    async fn start(
+        &self,
+        active: &mut Active,
+        input: Input,
+        phase: Phase,
+    ) -> Result<(), WriteError> {
+        let scope = input.scope;
+        let s = scope.series;
+        let previous = self
+            .owner
+            .active_generation(s.source)
+            .await
+            .map_err(|_| WriteError::Unavailable)?;
+        if previous != Some(s.generation) {
+            // An edit retires all live channels first. Never let an input
+            // for a different revision displace a running producer.
+            if active.channels.keys().any(|old| old.source == s.source) {
+                return Err(WriteError::StaleSource);
+            }
+            self.owner
+                .activate(s.source, previous, s.generation)
+                .await?;
+        }
+        let consumer = Consumer {
+            scope,
+            requirements: Vec::new(),
+        };
+        let grant = active
+            .recorder
+            .register(s, vec![consumer], phase, input.at)
+            .await?;
+        active.channels.insert(
+            s,
+            Channel {
+                grant,
+                scope,
+                phase,
+                expired_at: None,
+            },
+        );
+        Ok(())
+    }
+
+    async fn accept(&self, input: Input) -> Result<bool, WriteError> {
+        let s = dedicated(input.scope)?;
+        if !input.scope.contains(input.at) {
+            return Err(WriteError::Forbidden);
+        }
+        let mut active = self.capture.lock().await;
+        if !active.channels.contains_key(&s) {
+            // On a cold start silence cannot establish an idle/printing
+            // policy. Registration will mark the interruption on recovery.
+            let Some(phase) = input.phase else {
+                return Ok(false);
+            };
+            self.start(&mut active, input, phase).await?;
+        }
+        let Active { channels, recorder } = &mut *active;
+        let channel = channels.get_mut(&s).ok_or(WriteError::Forbidden)?;
+        if input.scope != channel.scope {
+            return Err(WriteError::Forbidden);
+        }
+        if let Some(phase) = input.phase
+            && phase != channel.phase
+        {
+            recorder
+                .transition(&channel.grant, s, phase, input.at)
+                .await?;
+            channel.phase = phase;
+        }
+        let changed = self.expire(channel, input.at).await?;
+        let Some(reading) = input.reading else {
+            return Ok(changed);
+        };
+        let observation = Observation {
+            series: s,
+            observed_at: input.at,
+            id: input.id,
+            reading,
+        };
+        let (_, graphed) = recorder.record(&channel.grant, observation).await?;
+        Ok(changed || graphed)
+    }
+
+    async fn expire(&self, channel: &mut Channel, at: DateTime<Utc>) -> Result<bool, WriteError> {
+        // Keep expiry work off the two-second poll path. Shorter policies
+        // still get at least one pass per retention interval.
+        const CADENCE: TimeDelta = TimeDelta::minutes(1);
+        let policy = self.policy(channel.scope.series);
+        let Some(keep) = policy.retention() else {
+            return Ok(false);
+        };
+        if at - channel.scope.from < keep
+            || channel
+                .expired_at
+                .is_some_and(|last| at - last < keep.min(CADENCE))
+        {
+            return Ok(false);
+        }
+        let advanced = self
+            .owner
+            .tick_expiry(channel.scope.into(), policy, at)
+            .await?;
+        channel.expired_at = Some(at);
+        Ok(advanced)
+    }
+
+    async fn close(&self, scope: BindingScope, at: DateTime<Utc>) -> Result<(), WriteError> {
+        let s = dedicated(scope)?;
+        let mut active = self.capture.lock().await;
+        let old: Vec<_> = active
+            .channels
+            .keys()
+            .copied()
+            .filter(|other| other.source == s.source && other.generation == s.generation)
+            .collect();
+        for series in old {
+            active.recorder.retire(series, at).await?;
+            active.channels.remove(&series);
+        }
+        let binding = scope.into();
+        self.owner.expire_graph(binding, GraphExpiry::Clear).await?;
+        let current = self
+            .owner
+            .active_generation(s.source)
+            .await
+            .map_err(|_| WriteError::Unavailable)?;
+        if current == Some(s.generation) {
+            // Reserve the retired generation permanently. The new generation
+            // has no grants, even if there is no replacement printer.
+            self.owner
+                .activate(s.source, current, Uuid::new_v4().into())
+                .await?;
+        }
+        drop(active);
+        if current.is_some() {
+            let release = PrinterRelease {
+                series: s,
+                before: at,
+                all_consumers: &[binding],
+            };
+            while self.owner.reclaim_printer(release).await? != 0 {}
+        }
+        Ok(())
+    }
+}
+
+impl PrinterGraphs for PrinterHistory {
+    fn observe(&self, input: Input) -> Reply<'_, bool, WriteError> {
+        Box::pin(self.accept(input))
+    }
+
+    fn retire(&self, scope: BindingScope, at: DateTime<Utc>) -> Reply<'_, (), WriteError> {
+        Box::pin(self.close(scope, at))
+    }
+
+    fn graph<'a>(
+        &'a self,
+        grant: &'a HistoryGrant,
+        range: TimeRange,
+        budget: NonZeroU32,
+    ) -> Reply<'a, Graph, ReadError> {
+        Box::pin(async move {
+            let scope = self.reader.scope(grant, range)?;
+            let answer = self
+                .reader
+                .at(self.policy(scope.series), range.end())
+                .range(grant, range, budget)
+                .await?;
+            Ok(Graph {
+                slice: answer.slice,
+                resolution: answer.resolution,
+                latest: answer.latest,
+                last_value: answer.last_value,
+            })
+        })
+    }
+}

@@ -1,6 +1,10 @@
 use super::*;
-use prism3d_observations::GraphExpiry;
+use prism3d_contracts::observations::capture_v1::{Consumer, Phase, Purpose, Sampling};
+use prism3d_observations::{GraphExpiry, PrinterRelease, capture::Receipt};
 use tokio::sync::broadcast::error::TryRecvError;
+
+#[path = "../capture/host.rs"]
+mod host;
 
 fn window(from: u32, until: u32) -> TimeRange {
     TimeRange::new(at(from), at(until)).unwrap()
@@ -256,6 +260,79 @@ async fn upgrade_and_loss(db: &Fixture) {
         Err(StartError::DifferentHistory)
     ));
 }
+
+async fn incomplete_generation(db: &Fixture) {
+    // A new registration after migration cannot account for consumers that
+    // existed only in memory before the upgrade.
+    seed_measurements(db, 4).await;
+    let owner = db.open(history()).await.unwrap();
+    let (mut capture, admin) = host::recorder(&owner).await;
+    let mut edit = capture.policy().settings(&admin).await.unwrap();
+    edit.configuration
+        .workshop
+        .insert((Phase::Print, Purpose::History), Sampling::Full);
+    capture.apply(&admin, edit, at(10)).await.unwrap();
+    let series = Series {
+        capability: Capability::Temperature,
+        ..series()
+    };
+    let scope = BindingScope {
+        series,
+        resource: Resource::Machine(id(11)),
+        ..place()
+    };
+    let consumer = Consumer {
+        scope,
+        requirements: vec![],
+    };
+    let grant = capture
+        .register(series, vec![consumer], Phase::Print, at(10))
+        .await
+        .unwrap();
+    let sample = Observation {
+        series,
+        ..reading(100, 11, 20.0)
+    };
+    assert_eq!(capture.submit(&grant, sample).await, Ok(Receipt::Committed));
+    owner
+        .expire_graph(scope.into(), GraphExpiry::Clear)
+        .await
+        .unwrap();
+    owner
+        .activate(series.source, Some(series.generation), id(90))
+        .await
+        .unwrap();
+    let decision = PrinterRelease {
+        series,
+        before: at(12),
+        all_consumers: &[scope.into()],
+    };
+    assert_eq!(
+        owner.reclaim_printer(decision).await,
+        Err(WriteError::StaleSource)
+    );
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let past = BindingScope {
+        revision: id(999),
+        ..scope
+    };
+    let grant = issuer.issue(past, ReadPurpose::History).unwrap();
+    assert_eq!(
+        owner
+            .reader(access)
+            .latest(&grant)
+            .await
+            .unwrap()
+            .observation,
+        Some(sample)
+    );
+}
+
+both!(
+    incomplete_generation,
+    sqlite_refuses_untracked_generation,
+    postgres_refuses_untracked_generation
+);
 
 async fn retry_after_failure(db: &Fixture) {
     ingest(db).await;

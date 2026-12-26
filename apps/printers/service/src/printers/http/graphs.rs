@@ -34,18 +34,10 @@ pub(super) async fn history(
         .sessions
         .watched_revision(id)
         .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
-    let view = state
-        .sessions
-        .history()
-        .series(
-            &state.pool,
-            id,
-            &query.series,
-            query.range,
-            history::unix_now(),
-        )
-        .await
-        .map_err(internal("printer history"))?;
+    let history = state.sessions.history();
+    let (view, scope) = history
+        .panel(&state.pool, id, revision, &query.series, query.range)
+        .await?;
 
     // Do not serialize the graph query with polls. Only fence the final
     // checks against an edit, including a restart at the same address.
@@ -53,6 +45,9 @@ pub(super) async fn history(
     if !store::session_is_current(&state.pool, id, revision)
         .await
         .map_err(internal("printer history binding"))?
+        || !history
+            .still_bound(&state.pool, id, revision, &query.series, scope)
+            .await?
     {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }

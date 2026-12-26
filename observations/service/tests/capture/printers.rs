@@ -1,0 +1,210 @@
+use super::*;
+use chrono::TimeDelta;
+use prism3d_contracts::{
+    observations::{
+        measurements_v1::{
+            GapReason, HistoryIssuer, ReadError, ReadPurpose, ResourceOwner, TimeRange, bind_reader,
+        },
+        printer_v1::{Graph, Input, PrinterGraphs, series},
+    },
+    snapshots_v1::History,
+};
+use prism3d_observations::{AgeTier, GraphPolicy, Observations, PrinterHistory};
+
+struct Fixture {
+    port: Arc<PrinterHistory>,
+    issuer: HistoryIssuer,
+    admin: Caller,
+    _dir: tempfile::TempDir,
+}
+
+fn poll(second: i64) -> Input {
+    let machine = id(5);
+    let revision = id(6);
+    Input {
+        scope: BindingScope {
+            resource: Resource::Machine(machine),
+            revision,
+            series: series(machine, revision, Capability::Temperature, id(7)),
+            from: at(0),
+            until: None,
+        },
+        at: at(second),
+        id: id(second.try_into().unwrap()),
+        phase: Some(Phase::Print),
+        reading: Some(Reading::Available {
+            value: Finite::new(220.0).unwrap(),
+            target: Finite::new(0.0),
+            quality: Quality::Measured,
+        }),
+    }
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let history = History {
+            installation: id(11),
+            timeline: id(12),
+        };
+        let owner = Arc::new(
+            Observations::sqlite(&dir.path().join("printer.db"), history)
+                .await
+                .unwrap(),
+        );
+        let (issuer, access) = bind_reader(ResourceOwner::Machines);
+        let (login, audience) = bind_caller_audience();
+        let port = owner
+            .printer_history(
+                access,
+                Arc::new(Host(audience)),
+                2.try_into().unwrap(),
+                GraphPolicy::new(vec![], None).unwrap(),
+            )
+            .await
+            .unwrap();
+        Self {
+            port,
+            issuer,
+            admin: login.issue(Ok::<(), IdentityError>(())),
+            _dir: dir,
+        }
+    }
+
+    async fn enable(&self) {
+        let mut edit = self.port.settings(&self.admin).await.unwrap();
+        edit.configuration
+            .workshop
+            .insert((Phase::Print, Purpose::History), Sampling::Full);
+        edit.configuration
+            .workshop
+            .insert((Phase::Pause, Purpose::Detector), Sampling::Full);
+        self.port.apply(&self.admin, edit, at(1)).await.unwrap();
+    }
+
+    async fn graph(&self, scope: BindingScope) -> Graph {
+        let grant = self.issuer.issue(scope, ReadPurpose::History).unwrap();
+        self.port
+            .graph(
+                &grant,
+                TimeRange::new(at(0), at(100)).unwrap(),
+                360.try_into().unwrap(),
+            )
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn printer_notices_follow_only_graph_commits_and_preserve_outage_edges() {
+    let f = Fixture::new().await;
+    let mut input = poll(0);
+    input.phase = None;
+    assert_eq!(f.port.observe(input).await, Ok(false));
+    assert_eq!(f.port.observe(poll(0)).await, Ok(false));
+    f.enable().await;
+    assert_eq!(f.port.observe(poll(2)).await, Ok(true));
+    assert_eq!(f.port.observe(poll(2)).await, Ok(false));
+    let lost = Input {
+        phase: None,
+        reading: Some(Reading::Unavailable),
+        ..poll(3)
+    };
+    assert_eq!(f.port.observe(lost).await, Ok(true));
+    assert_eq!(f.port.observe(poll(4)).await, Ok(true));
+    let pause = Input {
+        phase: Some(Phase::Pause),
+        reading: None,
+        ..poll(5)
+    };
+    assert_eq!(f.port.observe(pause).await, Ok(false));
+    let detector = Input {
+        phase: Some(Phase::Pause),
+        ..poll(6)
+    };
+    assert_eq!(f.port.observe(detector).await, Ok(false));
+    let graph = f.graph(input.scope).await;
+    assert_eq!(graph.latest.unwrap().observed_at, at(4));
+    assert_eq!(graph.slice.summary.unwrap().count.get(), 2);
+    assert_eq!(
+        graph
+            .slice
+            .gaps
+            .iter()
+            .map(|gap| (gap.reason, gap.over.start(), gap.over.end()))
+            .collect::<Vec<_>>(),
+        [
+            (GapReason::NotCaptured, at(0), at(1)),
+            (GapReason::Outage, at(3), at(4)),
+            (GapReason::NotCaptured, at(5), at(100)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn first_seen_and_exact_printer_namespace_are_not_controlled_by_a_sample() {
+    let f = Fixture::new().await;
+    let mut input = poll(2);
+    assert_eq!(f.port.observe(input).await, Ok(false));
+    input.scope.from = at(1);
+    assert_eq!(f.port.observe(input).await, Err(WriteError::Forbidden));
+    input.scope.from = at(3);
+    assert_eq!(f.port.observe(input).await, Err(WriteError::Forbidden));
+    input.scope = machine(1).scope;
+    assert_eq!(f.port.observe(input).await, Err(WriteError::Forbidden));
+    input.scope.resource = Resource::Place(id(4));
+    assert_eq!(
+        f.port.retire(input.scope, at(9)).await,
+        Err(WriteError::Forbidden)
+    );
+    let (stranger, _) = bind_reader(ResourceOwner::Machines);
+    let grant = stranger.issue(poll(2).scope, ReadPurpose::History).unwrap();
+    let range = TimeRange::new(at(1), at(3)).unwrap();
+    assert_eq!(
+        f.port
+            .graph(&grant, range, 5.try_into().unwrap())
+            .await
+            .unwrap_err(),
+        ReadError::Forbidden
+    );
+}
+
+#[tokio::test]
+async fn expiry_and_retirement_affect_only_the_approved_sensor_generation() {
+    let mut f = Fixture::new().await;
+    let scope = poll(0).scope;
+    let tier = AgeTier {
+        after: TimeDelta::seconds(10),
+        resolution: TimeDelta::seconds(5),
+    };
+    let policy = GraphPolicy::new(vec![tier], Some(TimeDelta::seconds(60))).unwrap();
+    Arc::get_mut(&mut f.port)
+        .unwrap()
+        .set_policy(scope.series, policy);
+    f.enable().await;
+    for sec in [2, 10, 11, 70, 71] {
+        assert_eq!(f.port.observe(poll(sec)).await, Ok(true));
+    }
+    let graph = f.graph(scope).await;
+    assert_eq!(graph.slice.gaps[0].reason, GapReason::Expired);
+    assert_eq!(graph.slice.gaps[0].over.end(), at(10));
+    assert_eq!(graph.slice.summary.unwrap().count.get(), 4);
+    assert_eq!(graph.resolution, Some(TimeDelta::seconds(5)));
+
+    let mut replacement = poll(75);
+    replacement.scope.revision = id(18);
+    replacement.scope.series.generation = id(18);
+    assert_eq!(
+        f.port.observe(replacement).await,
+        Err(WriteError::StaleSource)
+    );
+    f.port.retire(scope, at(74)).await.unwrap();
+    assert_eq!(f.port.observe(replacement).await, Ok(true));
+    f.port.retire(scope, at(76)).await.unwrap();
+    assert_eq!(f.port.observe(poll(77)).await, Err(WriteError::StaleSource));
+    assert_eq!(f.graph(scope).await.slice.summary, None);
+    assert_eq!(
+        f.graph(replacement.scope).await.latest.unwrap().observed_at,
+        at(75)
+    );
+}

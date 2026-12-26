@@ -2,9 +2,8 @@ use std::num::NonZeroU32;
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{
-    BindingScope, CommittedInput, CoverageGap, Cursor, GapReason, HistorySlice, Observation,
-    ReadError, ReplayError, ReplayPage, ReplayWindow, Series, SourceGeneration, SourceId,
-    TimeRange, VERSION,
+    BindingScope, CommittedInput, CoverageGap, Cursor, GapReason, Observation, ReadError,
+    ReplayError, ReplayPage, ReplayWindow, Series, SourceGeneration, SourceId, TimeRange, VERSION,
 };
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use sqlx::{FromRow, postgres::PgRow, sqlite::SqliteRow};
@@ -15,6 +14,7 @@ use super::{
     record::{EVIDENCE, Record},
     retention, series_row,
 };
+use crate::{MAX_ROWS, TieredHistory, tiers::Ages};
 
 // Fit a week at one reading per minute (10,080) with room for changes
 // and outages. Bound the indexed read independently of the display budget.
@@ -175,7 +175,8 @@ impl Store {
         scope: BindingScope,
         range: TimeRange,
         budget: NonZeroU32,
-    ) -> Result<HistorySlice, ReadError> {
+        ages: Option<Ages<'_>>,
+    ) -> Result<TieredHistory, ReadError> {
         let (gaps, down, records) = self
             .graph(scope, range)
             .await
@@ -189,7 +190,7 @@ impl Store {
             .into_iter()
             .map(|r| r.decode(scope.series).ok_or(ReadError::Unavailable))
             .collect::<Result<_, _>>()?;
-        crate::history::project(rows, range, budget, down, gaps)
+        crate::history::project(rows, range, budget.min(MAX_ROWS), down, gaps, ages)
     }
 
     // The immutable journal retains receipts even after replay expiry. Verify

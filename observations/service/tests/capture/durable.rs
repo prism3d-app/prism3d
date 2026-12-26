@@ -455,6 +455,48 @@ async fn check_silent_gap(owner: &Observations) {
         }]
     );
     assert_eq!(slice.points.len(), 2);
+    tiered_silent_gap(owner).await;
+}
+
+async fn tiered_silent_gap(owner: &Observations) {
+    use chrono::TimeDelta;
+    use prism3d_observations::{AgeTier, GraphPolicy};
+
+    let policy = GraphPolicy::new(
+        vec![AgeTier {
+            after: TimeDelta::zero(),
+            resolution: TimeDelta::seconds(10),
+        }],
+        None,
+    )
+    .unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let grant = issuer
+        .issue(machine(1).scope, ReadPurpose::History)
+        .unwrap();
+    let reader = owner.tiered_reader(access);
+    let aged = reader.at(&policy, at(20));
+    let graph = aged
+        .range(&grant, range(0, 10), NonZeroU32::MAX)
+        .await
+        .unwrap();
+    assert_eq!(graph.resolution, None);
+    assert_eq!(
+        graph.slice.points,
+        [2, 3, 7, 8].map(|t| HistoryPoint::Sample(input(1, t)))
+    );
+    assert_eq!(
+        graph.slice.gaps,
+        [range(0, 1), range(4, 6), range(9, 10)].map(|over| CoverageGap {
+            over,
+            reason: GapReason::NotCaptured
+        })
+    );
+    assert_eq!(
+        aged.range(&grant, range(0, 10), NonZeroU32::new(4).unwrap())
+            .await,
+        Err(ReadError::PointBudget)
+    );
 }
 
 async fn stale(db: &Database) {
@@ -573,3 +615,5 @@ both!(
     sqlite_refuses_stale_edits,
     postgres_refuses_stale_edits
 );
+
+mod reclaim;

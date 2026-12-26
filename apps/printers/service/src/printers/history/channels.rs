@@ -29,11 +29,11 @@ pub(super) fn phase(status: &PrinterStatus) -> Option<Phase> {
     }
 }
 
-struct Measurement {
-    key: String,
-    capability: Capability,
-    channel: ChannelId,
-    reading: Reading,
+pub(super) struct Measurement {
+    pub key: String,
+    pub capability: Capability,
+    pub channel: ChannelId,
+    pub reading: Reading,
 }
 
 fn measured(value: f64, target: Option<f64>) -> Option<Reading> {
@@ -47,7 +47,7 @@ fn measured(value: f64, target: Option<f64>) -> Option<Reading> {
     })
 }
 
-fn measurements(readings: &Readings) -> Vec<Measurement> {
+pub(super) fn measurements(readings: &Readings) -> Vec<Measurement> {
     let mut result = Vec::new();
     result.extend(readings.toolheads.iter().filter_map(|head| {
         Some(Measurement {

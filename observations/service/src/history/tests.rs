@@ -6,6 +6,17 @@ use super::*;
 
 mod coverage;
 mod reduction;
+mod tiers;
+
+fn project(
+    rows: Vec<Observation>,
+    range: TimeRange,
+    budget: NonZeroU32,
+    down: bool,
+    gaps: Vec<CoverageGap>,
+) -> Result<HistorySlice, ReadError> {
+    Ok(super::project(rows, range, budget, down, gaps, None)?.slice)
+}
 
 fn at(second: i64) -> DateTime<Utc> {
     DateTime::from_timestamp_secs(second).unwrap()

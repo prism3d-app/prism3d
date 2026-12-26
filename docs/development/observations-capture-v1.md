@@ -121,11 +121,13 @@ series before replacing its source.
 
 ## Integration boundary
 
-This owner API does not turn on packaged capture. Before cutover, the release
-must order authorization and current binding checks through the actual
-commit, provide the [deployment witness and writer fence](snapshots-v1.md#release-custody-and-deferred-cleanup)
-and route committed changes only to authorized readers. The archive flag is
-a selection, not a finalized session or a Storage reference.
+The [printer integration](observations-measurements-v1.md#selecting-the-printer-history-owner)
+uses this API without turning on packaged capture. Machines orders edits
+against poll submission and rechecks workshop access before returning graphs
+and sending sample notices. The archive flag is a selection, not a finalized
+session or a Storage reference. [#478](https://github.com/prism3d-app/prism3d/issues/478)
+owns the [deployment witness and writer fence](snapshots-v1.md#release-custody-and-deferred-cleanup)
+for package activation.
 [Printer history](https://github.com/prism3d-app/prism3d/issues/615),
 [archive finalization](https://github.com/prism3d-app/prism3d/issues/620)
 and [Settings](https://github.com/prism3d-app/prism3d/issues/624) are separate

@@ -1,7 +1,5 @@
-//! Sampled readings, for the graphs in the temperature and fan panels (ADR 0013). The printer
-//! service keeps one sample an interval of each connected printer's readings, and
-//! deletes samples past the retention period. Only the current job and when the last sample was
-//! taken are kept in memory.
+//! Panel history (ADR 0013). Machines owns the active job and browser keys.
+//! Composition selects exactly one history owner before starting sessions.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,8 +13,12 @@ use super::status::PrinterStatus;
 use crate::database::Pool;
 use shape::shape;
 
+pub(super) mod bindings;
 mod channels;
+mod graphs;
+mod observed;
 mod store;
+pub(super) use observed::Observed;
 pub use store::{clear, keep};
 
 /// How often a printer's readings are sampled, in seconds: far coarser than a poll, and fine
@@ -33,6 +35,7 @@ const MOST_POINTS: usize = 360;
 #[derive(Clone, Default)]
 pub struct History {
     tracks: Arc<Mutex<HashMap<Uuid, Track>>>,
+    observed: Option<Arc<Observed>>,
 }
 
 #[derive(Default)]
@@ -107,6 +110,8 @@ pub struct View {
     pub points: Vec<Point>,
     /// Worked out from every sample in the range, before averaging.
     pub stats: Option<Stats>,
+    gaps: Vec<graphs::Gap>,
+    resolution_seconds: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -125,6 +130,10 @@ pub struct Stats {
 }
 
 impl History {
+    pub(super) fn observed(&self) -> Option<&Observed> {
+        self.observed.as_deref()
+    }
+
     pub fn forget(&self, id: Uuid) {
         self.tracks.lock().expect("history").remove(&id);
     }
@@ -138,6 +147,10 @@ impl History {
         // While the printer does not answer, its job is not known to have ended.
         if status.state != "unavailable" {
             track.job = next_job(track.job.take(), status, now);
+        }
+        if self.observed.is_some() {
+            // The recorder, not the legacy minute timer, selects inputs.
+            return None;
         }
         let readings = if due(track.sampled) {
             channels::sample(status)
@@ -164,17 +177,21 @@ impl History {
         range: Range,
         now: i64,
     ) -> sqlx::Result<View> {
-        let job_started = match self.active_job(id) {
+        let job_started = self.job_start(pool, id).await?;
+        let from = window(range, job_started, now);
+        let raw = store::samples(pool, id, key, from).await?;
+        Ok(shape(raw, from, now, job_started))
+    }
+
+    async fn job_start(&self, pool: &Pool, id: Uuid) -> sqlx::Result<Option<i64>> {
+        Ok(match self.active_job(id) {
             Some(job) => Some(
                 store::open_job_start(pool, id, &job)
                     .await?
                     .map_or(job.start, |open| std::cmp::min(open, job.start)),
             ),
             None => None,
-        };
-        let from = window(range, job_started, now);
-        let raw = store::samples(pool, id, key, from).await?;
-        Ok(shape(raw, from, now, job_started))
+        })
     }
 
     /// When the printer's current job started, while there is one.
@@ -222,15 +239,6 @@ fn next_job(job: Option<ActiveJob>, status: &PrinterStatus, now: i64) -> Option<
 
 #[path = "history_shape.rs"]
 mod shape;
-
-/// Seconds since the Unix epoch, by the wall clock.
-pub(crate) fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_or(0, |since| {
-            i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
-        })
-}
 
 #[cfg(test)]
 #[path = "history_tests.rs"]

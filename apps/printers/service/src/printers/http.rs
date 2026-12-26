@@ -285,7 +285,8 @@ async fn apply_edit(
     let restart_as = changes.restart_as;
     let reconnect = changes.reconnect;
     let (tx, _grant) = state.admin_write(headers).await?;
-    if !save(tx, id, changes).await? {
+    let history = state.sessions.history();
+    if !save(tx, id, changes, history).await? {
         let exists = store::connection(&state.pool, id)
             .await
             .map_err(internal("printer lookup"))?
@@ -306,6 +307,7 @@ async fn apply_edit(
     };
     let (http, pool) = (state.http.clone(), state.pool.clone());
     state.sessions.restart(http, pool, connection, reconnect);
+    history.binding_changed(id, revision);
     Ok(())
 }
 
@@ -315,6 +317,7 @@ async fn save(
     mut tx: crate::database::Transaction<'_>,
     id: Uuid,
     mut changes: store::Changes<'_>,
+    history: &history::History,
 ) -> ApiResult<bool> {
     let reconnect = changes.reconnect;
     let camera = changes.camera.take();
@@ -331,9 +334,11 @@ async fn save(
         super::materials::retire(&mut tx, id)
             .await
             .map_err(internal("printer material history"))?;
-        history::clear(&mut tx, id)
-            .await
-            .map_err(internal("printer history"))?;
+        if history.observed().is_none() {
+            history::clear(&mut tx, id)
+                .await
+                .map_err(internal("printer history"))?;
+        }
     }
     tx.commit().await.map_err(internal("printer update"))?;
     Ok(saved)
@@ -353,6 +358,7 @@ async fn remove(
     match removed {
         store::Removed::Yes => {
             state.sessions.stop(id);
+            state.sessions.history().removed();
             state.sessions.material_changed();
             Ok(StatusCode::NO_CONTENT)
         }

@@ -4,13 +4,35 @@ use crate::database::Pool;
 use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::mpsc;
 
-use super::{Command, Jobs, PrinterStatus, Session, Sessions};
+use super::{Command, History, Jobs, PrinterStatus, Session, Sessions};
 use crate::printers::finish_photo::Candidate;
+use crate::printers::history;
 use crate::printers::protocol::{BambuObservation, RecordBambuMode};
 use crate::printers::store::{self, Connection};
 use crate::printers::usage::OccupancyStamps;
 
 impl Session {
+    /// Use the same observation time as the job journal. A replaced session
+    /// must not create a channel or submit a late poll after a binding edit.
+    pub(super) async fn keep(&mut self, update: &PrinterStatus, at: DateTime<Utc>) {
+        let sample = {
+            let tasks = self.tasks.lock().expect("printer sessions");
+            if !Self::is_current(&tasks, self.id) {
+                return;
+            }
+            self.fetched.observe(&self.plate_images, self.id, update);
+            self.history.note(self.id, update, at.timestamp())
+        };
+        if let Some(owner) = self.history.observed() {
+            let _gate = self.configuration.lock().await;
+            if Self::is_current(&self.tasks.lock().expect("printer sessions"), self.id) {
+                owner.submit(&self.pool, &self.printer, update, at).await;
+            }
+        } else {
+            history::keep(&self.pool, &self.printer, sample).await;
+        }
+    }
+
     /// Save the evidence from this poll before fetching any image.
     pub(super) async fn saved(
         &mut self,
@@ -75,6 +97,18 @@ impl Session {
 }
 
 impl Sessions {
+    /// Select Observations instead of the installed Machines sample store.
+    /// The release must bind the pair before initializing this registry.
+    #[must_use]
+    pub fn with_history(
+        mut self,
+        issuer: prism3d_contracts::observations::measurements_v1::HistoryIssuer,
+        port: Arc<dyn prism3d_contracts::observations::printer_v1::PrinterGraphs>,
+    ) -> Self {
+        self.history = History::bound(issuer, port);
+        self
+    }
+
     pub(in crate::printers) fn files_port(&self) -> Option<u16> {
         self.bambu_files
     }

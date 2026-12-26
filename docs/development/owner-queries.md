@@ -23,6 +23,12 @@ the writer with `BEGIN IMMEDIATE` before checking lineage for a mutation.
 PostgreSQL sets a transaction-local five-second statement timeout on writes
 so a blocked source or lineage lock cannot indefinitely hold a dryer assignment.
 Single-series and paired dryer replay use the same receipt and interval checks.
+Printer graph reclamation uses `FOR UPDATE` on the source generation in
+PostgreSQL, or the reserved SQLite writer, to order the binding inventory
+against registration and expiry. The literal `graph and not detector and
+not archive` matches the partial index on both engines, including a generic
+PostgreSQL plan. Each transaction removes at most 512 eligible receipts.
+
 Use the owning tests to prove the result, not a snapshot of emitted SQL. For
 example, Filament's inventory suite checks fractional weights in `RETURNING`,
 catalog JSON and rollback when a history insert fails. Its owner-boundary suite

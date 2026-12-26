@@ -104,10 +104,11 @@ impl Store {
     ) -> Result<(), Error> {
         let add = Query::insert()
             .into_table(SOURCES)
-            .columns(["source", "generation", "active"])
+            .columns(["source", "generation", "active", "tracks_bindings"])
             .values_panic([
                 Uuid::from(source).into(),
                 Uuid::from(next).into(),
+                true.into(),
                 true.into(),
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
@@ -159,6 +160,32 @@ pub(super) async fn lock_source(tx: &mut Transaction, series: Series) -> Result<
         return Err(WriteError::StaleSource.into());
     }
     Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+pub(super) struct Generation {
+    pub active: bool,
+    pub tracks_bindings: bool,
+}
+
+// Serialize graph maintenance on the same row as producer admission and
+// replacement. A missing row is not evidence that the generation was retired.
+pub(super) async fn lock_generation(
+    tx: &mut Transaction,
+    series: Series,
+) -> Result<Option<Generation>, Error> {
+    let mut query = Query::select();
+    query
+        .columns(["active", "tracks_bindings"])
+        .from(SOURCES)
+        .and_where(Expr::col("source").eq(Uuid::from(series.source)))
+        .and_where(Expr::col("generation").eq(Uuid::from(series.generation)));
+    if matches!(tx, Transaction::Postgres(_)) {
+        query.lock_exclusive();
+    }
+    Ok(with_backend!(tx, |conn, builder| {
+        fetch!(*conn, builder, query, fetch_optional)
+    }))
 }
 
 // Check the receipt before sampling. A duplicate must neither advance a

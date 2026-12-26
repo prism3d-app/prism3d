@@ -5100,6 +5100,7 @@ dependencies = [
  "prism3d-host",
  "prism3d-http",
  "prism3d-identity",
+ "prism3d-observations",
  "prism3d-snapshots",
  "prism3d-storage",
  "production-service",

@@ -1,7 +1,9 @@
-//! A printer's sampled readings, kept in the Machines store as the panels' graphs fetch them (ADR 0013).
+//! The panels' graphs with the installed Machines store and with Observations (ADR 0013).
 
 #[path = "common/mod.rs"]
 mod anonymous;
+#[path = "history/observations.rs"]
+mod observations;
 use anonymous::equipment as common;
 
 use std::sync::Arc;
@@ -20,6 +22,12 @@ fn moonraker() -> axum::Router {
 
 /// A Moonraker as `moonraker` gives, that stops answering its status once `off` is set.
 fn moonraker_until(off: Arc<AtomicBool>) -> axum::Router {
+    moonraker_reporting(move || (!off.load(Ordering::SeqCst)).then_some(("printing", 60.0)))
+}
+
+fn moonraker_reporting(
+    report: impl Fn() -> Option<(&'static str, f64)> + Clone + Send + Sync + 'static,
+) -> axum::Router {
     axum::Router::new()
         .route(
             "/server/info",
@@ -28,21 +36,29 @@ fn moonraker_until(off: Arc<AtomicBool>) -> axum::Router {
         .route(
             "/printer/objects/list",
             get(|| async {
-                let objects = ["print_stats", "virtual_sdcard", "extruder", "heater_bed", "fan"];
+                let objects = [
+                    "print_stats",
+                    "virtual_sdcard",
+                    "extruder",
+                    "heater_bed",
+                    "temperature_sensor chamber",
+                    "fan",
+                ];
                 axum::Json(json!({"result": {"objects": objects}}))
             }),
         )
         .route(
             "/printer/objects/query",
             get(async move || {
-                if off.load(Ordering::SeqCst) {
+                let Some((state, bed)) = report() else {
                     return Err(axum::http::StatusCode::SERVICE_UNAVAILABLE);
-                }
+                };
                 Ok(axum::Json(json!({"result": {"status": {
-                    "print_stats": {"state": "printing", "filename": "bracket.gcode", "print_duration": 600.0},
+                    "print_stats": {"state": state, "filename": "bracket.gcode", "print_duration": 600.0},
                     "virtual_sdcard": {"progress": 0.5},
                     "extruder": {"temperature": 210.0, "target": 215.0},
-                    "heater_bed": {"temperature": 60.0, "target": 65.0},
+                    "heater_bed": {"temperature": bed, "target": 65.0},
+                    "temperature_sensor chamber": {"temperature": 32.0},
                     "fan": {"speed": 0.8}
                 }}})))
             }),

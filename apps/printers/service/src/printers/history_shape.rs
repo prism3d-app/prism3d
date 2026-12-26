@@ -23,6 +23,8 @@ pub(super) fn shape(raw: Vec<Point>, from: i64, to: i64, job_started: Option<i64
         to,
         job_started,
         stats,
+        gaps: Vec::new(),
+        resolution_seconds: None,
         points: average(&points, from, to),
     }
 }

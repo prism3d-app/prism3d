@@ -11,10 +11,13 @@ use prism3d_contracts::observations::{
 use sea_query::{Expr, ExprTrait, Query};
 
 use super::{
-    Failure, Mode, POLICY, Store, Transaction, coverage,
+    Failure, Mode, POLICY, Store, Transaction, coverage, retention,
     write::{self, Error},
 };
-use crate::capture::{Receipt, Selection};
+use crate::{
+    GraphBinding,
+    capture::{Receipt, Selection},
+};
 
 #[derive(Clone, Copy)]
 pub(crate) struct Epoch(i64);
@@ -30,6 +33,7 @@ pub(crate) struct Window {
     pub at: DateTime<Utc>,
     pub enabled: Selection,
     pub resume: bool,
+    pub registrations: Vec<GraphBinding>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -111,6 +115,9 @@ impl Store {
         let next = claim(&mut tx, expected, edit).await?;
         for window in windows {
             write::lock_source(&mut tx, window.series).await?;
+            for &binding in &window.registrations {
+                retention::register(&mut tx, binding).await?;
+            }
             coverage::record(&mut tx, window).await?;
         }
         tx.commit().await?;
