@@ -174,6 +174,13 @@ impl S3Deployment {
         self.vault.seal(binding, credentials)
     }
 
+    pub(super) fn authenticate_claim(&self, binding: &Binding) -> Result<(), StorageError> {
+        // Authenticate the original ID, address and marker under this deployment
+        // key. Only the resubmitted credentials may authorize the remote check.
+        self.vault.open(binding)?;
+        Ok(())
+    }
+
     pub(super) async fn open(&self, binding: &Binding) -> Result<RemoteBucket, StorageError> {
         if !binding.bucket_ready {
             return Err(StorageError::Uncertain);

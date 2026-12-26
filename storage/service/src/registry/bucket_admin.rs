@@ -4,18 +4,18 @@ use uuid::Uuid;
 
 use super::store::Binding;
 use super::{
-    Admin, AdminError, BucketCredentials, Location, LocationRevision, S3Deployment, name_for_edit,
+    Admin, AdminError, BucketCredentials, Location, LocationRevision, RegistryError, S3Deployment,
+    name_for_edit,
 };
 use crate::s3::PutFailure;
 
 impl Admin<'_> {
-    /// Enroll a fresh dedicated namespace using only a deployment-approved key.
+    /// Enroll a fresh dedicated namespace or finish its exact pending claim.
     ///
     /// # Errors
     ///
-    /// Refuses authorization, unavailable custody, duplicate bindings and
-    /// any nonempty or previously marked bucket. Ambiguous enrollment stays
-    /// pending and cannot be used or implicitly adopted.
+    /// Refuses unauthorized callers, unavailable custody, completed bindings
+    /// and any existing contents except a pending claim's verified marker.
     pub async fn enroll_bucket(
         &self,
         caller: &Caller,
@@ -39,18 +39,29 @@ impl Admin<'_> {
             limits: Default::default(),
         };
         let bucket = configured.bind(&binding, &credentials)?;
-        binding.bucket_credentials = Some(deployment.seal(&binding, &credentials)?);
-        self.registry.store.claim_bucket(&binding).await?;
-        match bucket.enroll().await {
-            Ok(()) => (),
-            Err(PutFailure::BeforePut(error)) => {
-                self.registry.store.cancel_bucket_claim(&binding).await?;
-                return Err(error.into());
+        let mut sealed = deployment.seal(&binding, &credentials)?;
+        binding.bucket_credentials = Some(sealed.clone());
+        let store = &self.registry.store;
+        match store.claim_bucket(&binding).await {
+            Ok(()) => match bucket.enroll().await {
+                Ok(()) => (),
+                Err(PutFailure::BeforePut(error)) => {
+                    store.cancel_bucket_claim(&binding).await?;
+                    return Err(error.into());
+                }
+                Err(PutFailure::AfterAttempt(error)) => return Err(error.into()),
+            },
+            Err(RegistryError::Conflict) => {
+                binding = store.resume_bucket_claim(&binding).await?;
+                deployment.authenticate_claim(&binding)?;
+                let pending = configured.bind(&binding, &credentials)?;
+                pending.resume_enrollment().await?;
+                sealed = deployment.seal(&binding, &credentials)?;
             }
-            Err(PutFailure::AfterAttempt(error)) => return Err(error.into()),
+            Err(error) => return Err(error.into()),
         }
         self.authorize(caller).await?;
-        Ok(self.registry.store.confirm_bucket(&binding).await?)
+        Ok(store.confirm_bucket(&binding, sealed).await?)
     }
 
     /// Probe the saved protected namespace without returning credentials or addresses.

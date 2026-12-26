@@ -630,7 +630,7 @@ async fn scratch_copies_remain_bounded_until_the_readers_are_dropped() {
 }
 
 #[tokio::test]
-async fn enrollment_retries_only_if_the_marker_put_never_started() {
+async fn enrollment_can_retry_an_uncertain_marker_put_once_the_bucket_allows_it() {
     on_both_engines(async |fixture| {
         let s3 = BucketFixture::fresh().await;
         let registry = fixture
@@ -672,17 +672,17 @@ async fn enrollment_retries_only_if_the_marker_put_never_started() {
             .send()
             .await
             .unwrap();
-        assert_eq!(
-            admin
-                .enroll_bucket(
-                    &caller,
-                    DEPLOYMENT_SLOT,
-                    "Same slot and name",
-                    s3.credentials()
-                )
-                .await,
-            Err(AdminError::Conflict)
-        );
+        let resumed = admin
+            .enroll_bucket(
+                &caller,
+                DEPLOYMENT_SLOT,
+                "Same slot and name",
+                s3.credentials(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resumed.name, "Same slot and name");
+        admin.probe_bucket(&caller, resumed.id).await.unwrap();
     })
     .await;
 }

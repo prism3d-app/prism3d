@@ -46,16 +46,43 @@ impl Store {
         Ok(())
     }
 
+    /// Fence the original attempt's pre-PUT cleanup before a retry can write
+    /// the same marker. Concurrent attempts may only confirm their own revision.
+    pub(in crate::registry) async fn resume_bucket_claim(
+        &self,
+        requested: &Binding,
+    ) -> Result<Binding, RegistryError> {
+        let mut update = Query::update();
+        update
+            .table(LOCATIONS)
+            .value("revision", Uuid::new_v4())
+            .and_where(Expr::col("root_key").eq(&requested.root_key))
+            .and_where(Expr::col("name").eq(&requested.name))
+            .and_where(Expr::col("bucket_binding").eq(requested.bucket_binding.clone()))
+            .and_where(Expr::col("bucket_ready").eq(false))
+            .returning(
+                Query::returning().columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS)),
+            );
+        self.fetch(&update).await?.ok_or(RegistryError::Conflict)
+    }
+
     pub(in crate::registry) async fn confirm_bucket(
         &self,
         binding: &Binding,
+        credentials: Vec<u8>,
     ) -> Result<Location, RegistryError> {
         let mut update = Query::update();
         update
             .table(LOCATIONS)
             .value("bucket_ready", true)
+            .value("bucket_credentials", credentials)
             .and_where(Expr::col("id").eq(binding.id))
             .and_where(Expr::col("revision").eq(binding.revision))
+            .and_where(Expr::col("marker").eq(binding.marker))
+            .and_where(Expr::col("root_key").eq(&binding.root_key))
+            .and_where(Expr::col("name").eq(&binding.name))
+            .and_where(Expr::col("bucket_binding").eq(binding.bucket_binding.clone()))
+            .and_where(Expr::col("bucket_credentials").eq(binding.bucket_credentials.clone()))
             .and_where(Expr::col("bucket_ready").eq(false))
             .returning(
                 Query::returning().columns(BINDING_COLUMNS.into_iter().chain(DETAIL_COLUMNS)),

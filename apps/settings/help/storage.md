@@ -12,6 +12,8 @@ Choose **Add destination**. The choices depend on what the server operator has m
 - **Approved mount**: select a folder from the list. This is an empty, dedicated folder on the server, not a path on your computer.
 - **S3-compatible bucket**: use the approved endpoint, region and empty private bucket. Leave the endpoint blank for standard Amazon S3. Enter both keys and choose **Test and save**.
 
+If adding a bucket is interrupted, reload Storage first. If the bucket is still missing, enter the same name, endpoint, region and bucket, supply both current keys and choose **Test and save**. Don’t delete a marker or add files to the bucket. If the check still fails, ask the server operator to verify the original bucket and configuration.
+
 Use **Check all** to refresh the list, or open one destination and choose **Check again**. A successful check confirms the destination’s identity now. It can’t promise that the next write will fit or that the bucket will accept it.
 
 To change keys, open the bucket and choose **Replace credentials**. Enter the new pair. A failed check leaves the original pair in place. If the connection drops while saving, reload before trying again.

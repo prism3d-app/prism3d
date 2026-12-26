@@ -430,9 +430,11 @@ configure an explicit S3 endpoint, region, fresh dedicated bucket, byte budget,
 custody provider and external deployment key. Admin selects the approved slot;
 arbitrary endpoint URLs and ambient credentials are not part of the Admin API.
 Enrollment claims the name and address in the registry before conditionally
-creating a marker in an empty bucket. An existing marker is never adopted, and
-an unconfirmed enrollment stays unavailable for objects once marker PUT may
-have started. A proven pre-PUT refusal drops only that attempt's pending claim.
+creating a marker in an empty bucket. An unconfirmed enrollment stays
+unavailable for objects. After an interrupted save, reload the catalog first.
+If still absent, an authorized Admin can repeat the same enrollment. Only the
+original pending claim can resume, with a verified empty namespace or its
+exact marker and no other keys. Never adopt a marker without a matching claim.
 A rename changes only
 the display name and edit revision. Rotation must verify the same marker with
 the proposed pair and compare the edit revision. Probe and rotation prove
