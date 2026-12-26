@@ -95,8 +95,8 @@ records the watching session's revision before reading. Before returning the
 graph, it checks the saved revision, current workshop access and the watching
 session again under the configuration lock. A changed binding or lost session
 returns 404; a changed caller or revoked access returns 401. Responses must
-not be cached across sign-out or printer replacement. These checks protect
-the current route; they do not issue an Observations grant.
+not be cached across sign-out or printer replacement. A grant alone does
+not replace these checks.
 
 ### Selecting the printer history owner
 

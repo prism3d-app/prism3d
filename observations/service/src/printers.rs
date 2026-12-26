@@ -40,13 +40,13 @@ pub struct PrinterHistory {
 struct Active {
     recorder: Recorder,
     channels: HashMap<Series, Channel>,
+    expired: HashMap<Series, DateTime<Utc>>,
 }
 
 struct Channel {
     grant: ProducerGrant,
     scope: BindingScope,
     phase: Phase,
-    expired_at: Option<DateTime<Utc>>,
 }
 
 impl Observations {
@@ -71,6 +71,7 @@ impl Observations {
             capture: Mutex::new(Active {
                 recorder,
                 channels: HashMap::new(),
+                expired: HashMap::new(),
             }),
         }))
     }
@@ -170,7 +171,6 @@ impl PrinterHistory {
                 grant,
                 scope,
                 phase,
-                expired_at: None,
             },
         );
         Ok(())
@@ -184,13 +184,19 @@ impl PrinterHistory {
         let mut active = self.capture.lock().await;
         if !active.channels.contains_key(&s) {
             // On a cold start silence cannot establish an idle/printing
-            // policy. Registration will mark the interruption on recovery.
+            // policy. Still expire the known graph while the device is down.
             let Some(phase) = input.phase else {
-                return Ok(false);
+                return self
+                    .expire(&mut active.expired, input.scope, input.at)
+                    .await;
             };
             self.start(&mut active, input, phase).await?;
         }
-        let Active { channels, recorder } = &mut *active;
+        let Active {
+            channels,
+            recorder,
+            expired,
+        } = &mut *active;
         let channel = channels.get_mut(&s).ok_or(WriteError::Forbidden)?;
         if input.scope != channel.scope {
             return Err(WriteError::Forbidden);
@@ -203,7 +209,7 @@ impl PrinterHistory {
                 .await?;
             channel.phase = phase;
         }
-        let changed = self.expire(channel, input.at).await?;
+        let changed = self.expire(expired, channel.scope, input.at).await?;
         let Some(reading) = input.reading else {
             return Ok(changed);
         };
@@ -217,26 +223,28 @@ impl PrinterHistory {
         Ok(changed || graphed)
     }
 
-    async fn expire(&self, channel: &mut Channel, at: DateTime<Utc>) -> Result<bool, WriteError> {
+    async fn expire(
+        &self,
+        expired: &mut HashMap<Series, DateTime<Utc>>,
+        scope: BindingScope,
+        at: DateTime<Utc>,
+    ) -> Result<bool, WriteError> {
         // Keep expiry work off the two-second poll path. Shorter policies
         // still get at least one pass per retention interval.
         const CADENCE: TimeDelta = TimeDelta::minutes(1);
-        let policy = self.policy(channel.scope.series);
+        let policy = self.policy(scope.series);
         let Some(keep) = policy.retention() else {
             return Ok(false);
         };
-        if at - channel.scope.from < keep
-            || channel
-                .expired_at
-                .is_some_and(|last| at - last < keep.min(CADENCE))
+        if at - scope.from < keep
+            || expired
+                .get(&scope.series)
+                .is_some_and(|last| at - *last < keep.min(CADENCE))
         {
             return Ok(false);
         }
-        let advanced = self
-            .owner
-            .tick_expiry(channel.scope.into(), policy, at)
-            .await?;
-        channel.expired_at = Some(at);
+        let advanced = self.owner.tick_expiry(scope.into(), policy, at).await?;
+        expired.insert(scope.series, at);
         Ok(advanced)
     }
 
@@ -255,6 +263,7 @@ impl PrinterHistory {
         }
         let binding = scope.into();
         self.owner.expire_graph(binding, GraphExpiry::Clear).await?;
+        active.expired.remove(&s);
         let current = self
             .owner
             .active_generation(s.source)

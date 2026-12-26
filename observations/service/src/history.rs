@@ -145,6 +145,40 @@ fn measured(row: &Observation) -> Option<Finite> {
     }
 }
 
+struct Capacity {
+    minimum: usize,
+    possible: usize,
+    natural: usize,
+    resolution: Option<TimeDelta>,
+}
+
+fn capacity(plan: &[Run<'_>], count: usize) -> Capacity {
+    // Neither an age bucket nor a tied timestamp can be split for reduction.
+    let mut minimum = 0;
+    let mut possible = 0;
+    let mut natural = count;
+    let mut resolution = None;
+    for run in plan {
+        match run {
+            Run::Exact(group) => minimum += group.len(),
+            Run::Measured { units, .. } => {
+                minimum += 1;
+                possible += units.len() - 1;
+                for unit in units.iter().filter(|unit| unit.resolution.is_some()) {
+                    natural -= unit.len - 1;
+                    resolution = resolution.max(unit.resolution);
+                }
+            }
+        }
+    }
+    Capacity {
+        minimum,
+        possible,
+        natural,
+        resolution,
+    }
+}
+
 fn display(
     rows: &[Observation],
     captured: &[Captured<'_>],
@@ -158,24 +192,12 @@ fn display(
         ));
     }
     let plan: Vec<_> = captured.iter().flat_map(|part| runs(part, ages)).collect();
-    // Neither an age bucket nor a tied timestamp can be split for reduction.
-    let mut minimum = 0;
-    let mut possible = 0;
-    let mut natural = rows.len();
-    let mut resolution = None;
-    for run in &plan {
-        match run {
-            Run::Exact(group) => minimum += group.len(),
-            Run::Measured { units, .. } => {
-                minimum += 1;
-                possible += units.len() - 1;
-                for unit in units.iter().filter(|unit| unit.resolution.is_some()) {
-                    natural -= unit.len - 1;
-                    resolution = resolution.max(unit.resolution);
-                }
-            }
-        }
-    }
+    let Capacity {
+        minimum,
+        mut possible,
+        natural,
+        resolution,
+    } = capacity(&plan, rows.len());
     let mut extra = slots
         .checked_sub(minimum)
         .ok_or(ReadError::PointBudget)?

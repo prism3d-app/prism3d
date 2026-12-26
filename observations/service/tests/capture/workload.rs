@@ -280,6 +280,18 @@ async fn reclaim(
     }
 }
 
+async fn record(capture: &mut Recorder, inputs: &[(&ProducerGrant, Observation)]) -> usize {
+    let mut commits = 0;
+    for &(grant, input) in inputs {
+        match capture.submit(grant, input).await.unwrap() {
+            Receipt::Committed => commits += 1,
+            Receipt::Transient => (),
+            Receipt::Duplicate => panic!("unique generated inputs"),
+        }
+    }
+    commits
+}
+
 async fn trial(db: &Database, workload: Workload, window: Range<i64>, sampling: Sampling) {
     let owner = db.open().await;
     let channels = channels(workload, window.clone());
@@ -292,14 +304,7 @@ async fn trial(db: &Database, workload: Workload, window: Range<i64>, sampling: 
     inputs.sort_by_key(|(_, input)| input.observed_at);
     let baseline = db.bytes(0).await;
     let start = Instant::now();
-    let mut commits = 0;
-    for &(grant, input) in &inputs {
-        match capture.submit(grant, input).await.unwrap() {
-            Receipt::Committed => commits += 1,
-            Receipt::Transient => (),
-            Receipt::Duplicate => panic!("unique generated inputs"),
-        }
-    }
+    let commits = record(&mut capture, &inputs).await;
     let write = start.elapsed();
     let written = db.bytes(commits).await;
     let cutoff = at(window.end);

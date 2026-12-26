@@ -22,7 +22,7 @@ impl History {
     }
 }
 
-async fn printer(pool: &Pool) -> Connection {
+pub(super) async fn printer(pool: &Pool) -> Connection {
     let id = Uuid::new_v4();
     let insert = Query::insert()
         .into_table("printers")
@@ -268,7 +268,7 @@ async fn this_print_uses_the_journal_start_when_an_earlier_session_saw_it_first(
     assert_eq!(view.points, [point(120, 60.0)]);
 }
 
-fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus {
+pub(super) fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> PrinterStatus {
     PrinterStatus {
         state: "ready".to_string(),
         errors: Vec::new(),

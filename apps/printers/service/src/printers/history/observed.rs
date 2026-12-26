@@ -167,3 +167,6 @@ fn unique(readings: &[Measurement], scope: BindingScope) -> Option<Reading> {
     let reading = matches.next()?.reading;
     matches.next().is_none().then_some(reading)
 }
+
+#[cfg(test)]
+mod tests;

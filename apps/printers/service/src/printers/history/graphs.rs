@@ -131,11 +131,26 @@ impl View {
                 max: stats.max.get(),
             });
         self.resolution_seconds = graph.resolution.map(|span| span.as_seconds_f64());
-        // Compare the *support* of neighboring display points, not the
-        // distance between their centers: a regular week may have wide means.
+        let mut points = self.with_silence(graph.slice.points);
+        for span in graph.slice.gaps {
+            let at = span.over.start();
+            points.push((at, gap(at)));
+            self.gaps.push(span.into());
+        }
+        points.sort_by_key(|(at, _)| *at);
+        for (_, point) in points {
+            if point.value.is_some() || self.points.last().is_none_or(|p| p.value.is_some()) {
+                self.points.push(point);
+            }
+        }
+    }
+
+    // Compare the support of neighboring display points, not the
+    // distance between their centers: a regular week may have wide means.
+    fn with_silence(&self, samples: Vec<HistoryPoint>) -> Vec<(DateTime<Utc>, Point)> {
         let mut previous: Option<DateTime<Utc>> = None;
         let mut points = Vec::new();
-        for item in graph.slice.points {
+        for item in samples {
             let (start, end, point) = panel_point(item);
             if let Some(prior) = previous
                 && start - prior > TimeDelta::seconds(GAP)
@@ -152,17 +167,7 @@ impl View {
             let at = prior + TimeDelta::seconds(1);
             points.push((at, gap(at)));
         }
-        for span in graph.slice.gaps {
-            let at = span.over.start();
-            points.push((at, gap(at)));
-            self.gaps.push(span.into());
-        }
-        points.sort_by_key(|(at, _)| *at);
-        for (_, point) in points {
-            if point.value.is_some() || self.points.last().is_none_or(|p| p.value.is_some()) {
-                self.points.push(point);
-            }
-        }
+        points
     }
 }
 

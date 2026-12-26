@@ -170,6 +170,29 @@ async fn first_seen_and_exact_printer_namespace_are_not_controlled_by_a_sample()
 }
 
 #[tokio::test]
+async fn a_cold_offline_printer_expires_history_without_inventing_a_capture_phase() {
+    let mut f = Fixture::new().await;
+    let policy = GraphPolicy::new(vec![], Some(TimeDelta::seconds(30))).unwrap();
+    let input = Input {
+        phase: None,
+        reading: Some(Reading::Unavailable),
+        ..poll(70)
+    };
+    Arc::get_mut(&mut f.port)
+        .unwrap()
+        .set_policy(input.scope.series, policy);
+    assert_eq!(f.port.observe(input).await, Ok(true));
+    assert_eq!(f.port.observe(input).await, Ok(false));
+    let graph = f.graph(input.scope).await;
+    assert_eq!(graph.latest, None);
+    assert_eq!(graph.slice.gaps.len(), 1);
+    assert_eq!(graph.slice.gaps[0].reason, GapReason::Expired);
+    assert_eq!(graph.slice.gaps[0].over.end(), at(40));
+    f.port.retire(input.scope, at(80)).await.unwrap();
+    assert_eq!(f.graph(input.scope).await.slice.gaps[0].over.end(), at(100));
+}
+
+#[tokio::test]
 async fn expiry_and_retirement_affect_only_the_approved_sensor_generation() {
     let mut f = Fixture::new().await;
     let scope = poll(0).scope;
