@@ -107,7 +107,11 @@ export function categoryOfFocus(root: HTMLElement) {
 }
 
 export function focusActiveCategory(root: HTMLElement) {
-  if (root.isConnected) root.querySelector<HTMLElement>(".settings-page-category[aria-current]")?.focus();
+  if (!root.isConnected) return;
+  // A resumed editor may already have returned focus to its opener.
+  const active = root.ownerDocument.activeElement;
+  if (active && root.contains(active) && !active.closest("[hidden]") && !categoryOfFocus(root)) return;
+  root.querySelector<HTMLElement>(".settings-page-category[aria-current]")?.focus();
 }
 
 /** Bookmark targets may arrive after an installed contribution finishes loading. */
