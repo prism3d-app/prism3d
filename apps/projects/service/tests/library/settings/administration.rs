@@ -91,6 +91,26 @@ fn action(action: &str, settings: &Value, index: usize) -> Value {
 }
 
 #[tokio::test]
+async fn a_missing_registry_is_unavailable_not_an_empty_catalog() {
+    let api = Api::start(Config::default()).await;
+    let url = api.endpoint.replace("/library", "/storage/admin");
+    let response = api
+        .client
+        .get(url)
+        .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+        .header("X-Prism3D-Role", "admin")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    assert_eq!(response.headers()["cache-control"], "private, no-store");
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"code":"storage_unavailable"})
+    );
+}
+
+#[tokio::test]
 async fn new_project_defaults_and_removal_use_the_owner_revision_and_usage_fence() {
     let workshop = Workshop::start().await;
     let start = workshop.overview().await;
