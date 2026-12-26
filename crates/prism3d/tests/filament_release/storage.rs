@@ -130,6 +130,63 @@ async fn storage_is_never_provisioned_or_served_by_workshop_with_projects() {
 }
 
 #[tokio::test]
+async fn storage_deployment_failure_leaves_only_settings_unavailable_without_managed_clips() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().canonicalize().unwrap();
+    let slots = path.join("missing-s3");
+    let mut command = standalone_machines_command(&path);
+    command
+        .env("PROJECTS_PROFILE", "without_projects")
+        .env("PRISM3D_STORAGE_DIR", path.join("selected"))
+        .env("PRISM3D_STORAGE_S3_DIR", &slots);
+    let app = Release::start(&path, &mut command).await;
+    app.denied(false, 401).await;
+    let response = app
+        .client
+        .get(&app.url)
+        .header(header::COOKIE, &app.session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 503);
+    assert_eq!(
+        response.json::<Value>().await.unwrap(),
+        json!({"code":"storage_unavailable"})
+    );
+    let printers = reqwest::Url::parse(&app.url)
+        .unwrap()
+        .join("/api/printers")
+        .unwrap();
+    let list = app
+        .client
+        .get(printers)
+        .header(header::COOKIE, &app.session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(list.status(), 200);
+    assert_eq!(list.json::<Value>().await.unwrap(), json!([]));
+    app.stop().await;
+    assert!(!path.join("prism3d-storage").exists());
+    assert!(!slots.exists());
+}
+
+#[tokio::test]
+async fn storage_deployment_failure_still_stops_managed_clips() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().canonicalize().unwrap();
+    let clips = clips::storage();
+    let mut command = clips::managed(&path, clips.path());
+    command.env("PRISM3D_STORAGE_S3_DIR", path.join("missing-s3"));
+    let output = tokio::time::timeout(Duration::from_secs(20), command.output())
+        .await
+        .expect("unavailable managed storage must stop startup")
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(!path.join("prism3d-storage").exists());
+}
+
+#[tokio::test]
 async fn storage_in_printers_rechecks_the_current_host_grant_without_enabling_clips() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path();

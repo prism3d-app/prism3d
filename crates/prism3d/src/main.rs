@@ -123,7 +123,7 @@ async fn run() -> Result<(), RunError> {
         identity.clone(),
         host.pool.sqlite().or_else(|| machines.sqlite()),
     )
-    .await?;
+    .await;
     let printer = initialize_printers(&machines, &host, &identity, clips.as_ref()).await?;
     let (filament_routes, home_assistant) =
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)

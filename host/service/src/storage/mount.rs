@@ -66,6 +66,21 @@ impl Primary {
 }
 
 impl Mount {
+    /// Open Storage for Settings when no installed owner depends on its custody.
+    /// Keep the authenticated routes unavailable on failure, never retry with a
+    /// different catalog or a reduced deployment.
+    pub async fn settings_only(
+        sqlite: Option<&Path>,
+        lookup: impl Fn(&str) -> Option<PathBuf>,
+    ) -> Option<Self> {
+        Self::standalone(sqlite, lookup)
+            .await
+            .unwrap_or_else(|error| {
+                tracing::warn!(%error, "Storage Settings unavailable until restart");
+                None
+            })
+    }
+
     /// Use the release's local SQLite volume unless the operator named a
     /// separate directory. Do not silently use ephemeral disk on all-Postgres.
     ///

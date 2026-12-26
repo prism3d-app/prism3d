@@ -87,8 +87,22 @@ struct Running {
 
 impl Running {
     async fn start(directory: &Path, bind: &str, base: &str, client: &Client) -> Self {
+        Self::start_with_storage(directory, bind, base, client, None).await
+    }
+
+    async fn start_with_storage(
+        directory: &Path,
+        bind: &str,
+        base: &str,
+        client: &Client,
+        storage: Option<&Path>,
+    ) -> Self {
         // No PostgreSQL URL or inherited deployment settings for either owner.
-        let mut child = command(directory)
+        let mut process = command(directory);
+        if let Some(storage) = storage {
+            process.env("PRISM3D_STORAGE_DIR", storage);
+        }
+        let mut child = process
             .env("FILAMENT_BIND", bind)
             .env("PRISM3D_PUBLIC_URL", base)
             .env("PRISM3D_SESSION_KEY", STANDARD.encode([42; 32]))
@@ -266,18 +280,83 @@ async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart()
     );
 }
 
-async fn storage_overview(client: &Client, url: &str, session: &str) -> Value {
-    client
+async fn storage_overview(client: &Client, url: &str, session: &str, status: u16) -> Value {
+    let response = client
         .get(url)
         .header(header::COOKIE, session)
         .send()
         .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .json()
+        .unwrap();
+    assert_eq!(response.status(), status);
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    response.json().await.unwrap()
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn storage_lock_failure_spares_sign_in_and_inventory_and_recovers_on_restart() {
+    let disk = tempfile::tempdir().unwrap();
+    let directory = disk.path();
+    let (_issuer, bind, base) = installation(directory).await;
+    let storage = directory.canonicalize().unwrap().join("selected");
+    tokio::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&storage)
+        .await
+        .unwrap();
+    let lock = tokio::fs::File::open(&storage)
         .await
         .unwrap()
+        .into_std()
+        .await;
+    lock.try_lock().unwrap();
+    let client = browser();
+    let mut first =
+        Running::start_with_storage(directory, &bind, &base, &client, Some(&storage)).await;
+    let session = join(&client, &base, &first.setup_code().await).await;
+    save_spool(&client, &base, &session).await;
+    let url = format!("{base}/api/storage/admin");
+    assert_eq!(
+        storage_overview(&client, &url, &session, 503).await,
+        json!({"code":"storage_unavailable"})
+    );
+    first.stop().await;
+    assert!(!storage.join("catalog.sqlite3").exists());
+    assert!(!storage.join("local").exists());
+    drop(lock);
+    let client = browser();
+    let restarted =
+        Running::start_with_storage(directory, &bind, &base, &client, Some(&storage)).await;
+    let restored = storage_overview(&client, &url, &session, 200).await;
+    assert_eq!(restored["locations"][0]["health"], "available");
+    restarted.stop().await;
+    assert!(storage.join("local/.prism3d-storage").exists());
+    assert!(!directory.join("prism3d-storage").exists());
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn storage_never_treats_a_non_unicode_mount_as_an_absent_setting() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let disk = tempfile::tempdir().unwrap();
+    let directory = disk.path();
+    let (_issuer, bind, base) = installation(directory).await;
+    let client = browser();
+    let path = Path::new(std::ffi::OsStr::from_bytes(b"invalid-\xff"));
+    let mut running =
+        Running::start_with_storage(directory, &bind, &base, &client, Some(path)).await;
+    let session = join(&client, &base, &running.setup_code().await).await;
+    let url = format!("{base}/api/storage/admin");
+    assert_eq!(
+        storage_overview(&client, &url, &session, 503).await,
+        json!({"code":"storage_unavailable"})
+    );
+    running.stop().await;
+    assert!(!directory.join("prism3d-storage").exists());
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -305,7 +384,7 @@ async fn storage_preserves_quota_across_restart_and_never_recreates_a_lost_root(
         );
     }
     let session = join(&client, &base, &first.setup_code().await).await;
-    let overview = storage_overview(&client, &url, &session).await;
+    let overview = storage_overview(&client, &url, &session, 200).await;
     assert_eq!(overview["roots"], json!([]));
     assert_eq!(overview["can_add_s3"], false);
     assert!(overview.get("projects").is_none());
@@ -335,12 +414,12 @@ async fn storage_preserves_quota_across_restart_and_never_recreates_a_lost_root(
     tokio::fs::rename(&root, &offline).await.unwrap();
     let client = browser();
     let restarted = Running::start(directory, &bind, &base, &client).await;
-    let missing = storage_overview(&client, &url, &session).await;
+    let missing = storage_overview(&client, &url, &session, 200).await;
     assert_eq!(missing["locations"][0]["health"], "unavailable");
     assert_eq!(missing["locations"][0]["capacity"], Value::Null);
     assert!(!root.exists());
     tokio::fs::rename(&offline, &root).await.unwrap();
-    let restored = storage_overview(&client, &url, &session).await;
+    let restored = storage_overview(&client, &url, &session, 200).await;
     let saved = &restored["locations"][0];
     assert_eq!(saved["id"], local["id"]);
     assert_eq!(saved["health"], "available");

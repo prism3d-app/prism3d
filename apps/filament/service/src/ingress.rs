@@ -2,6 +2,7 @@
 //! different sockets. Neither listener mounts the local sign-in router.
 
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::{ConnectInfo, Request, State};
@@ -42,9 +43,10 @@ pub async fn run(
     settings: &Settings,
     lookup: impl Fn(&str) -> Option<String>,
     database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
+    storage_path: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<(), StartError> {
     let verifier = Ingress::new(lookup("SUPERVISOR_TOKEN").unwrap_or_default())?;
-    let app = start_with_database(settings, verifier, lookup, database).await?;
+    let app = start_with_database(settings, verifier, lookup, database, storage_path).await?;
     let (listener, router) = app.ingress;
     let human = crate::serve(listener, router);
     if let Some((listener, router)) = app.integrations {
@@ -60,9 +62,13 @@ pub async fn start_home_assistant(
     verifier: Ingress,
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<HomeAssistant, StartError> {
-    start_with_database(settings, verifier, &lookup, || {
-        HostDatabaseConfig::from_lookup(&lookup)
-    })
+    start_with_database(
+        settings,
+        verifier,
+        &lookup,
+        || HostDatabaseConfig::from_lookup(&lookup),
+        |name| lookup(name).map(PathBuf::from),
+    )
     .await
 }
 
@@ -71,6 +77,7 @@ async fn start_with_database(
     verifier: Ingress,
     lookup: impl Fn(&str) -> Option<String>,
     database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
+    storage_path: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<HomeAssistant, StartError> {
     if settings.mode != crate::Mode::HomeAssistant {
         return Err("Supervisor ingress requires the Home Assistant App database".into());
@@ -99,7 +106,7 @@ async fn start_with_database(
     .map_err(unread("Cannot load Home Assistant App sensor source"))?;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let shared = shared.merge(prism3d_host::storage::ingress_routes(
-        crate::standalone::storage(&host, settings, lookup).await?,
+        crate::standalone::storage(&host, settings, storage_path).await,
     ));
     let router = human(
         state.clone(),

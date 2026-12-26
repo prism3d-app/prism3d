@@ -120,20 +120,20 @@ pub(super) async fn settings(
     clips: Option<&Mount>,
     identity: Arc<prism3d_host::LocalIdentity>,
     sqlite: Option<&sqlx::SqlitePool>,
-) -> Result<axum::Router, Error> {
+) -> axum::Router {
     if !matches!(profile, WorkshopProfile::WithoutProjects) {
-        return Ok(axum::Router::new());
+        return axum::Router::new();
     }
     let mount = match clips {
         Some(clips) => Some(clips.mount.clone()),
         None => {
             let options = sqlite.map(sqlx::SqlitePool::connect_options);
             let file = options.as_ref().map(|db| db.get_filename());
-            prism3d_host::storage::Mount::standalone(file, |key| {
+            prism3d_host::storage::Mount::settings_only(file, |key| {
                 env::var_os(key).map(PathBuf::from)
             })
-            .await?
+            .await
         }
     };
-    Ok(prism3d_host::storage::local_routes(identity, mount))
+    prism3d_host::storage::local_routes(identity, mount)
 }

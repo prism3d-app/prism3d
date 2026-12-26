@@ -176,7 +176,7 @@ async fn storage_refuses_an_unreadable_catalog_instead_of_bootstrapping_another_
     let disk = tempfile::tempdir().unwrap();
     let folder = disk.path().canonicalize().unwrap().join("private");
     let lookup = |key: &str| (key == "PRISM3D_STORAGE_DIR").then(|| folder.clone());
-    let original = Mount::standalone(None, lookup).await.unwrap().unwrap();
+    let original = Mount::settings_only(None, lookup).await.unwrap();
     let installation = original.installation;
     drop(original);
     let options =
@@ -192,12 +192,13 @@ async fn storage_refuses_an_unreadable_catalog_instead_of_bootstrapping_another_
             prism3d_storage::registry::RegistryError::Database(_)
         ))
     ));
+    assert!(Mount::settings_only(None, lookup).await.is_none());
     sqlx::query("alter table offline_locations rename to storage_locations")
         .execute(&catalog)
         .await
         .unwrap();
     catalog.close().await;
-    let restored = Mount::standalone(None, lookup).await.unwrap().unwrap();
+    let restored = Mount::settings_only(None, lookup).await.unwrap();
     assert_eq!(restored.installation, installation);
     let enrolled = restored.registry.locations().enrolled().await.unwrap();
     assert_eq!(enrolled.len(), 1);

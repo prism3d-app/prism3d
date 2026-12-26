@@ -22,6 +22,37 @@ async fn installation(
 }
 
 #[tokio::test]
+async fn storage_catalog_failure_keeps_ingress_inventory_and_admin_checks_live() {
+    let disk = tempfile::tempdir().unwrap();
+    let storage = disk.path().join("prism3d-storage");
+    tokio::fs::DirBuilder::new()
+        .mode(0o700)
+        .create(&storage)
+        .await
+        .unwrap();
+    let catalog = storage.join("catalog.sqlite3");
+    tokio::fs::write(&catalog, b"not a database").await.unwrap();
+    let app = installation(&disk, Arc::new(AtomicBool::new(true))).await;
+    let (human, task) = listen_owned(from_supervisor(app.ingress.1)).await;
+    let url = format!("{human}/api/storage/admin");
+    let member = browser(MEMBER);
+    expect(member.get(format!("{human}/api/filament/spools")), 200).await;
+    expect(member.get(&url), 403).await;
+    expect(member.put(&url), 403).await;
+    let admin = browser(ADMIN);
+    let edit = json!({"action":"add_filesystem","name":"Vault","root":"archive"});
+    for request in [admin.get(&url), admin.put(&url).json(&edit)] {
+        assert_eq!(
+            body(request, 503).await,
+            json!({"code":"storage_unavailable"})
+        );
+    }
+    stop(task).await;
+    assert_eq!(tokio::fs::read(catalog).await.unwrap(), b"not a database");
+    assert!(!storage.join("local").exists());
+}
+
+#[tokio::test]
 async fn storage_requires_current_supervisor_administration_on_the_human_listener() {
     let disk = tempfile::tempdir().unwrap();
     let active = Arc::new(AtomicBool::new(true));
