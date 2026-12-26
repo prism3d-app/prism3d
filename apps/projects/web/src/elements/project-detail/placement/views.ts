@@ -108,8 +108,9 @@ function sameAssignment(selected: NonNullable<Status["assignment"]>, receipt: No
 }
 
 function outcome({ assignment, receipt, current }: Status) {
-  if (!assignment) return receipt ? "interrupted" : "none";
-  if (!receipt || !sameAssignment(assignment, receipt)) return "unconfirmed";
+  if (!receipt) return assignment ? "unconfirmed" : "none";
+  if (assignment && !sameAssignment(assignment, receipt)) return "unconfirmed";
+  if (!assignment && !receipt.switched) return "interrupted";
   if (receipt.stale) return "stale";
   if (receipt.switched) return current.available ? "switched" : "outage";
   return pending(receipt);
@@ -197,7 +198,7 @@ type State = ReturnType<typeof outcome>;
 function withdrawal(status: Status, state: State, controls: Controls) {
   const observed = status.assignment ?? status.receipt?.assignment;
   const retry = state === "interrupted";
-  if (!observed || state === "outage" || state === "switched") return nothing;
+  if (!observed || status.receipt?.switched) return nothing;
   return button(retry ? "Retry withdrawal" : "Withdraw approval", () => controls.withdraw(observed.operation), !retry);
 }
 
@@ -214,7 +215,7 @@ export function statusPage(status: Status, controls: Controls): Page {
     actions: html`
       ${choose ? button(state === "none" || state === "switched" ? "Choose policy" : "Review again", controls.choose) : nothing}
       ${state !== "none" ? button("Check status", controls.check, choose || state === "interrupted") : nothing}
-      ${withdrawal(status, state, controls)}
+      ${withdrawal(summary, state, controls)}
       ${button("Back to project", controls.close, true)}`,
   };
 }

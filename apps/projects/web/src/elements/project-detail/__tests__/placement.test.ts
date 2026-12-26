@@ -186,6 +186,14 @@ test("an admitted or blocked operation is not a switch, and a post-switch outage
   await state("switched");
 });
 
+test.each([assignment, null])("a later move cannot reopen a completed operation for withdrawal (%j)", async (saved) => {
+  const switched = { ...receipt, destination, switched: true, stale: true };
+  const { state, ui } = await open({ ...empty, assignment: saved, receipt: switched });
+  await state("stale");
+  expect(ui.queryByRole("button", { name: /withdraw/i })).toBeNull();
+  expect(ui.getByRole("button", { name: "Review again" })).toBeTruthy();
+});
+
 test("a changed selection and a blocked preview require fresh review, never an approval retry", async () => {
   const { state, click, route, ui } = await open({ ...approved, receipt: { ...receipt, stale: true } });
   await state("stale");
