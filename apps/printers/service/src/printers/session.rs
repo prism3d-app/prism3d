@@ -185,10 +185,12 @@ impl Sessions {
     }
 
     pub fn is_watching(&self, id: Uuid) -> bool {
-        self.tasks
-            .lock()
-            .expect("printer sessions")
-            .contains_key(&id)
+        self.watched_revision(id).is_some()
+    }
+
+    pub(super) fn watched_revision(&self, id: Uuid) -> Option<Uuid> {
+        let tasks = self.tasks.lock().expect("printer sessions");
+        tasks.get(&id).map(|handle| handle.revision)
     }
 
     /// Starts the session for one printer, unless it already has one.
@@ -244,6 +246,7 @@ impl Sessions {
 }
 
 struct Handle {
+    revision: Uuid,
     task: JoinHandle<()>,
     commands: mpsc::Sender<Command>,
     transfers: mpsc::Sender<transfer::Command>,

@@ -89,6 +89,14 @@ job journal, falling back to the name when an ID is missing. A saved open
 job can extend that window only for the current connection revision. Neither
 the graph nor its capture phase qualifies a recorded print or a device command.
 
+The [Machines history handler](../../apps/printers/service/src/printers/http/graphs.rs)
+records the watching session's revision before reading. Before returning the
+graph, it checks the saved revision, current workshop access and the watching
+session again under the configuration lock. A changed binding or lost session
+returns 404; a changed caller or revoked access returns 401. Responses must
+not be cached across sign-out or printer replacement. These checks protect
+the current route; they do not issue an Observations grant.
+
 ## Authorized history
 
 Machines' [current sampled graph](../../apps/printers/service/src/printers/history.rs) takes a printer and display key, keeps targets where reported, and computes [stats before display reduction](../../apps/printers/service/src/printers/history_shape.rs). The Machines HTTP adapter keeps its route, keys and job-derived ranges. The Graph v1 read instead uses one precise resource and binding: series plus domain binding revision and the permitted observation interval `[from, until)`. `until = None` is open-ended, not access to an earlier interval. Series are recorded once; a second resource can be granted a different interval on the same series.

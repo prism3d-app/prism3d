@@ -6,11 +6,11 @@
 
 mod bambu_setup;
 mod creation;
+mod graphs;
 
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
-use axum::extract::Query;
 use axum::extract::State;
 use axum::http::header;
 use axum::http::{HeaderMap, StatusCode};
@@ -58,39 +58,13 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/api/printers/{id}/controls", post(controls::send))
         .merge(recovery::routes())
-        .route("/api/printers/{id}/history", get(history))
+        .route("/api/printers/{id}/history", get(graphs::history))
         .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
         .merge(super::plate_check::routes())
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
         .merge(plate_image::routes())
         .merge(finish_photo::routes())
-}
-
-#[derive(Deserialize)]
-struct HistoryQuery {
-    /// A toolhead's label, `nozzle`, `bed`, `chamber`, or `fan:` and a fan's label.
-    series: String,
-    range: history::Range,
-}
-
-/// One series' sampled readings, for a panel's graph.
-async fn history(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-    Query(query): Query<HistoryQuery>,
-) -> ApiResult<Json<history::View>> {
-    if !state.sessions.is_watching(id) {
-        return Err(ApiError::Status(StatusCode::NOT_FOUND));
-    }
-    let now = super::history::unix_now();
-    let view = state
-        .sessions
-        .history()
-        .series(&state.pool, id, &query.series, query.range, now)
-        .await
-        .map_err(internal("printer history"))?;
-    Ok(Json(view))
 }
 
 type PrinterList = (

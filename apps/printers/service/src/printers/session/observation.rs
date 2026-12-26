@@ -25,7 +25,10 @@ impl Session {
             // entitle a retired session to publish later evidence.
             let configuration = self.configuration.clone();
             let _gate = configuration.lock().await;
-            if !store::session_is_current(&self.pool, &self.printer).await {
+            if !store::session_is_current(&self.pool, self.id, self.printer.revision)
+                .await
+                .unwrap_or(false)
+            {
                 return None;
             }
             let stamps = self.record_materials(update, observed_at).await;
