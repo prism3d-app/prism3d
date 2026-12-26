@@ -15,7 +15,7 @@ struct Fixture {
     port: Arc<PrinterHistory>,
     issuer: HistoryIssuer,
     admin: Caller,
-    _dir: tempfile::TempDir,
+    dir: tempfile::TempDir,
 }
 
 fn poll(second: i64) -> Input {
@@ -67,7 +67,7 @@ impl Fixture {
             port,
             issuer,
             admin: login.issue(Ok::<(), IdentityError>(())),
-            _dir: dir,
+            dir,
         }
     }
 
@@ -93,6 +93,39 @@ impl Fixture {
             .await
             .unwrap()
     }
+}
+
+#[tokio::test]
+async fn an_unreadable_generation_cannot_be_adopted_as_a_new_source() {
+    use sqlx::{ConnectOptions, sqlite::SqliteConnectOptions};
+
+    let f = Fixture::new().await;
+    f.enable().await;
+    let mut conn = SqliteConnectOptions::new()
+        .filename(f.dir.path().join("printer.db"))
+        .connect()
+        .await
+        .unwrap();
+    sqlx::query("alter table observation_sources rename to unavailable")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(f.port.observe(poll(2)).await, Err(WriteError::Unavailable));
+    sqlx::query("alter table unavailable rename to observation_sources")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(f.port.observe(poll(2)).await, Ok(true));
+    assert_eq!(
+        f.graph(poll(2).scope)
+            .await
+            .slice
+            .summary
+            .unwrap()
+            .count
+            .get(),
+        1
+    );
 }
 
 #[tokio::test]

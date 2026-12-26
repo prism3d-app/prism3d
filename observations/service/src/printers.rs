@@ -91,6 +91,11 @@ fn dedicated(scope: BindingScope) -> Result<Series, WriteError> {
     Ok(s)
 }
 
+fn generation_error(error: ReadError) -> WriteError {
+    tracing::warn!(%error, "cannot verify the printer source generation");
+    WriteError::Unavailable
+}
+
 impl PrinterHistory {
     /// Supply trusted per-series age policies at composition, before sharing
     /// this handle. An override never reopens an expired boundary.
@@ -146,7 +151,7 @@ impl PrinterHistory {
             .owner
             .active_generation(s.source)
             .await
-            .map_err(|_| WriteError::Unavailable)?;
+            .map_err(generation_error)?;
         if previous != Some(s.generation) {
             // An edit retires all live channels first. Never let an input
             // for a different revision displace a running producer.
@@ -268,7 +273,7 @@ impl PrinterHistory {
             .owner
             .active_generation(s.source)
             .await
-            .map_err(|_| WriteError::Unavailable)?;
+            .map_err(generation_error)?;
         if current == Some(s.generation) {
             // Reserve the retired generation permanently. The new generation
             // has no grants, even if there is no replacement printer.
