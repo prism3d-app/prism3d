@@ -73,7 +73,7 @@ impl ManagedMove {
             .await
     }
 
-    async fn stale(&self, body: Value) {
+    pub(super) async fn stale(&self, body: Value) {
         assert_eq!(self.act(body, 409).await["code"], "placement_changed");
     }
 }
@@ -308,6 +308,47 @@ async fn an_unreachable_archive_blocks_even_a_future_transition_and_recovers_in_
 }
 
 #[tokio::test]
+async fn a_replaced_archive_fails_identity_verification_before_approval() {
+    let m = ManagedMove::start().await;
+    let choice = m.choice(PRESSURE).await;
+    let review = m.review(&choice).await;
+    let parked = m.dest.with_extension("offline");
+    tokio::fs::rename(&m.dest, &parked).await.unwrap();
+    tokio::fs::create_dir(&m.dest).await.unwrap();
+    let blocked = m.review(&choice).await;
+    assert_eq!(
+        blocked["impact"],
+        json!({"kind":"blocked","location_id":m.case.archive,"reason":"unverified"})
+    );
+    assert_eq!(blocked["review"], Value::Null);
+    m.stale(json!({"action":"approve","choice":choice,"review":review["review"]}))
+        .await;
+    assert_eq!(m.status().await["assignment"], Value::Null);
+    tokio::fs::remove_dir(&m.dest).await.unwrap();
+    tokio::fs::rename(&parked, &m.dest).await.unwrap();
+    assert_eq!(m.review(&choice).await, review);
+}
+
+#[tokio::test]
+async fn conflicting_content_for_a_live_object_blocks_the_source_as_changed() {
+    let m = ManagedMove::start().await;
+    let choice = m.choice(PRESSURE).await;
+    // The catalog still recognizes the object IDs but no longer agrees
+    // with Projects about the published content.
+    sqlx::query("update storage_writes set bytes=bytes+1")
+        .execute(&m.storage_db.pool)
+        .await
+        .unwrap();
+    let blocked = m.review(&choice).await;
+    assert_eq!(
+        blocked["impact"],
+        json!({"kind":"blocked","location_id":Uuid::from(m.source),"reason":"changed"})
+    );
+    assert_eq!(blocked["review"], Value::Null);
+    assert_eq!(m.charges().await, (0, 0));
+}
+
+#[tokio::test]
 async fn a_missing_storage_object_blocks_the_source_not_the_writers_access() {
     let m = ManagedMove::start().await;
     let choice = m.choice(PRESSURE).await;
@@ -355,6 +396,76 @@ async fn changed_pins_block_the_receipt_even_before_the_next_worker_pass() {
 }
 
 #[tokio::test]
+async fn withdrawing_an_unconfirmed_replacement_keeps_the_switch_and_allows_a_new_review() {
+    let m = ManagedMove::start().await;
+    let completed = m.approve(PRESSURE).await;
+    assert_eq!(
+        m.tiers().run_once(m.project(), UNIX_EPOCH).await,
+        Ok(Outcome::Switched)
+    );
+    let rule = policy(
+        &m.registry,
+        uuid(&m.case.archive),
+        None,
+        Some(completed.policy),
+    )
+    .await;
+    // Storage committed the replacement, but Projects never saved its receipt.
+    let (grant, access) = bind_owner(project_service::PROJECTS_OWNER.into());
+    let replacement = m
+        .registry
+        .objects(access)
+        .assign_policy(&grant, completed.subject, Some(completed), rule)
+        .await
+        .unwrap();
+    let pending = m.status().await;
+    let receipt = &pending["receipt"];
+    assert_eq!(
+        uuid(&pending["assignment"]["operation"]),
+        replacement.revision
+    );
+    assert_eq!(
+        uuid(&receipt["assignment"]["operation"]),
+        completed.revision
+    );
+    assert_eq!(receipt["switched"], true);
+    m.act(
+        json!({"action":"withdraw","operation":replacement.revision}),
+        204,
+    )
+    .await;
+    let withdrawn = m.status().await;
+    assert_eq!(withdrawn["assignment"], Value::Null);
+    assert_eq!(&withdrawn["receipt"], receipt);
+    assert_eq!(withdrawn["current"]["id"], m.case.archive);
+    m.stale(json!({"action":"withdraw","operation":completed.revision}))
+        .await;
+
+    let choice = json!({
+        "location_revision":withdrawn["location_revision"], "previous":null,
+        "policy_id":rule.id, "policy_revision":rule.revision
+    });
+    let preview = m.review(&choice).await;
+    assert_eq!(preview["impact"], json!({"kind":"stay"}));
+    assert_eq!(m.status().await, withdrawn);
+    m.act(
+        json!({"action":"approve","choice":choice,"review":preview["review"]}),
+        204,
+    )
+    .await;
+    let approved = m.status().await;
+    let assignment = &approved["assignment"];
+    assert_eq!(uuid(&assignment["policy_revision"]), rule.revision);
+    assert_ne!(uuid(&assignment["operation"]), replacement.revision);
+    assert_eq!(approved["receipt"]["assignment"], approved["assignment"]);
+    assert_eq!(approved["receipt"]["switched"], false);
+    assert_eq!(
+        approved["location_revision"],
+        withdrawn["location_revision"]
+    );
+}
+
+#[tokio::test]
 async fn interrupted_withdrawal_can_only_finish_the_exact_unswitched_operation() {
     let m = recovery::interrupted().await;
     assert_eq!(m.totals().await["incomplete"], 1);
@@ -379,6 +490,11 @@ async fn interrupted_withdrawal_can_only_finish_the_exact_unswitched_operation()
     let interrupted = m.status().await;
     assert_eq!(interrupted["assignment"], Value::Null);
     assert_eq!(&interrupted["receipt"], receipt);
+    let choice = json!({
+        "location_revision":m.revision(), "previous":null,
+        "policy_id":approved.policy.id, "policy_revision":approved.policy.revision
+    });
+    m.stale(json!({"action":"preview","choice":choice})).await;
     m.stale(json!({"action":"withdraw","operation":Uuid::new_v4()}))
         .await;
     m.act(

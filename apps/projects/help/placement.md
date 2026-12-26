@@ -21,6 +21,6 @@ Choose **Approve placement** only if you want this exact rule to apply. **Cancel
 
 If a reply is lost, check status before doing anything else:
 
-- If Storage has an assignment but the project has no matching receipt, that assignment cannot move the project. Withdraw it or review again only if you still want the move.
+- If Storage has an assignment but the project has no matching receipt, that assignment cannot move the project. Withdraw it or review again only if you still want the move. Withdrawing a replacement keeps the last completed move in effect. You can review a new policy from the current location.
 - If withdrawal was interrupted, use **Retry withdrawal** to release the holds for that operation only. If the assignment and receipt are both gone, you are done. Do not withdraw a replacement to finish an older request.
 - After a confirmed switch, only the new location is active. If it goes offline, restore that destination. Do not repeat the move or use an older copy. A switch never authorizes deletion of the source.

@@ -91,9 +91,11 @@ impl Impact {
 
 impl Placement {
     pub(super) async fn assess(&self, choice: &Choice) -> Result<Assessment, StorageError> {
+        // Only an unfinished receipt needs withdrawal to release its holds.
+        // A completed switch survives withdrawal of an unconfirmed replacement.
         if choice.location_revision != self.revision
             || choice.previous != self.assignment.map(|a| a.revision)
-            || (self.assignment.is_none() && self.receipt.is_some())
+            || (self.assignment.is_none() && self.receipt.as_ref().is_some_and(|row| !row.switched))
         {
             return Err(StorageError::Conflict);
         }

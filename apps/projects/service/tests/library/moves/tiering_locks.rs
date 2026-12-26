@@ -40,6 +40,35 @@ async fn stalled<T: std::fmt::Debug>(
 }
 
 #[tokio::test]
+async fn withdrawal_during_a_slow_preview_invalidates_the_review() {
+    let m = ManagedMove::start().await;
+    let assigned = m.approve(PRESSURE).await;
+    let catalog = &m.storage_db.pool;
+    let mut lock = catalog.begin().await.unwrap();
+    // Stop Storage's object lookup after Projects has read the assignment.
+    sqlx::query("lock table storage_writes in access exclusive mode")
+        .execute(&mut *lock)
+        .await
+        .unwrap();
+    let preview = m.stale(json!({
+        "action":"preview",
+        "choice":{
+            "location_revision":m.revision(), "previous":assigned.revision,
+            "policy_id":assigned.policy.id, "policy_revision":assigned.policy.revision
+        }
+    }));
+    tokio::pin!(preview);
+    tokio::select! {
+        () = &mut preview => panic!("expected a blocked preview"),
+        () = waiting(catalog, "relation") => (),
+    }
+    m.tiers().withdraw(m.case.writer, assigned).await.unwrap();
+    lock.rollback().await.unwrap();
+    preview.await;
+    assert_eq!(m.charges().await, (0, 0));
+}
+
+#[tokio::test]
 async fn stalled_approval_and_withdrawal_release_the_projects_writer() {
     let m = ManagedMove::start().await;
     let assignment = m.approve(PRESSURE).await;
