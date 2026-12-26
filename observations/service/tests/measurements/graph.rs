@@ -205,6 +205,57 @@ both!(
     postgres_expires_before_reduction
 );
 
+async fn many_transitions(db: &Fixture) {
+    let owner = db.open(history()).await.unwrap();
+    let heater = dense_journal(db, &owner).await;
+    // A second series has no samples but changes the detector policy at
+    // every tick. The final change also turns off graph capture.
+    db.change(
+        "insert into capture_windows (source, generation, device, capability, channel,
+            observed_seconds, nanos, graph, detector, archive, pre_event)
+         select source, generation, device, 'power', channel, observed_seconds, nanos,
+            position < 16385, position % 2 = 0, false, false
+         from observations join observation_series on observation_series.id = series_id",
+    )
+    .await;
+    let scope = BindingScope {
+        series: Series {
+            capability: Capability::Power,
+            ..heater
+        },
+        from: minute(-1),
+        until: None,
+        ..place()
+    };
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let grant = issuer.issue(scope, ReadPurpose::History).unwrap();
+    let reader = owner.reader(access);
+    let too_broad = TimeRange::new(minute(-1), minute(16_385)).unwrap();
+    assert_eq!(
+        reader.range(&grant, too_broad, NonZeroU32::MAX).await,
+        Err(ReadError::PointBudget)
+    );
+    let bounded = TimeRange::new(minute(0), minute(16_385)).unwrap();
+    let slice = reader
+        .range(&grant, bounded, NonZeroU32::MIN)
+        .await
+        .unwrap();
+    assert_eq!(
+        slice.gaps,
+        [CoverageGap {
+            over: TimeRange::new(minute(16_384), minute(16_385)).unwrap(),
+            reason: GapReason::NotCaptured,
+        }]
+    );
+    assert!(slice.points.is_empty());
+}
+
+both!(
+    many_transitions,
+    sqlite_bounds_control_history,
+    postgres_bounds_control_history
+);
+
 fn down(n: u32) -> Observation {
     Observation {
         reading: Reading::Unavailable,

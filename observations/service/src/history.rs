@@ -20,10 +20,7 @@ pub(crate) fn project(
     starts_unavailable: bool,
     gaps: Vec<CoverageGap>,
 ) -> Result<HistorySlice, ReadError> {
-    if !rows.is_sorted_by(|a, b| a.series == b.series && a.observed_at <= b.observed_at)
-        || rows.first().is_some_and(|r| r.observed_at < range.start())
-        || rows.last().is_some_and(|r| r.observed_at >= range.end())
-    {
+    if !ordered_in_range(&rows, range) {
         return Err(ReadError::Unavailable);
     }
 
@@ -68,6 +65,12 @@ pub(crate) fn project(
         points: display(&rows, &captured, slots)?,
         gaps: spans,
     })
+}
+
+fn ordered_in_range(rows: &[Observation], range: TimeRange) -> bool {
+    rows.is_sorted_by(|a, b| a.series == b.series && a.observed_at <= b.observed_at)
+        && rows.first().is_none_or(|r| r.observed_at >= range.start())
+        && rows.last().is_none_or(|r| r.observed_at < range.end())
 }
 
 struct Captured<'a> {
