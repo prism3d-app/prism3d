@@ -143,7 +143,9 @@ for package activation.
 [Printer history](https://github.com/prism3d-app/prism3d/issues/615),
 [archive finalization](https://github.com/prism3d-app/prism3d/issues/620)
 and [Settings](https://github.com/prism3d-app/prism3d/issues/624) are separate
-integrations. No archive format or storage limit is selected here.
+integrations. The [session archive extension](capture-settings-api.md#session-archives)
+binds optional selections to exact owner-approved Storage policies, without
+changing the schedule-only contract or enabling package workers.
 
 The [session selector](observations-archive-chunks.md#selecting-a-session)
 freezes requested pre-event evidence and reads only committed archive inputs

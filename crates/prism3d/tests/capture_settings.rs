@@ -1,6 +1,9 @@
 //! The local Settings API and the live sampler must see the same registrations
 //! and replace one complete configuration under one revision.
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[path = "capture_settings/archives.rs"]
+mod archives;
 mod common;
 #[path = "capture_settings/fixture.rs"]
 mod fixture;
@@ -44,7 +47,13 @@ fn bindings(place_revision: u128) -> Value {
     ])
 }
 
-async fn bind_meter(recorder: &Mutex<Recorder>, place_revision: u128) {
+async fn bind_meter(
+    recorder: &Mutex<Recorder>,
+    place_revision: u128,
+) -> (
+    BindingScope,
+    prism3d_contracts::observations::measurements_v1::ProducerGrant,
+) {
     let scope = BindingScope {
         resource: Resource::Machine(id(7)),
         revision: id(8),
@@ -73,12 +82,14 @@ async fn bind_meter(recorder: &Mutex<Recorder>, place_revision: u128) {
             detail: Required::EveryReading,
         }],
     };
-    recorder
+    let binding = place.scope;
+    let grant = recorder
         .lock()
         .await
         .register(scope.series, vec![machine, place], Phase::Idle, scope.from)
         .await
         .unwrap();
+    (binding, grant)
 }
 
 async fn registered(w: &Workshop) -> Api {

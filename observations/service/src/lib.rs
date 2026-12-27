@@ -76,6 +76,7 @@ pub struct PrinterRelease<'a> {
 /// Trusted release handle. Give each consumer only its registered ports.
 pub struct Observations {
     store: Store,
+    catalog: Option<std::sync::Arc<dyn prism3d_contracts::storage::objects_v1::policies::Catalog>>,
     placements: archive::Placements,
     notices: broadcast::Sender<Series>,
     dryer_notices: broadcast::Sender<DryerInputBinding>,
@@ -107,6 +108,7 @@ impl Observations {
         let (graph_notices, _) = broadcast::channel(NOTICE_CAPACITY);
         Self {
             store,
+            catalog: None,
             placements: archive::Placements::default(),
             notices,
             dryer_notices,
