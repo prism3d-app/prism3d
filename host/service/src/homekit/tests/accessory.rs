@@ -47,6 +47,8 @@ pub enum Fault {
     LoseRemoval,
     Tamper,
     RefuseList,
+    Busy,
+    MalformedVerify,
 }
 
 impl Accessory {
@@ -229,6 +231,14 @@ impl State {
         peer: &ControllerKeypair,
         msg: &Tlv8Map,
     ) -> Option<SessionKeys> {
+        if self.fault == Fault::Busy {
+            send(socket, &[(6, &[2]), (7, &[7])]).await;
+            return None;
+        }
+        if self.fault == Fault::MalformedVerify {
+            socket.write_all(&response(&[6, 1])).await.unwrap();
+            return None;
+        }
         let client = field(msg, 3);
         let ephemeral = EphemeralKeypair::generate();
         let public = ephemeral.public();

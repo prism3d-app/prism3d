@@ -91,8 +91,9 @@ There is no generic characteristic access, control, power or energy role.
 Only healthy fresh readings appear in discovery. Names and order do not
 identify anything. Missing or invalid values, sensor faults, and transport
 loss produce explicit unavailability on enrolled channels, never zero.
+Busy and malformed Pair Verify replies also cause an outage, not a reset.
 Duplicate identity, a reused characteristic under a different service or
-failed Pair Verify blocks the source. Do not discard the pinned registry
+rejected authentication blocks the source. Do not discard the pinned registry
 and learn a replacement. Investigate and have an Admin reconcile it.
 
 The release polls once per accessory every 30 seconds. Check `Poll.status`

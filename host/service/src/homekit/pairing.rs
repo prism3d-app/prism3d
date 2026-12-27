@@ -4,8 +4,8 @@
 use std::{fmt, net::SocketAddrV4, time::Duration};
 
 use hap_crypto::{
-    AccessoryPairing, ControllerKeypair, PairSetupClient, PairSetupStep, PairVerifyClient,
-    PairVerifyStep,
+    AccessoryPairing, ControllerKeypair, CryptoError, PairSetupClient, PairSetupStep,
+    PairVerifyClient, PairVerifyStep,
 };
 use hap_tlv8::{Tlv8Map, Tlv8Writer};
 use serde::{Deserialize, Serialize};
@@ -178,10 +178,15 @@ impl Pairing {
         };
         let mut verify = PairVerifyClient::new(&controller, &accessory);
         let mut request = verify.start();
+        let mut expected = 2;
         loop {
             let reply = wire.request("/pair-verify", &request).await?;
-            match verify.handle(&reply).or(Err(Error::Stale))? {
-                PairVerifyStep::Send(next) => request = next,
+            verify_response(&reply, expected)?;
+            match verify.handle(&reply).map_err(verification_error)? {
+                PairVerifyStep::Send(next) => {
+                    request = next;
+                    expected = 4;
+                }
                 PairVerifyStep::Done(keys) => {
                     wire.secure(keys);
                     return Ok(wire);
@@ -219,6 +224,27 @@ impl Pairing {
             return Err(Error::Uncertain);
         }
         Ok(())
+    }
+}
+
+// A transient refusal or damaged message must not permanently quarantine
+// an otherwise valid enrollment. Neither can establish a session.
+fn verify_response(bytes: &[u8], expected: u8) -> Result<(), Error> {
+    let response = Tlv8Map::parse(bytes).or(Err(Error::InvalidResponse))?;
+    if response.get(STATE) != Some(&[expected]) {
+        return Err(Error::InvalidResponse);
+    }
+    match response.get(ERROR) {
+        None => Ok(()),
+        Some([2]) => Err(Error::Stale), // kTLVError_Authentication
+        Some(_) => Err(Error::Unavailable),
+    }
+}
+
+fn verification_error(error: CryptoError) -> Error {
+    match error {
+        CryptoError::Signature | CryptoError::Aead => Error::Stale,
+        _ => Error::InvalidResponse,
     }
 }
 

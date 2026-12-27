@@ -262,6 +262,31 @@ async fn restart_preserves_ids_not_samples_and_outages_do_not_become_zero() {
 }
 
 #[tokio::test]
+async fn busy_or_malformed_verification_is_an_outage_not_a_permanent_identity_change() {
+    let d = Device::new(vec![temperature()]).await;
+    d.poll(20).await;
+    for (at_second, fault) in [(30, Fault::Busy), (40, Fault::MalformedVerify)] {
+        d.accessory.state.lock().await.fault = fault;
+        assert_eq!(
+            d.poll(at_second).await.status,
+            Err(DeviceError::Unavailable)
+        );
+        let held = d.hold(target(Temperature).endpoint).await.unwrap();
+        assert_eq!(
+            held.latest().unwrap().freshness(at(at_second)),
+            Freshness::Unavailable
+        );
+    }
+    d.accessory.state.lock().await.fault = Fault::None;
+    let recovered = d.poll(50).await;
+    assert_eq!(recovered.status, Ok(()));
+    assert_eq!(
+        recovered.samples[0].evidence(),
+        measurement(Unit::Celsius, 21.5)
+    );
+}
+
+#[tokio::test]
 async fn a_replacement_at_the_same_address_or_a_revoked_controller_cannot_rebind() {
     let d = Device::new(vec![temperature()]).await;
     d.poll(20).await;
