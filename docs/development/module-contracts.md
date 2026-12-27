@@ -26,6 +26,15 @@
 - **Read.** `current_source(grant)` returns the configured `SourceId` and `SourceRevision`, or `Ok(None)` for a healthy Host with no source configured. The release creates a distinct binding for each permitted Machines or Filament consumer; the Host verifies its grant before reading or revealing state. An unregistered caller gets `Forbidden`, and failure to establish state gets `Unavailable`. The address/connection credential remains with the Host/provider. Same-address credential rotation preserves source identity but changes revision; an address switch (including a switch back) gets a new identity. The revision is an equality token, not an ordered cursor. After a divergent restore do not revalidate a stale discovered version: fence restore and issue a fresh revision before serving conditional writes.
 - **Conditional local binding commit.** Match the device discovery result to its exact source version; a notice or independent second read cannot make a check-and-write atomic. `hold_source(grant, expected)` returns `Changed` if the checked source was replaced, revised or removed; `Unavailable` if the Host cannot establish a fence. It returns an owned `SourceHold` only after acquiring the fence and checking both IDs under it. Every Host source mutation must use the same fence. Acquire it after outside discovery, hold it only through the short bounded consumer-local validation/commit, and release on rollback, cancellation or commit. A timeout does not authorize a save. This is not a cross-store transaction or a human permission: keep Admin checks, consumer binding revision and resource constraints. The [reverse binding contract](#host-consumer-configuration-v1) uses the same ordering. Runtime fencing and locking-order tests are required before cutover. [ADR 0011](../adr/0011-settings.md#home-assistant-connection-and-device-bindings) and #566/#589/#591 cover the owner/provider implementation.
 
+## Host device capabilities v1
+
+[`host::devices_v1`](../../crates/contracts/src/host/devices_v1.rs) gives each
+registered domain Admin discovery and conditional binding edits, visible live
+readings, and a separate Machines-only outlet command. [Device identities,
+fences and conformance](devices-v1.md) specify how a Host adapter publishes a
+single normalized series independently of who binds it. This adds no connection,
+protocol, release wiring, notification or browser API.
+
 ## Recovery rules
 
 Read current state from its owner; bounded notices can coalesce or be lost. For facts, commit the record (or an outbox row) with the source change and publish a wake-up only after commit. Register the subscription before reading; reconcile on startup, lag and periodically. The router has no history and a notification is not evidence. Equipment commands are authorized direct calls; they are never driven by a replay.

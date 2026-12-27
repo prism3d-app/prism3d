@@ -10,7 +10,6 @@ import tarfile
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from time import monotonic, sleep
 
 from tools.ci.coverage import codecov
 from tools.ci.coverage.from_rwx import REPOSITORY, RWX_URL
@@ -20,33 +19,25 @@ from tools.ci.visual_review import evidence, github
 from tools.ci.visual_review.github import MergeHead, PullHead, Target
 from tools.process import ToolError, exit_status, output, run
 
-WAIT_SECONDS = 45 * 60
-POLL_SECONDS = 30
 MAX_REPORT_BYTES = 256 * 1024 * 1024
 SHA = re.compile(r"[0-9a-f]{40}")
+StatusKey = tuple[str, int]
 
 
-def wait_for_run(requested: PullHead) -> Target | None:
-    deadline = monotonic() + WAIT_SECONDS
-    while github.current_head(requested.number) == requested.head:
-        if (merge := github.current_merge(requested)) and (pr := evidence.target(merge)):
-            return pr
-        remaining = deadline - monotonic()
-        if remaining <= 0:
-            raise ToolError("Timed out waiting for this PR's RWX run; check RWX and retry PR coverage publication")
-        sleep(min(POLL_SECONDS, remaining))
-    return None
+class CoverageEvidenceError(ToolError):
+    """A successful RWX run did not produce valid evidence for this PR."""
 
 
-def tested_base(pr: Target, root: Path) -> str:
+def tested_base(pr: Target, root: Path) -> str | None:
     receipt = evidence.download(pr, root, "selection", "merge")
     if receipt.stat().st_size > 256:
         raise ValueError
     merge, base, head = receipt.read_text(encoding="ascii").split()
-    if merge != pr.merge or head != pr.head:
-        raise ToolError("RWX tested an older merge; rerun RWX for the current PR merge before publishing coverage")
-    if not SHA.fullmatch(base):
+    if head != pr.head or not all(SHA.fullmatch(sha) for sha in (merge, base)):
         raise ValueError
+    if merge != pr.merge:
+        print("RWX tested an older merge; no coverage published. Rerun RWX for the current merge.")
+        return None
     # Check both parents against GitHub. The artifact isn't authoritative.
     commit = github.request(f"git/commits/{pr.merge}")
     if commit["sha"] != pr.merge or [parent["sha"] for parent in commit["parents"]] != [base, pr.head]:
@@ -64,6 +55,19 @@ def selection(pr: Target, root: Path) -> str:
         if line.startswith("coverage-owners=")
     ]
     return owners
+
+
+def coverage_flags(pr: Target, result: github.Document, root: Path) -> str | None:
+    flags = selection(pr, root)
+    keys = ("coverage", "coverage-gate")
+    if json.loads(flags) != []:
+        for key in keys:
+            evidence.require_task(result, key)
+        return flags
+    if any(task["Key"] in keys for task in result["Tasks"]):
+        raise ValueError
+    print("RWX selected no PR coverage to publish")
+    return None
 
 
 def copy_report(bundle: tarfile.TarFile, entry: tarfile.TarInfo, destination: Path) -> None:
@@ -96,23 +100,19 @@ def unpack(archive: Path, root: Path, owners: Sequence[Owner]) -> None:
     validated(root, owners)
 
 
-def collect(pr: Target, reports: Path) -> dict[str, str]:
+def collect(pr: Target, result: github.Document, reports: Path) -> dict[str, str]:
     """Require a successful, non-targeted run and fresh coverage assembly and gate."""
     try:
-        result = evidence.verified_run(pr)
         if result["Status"]["Result"] != "succeeded":
-            raise ToolError("RWX did not succeed; retry it before publishing PR coverage")
+            print("RWX did not succeed; no coverage published")
+            return {}
+        evidence.require_task(result, "selection")
         with TemporaryDirectory() as directory:
             root = Path(directory)
-            base = tested_base(pr, root)
-            flags = selection(pr, root)
-            if json.loads(flags) == []:
-                if any(task["Key"] in ("coverage", "coverage-gate") for task in result["Tasks"]):
-                    raise ValueError
-                print("RWX selected no PR coverage to publish")
+            if (base := tested_base(pr, root)) is None:
                 return {}
-            for key in ("coverage", "coverage-gate"):
-                evidence.require_task(result, key)
+            if (flags := coverage_flags(pr, result, root)) is None:
+                return {}
             configured = read_owners()
             archive = evidence.download(pr, root, "coverage", "owner-reports")
             try:
@@ -122,7 +122,7 @@ def collect(pr: Target, reports: Path) -> dict[str, str]:
                 # Validation can include raw report data. Never echo it.
                 raise ToolError("Invalid RWX PR coverage reports; inspect coverage/owner-reports on RWX") from error
     except (OSError, tarfile.TarError, ValueError, KeyError, TypeError, OverflowError) as error:
-        raise ToolError(
+        raise CoverageEvidenceError(
             "Invalid or missing RWX PR coverage evidence; inspect the linked run and its artifacts"
         ) from error
 
@@ -130,7 +130,13 @@ def collect(pr: Target, reports: Path) -> dict[str, str]:
         codecov.wait_for_baseline(
             codecov.commits_endpoint(REPOSITORY), base, REPOSITORY, list(configured), codecov.http_get
         )
-    return {"merge": pr.merge, "base": base, "owners": json.dumps([owner.flag for owner in owners])}
+    return {
+        "number": str(pr.number),
+        "head": pr.head,
+        "merge": pr.merge,
+        "base": base,
+        "owners": json.dumps([owner.flag for owner in owners]),
+    }
 
 
 def write_outputs(env: Mapping[str, str], values: Mapping[str, str]) -> None:
@@ -178,7 +184,7 @@ def report_commit(pr: MergeHead, base: str, trees: tuple[str, str]) -> str:
     return pr.merge
 
 
-def prepare(pr: MergeHead, env: Mapping[str, str]) -> str:
+def prepare(pr: MergeHead, receipt: github.Document, env: Mapping[str, str]) -> str:
     base = env["PR_BASE"]
     if not SHA.fullmatch(base):
         raise ValueError
@@ -193,17 +199,9 @@ def prepare(pr: MergeHead, env: Mapping[str, str]) -> str:
             "number": str(pr.number),
             "branch": f"pr{pr.number}:main",
             "network": str(network),
+            "rwx": receipt,
         }
     )
-
-
-def discover(env: Mapping[str, str]) -> None:
-    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
-    if target := github.discover(env["GITHUB_EVENT_NAME"], event):
-        number, head = target
-        if not SHA.fullmatch(head):
-            raise ValueError
-        write_outputs(env, {"number": str(number), "head": head})
 
 
 def pull_head(number: str, head: str) -> PullHead:
@@ -213,27 +211,77 @@ def pull_head(number: str, head: str) -> PullHead:
     return pr
 
 
+def status_request(event: github.Document) -> tuple[PullHead, StatusKey] | None:
+    """A completed RWX status identifies a run, not necessarily a unique PR by SHA."""
+    sender = event.get("sender") or {}
+    if (event.get("context"), event.get("state"), sender.get("login")) != (github.RWX_CHECK, "success", github.RWX_BOT):
+        return None
+    run_id = github.rwx_run_id(event.get("target_url"))
+    if not run_id or not SHA.fullmatch(event.get("sha", "")):
+        raise ValueError
+    result = evidence.run_result(run_id)
+    return pull_head(result["Init"]["pr-number"], event["sha"]), (run_id, int(event["id"]))
+
+
+def publication_request(name: str, event: github.Document) -> tuple[PullHead, StatusKey | None] | None:
+    if name == "status":
+        return status_request(event)
+    if name != "workflow_dispatch":
+        raise ToolError("Unexpected PR coverage workflow event")
+    if manual := github.discover(name, event):
+        number, head = manual
+        return pull_head(str(number), head), None
+    return None
+
+
+def requested_run(name: str, event: github.Document) -> evidence.LinkedRun | None:
+    if (request := publication_request(name, event)) is None:
+        return None
+    pr, event_status = request
+    merge = github.current_merge(pr, settle=True)
+    latest = evidence.latest_run(merge) if merge else None
+    if latest and latest.terminal and event_status in (None, (latest.target.run_id, latest.status_id)):
+        return latest
+    print(f"PR #{pr.number}: no matching completed RWX run for the current merge; no coverage published")
+    return None
+
+
 def collect_request(env: Mapping[str, str]) -> None:
     if not env.get("RWX_ACCESS_TOKEN"):
         raise ToolError("Set RWX_ACCESS_TOKEN (run:read) in the main-coverage environment")
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_REPORT_BYTES, MAX_REPORT_BYTES))
-    if target := wait_for_run(pull_head(env["PR_NUMBER"], env["PR_HEAD"])):
+    event = json.loads(Path(env["GITHUB_EVENT_PATH"]).read_text())
+    if selected := requested_run(env["GITHUB_EVENT_NAME"], event):
+        target = selected.target
         print(f"PR #{target.number} RWX coverage: {RWX_URL}{target.run_id} for merge {target.merge}", flush=True)
-        write_outputs(env, collect(target, Path(env["RUNNER_TEMP"]) / "pr-coverage"))
+        if reports := collect(target, selected.result, Path(env["RUNNER_TEMP"]) / "pr-coverage"):
+            receipt = {"id": selected.status_id, "run": target.run_id, "unrelated": selected.unrelated}
+            write_outputs(env, reports | {"receipt": json.dumps(receipt)})
 
 
-def current(pr: MergeHead) -> bool:
-    if github.current_merge(pr) == pr:
-        return True
-    print("The PR closed or its tested merge changed; not publishing stale coverage")
+def current(pr: MergeHead, receipt: github.Document) -> bool:
+    if github.current_merge(pr, settle=True) != pr:
+        print("The PR closed or its tested merge changed; not publishing stale coverage")
+        return False
+    # This job has no RWX credential. Ignore only runs the collector proved
+    # belong to another PR, not a newly observed same-head run of unknown origin.
+    unrelated = set(receipt["unrelated"])
+    for candidate, state, status_id in github.candidates(pr):
+        if candidate.run_id in unrelated:
+            continue
+        if (candidate.run_id, state, status_id) == (receipt["run"], "success", receipt["id"]):
+            return True
+        break
+    print("The RWX success status is no longer current; not publishing stale coverage")
     return False
 
 
 def prepare_request(env: Mapping[str, str]) -> None:
     pr = pull_head(env["PR_NUMBER"], env["PR_HEAD"])
     merge = MergeHead(pr.number, pr.head, env["PR_MERGE"])
-    if current(merge):
-        write_outputs(env, {"target": prepare(merge, env)})
+    receipt = json.loads(env["RWX_RECEIPT"])
+    if current(merge, receipt):
+        write_outputs(env, {"target": prepare(merge, receipt, env)})
 
 
 def notification_target(env: Mapping[str, str]) -> None:
@@ -244,7 +292,7 @@ def notification_target(env: Mapping[str, str]) -> None:
     commit = target["commit"]
     if not SHA.fullmatch(merge.merge) or commit not in (pr.head, merge.merge):
         raise ValueError
-    if current(merge):
+    if current(merge, target["rwx"]):
         write_outputs(env, {"commit": commit})
 
 
@@ -252,8 +300,6 @@ def execute(command: str, env: Mapping[str, str]) -> None:
     if (env.get("GITHUB_REPOSITORY"), env.get("GITHUB_REF")) != (REPOSITORY, "refs/heads/main"):
         raise ToolError("PR coverage publication requires the trusted main workflow")
     match command:
-        case "discover":
-            discover(env)
         case "collect":
             collect_request(env)
         case "prepare":
@@ -261,7 +307,7 @@ def execute(command: str, env: Mapping[str, str]) -> None:
         case "notification-target":
             notification_target(env)
         case _:
-            raise ToolError("Expected discover, collect, prepare, or notification-target")
+            raise ToolError("Expected collect, prepare, or notification-target")
 
 
 def main() -> None:

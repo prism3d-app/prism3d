@@ -6,6 +6,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from http.client import HTTPSConnection
+from time import sleep
 from typing import Any
 from urllib.parse import quote
 
@@ -18,6 +19,8 @@ MAX_RESPONSE = 8 * 1024 * 1024
 CHECK = "Visual review"
 PUBLISHED = "Visual review published"
 MARKER = "<!-- prism3d-visual-review -->"
+RWX_CHECK = "RWX: Prism3D"
+RWX_BOT = "rwx-integration[bot]"
 
 
 def send(path: str, method: str = "GET", payload: Document | None = None) -> Document | list[Document]:
@@ -112,12 +115,32 @@ class MergeHead(PullHead):
     merge: str
 
 
-def current_merge(pr: PullHead) -> MergeHead | None:
-    data = request(f"pulls/{pr.number}")
+def matching_head(pr: PullHead, data: Document) -> bool:
+    return eligible(data) and data["head"]["sha"] == pr.head
+
+
+def merge_response(pr: PullHead, *, settle: bool) -> Document:
+    path = f"pulls/{pr.number}"
+    data = request(path)
+    if not settle:
+        return data
+    # GitHub computes mergeability asynchronously. Only retry an open, unchanged PR
+    # whose result is unknown, never a known conflict or a superseded head.
+    for _ in range(3):
+        if not matching_head(pr, data) or data["mergeable"] is not None:
+            return data
+        sleep(2)
+        data = request(path)
+    if matching_head(pr, data) and data["mergeable"] is None:
+        raise ToolError(f"GitHub has not computed mergeability for PR #{pr.number}; retry publication")
+    return data
+
+
+def current_merge(pr: PullHead, *, settle: bool = False) -> MergeHead | None:
+    data = merge_response(pr, settle=settle)
     sha = data["merge_commit_sha"]
     if (
-        eligible(data)
-        and data["head"]["sha"] == pr.head
+        matching_head(pr, data)
         and data["mergeable"] is True
         and isinstance(sha, str)
         and re.fullmatch("[0-9a-f]{40}", sha)
@@ -163,19 +186,22 @@ def statuses(head: str) -> Iterator[Document]:
     raise ToolError("Visual review: too many commit statuses to identify the RWX run safely")
 
 
-def candidates(pr: MergeHead) -> Iterator[tuple[Target, bool]]:
+def rwx_run_id(url: str | None) -> str | None:
+    match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", url or "")
+    return match[1] if match else None
+
+
+def candidates(pr: MergeHead) -> Iterator[tuple[Target, str, int]]:
     seen: set[str] = set()
     for status in statuses(pr.head):
-        if (status["context"], status["creator"]["login"]) != ("RWX: Prism3D", "rwx-integration[bot]"):
+        if (status["context"], status["creator"]["login"]) != (RWX_CHECK, RWX_BOT):
             continue
-        match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", status["target_url"] or "")
-        if match is None:
-            return  # Cannot tell whether this status supersedes an older run for this PR.
-        run_id = match[1]
+        if not (run_id := rwx_run_id(status["target_url"])):
+            raise ValueError  # An unverifiable status may supersede an older run.
         if run_id in seen:
             continue
         seen.add(run_id)
-        yield Target(pr.number, pr.head, pr.merge, run_id), status["state"] in ("success", "failure", "error")
+        yield Target(pr.number, pr.head, pr.merge, run_id), status["state"], int(status["id"])
 
 
 def comments(number: int) -> list[Document]:

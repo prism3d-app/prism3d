@@ -199,20 +199,21 @@ Suite selection and whole-file coverage compare the first parent of GitHub's PR 
 
 ### Selective CodeRabbit reviews
 
-CodeRabbit is advisory, not a required check. After [local preflight](#local-preflight),
-push the changes together and add `review:deep` to the non-draft PR targeting
-`main` when it is ready for feedback. From the PR branch, run `gh pr edit --add-label review:deep`.
-Choose by the risk of the **whole diff**, not the issue, file count or last commit.
+CodeRabbit is advisory, not a required check. Reserve it for complex changes.
+Assess the **whole diff**, not the issue, file count or last commit. What
+non-obvious interaction or failure mode should a second reviewer check?
+If you cannot name one, skip CodeRabbit.
 
-- Request review for changes to permissions, equipment commands, persistent
-  data, migrations, storage, concurrency, recovery, shared contracts, external
-  integrations or release security.
-- Use judgment for complex UI state, refactors, test infrastructure, packaging
-  and CI. For example, a stale response that can reveal another profile's data
-  merits review; a spacing correction does not.
-- Normally skip prose, generated output, visual polish, mechanical renames,
-  routine dependency bumps and straightforward test additions. A risky change
-  in the same PR still qualifies.
+- Review changes where correctness depends on how parts interact, such as
+  permission checks across services, recovery after a partial migration, or
+  a stale response that can reveal another profile's data.
+- A sensitive topic alone does not qualify. Changing how concurrent writes
+  are ordered may warrant review; fixing log capture in a single flaky test
+  does not. Skip other straightforward changes such as prose, visual polish,
+  mechanical renames and routine dependency bumps.
+
+For a qualifying non-draft PR targeting `main`, finish [local preflight](#local-preflight),
+push the changes together and run `gh pr edit --add-label review:deep` from the PR branch.
 
 The [repository configuration](../../.coderabbit.yaml) uses a positive label to
 [opt in](https://docs.coderabbit.ai/pr-reviews/when-reviews-run) with automatic
@@ -1526,12 +1527,14 @@ upload failure affects Main publication, not the merge decision.
 ### Advisory PR comments on Codecov
 
 [Publish PR coverage](../../.github/workflows/pr-coverage.yml) reuses RWX's measured LCOV; it
-does not run tests or decide whether a PR can merge. The credential-free `Visual review request`
-signals a workflow on `main` for same-repository and fork PRs. The collector uses the existing
-`main-coverage` environment's read-only RWX credential, waits for the linked PR run, and
-requires a successful run with fresh `coverage` and `coverage-gate` tasks. A run with no
-selected coverage needs no report. A pending, cancelled or unverifiable run never falls back
-to an older one.
+does not run tests or decide whether a PR can merge. GitHub's `status` event starts the
+collector only for a successful `RWX: Prism3D` status from `rwx-integration[bot]`. The
+publisher runs from `main` for same-repository and fork PRs, without polling while tests run.
+The collector uses the existing `main-coverage` environment's read-only RWX credential to
+resolve the notified run to its PR number and verify that it is still the newest run for the
+PR's current head. It requires fresh `coverage` and `coverage-gate` tasks. A run with no
+selected coverage needs no report. A pending, cancelled, failed, superseded or stale run
+does not publish coverage.
 
 The collector matches the tested merge and both parents against GitHub, then passes only
 validated owner LCOV to a separate GitHub OIDC job. That job checks out only trusted workflow
@@ -1544,16 +1547,20 @@ misattributing coverage. For a native PR comment in that case, update the PR bra
 `main` and rerun RWX. For partial uploads, the collector waits for complete coverage on that
 exact first parent so that unselected flags can carry forward.
 
-The publisher rechecks the open PR's merge before uploading and again before requesting
-evaluation after all selected reports are processed. Codecov posts the advisory comment
+The publisher rechecks the open PR's merge and the exact RWX success status before uploading
+and again before requesting evaluation. The collector records which newer statuses belong to
+other PRs sharing the same head. An unrecognized newer status blocks publication until the
+collector can verify a fresh request. Codecov posts the advisory comment
 according to `codecov.yml`; unchanged coverage can suppress it. RWX remains the required
 coverage gate, and PR coverage is not sent to Repowise.
 
 If an upload fails for the current merge, retry the failed job while the LCOV artifact is
-available. If the artifact expired or RWX was rerun, use **Run workflow** on `main` with the PR
-number. If GitHub generated a different test merge, rerun RWX first. After enabling this
-workflow on `main`, confirm that Codecov comments on a PR with changed measured coverage and
-that `RWX: Prism3D` remains the required check.
+available. A successful RWX retry can start a fresh publisher without a new push. To
+republish without rerunning RWX, use **Run workflow** on `main` with the PR number; it reads
+the latest completed run and doesn't wait for one still in progress. If GitHub generated a
+different test merge, rerun RWX first. After enabling this workflow on `main`, confirm that
+Codecov comments on a PR with changed measured coverage and that `RWX: Prism3D` remains the
+required check.
 
 ### Main publication on Actions
 
