@@ -96,7 +96,7 @@ impl HomeAssistantMonitor {
         power
             .send(PowerPause { stopped, resume })
             .await
-            .map_err(|_| unavailable)?;
+            .or(Err(unavailable))?;
         ready
             .await
             .map_err(crate::error::internal("pause power monitoring"))?;
