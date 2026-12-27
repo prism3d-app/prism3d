@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openSettings } from "./fixture";
+import { openSettings, retentionOptions } from "./fixture";
 
 const device = {
   source: "fe58f2fe-1e0f-4951-b4a3-129f56169206",
@@ -50,6 +50,7 @@ async function start(page: Page, conflict = false) {
       return route.fulfill({
         json: {
           edit: conflict ? edit : (saves[0] ?? edit),
+          retention_options: retentionOptions,
           channels,
           phases: ["print", "idle"],
           purposes: ["history"],

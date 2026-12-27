@@ -60,6 +60,7 @@ const runtime = new BrowserRuntime({
     if (path === "/api/settings/capture") {
       return Response.json({
         edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [], retention: [] },
+        retention_options: { max_tiers: 4, max_graph_seconds: 31536000, max_pre_event_seconds: 3600, max_records: 800 },
         phases: ["idle"],
         purposes: ["history"],
         presets: [],

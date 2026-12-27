@@ -57,6 +57,7 @@ function archiveAssignments(archives: NonNullable<Preview["archives"]>) {
   const changes = [...archives.assigned_before, ...archives.assigned_after].filter(
     (target) => before.has(targetKey(target)) !== after.has(targetKey(target)),
   );
+  if (!changes.length) return nothing;
   return html`<div role="group" aria-label="Archive assignments">
     <h3 class="settings-page-card-title">Archive assignments</h3>
     <ul>${changes.map(

@@ -48,8 +48,18 @@ const edit = {
     { series: { ...series, device: retired }, schedule: [{ ...history, sampling: "full" }] },
     { series, schedule: [{ ...history, sampling: "off" }, otherState], extra: 8 },
   ],
-  archives: [{ profile: "lab", policy: { approval: "unchanged" } }],
-  retention: [{ device, seconds: 30 }],
+  archives: [
+    {
+      profile: "lab",
+      target: binding.resource,
+      policy: { id: "local", revision: "one", approval: "unchanged" },
+      channels: [{ ...device, capability: "power", channel: "a", revision: "now" }],
+      outcomes: ["succeeded"],
+      retention_days: null,
+      max_records: 10,
+    },
+  ],
+  retention: [{ target: { device }, pre_event: { seconds: 30, max_records: 10 } }],
   future: { version: 3 },
 };
 const data = { ...empty, edit, channels: [channel] };
