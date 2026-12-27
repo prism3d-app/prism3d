@@ -5,7 +5,7 @@ use std::{collections::HashSet, sync::Arc};
 
 use chrono::Utc;
 use prism3d_contracts::{
-    host::identity_v1::Caller,
+    host::identity_v1::{Action, Caller, Identity},
     observations::{
         capture_v1::{
             Administration, Channel, Decision, Device, Overview, PolicyError, Revision, Settings,
@@ -13,7 +13,7 @@ use prism3d_contracts::{
         measurements_v1::WriteError,
     },
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, MutexGuard};
 
 use super::{Capture, CaptureError, Recorder};
 
@@ -25,26 +25,43 @@ pub fn administration(recorder: Arc<Mutex<Recorder>>) -> Arc<dyn Administration>
 
 struct Direct(Arc<Mutex<Recorder>>);
 
+impl Direct {
+    async fn authorized(&self, caller: &Caller) -> Result<MutexGuard<'_, Recorder>, PolicyError> {
+        let identity = self.0.lock().await.authority();
+        authorize(&identity, caller).await?;
+        let mut recorder = self.0.lock().await;
+        if !Arc::ptr_eq(&identity, &recorder.policy().identity) {
+            return Err(PolicyError::Conflict);
+        }
+        recorder.recover().await.map_err(refusal)?;
+        Ok(recorder)
+    }
+}
+
 impl Administration for Direct {
     fn inspect<'a>(
         &'a self,
         caller: &'a Caller,
         edit: Option<&'a Settings>,
     ) -> Decision<'a, Overview> {
-        Box::pin(async move {
-            let mut recorder = self.0.lock().await;
-            recorder.recover().await.map_err(refusal)?;
-            recorder.inspect(caller, edit).await
-        })
+        Box::pin(async move { self.authorized(caller).await?.inspect(edit).await })
     }
 
     fn save<'a>(&'a self, caller: &'a Caller, edit: Settings) -> Decision<'a, Revision> {
         Box::pin(async move {
-            let mut recorder = self.0.lock().await;
-            recorder.recover().await.map_err(refusal)?;
-            recorder.save(caller, edit).await
+            let mut recorder = self.authorized(caller).await?;
+            let identity = recorder.authority();
+            recorder.save(edit, authorize(&identity, caller)).await
         })
     }
+}
+
+pub(crate) async fn authorize(
+    identity: &Arc<dyn Identity>,
+    caller: &Caller,
+) -> Result<(), PolicyError> {
+    identity.authorize(caller, Action::Administer).await?;
+    Ok(())
 }
 
 pub(crate) fn refusal(error: WriteError) -> PolicyError {
@@ -81,18 +98,18 @@ impl Capture {
 }
 
 impl Recorder {
-    pub(crate) async fn inspect(
-        &self,
-        caller: &Caller,
-        edit: Option<&Settings>,
-    ) -> Result<Overview, PolicyError> {
+    pub(crate) fn authority(&self) -> Arc<dyn Identity> {
+        self.policy().identity.clone()
+    }
+
+    pub(crate) async fn inspect(&self, edit: Option<&Settings>) -> Result<Overview, PolicyError> {
         let capture = self.policy();
-        let (settings, impacts) = if let Some(edit) = edit {
-            let impacts = capture.preview(caller, edit).await?;
+        let impacts = if let Some(edit) = edit {
+            let impacts = capture.preview_edit(edit)?;
             capture.targets(edit)?;
-            (capture.settings.clone(), impacts)
+            impacts
         } else {
-            (capture.settings(caller).await?, Vec::new())
+            Vec::new()
         };
         // Don't serve an old in-memory configuration as editable when this
         // owner has lost the journal or another recorder advanced its fence.
@@ -100,7 +117,7 @@ impl Recorder {
             tracing::warn!(%cause, "could not verify capture settings");
             PolicyError::Unavailable
         })?;
-        if saved.epoch != self.epoch || saved.configuration != settings.configuration {
+        if saved.epoch != self.epoch || saved.configuration != capture.settings.configuration {
             return Err(PolicyError::Unavailable);
         }
         let channels = capture
@@ -114,7 +131,7 @@ impl Recorder {
             })
             .collect();
         Ok(Overview {
-            settings,
+            settings: capture.settings.clone(),
             channels,
             impacts,
         })
@@ -122,12 +139,12 @@ impl Recorder {
 
     pub(crate) async fn save(
         &mut self,
-        caller: &Caller,
         edit: Settings,
+        recheck: impl Future<Output = Result<(), PolicyError>> + Send,
     ) -> Result<Revision, PolicyError> {
-        self.policy().validate(caller, &edit).await?;
+        self.policy().validate(&edit)?;
         self.policy().targets(&edit)?;
-        self.commit_edit(edit, Utc::now())
+        self.commit_edit(edit, Utc::now(), recheck)
             .await
             .map_err(|error| match error {
                 CaptureError::Policy(error) => error,

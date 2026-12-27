@@ -23,7 +23,7 @@ use prism3d_contracts::{
         printer_v1::{Graph, Input, PrinterGraphs, Reply, series},
     },
 };
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 
 use crate::{
@@ -36,6 +36,7 @@ use crate::{
 pub struct PrinterHistory {
     owner: Arc<Observations>,
     capture: Mutex<Active>,
+    producer_waiting: Notify,
     reader: TieredReader,
     policy: GraphPolicy,
     overrides: HashMap<Series, GraphPolicy>,
@@ -83,6 +84,7 @@ impl Observations {
         let recorder = self.recorder(identity, buffer_limit).await?;
         Ok(Arc::new(PrinterHistory {
             owner: self.clone(),
+            producer_waiting: Notify::new(),
             reader: self.tiered_reader(access),
             policy,
             overrides: HashMap::new(),
@@ -201,6 +203,7 @@ impl PrinterHistory {
         if !input.scope.contains(input.at) {
             return Err(WriteError::Forbidden);
         }
+        self.producer_waiting.notify_waiters();
         let mut active = self.capture.lock().await;
         active.recover().await?;
         let changed = self.submit(&mut active, input).await?;
@@ -284,6 +287,7 @@ impl PrinterHistory {
 
     async fn close(&self, scope: BindingScope, at: DateTime<Utc>) -> Result<(), WriteError> {
         let s = dedicated(scope)?;
+        self.producer_waiting.notify_waiters();
         let mut active = self.capture.lock().await;
         active.recover().await?;
         let old: Vec<_> = active

@@ -88,7 +88,12 @@ and series overrides across registered channels, including explicit off.
 Previewing neither writes settings nor reserves a revision.
 
 `PUT /api/settings/capture` checks the full edit again, sets the effective
-time on the server and returns `{"revision": UUID}` after commit. Reload
+time on the server and returns `{"revision": UUID}` after commit. Admission
+does not hold up printer input while waiting for Host. After staging the
+policy and coverage changes, the recorder rechecks authority just before
+commit. A printer poll or retirement can interrupt a stalled final check:
+the uncommitted edit rolls back and Settings must review again. A dispatched
+commit is never cancelled to make room for a poll. Reload
 after a lost reply. Never replay against a new revision automatically.
 All responses are private and non-cacheable. The existing
 `x-filament-if-profile` precondition can reject an account switch; it cannot
@@ -98,7 +103,7 @@ authorize a request.
 | --- | --- |
 | `401` or `403` | Clear the editor and protected results. Recheck access. |
 | `400`, `413`, `415`, `422` · `invalid_capture_settings` | Correct invalid JSON, a body over 1 MiB, media type, duplicate keys, unknown fields, target or profile choices. |
-| `409` · `capture_changed` | Reload registered bindings and settings and review a new preview. |
+| `409` · `capture_changed` | Reload bindings and settings and review a new preview. The revision changed or the owner could not safely commit at this boundary. |
 | `503` · `capture_unavailable` | Do not substitute an empty policy. Restore availability and reload. An identity outage can also return a bare `503`. |
 
 The [Host tests](../../host/service/tests/host_routes/capture.rs) exercise the

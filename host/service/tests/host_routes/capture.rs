@@ -13,12 +13,16 @@ use prism3d_contracts::{
     },
 };
 use prism3d_host::{
-    LocalIdentity,
+    HostPool, LocalIdentity,
     capture::{Supervisor, ingress_routes, local_routes},
 };
 use prism3d_identity::cookie::Way;
 use reqwest::{Method, RequestBuilder, StatusCode, header};
 use serde_json::{Value, json};
+use sqlx::{
+    postgres::PgPoolOptions,
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -117,6 +121,56 @@ async fn unavailable_is_not_an_empty_policy_and_is_private_to_admins() {
         read().send().await.unwrap().status(),
         StatusCode::SERVICE_UNAVAILABLE
     );
+}
+
+#[tokio::test]
+async fn read_and_save_share_a_single_host_connection_without_losing_the_admin_hold() {
+    let db = database().await;
+    let pool = if let Some(url) = db.postgres_url() {
+        HostPool::Postgres(
+            PgPoolOptions::new()
+                .max_connections(1)
+                .connect(url)
+                .await
+                .unwrap(),
+        )
+    } else {
+        let options = SqliteConnectOptions::new().filename(db.sqlite_path().unwrap());
+        HostPool::Sqlite(
+            SqlitePoolOptions::new()
+                .max_connections(1)
+                .connect_with(options)
+                .await
+                .unwrap(),
+        )
+    };
+    let local = host(&pool).await;
+    member(&pool, &[]).await;
+    fixture_query!(
+        execute,
+        &pool,
+        "update profiles set workshop_role='admin',printer_ids=null"
+    )
+    .unwrap();
+    let identity = Arc::new(LocalIdentity::new(local.clone()));
+    let owner = Arc::new(Empty(identity.clone()));
+    let foreign = Server::start(local_routes(
+        Arc::new(LocalIdentity::new(local)),
+        Some(owner.clone()),
+    ))
+    .await;
+    let rejected = request(&foreign, Method::GET).send().await.unwrap();
+    assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
+
+    let server = Server::start(local_routes(identity, Some(owner))).await;
+    let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
+        "assignments": [], "devices": [], "series": []});
+    let (read, save) = tokio::join!(
+        request(&server, Method::GET).send(),
+        request(&server, Method::PUT).json(&edit).send()
+    );
+    assert_eq!(read.unwrap().status(), StatusCode::OK);
+    assert_eq!(save.unwrap().status(), StatusCode::OK);
 }
 
 #[tokio::test]

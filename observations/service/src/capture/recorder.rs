@@ -5,7 +5,7 @@ use std::{num::NonZeroU16, sync::Arc};
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
-    host::identity_v1::{Caller, Identity},
+    host::identity_v1::{Action, Caller, Identity},
     observations::{
         capture_v1::{
             Consumer, PURPOSES, Phase, PolicyError, Purpose, Revision, Sampling, Settings,
@@ -185,8 +185,13 @@ impl Recorder {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, CaptureError> {
-        self.capture.validate(caller, &edit).await?;
-        self.commit_edit(edit, at).await
+        self.capture
+            .identity
+            .authorize(caller, Action::Administer)
+            .await
+            .map_err(PolicyError::from)?;
+        self.capture.validate(&edit)?;
+        self.commit_edit(edit, at, async { Ok(()) }).await
     }
 
     // Both the trusted installation and Settings validate under exclusive
@@ -195,6 +200,7 @@ impl Recorder {
         &mut self,
         edit: Settings,
         at: DateTime<Utc>,
+        recheck: impl Future<Output = Result<(), PolicyError>> + Send,
     ) -> Result<Revision, CaptureError> {
         let mut proposed = self.capture.staged();
         let revision = proposed.install(edit, at)?;
@@ -204,11 +210,13 @@ impl Recorder {
             .map(|(&series, stream)| proposed.window(series, stream.phase, at))
             .collect();
         let edit = Some((&proposed.settings.configuration, at));
-        self.epoch = self
+        let staged = self
             .store
-            .control(self.epoch, edit, &windows, &mut self.pending)
+            .stage_control(self.epoch, edit, &windows)
             .await
             .map_err(WriteError::from)?;
+        recheck.await?;
+        self.epoch = staged.finish(&mut self.pending).await?;
         self.capture = proposed;
         Ok(revision)
     }
@@ -231,7 +239,7 @@ impl Recorder {
         window.registrations = stream.consumers.iter().map(|c| c.scope.into()).collect();
         self.epoch = self
             .store
-            .control(self.epoch, None, &[window], &mut self.pending)
+            .control(self.epoch, &[window], &mut self.pending)
             .await?;
         self.capture.streams.insert(series, stream);
         self.capture.advance();
@@ -265,7 +273,7 @@ impl Recorder {
         )?;
         self.epoch = self
             .store
-            .control(self.epoch, None, &[window], &mut self.pending)
+            .control(self.epoch, &[window], &mut self.pending)
             .await?;
         *stream = proposed;
         Ok(())
@@ -293,7 +301,7 @@ impl Recorder {
         };
         self.epoch = self
             .store
-            .control(self.epoch, None, &[window], &mut self.pending)
+            .control(self.epoch, &[window], &mut self.pending)
             .await?;
         self.capture.retire(series);
         Ok(())

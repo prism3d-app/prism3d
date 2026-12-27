@@ -74,7 +74,12 @@ impl Capture {
         caller: &Caller,
         edit: &Settings,
     ) -> Result<Vec<Impact>, PolicyError> {
-        self.validate(caller, edit).await?;
+        self.identity.authorize(caller, Action::Administer).await?;
+        self.preview_edit(edit)
+    }
+
+    fn preview_edit(&self, edit: &Settings) -> Result<Vec<Impact>, PolicyError> {
+        self.validate(edit)?;
         let mut impacts = Vec::new();
         for (&series, stream) in &self.streams {
             let changes = changes(
@@ -105,7 +110,8 @@ impl Capture {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, PolicyError> {
-        self.validate(caller, &edit).await?;
+        self.identity.authorize(caller, Action::Administer).await?;
+        self.validate(&edit)?;
         self.install(edit, at)
     }
 
@@ -123,8 +129,7 @@ impl Capture {
         Ok(self.advance())
     }
 
-    async fn validate(&self, caller: &Caller, edit: &Settings) -> Result<(), PolicyError> {
-        self.identity.authorize(caller, Action::Administer).await?;
+    fn validate(&self, edit: &Settings) -> Result<(), PolicyError> {
         if self.settings.revision != edit.revision {
             return Err(PolicyError::Conflict);
         }
