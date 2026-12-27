@@ -207,6 +207,7 @@ async fn source_and_final_backing_require_separate_decisions_and_refund_each_cha
     retire(Source).await.unwrap();
     retire(Source).await.unwrap();
     assert_eq!(charge(&w, original.location).await, 0);
+    w.archive.check_live(storage).await;
     let part = Backing(original.release.id);
     assert_eq!(retire(part).await, Err(StorageError::Conflict));
     w.archive.unlink(storage).await;
