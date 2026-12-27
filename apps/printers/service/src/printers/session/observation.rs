@@ -4,9 +4,8 @@ use crate::database::Pool;
 use sqlx::types::chrono::{DateTime, Utc};
 use tokio::sync::mpsc;
 
-use super::{Command, History, Jobs, PrinterStatus, Session, Sessions};
+use super::{Command, History, Jobs, PrinterStatus, Session, Sessions, handoff};
 use crate::printers::finish_photo::Candidate;
-use crate::printers::history;
 use crate::printers::protocol::{BambuObservation, RecordBambuMode};
 use crate::printers::store::{self, Connection};
 use crate::printers::usage::OccupancyStamps;
@@ -14,7 +13,12 @@ use crate::printers::usage::OccupancyStamps;
 impl Session {
     /// Use the same observation time as the job journal. A replaced session
     /// must not create a channel or submit a late poll after a binding edit.
-    pub(super) async fn keep(&mut self, update: &PrinterStatus, at: DateTime<Utc>) {
+    pub(super) fn keep(
+        &mut self,
+        queue: &handoff::Queue,
+        update: &PrinterStatus,
+        at: DateTime<Utc>,
+    ) {
         let sample = {
             let tasks = self.tasks.lock().expect("printer sessions");
             if !Self::is_current(&tasks, self.id) {
@@ -23,13 +27,8 @@ impl Session {
             self.fetched.observe(&self.plate_images, self.id, update);
             self.history.note(self.id, update, at.timestamp())
         };
-        if let Some(owner) = self.history.observed() {
-            let _gate = self.configuration.lock().await;
-            if Self::is_current(&self.tasks.lock().expect("printer sessions"), self.id) {
-                owner.submit(&self.pool, &self.printer, update, at).await;
-            }
-        } else {
-            history::keep(&self.pool, &self.printer, sample).await;
+        if let Some(batch) = self.history.batch(update, at, sample) {
+            queue.offer(self.id, batch);
         }
     }
 

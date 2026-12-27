@@ -93,7 +93,7 @@ the graph nor its capture phase qualifies a recorded print or a device command.
 The [Machines history handler](../../apps/printers/service/src/printers/http/graphs.rs)
 records the watching session's revision before reading. Before returning the
 graph, it checks the saved revision, current workshop access and the watching
-session again under the configuration lock. A changed binding or lost session
+session again under that printer's history fence. A changed binding or lost session
 returns 404; a changed caller or revoked access returns 401. Responses must
 not be cached across sign-out or printer replacement. A grant alone does
 not replace these checks.
@@ -117,8 +117,17 @@ is an in-process contract, not an environment flag. At composition:
    Exact per-channel scopes come from saved state, never from a browser ID
    alone. Resolve the key again before returning the response. A display
    rename cannot rewrite the series or change its effective start.
-4. The registered session submits a poll under the equipment configuration
-   gate. An explicit outage applies to known channels. A missing channel is
+4. The registered session updates its print window immediately and
+   [hands off graph inputs](../../apps/printers/service/src/printers/session/observation.rs)
+   to one ordered worker per session.
+   Up to eight polls can wait behind the one in flight. If full, log and
+   drop the newest whole poll rather than wait or invent an outage. The
+   worker checks the registered task and exact saved binding under that
+   printer's history fence, keeping it through the last commit. Replacement
+   and removal take the same fence **before** the fleet configuration lock
+   and hold it through the session change. Retirement discards queued polls,
+   not an admitted commit. Neither controls nor live recording take this fence.
+5. An explicit outage applies to known channels. A missing channel is
    not an outage. An unanswered poll preserves the previous phase; on cold
    start without any phase evidence the recorder waits for a known phase.
    No SQL transaction spans owners. A retired mapping remains durable until

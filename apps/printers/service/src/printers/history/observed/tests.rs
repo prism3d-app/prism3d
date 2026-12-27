@@ -55,7 +55,9 @@ async fn a_failed_handoff_stays_pending_across_restart_until_acknowledged() {
     let owner = history.observed().unwrap();
     let mut notices = owner.subscribe();
     let poll = status(Some("printing"), None, 204.0);
-    owner.submit(&db.pool, &p, &poll, Utc::now()).await;
+    owner
+        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+        .await;
     let saved = bindings::resolve(&db.pool, p.id, p.revision, "bed")
         .await
         .unwrap()
@@ -65,7 +67,9 @@ async fn a_failed_handoff_stays_pending_across_restart_until_acknowledged() {
         .and_where(Expr::col("id").eq(p.id))
         .take();
     query_pool!(&db.pool, delete, query_with, execute).unwrap();
-    owner.submit(&db.pool, &p, &poll, Utc::now()).await;
+    owner
+        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+        .await;
     assert_eq!(notices.try_recv(), Err(TryRecvError::Empty));
     owner.retire(&db.pool).await.unwrap();
     let pending = bindings::stale(&db.pool).await.unwrap();

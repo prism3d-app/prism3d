@@ -7,6 +7,8 @@
 mod bambu_setup;
 mod creation;
 mod graphs;
+#[cfg(test)]
+mod handoff_tests;
 
 use axum::Json;
 use axum::Router;
@@ -281,8 +283,13 @@ async fn apply_edit(
     changes: store::Changes<'_>,
     connection: &store::Connection,
 ) -> ApiResult<()> {
-    let _gate = state.sessions.configuration().lock().await;
     let restart_as = changes.restart_as;
+    let _history = if restart_as.is_some() {
+        Some(state.sessions.history_fence(id).await)
+    } else {
+        None
+    };
+    let _gate = state.sessions.configuration().lock().await;
     let reconnect = changes.reconnect;
     let (tx, _grant) = state.admin_write(headers).await?;
     let history = state.sessions.history();
@@ -350,6 +357,7 @@ async fn remove(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
+    let _history = state.sessions.history_fence(id).await;
     let _gate = state.sessions.configuration().lock().await;
     let (tx, _grant) = state.admin_write(&headers).await?;
     let removed = store::remove(tx, id)

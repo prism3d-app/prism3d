@@ -18,7 +18,7 @@ mod channels;
 mod graphs;
 mod observed;
 mod store;
-pub(super) use observed::Observed;
+pub(super) use observed::{Batch, Observed};
 pub use store::{clear, keep};
 
 /// How often a printer's readings are sampled, in seconds: far coarser than a poll, and fine

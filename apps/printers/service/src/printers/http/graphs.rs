@@ -39,9 +39,9 @@ pub(super) async fn history(
         .panel(&state.pool, id, revision, &query.series, query.range)
         .await?;
 
-    // Do not serialize the graph query with polls. Only fence the final
-    // checks against an edit, including a restart at the same address.
-    let _gate = state.sessions.configuration().lock().await;
+    // Fence only the final checks against channel relabeling or a binding
+    // change. Neither the graph read nor these checks need the fleet gate.
+    let _gate = state.sessions.history_fence(id).await;
     if !store::session_is_current(&state.pool, id, revision)
         .await
         .map_err(internal("printer history binding"))?

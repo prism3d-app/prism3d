@@ -2,6 +2,7 @@
 //! Controls are sent to that task, so only it ever talks to the printer.
 
 mod commands;
+mod handoff;
 mod materials;
 mod observation;
 mod pictures;
@@ -41,6 +42,7 @@ use materials::MaterialStatus;
 #[derive(Clone)]
 pub struct Sessions {
     tasks: Tasks,
+    workers: handoff::Workers,
     configuration: Arc<tokio::sync::Mutex<()>>,
     every: Duration,
     history: History,
@@ -67,6 +69,7 @@ impl Sessions {
         let nudges = broadcast::channel(64).0;
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            workers: handoff::Workers::default(),
             configuration: Arc::default(),
             every,
             history: History::default(),
@@ -228,6 +231,7 @@ impl Sessions {
             printer,
             every: self.every,
             tasks: self.tasks.clone(),
+            workers: self.workers.clone(),
             configuration: self.configuration.clone(),
             history: self.history.clone(),
             plate_images: self.plate_images.clone(),
@@ -264,6 +268,7 @@ struct Session {
     live: Live,
     every: Duration,
     tasks: Tasks,
+    workers: handoff::Workers,
     configuration: Arc<tokio::sync::Mutex<()>>,
     history: History,
     plate_images: Pictures,
@@ -286,6 +291,7 @@ impl Session {
         mut inbox: mpsc::Receiver<Command>,
         mut transfers: mpsc::Receiver<transfer::Command>,
     ) {
+        let queue = self.workers.start(&self);
         let mut jobs = Jobs::new(self.id);
         let mut previous_failure = None;
         let mut webcams = webcams::Refresh::default();
@@ -299,7 +305,7 @@ impl Session {
             let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
             // Retire the previous job's pictures before the new status can be read.
             let finished = self.settle_photos(&update);
-            self.keep(&update, observed_at).await;
+            self.keep(&queue, &update, observed_at);
             let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
@@ -353,9 +359,13 @@ impl Session {
 
     /// Whether this task is still the one registered for its printer.
     fn is_current(tasks: &HashMap<Uuid, Handle>, id: Uuid) -> bool {
+        Self::registered(tasks, id, tokio::task::id())
+    }
+
+    fn registered(tasks: &HashMap<Uuid, Handle>, id: Uuid, task: tokio::task::Id) -> bool {
         tasks
             .get(&id)
-            .is_some_and(|handle| handle.task.id() == tokio::task::id())
+            .is_some_and(|handle| handle.task.id() == task)
     }
 
     /// Removes this session's entry, unless a newer session for the printer already replaced it.
