@@ -139,8 +139,6 @@ test("capture every General card an Admin sees", async ({ page }, info) => {
     },
     "sign-in-card": { locator: page.locator("#sign-in"), sources: section("sign-in", "sign-in.ts", "sign-in.css") },
     "sign-in-toggle": { locator: page.getByRole("switch", { name: "Require sign-in" }), sources: shared },
-    "appearance-card": { locator: card("Appearance"), sources: general },
-    "theme-picker": { locator: page.getByRole("radiogroup", { name: "Theme" }), sources: general },
     "people-card": { locator: people, sources: peopleSources },
     "person-row": { locator: people.getByRole("article", { name: "Rowan" }), sources: peopleSources },
     "home-assistant-card": { locator: assistant, sources: assistantSources },

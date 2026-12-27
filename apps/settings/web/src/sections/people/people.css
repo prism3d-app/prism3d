@@ -69,6 +69,10 @@ settings-page .settings-page-people-row-actions {
   gap: var(--space-8);
 }
 
+settings-page .settings-page-people-recovery {
+  display: flex;
+}
+
 settings-page .settings-page-people-passkeys {
   flex-basis: 100%;
   list-style: none;

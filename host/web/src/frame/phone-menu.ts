@@ -71,7 +71,7 @@ export class PhoneMenu implements ReactiveController {
     if (
       activeElement === body ||
       activeElement === this.#menuButton() ||
-      activeElement?.matches(".sidebar-menu-only")
+      activeElement?.closest(".sidebar-menu-only")
     ) {
       this.#sidebar()?.querySelector<HTMLButtonElement>(".sidebar-width-button")?.focus({ preventScroll: true });
     }

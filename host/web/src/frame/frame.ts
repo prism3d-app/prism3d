@@ -7,10 +7,12 @@ import { destinationIcons, github, mark, sidebarIcon } from "./icons";
 import { PhoneMenu } from "./phone-menu";
 import { type Build, filamentBrand, installedBuild, repository, sidebarAbout } from "./sidebar-about";
 import { readCollapsed, saveCollapsed } from "./sidebar-preference";
+import { session } from "./sidebar-session";
 import { SidebarTooltips } from "./tooltips";
 import "./frame.css";
 import "./sidebar-about.css";
 import "./sidebar-help.css";
+import "./sidebar-session.css";
 
 const products = {
   prism3d: { brand: "Prism3D", menu: "Workshop" },
@@ -114,7 +116,7 @@ export class Prism3dFrame extends LitElement {
         </div>
         <div class="sidebar-middle" @scroll=${trackScroll}>
           ${navigation ? this.#navigation(navId, navigation, guest) : nothing}
-          ${this.collapsed ? nothing : this.#footer(product, navigation)}
+          ${this.collapsed ? nothing : this.#footer(product, navigation, guest)}
         </div>
         ${this.#widthButton()}
       </aside>`;
@@ -138,7 +140,14 @@ export class Prism3dFrame extends LitElement {
         ${guest && !isIngress(page) ? this.#signIn(page) : nothing}
         ${this.#menu.open && settings ? this.#link(settings, { phoneOnly: true }) : nothing}
         ${this.#menu.open && help ? this.#link(help, { phoneOnly: true }) : nothing}
+        ${this.#menu.open ? this.#session(guest, "menu") : nothing}
       </nav>`;
+  }
+
+  /** Sign out, for a signed-in profile outside ingress, then this browser's theme. */
+  #session(guest: boolean, place: "menu" | "footer") {
+    const signedIn = this.#verified && !guest && !isIngress(this.ownerDocument);
+    return session(place, signedIn, `prism3d-theme-${place}-${this.#id}`, () => this.requestUpdate());
   }
 
   #signIn(page: Document) {
@@ -176,7 +185,7 @@ export class Prism3dFrame extends LitElement {
       </button>`;
   }
 
-  #footer(product: Product, navigation: Navigation | undefined) {
+  #footer(product: Product, navigation: Navigation | undefined, guest: boolean) {
     const tips = this.#tips;
     const label = "Prism3D on GitHub";
     return html`
@@ -191,6 +200,7 @@ export class Prism3dFrame extends LitElement {
           ${navigation?.help ? this.#link(navigation.help) : nothing}
         </div>
         ${navigation?.settings ? this.#link(navigation.settings) : nothing}
+        ${this.#session(guest, "footer")}
       </div>`;
   }
 

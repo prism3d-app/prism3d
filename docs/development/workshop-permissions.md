@@ -16,7 +16,7 @@ In **Settings → People**, Admins can invite Members and change access. `PUT /a
 | --- | --- | --- |
 | Guest | View Printers | Browse the fleet, printer details, progress, readings, history and workshop cameras. No printer commands, plate clearance, equipment changes or saved preferences. |
 | Guest | View Filament | Browse the catalog and actual workshop inventory, including counts, spools, remaining weights, locations, drying records and stock history. No inventory changes or imports. |
-| Member | Personal settings | Own appearance, fleet and camera preferences, passkeys, device enrollment, linked identities, AI model choices and personal connections. No access to another profile's settings. |
+| Member | Personal settings | Own fleet and camera preferences, passkeys, device enrollment, linked identities, AI model choices and personal connections. No access to another profile's settings. |
 | Member | View production | View shared Production Queue status in Workspace. No access to other people's private designs, notes or files. |
 | Member | Prepare | My Designs, Discover, Library, CAD, slicing, snapshots, pins and project policies. Projects still enforces ownership, membership, location and Inbox access. |
 | Member | Queue own work | Submit an exact authorized input, choose or change a compatible printer, edit quantities, hold, release or cancel one's own pending work before it is claimed. Manage one's own upload-only credentials. |

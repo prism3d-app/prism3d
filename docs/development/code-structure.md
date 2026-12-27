@@ -166,7 +166,7 @@ Help observes each index independently through the document runtime. A failed re
 which apps are installed or prevent another group from loading.
 
 Name Settings entry points in the owner's `settingsHelp` manifest map. A card bookmark such as
-`appearance` names a help ID, and a setting such as `theme` can name an `id#section`. Both the isolated
+`people` names a help ID, and a setting such as `account-recovery` can name an `id#section`. Both the isolated
 app build and `check:help` verify those targets against the owner's pages. Import the map beside the
 control; pass its values to `learnMore` or `settingHelp` from `shared/web/src/help/controls.ts`, not a
 path. A description alone needs no map entry. Settings places `help-panel` through the document runtime

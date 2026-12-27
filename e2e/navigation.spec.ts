@@ -210,8 +210,19 @@ test("desktop Help sits between About and Settings and expanding the rail restor
   expect(helpRow.height).toBe(40);
   expect(helpRow.y - (aboutRow.y + aboutRow.height)).toBe(2);
   expect(helpRow.y).toBeLessThan((await bounds(settings)).y);
-  expect((await bounds(settings)).y).toBeLessThan((await bounds(collapse)).y);
+  // Sign out and the theme follow Settings, above the width button.
+  const signOut = sidebar.getByRole("button", { name: "Sign out" });
+  const theme = sidebar.getByRole("radiogroup", { name: "Theme" });
+  expect((await bounds(settings)).y).toBeLessThan((await bounds(signOut)).y);
+  expect((await bounds(signOut)).y).toBeLessThan((await bounds(theme)).y);
+  expect((await bounds(theme)).y).toBeLessThan((await bounds(collapse)).y);
   await expect(settings).toHaveCSS("min-height", "44px");
+  await expect(signOut).toHaveCSS("min-height", "44px");
+  // Sign out is a row like Settings, not a card of its own.
+  const [settingsRow, signOutRow] = [await bounds(settings), await bounds(signOut)];
+  expect(signOutRow.x).toBe(settingsRow.x);
+  expect(signOutRow.width).toBe(settingsRow.width);
+  expect(signOutRow.height).toBe(settingsRow.height);
 
   await settings.click();
   await expect(settings).toHaveAttribute("aria-current", "page");
@@ -219,6 +230,8 @@ test("desktop Help sits between About and Settings and expanding the rail restor
   await expect(expand).toBeFocused();
   await expect(settings).toHaveCount(0);
   await expect(help).toHaveCount(0);
+  await expect(signOut).toHaveCount(0);
+  await expect(theme).toHaveCount(0);
   await expect(nav.locator('[aria-current="page"]')).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
   await expand.press("Enter");
@@ -248,12 +261,23 @@ test("About stays reachable in a short window without trapping focus", async ({ 
   await expect(report).toHaveAttribute("rel", "noreferrer");
   await expect(page.getByRole("link", { name: /^Release notes/ })).toBeHidden();
 
-  for (const control of [report, license, close, github, help, settings, collapse]) {
+  const signOut = page.getByRole("button", { name: "Sign out" });
+  for (const control of [report, license, close, github, help, settings, signOut]) {
     await page.keyboard.press("Tab");
     await expect(control).toBeFocused();
     await expect(control).toBeInViewport({ ratio: 1 });
     await expect(control).toHaveCSS("outline-style", "solid");
   }
+  // The theme is one tab stop. Its ring is drawn on the option, around the hidden radio.
+  const chosen = page.getByRole("radio", { name: "System" });
+  await page.keyboard.press("Tab");
+  await expect(chosen).toBeFocused();
+  await expect(chosen).toBeInViewport({ ratio: 1 });
+  await expect(chosen.locator("xpath=..")).toHaveCSS("outline-style", "solid");
+  await page.keyboard.press("Tab");
+  await expect(collapse).toBeFocused();
+  await expect(collapse).toBeInViewport({ ratio: 1 });
+  await expect(collapse).toHaveCSS("outline-style", "solid");
   expect((await bounds(collapse)).y).toBe(toggleTop);
 
   await close.focus();
@@ -308,6 +332,12 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await nav.getByRole("link", { name: "Settings" }).focus();
   await page.keyboard.press("Tab");
   await expect(nav.getByRole("link", { name: "Help" })).toBeFocused();
+  // The menu ends with Sign out and the theme, which is one tab stop.
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("button", { name: "Sign out" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(nav.getByRole("radio", { name: "System" })).toBeFocused();
+  await expect(nav.getByRole("radio", { name: "System" })).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Tab");
   await expect(nav).toBeHidden();
   const main = page.getByRole("main");

@@ -31,7 +31,7 @@ to change it. **Settings** always requires a profile, even when the
 inventory is open. A link such as `/settings?category=filament` returns
 to that tab after sign-in for an Admin.
 
-Use **General** for appearance, personal devices and AI providers. Admins
+Use **General** for personal devices and AI providers. The theme and **Sign out** are at the bottom of the sidebar. Admins
 also manage sign-in, People, Home Assistant, trusted proxies and Tailscale there.
 **Filament** holds personal invoice model choices and, for Admins, API
 clients and the Spoolman allowlist. Unavailable integrations have no

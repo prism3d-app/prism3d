@@ -61,7 +61,6 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
   const cards = settingsCards(page, [
     "Sign-in",
-    "Appearance",
     "People",
     "Home Assistant",
     "AI providers",
@@ -213,10 +212,9 @@ for (const [width, scheme, accent, axis] of [
     await expect.poll(listed).toEqual([null, "printers", "filament", "projects", "storage"]);
     await expect(general).toHaveAttribute("aria-current", "page");
     await expect(nav).toHaveCSS("color-scheme", scheme);
-    const theme = page.getByRole("radiogroup", { name: "Theme" });
-    const chosen = theme.getByText("System", { exact: true });
-    await expect(chosen).toHaveCSS("border-color", accent);
-    await expect(chosen).toHaveCSS("border-width", "2px");
+    await expect(general).toHaveCSS("border-color", accent);
+    const signInCard = page.getByRole("region", { name: "Sign-in" });
+    await expect(signInCard).toBeVisible();
     await general.focus();
     await page.keyboard.press("Tab");
     await expect(printers).toBeFocused();
@@ -225,7 +223,7 @@ for (const [width, scheme, accent, axis] of [
     await page.keyboard.press("Enter");
     await expect(filament).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { name: "Spoolman-compatible API" })).toBeVisible();
-    await expect(theme).toBeHidden();
+    await expect(signInCard).toBeHidden();
     await page.keyboard.press("Tab");
     await expect(library).toBeFocused();
     await page.keyboard.press("Enter");
@@ -302,7 +300,7 @@ test("an unavailable Projects service leaves General settings usable on a phone"
   await expect(general).toHaveAttribute("aria-current", "page");
   await expect(general).toBeFocused();
   await expect(page.getByText("Library settings are not available here.")).toBeVisible();
-  await expect(page.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
   await page.getByRole("button", { name: "Menu" }).click();
   const main = page.getByRole("navigation", { name: "Main" });
   await expect(main.getByRole("link", { name: "Library" })).toHaveAttribute("href", "/library");

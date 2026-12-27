@@ -146,8 +146,13 @@ export function tokenList(
 ) {
   const tokens = answer(read);
   return html`
-    ${settingsHeading("Overlay tokens", undefined, undefined, "Read-only links · one printer per link")}
-    ${learnMore(settingsHelp["overlay-tokens"])}
+    ${settingsHeading(
+      "Overlay tokens",
+      undefined,
+      undefined,
+      "Read-only links · one printer per link",
+      learnMore(settingsHelp["overlay-tokens"]),
+    )}
     ${
       read?.status === "failed"
         ? html`
