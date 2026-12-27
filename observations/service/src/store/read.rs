@@ -10,11 +10,11 @@ use sqlx::{FromRow, postgres::PgRow, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{
-    Failure, Journal, Mode, SAMPLES, SOURCES, Store, coverage,
+    Failure, Journal, Mode, SAMPLES, SOURCES, Store, coverage, policy,
     record::{EVIDENCE, Record},
     retention, series_row,
 };
-use crate::{MAX_ROWS, TieredHistory, tiers::Ages};
+use crate::{GraphPolicy, MAX_ROWS, TieredHistory, capture::retention::configured, tiers::Ages};
 
 // Fit a week at one reading per minute (10,080) with room for changes
 // and outages. Bound the indexed read independently of the display budget.
@@ -78,6 +78,13 @@ fn ordered(scope: BindingScope, order: Order, limit: u64) -> SelectStatement {
         .take()
 }
 
+struct GraphRows {
+    gaps: Vec<CoverageGap>,
+    starts_unavailable: bool,
+    records: Vec<Record>,
+    policy: Option<GraphPolicy>,
+}
+
 impl Store {
     async fn registration(&self, source: SourceId) -> Result<Option<(Uuid,)>, Failure> {
         let query = Query::select()
@@ -129,7 +136,7 @@ impl Store {
         &self,
         scope: BindingScope,
         range: TimeRange,
-    ) -> Result<Option<(Vec<CoverageGap>, bool, Vec<Record>)>, Failure> {
+    ) -> Result<Option<GraphRows>, Failure> {
         let mut tx = self.begin(Mode::Read).await?;
         let retained = retention::retained(&mut tx, scope).await?;
         let Some(scope) = retained.filter(|s| s.from < range.end()) else {
@@ -137,11 +144,20 @@ impl Store {
                 over: range,
                 reason: GapReason::Expired,
             };
-            return Ok(Some((vec![gap], false, Vec::new())));
+            return Ok(Some(GraphRows {
+                gaps: vec![gap],
+                starts_unavailable: false,
+                records: Vec::new(),
+                policy: None,
+            }));
         };
         let Some(coverage) = coverage::graph(&mut tx, scope, range).await? else {
             return Ok(None);
         };
+        // Never mix a pre-edit policy with post-edit rows, or wait for
+        // the sampler while a caller is holding a history grant.
+        let saved = policy::load(&mut tx, false).await?;
+        let policy = configured(&saved.configuration, scope.series).cloned();
         // A range can start during an outage. Look back only within this
         // binding, in the same snapshot, and never return the predecessor.
         let before = BindingScope {
@@ -162,11 +178,12 @@ impl Store {
             let state: Option<(String,)> = fetch!(tx, builder, prior, fetch_optional);
             let rows = fetch!(tx, builder, query, fetch_all);
             tx.commit().await?;
-            Ok(Some((
-                coverage.gaps,
-                state.is_some_and(|(q,)| q == "unavailable"),
-                rows,
-            )))
+            Ok(Some(GraphRows {
+                gaps: coverage.gaps,
+                starts_unavailable: state.is_some_and(|(q,)| q == "unavailable"),
+                records: rows,
+                policy,
+            }))
         })
     }
 
@@ -177,7 +194,12 @@ impl Store {
         budget: NonZeroU32,
         ages: Option<Ages<'_>>,
     ) -> Result<TieredHistory, ReadError> {
-        let (gaps, down, records) = self
+        let GraphRows {
+            gaps,
+            starts_unavailable,
+            records,
+            policy,
+        } = self
             .graph(scope, range)
             .await
             .map_err(unavailable)?
@@ -190,7 +212,21 @@ impl Store {
             .into_iter()
             .map(|r| r.decode(scope.series).ok_or(ReadError::Unavailable))
             .collect::<Result<_, _>>()?;
-        crate::history::project(rows, range, budget.min(MAX_ROWS), down, gaps, ages)
+        let ages = policy
+            .as_ref()
+            .map(|policy| Ages {
+                policy,
+                now: ages.map_or_else(Utc::now, |a| a.now),
+            })
+            .or(ages);
+        crate::history::project(
+            rows,
+            range,
+            budget.min(MAX_ROWS),
+            starts_unavailable,
+            gaps,
+            ages,
+        )
     }
 
     // The immutable journal retains receipts even after replay expiry. Verify

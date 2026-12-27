@@ -3,6 +3,7 @@ import type { Capture } from "./api";
 import {
   type Binding,
   binding,
+  type Channel,
   type Effective,
   type Eligibility,
   effective,
@@ -115,6 +116,25 @@ function sameBindings(current: readonly Binding[], returned: readonly Binding[])
   return true;
 }
 
+function sameInputs(channel: Channel, change: Change) {
+  if (change.purpose !== "detector") return !change.rules.length;
+  const before = change.before.sampling;
+  const after = change.after.sampling;
+  // A change of source alone doesn't affect a detector.
+  if (
+    typeof before === "object" && typeof after === "object"
+      ? before.interval_seconds === after.interval_seconds
+      : before === after
+  )
+    return !change.rules.length;
+  return (
+    channel.rules.length === change.rules.length &&
+    channel.rules.every((input) =>
+      change.rules.some((impact) => impact.rule === input.rule && bindingMatches(impact.binding, input.binding)),
+    )
+  );
+}
+
 // The revision covers all registrations. The owner returns only impacted readings,
 // but each must carry the complete set of bindings for that exact generation.
 export function currentPreview(data: Capture, preview: Preview) {
@@ -126,6 +146,6 @@ export function currentPreview(data: Capture, preview: Preview) {
     if (!channel || !sameBindings(channel.bindings, bindings)) return false;
     registered.delete(key);
     const known = (rule: RuleImpact) => bindings.some((item) => bindingMatches(item, rule.binding));
-    return changes.every(({ rules }) => rules.every(known));
+    return changes.every((change) => change.rules.every(known) && sameInputs(channel, change));
   });
 }

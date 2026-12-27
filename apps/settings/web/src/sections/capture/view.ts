@@ -3,9 +3,12 @@ import { phases, purposes } from "./api";
 import { applied, assignment, deviceCount } from "./assignment";
 import { deviceKey, deviceLabel } from "./channels";
 import { action, card, type Screen, type View } from "./controls";
+import { deviceList, deviceView } from "./device";
 import { type Draft, describe, differences, original } from "./draft";
 import { byPurpose, cellEditor, create, editor, home } from "./editor";
 import { impact } from "./impact";
+import { overrideEditor } from "./override-editor";
+import { overrideReview } from "./override-review";
 
 function profileSummary(view: View, draft: Draft) {
   const previous = original(draft);
@@ -28,12 +31,13 @@ function profileSummary(view: View, draft: Draft) {
 }
 
 function review(view: View, { editor, edit, preview }: Extract<Screen, { kind: "review" }>) {
+  if (editor.kind === "override") return overrideReview(view, editor.draft, preview);
   const bulk = editor.kind === "assign";
   return html`${card(
     bulk ? `Review ${deviceCount(editor.draft.selected.size)}` : "Review changes",
     html`
     ${bulk ? nothing : profileSummary(view, editor.draft)}
-    ${impact(editor, edit, preview)}
+    ${impact(view, editor, edit, preview)}
     <div class="settings-page-capture-actions">
       ${action(bulk ? "Apply together" : "Apply change", "apply", view.apply, true)}
       ${action("Cancel", "cancel", view.back)}
@@ -90,9 +94,13 @@ function reloadRequired(view: View, code: "conflict" | "unconfirmed") {
 
 export function screen(view: View, page: Screen) {
   switch (page.kind) {
+    case "device":
+      return deviceView(view, page.draft);
+    case "override":
+      return overrideEditor(view, page.draft);
     case "home":
     case "saved":
-      return home(view);
+      return html`${home(view)}${deviceList(view)}`;
     case "create":
       return create(view, page.name);
     case "edit":

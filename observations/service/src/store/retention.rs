@@ -6,10 +6,10 @@ use sea_query::{Expr, ExprTrait, InsertStatement, OnConflict, Query, UnionType};
 use uuid::Uuid;
 
 use super::{
-    Failure, Mode, RETENTION, Store, Transaction, capability, series_row,
+    Failure, Mode, RETENTION, Store, Transaction, capability, policy, series_row,
     write::{self, Error},
 };
-use crate::{GraphBinding, GraphExpiry};
+use crate::{GraphBinding, GraphExpiry, GraphPolicy, capture::retention::configured};
 
 fn key(binding: GraphBinding) -> [(&'static str, Expr); 8] {
     let (kind, id) = match binding.resource {
@@ -83,7 +83,7 @@ pub(super) async fn register(tx: &mut Transaction, binding: GraphBinding) -> Res
     Ok(())
 }
 
-fn advance(binding: GraphBinding, expiry: GraphExpiry) -> InsertStatement {
+fn advance_statement(binding: GraphBinding, expiry: GraphExpiry) -> InsertStatement {
     let fields = key(binding);
     let columns = fields.iter().map(|(name, _)| *name);
     // Compare both parts under the upsert lock, not in a preceding read.
@@ -114,13 +114,40 @@ fn advance(binding: GraphBinding, expiry: GraphExpiry) -> InsertStatement {
 }
 
 impl Store {
+    pub(crate) async fn tick_expiry(
+        &self,
+        binding: GraphBinding,
+        fallback: &GraphPolicy,
+        now: DateTime<Utc>,
+    ) -> Result<bool, Error> {
+        let mut tx = self.begin(Mode::Write).await?;
+        // A stale recorder must never expire evidence after a replacement
+        // disables expiry. Lock policy before generation, as in capture.
+        let saved = policy::load(&mut tx, true).await?;
+        let policy = configured(&saved.configuration, binding.series).unwrap_or(fallback);
+        let Some(at) = policy
+            .retention()
+            .and_then(|age| now.checked_sub_signed(age))
+        else {
+            return Ok(false);
+        };
+        Self::advance(tx, binding, GraphExpiry::Before(at)).await
+    }
+
     pub(crate) async fn expire_graph(
         &self,
         binding: GraphBinding,
         expiry: GraphExpiry,
     ) -> Result<bool, Error> {
-        let statement = advance(binding, expiry);
-        let mut tx = self.begin(Mode::Write).await?;
+        Self::advance(self.begin(Mode::Write).await?, binding, expiry).await
+    }
+
+    async fn advance(
+        mut tx: Transaction,
+        binding: GraphBinding,
+        expiry: GraphExpiry,
+    ) -> Result<bool, Error> {
+        let statement = advance_statement(binding, expiry);
         // Expiry can precede registration, but once the source exists a new
         // binding's expiry must be ordered with the release inventory check.
         write::lock_generation(&mut tx, binding.series).await?;

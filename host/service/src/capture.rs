@@ -166,9 +166,10 @@ impl Gate {
         match error {
             PolicyError::Access(error) => self.denied(error),
             PolicyError::Conflict => Failure::Changed,
-            PolicyError::InvalidName | PolicyError::MissingProfile | PolicyError::UnknownTarget => {
-                Failure::Invalid
-            }
+            PolicyError::InvalidName
+            | PolicyError::MissingProfile
+            | PolicyError::UnknownTarget
+            | PolicyError::InvalidRetention => Failure::Invalid,
             PolicyError::Unavailable => Failure::Unavailable,
         }
     }

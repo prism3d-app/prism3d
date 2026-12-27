@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import type { Capture, Edit, Profile, ProfileId } from "./api";
 import { type Channel, type Device, deviceKey, deviceLabel, readingLabel, targetLabel } from "./channels";
 import { action, card, problem, type View } from "./controls";
+import { devices } from "./overrides";
 import "./assignment.css";
 
 interface Candidate {
@@ -25,15 +26,12 @@ export interface Receipt {
   readonly devices: readonly Device[];
 }
 
-function candidates({ channels, edit }: Capture, profile: Profile, remove: boolean): Candidate[] {
+function candidates(data: Capture, profile: Profile, remove: boolean): Candidate[] {
+  const { channels, edit } = data;
   const readings = Map.groupBy(channels, ({ series }) => deviceKey(series.device));
-  const devices = new Map(channels.map(({ series }) => [deviceKey(series.device), series.device]));
   const assigned = new Map(edit.assignments.map((row) => [deviceKey(row.device), row.profile]));
   // A retired generation may still be unassigned, never moved to a new profile.
-  for (const { device } of edit.assignments) devices.set(deviceKey(device), device);
-  for (const { device } of edit.devices) devices.set(deviceKey(device), device);
-  for (const { series } of edit.series) devices.set(deviceKey(series.device), series.device);
-  return [...devices].flatMap(([key, device]) => {
+  return [...devices(data)].flatMap(([key, device]) => {
     const current = assigned.get(key) ?? null;
     if ((current === profile.id) !== remove) return [];
     return [{ device, channels: readings.get(key) ?? [], current }];

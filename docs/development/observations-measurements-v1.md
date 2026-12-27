@@ -106,9 +106,9 @@ is an in-process contract, not an environment flag. At composition:
 
 1. Create a Machines issuer and verifier with `bind_reader(ResourceOwner::Machines)`.
    Bind the verifier to the one owner's `printer_history` with Host identity,
-   a bounded pre-event capacity and an explicit graph policy. Supply policy
-   overrides before sharing this handle. A new recorder starts with capture
-   off. Configure capture through the authorized `settings` and `apply` path.
+   a hard pre-event capacity and a fallback graph policy. A new recorder
+   starts with capture off. Configure [per-series schedules and bounds](capture-settings-api.md#graph-history-and-pre-event-bounds)
+   on this recorder through the authorized Settings path.
 2. Supply the issuer and that port to `Sessions::with_history` **before**
    initializing Machines. The session maintains the current print window
    regardless of capture. Only the selected owner samples, reads and prunes.
@@ -224,7 +224,14 @@ changes a replay cursor, dryer input or archive. Reclamation requires a
 separate proof that no binding, recovery or retry obligation needs a row.
 The [printer adapter](../../observations/service/src/printers.rs) advances
 the binding's boundary on the poll clock, including outage polls. It checks
-at most once a minute or once per retention interval if shorter. Age tiers
+at most once a minute or once per retention interval if shorter. A changed
+horizon gets a fresh check. For a standalone owner call `tick_expiry` on
+the trusted maintenance clock, not with a caller's requested range. The
+tick locks current policy before advancing the boundary. Saved settings
+take precedence over the fallback supplied to the tick or tiered reader.
+Use the same fallback throughout the release (raw without automatic expiry
+for a standalone recorder). Graph reads resolve the schedule in the same
+database snapshot as coverage, boundaries and observations. Age tiers
 are calculated on read from indexed evidence after authorization, not
 stored as a second time series. A live generation retains retry evidence
 even when none of it is visible to the graph.

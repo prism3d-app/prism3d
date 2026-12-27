@@ -11,6 +11,7 @@ use prism3d_contracts::{
         capture_v1::{
             Purpose, Revision,
             archives::{MAX_CHANNELS, MAX_RECORDS},
+            retention::MAX_PRE_EVENT_SECONDS,
         },
         measurements_v1::{BindingScope, Observation, ProducerAccess, TimeRange},
     },
@@ -19,9 +20,7 @@ use prism3d_contracts::{
 use uuid::Uuid;
 
 use super::{Recorder, Stream};
-use crate::archive::{
-    ArchiveError, Attempt, Chunk, Gap, GapReason, MAX_SPAN, Outcome, Plan, Session,
-};
+use crate::archive::{ArchiveError, Attempt, Chunk, Gap, GapReason, Outcome, Plan, Session};
 use crate::store::{Store, policy::Epoch, selection};
 
 /// Release-resolved settings for this attempt, frozen independently of
@@ -40,9 +39,9 @@ impl ArchivePolicy {
     fn check(&self) -> Result<(), ArchiveError> {
         if self.max_records.get() > MAX_RECORDS
             || self.retention.is_some_and(|span| span <= TimeDelta::zero())
-            || self
-                .pre_event
-                .is_some_and(|span| span <= TimeDelta::zero() || span > MAX_SPAN)
+            || self.pre_event.is_some_and(|span| {
+                span <= TimeDelta::zero() || span > TimeDelta::seconds(MAX_PRE_EVENT_SECONDS.into())
+            })
         {
             return Err(ArchiveError::Invalid);
         }
@@ -327,6 +326,20 @@ impl Channel {
             .loss(over, GapReason::Capacity)
             .or_else(|| stream.skipped(Purpose::PreEvent, over))
             .map(|reason| Gap { over, reason });
+        // An attempt may open during silence. Bound the prefix at that
+        // instant, not only at the last arrival or policy change.
+        let cutoff = stream.cutoff(over.end());
+        if stream
+            .buffer
+            .iter()
+            .any(|r| from <= r.observed_at && r.observed_at < cutoff.min(over.end()))
+        {
+            self.loss = Some(Gap {
+                over,
+                reason: GapReason::Capacity,
+            });
+        }
+        let from = from.max(cutoff);
         self.before = stream
             .buffer
             .iter()

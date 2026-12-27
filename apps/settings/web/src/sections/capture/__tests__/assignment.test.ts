@@ -192,21 +192,42 @@ test("profile review identifies changed readings and rules, including inactive p
   api.route(post, { body: { ...preview, preserved, impacts: [{ ...impact.impacts[0], changes: [changed] }] } });
   await select("Bench", "Printing", "Ordered automation input", "Inherit", "Keep change", "Back", "Review changes");
   await screen.findByRole("button", { name: "Apply change" });
-  expect(screen.getByRole("alert").dataset["rules"]).toBe("1");
+  expect(screen.getByRole("alert", { name: "" }).dataset["rules"]).toBe("1");
   const changeGroup = screen.getByRole("group", { name: "Changed readings" });
   const values = within(changeGroup).getAllByRole("definition");
   expect(values.map(({ dataset }) => [dataset["origin"], dataset["sampling"]])).toEqual([
     ["bench", "full"],
     ["workshop", "12"],
   ]);
-  const affected = within(changeGroup).getByRole("group", { name: "rule-1" });
+  const affected = within(changeGroup).getByRole("alert", { name: "rule-1" });
   expect(affected.dataset["before"]).toBe("sufficient");
-  expect(affected.dataset["after"]).toBe("too_coarse");
+  expect(affected.dataset["eligibility"]).toBe("too_coarse");
   expect(screen.getByRole("status").dataset["preserved"]).toBe("1");
 });
 
 const single = { ...data, channels: [channel], edit: { ...empty.edit, profiles: [profile] } };
 const reviewOne = () => select("Assign Bench", "Select all", "Review 1 device");
+
+test("an origin-only change retains the detector input without claiming an automation change", async () => {
+  const { api } = open(single);
+  const sampling = { interval_seconds: 15 };
+  const detector = {
+    phase: "idle",
+    purpose: "detector",
+    rules: [],
+    before: { sampling, origin: "workshop" },
+    after: { sampling, origin: { profile: "bench" } },
+  };
+  api.route(post, { body: { ...preview, impacts: [{ series, bindings: [binding], changes: [detector] }] } });
+  await reviewOne();
+  const group = await screen.findByRole("group", { name: "Changed readings" });
+  expect(
+    within(group)
+      .getAllByRole("definition")
+      .map((node) => node.dataset["origin"]),
+  ).toEqual(["workshop", "bench"]);
+  expect(screen.queryByRole("alert")).toBeNull();
+});
 
 test("a failed preview retains the selection, but only a fresh review can apply it", async () => {
   const { api, previews, saves } = open(single);

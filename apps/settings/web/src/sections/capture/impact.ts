@@ -1,64 +1,52 @@
 import { html, nothing } from "lit";
 import { type Edit, phases, purposes } from "./api";
 import { assignmentSummary } from "./assignment";
+import { affectedInputs } from "./automation";
 import {
-  bindingLabel,
+  type Channel,
   deviceKey,
+  deviceLabel,
   type Effective,
-  type Eligibility,
   readingLabel,
   type Series,
+  seriesKey,
   type Target,
   targetLabel,
 } from "./channels";
-import type { Editor } from "./controls";
-import { describe } from "./draft";
-import { type Change, type Impact, type Preview, type RuleImpact, targetKey } from "./preview";
-import { retentionImpact, source } from "./retention-impact";
+import type { ProfileEditor, View } from "./controls";
+import { bindings } from "./device";
+import { effectiveLabel } from "./overrides";
+import { type Change, type Impact, type Preview, targetKey } from "./preview";
+import { retentionImpact } from "./retention-impact";
 
 function identity(series: Series) {
-  const { device } = series;
   return html`<strong>${readingLabel(series)}</strong>
-    <p class="settings-page-capture-identity">Device <span>${device.device}</span> · Source ${device.source} · Generation ${device.generation}</p>`;
+    <p class="settings-page-capture-identity">${deviceLabel(series.device)}</p>`;
 }
 
 function value(edit: Edit, { sampling, origin }: Effective) {
   return html`<dd class="settings-page-capture-value"
     data-origin=${typeof origin === "string" ? origin : origin.profile}
     data-sampling=${typeof sampling === "string" ? sampling : sampling.interval_seconds}>
-    ${describe(sampling, false)} · ${source(edit, origin)}
+    ${effectiveLabel(edit, { sampling, origin })}
   </dd>`;
 }
 
-const eligibility: Record<Eligibility, string> = {
-  disabled: "Input off",
-  too_coarse: "Insufficient detail",
-  sufficient: "Sufficient detail",
-};
-
-function ruleImpact({ binding, rule, before, after }: RuleImpact) {
-  return html`<div role="group" aria-label=${rule} data-before=${before} data-after=${after}>
-    <strong>Automation ${rule}</strong>
-    <p>${eligibility[before]} → ${eligibility[after]}</p>
-    <p class="settings-page-capture-identity">${bindingLabel(binding)}</p>
-  </div>`;
-}
-
-function difference(base: Edit, edit: Edit, change: Change) {
+function difference(view: View, edit: Edit, channel: Channel, change: Change) {
   return html`<strong>${phases[change.phase]} · ${purposes[change.purpose]}</strong>
     <dl class="settings-page-capture-values">
-      <dt>Before</dt>${value(base, change.before)}
+      <dt>Before</dt>${value(view.data.edit, change.before)}
       <dt>After</dt>${value(edit, change.after)}
     </dl>
-    ${change.rules.map(ruleImpact)}`;
+    ${affectedInputs(view, channel, change.rules, change.phase)}`;
 }
 
-function reading(base: Edit, edit: Edit, row: Impact) {
+function reading(view: View, edit: Edit, row: Impact, channel: Channel) {
   return html`<div class="settings-page-capture-change">
     ${identity(row.series)}
-    ${row.bindings.map((binding) => html`<p class="settings-page-capture-identity">${bindingLabel(binding)}</p>`)}
-    ${row.changes.map((change) => difference(base, edit, change))}
-    ${"retention" in row ? retentionImpact(row.retention, base, edit) : nothing}
+    ${bindings(channel)}
+    ${row.changes.map((change) => difference(view, edit, channel, change))}
+    ${"retention" in row ? retentionImpact(row.retention, view.data.edit, edit) : nothing}
   </div>`;
 }
 
@@ -80,14 +68,14 @@ function archiveAssignments(archives: NonNullable<Preview["archives"]>) {
   </div>`;
 }
 
-function scope(editor: Editor) {
+function scope(editor: ProfileEditor) {
   if (editor.kind === "assign") return editor.draft.selected;
   const { base, id } = editor.draft;
   if (!id) return null;
   return new Set(base.assignments.filter((row) => row.profile === id).map((row) => deviceKey(row.device)));
 }
 
-export function matchesScope(editor: Editor, preview: Preview) {
+export function matchesScope(editor: ProfileEditor, preview: Preview) {
   const devices = scope(editor);
   return !devices || preview.impacts.every(({ series }) => devices.has(deviceKey(series.device)));
 }
@@ -107,8 +95,9 @@ function kept(edit: Edit, preserved: Preview["preserved"]) {
   </div>`;
 }
 
-export function impact(editor: Editor, edit: Edit, preview: Preview) {
+export function impact(view: View, editor: ProfileEditor, edit: Edit, preview: Preview) {
   const devices = scope(editor);
+  const channels = new Map(view.data.channels.map((row) => [seriesKey(row.series), row]));
   // The owner reports unchanged overrides for the whole workshop, not just this edit.
   const preserved = preview.preserved.filter(({ series }) => !devices || devices.has(deviceKey(series.device)));
   const affected = new Set(preview.impacts.map(({ series }) => deviceKey(series.device)));
@@ -132,7 +121,10 @@ export function impact(editor: Editor, edit: Edit, preview: Preview) {
     ${
       preview.impacts.length
         ? html`<div role="group" aria-label="Changed readings" class="settings-page-capture-group">
-      ${preview.impacts.map((row) => reading(editor.draft.base, edit, row))}
+      ${preview.impacts.map((row) => {
+        const channel = channels.get(seriesKey(row.series));
+        return channel && reading(view, edit, row, channel);
+      })}
     </div>`
         : nothing
     }

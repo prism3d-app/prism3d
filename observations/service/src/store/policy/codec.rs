@@ -5,7 +5,9 @@ use std::num::NonZeroU32;
 
 use super::SavedRule;
 use prism3d_contracts::observations::{
-    capture_v1::{Configuration, Device, Phase, Profile, Purpose, Sampling, Schedule},
+    capture_v1::{
+        Configuration, Device, Phase, Profile, Purpose, Sampling, Schedule, retention::Rules,
+    },
     measurements_v1::{Capability, Series},
 };
 use serde::{Deserialize, Serialize};
@@ -22,6 +24,8 @@ enum Document {
         series: Vec<SeriesOverride>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         archives: Vec<SavedRule>,
+        #[serde(default, skip_serializing_if = "Rules::is_empty")]
+        retention: Rules,
     },
 }
 
@@ -115,6 +119,7 @@ pub(super) fn encode(
 ) -> Result<String, sqlx::Error> {
     let document = Document::V1 {
         workshop: cells(&config.workshop),
+        retention: config.retention.clone(),
         archives: archives.to_vec(),
         profiles: config
             .profiles
@@ -174,8 +179,10 @@ pub(super) fn decode(text: &str) -> Result<(Configuration, Vec<SavedRule>), sqlx
         devices,
         series,
         archives,
+        retention,
     } = serde_json::from_str(text).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
     let mut config = Configuration {
+        retention,
         workshop: schedule(workshop)?,
         ..Configuration::default()
     };
@@ -249,6 +256,7 @@ mod tests {
             schedule: [((Phase::Preparation, Purpose::Detector), Sampling::OnChange)].into(),
         };
         let config = Configuration {
+            retention: Rules::default(),
             workshop: [(
                 (Phase::Idle, Purpose::History),
                 Sampling::IntervalSeconds(NonZeroU32::new(17).unwrap()),

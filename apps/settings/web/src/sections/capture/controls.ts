@@ -3,12 +3,17 @@ import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import { settingsHelp } from "../../../manifest.json";
 import type { Capture, Edit, Phase } from "./api";
 import type { AssignmentDraft, Receipt } from "./assignment";
+import type { Effective } from "./channels";
+import type { captureLinks } from "./device";
 import type { Choice, Draft } from "./draft";
+import type { DeviceDraft, OverrideDraft } from "./overrides";
 import type { Preview } from "./preview";
 
 export type Problem = "name" | "interval" | "invalid" | "failed";
-export type Editor = { kind: "edit"; draft: Draft } | { kind: "assign"; draft: AssignmentDraft };
+export type ProfileEditor = { kind: "edit"; draft: Draft } | { kind: "assign"; draft: AssignmentDraft };
+export type Editor = { kind: "override"; draft: OverrideDraft } | ProfileEditor;
 export type Screen =
+  | { kind: "device"; draft: DeviceDraft }
   | { kind: "home" | "saved" | "conflict" | "unconfirmed" }
   | { kind: "create"; name: string }
   | { kind: "applied"; receipt: Receipt }
@@ -21,6 +26,7 @@ export type Screen =
 export interface View {
   readonly data: Capture;
   readonly prefix: string;
+  readonly links: ReturnType<typeof captureLinks>;
   readonly problem: Problem | undefined;
   readonly show: (page: Screen, focus?: string) => void;
   readonly fail: (problem: Problem) => void;
@@ -40,9 +46,12 @@ export function card(title: string, body: TemplateResult, help = true) {
   </section>`;
 }
 
-export function row(view: View, key: string, label: string, detail: string, open: () => void) {
+export function row(view: View, key: string, label: string, detail: string, open: () => void, value?: Effective) {
   const id = `${view.prefix}-${encodeURIComponent(key)}`;
   return html`<button type="button" class="settings-page-capture-row" aria-label=${label}
+    data-origin=${typeof value?.origin === "object" ? "profile" : (value?.origin ?? nothing)}
+    data-profile=${typeof value?.origin === "object" ? value.origin.profile : nothing}
+    data-sampling=${typeof value?.sampling === "object" ? value.sampling.interval_seconds : (value?.sampling ?? nothing)}
     aria-describedby=${id} data-key=${key} @click=${open}>
     <span>${label}</span><span class="settings-page-capture-detail" id=${id}>${detail}</span>
     <span class="settings-page-capture-arrow" aria-hidden="true">›</span>

@@ -210,7 +210,12 @@ async fn an_unverified_catalog_cannot_masquerade_as_an_empty_one_or_erase_the_sa
 #[tokio::test]
 async fn a_profile_editor_can_round_trip_the_complete_edit_without_replacing_archive_choices() {
     let f = Fixture::new().await;
-    let edit = f.edit().await;
+    let mut edit = f.edit().await;
+    edit["retention"] = json!([{
+        "target":{"profile":id::<Uuid>(12)},
+        "graph":{"tiers":[],"retain_seconds":60},
+        "pre_event":{"seconds":12,"max_records":1}
+    }]);
     let saved = f.api.apply(&edit).await;
     let mut draft = f.api.read().await["edit"].clone();
     assert_eq!(draft, saved);
@@ -223,6 +228,19 @@ async fn a_profile_editor_can_round_trip_the_complete_edit_without_replacing_arc
     assert_eq!(f.api.read().await["edit"], result);
     assert_eq!(result["archives"], saved["archives"]);
     assert_eq!(result["series"], saved["series"]);
+    assert_eq!(result["retention"], saved["retention"]);
+    let mut draft = result;
+    draft["assignments"] = json!([]);
+    let preview = ok(f.api.preview(&draft).await).await;
+    assert_eq!(preview["archives"]["assigned_after"], json!([]));
+    assert_eq!(
+        preview["impacts"][0]["retention"]["after"]["graph"]["origin"],
+        "release"
+    );
+    let unassigned = f.api.apply(&draft).await;
+    assert_eq!(f.api.read().await["edit"], unassigned);
+    assert_eq!(unassigned["archives"], saved["archives"]);
+    assert_eq!(unassigned["retention"], saved["retention"]);
 }
 
 #[tokio::test]

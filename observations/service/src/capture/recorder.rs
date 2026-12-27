@@ -17,12 +17,12 @@ use prism3d_contracts::{
 };
 use tokio::sync::broadcast;
 
-use super::{Capture, Selection};
+use super::{Capture, Selection, retention};
 use crate::{
     Observations,
     store::{
         Store,
-        policy::{Epoch, Pending, Recovery, Window},
+        policy::{Epoch, Pending, Recovery, Saved, Window},
     },
 };
 
@@ -79,14 +79,12 @@ impl Observations {
             ReadError::Unavailable
         })?;
         let mut capture = Capture::new(identity, buffer_limit);
-        capture.archives = saved.archives;
-        capture.settings.configuration = saved.configuration;
-        capture.applied_at = saved.applied;
+        let epoch = capture.restore(saved)?;
         Ok(Recorder {
             capture,
             catalog: self.catalog.clone(),
             store: self.store.clone(),
-            epoch: saved.epoch,
+            epoch,
             pending: None,
             notices: self.notices.clone(),
         })
@@ -94,6 +92,19 @@ impl Observations {
 }
 
 impl Capture {
+    fn restore(&mut self, saved: Saved) -> Result<Epoch, ReadError> {
+        retention::check_limit(&saved.configuration, self.buffer_limit).map_err(|cause| {
+            tracing::warn!(%cause, "saved buffer exceeds the installation limit");
+            ReadError::Unavailable
+        })?;
+        self.streams.clear();
+        self.advance();
+        self.archives = saved.archives;
+        self.settings.configuration = saved.configuration;
+        self.applied_at = saved.applied;
+        Ok(saved.epoch)
+    }
+
     // Stage only control edits this way. Per-reading selection copies one
     // stream's bounded sampler state, not the registry or buffer contents.
     fn staged(&self) -> Self {
@@ -103,6 +114,7 @@ impl Capture {
             settings: self.settings.clone(),
             applied_at: self.applied_at,
             streams: self.streams.clone(),
+            fallback: self.fallback.clone(),
             buffer_limit: self.buffer_limit,
         }
     }
@@ -129,6 +141,11 @@ impl Capture {
 }
 
 impl Recorder {
+    pub(crate) fn with_graph_fallback(mut self, fallback: crate::GraphPolicy) -> Self {
+        self.capture.fallback = fallback;
+        self
+    }
+
     /// Printer sessions share one recorder. Finish an interrupted commit
     /// before the next printer, an edit or retirement uses its epoch.
     pub(crate) async fn recover(&mut self) -> Result<Recovered, WriteError> {
@@ -152,7 +169,7 @@ impl Recorder {
                     .streams
                     .get_mut(&input.series)
                     .ok_or(WriteError::Forbidden)?;
-                let selected = stream.select(input, self.capture.buffer_limit);
+                let selected = stream.select(input);
                 self.epoch = epoch;
                 let _ = self.notices.send(input.series);
                 if selected.contains(&Purpose::History) {
@@ -162,12 +179,10 @@ impl Recorder {
                 }
             }
             Recovery::Reload(saved) => {
-                self.capture =
-                    Capture::new(self.capture.identity.clone(), self.capture.buffer_limit);
-                self.capture.archives = saved.archives;
-                self.capture.settings.configuration = saved.configuration;
-                self.capture.applied_at = saved.applied;
-                self.epoch = saved.epoch;
+                self.epoch = self.capture.restore(*saved).map_err(|cause| {
+                    tracing::warn!(%cause, "cannot recover saved capture settings");
+                    WriteError::Unavailable
+                })?;
                 Recovered::Rebind
             }
         };
@@ -347,7 +362,6 @@ impl Recorder {
         grant: &ProducerGrant,
         input: Observation,
     ) -> Result<(Receipt, bool), WriteError> {
-        let limit = self.capture.buffer_limit;
         let stream = self.capture.authorized_stream(grant, input)?;
         let mut staged = stream.clone();
         let selected = staged.decide(input);
@@ -358,7 +372,7 @@ impl Recorder {
         if receipt != Receipt::Duplicate {
             self.epoch = epoch;
             *stream = staged;
-            stream.buffer_selected(input, &selected, limit);
+            stream.buffer_selected(input, &selected);
         }
         if receipt == Receipt::Committed {
             let _ = self.notices.send(input.series);

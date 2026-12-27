@@ -9,7 +9,7 @@ use prism3d_contracts::{
         Action, AdmissionTarget, Caller, Identity, IdentityError, bind_caller_audience,
     },
     observations::capture_v1::{
-        Administration, Configuration, Decision, Overview, Revision, Settings,
+        Administration, Configuration, Decision, Overview, Revision, Settings, retention,
     },
 };
 use prism3d_host::{
@@ -45,6 +45,7 @@ impl Administration for Empty {
         Box::pin(async move {
             self.0.authorize(caller, Action::Administer).await?;
             Ok(Overview {
+                retention_options: retention::Options::new(std::num::NonZeroU16::MIN),
                 settings: Settings {
                     revision: Uuid::from_u128(42).into(),
                     configuration: Configuration::default(),
@@ -141,7 +142,7 @@ async fn withhold_after_demotion(method: Method) -> (Value, Value) {
     });
     let server = Server::start(local_routes(identity, Some(paused.clone()))).await;
     let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
-        "assignments": [], "devices": [], "series": []});
+        "assignments": [], "devices": [], "series": [], "retention": []});
     let send = || {
         let request = request(&server, method.clone());
         if method == Method::POST {
@@ -251,7 +252,7 @@ async fn read_and_save_share_a_single_host_connection_without_losing_the_admin_h
 
     let server = Server::start(local_routes(identity, Some(owner))).await;
     let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
-        "assignments": [], "devices": [], "series": []});
+        "assignments": [], "devices": [], "series": [], "retention": []});
     let (read, save) = tokio::join!(
         request(&server, Method::GET).send(),
         request(&server, Method::PUT).json(&edit).send()
@@ -272,7 +273,7 @@ async fn a_grant_revoked_during_upload_cannot_reach_the_save() {
         // transaction held while a client is still sending the request.
         fixture_query!(execute, &db.pool, "delete from passkeys").unwrap();
         let edit = json!({"revision": Uuid::from_u128(42), "workshop": [], "profiles": [],
-            "assignments": [], "devices": [], "series": []});
+            "assignments": [], "devices": [], "series": [], "retention": []});
         Ok::<_, std::io::Error>(edit.to_string())
     });
     let mut request = Request::put(PATH)

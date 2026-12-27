@@ -49,11 +49,19 @@ Slicer is not offered at phone screen size.
 
 Both ways of slicing use one plate editor and one toolpath preview, and both run in the browser. The editor aims to match desktop slicers, including painting, modifiers, variable layer height, 3D text and cutting. A person does not need a desktop slicer to prepare a plate. Where no decision or design says otherwise, editing behaves as it does in desktop slicers.
 
-The slicer edits files in Library. Save writes the whole file, with every plate, as a new [revision](0023-project-app.md). Earlier revisions do not change.
+The slicer edits files in Library. Save writes the whole file, with every plate, as a new [revision](0023-project-app.md). Earlier revisions do not change. A single part, such as an STL, a STEP or a CAD design, is saved as a new 3MF in the same project. The 3MF records the exact revision it was made from.
 
 A file opened from the person's device is copied into the browser. Save adds that copy to Library, in a project the person chooses or names. There is no link to the file on the device. Until then, unsaved work stays in that browser and is deleted 24 hours after the last change. Tell the person so.
 
 When the editor does not support something in a 3MF, list it on opening. Save removes it from the new revision and names it first. When the chosen slicer cannot use something the editor does support, say so and keep it in the file. Offer a tool only for slicers where a test shows its result in the toolpath.
+
+### Which slicer starts
+
+Our browser engine is the default for every printer it supports. A printer it does not support yet uses server slicing. The person can choose either.
+
+For server slicing, Settings holds a preferred slicer for each printer. It starts as Bambu Studio for Bambu Lab printers, PrusaSlicer for Prusa printers and OrcaSlicer for all others. The person can switch to any slicer that supports the printer. That does not change the preference.
+
+A 3MF made in another slicer opens as it would in a desktop slicer. It starts with the preferred slicer, uses the settings that slicer supports and lists the rest. When the file says which slicer made it, and that slicer supports the printer, offer to switch.
 
 ### Slicing on the server
 
@@ -61,7 +69,7 @@ When the editor does not support something in a 3MF, list it on opening. Save re
 - **The server runs existing slicers** through their command lines. [#1128](https://github.com/prism3d-app/prism3d/issues/1128) lists them.
 - **The target printer decides which slicer is used**, not the project.
 - **One slice is for one printer.** The person picks whole plates from a 3MF, or opens a single part. The server does not split a 3MF up for different printers. Using two printers means slicing twice.
-- **Each slicer uses its own profiles.** A slice starts with the settings in the 3MF, and the person can choose others from that slicer. Nothing is translated.
+- **Each slicer uses its own profiles.** The person can choose any that fit the printer. Prism3D does not translate settings from one slicer to another.
 
 Slicer's own backend module runs the jobs and keeps their state in its own database. A slicer runs isolated and with limits. It has no printer credentials and no network access.
 
@@ -102,6 +110,7 @@ A saved plate and a slice record each plugin and its version. A plate whose plug
 - A test edits two plates and finds both changes in one saved revision.
 - A test opens a file from the device and shows that nothing is uploaded before Save, and that unsaved work is gone after 24 hours.
 - A test saves a 3MF with an unsupported feature and shows that the person is told before it is removed.
+- A test opens a 3MF made in another slicer, shows the settings that do not carry over, and offers to switch.
 - A test slices with no printer and no filament inventory.
 - A test makes a browser slice fail and shows that no model is uploaded.
 - A test converts a profile with a setting we do not support and shows that the person is told.

@@ -10,7 +10,7 @@ const sources = {
   workshop: "Workshop defaults",
   release: "Release",
 };
-export function source(edit: Edit, origin: Origin | "release") {
+function source(edit: Edit, origin: Origin | "release") {
   return typeof origin === "string" ? sources[origin] : `Profile ${profileLabel(edit, origin.profile)}`;
 }
 

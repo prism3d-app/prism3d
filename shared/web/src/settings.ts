@@ -14,6 +14,11 @@ export interface SettingsContext {
   readonly standaloneFilament: boolean;
   /** Supplied only when the release mounts Host's capture administration routes. */
   readonly capture?: boolean;
+  /** Only destinations routable and authorized for this visit, not service IDs. */
+  readonly captureLinks?: {
+    readonly devices?: "/settings?category=devices";
+    readonly automations?: "/automations";
+  };
   readonly climate: boolean;
   readonly invoiceAi: boolean;
 }
