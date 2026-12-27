@@ -6,6 +6,10 @@ license.workspace = true
 publish.workspace = true
 description = "Prism3D printer service library."
 
+[features]
+# Only the combined integration harness supplies a simulated observation clock.
+power-fixture = []
+
 [dependencies]
 axum = { version = "0.8", features = ["multipart", "ws"] }
 base64 = "0.23"

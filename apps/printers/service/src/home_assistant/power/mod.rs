@@ -209,6 +209,10 @@ fn binding_error(error: store::SaveError) -> ApiError {
         store::SaveError::DeviceConflict => ApiError::Conflict(
             "Remove this printer's power binding before choosing another device.",
         ),
+        store::SaveError::ReviewedAssignments => ApiError::CodedConflict {
+            code: "reviewed_power_assignments",
+            reason: "Detach all reviewed printer power assignments before using legacy Home Assistant bindings.",
+        },
         store::SaveError::BindingChanged => ApiError::Conflict(
             "This sensor binding changed. Open it again to review the current assignments.",
         ),
