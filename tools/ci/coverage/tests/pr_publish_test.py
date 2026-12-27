@@ -108,6 +108,12 @@ class Publication(unittest.TestCase):
         path = Path(self.env["GITHUB_OUTPUT"])
         return dict(line.split("=", 1) for line in path.read_text().splitlines()) if path.exists() else {}
 
+    def authorize_notification(self, target: str) -> dict[str, str]:
+        output_file = self.root / "notification-output"
+        output_file.unlink(missing_ok=True)
+        pr_publish.execute("notification-target", self.env | {"PR_TARGET": target, "GITHUB_OUTPUT": str(output_file)})
+        return dict(line.split("=", 1) for line in output_file.read_text().splitlines()) if output_file.exists() else {}
+
     def test_only_verified_reports_for_the_tested_merge_reach_the_publisher(self) -> None:
         pr_publish.execute("collect", self.env)
         self.assertEqual(self.outputs(), {"merge": MERGE, "base": BASE, "owners": '["printers-web"]'})
@@ -214,8 +220,9 @@ class Publication(unittest.TestCase):
             self.pull["merge_commit_sha"] = MERGE
             pr_publish.execute("prepare", self.env)
             index.assert_called_once_with(MergeHead(17, HEAD, MERGE), self.root / "pr-coverage-tree", self.env)
+        upload_target = self.outputs()["target"]
         self.assertEqual(
-            json.loads(self.outputs()["target"]),
+            json.loads(upload_target),
             {
                 "commit": HEAD,
                 "merge": MERGE,
@@ -226,13 +233,12 @@ class Publication(unittest.TestCase):
                 "network": str(self.root / "pr-coverage-tree"),
             },
         )
-        Path(self.env["GITHUB_OUTPUT"]).unlink()
-        pr_publish.execute("current", self.env)
-        self.assertEqual(self.outputs(), {"current": "yes"})
-        Path(self.env["GITHUB_OUTPUT"]).unlink()
+        self.assertEqual(self.authorize_notification(upload_target), {"commit": HEAD})
+        self.pull["merge_commit_sha"] = "0" * 40
+        self.assertEqual(self.authorize_notification(upload_target), {})
+        self.pull["merge_commit_sha"] = MERGE
         self.pull["state"] = "closed"
-        pr_publish.execute("current", self.env)
-        self.assertEqual(self.outputs(), {})
+        self.assertEqual(self.authorize_notification(upload_target), {})
 
     def test_different_trees_or_merge_bases_can_only_publish_a_merge_report(self) -> None:
         for tree, merge_base in (("f" * 40, BASE), (TREE, "0" * 40)):
@@ -240,11 +246,19 @@ class Publication(unittest.TestCase):
                 self.comparison["merge_base_commit"] = {"sha": merge_base}
                 with patch.object(pr_publish, "index_merge", return_value=(TREE, tree)):
                     pr_publish.execute("prepare", self.env)
-                target = json.loads(self.outputs()["target"])
+                upload_target = self.outputs()["target"]
+                target = json.loads(upload_target)
                 self.assertEqual((target["commit"], target["head"], target["base"]), (MERGE, HEAD, BASE))
+                self.assertEqual(self.authorize_notification(upload_target), {"commit": MERGE})
+
+    def test_notification_rejects_a_commit_outside_the_verified_pair(self) -> None:
+        target = json.dumps({"number": "17", "head": HEAD, "merge": MERGE, "commit": BASE})
+        with self.assertRaises(ValueError):
+            self.authorize_notification(target)
+        self.assertFalse((self.root / "notification-output").exists())
 
     def test_untrusted_workflow_cannot_collect_or_prepare(self) -> None:
-        for command in ("collect", "prepare", "current"):
+        for command in ("collect", "prepare", "notification-target"):
             with self.assertRaisesRegex(ToolError, "trusted main"):
                 pr_publish.execute(command, self.env | {"GITHUB_REF": "refs/pull/17/merge"})
         self.assertEqual(self.downloaded, [])

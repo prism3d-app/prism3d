@@ -206,8 +206,8 @@ def discover(env: Mapping[str, str]) -> None:
         write_outputs(env, {"number": str(number), "head": head})
 
 
-def pull_head(env: Mapping[str, str]) -> PullHead:
-    pr = PullHead(int(env["PR_NUMBER"]), env["PR_HEAD"])
+def pull_head(number: str, head: str) -> PullHead:
+    pr = PullHead(int(number), head)
     if pr.number <= 0 or not SHA.fullmatch(pr.head):
         raise ValueError
     return pr
@@ -217,20 +217,35 @@ def collect_request(env: Mapping[str, str]) -> None:
     if not env.get("RWX_ACCESS_TOKEN"):
         raise ToolError("Set RWX_ACCESS_TOKEN (run:read) in the main-coverage environment")
     resource.setrlimit(resource.RLIMIT_FSIZE, (MAX_REPORT_BYTES, MAX_REPORT_BYTES))
-    if target := wait_for_run(pull_head(env)):
+    if target := wait_for_run(pull_head(env["PR_NUMBER"], env["PR_HEAD"])):
         print(f"PR #{target.number} RWX coverage: {RWX_URL}{target.run_id} for merge {target.merge}", flush=True)
         write_outputs(env, collect(target, Path(env["RUNNER_TEMP"]) / "pr-coverage"))
 
 
-def current(env: Mapping[str, str], *, index: bool) -> None:
-    pr = pull_head(env)
-    expected = MergeHead(pr.number, pr.head, env["PR_MERGE"])
-    if github.current_merge(pr) != expected:
-        print("The PR closed or its tested merge changed; not publishing stale coverage")
-    elif index:
-        write_outputs(env, {"target": prepare(expected, env)})
-    else:
-        write_outputs(env, {"current": "yes"})
+def current(pr: MergeHead) -> bool:
+    if github.current_merge(pr) == pr:
+        return True
+    print("The PR closed or its tested merge changed; not publishing stale coverage")
+    return False
+
+
+def prepare_request(env: Mapping[str, str]) -> None:
+    pr = pull_head(env["PR_NUMBER"], env["PR_HEAD"])
+    merge = MergeHead(pr.number, pr.head, env["PR_MERGE"])
+    if current(merge):
+        write_outputs(env, {"target": prepare(merge, env)})
+
+
+def notification_target(env: Mapping[str, str]) -> None:
+    """Authorize notification for the exact commit selected at upload, never a new target."""
+    target = json.loads(env["PR_TARGET"])
+    pr = pull_head(target["number"], target["head"])
+    merge = MergeHead(pr.number, pr.head, target["merge"])
+    commit = target["commit"]
+    if not SHA.fullmatch(merge.merge) or commit not in (pr.head, merge.merge):
+        raise ValueError
+    if current(merge):
+        write_outputs(env, {"commit": commit})
 
 
 def execute(command: str, env: Mapping[str, str]) -> None:
@@ -241,10 +256,12 @@ def execute(command: str, env: Mapping[str, str]) -> None:
             discover(env)
         case "collect":
             collect_request(env)
-        case "prepare" | "current":
-            current(env, index=command == "prepare")
+        case "prepare":
+            prepare_request(env)
+        case "notification-target":
+            notification_target(env)
         case _:
-            raise ToolError("Expected discover, collect, prepare, or current")
+            raise ToolError("Expected discover, collect, prepare, or notification-target")
 
 
 def main() -> None:
