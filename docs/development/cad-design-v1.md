@@ -171,7 +171,7 @@ A command takes a design and returns a new one, or a refusal. It never changes t
 
 `.add` and `.move` take `before`, the ID of the item to go in front of. Without it, the item goes last. `.add` also accepts an `id`, so that later commands in the same group can use what it adds. An ID that is in use, or that a broken step still points at, is refused.
 
-Each command carries the number of the design state it was made from. If the design has changed since, the command is refused as `changed`, and the sender looks again. This is how the agent sees a person's edit before its next step.
+Each command carries the number of the design state it was made from. If the design has changed since, the command is refused as `changed`, and the sender looks again. The agent and the person [take turns](../adr/0033-browser-cad.md#working-with-an-agent), so this catches a command that arrives late, such as one sent just before Pause.
 
 A refusal has a code, the field it concerns, and any steps involved. Screens choose their own words for it. In a group, `command` says which one was refused, counted from 0.
 
