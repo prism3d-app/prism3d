@@ -16,6 +16,28 @@ use crate::{
 
 const WAIT: Duration = Duration::from_secs(5);
 
+#[tokio::test]
+async fn a_lagged_graph_subscription_resets_without_disclosing_retired_or_legacy_ids() {
+    let db = Database::new().await;
+    let source = super::Source {
+        pool: db.pool.clone(),
+        filaments: Arc::default(),
+        sessions: Sessions::default(),
+    };
+    let mut heap = Heap::default();
+    let (sender, mut receiver) = broadcast::channel(1);
+    let id = Uuid::new_v4();
+    sender.send((id, Uuid::new_v4())).unwrap();
+    sender.send((id, Uuid::new_v4())).unwrap();
+    super::gather_samples(&source, &mut receiver, &mut heap);
+    assert!(matches!(source.message(heap).await, Message::Reset));
+
+    let mut heap = Heap::default();
+    heap.sampled.insert(Uuid::new_v4());
+    super::gather_samples(&source, &mut receiver, &mut heap);
+    assert_eq!(heap, Heap::default());
+}
+
 async fn start(pool: &Pool, sessions: Sessions) -> Changes {
     Changes::start(pool.clone(), Arc::default(), sessions)
         .await

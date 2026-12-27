@@ -151,8 +151,8 @@ impl Store {
                 totals(scope.binding()),
                 scoped(scope),
                 &EVIDENCE,
-                start,
-                limit.get().into(),
+                (start, limit.get().into()),
+                None,
             )
             .await
             .map_err(|error| match error {

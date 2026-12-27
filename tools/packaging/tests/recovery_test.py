@@ -7,7 +7,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools.packaging.checks import Problem
-from tools.packaging.owner_schema import OWNER_TABLES
+from tools.packaging.owner_schema import MIGRATION_COUNTS, OWNER_TABLES
 from tools.packaging.recovery import (
     Images,
     Rule,
@@ -518,7 +518,7 @@ class WorkshopRecovery(unittest.TestCase):
             if args[:2] == ("exec", "-T"):
                 service = args[2]
                 if args[-1].startswith("SELECT version,"):
-                    count = {"prism3d": 3, "machines": 5, "filament": 2}.get(stores[service], 1)
+                    count = MIGRATION_COUNTS[stores[service]]
                     return "".join(f"{version}|t|{'a' * 96}\n" for version in range(1, count + 1))
                 checked.add(service)
                 return "" if service == unmigrated else "\n".join(OWNER_TABLES[stores[service]] | {"_sqlx_migrations"})

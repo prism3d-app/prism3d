@@ -131,12 +131,16 @@ pub(in crate::printers) async fn manual_for(
     query_read!(db, manual, query_scalar_with, fetch_optional)
 }
 
-pub(in crate::printers) async fn session_is_current(pool: &Pool, printer: &Connection) -> bool {
+pub(in crate::printers) async fn session_is_current(
+    pool: &Pool,
+    id: Uuid,
+    revision: Uuid,
+) -> sqlx::Result<bool> {
     let current = Query::select()
         .expr(1)
         .from(PRINTERS)
-        .and_where(Expr::col("id").eq(printer.id))
-        .and_where(Expr::col("connection_revision").eq(printer.revision))
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("connection_revision").eq(revision))
         .and_where(Expr::col("address").is_not_null())
         .take();
     query_pool!(
@@ -145,7 +149,6 @@ pub(in crate::printers) async fn session_is_current(pool: &Pool, printer: &Conne
         query_scalar_with,
         fetch_one
     )
-    .unwrap_or(false)
 }
 
 #[cfg(test)]

@@ -85,6 +85,7 @@ async fn week(db: &Fixture) {
     };
     let grant = issuer.issue(scope, ReadPurpose::History).unwrap();
     let week = TimeRange::new(minute(0), minute(10_080)).unwrap();
+    tiered_week(&owner, scope, week).await;
     let graph = reader
         .range(&grant, week, NonZeroU32::new(360).unwrap())
         .await
@@ -147,6 +148,46 @@ async fn week(db: &Fixture) {
     assert!(raw.more());
 }
 
+async fn tiered_week(owner: &Observations, scope: BindingScope, week: TimeRange) {
+    use prism3d_observations::{AgeTier, GraphPolicy};
+
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let reader = owner.tiered_reader(access);
+    let grant = issuer.issue(scope, ReadPurpose::History).unwrap();
+    let policy = GraphPolicy::new(
+        vec![AgeTier {
+            after: TimeDelta::days(1),
+            resolution: TimeDelta::minutes(10),
+        }],
+        None,
+    )
+    .unwrap();
+    let aged = reader.at(&policy, week.end());
+    let full = aged.range(&grant, week, NonZeroU32::MAX).await.unwrap();
+    // 1,440 raw minutes, 863 whole ten-minute buckets, and ten
+    // raw minutes at the two unaligned edges of the older stretch.
+    assert_eq!(full.slice.points.len(), 2_313);
+    assert_eq!(full.resolution, Some(TimeDelta::minutes(10)));
+    let small = aged
+        .range(&grant, week, NonZeroU32::new(360).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(small.slice.points.len(), 360);
+    assert_eq!(small.slice.summary, full.slice.summary);
+    assert_eq!(small.slice.summary.unwrap().count.get(), 10_080);
+    assert_eq!(small.sum, Finite::new(1_612_800.0));
+    assert_eq!(small.last_value, Finite::new(300.0));
+    let over = TimeRange::new(minute(0), minute(16_385)).unwrap();
+    assert_eq!(
+        aged.range(&grant, over, NonZeroU32::MAX).await,
+        Err(ReadError::PointBudget)
+    );
+    let at_limit = TimeRange::new(minute(0), minute(16_384)).unwrap();
+    let capped = aged.range(&grant, at_limit, NonZeroU32::MAX).await.unwrap();
+    assert_eq!(capped.slice.points.len(), 4_096);
+    assert_eq!(capped.slice.summary.unwrap().count.get(), 16_384);
+}
+
 async fn retained_week(db: &Fixture) {
     let owner = db.open(history()).await.unwrap();
     let heater = dense_journal(db, &owner).await;
@@ -203,6 +244,57 @@ both!(
     retained_week,
     sqlite_expires_before_reduction,
     postgres_expires_before_reduction
+);
+
+async fn many_transitions(db: &Fixture) {
+    let owner = db.open(history()).await.unwrap();
+    let heater = dense_journal(db, &owner).await;
+    // A second series has no samples but changes the detector policy at
+    // every tick. The final change also turns off graph capture.
+    db.change(
+        "insert into capture_windows (source, generation, device, capability, channel,
+            observed_seconds, nanos, graph, detector, archive, pre_event)
+         select source, generation, device, 'power', channel, observed_seconds, nanos,
+            position < 16385, position % 2 = 0, false, false
+         from observations join observation_series on observation_series.id = series_id",
+    )
+    .await;
+    let scope = BindingScope {
+        series: Series {
+            capability: Capability::Power,
+            ..heater
+        },
+        from: minute(-1),
+        until: None,
+        ..place()
+    };
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let grant = issuer.issue(scope, ReadPurpose::History).unwrap();
+    let reader = owner.reader(access);
+    let too_broad = TimeRange::new(minute(-1), minute(16_385)).unwrap();
+    assert_eq!(
+        reader.range(&grant, too_broad, NonZeroU32::MAX).await,
+        Err(ReadError::PointBudget)
+    );
+    let bounded = TimeRange::new(minute(0), minute(16_385)).unwrap();
+    let slice = reader
+        .range(&grant, bounded, NonZeroU32::MIN)
+        .await
+        .unwrap();
+    assert_eq!(
+        slice.gaps,
+        [CoverageGap {
+            over: TimeRange::new(minute(16_384), minute(16_385)).unwrap(),
+            reason: GapReason::NotCaptured,
+        }]
+    );
+    assert!(slice.points.is_empty());
+}
+
+both!(
+    many_transitions,
+    sqlite_bounds_control_history,
+    postgres_bounds_control_history
 );
 
 fn down(n: u32) -> Observation {

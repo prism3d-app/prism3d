@@ -6,8 +6,8 @@ This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-re
 
 Run `cargo test --locked -p prism3d-observations` to exercise the
 [owner library](../../observations/service/src/lib.rs) on temporary SQLite
-files and disposable PostgreSQL. No package starts it yet. The existing
-printer and dryer capture paths are unchanged.
+files and disposable PostgreSQL. No package starts it yet. Machines and
+Filament remain the only installed writers of their respective readings.
 
 - A trusted release opens one owner per installation with independently
   verified installation and timeline IDs. A mismatch on reopen is a refusal,
@@ -45,14 +45,22 @@ printer and dryer capture paths are unchanged.
   caller's limit and 4,096 points and gaps combined. Replay pages still
   return up to 4,096 unreduced inputs. These are work and allocation
   guards, not retention defaults.
+- The [durable recorder](observations-capture-v1.md#durable-selection)
+  selects purposes before admission. Schema 4 preserves older receipts as
+  visible to both graph and replay, without adding them to archives. New
+  graph queries ignore detector-only and archive-only rows, including when
+  looking up the outage predecessor. Replay filters to detector inputs
+  before computing positions. Coverage changes are read in the same snapshot
+  and bounded separately to 16,384 transitions per graph query.
 - Replay counts the binding-visible prefix and reads the corresponding page
   from one database snapshot. Expired evidence is retained for retry checks.
   Before treating an absent ID as new, the writer checks that the receipt
   count and highest position match the previous tail under the write lock.
   A hole prevents new admissions but does not invalidate a known duplicate.
   This baseline scans the series for new IDs and replay. Measure and bound
-  that cost before cutover. It does not schedule expiry, erase receipts,
-  compact stored samples or write managed session archives.
+  that cost before cutover. Ordinary graph expiry never erases a receipt.
+  The printer adapter has a separate retirement path for closed retry
+  domains. Neither path writes managed session archives.
 
 ## Submission
 
@@ -61,6 +69,89 @@ Machines and registered measurement providers keep their connections. The releas
 The producer supplies normalized observation time and a stable ID per series. Capability fixes the unit: Celsius, relative humidity or fan percent on a 0–100 scale, watts, or kWh. A numeric reading is finite, marked measured or estimated, and can carry a separate target in the same unit. `Unavailable` carries neither value nor target. Actual zero watts is an available reading. A missing measurement is not a submission, and a switch is not a measurement capability.
 
 `Committed` acknowledges durable acceptance, not delivery to a consumer or retention for every capture purpose. An identical retry under the same series and ID returns `Duplicate` without a new replay position or a disclosure of the retained sample. Different evidence under that ID is `Conflict`, not an update. A delayed *different* observation gets its own ID and position even when its event time is older. Duplicate detection and committed position must agree on the same accepted input. To claim an ID is new, the owner must be able to exclude a previous acceptance, including after history pruning or restore. A retained receipt or a fenced producer retry domain may suffice; a missing graph row does not. If that cannot be proved, return `IdentityUnverifiable` instead of admitting a second copy. The deduplication horizon and the producer protocol that enforces it are not selected here.
+
+### Printer inputs
+
+Machines [normalizes fresh readings](../../apps/printers/service/src/printers/history/channels.rs)
+before projecting to the existing graph keys. The protocol adapter identifies
+each extruder and fan by its device-side key, not list order, display label or
+permission to control it. These local channel IDs are not serialized into
+card details. A channel is not a complete series: the release must still bind
+the source, generation and device. Do not turn a saved card back into input.
+
+The legacy graph cannot distinguish two simultaneous readings for the same
+browser key. Omit an ambiguous key rather than arbitrarily picking one, and
+keep unrelated channels. A heater target of zero is different from an absent
+target. The active nozzle is a fallback only when there are no individual
+toolheads. An unanswered poll cannot establish idle or end a print.
+
+The current print window uses the same native ID comparison as the Machines
+job journal, falling back to the name when an ID is missing. A saved open
+job can extend that window only for the current connection revision. Neither
+the graph nor its capture phase qualifies a recorded print or a device command.
+
+The [Machines history handler](../../apps/printers/service/src/printers/http/graphs.rs)
+records the watching session's revision before reading. Before returning the
+graph, it checks the saved revision, current workshop access and the watching
+session again under that printer's history fence. A changed binding or lost session
+returns 404; a changed caller or revoked access returns 401. Responses must
+not be cached across sign-out or printer replacement. A grant alone does
+not replace these checks.
+
+### Selecting the printer history owner
+
+The [printer port](../../crates/contracts/src/observations/printer_v1.rs)
+is an in-process contract, not an environment flag. At composition:
+
+1. Create a Machines issuer and verifier with `bind_reader(ResourceOwner::Machines)`.
+   Bind the verifier to the one owner's `printer_history` with Host identity,
+   a bounded pre-event capacity and an explicit graph policy. Supply policy
+   overrides before sharing this handle. A new recorder starts with capture
+   off. Configure capture through the authorized `settings` and `apply` path.
+2. Supply the issuer and that port to `Sessions::with_history` **before**
+   initializing Machines. The session maintains the current print window
+   regardless of capture. Only the selected owner samples, reads and prunes.
+   A failed configured port is not permission to use local `readings`.
+3. Machines persists channel keys and binding intervals, not a second copy of
+   the observations. A new connection revision uses a new source generation.
+   Exact per-channel scopes come from saved state, never from a browser ID
+   alone. Resolve the key again before returning the response. A display
+   rename cannot rewrite the series or change its effective start.
+4. Only the Observations configuration queues polls. The installed legacy
+   path still awaits each eligible write before saving live status.
+   A bound session updates its print window immediately and
+   [hands off graph inputs](../../apps/printers/service/src/printers/session/observation.rs)
+   to one ordered worker per session.
+   Up to eight polls can wait behind the one in flight. If full, log and
+   drop the newest whole poll rather than wait or invent an outage. The
+   worker checks the registered task and exact saved binding under that
+   printer's history fence, keeping it through the last commit. Replacement
+   and removal take the same fence **before** the fleet configuration lock
+   and hold it through the session change. Retirement discards queued polls,
+   not an admitted commit. Neither controls nor live recording take this fence.
+5. An explicit outage applies to known channels. A missing channel is
+   not an outage. An unanswered poll preserves the previous phase; on cold
+   start without any phase evidence the recorder waits for a known phase.
+   No SQL transaction spans owners. A retired mapping remains durable until
+   Observations acknowledges retirement. Reconcile after edits, on startup
+   and periodically, even if no printers remain.
+
+For an Observations-backed graph, `stats.now` is the last measured value
+in range, not a display average. `resolution_seconds` reports the coarsest
+age tier used before display reduction; `null` means no age grouping.
+`gaps` lists uncovered spans by `from`, `to` and reason (`outage`,
+`not_captured`, `unknown` or `expired`). Existing panels still receive
+line breaks as null points. `sampled` carries printer IDs after commit,
+not series IDs or readings. A slow subscriber must still have the same
+workshop admission immediately before that event. A reset invalidates all
+open graphs. A new or changed browser-key mapping also triggers a refetch,
+even with capture disabled or if the measurement write fails.
+
+Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test history --test printer_events`
+and repeat with `MACHINES_TEST_ENGINE=postgres`. The integrated tests use
+real owners and loopback printers. [#478](https://github.com/prism3d-app/prism3d/issues/478)
+owns activation and legacy removal in installed products, not implementation
+acceptance for [#615](https://github.com/prism3d-app/prism3d/issues/615).
 
 ## Authorized history
 
@@ -130,8 +221,28 @@ This is logical expiry, **not disk reclamation**. The shared journal still
 holds exact retries and ordered recovery evidence. Neither expiry nor clear
 changes a replay cursor, dryer input or archive. Reclamation requires a
 separate proof that no binding, recovery or retry obligation needs a row.
-Production scheduling, tier compaction, Machines cutover and authenticated
-`sampled` routing remain under [#615](https://github.com/prism3d-app/prism3d/issues/615).
+The [printer adapter](../../observations/service/src/printers.rs) advances
+the binding's boundary on the poll clock, including outage polls. It checks
+at most once a minute or once per retention interval if shorter. Age tiers
+are calculated on read from indexed evidence after authorization, not
+stored as a second time series. A live generation retains retry evidence
+even when none of it is visible to the graph.
+
+Schema 5 records every registered consumer, including before the first
+sample. [Reclamation](../../observations/service/src/store/reclaim.rs)
+requires an inactive generation with a complete inventory. Earlier
+generations lack this proof. The release decision must match the entire
+registered inventory of the same machine's temperature or fan series,
+and every binding must already have expired the proposed interval. A
+shared meter is not eligible.
+
+Each committed batch removes up to 512 graph-only rows. It preserves
+detector and archive inputs and advances a series-wide expired prefix
+in the same transaction. Future bindings cannot mistake that prefix
+for complete coverage. Replay checks the remaining count plus the
+intentional deletions against the original tail; positions are never
+renumbered. Repeat until zero. SQL row removal can make pages reusable;
+it does not necessarily shrink a file or refund any managed storage.
 
 Run `cargo test --locked -p prism3d-observations --test measurements --test snapshots`
 for both engines, including reopens, an expired prefix before a dense week,

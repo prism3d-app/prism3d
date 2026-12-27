@@ -9,7 +9,7 @@ use super::request;
 use super::u1_metadata;
 use crate::printers::status::NozzleInfo;
 use crate::printers::status::Readings;
-use crate::printers::status::Toolhead;
+use crate::printers::status::{Toolhead, channel};
 
 /// `None` when a query failed. A missing object in a successful body is a real reading.
 ///
@@ -169,7 +169,8 @@ pub(super) fn parse_readings(status: &Value, is_u1: bool) -> Readings {
     let toolheads: Vec<Toolhead> = extruders
         .iter()
         .map(|(index, name, value)| Toolhead {
-            label: format!("T{}", index + 1),
+            channel: Some(channel(&format!("moonraker:{name}"))),
+            label: format!("T{}", u64::from(*index) + 1),
             temperature: value.get("temperature").and_then(Value::as_f64),
             target: value.get("target").and_then(Value::as_f64),
             active: extruders.len() > 1 && active == Some(*name),
@@ -308,6 +309,37 @@ mod tests {
         assert_eq!(head.temperature, None);
         assert_eq!(head.nozzle.as_ref().unwrap().diameter, Some(0.6));
         assert!(parse_readings(&status, false).toolheads[0].nozzle.is_none());
+    }
+
+    #[test]
+    fn sparse_extruder_reports_keep_their_physical_channel() {
+        let single = parse_readings(
+            &serde_json::json!({
+                "extruder2": {"temperature": 210.0}
+            }),
+            false,
+        );
+        let pair = parse_readings(
+            &serde_json::json!({
+                "extruder": {"temperature": 35.0}, "extruder2": {"temperature": 212.0},
+                "toolhead": {"extruder": "extruder2"}
+            }),
+            false,
+        );
+        assert_eq!(
+            single.toolheads[0].channel.unwrap(),
+            pair.toolheads[1].channel.unwrap()
+        );
+        assert_ne!(
+            pair.toolheads[0].channel.unwrap(),
+            pair.toolheads[1].channel.unwrap()
+        );
+        assert_eq!(
+            serde_json::to_value(&single.toolheads[0]).unwrap(),
+            serde_json::json!({
+                "temperature": 210.0, "label": "T3", "active": false, "target": null
+            })
+        );
     }
 
     #[test]

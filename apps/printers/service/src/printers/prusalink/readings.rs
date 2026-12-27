@@ -13,15 +13,16 @@ use crate::printers::status::Toolhead;
 
 /// PrusaLink's printer states, in the job-state words the rest of Prism3D uses.
 /// ATTENTION means the printer stopped to wait for a person, such as at a filament runout.
-fn job_state(state: &str) -> &'static str {
-    match state {
+fn job_state(state: &str) -> Option<&'static str> {
+    Some(match state {
+        "IDLE" | "READY" | "BUSY" => "standby",
         "PRINTING" => "printing",
         "PAUSED" | "ATTENTION" => "paused",
         "FINISHED" => "complete",
         "STOPPED" => "cancelled",
         "ERROR" => "error",
-        _ => "standby",
-    }
+        _ => return None,
+    })
 }
 
 pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
@@ -34,13 +35,12 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
     };
     let nozzle = number(Some(printer), "temp_nozzle");
     let external = external_spool();
+    let state = printer.get("state").and_then(Value::as_str);
+    let reported = state.and_then(job_state);
     PrinterStatus {
         state: "connected".to_string(),
-        errors: errors(printer.get("state").and_then(Value::as_str)),
-        job_state: printer
-            .get("state")
-            .and_then(Value::as_str)
-            .map(|state| job_state(state).to_string()),
+        errors: errors(state),
+        job_state: state.map(|_| reported.unwrap_or("standby").to_owned()),
         job_name,
         job_id: job
             .and_then(|job| job.get("id"))
@@ -59,6 +59,7 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             bed_target: number(Some(printer), "target_bed"),
             chamber_target: None,
             toolheads: vec![Toolhead {
+                channel: Some(crate::printers::status::channel("prusalink:extruder:0")),
                 label: "T1".to_string(),
                 temperature: nozzle,
                 target: number(Some(printer), "target_nozzle"),
@@ -76,7 +77,10 @@ pub fn parse_status(status: &Value, job_name: Option<String>) -> PrinterStatus {
             feeds: Vec::new(),
             drying: Vec::new(),
             light: None,
-            details: Details::default(),
+            details: Details {
+                job_state_fallback: state.is_some() && reported.is_none(),
+                ..Details::default()
+            },
         }),
     }
 }
@@ -198,7 +202,7 @@ mod tests {
             ("STOPPED", "cancelled"),
             ("ERROR", "error"),
         ] {
-            assert_eq!(job_state(prusa), ours, "{prusa}");
+            assert_eq!(job_state(prusa), Some(ours), "{prusa}");
         }
     }
 
