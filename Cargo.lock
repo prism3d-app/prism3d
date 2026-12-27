@@ -5215,6 +5215,7 @@ dependencies = [
  "prism3d-home-assistant",
  "prism3d-host-db",
  "prism3d-identity",
+ "prism3d-observations",
  "prism3d-snapshots",
  "prism3d-storage",
  "reqwest 0.12.28",
