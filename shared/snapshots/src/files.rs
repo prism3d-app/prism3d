@@ -46,11 +46,11 @@ impl Images {
             Uuid::from(key.history.timeline),
             Uuid::from(key.id)
         );
-        let (name, limit) = if self.owner.module == Module::Host {
+        let (name, limit) = if self.schema.module == crate::v2::Module::Original(Module::Host) {
             (point, HOST_LIMIT)
         } else {
             (
-                format!("{point}-{}", Uuid::from(self.owner.namespace)),
+                format!("{point}-{}", Uuid::from(self.config.namespace)),
                 MEDIA_LIMIT,
             )
         };

@@ -58,6 +58,7 @@ flags:
     carryforward: true
   shared-service:
     paths:
+      - apps/automations/service/src/
       - crates/contracts/
       - crates/observations-bench/
       - crates/test-support/

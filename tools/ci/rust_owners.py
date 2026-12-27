@@ -28,6 +28,7 @@ OWNER_PACKAGES = {
     "host": ("prism3d-host", "prism3d-host-db", "prism3d-identity", "prism3d-ai", "prism3d-home-assistant"),
     "storage": ("prism3d-storage",),
     "shared": (
+        "automations-service",
         "prism3d-contracts",
         "prism3d-http",
         "prism3d-observations",

@@ -49,6 +49,7 @@ class ImpactTest(unittest.TestCase):
             "apps/help/web/src/elements/page/page.ts",
             "crates/home-assistant/src/observations.rs",
             "observations/service/Cargo.toml",
+            "apps/automations/service/Cargo.toml",
             "storage/service/migrations/postgres/0001_local_locations.sql",
             "shared/http/src/lib.rs",
             "shared/snapshots/src/lib.rs",
@@ -64,6 +65,7 @@ class ImpactTest(unittest.TestCase):
         self.assert_impact(
             set(),
             "observations/service/src/lib.rs",
+            "apps/automations/service/src/lib.rs",
             "observations/service/tests/history.rs",
             "observations/service/migrations/postgres/0001_history.sql",
             "observations/service/migrations/sqlite/0001_history.sql",

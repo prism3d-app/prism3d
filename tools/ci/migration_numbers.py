@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 PAIRED_HISTORIES = (
+    "apps/automations/service/migrations",
     "apps/filament/service/migrations",
     "apps/printers/service/migrations",
     "apps/production/service/migrations",

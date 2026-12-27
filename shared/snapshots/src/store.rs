@@ -12,7 +12,9 @@ use sqlx::postgres::PgRow;
 use sqlx::sqlite::SqliteRow;
 use sqlx::{AssertSqlSafe, FromRow, PgConnection, PgPool, SqliteConnection, SqlitePool};
 
-use crate::{Schema, files::Files};
+use crate::files::Files;
+
+type Schema = crate::Schema<crate::v2::Module>;
 
 enum Pool {
     Postgres(PgPool),

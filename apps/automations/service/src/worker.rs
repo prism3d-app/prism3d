@@ -1,0 +1,192 @@
+use std::time::Duration;
+
+use chrono::{DateTime, Utc};
+use futures_util::{StreamExt, stream};
+use prism3d_contracts::automations_v1::{
+    ActionId, Decision, Delivery, Error, Evaluation, Fact, Mode, OutcomeOfDelivery, Problem,
+    RuleId, Run,
+};
+use tokio::{
+    sync::watch,
+    time::{sleep, timeout},
+};
+use uuid::Uuid;
+
+use crate::{
+    Automations, bounded,
+    ports::{Execution, Input},
+    store::{Journal, Row},
+};
+
+// Match the native router's periodic recovery interval. Four independent
+// readers keep a stalled destination from occupying the entire sweep.
+const PERIOD: Duration = Duration::from_secs(2);
+const PARALLEL: usize = 4;
+// No retry after the marker, even when the Host reply is lost.
+const SEND_LIMIT: Duration = Duration::from_secs(5);
+
+impl Automations {
+    /// The release subscribes before starting this future and owns its
+    /// lifetime. Lag, startup and periodic checks all take the same path.
+    /// # Errors
+    /// A store failure stops the loop for supervision; peer failures do not.
+    pub async fn run(&self, mut hints: watch::Receiver<()>) -> Result<(), Error> {
+        let mut connected = true;
+        loop {
+            let wake = self.reconcile().await?;
+            let now = self.access.now();
+            let wait = wake
+                .filter(|at| *at > now)
+                .map(|at| (at - now).to_std().unwrap_or(PERIOD).min(PERIOD))
+                .unwrap_or(PERIOD);
+            tokio::select! {
+                _ = sleep(wait) => {}
+                result = hints.changed(), if connected => connected = result.is_ok(),
+            }
+        }
+    }
+
+    /// Reconcile one bounded page per enabled rule, returning the earliest
+    /// pending evidence check. No hint or timer contains action authority.
+    /// # Errors
+    /// Reports storage failure after giving unrelated rules their turn.
+    pub async fn reconcile(&self) -> Result<Option<DateTime<Utc>>, Error> {
+        let _sweep = self.sweep.lock().await;
+        let rows = self.store.list().await?;
+        let mut checks = stream::iter(rows.into_iter().map(|row| self.check(row.state.status.id)))
+            .buffer_unordered(PARALLEL);
+        let mut earliest = None;
+        let mut error = None;
+        while let Some(result) = checks.next().await {
+            match result {
+                Ok(Some(deadline)) => {
+                    earliest = Some(earliest.map_or(deadline, |at: DateTime<Utc>| at.min(deadline)))
+                }
+                Ok(None) => {}
+                Err(failure) => error = Some(failure),
+            }
+        }
+        error.map_or(Ok(earliest), Err)
+    }
+
+    async fn check(&self, id: RuleId) -> Result<Option<DateTime<Utc>>, Error> {
+        let _guard = self.fence(id).await;
+        let mut row = self.load(id).await?;
+        let status = row.state.status;
+        if status.rule.mode == Mode::Disabled
+            || status.problem.is_some_and(|p| p != Problem::Unavailable)
+        {
+            return Ok(None);
+        }
+        let result = bounded(async {
+            let lease = self.access.execution(status, row.state.authority).await?;
+            let plan = self.plan(&mut row, &lease.input).await?;
+            Ok((lease, plan))
+        })
+        .await;
+        match result {
+            Ok((lease, (changed, evaluations))) => {
+                if changed {
+                    self.record(&mut row, lease, evaluations).await?;
+                }
+            }
+            Err(error) => {
+                // Discard all provisional progress, including a timed-out
+                // page. Transient outages may resume at the same checkpoint.
+                let problem = match error {
+                    Error::Dependency(problem) => problem,
+                    Error::Forbidden => Problem::Revoked,
+                    Error::Conflict | Error::Invalid | Error::Limit => Problem::Gap,
+                    Error::Store => return Err(error),
+                };
+                row = self.load(id).await?;
+                if status.problem != Some(problem) {
+                    row.state.stop(problem);
+                    self.store.commit(&mut row, &[], Journal::None).await?;
+                }
+            }
+        }
+        Ok(row.state.status.deadline)
+    }
+
+    pub(super) async fn plan(
+        &self,
+        row: &mut Row,
+        input: &Input,
+    ) -> Result<(bool, Vec<Evaluation>), Error> {
+        let status = row.state.status;
+        let after = row.state.checkpoint.ok_or(Error::Invalid)?;
+        let progress = row.state.progress;
+        let page = input.page(status, after).await?;
+        let known = if page.facts.is_empty() {
+            Default::default()
+        } else {
+            self.store.known(row, &page.facts).await?
+        };
+        let now = self.access.now();
+        let mut evaluations = Vec::new();
+        for (index, fact) in page.facts.iter().enumerate() {
+            if known
+                .get(&fact.id.0)
+                .is_some_and(|revision| *revision >= fact.revision)
+            {
+                continue;
+            }
+            let tail = !page.more && index + 1 == page.facts.len();
+            evaluations.push(row.state.evaluate(*fact, tail, now)?);
+        }
+        if !page.more {
+            row.state.expire_silence(now);
+        }
+        row.state.status.problem = None;
+        row.state.checkpoint = Some(page.next);
+        // A silent interval can clear the notification latch without a
+        // deadline or a new cursor. A late sample must see that reset.
+        let changed =
+            (page.next, row.state.progress, row.state.status) != (after, progress, status);
+        Ok((changed, evaluations))
+    }
+
+    async fn record(
+        &self,
+        row: &mut Row,
+        lease: Execution,
+        evaluations: Vec<Evaluation>,
+    ) -> Result<(), Error> {
+        let status = row.state.status;
+        let mut attempt = Journal::None;
+        // Advance past stale redelivery without lowering its highest revision.
+        let mut facts: Vec<Fact> = Vec::with_capacity(evaluations.len());
+        for evaluation in evaluations {
+            facts.push(evaluation.fact);
+            let delivery = (evaluation.decision == Decision::Notify).then(|| Delivery {
+                action: ActionId(Uuid::new_v4()),
+                outcome: OutcomeOfDelivery::Uncertain,
+            });
+            let run = Run {
+                revision: status.revision,
+                rule: status.rule,
+                evaluated_at: self.access.now(),
+                evaluation,
+                delivery,
+            };
+            if delivery.is_some() {
+                attempt = Journal::Start(run);
+            }
+            row.state.remember(run);
+        }
+        // The enabled revision, cursor, receipts, timer and uncertain marker
+        // become durable together, before the only call that may notify.
+        self.store.commit(row, &facts, attempt).await?;
+        if let Journal::Start(mut run) = attempt {
+            let delivery = run.delivery.as_mut().ok_or(Error::Store)?;
+            let send = lease.destination.send(delivery.action, run.evaluation.fact);
+            delivery.outcome = timeout(SEND_LIMIT, send)
+                .await
+                .unwrap_or(OutcomeOfDelivery::Uncertain);
+            *row.state.history.back_mut().ok_or(Error::Store)? = run;
+            self.store.commit(row, &[], Journal::Finish(run)).await?;
+        }
+        Ok(())
+    }
+}
