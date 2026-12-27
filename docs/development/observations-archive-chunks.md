@@ -123,8 +123,9 @@ same installation history as the recorder.
    not delete the session, expire measurements or release a snapshot pin.
 
 Publication cannot infer an omitted series or gap from compressed bytes.
-Wiring owner events, the maintenance timer and user-facing routes into
-the release remains separate from the recorder and Storage operations.
+The [release maintenance runner](observations-archive-maintenance.md) is
+separate from the recorder, owner events and user-facing routes. It does
+not start in an installed package.
 
 ### Scheduled expiry
 
@@ -368,3 +369,30 @@ two owners. The owner tests also interrupt verification, publication
 and release, reopen a two-frame session after restart and compare its gaps
 and live object IDs in a restored image after the original link expired.
 These are disposable software tests, not installed release activation.
+
+### Populated Workshop recovery scenario
+
+Run both `installation_snapshots` commands above with the filter
+`observations::boundaries::` for the [archive cases](../../crates/prism3d/tests/installation_snapshots/observations/boundaries.rs)
+from [#1101](https://github.com/prism3d-app/prism3d/issues/1101). The
+coordinator collects seven real owner images. The fixture supplies deployment
+authority, device evidence, temporary local roots and the session decision.
+
+- Limit the primary location to its existing charges after staging the first
+  of two drying frames. The next reservation fails. Even when the first
+  object has been published, a cut before resumed finalization contains only
+  the already linked print. A cut before expiry includes both drying frames
+  exactly once. Compare the stored plan, interrupted interval and linked
+  object IDs in each copied Observations image, not the current database.
+- Pin a print before clearing its graph and again before moving its live
+  bytes. Release the second snapshot and verify both live and pinned reads.
+  Pin the destination before live expiry. Reopen the registry and rebind
+  the coordinator, verify the original and destination pins independently,
+  then release them separately. An expired live link is not authority to
+  reclaim a pinned copy.
+
+For [#478](https://github.com/prism3d-app/prism3d/issues/478), repeat these
+checks with the packaged owner roster, deployment witness and durable
+volumes. Verify copied images and bytes after a process restart and an
+isolated restore. A registry reopen in the software fixture does not prove
+installed restart, independent deployment evidence or restore safety.

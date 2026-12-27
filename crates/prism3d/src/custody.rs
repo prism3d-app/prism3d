@@ -1,6 +1,7 @@
 //! Private release composition for one installation. No default authority:
 //! the split-process packages cannot yet provide independent recovery
 //! evidence or fence every writer, and must not install this adapter.
+pub mod archives;
 mod evidence;
 mod reclaim;
 
@@ -139,6 +140,16 @@ impl<W: Witness> Installation<W> {
         access: ScopeAccess<HandoffScope>,
         owners: Owners,
     ) -> Result<Arc<Coordinator<Session<W>>>, SnapshotError> {
+        self.bind_session(pool, access, owners, None)
+    }
+
+    fn bind_session(
+        &self,
+        pool: HostPool,
+        access: ScopeAccess<HandoffScope>,
+        owners: Owners,
+        owner_history: Option<History>,
+    ) -> Result<Arc<Coordinator<Session<W>>>, SnapshotError> {
         let roster = owners.roster()?;
         let mut active = self
             .active
@@ -146,6 +157,9 @@ impl<W: Witness> Installation<W> {
             .map_err(|_poisoned| SnapshotError::Uncertain)?;
         if active.session.upgrade().is_some() {
             return Err(SnapshotError::Conflict);
+        }
+        if owner_history.is_some_and(|history| history != active.history) {
+            return Err(SnapshotError::Diverged);
         }
         // Provisioning identifiers are fixed for the session. A missing
         // value must not compare equal to another missing value.

@@ -184,7 +184,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(storage.rust_lanes, {"storage", "filament", "projects", "prism3d"})
         self.assertEqual(storage.checks, {"migrations"})
 
-    def test_unlinked_owners_select_only_shared_rust_and_their_validators(self) -> None:
+    def test_shared_services_select_only_their_linked_release_and_validators(self) -> None:
         for path, checks in (
             ("src/store/mod.rs", {"source", "queries"}),
             ("tests/history.rs", {"source"}),
@@ -194,7 +194,12 @@ class Changes(unittest.TestCase):
             for owner in ("observations", "apps/automations"):
                 with self.subTest(owner=owner, path=path):
                     result = self.plan(f"{owner}/service/{path}")
-                    self.assertEqual(result, Selection(service=frozenset({"shared"}), checks=frozenset(checks)))
+                    linked = owner == "observations" and path != "tests/history.rs"
+                    self.assertEqual(result.checks, checks)
+                    self.assertEqual(result.rust_lanes, {"shared", "prism3d"} if linked else {"shared"})
+                    self.assertEqual(result.composed, ENGINES if linked else ())
+                    self.assertEqual(result.browser, set())
+                    self.assertEqual(result.standalone, set())
                     self.assertEqual(result.coverage, ["shared-service"])
 
     def test_published_manifest_follows_actual_uses_and_does_not_select_rust(self) -> None:
