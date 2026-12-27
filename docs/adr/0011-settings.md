@@ -29,7 +29,7 @@ Chosen option: "Each service stores the configuration it acts on, and one screen
 
 The Settings screens are one way to change configuration, not where it lives. An app's configuration, and what it needs in order to run, belong to the service that acts on them. An app works when the Settings screens are absent.
 
-The printer service stores notification providers and templates. ntfy takes a server, a topic, and an optional token. Home Assistant may name a notify service. The filament service stores drying defaults, place sensors, and the catalog snapshot settings.
+Machines stores printer alert choices and templates. Host stores the [notification destinations](#notification-delivery) shared across apps. Filament stores drying defaults, place sensors and catalog snapshot settings.
 
 The workflow stores its queue rules. The slicer stores its address. Projects stores model-site credentials. Those sections appear when the service is configured. They are not a second settings screen.
 
@@ -47,13 +47,29 @@ The consuming module owns the choice of location for its records. For example, P
 
 Settings lets an Admin define reusable [storage policies](0029-managed-storage.md#automatic-storage-tiering) with primary and archival locations, age or capacity triggers and warning thresholds. Show which content would move before applying a rule to existing data. Report blocked transfers and low space without changing the owning module's retention rules.
 
+### Notification delivery
+
+Use one Host operation for [job and power alerts, Storage warnings](https://github.com/prism3d-app/prism3d/issues/9) and [rule actions](0010-running-services.md#user-defined-automations). A printer-only sender would require Machines just to notify on a drying session in standalone Filament. Do not start a notify process or copy credentials into each app.
+
+- An Admin configures destinations once in Settings. Host owns enablement, destination revisions, credentials and delivery receipts. ntfy takes a server, topic and optional token. Home Assistant uses the shared connection and a configured notification service, defaulting to `persistent_notification.create`. No Home Assistant connection is needed for ntfy.
+- Machines decides which job milestones and power alerts to send, which configured providers receive them and whether to include a photo. Storage decides when a warning begins or clears. Automations records the outcome of a rule. Each caller supplies only the authorized content for its purpose, a destination reference and a stable action ID. No caller supplies a URL, token or arbitrary service call. Storage warnings carry neither private paths nor photos.
+- Host checks caller scope and the enabled destination revision before sending. Deduplicate by caller, action and destination. Record an attempt before external I/O. Reconcile a lost reply by that identity; if delivery might have occurred, report uncertainty rather than retrying blindly or promising exactly-once delivery. Retry only known non-delivery within a bound. A failed destination cannot block machine control, Storage admission or snapshots. Internal wake-ups are not user alerts.
+
 ### Device providers
 
 Home Assistant is the first device provider, not a platform dependency. Today storage climate, automatic dryer monitoring and external printer outlets use its integration. The target is for a module to request a capability, such as temperature, humidity, power in watts, cumulative energy in kWh or a controllable switch. A power meter does not imply a switch.
 
 [Milestone 1](https://github.com/prism3d-app/prism3d/issues/585) includes Home Assistant, direct Tasmota over HTTP, generic MQTT, native ESPHome, Matter and HomeKit providers. Only the MQTT integration needs access to the user's external MQTT broker. It is not the transport for Prism3D's own rules.
 
-The provider handles discovery, credentials, protocol details and reconnects. The consuming module owns the binding and behavior. Identify the source, device and capability independently of display names. Carry the source generation, binding revision, observation time, availability and units with readings. Reject stale bindings and readings from a replaced source. Never silently switch providers when a device disappears or appears through two integrations.
+The release registers provider adapters in Host. Host owns each connection's identity, revision, protected credentials and pairing state. The adapter handles discovery, protocol details and reconnects. Only an Admin may configure, discover, pair, revoke or rebind. Keep addresses, access codes and tokens out of consumer contracts. Discovery is not authorization.
+
+The domain owns the binding, not a copy of the connection. Machines binds printer sensors and dedicated outlets; Filament binds place climate and dryer meters. A rule references an authorized binding, not a vendor entity. Keep these identities distinct:
+
+- **Connection and source.** Validate the exact Host source and configuration revision from discovery. Hold that version through the local binding commit, including the domain's own revision and permission checks. A notice or a second lookup cannot close the race. Preserve the [reverse checks on removal and replacement](../development/host-configuration-v1.md#home-assistant-forward-source-and-reverse-binding-checks).
+- **Series.** Submit each [measurement](../development/observations-measurements-v1.md#submission) once per source generation, device, capability and channel with stable identity, time, quality, availability and unit. Fence retired generations against new writes. A credential revision need not create a new series. A replacement is not a reconnect; never infer continuity from a name, address or duplicate discovery through another provider.
+- **Binding.** An explicit rebind closes one authorized interval and opens another with a new revision. Never silently redirect a stale binding. A viewer may read only the resource and intervals currently authorized by its owner. For rule inputs obtain a scoped recovery grant from Machines or Filament, not graph access or a permission inferred from a series ID.
+
+A switch is a separate command capability. For each explicit outlet command Machines must check current Admin authority, binding revision, exclusive assignment and device ownership. The adapter must verify the current source, switch and exact target before sending. Keep those checks valid through the operation. Refuse stale, ambiguous or unverifiable targets. An acknowledgement is not a fresh state reading; reconcile a lost reply without replaying the command. No reading, timer or reconnect can authorize it.
 
 [Observations](0013-sampled-readings.md#capture-policy) owns measurement series, capture profiles and retention policies. Settings lets an Admin set workshop defaults, assign a reusable profile to multiple devices and override individual device or series settings. Before applying a shared change, show which devices and automations it affects and which overrides remain in force. Binding the same capability to another resource does not create a second series or grant access to unrelated history.
 
@@ -61,16 +77,16 @@ With no provider configured, do not make provider requests. With a bound provide
 
 ### Home Assistant connection and device bindings
 
-When Home Assistant provides devices, the host owns one shared connection per installation ([ADR 0010](0010-running-services.md)). Until the host is split out ([#566](https://github.com/prism3d-app/prism3d/issues/566)), `prism3d` holds it in the workshop and `filament-service` in [standalone Filament](0022-filament-product.md). Share discovery, subscriptions, health checks and reconnect logic. On Compose and Helm, General settings can connect to Home Assistant but do not require it. In a Home Assistant App, use the [Supervisor Core proxy](https://developers.home-assistant.io/docs/apps/communication/) and show connection status without asking for a URL or token. The Supervisor credential has administrative authority; keep it on the server, separate from [human identity](0004-oidc-sign-in.md#home-assistant-apps).
+When Home Assistant provides devices, Host shares one connection per installation for discovery, subscriptions, health checks and reconnects. Compose and Helm use local sign-in and need no Core connection. In a Home Assistant App, verified [Supervisor ingress](0004-oidc-sign-in.md#home-assistant-apps) supplies human identity even when all devices use direct providers. For Core access use the [Supervisor proxy](https://developers.home-assistant.io/docs/apps/communication/) without asking for a URL or token. Never persist the Supervisor credential or expose it to the browser. A Core outage never changes sign-in policy; failed ingress never falls back to local sign-in.
 
-The service using a device owns the binding. The printer service owns printer sensors and plugs. Filament owns place climate, dryer meters and drying defaults. Only an Admin may discover devices or change shared bindings. A viewer may read only observations bound to visible resources. Expose neither an arbitrary entity lookup nor a generic Home Assistant command to viewers. A background dryer monitor needs no open browser or human session.
+Under the [Host source contract](../development/module-contracts.md#host-source-configuration-v1), changing the Home Assistant address creates a new source ID, even on switching back. Rotating a token at the same address preserves that ID but changes the revision. Reject stale discovery and old readings in either case. Standalone Filament uses the same checks without Machines.
 
 Reuse the same settings sections in each host, preserving browser, profile and installation scope. General includes connection status and personal appearance; Filament includes inventory preferences, invoice model, API clients and Spoolman access as permitted. Keep individual bindings with the relevant device or place. Omit sections that do not apply rather than maintaining a second settings implementation.
 
 ### Consequences
 
 - Good, because adding a service adds a section instead of a new settings application.
-- Good, because a notification is sent by the service that already saw the job.
+- Good, because the service that saw the job chooses the alert without handling delivery credentials.
 - Bad, because the settings screen depends on more than one API.
 - Bad, because a secret used by a service lives in that service's store.
 
@@ -89,7 +105,7 @@ Test the device contract without Home Assistant. Run the same recorded readings 
 
 ### Each service stores the configuration it acts on, and one screen edits those APIs
 
-- Good, because the printer service can send to ntfy without asking another process for the topic.
+- Good, because the printer service can request delivery without reading the ntfy token.
 - Bad, because the screen assembles itself from several APIs.
 
 ### Deployment files as the only configuration, with no settings screen
@@ -111,9 +127,7 @@ Append only. Do not edit the sections above. An amendment quotes the sentence it
 
 ~~The printer service stores notification providers and templates, the Home Assistant connection, plugs, and printer sensors. ntfy takes a server, a topic, and an optional token. Home Assistant takes the workshop URL and token, and may name a notify service. The filament service stores drying defaults, place sensors, and the catalog snapshot settings.~~
 
-The target is the rule [above](#home-assistant-connection-and-device-bindings): the host owns the shared Home Assistant connection and its credentials, and each service owns the bindings for the devices it uses. The printer service keeps printer sensor bindings and notification configuration. Today, before the host is split out ([#566](https://github.com/prism3d-app/prism3d/issues/566)), the `prism3d` server hosts the shared connection in the bundle, so the program that holds the printer service also holds the Home Assistant URL and token. Filament owns place climate bindings, drying defaults and catalog snapshot settings. Bundled Filament consumes the host's readings without reading its token. Standalone Filament uses the [same connection rules](#home-assistant-connection-and-device-bindings) locally.
-
-Today the printer service in the bundle publishes the current address and its opaque source ID in the shared database through `home_assistant_source`. Once each app has its own database, the validation below can no longer run in the same transaction as the source. The proposal is that the host publishes the current source id with a revision in its contract. A service saves a binding with the source id and revision it checked, on condition that the revision is still current, and refuses readings from any other source. The host's change stream only prompts a service to check again; it does not stand in for that conditional save ([ADR 0010](0010-running-services.md#what-535-537-and-569-implement)). [#535](https://github.com/prism3d-app/prism3d/issues/535) defines that contract. The rules below hold whatever carries it. Standalone Filament must not need this workshop view. In either host, validate the source while saving a binding so a change cannot race with validation. Reject readings from a different source. A switch to a different address changes the source ID, even when the operator switches back to a previously configured address. Keeping the same address while changing the token preserves the source ID. This adds neither a read of another service's token nor a foreign key between services.
+The [device provider rule](#device-providers) separates Host's shared connection from each service's bindings. The same split applies to [notification delivery](#notification-delivery): Machines keeps printer alert policy and templates, not shared destination credentials.
 
 > The database, the identity providers, and object storage are deployment configuration.
 >
