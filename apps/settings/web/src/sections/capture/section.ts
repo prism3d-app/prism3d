@@ -2,14 +2,14 @@ import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 import { type Capture, captureResource, type Edit, type Outcome, send } from "./api";
+import { matchesArchives } from "./archive-draft";
 import { receipt } from "./assignment";
-import { deviceKey } from "./channels";
 import type { Editor, Problem, Screen, View } from "./controls";
-import { captureLinks, returnToDevice } from "./device";
+import { captureLinks } from "./device";
 import { matchesScope } from "./impact";
 import { matchesOverride } from "./override-review";
 import { currentPreview, type Preview } from "./preview";
-import { denied, readFailure, screen } from "./view";
+import { back, denied, readFailure, screen } from "./view";
 import "./capture.css";
 
 let nextSection = 0;
@@ -92,20 +92,7 @@ export class SettingsCapture extends LocalSettingsSection {
   };
 
   private back = () => {
-    const page = this.page;
-    if (page.kind === "device") this.show({ kind: "home" }, deviceKey(page.draft.device));
-    if (page.kind === "override") {
-      const { draft, focus } = returnToDevice(page.draft);
-      this.show({ kind: "device", draft }, focus);
-    }
-    if (page.kind === "create") this.show({ kind: "home" }, "create");
-    if (page.kind === "edit") this.show({ kind: "home" }, page.draft.trigger);
-    if (page.kind === "review") this.show(page.editor, "review");
-    if (page.kind === "phase") this.show({ kind: "edit", draft: page.draft }, page.phase);
-    if (page.kind === "cell")
-      this.show({ kind: "phase", draft: page.draft, phase: page.choice.phase }, page.choice.purpose);
-    if (page.kind === "assign") this.show({ kind: "home" }, page.draft.trigger);
-    if (page.kind === "applied") this.show({ kind: "home" }, page.receipt.trigger);
+    if (this.page.kind !== "denied") back(this.page, this.show);
   };
 
   private reload = () => {
@@ -149,9 +136,10 @@ export class SettingsCapture extends LocalSettingsSection {
     this.complete(result, editor, edit);
   }
 
-  private reviewable(editor: Editor, preview: Preview) {
+  private reviewable(editor: Editor, edit: Edit, preview: Preview) {
     const value = this.reader.value;
     if (value?.status !== "ready" || !currentPreview(value.data, preview)) return false;
+    if (!matchesArchives(editor.draft.base, edit, preview)) return false;
     return editor.kind === "override"
       ? matchesOverride(value.data, editor.draft, preview)
       : matchesScope(editor, preview);
@@ -160,7 +148,7 @@ export class SettingsCapture extends LocalSettingsSection {
   private complete(result: Outcome, editor: Editor, edit: Edit) {
     if (result.kind === "denied") return this.deny();
     if (result.kind === "review") {
-      if (!this.reviewable(editor, result.preview)) return this.show({ kind: "conflict" }, "alert");
+      if (!this.reviewable(editor, edit, result.preview)) return this.show({ kind: "conflict" }, "alert");
       return this.show({ kind: "review", editor, edit, preview: result.preview }, "heading");
     }
     if (result.kind === "saved") {

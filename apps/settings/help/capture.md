@@ -57,6 +57,52 @@ the detail an automation receives can make its rule unavailable.
 Choose **Keep change** to update your draft. Use **Back** to choose another
 state. Switching Settings categories keeps the draft for this visit.
 
+## Keep graph history
+
+Open **Graph history** in Workshop defaults or a profile. Keep captured
+resolution or add tiers to group older readings. Set when each tier starts
+and the interval it summarizes. Each tier must start later and use a wider
+interval than the previous one. Summaries preserve counts and extremes.
+
+Set an expiry later than the last tier or choose **No scheduled expiry**.
+Shortening expiry can permanently remove older graph history. Longer
+retention cannot bring it back. Expiry doesn't delete archives or ordered
+automation inputs. To stop new graph readings, change sampling for that
+state to **Off** instead.
+
+## Before an event
+
+Set both a time window and a maximum number of readings per series.
+The buffer drops the oldest readings when either limit is reached.
+Shortening a limit can discard buffered readings immediately. Raising
+it won’t fill a gap. The buffer is temporary and cannot be opened as a
+recording on its own. Only an eligible print can include a pre-event
+window. Turning sampling off stops additions without erasing earlier evidence.
+
+Graph and buffer limits inherit independently. Reset one to follow the
+workshop choice again. Limits never turn sampling on.
+
+## Keep session archives
+
+Open **Session archives** in a profile when the installation offers it.
+Choose the printer or drying place, eligible outcomes and readings.
+A target can use only one profile for archives. Assign that profile to
+all selected devices and enable archive input in the relevant states.
+Sampling alone doesn't create a recording.
+
+Choose an approved **Storage policy**. If it changes or becomes unavailable,
+reload and select a policy again. No replacement is chosen automatically.
+If several targets lost their policies, choose a replacement or turn off
+archiving for each affected target. Review them together before saving.
+Set how many days to keep new recordings after a session ends, or choose
+**No automatic expiry**. Set a maximum reading count for the whole session.
+Readings use that budget in selection order, including any pre-event readings.
+
+Review the changes before applying them. Turning off archives stops new
+recordings for that target. It doesn't delete existing recordings or change
+graph history. A verified recording can have gaps, for example when the
+reading limit was reached. An unfinished or failed publication can't be read.
+
 ## Review before saving
 
 Select **Review changes** and check the values and counts. More specific

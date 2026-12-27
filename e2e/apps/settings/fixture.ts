@@ -1,5 +1,12 @@
 import { expect, type Page } from "@playwright/test";
 
+export const retentionOptions = {
+  max_tiers: 4,
+  max_graph_seconds: 31536000,
+  max_pre_event_seconds: 3600,
+  max_records: 800,
+};
+
 export async function openSettings(
   page: Page,
   role: "member" | "admin" = "member",

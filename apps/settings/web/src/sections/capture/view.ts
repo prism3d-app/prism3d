@@ -1,14 +1,20 @@
 import { html, nothing } from "lit";
 import { phases, purposes } from "./api";
+import { ruleFor, targets } from "./archive-draft";
+import { archiveEditor, archiveTargets } from "./archive-editor";
+import { archivePicker } from "./archive-picker";
+import { archiveSummary } from "./archive-review";
 import { applied, assignment, deviceCount } from "./assignment";
 import { deviceKey, deviceLabel } from "./channels";
 import { action, card, type Screen, type View } from "./controls";
-import { deviceList, deviceView } from "./device";
+import { deviceList, deviceView, returnToDevice } from "./device";
 import { type Draft, describe, differences, original } from "./draft";
 import { byPurpose, cellEditor, create, editor, home } from "./editor";
 import { impact } from "./impact";
 import { overrideEditor } from "./override-editor";
 import { overrideReview } from "./override-review";
+import { targetKey } from "./preview";
+import { retentionEditor, retentionSummary, retentionTrigger } from "./retention-editor";
 
 function profileSummary(view: View, draft: Draft) {
   const previous = original(draft);
@@ -37,6 +43,8 @@ function review(view: View, { editor, edit, preview }: Extract<Screen, { kind: "
     bulk ? `Review ${deviceCount(editor.draft.selected.size)}` : "Review changes",
     html`
     ${bulk ? nothing : profileSummary(view, editor.draft)}
+    ${editor.kind === "retention" ? retentionSummary(editor, edit) : nothing}
+    ${editor.kind === "archive" ? archiveSummary(editor, edit, preview) : nothing}
     ${impact(view, editor, edit, preview)}
     <div class="settings-page-capture-actions">
       ${action(bulk ? "Apply together" : "Apply change", "apply", view.apply, true)}
@@ -92,8 +100,75 @@ function reloadRequired(view: View, code: "conflict" | "unconfirmed") {
   );
 }
 
+// Escape and Cancel return to the same draft and trigger, never to an
+// in-flight review or a page whose authority has been invalidated.
+export function back(page: Screen, show: View["show"]) {
+  switch (page.kind) {
+    case "retention":
+      return show({ kind: "edit", draft: page.draft }, retentionTrigger(page));
+    case "archive-pick":
+      return show(page.editor, page.field);
+    case "archive":
+      if (targets(page).length > 1)
+        return show({ kind: "archive-targets", draft: page.draft, options: page.options }, targetKey(page.target));
+      return show({ kind: "edit", draft: page.draft }, "archives");
+    case "archive-targets":
+      return show({ kind: "edit", draft: page.draft }, "archives");
+    case "device":
+      return show({ kind: "home" }, deviceKey(page.draft.device));
+    case "override": {
+      const { draft, focus } = returnToDevice(page.draft);
+      return show({ kind: "device", draft }, focus);
+    }
+    case "create":
+      return show({ kind: "home" }, "create");
+    case "assign":
+    case "edit":
+      return show({ kind: "home" }, page.draft.trigger);
+    case "review":
+      if (page.editor.kind === "archive" && !ruleFor(page.edit, page.editor.target)) {
+        return show(page.editor, "off");
+      }
+      return show(page.editor, "review");
+    case "phase":
+      return show({ kind: "edit", draft: page.draft }, page.phase);
+    case "cell":
+      return show({ kind: "phase", draft: page.draft, phase: page.choice.phase }, page.choice.purpose);
+    case "applied":
+      return show({ kind: "home" }, page.receipt.trigger);
+    case "home":
+    case "saved":
+    case "conflict":
+    case "policy":
+    case "unconfirmed":
+    case "previewing":
+    case "saving":
+      return;
+    default: {
+      const unexpected: never = page;
+      return unexpected;
+    }
+  }
+}
+
 export function screen(view: View, page: Screen) {
   switch (page.kind) {
+    case "retention":
+      return retentionEditor(view, page);
+    case "archive-targets":
+      return archiveTargets(view, page);
+    case "archive":
+      return archiveEditor(view, page);
+    case "archive-pick":
+      return archivePicker(view, page);
+    case "policy":
+      return card(
+        "Policy unavailable",
+        html`
+        <p class="banner" tabindex="-1" role="alert" data-code="policy">The selected Storage policy is no longer available.
+          Nothing was saved or substituted. Reload and choose an approved policy before reviewing again.</p>
+        <div>${action("Reload", "reload", view.reload, true)}</div>`,
+      );
     case "device":
       return deviceView(view, page.draft);
     case "override":

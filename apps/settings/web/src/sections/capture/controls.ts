@@ -2,19 +2,27 @@ import { html, nothing, type TemplateResult } from "lit";
 import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import { settingsHelp } from "../../../manifest.json";
 import type { Capture, Edit, Phase } from "./api";
+import type { ArchiveContext, ArchiveEditor, ArchivePicker } from "./archive-draft";
 import type { AssignmentDraft, Receipt } from "./assignment";
 import type { Effective } from "./channels";
 import type { captureLinks } from "./device";
 import type { Choice, Draft } from "./draft";
 import type { DeviceDraft, OverrideDraft } from "./overrides";
 import type { Preview } from "./preview";
+import type { RetentionEditor } from "./retention-editor";
 
 export type Problem = "name" | "interval" | "invalid" | "failed";
-export type ProfileEditor = { kind: "edit"; draft: Draft } | { kind: "assign"; draft: AssignmentDraft };
+export type ProfileEditor =
+  | { kind: "edit"; draft: Draft }
+  | { kind: "assign"; draft: AssignmentDraft }
+  | ArchiveEditor
+  | RetentionEditor;
 export type Editor = { kind: "override"; draft: OverrideDraft } | ProfileEditor;
 export type Screen =
+  | ({ kind: "archive-targets" } & ArchiveContext)
+  | ArchivePicker
   | { kind: "device"; draft: DeviceDraft }
-  | { kind: "home" | "saved" | "conflict" | "unconfirmed" }
+  | { kind: "home" | "saved" | "conflict" | "unconfirmed" | "policy" }
   | { kind: "create"; name: string }
   | { kind: "applied"; receipt: Receipt }
   | Editor
@@ -38,7 +46,7 @@ export interface View {
 
 export function card(title: string, body: TemplateResult, help = true) {
   return html`<section aria-label=${title} class="settings-page-card">
-    <header class="settings-page-heading-row">
+    <header class="settings-page-heading-row ${help ? "settings-page-capture-heading" : ""}">
       <h2 class="settings-page-card-title" tabindex="-1">${title}</h2>
       ${help ? html`<span class="settings-page-scope">Workshop</span>${learnMore(settingsHelp.capture)}` : nothing}
     </header>
@@ -71,10 +79,25 @@ export function field(
   change: (value: string) => void,
 ) {
   const invalid = view.problem === name;
+  return input(name, label, value, invalid ? `${view.prefix}-error` : null, change);
+}
+
+export function numericField(
+  view: View,
+  key: string,
+  label: string,
+  value: string,
+  invalid: boolean,
+  change: (value: string) => void,
+) {
+  return input(key, label, value, invalid ? `${view.prefix}-limit` : null, change);
+}
+
+function input(key: string, label: string, value: string, error: string | null, change: (value: string) => void) {
   return html`<label class="text-field">${label}
-    <input required autocomplete="off" data-key=${name} .value=${value}
-      inputmode=${name === "interval" ? "numeric" : "text"}
-      aria-invalid=${invalid ? "true" : nothing} aria-describedby=${invalid ? `${view.prefix}-error` : nothing}
+    <input required autocomplete="off" data-key=${key} .value=${value}
+      inputmode=${key === "name" ? "text" : "numeric"}
+      aria-invalid=${error ? "true" : nothing} aria-describedby=${error ?? nothing}
       @input=${(event: InputEvent) => {
         if (event.target instanceof HTMLInputElement) change(event.target.value);
       }} />

@@ -1,5 +1,6 @@
 import { listOf, record } from "../sign-in/session";
 import type { Capture } from "./api";
+import { type ArchiveRule, archiveRule } from "./archives";
 import {
   type Binding,
   binding,
@@ -39,6 +40,8 @@ interface Preserved extends Cell {
   readonly origin: "device" | "series";
 }
 interface ArchiveChanges {
+  readonly before: readonly ArchiveRule[];
+  readonly after: readonly ArchiveRule[];
   readonly assigned_before: readonly Target[];
   readonly assigned_after: readonly Target[];
 }
@@ -75,8 +78,8 @@ function preserved(v: unknown): v is Preserved {
 function archives(v: unknown): v is ArchiveChanges {
   return (
     record(v) &&
-    listOf(v["before"], record) &&
-    listOf(v["after"], record) &&
+    listOf(v["before"], archiveRule) &&
+    listOf(v["after"], archiveRule) &&
     listOf(v["assigned_before"], target) &&
     listOf(v["assigned_after"], target)
   );

@@ -3,6 +3,7 @@ import { listOf, record } from "../sign-in/session";
 import type { Edit } from "./api";
 import { profileLabel } from "./assignment";
 import { type Origin, origin } from "./channels";
+import { bufferLabel, graphLabel } from "./retention";
 
 const sources = {
   device: "Device override",
@@ -35,16 +36,14 @@ function graph(edit: Edit, v: unknown) {
   if (!record(v)) return null;
   const { tiers, retain_seconds: seconds, origin: from } = v;
   if (!listOf(tiers, tier) || !(seconds === null || duration(seconds)) || !retentionOrigin(from)) return null;
-  const resolution = tiers.map((t) => `${t.bucket_seconds} s buckets after ${t.after_seconds} s`).join(", ");
-  const expiry = seconds === null ? "no scheduled expiry" : `keep for ${seconds} s`;
-  return `${resolution || "Captured resolution"} · ${expiry} · ${source(edit, from)}`;
+  return `${graphLabel({ tiers, retain_seconds: seconds })} · ${source(edit, from)}`;
 }
 
 function buffer(edit: Edit, v: unknown) {
   if (!record(v)) return null;
   const { seconds, max_records: limit, origin: from } = v;
   if (!positiveInteger(seconds) || !positiveInteger(limit) || !retentionOrigin(from)) return null;
-  return `${seconds} s · Up to ${limit} readings · ${source(edit, from)}`;
+  return `${bufferLabel({ seconds, max_records: limit })} · ${source(edit, from)}`;
 }
 
 function bounds(edit: Edit, v: unknown) {

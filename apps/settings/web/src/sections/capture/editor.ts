@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { type Phase, type Profile, type Purpose, phases, purposes, type Schedule } from "./api";
+import { archiveRow } from "./archive-editor";
 import { assignmentActions } from "./assignment";
 import { action, card, field, problem, row, type View } from "./controls";
 import {
@@ -17,6 +18,7 @@ import {
   sample,
   validName,
 } from "./draft";
+import { retentionRows } from "./retention-editor";
 
 const presets: Readonly<Record<string, readonly [string, string]>> = {
   monitoring_only: ["Monitoring only", "Off for every state and purpose"],
@@ -138,6 +140,8 @@ export function editor(view: View, draft: Draft) {
         view.show({ kind: "phase", draft, phase }, "heading"),
       ),
     )}
+    ${retentionRows(view, draft)}
+    ${archiveRow(view, draft)}
     <div class="settings-page-capture-actions">
       ${action("Review changes", "review", review, true, !changed)}
       ${action("Cancel", "cancel", view.back)}
