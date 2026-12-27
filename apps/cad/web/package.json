@@ -4,6 +4,7 @@
   "type": "module",
   "dependencies": {
     "@noble/hashes": "2.5.1",
-    "@zip.js/zip.js": "2.27.0"
+    "@zip.js/zip.js": "2.27.0",
+    "occt-wasm": "5.29.0"
   }
 }

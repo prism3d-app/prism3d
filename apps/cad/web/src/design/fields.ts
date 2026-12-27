@@ -22,6 +22,9 @@ export type Leaf =
   | { readonly kind: "formula"; readonly of: QuantityKind; readonly text: string; readonly field: string }
   | { readonly kind: "reference"; readonly reference: Reference; readonly field: string };
 
+/** A reference that was read has only the fields that were given, so each is JSON. */
+const jsonOf = (reference: Reference) => ({ ...reference }) as { readonly [key: string]: Json };
+
 /** The value to keep, or undefined when it does not fit. */
 function readSingle(field: Exclude<Field, { kind: "list" | "group" }>, value: unknown): Json | undefined {
   switch (field.kind) {
@@ -29,7 +32,7 @@ function readSingle(field: Exclude<Field, { kind: "list" | "group" }>, value: un
       return typeof value === "string" && value.length <= MAX_FORMULA_LENGTH ? value : undefined;
     case "reference": {
       const reference = readReference(value);
-      return reference && field.to.includes(reference.kind) ? { ...reference } : undefined;
+      return reference && field.to.includes(reference.kind) ? jsonOf(reference) : undefined;
     }
     case "choice":
       return typeof value === "string" && field.from.includes(value) ? value : undefined;

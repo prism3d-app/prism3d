@@ -18,7 +18,7 @@ export const types = new StepTypes([
     type: "raise",
     version: 2,
     fields: {
-      from: { kind: "reference", to: ["step", "item", "body", "origin"] },
+      from: { kind: "reference", to: ["step", "item", "body", "origin", "face", "edge", "corner"] },
       height: { kind: "formula", of: "length" },
       result: { kind: "choice", from: ["new", "join", "cut"] },
       through: { kind: "flag", optional: true },

@@ -1,0 +1,114 @@
+import type { FaceName } from "../design/names";
+import { type Hint, MAX_NAMES, type PartReference } from "../design/references";
+import type { Point, Topology } from "./engine";
+
+/** A face, edge or corner of one of the bodies. */
+export interface Part {
+  readonly body: number;
+  readonly index: number;
+}
+
+export type Found =
+  | { readonly ok: true; readonly part: Part }
+  /** Gone, or there are several and nothing safe to tell them apart. The person picks again. */
+  | { readonly ok: false; readonly reason: "missing" | "ambiguous" };
+
+/** A part with the faces it belongs to and those it touches, by name. */
+interface Candidate extends Part {
+  readonly own: readonly (readonly FaceName[])[];
+  readonly near: ReadonlySet<FaceName>;
+  readonly centre: Point;
+}
+
+type Kind = PartReference["kind"];
+
+/** Places closer than this are the same, in millimetres. */
+const SAME = 1e-4;
+
+function touching({ edges, corners }: Topology, kind: Kind, index: number): readonly number[] {
+  if (kind === "corner") return [];
+  if (kind === "edge") return (edges[index]?.corners ?? []).flatMap((corner) => corners[corner]?.faces ?? []);
+  return edges.filter(({ faces }) => faces.includes(index)).flatMap(({ faces }) => faces);
+}
+
+function partsOf(topology: Topology, body: number, kind: Kind): Candidate[] {
+  const names = (face: number) => topology.faces[face]?.names ?? [];
+  const lists = { face: topology.faces, edge: topology.edges, corner: topology.corners };
+  return lists[kind].map((part, index) => {
+    const own = "faces" in part ? part.faces : [index];
+    const near = touching(topology, kind, index).filter((face) => !own.includes(face));
+    return { body, index, own: own.map(names), near: new Set(near.flatMap(names)), centre: part.centre };
+  });
+}
+
+const namesIn = (reference: PartReference) => (reference.kind === "face" ? [reference.face] : reference.faces);
+
+/** It belongs to a different face for each name, so an edge between two pieces of one face needs both. */
+function belongsTo({ own }: Candidate, names: readonly FaceName[]) {
+  return names.every(
+    (name) => own.filter((face) => face.includes(name)).length >= names.filter((other) => other === name).length,
+  );
+}
+
+const candidatesIn = (bodies: readonly Topology[], kind: Kind, names: readonly FaceName[]) =>
+  bodies.flatMap((topology, body) => partsOf(topology, body, kind)).filter((part) => belongsTo(part, names));
+
+/** How many there are, and how many come before this one along each axis. */
+function placeOf({ centre }: Candidate, all: readonly Candidate[]) {
+  return [
+    all.length,
+    ...centre.map((at, axis) => all.filter((other) => (other.centre[axis] ?? at) < at - SAME).length),
+  ];
+}
+
+const samePlace = (a: readonly number[], b: readonly number[]) => a.every((count, at) => count === b[at]);
+
+/**
+ * It touches at least one of the faces, and every one that is still there. A piece that touches only some of them could
+ * be the other piece, so it does not count.
+ */
+function touchesAll({ near }: Candidate, names: readonly FaceName[], bodies: readonly Topology[]) {
+  const left = names.filter((name) => bodies.some(({ faces }) => faces.some((face) => face.names.includes(name))));
+  return left.length > 0 && left.every((name) => near.has(name));
+}
+
+function fitting(all: readonly Candidate[], { near, place }: Hint, bodies: readonly Topology[]) {
+  if (near) return all.filter((part) => touchesAll(part, near, bodies));
+  return place ? all.filter((part) => samePlace(placeOf(part, all), place)) : all;
+}
+
+/** Find what a reference points at. It is never the nearest match: anything uncertain is refused. */
+export function find(bodies: readonly Topology[], reference: PartReference): Found {
+  const all = candidatesIn(bodies, reference.kind, namesIn(reference));
+  const [part, ...others] = fitting(all, reference, bodies);
+  if (!part) return { ok: false, reason: all.length > 1 ? "ambiguous" : "missing" };
+  return others.length
+    ? { ok: false, reason: "ambiguous" }
+    : { ok: true, part: { body: part.body, index: part.index } };
+}
+
+function hintFor(part: Candidate, all: readonly Candidate[]): Hint {
+  const others = all.filter((other) => other !== part);
+  if (!others.length) return {};
+  const near = [...part.near].filter((name) => others.every((other) => !other.near.has(name))).sort();
+  return near.length ? { near: near.slice(0, MAX_NAMES) } : { place: placeOf(part, all) };
+}
+
+function withHint(kind: Kind, names: readonly FaceName[], hint: Hint): PartReference {
+  const [face = ""] = names;
+  return kind === "face" ? { kind, face, ...hint } : { kind, faces: names, ...hint };
+}
+
+/** What to save when a person picks a part, or undefined when it could not be told from another one later. */
+export function referenceTo(bodies: readonly Topology[], kind: Kind, { body, index }: Part): PartReference | undefined {
+  const topology = bodies[body];
+  const part = topology && partsOf(topology, body, kind)[index];
+  if (!part) return undefined;
+  const names = part.own.flatMap(([name]) => name ?? []).sort();
+  const all = candidatesIn(bodies, kind, names);
+  const picked = all.find((other) => other.body === body && other.index === index);
+  if (!picked || names.length > MAX_NAMES) return undefined;
+  const reference = withHint(kind, names, hintFor(picked, all));
+  const found = find(bodies, reference);
+  return found.ok ? reference : undefined;
+}
