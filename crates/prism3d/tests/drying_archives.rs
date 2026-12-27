@@ -3,6 +3,8 @@
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod common;
+#[path = "drying_archives/configured.rs"]
+mod configured;
 #[path = "drying_archives/fixture.rs"]
 mod fixture;
 #[path = "drying_archives/restore.rs"]
@@ -95,6 +97,14 @@ fn observation(series: Series, second: i64, watts: Option<f64>) -> Observation {
 }
 
 async fn ingest(workshop: &Workshop, owners: &Owners) -> Recorder {
+    ingest_with(workshop, owners, None).await
+}
+
+async fn ingest_with(
+    workshop: &Workshop,
+    owners: &Owners,
+    policy: Option<prism3d_contracts::storage::objects_v1::policies::PolicyRef>,
+) -> Recorder {
     fixture::seed(&owners.inventory).await;
     let owner = &owners.observations;
     owner.activate(id(6), None, id(7)).await.unwrap();
@@ -129,6 +139,20 @@ async fn ingest(workshop: &Workshop, owners: &Owners) -> Recorder {
             .await
             .unwrap();
         streams.push((channel.series, grant));
+    }
+    if let Some(policy) = policy {
+        let settings = recorder.policy().settings(&workshop.admin).await.unwrap();
+        let power = before
+            .channels()
+            .iter()
+            .find(|scope| scope.series.capability == Capability::Power)
+            .unwrap();
+        let edit =
+            common::archives::configure(settings, *power, policy, vec![Outcome::Succeeded], 1);
+        recorder
+            .apply_archives(&workshop.admin, edit, at(4))
+            .await
+            .unwrap();
     }
     for (second, watts) in TRACE {
         let input = input(scope.binding(), second, watts);

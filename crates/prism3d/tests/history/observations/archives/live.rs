@@ -3,10 +3,12 @@
 
 use std::sync::Arc;
 
-use prism3d_observations::{LivePrint, PrintStart};
+use prism3d_contracts::observations::capture_v1::archives::Administration;
+use prism3d_observations::{LivePrint, capture::ArchiveStart};
 use tokio::sync::{Mutex, mpsc};
 
 use super::*;
+use common::archives::{Placement, configure, reference};
 
 async fn send(device: &mpsc::Sender<Report>, report: Report) {
     tokio::time::timeout(WAIT, device.send(report))
@@ -37,7 +39,6 @@ async fn connect(w: &Workshop) -> (MachineId, mpsc::Sender<Report>) {
 
 async fn provision(
     w: &Workshop,
-    location: LocationId,
     archive: Uuid,
     attempt: PrintAttempt,
     opening: Observation,
@@ -45,23 +46,20 @@ async fn provision(
     // The task can attest delivery from its opening poll, not an arbitrary
     // duration before it. A tied timestamp needs no pre-event prefix.
     let prefix = attempt.started_at - opening.observed_at;
-    let start = PrintStart {
+    let start = ArchiveStart {
         archive,
-        job: attempt.job,
-        target: attempt.target,
+        attempt: Attempt::Print {
+            job: attempt.job,
+            target: attempt.target,
+        },
         start: attempt.started_at,
         scopes: &[attempt.binding],
-        policy: ArchivePolicy {
-            location,
-            outcomes: [Outcome::Succeeded, Outcome::Interrupted].into(),
-            pre_event: (prefix > TimeDelta::zero()).then_some(prefix),
-            retention: None,
-            max_records: 10.try_into().unwrap(),
-        },
+        pre_event: (prefix > TimeDelta::zero()).then_some(prefix),
     };
     w.history
-        .provision_print(w.app.state.printer.sessions(), start)
+        .provision_configured_print(w.app.state.printer.sessions(), start)
         .await
+        .unwrap()
         .unwrap()
 }
 
@@ -73,7 +71,6 @@ struct LiveRun {
 
 async fn observe(
     w: &Workshop,
-    location: LocationId,
     machine: MachineId,
     device: &mpsc::Sender<Report>,
     archive: Uuid,
@@ -83,7 +80,7 @@ async fn observe(
     send(device, ("printing", 0.0, 42.0)).await;
     let attempt = wait(async || machines.active(machine, "bed").await.unwrap()).await;
     let opening = measured(w, attempt, 42.0).await;
-    let live = provision(w, location, archive, attempt, opening).await;
+    let live = provision(w, archive, attempt, opening).await;
     send(device, ("printing", 0.0, 51.25)).await;
     let warm = measured(w, attempt, 51.25).await;
     send(device, ("printing", flow, 63.5)).await;
@@ -177,36 +174,66 @@ async fn check_live_read(w: &Workshop, archives: &Archives<'_>, run: &Run, openi
     );
 }
 
+async fn enable(w: &Workshop, placement: &Placement, location: LocationId) {
+    let identity = w.app.state.identity.as_ref();
+    let cookie = common::admin_cookie(&w.db.host_pool, common::test_provider().id).await;
+    let mut headers = HeaderMap::new();
+    headers.insert("cookie", cookie.parse().unwrap());
+    let (caller, _) = identity.verified_session(&headers).await.unwrap().unwrap();
+    let assignment = placement.approve(identity, &caller, location).await;
+    let view = wait(async || {
+        let view = w.history.review(&w.editor, None).await.unwrap();
+        (!view.capture.channels.is_empty()).then_some(view.capture)
+    })
+    .await;
+    let binding = view.channels[0].bindings[0];
+    let edit = configure(
+        view.settings,
+        binding,
+        reference(assignment),
+        vec![Outcome::Succeeded, Outcome::Interrupted],
+        10,
+    );
+    w.history.replace(&w.editor, edit).await.unwrap();
+}
+
 #[tokio::test]
 async fn only_a_qualified_live_print_publishes_and_reopens_after_graph_pruning() {
-    let w = Workshop::archiving().await;
     let root = tempfile::tempdir().unwrap();
     let path = root.path().canonicalize().unwrap();
     tokio::fs::create_dir(path.join("objects")).await.unwrap();
-    let database = match w.db.pool.engine() {
+    let database = match common::machines::selected_engine() {
         Engine::Postgres => Some(test_support::postgres().await),
         Engine::Sqlite => None,
     };
     let storage = registry(&path, database.as_ref()).await;
     let location = storage.register("local", "Archives").await.unwrap().id;
-    let (grant, access) = bind_owner(Uuid::from_u128(902).into());
-    let port = storage.objects(access);
-    let archives = w.owner.archives(&port, &grant);
+    let placement = Placement::new(Arc::new(storage));
+    let w = Workshop::archiving_with(Some(placement.catalog())).await;
+    let archives = w
+        .owner
+        .archives(placement.objects.as_ref(), &placement.grant);
     let (machine, device) = connect(&w).await;
-    let cancelled = observe(&w, location, machine, &device, Uuid::from_u128(900), 0.0).await;
+    enable(&w, &placement, location).await;
+    let cancelled = observe(&w, machine, &device, Uuid::from_u128(900), 0.0).await;
     assert_eq!(cancelled.evidence.terminal.record, None);
     assert!(cancelled.sealed.is_none());
     let LiveRun {
         evidence: run,
         opening,
         sealed,
-    } = observe(&w, location, machine, &device, ARCHIVE, 1.0).await;
+    } = observe(&w, machine, &device, ARCHIVE, 1.0).await;
     assert_ne!(
         cancelled.evidence.terminal.attempt.job,
         run.terminal.attempt.job
     );
     assert_eq!(run.terminal.outcome, PrintOutcome::Succeeded);
     let sealed = sealed.unwrap();
+    assert_eq!(sealed.plan().location, location);
+    assert_eq!(
+        sealed.plan().expires_at,
+        Some(run.terminal.ended_at + TimeDelta::days(7))
+    );
     archives.prepare(sealed.plan()).await.unwrap();
     for chunk in sealed.chunks() {
         archives.stage(chunk).await.unwrap();

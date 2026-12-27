@@ -9,18 +9,24 @@ use prism3d_contracts::{
     observations::{
         capture_v1::{
             Administration, Channel, Decision, Device, Overview, PolicyError, Revision, Settings,
+            archives,
         },
         measurements_v1::WriteError,
     },
 };
 use tokio::sync::{Mutex, MutexGuard};
 
-use super::{Capture, CaptureError, Recorder};
+use super::{Capture, CaptureError, Recorder, choices};
 use crate::store::policy::Recovery;
 
 /// Bind Settings to a release's shared standalone recorder. For Machines,
 /// use the `Administration` port of the existing `PrinterHistory` instead.
 pub fn administration(recorder: Arc<Mutex<Recorder>>) -> Arc<dyn Administration> {
+    Arc::new(Direct(recorder))
+}
+
+/// Bind the archive-aware editor to the same standalone recorder.
+pub fn archive_administration(recorder: Arc<Mutex<Recorder>>) -> Arc<dyn archives::Administration> {
     Arc::new(Direct(recorder))
 }
 
@@ -80,7 +86,7 @@ impl Administration for Direct {
         Box::pin(async move {
             self.authorized(caller, Access::Inspect)
                 .await?
-                .inspect(edit)
+                .inspect(edit, None)
                 .await
         })
     }
@@ -89,7 +95,48 @@ impl Administration for Direct {
         Box::pin(async move {
             let mut recorder = self.authorized(caller, Access::Save).await?;
             let identity = recorder.authority();
-            recorder.save(edit, authorize(&identity, caller)).await
+            recorder
+                .save(edit, None, Utc::now(), authorize(&identity, caller))
+                .await
+        })
+    }
+}
+
+impl archives::Administration for Direct {
+    fn review<'a>(
+        &'a self,
+        caller: &'a Caller,
+        edit: Option<&'a archives::Edit>,
+    ) -> archives::Decision<'a, archives::Overview> {
+        Box::pin(async move {
+            let (view, catalog) = {
+                let recorder = self.authorized(caller, Access::Inspect).await?;
+                (recorder.review(edit).await?, recorder.catalog.clone())
+            };
+            choices::overview(view, catalog.as_deref(), edit).await
+        })
+    }
+
+    fn replace<'a>(
+        &'a self,
+        caller: &'a Caller,
+        edit: archives::Edit,
+    ) -> archives::Decision<'a, Revision> {
+        Box::pin(async move {
+            // A destination probe must not block the standalone producer.
+            // A recorder swap invalidates the original edit revision.
+            let catalog = self.authorized(caller, Access::Save).await?.catalog.clone();
+            let _approval = choices::hold(catalog.as_deref(), &edit).await?;
+            let mut recorder = self.lock(Access::Save).await?;
+            let identity = recorder.authority();
+            Ok(recorder
+                .save(
+                    edit.settings,
+                    edit.archives,
+                    Utc::now(),
+                    authorize(&identity, caller),
+                )
+                .await?)
         })
     }
 }
@@ -140,10 +187,36 @@ impl Recorder {
         self.policy().identity.clone()
     }
 
-    pub(crate) async fn inspect(&self, edit: Option<&Settings>) -> Result<Overview, PolicyError> {
+    pub(crate) async fn review(
+        &self,
+        edit: Option<&archives::Edit>,
+    ) -> Result<archives::Overview, PolicyError> {
+        let capture = self
+            .inspect(
+                edit.map(|e| &e.settings),
+                edit.and_then(|e| e.archives.as_deref()),
+            )
+            .await?;
+        Ok(archives::Overview {
+            capture,
+            archives: self
+                .capture
+                .archives
+                .iter()
+                .map(|s| s.rule.clone())
+                .collect(),
+            policies: None,
+        })
+    }
+
+    pub(crate) async fn inspect(
+        &self,
+        edit: Option<&Settings>,
+        archives: Option<&[archives::Rule]>,
+    ) -> Result<Overview, PolicyError> {
         let capture = self.policy();
         let impacts = if let Some(edit) = edit {
-            let impacts = capture.preview_edit(edit)?;
+            let impacts = capture.preview_edit(edit, archives)?;
             capture.targets(edit)?;
             impacts
         } else {
@@ -155,7 +228,10 @@ impl Recorder {
             tracing::warn!(%cause, "could not verify capture settings");
             PolicyError::Unavailable
         })?;
-        if saved.epoch != self.epoch || saved.configuration != capture.settings.configuration {
+        if saved.epoch != self.epoch
+            || saved.configuration != capture.settings.configuration
+            || saved.archives != capture.archives
+        {
             return Err(PolicyError::Unavailable);
         }
         let channels = capture
@@ -178,15 +254,40 @@ impl Recorder {
     pub(crate) async fn save(
         &mut self,
         edit: Settings,
+        archives: Option<Vec<archives::Rule>>,
+        at: chrono::DateTime<Utc>,
         recheck: impl Future<Output = Result<(), PolicyError>> + Send,
     ) -> Result<Revision, PolicyError> {
-        self.policy().validate(&edit)?;
+        self.policy().validate(&edit, archives.as_deref())?;
         self.policy().targets(&edit)?;
-        self.commit_edit(edit, Utc::now(), recheck)
+        self.commit_edit(edit, archives, at, recheck)
             .await
             .map_err(|error| match error {
                 CaptureError::Policy(error) => error,
                 CaptureError::Write(error) => refusal(error),
             })
+    }
+
+    /// Commit a combined installation edit at the trusted producer boundary.
+    ///
+    /// # Errors
+    /// Refuse lost authority, invalid choices or unverified Storage approvals.
+    pub async fn apply_archives(
+        &mut self,
+        caller: &Caller,
+        edit: archives::Edit,
+        at: chrono::DateTime<Utc>,
+    ) -> Result<Revision, archives::Error> {
+        let identity = self.authority();
+        authorize(&identity, caller).await?;
+        let _approval = choices::hold(self.catalog.as_deref(), &edit).await?;
+        Ok(self
+            .save(
+                edit.settings,
+                edit.archives,
+                at,
+                authorize(&identity, caller),
+            )
+            .await?)
     }
 }

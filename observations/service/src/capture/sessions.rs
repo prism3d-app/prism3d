@@ -8,7 +8,10 @@ use std::{collections::HashSet, num::NonZeroU32, sync::Arc};
 use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::{
     observations::{
-        capture_v1::{Purpose, Revision},
+        capture_v1::{
+            Purpose, Revision,
+            archives::{MAX_CHANNELS, MAX_RECORDS},
+        },
         measurements_v1::{BindingScope, Observation, ProducerAccess, TimeRange},
     },
     storage::objects_v1::LocationId,
@@ -20,11 +23,6 @@ use crate::archive::{
     ArchiveError, Attempt, Chunk, Gap, GapReason, MAX_SPAN, Outcome, Plan, Session,
 };
 use crate::store::{Store, policy::Epoch, selection};
-
-// Bound one selection independently of Storage capacity. The measured
-// long-print fixture uses 431,048 rows. This is not a recording default.
-const MAX_INPUTS: u32 = 524_288;
-const MAX_CHANNELS: usize = 64;
 
 /// Release-resolved settings for this attempt, frozen independently of
 /// live capture edits and Machines' print recording threshold.
@@ -40,7 +38,7 @@ pub struct ArchivePolicy {
 
 impl ArchivePolicy {
     fn check(&self) -> Result<(), ArchiveError> {
-        if self.max_records.get() > MAX_INPUTS
+        if self.max_records.get() > MAX_RECORDS
             || self.retention.is_some_and(|span| span <= TimeDelta::zero())
             || self
                 .pre_event
@@ -59,6 +57,7 @@ pub struct Provisional {
     start: DateTime<Utc>,
     prefix: Option<TimeRange>,
     policy: ArchivePolicy,
+    pub(crate) approval: Option<super::configured::Approval>,
     channels: Vec<Channel>,
 }
 
@@ -148,6 +147,7 @@ impl Recorder {
             start,
             prefix,
             policy,
+            approval: None,
             channels,
         })
     }
@@ -244,6 +244,9 @@ impl ArchiveRead<'_> {
             .await?;
         if evidence.rows.iter().all(Vec::is_empty) {
             return Ok(None);
+        }
+        if let Some(approval) = &provisional.approval {
+            approval.confirm(&provisional.policy).await?;
         }
         plan.gaps.extend(evidence.gaps);
         let mut inputs = Vec::new();

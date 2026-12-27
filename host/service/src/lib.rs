@@ -21,9 +21,13 @@ mod config;
 #[cfg(test)]
 #[path = "../../../crates/contracts/tests/devices_v1/conformance.rs"]
 mod device_conformance;
+mod device_measurement;
+pub mod esphome;
 pub mod events;
 pub mod homekit;
 mod identity;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod matter;
 pub mod mqtt;
 pub mod notifications;
 mod pages;

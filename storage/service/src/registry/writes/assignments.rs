@@ -1,3 +1,5 @@
+mod catalog;
+
 use std::ops::Deref;
 use std::time::SystemTime;
 

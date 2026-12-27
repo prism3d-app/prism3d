@@ -3,9 +3,11 @@
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::devices_v1::{Capability, DeviceError, Evidence},
-    observations::measurements_v1::{Finite, Quality, Reading, Unit},
+    observations::measurements_v1::{Quality, Reading, Unit},
 };
 use serde::{Deserialize, de::DeserializeOwned};
+
+use crate::device_measurement::normalize;
 
 // Both topics carry one small observation, never a batch or a device document.
 const MAX_PAYLOAD_BYTES: usize = 4096;
@@ -97,26 +99,6 @@ pub(super) fn measurement(
     Ok((at, Evidence::Measurement { unit, reading }))
 }
 
-fn normalize(unit: Unit, source: &str, value: f64) -> Result<Finite, DeviceError> {
-    let nonnegative = value >= 0.0;
-    let normalized = match (unit, source) {
-        (Unit::Celsius, "°C") if value >= -273.15 => value,
-        (Unit::Celsius, "°F") if value >= -459.67 => (value - 32.0) / 1.8,
-        (Unit::Celsius, "K") if nonnegative => value - 273.15,
-        (Unit::Percent, "%") if nonnegative && value <= 100.0 => value,
-        (Unit::Watts, "W") | (Unit::KilowattHours, "kWh") if nonnegative => value,
-        (Unit::Watts, "kW") | (Unit::KilowattHours, "MWh") if nonnegative => value * 1000.0,
-        (Unit::Watts, "mW") | (Unit::KilowattHours, "Wh") if nonnegative => value / 1000.0,
-        (Unit::Celsius | Unit::Percent | Unit::Watts | Unit::KilowattHours, _) => {
-            return Err(DeviceError::InvalidReading);
-        }
-    };
-    if normalized == 0.0 && value != 0.0 && matches!(source, "mW" | "Wh") {
-        return Err(DeviceError::InvalidReading);
-    }
-    Finite::new(normalized).ok_or(DeviceError::InvalidReading)
-}
-
 /// Decode the device's explicit online or offline report.
 ///
 /// # Errors
@@ -133,6 +115,7 @@ pub(super) fn availability(
 mod tests {
     use super::*;
     use Capability::{Energy, Power, RelativeHumidity, Switch, Temperature};
+    use prism3d_contracts::observations::measurements_v1::Finite;
 
     const NOW: DateTime<Utc> = DateTime::UNIX_EPOCH;
 

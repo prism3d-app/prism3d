@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { type Category, categories, categoryHref } from "./address";
 import "../../sections/ai-providers/section";
+import "../../sections/capture/section";
 import "../../sections/home-assistant/section";
 import "../../sections/network/network";
 import "../../sections/network/network.css";
@@ -11,6 +12,10 @@ import "../../sections/release-updates/section";
 import "../../sections/release-updates/release-updates.css";
 import "../../sections/sign-in/sign-in";
 import "../../sections/sign-in/sign-in.css";
+
+export function capture(context: SectionContext) {
+  return html`<settings-capture ?hidden=${!context.visible} .settings=${context}></settings-capture>`;
+}
 
 export function general(context: SectionContext, privateAccounts: HTMLElement | undefined) {
   const ingress = Boolean(context.ingressPath);

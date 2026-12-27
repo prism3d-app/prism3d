@@ -16,7 +16,7 @@ use axum::{
 };
 use prism3d_contracts::{
     host::identity_v1::{Action, Caller, Identity, IdentityError},
-    observations::capture_v1::{Administration, PolicyError, Settings},
+    observations::capture_v1::{Administration, PolicyError, Revision, archives},
 };
 use prism3d_identity::{error::ApiError, ingress::VerifiedUser};
 use serde::Serialize;
@@ -40,7 +40,50 @@ enum Gate {
 #[derive(Clone)]
 struct Capture {
     gate: Gate,
-    owner: Option<Arc<dyn Administration>>,
+    owner: Option<Owner>,
+}
+
+#[derive(Clone)]
+enum Owner {
+    Schedules(Arc<dyn Administration>),
+    Archives(Arc<dyn archives::Administration>),
+}
+
+impl Owner {
+    async fn inspect(
+        &self,
+        caller: &Caller,
+        edit: Option<&archives::Edit>,
+    ) -> Result<archives::Overview, archives::Error> {
+        match self {
+            Self::Archives(port) => port.review(caller, edit).await,
+            Self::Schedules(port) => {
+                if edit.is_some_and(|e| e.archives.is_some()) {
+                    return Err(archives::Error::PolicyUnavailable);
+                }
+                let capture = port.inspect(caller, edit.map(|e| &e.settings)).await?;
+                Ok(archives::Overview {
+                    capture,
+                    archives: vec![],
+                    policies: None,
+                })
+            }
+        }
+    }
+
+    async fn save(
+        &self,
+        caller: &Caller,
+        edit: archives::Edit,
+    ) -> Result<Revision, archives::Error> {
+        match self {
+            Self::Archives(port) => port.replace(caller, edit).await,
+            Self::Schedules(_) if edit.archives.is_some() => {
+                Err(archives::Error::PolicyUnavailable)
+            }
+            Self::Schedules(port) => Ok(port.save(caller, edit.settings).await?),
+        }
+    }
 }
 
 /// Merge into the local settings router only in a capture-capable release.
@@ -49,15 +92,31 @@ pub fn local_routes(
     identity: Arc<LocalIdentity>,
     owner: Option<Arc<dyn Administration>>,
 ) -> Router {
-    routes(Gate::Local(identity), owner)
+    routes(Gate::Local(identity), owner.map(Owner::Schedules))
 }
 
 /// Mount behind verified Supervisor ingress, with the recorder's own audience.
 pub fn ingress_routes(identity: Arc<Supervisor>, owner: Option<Arc<dyn Administration>>) -> Router {
-    routes(Gate::Ingress(identity), owner)
+    routes(Gate::Ingress(identity), owner.map(Owner::Schedules))
 }
 
-fn routes(gate: Gate, owner: Option<Arc<dyn Administration>>) -> Router {
+/// Use instead of `local_routes` for a release with archive selection.
+pub fn local_archive_routes(
+    identity: Arc<LocalIdentity>,
+    owner: Arc<dyn archives::Administration>,
+) -> Router {
+    routes(Gate::Local(identity), Some(Owner::Archives(owner)))
+}
+
+/// Use instead of `ingress_routes` behind verified human ingress.
+pub fn ingress_archive_routes(
+    identity: Arc<Supervisor>,
+    owner: Arc<dyn archives::Administration>,
+) -> Router {
+    routes(Gate::Ingress(identity), Some(Owner::Archives(owner)))
+}
+
+fn routes(gate: Gate, owner: Option<Owner>) -> Router {
     Router::new()
         .route("/api/settings/capture", get(read).put(save))
         .route("/api/settings/capture/preview", post(preview))
@@ -72,7 +131,7 @@ fn routes(gate: Gate, owner: Option<Arc<dyn Administration>>) -> Router {
 struct Admin {
     caller: Caller,
     gate: Gate,
-    owner: Arc<dyn Administration>,
+    owner: Owner,
 }
 
 impl Gate {
@@ -100,7 +159,10 @@ impl Gate {
         }
     }
 
-    fn failure(&self, error: PolicyError) -> Failure {
+    fn failure(&self, error: archives::Error) -> Failure {
+        let archives::Error::Capture(error) = error else {
+            return Failure::PolicyUnavailable;
+        };
         match error {
             PolicyError::Access(error) => self.denied(error),
             PolicyError::Conflict => Failure::Changed,
@@ -146,7 +208,7 @@ impl FromRequestParts<Capture> for Admin {
 
 type Body = Result<Json<Edit>, JsonRejection>;
 
-fn parse(body: Body) -> Result<Settings, Failure> {
+fn parse(body: Body) -> Result<archives::Edit, Failure> {
     let Json(edit) = body.map_err(|error| Failure::Body(error.status()))?;
     edit.try_into()
 }
@@ -217,6 +279,8 @@ enum Failure {
     Changed,
     #[error("capture owner unavailable")]
     Unavailable,
+    #[error("archive policy unavailable")]
+    PolicyUnavailable,
 }
 
 impl IntoResponse for Failure {
@@ -227,6 +291,7 @@ impl IntoResponse for Failure {
             Self::Body(status) => (status, "invalid_capture_settings"),
             Self::Invalid => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_capture_settings"),
             Self::Changed => (StatusCode::CONFLICT, "capture_changed"),
+            Self::PolicyUnavailable => (StatusCode::CONFLICT, "archive_policy_unavailable"),
             Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "capture_unavailable"),
             Self::Host(cause) => {
                 tracing::warn!(%cause, "capture settings access check failed");

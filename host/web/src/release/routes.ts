@@ -47,6 +47,11 @@ function declared(manifest: ReleaseManifest, path: string) {
   return found && toRoute(found.app, found.route.element, path);
 }
 
+/** The sidebar destination an address of an installed page belongs to. */
+export function sectionOf(manifest: ReleaseManifest, path: string) {
+  return declared(manifest, path)?.label;
+}
+
 /**
  * The destination that returns to an address, and the search it returns with. A form is never returned to,
  * nor is an old address outside every destination of an app that has several.

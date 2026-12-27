@@ -1,0 +1,84 @@
+import { html, nothing, type TemplateResult } from "lit";
+import { learnMore } from "../../../../../../shared/web/src/help/controls";
+import { settingsHelp } from "../../../manifest.json";
+import type { Capture, Edit, Phase, Preview } from "./api";
+import type { Choice, Draft } from "./draft";
+
+export type Problem = "name" | "interval" | "invalid" | "failed";
+export type Screen =
+  | { kind: "home" | "saved" | "conflict" | "unconfirmed" }
+  | { kind: "create"; name: string }
+  | { kind: "edit"; draft: Draft }
+  | { kind: "phase"; draft: Draft; phase: Phase }
+  | { kind: "cell"; draft: Draft; choice: Choice }
+  | { kind: "previewing" | "saving"; draft: Draft }
+  | { kind: "review"; draft: Draft; edit: Edit; preview: Preview };
+
+export interface View {
+  readonly data: Capture;
+  readonly prefix: string;
+  readonly problem: Problem | undefined;
+  readonly show: (page: Screen, focus?: string) => void;
+  readonly fail: (problem: Problem) => void;
+  readonly back: () => void;
+  readonly review: (draft: Draft) => void;
+  readonly apply: () => void;
+  readonly reload: () => void;
+}
+
+export function card(title: string, body: TemplateResult, help = true) {
+  return html`<section aria-label=${title} class="settings-page-card">
+    <header class="settings-page-heading-row">
+      <h2 class="settings-page-card-title" tabindex="-1">${title}</h2>
+      ${help ? html`<span class="settings-page-scope">Workshop</span>${learnMore(settingsHelp.capture)}` : nothing}
+    </header>
+    ${body}
+  </section>`;
+}
+
+export function row(view: View, key: string, label: string, detail: string, open: () => void) {
+  const id = `${view.prefix}-${encodeURIComponent(key)}`;
+  return html`<button type="button" class="settings-page-capture-row" aria-label=${label}
+    aria-describedby=${id} data-key=${key} @click=${open}>
+    <span>${label}</span><span class="settings-page-capture-detail" id=${id}>${detail}</span>
+    <span class="settings-page-capture-arrow" aria-hidden="true">›</span>
+  </button>`;
+}
+
+export function action(title: string, key: string, run: () => void, primary = false, disabled = false) {
+  return html`<button type="button" data-key=${key} data-action=${primary ? "primary" : "secondary"}
+    ?disabled=${disabled} @click=${run}>${title}</button>`;
+}
+
+export function field(
+  view: View,
+  name: "name" | "interval",
+  label: string,
+  value: string,
+  change: (value: string) => void,
+) {
+  const invalid = view.problem === name;
+  return html`<label class="text-field">${label}
+    <input required autocomplete="off" data-key=${name} .value=${value}
+      inputmode=${name === "interval" ? "numeric" : "text"}
+      aria-invalid=${invalid ? "true" : nothing} aria-describedby=${invalid ? `${view.prefix}-error` : nothing}
+      @input=${(event: InputEvent) => {
+        if (event.target instanceof HTMLInputElement) change(event.target.value);
+      }} />
+  </label>`;
+}
+
+const errors = {
+  name: "Enter a profile name without control characters.",
+  interval: "Enter a whole number of seconds from 1 to 4,294,967,295.",
+  invalid: "Capture refused this edit. Check the name and schedule, then review again.",
+  failed: "Couldn’t preview this edit. Your draft is still here. Try reviewing again.",
+};
+
+export function problem(view: View) {
+  const code = view.problem;
+  return code
+    ? html`<p tabindex="-1" role="alert" class="banner" data-code=${code}
+    id=${`${view.prefix}-error`}>${errors[code]}</p>`
+    : nothing;
+}

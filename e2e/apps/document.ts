@@ -95,6 +95,7 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
       ingressPath: "",
       standaloneFilament: false,
       climate: query.has("climate"),
+      capture: query.has("capture"),
       invoiceAi: query.has("invoice-ai"),
     };
   }
