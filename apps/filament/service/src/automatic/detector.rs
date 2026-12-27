@@ -141,7 +141,11 @@ impl Detector {
         };
     }
 
-    fn interrupt(&mut self) -> Option<Finished> {
+    pub fn last_observed(&self) -> Option<Time> {
+        self.last.map(|(at, _)| at)
+    }
+
+    pub fn interrupt(&mut self) -> Option<Finished> {
         self.phase = match std::mem::take(&mut self.phase) {
             Phase::Active(mut run) => {
                 self.phase = Phase::AwaitStandby(None);

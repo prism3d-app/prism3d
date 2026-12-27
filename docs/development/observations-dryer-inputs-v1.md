@@ -33,7 +33,76 @@ for replay from restored copies. These use fixture assignments, not provider
 connections. Filament still owns the binding fence, detector and durable
 acknowledgment. The release must supply independent restore evidence.
 
-## What runs today
+## Filament owner integration
+
+The release chooses **one** input mode for the existing Filament worker.
+The packages still use the local inbox below. For an installation using
+ordered inputs instead:
+
+1. While still on the legacy path, finish assisted timers and allow active
+   sessions to complete or enter review. Stop and join the publisher. Have
+   an Admin disable each detector through the legacy handler (which drains
+   the inbox under the detector lock), then unlink legacy bindings.
+   Unlinking alone leaves settings enabled. Under exclusive release custody
+   `Sources::ordered` checks the migrated inventory and refuses either
+   leftover. If refused, use the old mode to finish the handoff. Register
+   [`PlaceChannels`](../../apps/filament/service/src/place_climate/channels.rs)
+   as the Filament `BindingOwner` with [devices v1](devices-v1.md). Pass
+   `edit` the registered port, grant, original caller and reviewed edit.
+   It holds Admin and source authority through the interval change. A place
+   cannot mix legacy and capability assignments. `Devices::current` serves
+   bound live readings; it does not feed the detector.
+2. Supply `Sources::ordered` with the inventory pool, detector issuer,
+   corresponding Observations reader and installation UTC clock. Keep
+   the stable reader ID on restart. The existing
+   Admin configuration enables the assigned power meter, optionally paired
+   with cumulative energy from the same source generation. Disable detection
+   before editing either meter. Each assignment retains its own revision.
+3. Give each trusted projection publisher a
+   [`PublisherBindings`](../../apps/filament/service/src/place_climate/publication.rs)
+   and matching source grant. Use the before/after protocol below. The
+   second read holds the original places against edits, disablement and
+   removal through publication. Order source retirement at Host and
+   Observations as well; dropping an in-process registration is not a
+   source fence.
+4. The [worker](../../apps/filament/service/src/automatic/worker/ordered.rs)
+   reads one bounded page per enabled dryer per tick, without holding the
+   inventory writer. Before applying the answer, it locks settings and
+   rechecks the assignment scope, review flag and original checkpoint.
+   At the tail, expiry uses the clock from before the read, never a later
+   delivery time. No wall-clock expiry occurs mid-backlog.
+   It retains closed visits until the last applied
+   observation or the start of a pending run, whichever is earlier. It
+   commits the exact checkpoint with the detector, session and visit effects.
+   Unavailable or denied replay advances nothing. Background scans retry;
+   a reviewed manual finish or Admin disable can still interrupt tracking
+   without assuming standby. A manual finish during an outage keeps the
+   checkpoint and flags the input for review instead of replaying the tail.
+   A manual action encountering a partial page returns 409
+   (`dryer_recovery_in_progress`) and rolls back; retry once the worker
+   has caught up. A stale timer revision is 409 (`dryer_session_changed`).
+   A broken history, expired checkpoint
+   or ambiguous observation order stops before the affected page.
+   The private dryer read reports `input_review: true`; an active automatic
+   run needs review without a finish time and an assisted timer stays open.
+   An Admin can disable or save the detector again to start a new interval.
+   This clears the input flag, not earlier sessions or their review status.
+
+To return to the local inbox, stop the paired publisher, finish assisted
+timers, disable ordered detectors and detach every place channel while
+the ordered release still owns inventory. Verify those changes before
+starting the old monitor. If switched prematurely, remount the ordered
+registration to finish the handoff. Never run the two writers together.
+
+Run `cargo test --locked -p filament-service --test locations automatic::ordered`
+on both Filament engines. The test publisher exercises an authenticated
+loopback Core and a direct stand-in, real Observations pair storage without
+graph capture, and simulated capture-gap and expiry responses. It does not
+establish a release recovery budget, restore witness, live publisher,
+device picker or assisted temperature capture. Do not switch packaged
+deployments until those paths and the Host permission fences are wired.
+
+## Packaged local inbox
 
 1. The Home Assistant monitor's [subscription](../../crates/home-assistant/src/observations.rs) wakes a validated provider read; the event payload is not a reading. The [publisher](../../crates/home-assistant/src/observations/storage.rs) holds the current Host source while Filament verifies the exact bindings and commits the readings in its own database. The [device reader](../../shared/home-assistant/src/devices.rs) checks entity ownership, role and units, and accepts only cumulative energy (`total` or `total_increasing`). A linked role with no usable reading publishes null evidence. The startup/disconnect reset durably clears previously available values, before a reconnect can overwrite that boundary.
 2. Filament's [baseline](../../apps/filament/service/migrations/postgres/0001_filament.sql) captures the power role for the exact source, binding revision and entity, starting at the detector's `enabled_at`. It pairs watts or null with optional usable kWh from the role validated against **its own** binding revision and entity at the same place and source. The capture sees both rows of the multirow projection and uses an absolute time difference of less than one second. That is the local SQL correlation window, not a generic tolerance for joining independent series. Saved roles allow separate devices for power and energy.

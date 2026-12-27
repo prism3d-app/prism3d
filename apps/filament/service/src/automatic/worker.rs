@@ -1,6 +1,9 @@
 //! Consume the durable inbox under the dryer's row lock. Restarting either
 //! host, or running two consumers, cannot project the same observation twice.
 
+mod ordered;
+pub(super) use ordered::Outage;
+
 use crate::database::{Pool, Transaction, query_pool, query_tx};
 use std::time::Duration;
 
@@ -28,20 +31,25 @@ pub(crate) async fn watch(pool: Pool, sources: Sources) {
 
 async fn scan(pool: &Pool, sources: &Sources) -> sqlx::Result<()> {
     for place in pending_places(pool).await? {
-        let source = match sources.meter_source().await {
-            Ok(source) => source,
-            Err(error) => {
-                tracing::warn!(%error, "could not verify the automatic dryer's meter source");
-                continue;
-            }
+        let Ok(source) = sources.meter_source().await.inspect_err(|error| {
+            tracing::warn!(%error, "could not verify the automatic dryer's meter source");
+        }) else {
+            continue;
         };
-        let mut tx = pool.begin().await?;
-        match advance(&mut tx, place, source.scope()).await {
-            Ok(_) => tx.commit().await?,
-            Err(error) => tracing::warn!(%error, "could not advance automatic dryer"),
+        if let Err(error) = background(pool, place, source.scope()).await {
+            tracing::warn!(%error, "could not advance automatic dryer");
         }
     }
     Ok(())
+}
+
+async fn background(pool: &Pool, place: Uuid, meter: MeterScope<'_>) -> sqlx::Result<()> {
+    if let MeterScope::Ordered(inputs) = meter {
+        return ordered::scan(pool, place, inputs).await;
+    }
+    let mut tx = pool.begin().await?;
+    page(&mut tx, place, meter, Outage::Retry).await?;
+    tx.commit().await
 }
 
 async fn pending_places(pool: &Pool) -> sqlx::Result<Vec<Uuid>> {
@@ -63,6 +71,8 @@ async fn pending_places(pool: &Pool) -> sqlx::Result<Vec<Uuid>> {
             .from_as("dryer_settings", "d")
             .and_where(
                 Expr::col(("d", "tracking"))
+                    .or(Expr::col(("d", "ordered_inputs"))
+                        .and(Expr::col(("d", "input_review")).not()))
                     .or(Expr::exists(pending))
                     .or(Expr::exists(departed)),
             ),
@@ -76,17 +86,40 @@ pub(super) struct Settings {
     #[sqlx(flatten)]
     pub config: Config,
     pub detector: Json<Detector>,
+    #[sqlx(flatten)]
+    inputs: ordered::State,
+    pub input_review: bool,
 }
 
 pub(super) async fn advance(
     db: &mut Transaction<'_>,
     place: Uuid,
-    meter: MeterScope,
-) -> sqlx::Result<Detector> {
-    let settings = store::settings(db, place, Some(LockType::Update)).await?;
-    let Some(settings) = settings else {
-        return Ok(Detector::default());
+    meter: MeterScope<'_>,
+    outage: Outage,
+) -> Result<Detector, crate::Failure> {
+    let (detector, more) = page(db, place, meter, outage).await?;
+    if more {
+        // Only the worker may commit a partial drain.
+        return Err(crate::Failure::DryerRecovery);
+    }
+    Ok(detector)
+}
+
+async fn page(
+    db: &mut Transaction<'_>,
+    place: Uuid,
+    meter: MeterScope<'_>,
+    outage: Outage,
+) -> sqlx::Result<(Detector, bool)> {
+    let Some(settings) = store::settings(db, place, Some(LockType::Update)).await? else {
+        return Ok((Detector::default(), false));
     };
+    if settings.inputs.ordered_inputs != matches!(meter, MeterScope::Ordered(_)) {
+        return Err(sqlx::Error::Protocol("wrong dryer feed".into()));
+    }
+    if let MeterScope::Ordered(inputs) = meter {
+        return ordered::apply(db, place, settings, inputs, outage).await;
+    }
     let mut detector = settings.detector.0;
     let samples = drain_samples(db, place).await?;
     for sample in &samples {
@@ -108,7 +141,7 @@ pub(super) async fn advance(
         query_with,
         execute
     )?;
-    Ok(detector)
+    Ok((detector, false))
 }
 
 async fn drain_samples(db: &mut Transaction<'_>, place: Uuid) -> sqlx::Result<Vec<Sample>> {

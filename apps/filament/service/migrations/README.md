@@ -38,6 +38,12 @@ already has the pending table. On both engines only the Filament process drains
 `filament_notices`. These rows are temporary browser and WebSocket hints, not
 inventory history. Startup discards them before accepting subscribers.
 
+Version 3 adds [place channel assignments](postgres/0003_place_channels.sql)
+and the detector's input mode, checkpoint and review flag on
+[both engines](sqlite/0003_place_channels.sql). Existing settings keep the
+local inbox. The migration does not guess device or channel IDs from entity
+names, enable a provider or start another worker.
+
 Back up inventory independently of the Host. Keep pending samples, detector
 state and drying history together when backing up or restoring the Filament
 database. Never delete migration history to force a downgrade.

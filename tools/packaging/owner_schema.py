@@ -60,6 +60,7 @@ REMOVED = {
     "_filament_migrations",
     "_project_migrations",
 }
+MIGRATION_COUNTS = {"prism3d": 4, "machines": 6, "filament": 3, "projects": 3, "production": 1, "storage": 16}
 MIGRATION_COUNTS = {
     "prism3d": 4,
     "machines": 8,

@@ -25,6 +25,10 @@ pub enum Failure {
     Refused(String),
     /// The request clashes with what is stored. 409, with words the app can show.
     Conflict(String),
+    /// The worker has not reached the end of ordered input yet.
+    DryerRecovery,
+    /// The reviewed timer or detected activity is no longer current.
+    DryerSessionChanged,
     /// 409, identifying the settings list and, when still present, the entry that blocked a write.
     NetworkOverlap {
         code: OverlapCode,
@@ -87,6 +91,16 @@ impl IntoResponse for Failure {
             Self::Unreadable(status, message) => (status, message),
             Self::Refused(message) => (StatusCode::UNPROCESSABLE_ENTITY, message),
             Self::Conflict(message) => (StatusCode::CONFLICT, message),
+            Self::DryerRecovery => return coded(
+                StatusCode::CONFLICT,
+                "Dryer recovery is still in progress. Retry after it catches up.",
+                "dryer_recovery_in_progress",
+            ),
+            Self::DryerSessionChanged => return coded(
+                StatusCode::CONFLICT,
+                "This dryer's session changed. Reopen the dryer to check it.",
+                "dryer_session_changed",
+            ),
             Self::NetworkOverlap {
                 code,
                 overlap,

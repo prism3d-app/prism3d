@@ -96,7 +96,7 @@ async fn start(
 ) -> Result<(StatusCode, Json<serde_json::Value>), Failure> {
     let Json(plan) = form?;
     let source = sources.meter_source().await?;
-    let id = assisted::start(&state.pool, &place, plan, source.scope()).await?;
+    let id = assisted::start(&state.pool, &place, plan, source).await?;
     Ok((StatusCode::CREATED, Json(serde_json::json!({ "id": id }))))
 }
 
@@ -108,7 +108,7 @@ async fn finish(
 ) -> Result<StatusCode, Failure> {
     let Json(finish) = form?;
     let source = sources.meter_source().await?;
-    assisted::finish(&state.pool, &place, id, finish, source.scope()).await?;
+    assisted::finish(&state.pool, &place, id, finish, source).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -120,13 +120,7 @@ async fn list(
 ) -> Result<Json<store::Dryer>, Failure> {
     let source = sources.meter_source().await?;
     Ok(Json(
-        store::load(
-            &state.pool,
-            &place,
-            crate::access::admin(&headers),
-            source.scope(),
-        )
-        .await?,
+        store::load(&state.pool, &place, crate::access::admin(&headers), source).await?,
     ))
 }
 
