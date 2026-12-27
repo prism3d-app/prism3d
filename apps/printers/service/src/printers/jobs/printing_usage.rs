@@ -64,6 +64,11 @@ impl Jobs {
             pending.update.as_ref(),
         )
         .await?;
+        if pending.end.is_some()
+            && let Some(wakes) = &self.wakes
+        {
+            wakes.send_replace(());
+        }
         // A job closed without the printer saying how is not the one it reports now.
         self.ended = pending.end.map(|_| open.clone());
         self.open = None;

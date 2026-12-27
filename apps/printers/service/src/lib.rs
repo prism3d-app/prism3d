@@ -31,6 +31,7 @@ pub use home_assistant::{
     PowerCheck, PowerConnection, PowerDecision, PowerHoldError, PowerProvider, PowerSource,
     SourceConfiguration, power_source_bindings,
 };
+pub use printers::automation_jobs::AutomationJobs;
 pub use printers::print_records::RecordedPrints;
 pub use printers::print_records::archives as print_archives;
 pub use printers::usage::UsageFeed;

@@ -381,9 +381,10 @@ Library storage. Don't reuse old volumes or claims, edit SQLx histories or
 restore an old shared dump into an owner database.
 
 **Machines rollback boundary:** On SQLite and PostgreSQL, `prism3d migrate`
-or Workshop startup can record Machines migration 9 before the server is
-ready, even if no printer uses external power. A build that knows only
-migrations 1–8 refuses that database. If startup fails, keep the migrated
+or Workshop startup can record Machines migrations 9 (power labels) and
+10 (terminal job index) before the server is ready, even without external
+power or automation rules. A build that knows only migrations 1–9 refuses
+the new database. If startup fails, keep the migrated
 stores and recover forward with a compatible build. Do not remove the
 migration record or start a second printer owner. To return to the older
 build, first restore a verified, matching pre-upgrade backup of the stopped

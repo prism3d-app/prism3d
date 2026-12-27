@@ -35,6 +35,8 @@ common_tables! {
     "job_usage",
     "job_usage_evidence",
     "jobs",
+    "machine_job_changes",
+    "machine_job_streams",
     "machine_material_changes",
     "machine_material_stream",
     "machine_profile_preferences",

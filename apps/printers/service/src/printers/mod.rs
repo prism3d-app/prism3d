@@ -1,6 +1,7 @@
 //! Printers: their connections, what they report, how they are stored, and their API.
 
 mod access;
+pub(crate) mod automation_jobs;
 mod bambu;
 mod camera;
 mod changes;

@@ -13,9 +13,9 @@ mod webcams;
 #[cfg(test)]
 mod tests;
 
-pub(super) use connection::manual_for;
 pub(super) use connection::session_is_current;
 pub use connection::{Connection, connection, connections};
+pub(super) use connection::{job_binding, manual_for};
 pub use creation::NewPrinter;
 pub(super) use creation::prusalink_match;
 pub(super) use observation::{record_mode, reset_modes};
