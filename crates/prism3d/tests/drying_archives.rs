@@ -34,7 +34,7 @@ use prism3d_contracts::{
             TimeRange,
         },
     },
-    storage::objects_v1::{LocationId, bind_owner},
+    storage::objects_v1::{ByteRange, LocationId, StorageError, bind_owner},
 };
 use prism3d_observations::{
     GraphExpiry,
@@ -303,6 +303,93 @@ async fn the_journal_reopens_only_the_verified_session_after_pruning_and_restart
             );
         }
     }
+}
+
+#[tokio::test]
+async fn expiry_keeps_the_recorded_session_and_the_next_runs_pending_measurements() {
+    let workshop = Workshop::new().await;
+    let owners = workshop.open().await;
+    let recorder = ingest(&workshop, &owners).await;
+    let [first, next] = workshop.drain(&owners).await;
+    let location = owners
+        .storage
+        .register("primary", "Archives")
+        .await
+        .unwrap()
+        .id;
+    let (grant, access) = bind_owner(id(14));
+    let port = owners.storage.objects(access);
+    let archives = owners.observations.archives(&port, &grant);
+    let completed = DryingCapture::resolve(&owners.inventory, first)
+        .await
+        .unwrap()
+        .unwrap();
+    publish(&recorder, &archives, location, &completed, id(15)).await;
+    let objects = archives.published(id(15)).await.unwrap().objects;
+    archives.expire(id(15)).await.unwrap();
+    check_expired(&workshop, &owners, &archives, &completed).await;
+    assert_eq!(objects.len(), 2);
+    for reference in objects {
+        let range = ByteRange {
+            offset: 0,
+            length: reference.content.bytes,
+        };
+        assert_eq!(
+            port.open_range(&grant, reference, range).await.err(),
+            Some(StorageError::Missing)
+        );
+    }
+
+    // The second run has no frames yet. It must still seal from its own
+    // committed observations, even though it used the exact same series.
+    let interrupted = DryingCapture::resolve(&owners.inventory, next)
+        .await
+        .unwrap()
+        .unwrap();
+    publish(&recorder, &archives, location, &interrupted, id(16)).await;
+    let identity = workshop.identity.as_ref();
+    let verifier = interrupted.access(&owners.inventory, identity, id(16));
+    let reader = archives.reader(ResourceOwner::Filament, identity, &verifier, limits());
+    let pending = Request {
+        archive: id(16),
+        range: interrupted.range(),
+        series: completed.meters()[0].series,
+    };
+    let slice = reader.read(&workshop.admin, pending).await.unwrap();
+    assert_eq!(
+        slice.observations,
+        [
+            observation(pending.series, 80, Some(61.)),
+            observation(pending.series, 90, Some(50.)),
+        ]
+    );
+}
+
+async fn check_expired(
+    workshop: &Workshop,
+    owners: &Owners,
+    archives: &Archives<'_>,
+    completed: &DryingCapture,
+) {
+    let identity = workshop.identity.as_ref();
+    let verifier = completed.access(&owners.inventory, identity, id(15));
+    let reader = archives.reader(ResourceOwner::Filament, identity, &verifier, limits());
+    let request = Request {
+        archive: id(15),
+        series: completed.meters()[0].series,
+        range: completed.range(),
+    };
+    assert_eq!(
+        reader.read(&workshop.admin, request).await,
+        Err(ReadError::Expired)
+    );
+    assert_eq!(
+        DryingCapture::resolve(&owners.inventory, completed.session())
+            .await
+            .unwrap()
+            .as_ref(),
+        Some(completed)
+    );
 }
 
 #[tokio::test]

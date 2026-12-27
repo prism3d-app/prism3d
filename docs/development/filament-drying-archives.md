@@ -75,4 +75,7 @@ MACHINES_TEST_ENGINE=postgres python3 -B -m tools.ci.rust_postgres cargo test --
 The fixture supplies the bindings, detector settings and readings. The
 mounted Filament worker commits the sessions. The test composes the real
 recorder, managed Storage registry and authorized reader across restart
-and graph pruning. This is not provider rollout or installed verification.
+and graph pruning. It also expires a finalized archive before sealing the
+next run on the same meters. The old archive is unreadable, the original
+Filament evidence is unchanged and the pending readings still produce
+the next archive. This is not provider rollout or installed verification.
