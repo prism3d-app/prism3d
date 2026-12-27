@@ -65,9 +65,10 @@ pub trait ReclaimCoordinator: Send + Sync {
     fn fence(&self, target: ReclaimTarget) -> Operation<'_, Box<dyn ReclaimFence>>;
 
     /// An ordinary release fence never covers a transfer. Independently
-    /// prove the owner's committed handoff, the authoritative backing, and
-    /// the absence of protections on the selected physical version. For the
-    /// backing also require the committed final unlink and exact release.
+    /// prove the transfer outcome and the absence of protections on the
+    /// selected physical version. A switched source requires the committed
+    /// handoff and authoritative backing. Its backing and both parts of an
+    /// unswitched transfer require the committed final unlink and exact release.
     /// Exclude competing retirement of either version until the guard drops.
     fn fence_tier(
         &self,

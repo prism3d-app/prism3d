@@ -237,6 +237,19 @@ grant, transfer request and one explicit retirement decision:
 - `TierRetirement::Backing(release_id)` additionally requires confirmed
   source retirement and the matching logical release. A caller cannot use
   a release for a different version, even one with identical bytes.
+- If the final unlink won **before** switch, use
+  `TierRetirement::UnswitchedSource(release_id)` and, only after that
+  removal commits, `TierRetirement::Candidate(release_id)`. Each requires
+  its own decision for that physical object, the same exact release on
+  the publication and **no** backing ID. A successful switch rules out
+  both decisions. Do not switch, publish or abandon the private candidate
+  to recover capacity. `transfer_status` remains `Verified`, a receipt
+  for the original copy, not permission to resume it.
+
+Only a verified transfer can take either path. A reservation, an
+unconfirmed stage or a staged but unverified candidate leaves both charges
+in place. Report `Uncertain` rather than assuming no write is in flight
+or that the file can be adopted. There is no scan or automatic settlement.
 
 Each operation obtains a fresh `ReclaimCoordinator::fence_tier` and rechecks
 the journal under it. An ordinary release fence is insufficient. Both
@@ -246,9 +259,11 @@ Only the transaction that records completed removal credits that location.
 Keep the transfer and both write receipts for retries. Never infer a credit
 from a missing file, a switch, a policy change or the end of a snapshot.
 
-**No package enables physical removal.** Until the installation can prove
-independent restore history, owner decisions, transfers and snapshot holds,
-the default fence refuses cleanup. There is no bucket delete operation.
+**No package enables physical removal.** Keep it disabled until the
+installation can independently reconcile restore history, owner decisions,
+aliases, transfers and snapshot holds, and exclude readers, writers and
+late I/O through removal. The default fence refuses cleanup. There is no
+bucket delete operation.
 
 ### Running an owner’s tiering worker
 

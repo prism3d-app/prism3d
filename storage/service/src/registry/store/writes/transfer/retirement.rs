@@ -1,3 +1,4 @@
+use prism3d_contracts::storage::objects_v1::ReleaseId;
 use sea_query::UpdateStatement;
 
 use super::{
@@ -8,35 +9,44 @@ use super::{
 use crate::registry::TierRetirement;
 
 impl Transfer {
-    fn check_placement(&self) -> Result<(), StorageError> {
-        if !self.switched() {
-            return Err(StorageError::Conflict);
+    // The switch and final release serialize on the publication. Require
+    // the same outcome at admission, before unlink and when crediting.
+    fn required_binding(&self, part: TierRetirement) -> (Option<Uuid>, Option<ReleaseId>) {
+        let switched = Some(self.copy.object_id);
+        match part {
+            TierRetirement::Source => (switched, None),
+            TierRetirement::Backing(id) => (switched, Some(id)),
+            TierRetirement::UnswitchedSource(id) | TierRetirement::Candidate(id) => {
+                (None, Some(id))
+            }
         }
-        if self.source.reclaim != Reclaim::Retained
-            || self.copy.disposition != Disposition::Pending
-            || self.copy.state != State::Verified
-        {
-            return Err(StorageError::Uncertain);
-        }
-        Ok(())
     }
 
     pub(in crate::registry) fn retiring(
         &self,
         part: TierRetirement,
     ) -> Result<(&Write, Reclaim), StorageError> {
-        self.check_placement()?;
-        match part {
-            TierRetirement::Source => Ok((&self.source, self.source_reclaim)),
-            TierRetirement::Backing(id) => {
-                if self.source.release_id != Some(id.into())
-                    || self.source_reclaim != Reclaim::Removed
-                {
-                    return Err(StorageError::Conflict);
-                }
-                Ok((&self.copy, self.backing_reclaim))
-            }
+        let (backing, release) = self.required_binding(part);
+        if self.source.backing_object_id != backing
+            || release.is_some_and(|id| self.source.release_id != Some(id.into()))
+        {
+            return Err(StorageError::Conflict);
         }
+        // A reservation, unresolved stage or staged write has no verified
+        // transfer receipt. Do not infer completion or refund either charge.
+        if self.source.reclaim != Reclaim::Retained
+            || self.copy.disposition != Disposition::Pending
+            || self.copy.state != State::Verified
+        {
+            return Err(StorageError::Uncertain);
+        }
+        if part.is_source() {
+            return Ok((&self.source, self.source_reclaim));
+        }
+        if self.source_reclaim != Reclaim::Removed {
+            return Err(StorageError::Conflict);
+        }
+        Ok((&self.copy, self.backing_reclaim))
     }
 
     // A policy may change after a switch. The immutable transfer, both
@@ -47,20 +57,25 @@ impl Transfer {
         part: TierRetirement,
         next: Reclaim,
     ) -> Result<UpdateStatement, StorageError> {
+        let (binding, release) = self.required_binding(part);
         let mut source = Query::select();
         source
             .column("object_id")
             .from(WRITES)
             .and_where(verified(&self.source))
             .and_where(Disposition::Published.predicate())
-            .and_where(Expr::col("backing_object_id").eq(self.copy.object_id))
+            .and_where(match binding {
+                Some(id) => Expr::col("backing_object_id").eq(id),
+                None => Expr::col("backing_object_id").is_null(),
+            })
             .and_where(Expr::col("reclaim").eq(Reclaim::Retained as i16));
-        let column = match part {
-            TierRetirement::Source => "source_reclaim",
-            TierRetirement::Backing(id) => {
-                source.and_where(Expr::col("release_id").eq(Uuid::from(id)));
-                "backing_reclaim"
-            }
+        if let Some(id) = release {
+            source.and_where(Expr::col("release_id").eq(Uuid::from(id)));
+        }
+        let column = if part.is_source() {
+            "source_reclaim"
+        } else {
+            "backing_reclaim"
         };
         let backing = Query::select()
             .column("object_id")
@@ -100,9 +115,10 @@ impl Store {
                 return Err(StorageError::Uncertain);
             }
         });
-        match part {
-            TierRetirement::Source => transfer.source_reclaim = Reclaim::Removing,
-            TierRetirement::Backing(_) => transfer.backing_reclaim = Reclaim::Removing,
+        if part.is_source() {
+            transfer.source_reclaim = Reclaim::Removing;
+        } else {
+            transfer.backing_reclaim = Reclaim::Removing;
         }
         Ok(())
     }

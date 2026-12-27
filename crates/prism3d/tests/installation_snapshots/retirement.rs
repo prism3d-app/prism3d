@@ -214,18 +214,16 @@ async fn a_competing_permit_prevents_switching_a_verified_copy() {
     );
 }
 
-#[tokio::test]
-async fn source_and_final_backing_require_separate_decisions_and_refund_each_charge_once() {
-    use TierRetirement::{Backing, Source};
-    let w = Workshop::new().await;
-    let _client = w.connect();
-    let (request, destination) = prepare_transfer(&w).await;
-    let storage = w.installation.storage();
-    let original = target(&w).await;
-    let (grant, access) = bind_owner(original.owner);
-    let objects = storage.objects(access);
-    let retire = |part| objects.reclaim_tier_local(&grant, request, part);
-    w.archive.copy_transfer(storage, request).await.unwrap();
+async fn verified_target(
+    w: &Workshop,
+    original: ReclaimTarget,
+    part: TierRetirement,
+) -> TierReclaimTarget {
+    let (request, destination) = prepare_transfer(w).await;
+    w.archive
+        .copy_transfer(w.installation.storage(), request)
+        .await
+        .unwrap();
     let path = w.files.path().join("archive");
     let backing = path
         .read_dir()
@@ -239,7 +237,7 @@ async fn source_and_final_backing_require_separate_decisions_and_refund_each_cha
         })
         .unwrap()
         .into();
-    let target = TierReclaimTarget {
+    TierReclaimTarget {
         lineage: original.lineage,
         owner: original.owner,
         request,
@@ -247,8 +245,27 @@ async fn source_and_final_backing_require_separate_decisions_and_refund_each_cha
         source: original.location,
         destination,
         backing,
-        part: Source,
-    };
+        part,
+    }
+}
+
+#[tokio::test]
+async fn source_and_final_backing_require_separate_decisions_and_refund_each_charge_once() {
+    use TierRetirement::{Backing, Source};
+    let w = Workshop::new().await;
+    let _client = w.connect();
+    let storage = w.installation.storage();
+    let original = target(&w).await;
+    let target = verified_target(&w, original, Source).await;
+    let TierReclaimTarget {
+        request,
+        destination,
+        backing,
+        ..
+    } = target;
+    let (grant, access) = bind_owner(original.owner);
+    let objects = storage.objects(access);
+    let retire = |part| objects.reclaim_tier_local(&grant, request, part);
     let select = async |physical, decision| {
         w.supervisor.record.write().await.decision = Some((physical, point().history, decision));
     };
@@ -307,7 +324,7 @@ impl Catalog {
             .unwrap()
             .rows_affected(),
             Self::Postgres(pool) => sqlx::raw_sql(
-                "create function skip_credit() returns trigger language plpgsql as $$
+                "create or replace function skip_credit() returns trigger language plpgsql as $$
                  begin return null; end; $$;
                  create trigger stop_credit before update of charged_bytes on storage_locations
                  for each row execute function skip_credit();",
@@ -333,6 +350,141 @@ impl Catalog {
                 .rows_affected(),
         };
     }
+}
+
+async fn retire(w: &Workshop, target: TierReclaimTarget) -> Result<(), StorageError> {
+    let (grant, access) = bind_owner(target.owner);
+    w.installation
+        .storage()
+        .objects(access)
+        .reclaim_tier_local(&grant, target.request, target.part)
+        .await
+}
+
+#[tokio::test]
+async fn expiry_before_switch_preserves_the_original_pin_and_its_reader_across_restart() {
+    let mut w = Workshop::new().await;
+    let client = w.connect();
+    let original = target(&w).await;
+    let part = TierRetirement::UnswitchedSource(original.release.id);
+    let transfer = verified_target(&w, original, part).await;
+    let storage = w.installation.storage();
+    let (manifest, ()) = cut_before(&w, &client, point(), w.archive.unlink(storage)).await;
+    assert_eq!(manifest.objects().collect::<Vec<_>>(), [w.archive.pin]);
+    assert!(matches!(
+        w.archive.switch_transfer(storage, transfer.request).await,
+        Err(ArchiveError::Expired)
+    ));
+    drop(client);
+    w.restart_storage().await;
+    let client = w.connect();
+    let (grant, access) = bind_owner(original.owner);
+    let objects = w.installation.storage().objects(access);
+    assert_eq!(
+        objects.switch_transfer(&grant, transfer.request).await,
+        Err(StorageError::Missing)
+    );
+    assert_eq!(
+        objects.transfer_status(&grant, transfer.request).await,
+        Ok(TransferStatus::Verified)
+    );
+    let object = transfer.request.reference.object;
+    let decide = async |decision| {
+        w.supervisor.record.write().await.decision = Some((object, point().history, decision));
+    };
+    decide(Decision::Retired(transfer)).await;
+    assert_eq!(retire(&w, transfer).await, Err(StorageError::Uncertain));
+    let reader = client.open(Artifact::Object(w.archive.pin)).await.unwrap();
+    let release = client.grant(HandoffAction::Release);
+    client.port.release(&release, point()).await.unwrap();
+    assert_eq!(retire(&w, transfer).await, Err(StorageError::Unavailable));
+    w.archive.check(&copy(reader).await);
+    decide(Decision::Released(original)).await;
+    assert_eq!(retire(&w, transfer).await, Err(StorageError::Uncertain));
+    decide(Decision::Retired(TierReclaimTarget {
+        backing: Uuid::new_v4().into(),
+        ..transfer
+    }))
+    .await;
+    assert_eq!(retire(&w, transfer).await, Err(StorageError::Uncertain));
+    assert_eq!(charge(&w, transfer.source).await, 4096);
+    assert_eq!(charge(&w, transfer.destination).await, 4096);
+    decide(Decision::Retired(transfer)).await;
+    let writer = w.installation.writer(point().history).await.unwrap();
+    assert_eq!(retire(&w, transfer).await, Err(StorageError::Conflict));
+    drop(writer);
+    retire(&w, transfer).await.unwrap();
+    assert_eq!(charge(&w, transfer.source).await, 0);
+    assert_eq!(charge(&w, transfer.destination).await, 4096);
+}
+
+#[tokio::test]
+async fn each_unswitched_unlink_needs_fresh_evidence_to_finish_interrupted_credit() {
+    let mut w = Workshop::new().await;
+    let mut client = w.connect();
+    let original = target(&w).await;
+    let part = TierRetirement::UnswitchedSource(original.release.id);
+    let source = verified_target(&w, original, part).await;
+    let candidate = TierReclaimTarget {
+        part: TierRetirement::Candidate(original.release.id),
+        ..source
+    };
+    w.archive.unlink(w.installation.storage()).await;
+    for (target, object, location, directory) in [
+        (
+            source,
+            original.release.reference.object,
+            source.source,
+            "objects",
+        ),
+        (
+            candidate,
+            candidate.backing,
+            candidate.destination,
+            "archive",
+        ),
+    ] {
+        let file = w
+            .files
+            .path()
+            .join(directory)
+            .join(format!(".prism3d-stage-{}", Uuid::from(object)));
+        assert_eq!(
+            tokio::fs::read(&file).await.unwrap(),
+            w.archive.chunk.bytes()
+        );
+        assert_eq!(retire(&w, target).await, Err(StorageError::Uncertain));
+        let decision = Decision::Retired(target);
+        w.supervisor.record.write().await.decision = Some((object, point().history, decision));
+        w.catalog.interrupt_credit().await;
+        assert_eq!(retire(&w, target).await, Err(StorageError::Uncertain));
+        assert!(!tokio::fs::try_exists(&file).await.unwrap());
+        assert_eq!(charge(&w, location).await, 4096);
+        drop(client);
+        w.catalog.resume_credit().await;
+        w.restart_storage().await;
+        client = w.connect();
+        let mut stale = point().history;
+        stale.timeline = Uuid::new_v4().into();
+        w.supervisor.record.write().await.decision = Some((object, stale, decision));
+        assert_eq!(retire(&w, target).await, Err(StorageError::Uncertain));
+        assert_eq!(charge(&w, location).await, 4096);
+        w.supervisor.record.write().await.decision = Some((object, point().history, decision));
+        retire(&w, target).await.unwrap();
+        retire(&w, target).await.unwrap();
+        assert_eq!(charge(&w, location).await, 0);
+    }
+    let (grant, access) = bind_owner(original.owner);
+    let objects = w.installation.storage().objects(access);
+    objects.release(&grant, original.release).await.unwrap();
+    assert_eq!(
+        objects.transfer_status(&grant, source.request).await,
+        Ok(TransferStatus::Verified)
+    );
+    assert_eq!(
+        objects.publish(&grant, source.request.id).await,
+        Err(StorageError::Conflict)
+    );
 }
 
 #[tokio::test]

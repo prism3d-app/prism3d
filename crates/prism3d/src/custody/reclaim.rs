@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use prism3d_contracts::snapshots_v1::Module;
 use prism3d_contracts::storage::objects_v1::{ObjectId, Operation, OwnerId, StorageError};
 use prism3d_storage::registry::{
-    ReclaimCoordinator, ReclaimFence, ReclaimTarget, TierReclaimTarget, TierRetirement,
+    ReclaimCoordinator, ReclaimFence, ReclaimTarget, TierReclaimTarget,
 };
 use tokio::sync::OwnedRwLockWriteGuard;
 use uuid::Uuid;
@@ -105,9 +105,10 @@ impl<W: Witness> ReclaimCoordinator for Reclaimer<W> {
         target: TierReclaimTarget,
     ) -> Operation<'_, Box<dyn ReclaimFence<TierReclaimTarget>>> {
         Box::pin(async move {
-            let physical = match target.part {
-                TierRetirement::Source => target.request.reference.object,
-                TierRetirement::Backing(_) => target.backing,
+            let physical = if target.part.is_source() {
+                target.request.reference.object
+            } else {
+                target.backing
             };
             self.protect(
                 target.owner,
