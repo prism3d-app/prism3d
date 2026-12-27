@@ -3,7 +3,7 @@
 use std::{num::NonZeroU16, path::Path, time::Duration};
 
 use axum::{Json, Router, http::HeaderMap, routing::get};
-use chrono::{TimeDelta, Utc};
+use chrono::TimeDelta;
 use printer_service::{
     database::Engine,
     print_archives::{PrintArchives, PrintAttempt, PrintOutcome, TerminalPrint},
@@ -26,7 +26,7 @@ use prism3d_contracts::{
 use prism3d_observations::{
     GraphExpiry,
     archive::{Archives, Attempt, Outcome, ReadLimits, Session},
-    capture::{ArchivePolicy, Sealed},
+    capture::{ArchivePolicy, Recorder, Sealed},
 };
 use prism3d_storage::registry::LocalRegistry;
 use serde_json::json;
@@ -132,22 +132,33 @@ async fn run(w: &Workshop, device: &watch::Sender<Report>, machine: MachineId, f
 
 const ARCHIVE: Uuid = Uuid::from_u128(901);
 
-async fn recover(w: &Workshop, terminal: TerminalPrint, location: LocationId) -> Option<Sealed> {
+async fn restart_recorder(w: &Workshop, last: TerminalPrint) -> Recorder {
     let owner = w.reopen().await;
     let mut capture = owner
         .recorder(w.app.state.identity.clone(), NonZeroU16::MIN)
         .await
         .unwrap();
-    let attempt = terminal.attempt;
-    let scope = attempt.binding;
+    let scope = last.attempt.binding;
     let consumer = Consumer {
         scope,
         requirements: vec![],
     };
+    // The final idle poll closed this job. Resume after that commit, not
+    // relative to the wall clock or the earlier job being recovered.
+    let resume = last.ended_at + TimeDelta::seconds(1);
     capture
-        .register(scope.series, vec![consumer], Phase::Idle, Utc::now())
+        .register(scope.series, vec![consumer], Phase::Idle, resume)
         .await
         .unwrap();
+    capture
+}
+
+async fn recover(
+    capture: &Recorder,
+    terminal: TerminalPrint,
+    location: LocationId,
+) -> Option<Sealed> {
+    let attempt = terminal.attempt;
     let policy = ArchivePolicy {
         location,
         outcomes: [Outcome::Interrupted].into(),
@@ -163,7 +174,7 @@ async fn recover(w: &Workshop, terminal: TerminalPrint, location: LocationId) ->
                 target: attempt.target,
             },
             attempt.started_at,
-            &[scope],
+            &[attempt.binding],
             policy,
         )
         .unwrap();
@@ -200,7 +211,13 @@ async fn registry(root: &Path, database: Option<&test_support::Postgres>) -> Loc
     LocalRegistry::sqlite(pool, roots).await.unwrap()
 }
 
-async fn publish(w: &Workshop, storage: &LocalRegistry, cancelled: TerminalPrint, run: &Run) {
+async fn publish(
+    w: &Workshop,
+    storage: &LocalRegistry,
+    cancelled: TerminalPrint,
+    run: &Run,
+    last: TerminalPrint,
+) {
     let location = storage.register("local", "Archives").await.unwrap().id;
     assert_eq!(cancelled.record, None);
     let owner = PrintArchives::new(w.db.pool.clone());
@@ -216,8 +233,9 @@ async fn publish(w: &Workshop, storage: &LocalRegistry, cancelled: TerminalPrint
         access.authorize(&caller, request).await,
         Err(IdentityError::Forbidden)
     );
-    assert!(recover(w, cancelled, location).await.is_none());
-    let sealed = recover(w, run.terminal, location).await.unwrap();
+    let capture = restart_recorder(w, last).await;
+    assert!(recover(&capture, cancelled, location).await.is_none());
+    let sealed = recover(&capture, run.terminal, location).await.unwrap();
     let (grant, access) = bind_owner(Uuid::from_u128(902).into());
     let port = storage.objects(access);
     let archives = w.owner.archives(&port, &grant);
@@ -400,11 +418,13 @@ async fn binding_loss(w: &Workshop, access: &dyn ArchiveAccess, caller: &Caller,
 
 #[tokio::test]
 async fn only_the_qualified_external_job_reopens_its_own_capture_after_restart() {
-    let w = Workshop::archiving().await;
+    let mut w = Workshop::archiving().await;
     let (device, report) = watch::channel(("standby", 0.0, 25.0));
     let address = common::serve_fake(printer(report)).await;
     let id = Uuid::parse_str(&add(&w.app, &address).await).unwrap();
     let cancelled = run(&w, &device, id.into(), 0.0).await;
+    w.app.state.printer.sessions().stop(id);
+    w.restart().await;
     let qualified = run(&w, &device, id.into(), 1.0).await;
     let other = run(&w, &device, id.into(), 2.0).await;
     w.app.state.printer.sessions().stop(id);
@@ -417,7 +437,7 @@ async fn only_the_qualified_external_job_reopens_its_own_capture_after_restart()
         Engine::Sqlite => None,
     };
     let storage = registry(&root, database.as_ref()).await;
-    publish(&w, &storage, cancelled.terminal, &qualified).await;
+    publish(&w, &storage, cancelled.terminal, &qualified, other.terminal).await;
     drop(storage);
 
     let storage = registry(&root, database.as_ref()).await;
