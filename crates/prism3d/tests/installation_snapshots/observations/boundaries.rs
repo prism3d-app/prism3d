@@ -31,11 +31,9 @@ async fn read_pin(client: &Client, key: SnapshotKey, pin: ObjectPin) -> Vec<u8> 
 
 async fn move_archive(w: &Workshop) -> ObjectPin {
     let (request, destination) = retirement::prepare_transfer(w).await;
-    let (grant, access) = bind_owner(w.archive.pin.version.owner);
     let storage = w.installation.storage();
-    let port = storage.objects(access);
-    port.copy_transfer(&grant, request).await.unwrap();
-    port.switch_transfer(&grant, request).await.unwrap();
+    w.archive.copy_transfer(storage, request).await;
+    w.archive.switch_transfer(storage, request).await;
     w.archive.check_live(storage).await;
     ObjectPin {
         location: destination,
@@ -174,6 +172,10 @@ async fn interrupt_finalization(
         panic!("expected one published Storage frame")
     };
     assert_eq!(first.content, chunks[0].content());
+    assert!(matches!(
+        w.archive.owner.authorize_transfer(ID, 0, first).await,
+        Err(ArchiveError::Pending)
+    ));
     settings
         .edit_capacity(&caller, location, revision, CapacityEdit::QuotaBytes(None))
         .await
