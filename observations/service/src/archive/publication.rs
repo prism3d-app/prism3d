@@ -1,6 +1,7 @@
 //! A verified Storage write is not an archive until the owner links every
 //! frame. No session row is ever built by listing a Storage location.
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     observations::measurements_v1::Observation,
     storage::objects_v1::{
@@ -233,11 +234,37 @@ impl Archives<'_> {
     /// # Errors
     /// Refuses an uncommitted selection. Retry Storage errors with the same ID.
     pub async fn expire(&self, id: Uuid) -> Result<(), ArchiveError> {
-        let published = self.owner.store.unlink_archive(id).await?;
+        self.expire_one(id, None).await
+    }
+
+    /// Run one maintenance step with a trusted UTC cutoff. Process one
+    /// finalized archive due at or before `now`, otherwise resume one
+    /// unconfirmed release (including explicit expiry). `None` means idle
+    /// at this snapshot, not that no archive will become due later.
+    ///
+    /// # Errors
+    /// Stop on failed verification or Storage errors. A committed unlink
+    /// remains discoverable until every release has been acknowledged.
+    pub async fn expire_due(&self, now: DateTime<Utc>) -> Result<Option<Uuid>, ArchiveError> {
+        let Some(id) = self.owner.store.next_expiry(now).await? else {
+            return Ok(None);
+        };
+        self.expire_one(id, Some(now)).await?;
+        Ok(Some(id))
+    }
+
+    async fn expire_one(
+        &self,
+        id: Uuid,
+        cutoff: Option<DateTime<Utc>>,
+    ) -> Result<(), ArchiveError> {
+        let Some(published) = self.owner.store.unlink_archive(id, cutoff).await? else {
+            return Ok(());
+        };
         for reference in published.objects {
             self.release(reference).await?;
         }
-        Ok(())
+        self.owner.store.confirm_release(id).await
     }
 
     pub(super) async fn release(&self, reference: ObjectRef) -> Result<(), ArchiveError> {

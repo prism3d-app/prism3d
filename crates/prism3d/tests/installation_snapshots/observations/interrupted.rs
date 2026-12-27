@@ -78,6 +78,7 @@ async fn interrupt(stores: &Stores, chunk: &Chunk) -> WriteRequest {
             recorded_at: rows[0].observed_at,
         }),
         outcome: Outcome::Interrupted,
+        expires_at: None,
         location,
         frames: vec![chunk.frame()],
         gaps: vec![],

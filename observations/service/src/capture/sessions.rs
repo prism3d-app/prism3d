@@ -33,7 +33,23 @@ pub struct ArchivePolicy {
     pub location: LocationId,
     pub outcomes: HashSet<Outcome>,
     pub pre_event: Option<TimeDelta>,
+    /// Positive time to retain after the confirmed end, independent of graph history.
+    pub retention: Option<TimeDelta>,
     pub max_records: NonZeroU32,
+}
+
+impl ArchivePolicy {
+    fn check(&self) -> Result<(), ArchiveError> {
+        if self.max_records.get() > MAX_INPUTS
+            || self.retention.is_some_and(|span| span <= TimeDelta::zero())
+            || self
+                .pre_event
+                .is_some_and(|span| span <= TimeDelta::zero() || span > MAX_SPAN)
+        {
+            return Err(ArchiveError::Invalid);
+        }
+        Ok(())
+    }
 }
 
 /// Process-local evidence, not a durable session, grant or Storage reference.
@@ -97,11 +113,8 @@ impl Recorder {
         scopes: &[BindingScope],
         policy: ArchivePolicy,
     ) -> Result<Provisional, ArchiveError> {
-        if self.pending.is_some()
-            || id.is_nil()
-            || !(1..=MAX_CHANNELS).contains(&scopes.len())
-            || policy.max_records.get() > MAX_INPUTS
-        {
+        policy.check()?;
+        if self.pending.is_some() || id.is_nil() || !(1..=MAX_CHANNELS).contains(&scopes.len()) {
             return Err(ArchiveError::Invalid);
         }
         let prefix = prefix(start, policy.pre_event)?;
@@ -151,6 +164,11 @@ impl Recorder {
             return Ok(None);
         }
         let range = TimeRange::new(provisional.start, end).ok_or(ArchiveError::Invalid)?;
+        let expires_at = provisional
+            .policy
+            .retention
+            .map(|span| end.checked_add_signed(span).ok_or(ArchiveError::Invalid))
+            .transpose()?;
         let mut gaps = Vec::new();
         let mut scopes = Vec::new();
         let mut remaining = usize::try_from(provisional.policy.max_records.get())?;
@@ -181,6 +199,7 @@ impl Recorder {
         let plan = Plan {
             session,
             outcome,
+            expires_at,
             location: provisional.policy.location,
             frames: Vec::new(),
             gaps,
@@ -200,9 +219,6 @@ fn prefix(
     let Some(span) = duration else {
         return Ok(None);
     };
-    if span > MAX_SPAN || span <= TimeDelta::zero() {
-        return Err(ArchiveError::Invalid);
-    }
     let from = start
         .checked_sub_signed(span)
         .ok_or(ArchiveError::Invalid)?;

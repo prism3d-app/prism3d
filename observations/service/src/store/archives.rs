@@ -1,7 +1,10 @@
 //! Immutable publication intents. Storage I/O never holds an owner transaction.
 
+mod expiry;
+
 use std::collections::{BTreeMap, HashSet};
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::{snapshots_v1::SnapshotError, storage::objects_v1::ObjectRef};
 use prism3d_snapshots::View;
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query, SelectStatement};
@@ -23,6 +26,9 @@ struct Row {
     attempts: String,
     objects: Option<String>,
     expired: bool,
+    expires_seconds: Option<i64>,
+    expires_nanos: Option<i32>,
+    release_confirmed: bool,
 }
 
 fn rows() -> SelectStatement {
@@ -36,9 +42,22 @@ fn rows() -> SelectStatement {
             "attempts",
             "objects",
             "expired",
+            "expires_seconds",
+            "expires_nanos",
+            "release_confirmed",
         ])
         .from(ARCHIVES)
         .take()
+}
+
+fn deadline(at: Option<DateTime<Utc>>) -> Result<(Option<i64>, Option<i32>), ArchiveError> {
+    Ok(match at {
+        Some(at) => (
+            Some(at.timestamp()),
+            Some(at.timestamp_subsec_nanos().try_into()?),
+        ),
+        None => (None, None),
+    })
 }
 
 impl Row {
@@ -47,6 +66,7 @@ impl Row {
         if self.version != 1
             || plan.check()? != self.id
             || plan.session.identity() != (self.kind.as_str(), self.session_id)
+            || deadline(plan.expires_at)? != (self.expires_seconds, self.expires_nanos)
         {
             return Err(ArchiveError::Invalid);
         }
@@ -127,15 +147,26 @@ impl Store {
     pub(crate) async fn prepare_archive(&self, plan: &Plan) -> Result<(), ArchiveError> {
         let id = plan.check()?;
         let (kind, session) = plan.session.identity();
+        let (seconds, nanos) = deadline(plan.expires_at)?;
         let insert = Query::insert()
             .into_table(ARCHIVES)
-            .columns(["id", "kind", "session_id", "version", "plan"])
+            .columns([
+                "id",
+                "kind",
+                "session_id",
+                "version",
+                "plan",
+                "expires_seconds",
+                "expires_nanos",
+            ])
             .values_panic([
                 id.into(),
                 kind.into(),
                 session.into(),
                 1.into(),
                 serde_json::to_string(plan)?.into(),
+                seconds.into(),
+                nanos.into(),
             ])
             .on_conflict(OnConflict::new().do_nothing().to_owned())
             .take();
@@ -270,27 +301,6 @@ impl Store {
         }
         tx.commit().await?;
         Ok(())
-    }
-
-    pub(crate) async fn unlink_archive(&self, id: Uuid) -> Result<Published, ArchiveError> {
-        let unlink = Query::update()
-            .table(ARCHIVES)
-            .value("expired", true)
-            .and_where(Expr::col("id").eq(id))
-            .and_where(Expr::col("objects").is_not_null())
-            .take();
-        let mut tx = self.begin(Mode::Write).await?;
-        with_backend!(&mut tx, |conn, builder| {
-            execute!(*conn, builder, unlink)
-        });
-        let saved = find(&mut tx, id).await?;
-        // A finalizer may have committed after a zero-row UPDATE on Postgres.
-        if !saved.expired {
-            return Err(ArchiveError::Pending);
-        }
-        let published = saved.publication()?;
-        tx.commit().await?;
-        Ok(published)
     }
 }
 

@@ -12,6 +12,8 @@ use prism3d_observations::archive::{
 };
 use std::{collections::HashMap, io::Read, sync::Mutex};
 
+#[path = "archives/expiry.rs"]
+mod expiry;
 #[path = "archives/reads.rs"]
 mod reads;
 
@@ -50,12 +52,22 @@ fn plan() -> Plan {
     Plan {
         session: Session::drying(Uuid::from_u128(12), Uuid::from_u128(11).into()),
         outcome: Outcome::Interrupted,
+        expires_at: None,
         location: Uuid::from_u128(13).into(),
         frames: vec![chunk(0).frame(), chunk(1).frame()],
         gaps: vec![Gap {
             over: TimeRange::new(at(120), at(200)).unwrap(),
             reason: GapReason::Disabled,
         }],
+    }
+}
+
+pub(super) fn scheduled(id: Uuid, due: Option<DateTime<chrono::Utc>>) -> Plan {
+    Plan {
+        session: Session::drying(id, Uuid::from_u128(11).into()),
+        expires_at: due,
+        frames: vec![frame(id, 0).frame(), frame(id, 1).frame()],
+        ..plan()
     }
 }
 
@@ -250,11 +262,18 @@ async fn invalid_frames(archives: &Archives<'_>, mut selected: Plan) {
 #[derive(Default)]
 pub(super) struct Objects(Mutex<State>);
 
+impl Objects {
+    pub(super) fn releases(&self) -> Vec<storage::ReleaseRequest> {
+        self.0.lock().unwrap().releases.clone()
+    }
+}
+
 #[derive(Default)]
 struct State {
     writes: HashMap<WriteId, (WriteRequest, WriteStatus)>,
     data: HashMap<WriteId, Vec<u8>>,
     released: HashMap<storage::ReleaseId, ObjectRef>,
+    releases: Vec<storage::ReleaseRequest>,
     fault: Option<Fault>,
     opens: Vec<ObjectRef>,
     pause: Option<std::sync::Arc<reads::Pause>>,
@@ -273,6 +292,7 @@ enum Fault {
     Short,
     Extra,
     ReleaseReply,
+    LostReplyFor(ObjectRef),
 }
 
 struct Bytes(std::io::Cursor<Vec<u8>>);
@@ -436,9 +456,12 @@ impl ManagedObjects for Objects {
     ) -> Operation<'a, ()> {
         Box::pin(async move {
             let mut db = self.0.lock().unwrap();
+            db.releases.push(request);
             let saved = db.released.entry(request.id).or_insert(request.reference);
             assert_eq!(*saved, request.reference);
-            if db.fault == Some(Fault::ReleaseReply) {
+            if db.fault == Some(Fault::ReleaseReply)
+                || db.fault == Some(Fault::LostReplyFor(request.reference))
+            {
                 return Err(StorageError::Uncertain);
             }
             Ok(())
