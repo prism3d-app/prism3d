@@ -53,7 +53,7 @@ This is the initial deployment model, not a ban on future network adapters. A fu
 | Automations | No separate release | Rule editor, safe preview and execution history | Only capabilities used by a rule |
 | Settings | Included in every release | Common and contributed settings screens | Only the sections that apply |
 
-For example, Filament by Prism3D registers the host, Storage, Observations and Filament. It starts no machine sessions or production workers. The full bundle registers Storage and Observations once each for all apps. An omitted module has no routes, subscriptions or database to initialize. A configured module that fails is unavailable, not absent: report the failure and do not silently change the release or bypass a required check.
+For example, Filament by Prism3D registers the host, Storage, Observations, Filament and Automations. It starts no machine sessions or production workers. The full bundle registers Storage and Observations once each for all apps. An omitted module has no routes, subscriptions or database to initialize. A configured module that fails is unavailable, not absent: report the failure and do not silently change the release or bypass a required check.
 
 ### The host
 
@@ -80,7 +80,7 @@ FDM printing is the only process in scope. Keep machine availability and job out
 
 ### Storage and events
 
-The host, Storage, Observations, Machines, Filament, Projects and Production each own a database and a [published contract](0021-public-filament-api.md). Settings owns no database. Each owner defaults to SQLite and can opt into Postgres independently. Sharing a process does not permit sharing a schema, database connection, transaction, query, migration or foreign key. Store external IDs and handle missing records after a restore ([ADR 0007](0007-schema-migrations.md)).
+The host, Storage, Observations, Machines, Filament, Projects, Production and Automations each own a database and a [published contract](0021-public-filament-api.md). Settings owns no database. Each owner defaults to SQLite and can opt into Postgres independently. Sharing a process does not permit sharing a schema, database connection, transaction, query, migration or foreign key. Store external IDs and handle missing records after a restore ([ADR 0007](0007-schema-migrations.md)).
 
 The read-only [filament catalog](0018-published-filament-catalog.md) is not an app database. Managed file bytes are separate from the domain records that reference them. A standalone release can use Storage without installing Projects.
 
@@ -110,9 +110,21 @@ Preserve the existing [dryer recovery behavior](../development/README.md#home-as
 
 #### User-defined automations
 
-**Automations is part of [Milestone 1](https://github.com/prism3d-app/prism3d/issues/585)**, including the runtime, editor, safe preview and execution history. A rule has a trigger, optional conditions and an action. For example, a person can request a notification when a drying session completes. Filament decides when the session is complete; the rule consumes that fact rather than interpreting watts a second time. Built-in behavior must work without the rule editor or any user-defined rules.
+**Automations owns workshop rules and runs them in process.** Register one `apps/automations/service/` library alongside its [Lit app](0008-frontend-composition.md) in the [selected releases](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). A browser edits and inspects rules, never schedules them. Putting rules in the triggering domain would split one run across several stores; putting them in Host would make sign-in responsible for execution.
 
-Rules use published contracts, not provider-specific entity names, database tables or arbitrary device commands. The module receiving an action checks authority and safety. No rule bypasses [print confirmation](0009-sliced-file-event.md#dispatch-requires-confirmation). The release matrix for standalone products and ownership of persisted rules and run history must be settled within Milestone 1.
+In [Milestone 1](https://github.com/prism3d-app/prism3d/issues/585), a rule has a trigger, optional conditions and one action: notify a [configured destination](0011-settings.md#notification-delivery). A machine job comes from Machines, a completed drying session from Filament, and a bound reading from Observations. A drying rule consumes the session, not a second interpretation of watts. Manual entries, assisted timers, automatic detection and spool history stay in Filament. No scripts, arbitrary addresses, outlet commands, dryer operation or print starts are rule actions.
+
+**Authority.** Follow [workshop permissions](../development/workshop-permissions.md). An Admin manages, previews and enables shared rules. Record the enabling profile and grant revision with the rule revision, never a session or proof. A worker uses a scoped background grant. Host must verify the enabling grant is still current and each owner must authorize the exact resource, binding or destination. Before sending, check that the same rule revision is still enabled and order the final checks against revocation and reconfiguration. If any check fails or cannot be verified, stop only the affected rule. Never transfer authority to a replacement profile or target.
+
+**Scheduling and recovery.** Follow the [recovery rules for recorded facts](#when-an-app-is-absent-or-restored). Start each rule revision when enabled, not at the beginning of retained history. In one Automations transaction record the input identity and revision, cursor, condition progress, pending deadline and any run or action intent. A duplicate cannot create another run. A correction updates the evidence without repeating a completed action.
+
+For “above 50 W for five minutes”, persist when qualifying evidence began and when to check again. On startup and at the deadline, catch up before evaluating. Elapsed time alone never establishes continuity. Require fresh, ordered [inputs](0013-sampled-readings.md#inputs-to-automations) covering the interval. An outage breaks it; disabled or insufficient capture makes the condition unavailable. Do not turn capture on, backfill the gap or use graph averages. Disabling or revising the rule invalidates its outstanding timers. Bound concurrent work and retries; action results do not trigger more rules.
+
+**History and preview.** Save the rule revision, trigger evidence, condition results, times and the reason for each skip, failure or uncertain outcome. Track the [delivery result](0011-settings.md#notification-delivery) separately from the decision to notify. Check current Admin and resource access before disclosing history or preview evidence. Redact secrets and private payloads. Preview uses the same evaluator without advancing a cursor, recording a run, arming a timer or sending anything.
+
+**External recovery.** Include Automations exactly once in the [coordinated snapshot](0006-helm-and-compose.md#snapshots-for-external-backup-tools) wherever installed, even with no rules. Export its database, schema and owner versions and exact managed references at the common recovery point. [Snapshots v1](../development/snapshots-v1.md) cannot name this owner. Publish a new contract version before registration; do not extend the frozen enum, disguise it as Host or declare an incomplete set ready. After restore, reconcile timelines, input coverage, permissions and delivery receipts before resuming. Hold uncertain actions for review: a restored database cannot prove that a later external send never happened.
+
+For product review: how long should detailed run evidence remain visible, and should Members ever see a resource-scoped subset? Until decided, keep history bounded and Admin-only. Pruning display history must not erase outstanding actions or the evidence needed to suppress duplicates.
 
 #### When an app is absent or restored
 
@@ -148,6 +160,7 @@ The [contracts](https://github.com/prism3d-app/prism3d/issues/535) must cover mo
 - Build each module against its declared contracts without the other implementations. Test each release's registration, including missing required dependencies and omitted optional modules.
 - Reject direct cross-module imports of implementations, cross-database access, a second machine-session owner, or any default release requiring an internal broker or loopback network calls.
 - Exercise rollback, interruption after commit, duplicate and corrected usage, restore gaps and uncertain starts. Use disposable fixtures, not a live machine. Prove that reconnecting cannot start a job.
+- With the browser closed, restart during a sustained condition and lose a wake-up. Verify one run and one notification to a fake destination with continuous evidence, no send across a gap or revocation, and no second send after a lost reply. Check the stored history on both database engines.
 
 ## Pros and Cons of the Options
 
@@ -171,7 +184,7 @@ Broker routing and persistent sessions help external subscribers. They still do 
 
 Do not bundle NATS for Milestone 1. In the local [#586 comparison](https://github.com/prism3d-app/prism3d/issues/586), both routes recovered the same drying sessions and inventory. When the producer stopped after commit but before publication, JetStream had nothing to deliver. Both routes needed the owner's history and a durable reader checkpoint.
 
-The broker alone used about 23 MiB of idle resident memory on the ARM64 Mac and 17 MiB in a constrained Linux container on that Mac. These are not measurements on Home Assistant-class hardware; that validation remains open. Supervising, securing, upgrading and restoring a second process adds work without removing the recovery requirements. Revisit JetStream if independently deployed consumers or cross-host workers need durable delivery.
+The broker alone used about 23 MiB of idle resident memory on the ARM64 Mac and 17 MiB in a constrained Linux container on that Mac. Neither run establishes Home Assistant-class resource use or persistent-storage performance. [Installed acceptance](https://github.com/prism3d-app/prism3d/issues/478) tracks those checks separately. Supervising, securing, upgrading and restoring a second process adds work without removing the recovery requirements. Revisit JetStream if independently deployed consumers or cross-host workers need durable delivery.
 
 ## More Information
 

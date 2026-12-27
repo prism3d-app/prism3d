@@ -28,7 +28,7 @@ apps/
   filament/     service/   web/
   projects/     service/   web/
   production/   service/   web/
-  automations/             web/
+  automations/  service/   web/
   help/                    web/
   settings/                web/
 host/           service/   web/      sign-in, configuration, the shell
