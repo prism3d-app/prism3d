@@ -23,6 +23,14 @@ async function openUploadHelp(page: Page) {
   await expect(page.getByRole("article")).toBeVisible();
 }
 
+/** Help opens the last article again, and Workspace the page it was left at. */
+async function returnToHelp(page: Page) {
+  await page.getByRole("link", { name: "Help", exact: true }).click();
+  await expect(page).toHaveURL("/help/projects/print-uploads");
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspace" }).click();
+  await expect(page).toHaveURL(workspace);
+}
+
 async function checkStorageHelp(page: Page) {
   const storage = page.getByRole("region", { name: "Storage locations" });
   const more = storage.getByRole("button", { name: "Learn more" });
@@ -74,6 +82,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await leavePrompt(page).answer("Leave without saving");
   await expect(page.getByRole("button", { name: "Add a design" })).toBeVisible();
   await expect(page).toHaveURL(workspace);
+  await returnToHelp(page);
   same();
 
   await page.goto("/projects/workspace/uploads?from=bookmark");

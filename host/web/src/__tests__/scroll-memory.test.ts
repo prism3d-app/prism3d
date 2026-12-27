@@ -39,9 +39,9 @@ test("it remembers each address and returns there once the content is long enoug
   window.scrollTo(0, 700);
   window.dispatchEvent(new Event("scroll"));
   window.history.replaceState(null, "", "/settings");
-  expect(memory.here).toBe(0);
+  expect(memory.at(location)).toBe(0);
   window.history.replaceState(null, "", "/library?view=all");
-  expect(memory.here).toBe(700);
+  expect(memory.at(location)).toBe(700);
 
   using scrolled = spyOn(window, "scrollTo");
   memory.restore(700);

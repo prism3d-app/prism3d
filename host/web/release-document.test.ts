@@ -14,7 +14,7 @@ const printers: PublishedApp = {
     },
   ],
   routes: [
-    { path: "/", element: "printers-card" },
+    { path: "/", element: "printers-card", returnsWithout: ["code"] },
     { path: "/old", legacy: true },
   ],
   sidebar: [{ path: "/", label: "Printers" }],
@@ -58,7 +58,7 @@ test("Workshop registers both owners with their own asset surfaces and one set o
         {
           id: "printers",
           apiBase: "/api/printers/",
-          routes: [{ path: "/", element: "printers-card" }],
+          routes: [{ path: "/", element: "printers-card", returnsWithout: ["code"] }],
           sidebar: [{ path: "/", label: "Printers" }],
           settingsSections: [],
           elements: [

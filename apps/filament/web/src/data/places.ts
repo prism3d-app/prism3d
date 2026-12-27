@@ -2,7 +2,7 @@
 // Places page reads them. Nothing here renders.
 
 import type { RequestContext } from "@prism3d/shared/runtime";
-import { read } from "./catalog";
+import { read, readOrMissing } from "./catalog";
 import { shortDay } from "./drying";
 import { counted, grams } from "./format";
 import type { PrinterReading } from "./printer-places";
@@ -108,8 +108,9 @@ export type PlaceForm = {
 
 export const getPlaces = (context: RequestContext) => read<Places>("/api/filament/places", context);
 
+/** `null` when the place is gone. */
 export const getPlace = (code: string, context: RequestContext) =>
-  read<OnePlace>(`/api/filament/places/${encodeURIComponent(code)}`, context);
+  readOrMissing<OnePlace>(`/api/filament/places/${encodeURIComponent(code)}`, context);
 
 export const addPlace = (form: PlaceForm) => send<{ code: string }>("POST", "/api/filament/places", form);
 

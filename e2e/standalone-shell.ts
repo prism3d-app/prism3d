@@ -130,6 +130,11 @@ export async function adminSettings(page: Page) {
   const same = samePage(page);
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
+  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Filament" }).click();
+  await expect(page).toHaveURL("/filament/places");
+  await expect(page.getByRole("region", { name: "Holding" })).toBeVisible();
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
   same();
   await checkSettingsGuides(page);
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();

@@ -1,4 +1,13 @@
-type Route = { readonly path: string; readonly element: string } | { readonly path: string; readonly legacy: true };
+export interface PageRoute {
+  readonly path: string;
+  readonly element: string;
+  /** False for a form, or another address that choosing its section again never returns to. */
+  readonly returns?: boolean;
+  /** Query names that open a form or finish a one-time action. The page is returned to without them. */
+  readonly returnsWithout?: readonly string[];
+}
+
+type Route = PageRoute | { readonly path: string; readonly legacy: true };
 
 export interface Destination {
   readonly path: string;
@@ -61,10 +70,16 @@ function path(value: unknown): value is string {
   return typeof value === "string" && /^\/(?:[a-z0-9_{}-]+(?:\/[a-z0-9_{}-]+)*)?$/.test(value);
 }
 
+function pageRoute({ element, legacy, returns = true, returnsWithout = [] }: Record<string, unknown>) {
+  return legacy === undefined && text(element) && typeof returns === "boolean" && list(returnsWithout, text);
+}
+
+function legacyRoute({ element, legacy }: Record<string, unknown>) {
+  return legacy === true && element === undefined;
+}
+
 function route(value: unknown): value is Route {
-  if (!object(value)) return false;
-  const { path: routePath, element, legacy } = value;
-  return path(routePath) && (legacy === true ? element === undefined : legacy === undefined && text(element));
+  return object(value) && path(value["path"]) && (legacyRoute(value) || pageRoute(value));
 }
 
 function destination(value: unknown): value is Destination {
@@ -117,7 +132,7 @@ export function moduleName(id: string, tag: string) {
   return `@prism3d/${id}/${elementJob(id, tag)}`;
 }
 
-function unique(values: readonly string[], name: string) {
+export function unique(values: readonly string[], name: string) {
   const seen = new Set<string>();
   for (const value of values) {
     if (seen.has(value)) throw new ManifestError({ code: "duplicate", field: name, value });
@@ -213,36 +228,4 @@ export function readPublishedApp(value: unknown): PublishedApp {
     }
   }
   return { ...manifest, elements };
-}
-
-interface InstalledApp {
-  readonly manifest: PublishedApp;
-  /** Directory URL, including the ingress prefix when applicable. */
-  readonly base: string;
-}
-
-export function importsFor(apps: readonly InstalledApp[], shared: { readonly lit: string; readonly runtime: string }) {
-  const manifests = apps.map(({ manifest }) => manifest);
-  const publications = manifests.flatMap(({ elements }) => elements);
-  unique(
-    manifests.map(({ id }) => id),
-    "app ID",
-  );
-  unique(
-    manifests.flatMap(({ routes }) => routes.map(({ path }) => path)),
-    "route",
-  );
-  unique(
-    publications.map(({ tag }) => tag),
-    "element tag",
-  );
-  const entries = apps.flatMap(({ manifest, base }) =>
-    manifest.elements.map(({ module, script }) => [module, `${base}${script}`] as const),
-  );
-  const modules = [["lit", shared.lit], ["@prism3d/shared/runtime", shared.runtime], ...entries] as const;
-  unique(
-    modules.map(([name]) => name),
-    "module",
-  );
-  return Object.fromEntries(modules);
 }

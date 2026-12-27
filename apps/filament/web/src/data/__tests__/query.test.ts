@@ -3,7 +3,7 @@ import { BrowserRuntime, ResourceController } from "@prism3d/shared/runtime";
 import { waitFor } from "@testing-library/dom";
 import { LitElement } from "lit";
 import { SignedOut } from "../errors";
-import { readOnce, readValue, resource, unread } from "../query";
+import { isGone, readOnce, readValue, resource, unread } from "../query";
 
 type Answer = ReturnType<typeof Promise.withResolvers<string>>;
 
@@ -74,4 +74,15 @@ test("a canceled short-lived read cannot revive an earlier form", async () => {
   pending[0]?.resolve("Store A");
   pending[1]?.resolve("Store B");
   expect(await current).toBe("Store B");
+});
+
+test.each([
+  ["no record", { status: "ready", data: null, refreshing: false }, true],
+  ["no catalog record", { status: "ready", data: "missing" }, true],
+  ["a saved answer while it is read again", { status: "ready", data: null, refreshing: true }, false],
+  ["a saved answer that could not be read again", { status: "failed", error: new Error("offline"), data: null }, false],
+  ["a record", { status: "ready", data: {} }, false],
+  ["nothing yet", undefined, false],
+] as const)("%s is gone only once the server has just said so", (_, state, gone) => {
+  expect(isGone(state)).toBe(gone);
 });

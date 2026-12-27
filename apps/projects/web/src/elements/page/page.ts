@@ -154,7 +154,7 @@ class ProjectsPage extends LitElement {
     if (this.#placementFailed) return banner("Projects could not load. Reload the page to try again.");
     if (this.#screen) return this.#screen;
     if (this.#loading) return html`<p role="status">Loading Projects…</p>`;
-    return html`<h2 class="project-missing-title" tabindex="-1">Project not found</h2>
+    return html`<h2 class="project-missing-title" tabindex="-1" data-missing>Project not found</h2>
       ${projectLink(LIBRARY, "← Back to Library")}
       ${banner("Project not found. It may no longer be available in your Library.", "project_not_found")}`;
   }

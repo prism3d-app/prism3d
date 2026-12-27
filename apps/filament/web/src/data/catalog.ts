@@ -220,7 +220,7 @@ export const searchFilaments = (filters: Filters, offset: number, context: Reque
   read<Page>(`/api/filament/catalog/filaments${localizedSearch(searchOf(filters, offset), locale)}`, context);
 
 /** `null` when the service answers 404. */
-async function readOrMissing<T>(path: string, context: RequestContext): Promise<T | null> {
+export async function readOrMissing<T>(path: string, context: RequestContext): Promise<T | null> {
   const response = await answer(path, { headers: { Accept: "application/json" } }, context);
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`${path} answered ${response.status}`);

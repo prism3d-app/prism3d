@@ -4,7 +4,7 @@ import { openRelease } from "../../src/release/shell";
 import { releaseFetch } from "../../src/release/transport";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
-import { releaseFixture } from "./release-fixture";
+import { helpArticles, helpIndex, releaseFixture } from "./release-fixture";
 
 const permissions = "GET /api/session/permissions";
 const admin = { role: "admin", profile: "ada", version: 0 };
@@ -89,13 +89,13 @@ test("a member cannot open recordings or capture settings by direct link", async
 
 test.each([
   ["/help", guest],
-  ["/help/filament/places#holders", member],
+  ["/help/filament/no-such-page#holders", member],
 ] as const)("Workshop opens %s without loading the fleet", async (path, access) => {
-  const api = fakeApi({ [permissions]: { body: access } });
+  const api = fakeApi({ [permissions]: { body: access }, [`GET ${helpIndex}`]: { body: helpArticles } });
   await open(path);
   const help =
     path === "/help"
-      ? await screen.findByRole("heading", { level: 1, name: "Help" })
+      ? await screen.findByRole("region", { name: "Filament" })
       : await screen.findByRole("searchbox", { name: "Search for another page" });
   expect(help.closest("help-page")).not.toBeNull();
   expect(screen.getByRole("link", { name: "Help" }).getAttribute("aria-current")).toBe("page");

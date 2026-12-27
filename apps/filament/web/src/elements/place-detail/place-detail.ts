@@ -6,7 +6,7 @@ import { focusArrival, navigate } from "../../data/location";
 import { placeSearch, placeViewFrom, shownOf } from "../../data/place-view";
 import { getPlace, kilograms, type OnePlace } from "../../data/places";
 import { inPrinter } from "../../data/printer-places";
-import { keys, readValue, resource } from "../../data/query";
+import { isGone, keys, readValue, resource } from "../../data/query";
 import { gridOf } from "../../data/spots";
 import { access, capabilities } from "../../host";
 import { link } from "../../link";
@@ -31,7 +31,7 @@ export const element = class FilamentPlaceDetail extends LitElement {
   static override properties = { recordId: { attribute: "record-id" }, search: { type: String } };
   declare recordId: string | undefined;
   declare search: string | undefined;
-  private readonly place = new ResourceController<OnePlace>(this);
+  private readonly place = new ResourceController<OnePlace | null>(this);
   private readonly heading = createRef<HTMLHeadingElement>();
   private readonly print = createRef<HTMLAnchorElement>();
   private readonly viewport = new NarrowViewport(this);
@@ -54,7 +54,7 @@ export const element = class FilamentPlaceDetail extends LitElement {
     const code = this.recordId?.trim().toUpperCase();
     this.place.use(
       code ? runtimeFor(this.ownerDocument) : undefined,
-      code ? resource(keys.place(code), (context) => getPlace(code, context)) : undefined,
+      code ? resource(keys.place(code), (context) => getPlace(code, context), { reportRefreshing: true }) : undefined,
     );
   }
 
@@ -85,10 +85,17 @@ export const element = class FilamentPlaceDetail extends LitElement {
       ${value && !hidden ? keyed(value.place.code, this.content(value, !!error)) : this.emptyRead(!!hidden, !!error)}`;
   }
 
+  private notFound(hidden: boolean) {
+    const gone = hidden || !this.recordId || isGone(this.place.value);
+    return html`<p class="banner filament-inventory-banner" role="alert" data-error="place_not_found"
+      ?data-missing=${gone}>Place not found.</p>`;
+  }
+
   private emptyRead(hidden: boolean, failed: boolean) {
-    if (hidden || !this.recordId) return banner("Place not found.");
-    if (failed) return banner("Your spools could not be read. Reload the page to try again.");
-    const status = this.place.value?.status;
+    const read = this.place.value;
+    if (hidden || !this.recordId || read?.status === "ready") return this.notFound(hidden);
+    if (failed) return banner("Your spools could not be read. Reload the page to try again.", "place_unread");
+    const status = read?.status;
     const text =
       status === "signed-out"
         ? "Sign in to see this place."

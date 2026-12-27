@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { LitElement } from "lit";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { open, screen, waitFor } from "../../../__tests__/fixture";
 import { navigate } from "../../../data/location";
 import { routeAt, scannedSpool } from "../../../routes";
@@ -46,6 +47,7 @@ test("an unknown path offers an in-app return and focuses its heading on arrival
   navigate("/filament/not-a-place");
   const heading = await screen.findByRole("heading", { name: "Page not found" });
   expect(document.activeElement).toBe(heading);
+  expect(saysMissing()).toBe(true);
   expect(screen.getByRole("link", { name: "Go to my spools" }).getAttribute("href")).toBe("/filament/spools");
   expect(api.sent("GET", "/api/filament/spools")).toEqual([]);
 });

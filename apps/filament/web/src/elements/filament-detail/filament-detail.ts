@@ -27,7 +27,7 @@ const filamentResource = (id: string, locale: string) =>
   resource(
     [...keys.catalog, "filament", id, locale],
     async (context) => (await getFilament(id, context, locale)) ?? ("missing" as const),
-    { staleTime: Infinity },
+    { staleTime: Infinity, reportRefreshing: true },
   );
 
 class FilamentDetail extends LitElement {
@@ -67,7 +67,7 @@ class FilamentDetail extends LitElement {
 
   protected override render() {
     const { value, error } = readValue(this.page.value);
-    if (!value || value === "missing") return missingDetail("Filament", value === "missing" || !this.recordId, error);
+    if (!value || value === "missing") return missingDetail("Filament", this.recordId, this.page.value);
     const { filament } = value;
     const from = capabilities().printers ? fromOf(this.search) : "";
     const held = heldBack(filament.errata);

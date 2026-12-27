@@ -15,8 +15,8 @@ export class ScrollMemory {
   }
 
   /** Read it before the content changes: a shorter page scrolls by itself. */
-  get here() {
-    return this.#positions.get(this.#address) ?? 0;
+  at({ pathname, search }: URL | Location) {
+    return this.#positions.get(pathname + search) ?? 0;
   }
 
   /** Wait until the content is long enough. The person's own scrolling comes first. */
@@ -39,12 +39,8 @@ export class ScrollMemory {
     sized.observe(this.content);
   }
 
-  get #address() {
-    const { pathname, search } = this.view.location;
-    return pathname + search;
-  }
-
   #record = () => {
-    this.#positions.set(this.#address, this.view.scrollY);
+    const { pathname, search } = this.view.location;
+    this.#positions.set(pathname + search, this.view.scrollY);
   };
 }

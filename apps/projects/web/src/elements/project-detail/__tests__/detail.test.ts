@@ -1,5 +1,6 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
 import { detail, fixture, project } from "./fixture";
 
@@ -63,6 +64,7 @@ test("a refused refresh withdraws the saved project's details for the new profil
     access: { role: "member", profile: "different-person", version: 1, printer_ids: null },
   });
   expect((await ui.findByRole("alert")).getAttribute("data-error")).toBe("project_not_found");
+  expect(saysMissing()).toBe(true);
   expect(ui.queryByRole("heading", { name: project.title })).toBeNull();
   expect(ui.queryByRole("link", { name: "Download original" })).toBeNull();
 });

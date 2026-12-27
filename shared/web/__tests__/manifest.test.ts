@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { importsFor, ManifestError, readAppManifest, readPublishedApp } from "../src/manifest";
+import { importsFor } from "../src/import-map";
+import { ManifestError, readAppManifest, readPublishedApp } from "../src/manifest";
 
 const shared = { lit: "/ingress/lit.js", runtime: "/ingress/runtime.js" };
 
@@ -165,4 +166,19 @@ test("an app cannot list a help page twice", () => {
     field: "help page",
     value: "fixture.page",
   });
+});
+
+test.each([{ returns: "no" }, { returnsWithout: "new" }, { returnsWithout: [""] }])(
+  "a page route rejects a malformed return: %j",
+  (fault) => {
+    const [route] = declaration().routes;
+    const manifest = { ...declaration(), routes: [{ ...route, ...fault }] };
+    expect(manifestProblem(() => readAppManifest(manifest))).toEqual({ code: "invalid-shape" });
+  },
+);
+
+test("a page route can say what its section returns to", () => {
+  const route = { path: "/fixture", element: "fixture-record", returns: false, returnsWithout: ["new"] };
+  const manifest = { ...declaration(), routes: [route] };
+  expect(readAppManifest(manifest)).toEqual(manifest);
 });

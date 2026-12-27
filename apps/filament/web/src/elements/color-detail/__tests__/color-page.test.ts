@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { mount, open, screen, waitFor, within } from "../../../__tests__/fixture";
 import { amareloPage, charcoalPage, polyterra } from "../../../catalog/__tests__/fixtures";
 import type { ColorPage } from "../../../data/catalog";
@@ -156,6 +157,7 @@ test("a color you have no spools of shows no spools card, and its back link open
 test("a color the catalog does not have says so", async () => {
   await mount("filament-color-detail", {}, { attributes: { "record-id": "gone" } });
   await screen.findByRole("heading", { name: "Color not found" });
+  expect(saysMissing()).toBe(true);
   expect(screen.getByRole("link", { name: "← Catalog" }).getAttribute("href")).toBe("/filament/catalog");
 });
 

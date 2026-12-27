@@ -139,7 +139,7 @@ For example, Filament publishes its spool element in its manifest. A printer car
 
 ### Publishing elements
 
-An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. The manifest does not register or authorize an HTTP route. A sidebar entry uses one of the app's routes. Dependencies name apps, not modules; they need not be installed in the bare host.
+An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. The manifest does not register or authorize an HTTP route. A sidebar entry uses one of the app's routes. Set `"returns": false` on a route that [choosing its section again](../adr/0008-frontend-composition.md#one-worker-per-open-model-session) must not open, such as a form. List query names that open a form or finish a one-time action in `returnsWithout`; the page is returned to without them. Dependencies name apps, not modules; they need not be installed in the bare host.
 
 Use the [shared app Vite configuration](../../shared/web/app.config.ts). For each `<app>-<job>` tag, it builds `src/elements/<job>/<job>.ts`, whose named `element` export is the custom element class. The class renders in light DOM and imports its companion stylesheet. Do not call `customElements.define` from the entry: the host registers the published tag. The build derives the module name `@prism3d/<app>/<job>` and writes the actual JS and CSS paths into `dist/manifest.json`. It rejects a missing entry or stylesheet, a tag or route conflict, or bundled Lit. The build and the host both reject invalid declarations.
 
