@@ -169,6 +169,7 @@ async fn select(owner: &Observations, location: objects::LocationId) -> Sealed {
         location,
         outcomes: [Outcome::Failed].into(),
         pre_event: None,
+        retention: Some(chrono::TimeDelta::minutes(1)),
         max_records: 3.try_into().unwrap(),
     };
     let attempt = Attempt::Print {
@@ -303,11 +304,13 @@ impl Archive {
         let (grant, access) = bind_owner(self.pin.version.owner);
         let port = storage.objects(access);
         let reference = self.pin.version.reference;
-        self.owner
-            .archives(&port, &grant)
-            .expire(capture().0.archive)
-            .await
-            .unwrap();
+        let archives = self.owner.archives(&port, &grant);
+        let (key, _) = capture();
+        let due = key.range.end() + chrono::TimeDelta::minutes(1);
+        let before = due - chrono::TimeDelta::nanoseconds(1);
+        assert_eq!(archives.expire_due(before).await.unwrap(), None);
+        assert_eq!(archives.expire_due(due).await.unwrap(), Some(key.archive));
+        assert_eq!(archives.expire_due(due).await.unwrap(), None);
         let range = objects::ByteRange {
             offset: 0,
             length: reference.content.bytes,

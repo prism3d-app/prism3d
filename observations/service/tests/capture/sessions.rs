@@ -34,6 +34,7 @@ fn policy() -> ArchivePolicy {
         location: id(71),
         outcomes: [Outcome::Failed, Outcome::Interrupted].into(),
         pre_event: Some(chrono::TimeDelta::seconds(2)),
+        retention: None,
         max_records: NonZeroU32::new(128).unwrap(),
     }
 }
@@ -109,6 +110,7 @@ async fn warmup(db: &Database) {
         .unwrap();
 
     let sealed = qualified(&capture, &provisional).await;
+    assert_eq!(sealed.plan().expires_at, None);
     assert_eq!(
         rows(&sealed),
         [
@@ -291,6 +293,7 @@ async fn dryer(db: &Database) {
         .unwrap();
     let policy = ArchivePolicy {
         pre_event: None,
+        retention: Some(chrono::TimeDelta::seconds(60)),
         outcomes: [Outcome::Succeeded].into(),
         ..policy()
     };
@@ -316,6 +319,7 @@ async fn dryer(db: &Database) {
         .unwrap()
         .unwrap();
     assert_eq!(rows(&sealed), [input(3, 3), outage]);
+    assert_eq!(sealed.plan().expires_at, Some(at(4060)));
     assert_eq!(sealed.plan().session, session);
     assert_eq!(sealed.plan().frames.len(), 2);
     assert_eq!(
@@ -545,6 +549,27 @@ async fn selection_refuses_ambiguous_channels_and_invalid_prefix_limits() {
         let selected = capture.provision(id(84), print(), at(5), &[scope], policy);
         assert!(matches!(selected, Err(ArchiveError::Invalid)));
     }
+    for seconds in [0, -1] {
+        let policy = ArchivePolicy {
+            retention: Some(chrono::TimeDelta::seconds(seconds)),
+            ..policy()
+        };
+        let selected = capture.provision(id(84), print(), at(5), &[scope], policy);
+        assert!(matches!(selected, Err(ArchiveError::Invalid)));
+    }
+    let overflow = ArchivePolicy {
+        retention: Some(chrono::TimeDelta::MAX),
+        ..policy()
+    };
+    let token = capture
+        .provision(id(84), print(), at(5), &[scope], overflow)
+        .unwrap();
+    assert!(matches!(
+        capture
+            .seal(&token, Some(Session::print(job())), Outcome::Failed, at(14))
+            .await,
+        Err(ArchiveError::Invalid)
+    ));
     let too_small = ArchivePolicy {
         max_records: NonZeroU32::MIN,
         ..policy()

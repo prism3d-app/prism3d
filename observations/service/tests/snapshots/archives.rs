@@ -12,6 +12,8 @@ use prism3d_observations::archive::{
 };
 use std::{collections::HashMap, io::Read, sync::Mutex};
 
+#[path = "archives/expiry.rs"]
+mod expiry;
 #[path = "archives/reads.rs"]
 mod reads;
 
@@ -50,12 +52,22 @@ fn plan() -> Plan {
     Plan {
         session: Session::drying(Uuid::from_u128(12), Uuid::from_u128(11).into()),
         outcome: Outcome::Interrupted,
+        expires_at: None,
         location: Uuid::from_u128(13).into(),
         frames: vec![chunk(0).frame(), chunk(1).frame()],
         gaps: vec![Gap {
             over: TimeRange::new(at(120), at(200)).unwrap(),
             reason: GapReason::Disabled,
         }],
+    }
+}
+
+pub(super) fn scheduled(id: Uuid, due: Option<DateTime<chrono::Utc>>) -> Plan {
+    Plan {
+        session: Session::drying(id, Uuid::from_u128(11).into()),
+        expires_at: due,
+        frames: vec![frame(id, 0).frame(), frame(id, 1).frame()],
+        ..plan()
     }
 }
 

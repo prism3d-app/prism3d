@@ -102,7 +102,7 @@ async fn forward(db: Observations, archive: Published) {
     let peer = participant(&db, &directory);
     let grant = peer.grant(point(), OwnerAction::Capture);
     let report = peer.port.capture(&grant, point()).await.unwrap();
-    assert_eq!(report.image.image.schema_version, SchemaVersion(7));
+    assert_eq!(report.image.image.schema_version, SchemaVersion(8));
     assert_eq!(report.objects, archive.objects);
     archives::restored(&db, archive).await;
 }
@@ -168,4 +168,83 @@ async fn postgres_recovers_forward_and_restores_a_separate_schema_five_copy() {
         archive,
     )
     .await;
+}
+
+// The schema-seven journal had no deadline or acknowledgement column.
+// Seed a linked and an unlinked publication, not just an empty database.
+macro_rules! legacy_archives {
+    ($pool:expr, $dir:literal) => {{
+        let previous = Migrator::with_migrations(
+            sqlx::migrate!($dir).iter().take(7).cloned().collect(),
+        );
+        previous.run($pool).await.unwrap();
+        seed!($pool);
+        for (n, expired) in [(10, false), (20, true)] {
+            let id = Uuid::from_u128(n);
+            let encoded = serde_json::to_string(&archives::scheduled(id, None)).unwrap();
+            assert!(!encoded.contains("expires_at"));
+            let objects = [Uuid::from_u128(n + 1), Uuid::from_u128(n + 2)];
+            sqlx::query(
+                "insert into observation_archives (id, kind, session_id, version, plan, objects, expired)
+                 values ($1, 'drying', $2, 1, $3, $4, $5)",
+            )
+            .bind(id)
+            .bind(id)
+            .bind(encoded)
+            .bind(serde_json::to_string(&objects).unwrap())
+            .bind(expired)
+            .execute($pool)
+            .await
+            .unwrap();
+        }
+        previous
+    }};
+}
+
+async fn check_legacy(owner: &Observations) {
+    let (grant, _) = prism3d_contracts::storage::objects_v1::bind_owner(Uuid::from_u128(4).into());
+    let objects = archives::Objects::default();
+    let port = owner.archives(&objects, &grant);
+    let now = DateTime::<chrono::Utc>::MAX_UTC;
+    assert_eq!(
+        port.expire_due(now).await.unwrap(),
+        Some(Uuid::from_u128(20))
+    );
+    assert_eq!(port.expire_due(now).await.unwrap(), None);
+    let live = port.published(Uuid::from_u128(10)).await.unwrap();
+    assert_eq!(live.plan.expires_at, None);
+    assert_eq!(Uuid::from(live.objects[0].object), Uuid::from_u128(11));
+}
+
+#[tokio::test]
+async fn sqlite_preserves_unscheduled_archives_and_recovers_legacy_releases() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("owner.db");
+    let options = SqliteConnectOptions::new()
+        .filename(&path)
+        .create_if_missing(true);
+    let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+    let previous = legacy_archives!(&pool, "./migrations/sqlite");
+    let owner = Observations::sqlite(&path, point().history).await.unwrap();
+    check_legacy(&owner).await;
+    assert!(matches!(
+        previous.run(&pool).await,
+        Err(MigrateError::VersionMissing(8))
+    ));
+}
+
+#[tokio::test]
+async fn postgres_preserves_unscheduled_archives_and_recovers_legacy_releases() {
+    let root = test_support::postgres().await;
+    let previous = legacy_archives!(&root.pool, "./migrations/postgres");
+    let owner = Observations::postgres(&root.url, point().history)
+        .await
+        .unwrap();
+    check_legacy(&owner).await;
+    let mut old = root.pool.acquire().await.unwrap();
+    assert!(matches!(
+        previous.run(&mut *old).await,
+        Err(MigrateError::VersionMissing(8))
+    ));
+    old.close().await.unwrap();
 }

@@ -33,6 +33,8 @@ pub struct ArchivePolicy {
     pub location: LocationId,
     pub outcomes: HashSet<Outcome>,
     pub pre_event: Option<TimeDelta>,
+    /// Positive time to retain after the confirmed end, independent of graph history.
+    pub retention: Option<TimeDelta>,
     pub max_records: NonZeroU32,
 }
 
@@ -101,6 +103,9 @@ impl Recorder {
             || id.is_nil()
             || !(1..=MAX_CHANNELS).contains(&scopes.len())
             || policy.max_records.get() > MAX_INPUTS
+            || policy
+                .retention
+                .is_some_and(|span| span <= TimeDelta::zero())
         {
             return Err(ArchiveError::Invalid);
         }
@@ -151,6 +156,11 @@ impl Recorder {
             return Ok(None);
         }
         let range = TimeRange::new(provisional.start, end).ok_or(ArchiveError::Invalid)?;
+        let expires_at = provisional
+            .policy
+            .retention
+            .map(|span| end.checked_add_signed(span).ok_or(ArchiveError::Invalid))
+            .transpose()?;
         let mut gaps = Vec::new();
         let mut scopes = Vec::new();
         let mut remaining = usize::try_from(provisional.policy.max_records.get())?;
@@ -181,6 +191,7 @@ impl Recorder {
         let plan = Plan {
             session,
             outcome,
+            expires_at,
             location: provisional.policy.location,
             frames: Vec::new(),
             gaps,

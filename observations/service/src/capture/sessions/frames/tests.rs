@@ -21,6 +21,7 @@ fn dense(rows: impl Iterator<Item = u128>) -> Result<Sealed, ArchiveError> {
     let plan = Plan {
         session: Session::drying(Uuid::from_u128(7), place),
         outcome: Outcome::Succeeded,
+        expires_at: None,
         location: Uuid::from_u128(8).into(),
         frames: vec![],
         gaps: vec![],

@@ -76,7 +76,7 @@ async fn capture(owner: &Participant, format: DatabaseFormat, archive: &Publishe
     assert_eq!(image.owner.module, Module::Observations);
     assert_eq!(image.owner.namespace, Uuid::from_u128(4).into());
     assert_eq!(image.image.owner_version, OwnerVersion(1));
-    assert_eq!(image.image.schema_version, SchemaVersion(7));
+    assert_eq!(image.image.schema_version, SchemaVersion(8));
     assert_eq!(image.image.format, format);
     assert_eq!(report.objects, archive.objects);
     assert_eq!(

@@ -253,6 +253,9 @@ impl Frame {
 pub struct Plan {
     pub session: Session,
     pub outcome: Outcome,
+    /// Frozen at seal time. Older selections have no automatic expiry.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
     #[serde(with = "location")]
     pub location: LocationId,
     pub frames: Vec<Frame>,
@@ -294,6 +297,12 @@ impl Plan {
         }
         for (index, frame) in self.frames.iter().enumerate() {
             frame.check_position(id, index, resource)?;
+            if self
+                .expires_at
+                .is_some_and(|at| at <= frame.key.range.end())
+            {
+                return Err(ArchiveError::Invalid);
+            }
         }
         Ok(id)
     }

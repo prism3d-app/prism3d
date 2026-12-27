@@ -26,8 +26,8 @@ owner record. Neither an archive ID nor a recording threshold is a grant.
    Machines job and machine configuration revision, or the Filament drying
    session and place. There is no filename or dispatch association. Supply
    one effective `ArchivePolicy` with the eligible outcomes, destination,
-   optional pre-event duration and shared record limit. This does not open
-   a Storage write or make an attempt appear in print history.
+   optional pre-event duration, optional retention and shared record limit.
+   This does not open a Storage write or make an attempt appear in print history.
 2. Provisioning freezes **only** already selected pre-event readings in
    the requested half-open prefix. Later turnover of the live ring cannot
    change the prefix. Clip each prefix to its binding and registration;
@@ -123,8 +123,41 @@ same installation history as the recorder.
    not delete the session, expire measurements or release a snapshot pin.
 
 Publication cannot infer an omitted series or gap from compressed bytes.
-Wiring owner events, expiry scheduling and user-facing routes into the
-release remain separate from the recorder and Storage operations.
+Wiring owner events, the maintenance timer and user-facing routes into
+the release remains separate from the recorder and Storage operations.
+
+### Scheduled expiry
+
+`ArchivePolicy::retention` is a positive duration from the confirmed
+exclusive session end, not from upload, the last measurement or a Storage
+move. `None` means no automatic expiry. The recorder freezes this setting
+at provisioning and seals the computed UTC deadline into the immutable
+plan. Overflow is a refusal, not unlimited retention. A repeated `prepare`
+cannot move the deadline. Changing graph history or a later capture profile
+does not reschedule an existing archive.
+
+Under the installation writer guard, the trusted release calls
+[`Archives::expire_due(now)`](../../observations/service/src/archive/publication.rs)
+on startup and on maintenance ticks. Supply trusted UTC, not a client or
+sensor timestamp. Bound the number of steps per tick; stop on `None` or
+an error. Do not run during restore or before custody is established.
+There is no background task inside the owner library.
+
+- One step selects at most one linked archive, earliest deadline first,
+  including equality at nanosecond precision. Pending and discarded plans
+  never qualify. A late finalization is eligible on the next pass. The
+  deadline schedules work, not an access check: the committed tombstone,
+  not clock passage, stops new [reads](#authorized-session-reads).
+- The [owner journal](../../observations/service/src/store/archives/expiry.rs)
+  checks the indexed deadline against the plan before committing. Storage
+  I/O runs outside that transaction. Confirm settlement only after all
+  exact releases succeed. A failure after unlink cannot restore access.
+- With no newly due link, a step retries one unconfirmed tombstone, even
+  after restart or a backward clock correction. Explicit expiry uses the
+  same receipts. Retry failures with backoff; investigate a persistent
+  refusal rather than inferring release from missing bytes. Storage still
+  owns physical reclamation and snapshot pins. No job, drying record,
+  pending measurement or graph is removed.
 
 ### Interrupted and discarded writes
 
@@ -187,7 +220,17 @@ revision or Storage reference from the request.
   An explicit outage remains a row. The port cannot retrieve a sliced file,
   move bytes, expire a link or issue a command.
 
-## Schema 7 recovery
+## Schema 8 recovery
+
+Schema 8 adds the deadline index and release acknowledgement to the
+existing archive journal on both engines. A schema 7 live archive keeps
+its original references and has no automatic deadline. Earlier versions
+did not distinguish successful release from a lost reply. Replay linked
+tombstones with their original release IDs after upgrade; a confirmed
+retry is a no-op at Storage. Discarded selections have no linked objects
+and still use the separate interrupted-write procedure.
+
+### Schema 7 recovery
 
 Schema 7 adds `observations.zero_signs` on both engines. SQLite can store
 `-0.0` as integer zero, and numeric exports can normalize signs. Bit 0
@@ -200,10 +243,13 @@ channel interrupted, and keep the other provable observations.
 If none remain, there is no archive to publish. Existing published chunks
 are unchanged.
 
+### Forward recovery and rollback
+
 **Do not roll back just the executable.** On both engines, opening the
 Observations store migrates it, even with capture disabled. Once migration
 6 commits, the schema 5 owner rejects the extra table even if it is empty.
-The schema 6 migration set also refuses an applied migration 7.
+The schema 6 migration set refuses an applied migration 7, and the
+schema 7 migration set refuses an applied migration 8.
 An interrupted admission before commit rolls back the transaction; a
 failure in another component after commit does not.
 
@@ -214,7 +260,7 @@ failure in another component after commit does not.
    is required and that point is unavailable, do not start the upgrade.
 2. Prefer forward recovery. Keep writers, replay, publication, transfer
    and reclamation fenced. Preserve the failed installation unchanged.
-   Use a schema-7-compatible build, check migrations and independent
+   Use a schema-8-compatible build, check migrations and independent
    lineage, and reconcile each intent, publication, release and pin against
    Storage. Check a fresh owner image and its inventory before resuming.
    Never drop the archive table or edit migration receipts to force startup.
@@ -230,8 +276,10 @@ failure in another component after commit does not.
 The [owner rehearsal](../../observations/service/tests/snapshots/upgrade.rs)
 uses the first five migrations, checks rejection of later schemas by that
 migration set, restores a separate pre-upgrade image, then reopens the
-newer store and verifies its post-upgrade references. It does not simulate
-a full installation rollback or authorize a release cutover.
+newer store and verifies its post-upgrade references. It also upgrades
+populated schema 7 journals and verifies that only unconfirmed tombstones
+are retried. It does not simulate a full installation rollback or
+authorize a release cutover.
 
 ## Format and bounds
 
