@@ -76,6 +76,30 @@ test("a reviewed printer rule saves only the selected readings, outcomes and exa
   fireEvent.click(apply);
   await state("saved");
   expect(saves()).toEqual([expected]);
+  fireEvent.keyDown(screen.getByRole("button", { name: "Lab" }), { key: "Escape" });
+  await element.updateComplete;
+  expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
+});
+
+test("Escape discards only the current panel and returns to its trigger", async () => {
+  const { element, previews } = open(configured);
+  await click("New profile");
+  enter("Profile name", "Discard");
+  fireEvent.keyDown(screen.getByLabelText("Profile name"), { key: "Escape" });
+  await element.updateComplete;
+  const add = screen.getByRole("button", { name: "New profile" });
+  expect(document.activeElement === add).toBe(true);
+  fireEvent.keyDown(add, { key: "Escape" });
+  await click("Lab");
+  enter("Profile name", "Renamed");
+  await click("Session archives");
+  enter("Keep archives (days)", "2");
+  await click("Cancel");
+  expect(document.activeElement === screen.getByRole("button", { name: "Session archives" })).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Profile name" }).value).toBe("Renamed");
+  await click("Session archives");
+  expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Keep archives (days)" }).value).toBe("9");
+  expect(previews()).toEqual([]);
 });
 
 test.each([
@@ -272,7 +296,7 @@ test("inline Help targets the Capture article and leaves unsaved archive choices
 });
 
 test("a changed binding in the returned archive review blocks Apply even at the same revision", async () => {
-  const { api, saves } = open(configured);
+  const { api, saves, element } = open(configured);
   api.route(post, {
     body: archivePreview([rule], [{ ...rule, max_records: 23, channels: [{ ...printer, revision: "replaced" }] }]),
   });
@@ -280,6 +304,8 @@ test("a changed binding in the returned archive review blocks Apply even at the 
   enter("Maximum readings per session", "23");
   await click("Review limits");
   await alert("conflict");
+  fireEvent.keyDown(screen.getByRole("alert"), { key: "Escape" });
+  await element.updateComplete;
   expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
   expect(saves()).toEqual([]);
 });
@@ -294,6 +320,8 @@ test.each([post, put])("a withdrawn policy on %s requires a fresh read, selectio
   if (stage === put) api.route(post, { body: archivePreview([rule], [changed]) });
   await click("Review limits");
   if (stage === put) await click("Apply change");
+  await alert("policy");
+  fireEvent.keyDown(screen.getByRole("alert"), { key: "Escape" });
   await alert("policy");
   expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
   api.route(get, { body: { ...configured, archive_options: { ...options, policies: [{ ...choice, policy: next }] } } });

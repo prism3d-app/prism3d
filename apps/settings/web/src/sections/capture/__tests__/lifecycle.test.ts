@@ -94,6 +94,9 @@ test.each(["capability", "session", "disconnect"])(
     });
     await rename();
     await state("previewing");
+    fireEvent.keyDown(screen.getByRole("status"), { key: "Escape" });
+    await element.updateComplete;
+    await state("previewing");
     const signal = await started.promise;
     api.route(get, { body: empty });
     if (loss === "capability") element.settings = { ...settings, capture: false };
@@ -170,6 +173,8 @@ test("an interrupted save does not replay or offer a second apply, even on Escap
   await state("saving");
   fireEvent.keyDown(screen.getByRole("status"), { key: "Escape" });
   pending.reject(new Error("Lost reply"));
+  await alert("unconfirmed");
+  fireEvent.keyDown(screen.getByRole("alert"), { key: "Escape" });
   await alert("unconfirmed");
   expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
   api.route(get, { body: empty });
