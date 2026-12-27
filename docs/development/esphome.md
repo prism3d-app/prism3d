@@ -72,8 +72,7 @@ Only trusted Host configuration code acting for a verified Admin may:
    Create one `EspHome::default()`. After the probe, use `Administration::hold`
    with Host authority, the original caller and the release's registered
    `SourceBindingChecks`. Await `prepare(admin, None, registration, connection)`.
-   Apply the returned `Change`
-   after committing the Host configuration.
+   Apply the returned `Change` after committing the Host configuration.
    Register that same provider through `bind_devices` for each authorized
    owner. Configuration starts a background worker; it is not evidence of
    a successful subscription. Discovery offers only fresh readings.
@@ -101,8 +100,13 @@ finishes a bounded inventory before subscribing. Limit: 10 seconds,
 one node only. Host also compares the reviewed fingerprint of node identity
 and the complete known sensor descriptor, including object ID when supplied,
 name, unit and state class. A missing or changed selection or ambiguous key
-stops the subscription until reviewed reconfiguration. Even renaming a
-sensor can require review. No protocol can distinguish cloned credentials,
+stops the running subscription until reviewed reconfiguration. Even renaming a
+sensor can require review. **The conflict latch is in memory.** Restoring the
+reviewed descriptor after restart rejects a continuing mismatch, but cannot
+detect a change that reverted while stopped. Host enrollment must persist a
+known conflict and require Admin review before reactivation, including after
+restart or credential rotation; the adapter itself owns no durable storage.
+No protocol can distinguish cloned credentials,
 MAC and metadata or physical rewiring behind an unchanged descriptor.
 Retire the generation whenever continuity is uncertain.
 
