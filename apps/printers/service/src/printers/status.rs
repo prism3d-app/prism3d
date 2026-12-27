@@ -136,6 +136,9 @@ pub struct Readings {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Details {
+    /// A display default is not evidence of the printer's phase for this poll.
+    #[serde(skip)]
+    pub(super) job_state_fallback: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firmware_version: Option<String>,
     /// Printer configuration, not the transport in use or proof of reachability.

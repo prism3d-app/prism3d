@@ -367,6 +367,34 @@ fn unknown_or_unavailable_inputs_cannot_become_idle_or_zero() {
 }
 
 #[test]
+fn bambu_display_standby_only_means_idle_for_a_reported_idle_state() {
+    for (state, phase) in [("UNKNOWN", None), ("IDLE", Some(Phase::Idle))] {
+        let poll = crate::printers::bambu::parse_report(&serde_json::json!({
+            "print": {"gcode_state": state}
+        }));
+        assert_eq!(poll.job_state.as_deref(), Some("standby"));
+        assert_eq!(channels::phase(&poll), phase, "{state}");
+    }
+}
+
+#[test]
+fn prusalink_display_standby_only_means_idle_for_a_recognized_state() {
+    for (state, phase) in [
+        ("UNKNOWN", None),
+        ("IDLE", Some(Phase::Idle)),
+        ("READY", Some(Phase::Idle)),
+        ("BUSY", Some(Phase::Idle)),
+    ] {
+        let poll = crate::printers::prusalink::parse_status(
+            &serde_json::json!({"printer": {"state": state}}),
+            None,
+        );
+        assert_eq!(poll.job_state.as_deref(), Some("standby"));
+        assert_eq!(channels::phase(&poll), phase, "{state}");
+    }
+}
+
+#[test]
 fn capture_phase_tracks_reported_work_and_does_not_resume_a_stale_preparation_step() {
     for (state, phase) in [
         ("standby", Some(Phase::Idle)),

@@ -11,11 +11,11 @@ use crate::printers::status::{PrinterStatus, Readings, channel};
 
 /// Capture state only. Missing evidence is neither idle nor permission to act.
 pub(super) fn phase(status: &PrinterStatus) -> Option<Phase> {
-    if status.state == "unavailable" {
+    let details = status.readings.as_ref().map(|readings| &readings.details);
+    if status.state == "unavailable" || details.is_some_and(|details| details.job_state_fallback) {
         return None;
     }
-    let preparing = status.readings.as_ref().is_some_and(|readings| {
-        let details = &readings.details;
+    let preparing = details.is_some_and(|details| {
         details.preparing.is_some() && details.layer.is_none_or(|layer| layer == 0)
     });
     match status.job_state.as_deref()? {
