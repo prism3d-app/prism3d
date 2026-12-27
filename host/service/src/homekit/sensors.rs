@@ -193,17 +193,26 @@ pub(super) fn parse(bytes: &[u8], pinned: &mut Option<Registry>) -> Result<Readi
         service.inspect(&mut registry, &mut readings)?;
     }
     if let Some(previous) = pinned {
-        // A missing role is a gap. Reuse of its IID for a different
-        // characteristic or movement to another service is not a gap.
-        for (role, instance) in previous {
-            if registry.get(role) != Some(instance)
-                && (registry.contains_key(role) || ids.contains(&instance.characteristic))
-            {
-                return Err(DeviceError::SourceChanged);
-            }
-        }
+        verify_instances(previous, &registry, &ids)?;
     } else if !registry.is_empty() {
         *pinned = Some(registry);
     }
     Ok(readings)
+}
+
+fn verify_instances(
+    pinned: &Registry,
+    observed: &Registry,
+    ids: &HashSet<u64>,
+) -> Result<(), DeviceError> {
+    // A missing role is a gap. Reuse of its IID for a different
+    // characteristic or movement to another service is not a gap.
+    for (role, instance) in pinned {
+        if observed.get(role) != Some(instance)
+            && (observed.contains_key(role) || ids.contains(&instance.characteristic))
+        {
+            return Err(DeviceError::SourceChanged);
+        }
+    }
+    Ok(())
 }

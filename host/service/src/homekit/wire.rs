@@ -1,7 +1,9 @@
 //! One bounded HAP/IP exchange. The high-level transport buffers HTTP
 //! responses without a size limit and spawns a detached reader. Use the
 //! pinned library's actual record codec (exported under its test namespace)
-//! so dropping a request closes the entire connection instead.
+//! so dropping a request closes the entire connection instead. This is
+//! not a stable export: review the 1.3.1 pin and prefer a supported
+//! bounded API when upgrading.
 
 use hap_crypto::SessionKeys;
 use hap_transport::record_test_support::{NonceCounter, decrypt_frame, encrypt_frame};
@@ -131,7 +133,10 @@ pub(super) fn response(buffer: &[u8], mime: &str) -> Result<Option<Vec<u8>>, Err
     if framing.next().is_some() {
         return Err(Error::InvalidResponse);
     }
-    let body = &buffer[start..];
+    framed_body(header, &buffer[start..])
+}
+
+fn framed_body(header: &httparse::Header<'_>, body: &[u8]) -> Result<Option<Vec<u8>>, Error> {
     if header.name.eq_ignore_ascii_case("transfer-encoding") {
         return if header.value.eq_ignore_ascii_case(b"chunked") {
             chunks(body)

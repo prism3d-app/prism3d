@@ -213,3 +213,30 @@ fn http_rejects_redirects_ambiguous_lengths_bad_chunks_and_oversized_responses()
         Ok(Some(b"abc".to_vec()))
     );
 }
+
+#[tokio::test]
+async fn oversized_or_incomplete_pairing_responses_never_establish_a_session() {
+    use std::net::{Ipv4Addr, SocketAddrV4};
+    use tokio::{
+        io::{AsyncReadExt, AsyncWriteExt},
+        net::TcpListener,
+    };
+
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+    let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, listener.local_addr().unwrap().port());
+    for (bytes, failure) in [
+        (format!("HTTP/1.1 200 OK\r\nContent-Type: application/pairing+tlv8\r\nContent-Length: 4097\r\n\r\n{}", "A".repeat(4097)).into_bytes(), Error::InvalidResponse),
+        (b"HTTP/1.1 200 OK\r\n".to_vec(), Error::Unavailable),
+        (b"HTTP/1.1 200 OK\r\nContent-Type: application/pairing+tlv8\r\nContent-Length: 3\r\n\r\n\x06\x01\x02".to_vec(), Error::InvalidResponse),
+    ] {
+        let reply = async {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            assert_ne!(socket.read(&mut [0;512]).await.unwrap(),0);
+            socket.write_all(&bytes).await.unwrap();
+        };
+        let permit = admin();
+        let vault = key();
+        let (outcome, ()) = tokio::join!(permit.pair(registration(),Connection(address),PIN,&vault),reply);
+        assert_eq!(outcome,Err(failure));
+    }
+}
