@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     machines::{JobId, dispatch_v1::MachineBinding, print_records_v1::RecordedPrint},
     observations::{
+        capture_v1::Revision,
         measurements_v1::{BindingScope, WriteError},
         printer_v1::{PollDelivery, PollReceipt, PollSession},
     },
@@ -16,7 +17,7 @@ use uuid::Uuid;
 use super::PrinterHistory;
 use crate::{
     archive::{ArchiveError, Attempt, Outcome, Session},
-    capture::{ArchivePolicy, Provisional, Sealed},
+    capture::{ArchivePolicy, ArchiveStart, Provisional, Sealed},
 };
 
 /// Release-resolved policy and current dedicated channels for one Machines attempt.
@@ -65,6 +66,52 @@ impl PrinterHistory {
         polls: &dyn PollDelivery,
         request: PrintStart<'_>,
     ) -> Result<LivePrint, ArchiveError> {
+        self.freeze_print(polls, request, None).await
+    }
+
+    /// Resolve a saved profile against the exact live attempt. The sampler
+    /// is free while Storage checks the approval and Machines settles polls.
+    ///
+    /// # Errors
+    /// Refuse changed configuration, bindings, placement or delivery.
+    pub async fn provision_configured_print(
+        self: &Arc<Self>,
+        polls: &dyn PollDelivery,
+        request: ArchiveStart<'_>,
+    ) -> Result<Option<LivePrint>, ArchiveError> {
+        let Attempt::Print { job, target } = request.attempt else {
+            return Err(ArchiveError::Invalid);
+        };
+        let selection = {
+            let mut active = self.capture.lock().await;
+            active.recover().await.map_err(uncertain)?;
+            active.recorder.configured(request)?
+        };
+        let Some(selection) = selection else {
+            return Ok(None);
+        };
+        let resolved = selection.resolve(request.pre_event).await?;
+        let start = PrintStart {
+            archive: request.archive,
+            job,
+            target,
+            start: request.start,
+            scopes: &resolved.scopes,
+            policy: resolved.policy,
+        };
+        let mut live = self
+            .freeze_print(polls, start, Some(resolved.revision))
+            .await?;
+        live.provisional.approval = Some(resolved.approval);
+        Ok(Some(live))
+    }
+
+    async fn freeze_print(
+        self: &Arc<Self>,
+        polls: &dyn PollDelivery,
+        request: PrintStart<'_>,
+        revision: Option<Revision>,
+    ) -> Result<LivePrint, ArchiveError> {
         let PrintStart {
             archive,
             job,
@@ -85,6 +132,9 @@ impl PrinterHistory {
         let provisional = {
             let mut active = self.capture.lock().await;
             active.recover().await.map_err(uncertain)?;
+            if revision.is_some_and(|saved| saved != active.recorder.archive_revision()) {
+                return Err(ArchiveError::Conflict);
+            }
             active.recorder.provision(
                 archive,
                 Attempt::Print { job, target },

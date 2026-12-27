@@ -3,10 +3,14 @@
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{
-        Change, Configuration, Effective, Eligibility, Origin, Overview, PHASES, PURPOSES, Phase,
-        Preset, Purpose, Required, RuleImpact, RuleInput, Sampling, Settings,
+        Change, Configuration, Effective, Eligibility, Origin, PHASES, PURPOSES, Phase, Preset,
+        Purpose, Required, RuleImpact, RuleInput, Sampling,
     },
     measurements_v1::{BindingScope, Resource, Series},
+};
+use prism3d_contracts::{
+    observations::capture_v1::archives::{self, Rule, Target as ArchiveTarget},
+    storage::objects_v1::policies::Choice,
 };
 use serde::Serialize;
 use uuid::Uuid;
@@ -162,16 +166,51 @@ struct Channel {
 }
 
 #[derive(Serialize)]
+struct Eligible {
+    target: ArchiveTarget,
+    channel: archives::Channel,
+}
+
+#[derive(Serialize)]
+struct Options {
+    max_records: u32,
+    max_channels: usize,
+    max_retention_days: u16,
+    policies: Vec<Choice>,
+    channels: Vec<Eligible>,
+}
+
+#[derive(Serialize)]
 pub(super) struct View {
     edit: Edit,
     phases: Vec<PhaseName>,
     purposes: Vec<PurposeName>,
     presets: Vec<Template>,
     channels: Vec<Channel>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archive_options: Option<Options>,
 }
 
-impl From<Overview> for View {
-    fn from(snapshot: Overview) -> Self {
+impl From<archives::Overview> for View {
+    fn from(view: archives::Overview) -> Self {
+        let snapshot = view.capture;
+        let archive_options = view.policies.map(|policies| Options {
+            max_records: archives::MAX_RECORDS,
+            max_channels: archives::MAX_CHANNELS,
+            max_retention_days: u16::MAX,
+            policies,
+            channels: snapshot
+                .channels
+                .iter()
+                .flat_map(|c| &c.bindings)
+                .filter_map(|&scope| {
+                    Some(Eligible {
+                        target: scope.resource.into(),
+                        channel: archives::Channel::for_scope(scope)?,
+                    })
+                })
+                .collect(),
+        });
         let channels = snapshot
             .channels
             .into_iter()
@@ -186,7 +225,8 @@ impl From<Overview> for View {
             })
             .collect();
         Self {
-            edit: snapshot.settings.into(),
+            archive_options,
+            edit: Edit::new(snapshot.settings, view.archives),
             phases: PHASES.into_iter().map(PhaseName).collect(),
             purposes: PURPOSES.into_iter().map(PurposeName).collect(),
             presets: [
@@ -266,17 +306,40 @@ pub(super) struct Preview {
     revision: Uuid,
     impacts: Vec<Affected>,
     preserved: Vec<Preserved>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    archives: Option<ArchiveChanges>,
+}
+
+#[derive(Serialize)]
+struct ArchiveChanges {
+    before: Vec<Rule>,
+    after: Vec<Rule>,
+    assigned_before: Vec<ArchiveTarget>,
+    assigned_after: Vec<ArchiveTarget>,
+}
+
+fn assigned(config: &Configuration, rules: &[Rule]) -> Vec<ArchiveTarget> {
+    rules
+        .iter()
+        .filter(|rule| rule.assigned(config))
+        .map(|rule| rule.target)
+        .collect()
 }
 
 impl Preview {
-    pub(super) fn new(snapshot: Overview, proposed: &Settings) -> Self {
+    pub(super) fn new(view: archives::Overview, proposed: &archives::Edit) -> Self {
+        let snapshot = view.capture;
         let mut preserved = Vec::new();
         for channel in snapshot.channels {
             let series = channel.series;
             let unchanged = effective(&snapshot.settings.configuration, series).filter(
                 |&(phase, purpose, before)| {
                     matches!(before.origin, Origin::Device | Origin::Series)
-                        && proposed.configuration.resolve(series, phase, purpose) == before
+                        && proposed
+                            .settings
+                            .configuration
+                            .resolve(series, phase, purpose)
+                            == before
                 },
             );
             preserved.extend(unchanged.map(|cell| Preserved {
@@ -293,10 +356,22 @@ impl Preview {
                 changes: impact.changes.into_iter().map(Difference::from).collect(),
             })
             .collect();
+        let before = view.archives;
+        let after = proposed.archives.as_ref().unwrap_or(&before);
+        let assigned_before = assigned(&snapshot.settings.configuration, &before);
+        let assigned_after = assigned(&proposed.settings.configuration, after);
+        let archives =
+            (after != &before || assigned_before != assigned_after).then(|| ArchiveChanges {
+                after: after.clone(),
+                before: before.clone(),
+                assigned_before,
+                assigned_after,
+            });
         Self {
             revision: snapshot.settings.revision.into(),
             impacts,
             preserved,
+            archives,
         }
     }
 }

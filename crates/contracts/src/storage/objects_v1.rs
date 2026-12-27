@@ -2,6 +2,7 @@
 //! administration, backend handles or snapshot coordinator.
 
 mod authority;
+pub mod policies;
 
 use std::future::Future;
 use std::pin::Pin;
