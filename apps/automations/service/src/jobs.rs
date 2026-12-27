@@ -165,10 +165,9 @@ mod tests {
             at: chrono::DateTime::UNIX_EPOCH,
         };
         for reply in [None, Some(fact)] {
-            let Input::Records { port, .. } =
-                input(Ok(Some(Box::new(Broken(tail, reply))))).unwrap()
-            else {
-                panic!("expected a record feed");
+            let port = Reader {
+                tail,
+                port: Box::new(Broken(tail, reply)),
             };
             assert!(matches!(
                 port.next(Position(0)).await,
