@@ -123,8 +123,9 @@ same installation history as the recorder.
    not delete the session, expire measurements or release a snapshot pin.
 
 Publication cannot infer an omitted series or gap from compressed bytes.
-Wiring owner events, the maintenance timer and user-facing routes into
-the release remains separate from the recorder and Storage operations.
+The [release maintenance runner](observations-archive-maintenance.md) is
+separate from the recorder, owner events and user-facing routes. It does
+not start in an installed package.
 
 ### Scheduled expiry
 
