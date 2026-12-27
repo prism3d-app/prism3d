@@ -54,6 +54,11 @@ on [both engines](sqlite/0005_dryer_completions.sql). Session inserts and
 edits append in the same transaction. Older completed sessions have a
 revision basis, not replay positions: their next edit is a correction.
 Keep the stream bounds, session versions and retained records together.
+In a stopped PostgreSQL logical restore, suppress `create_dryer_stream` and
+`record_dryer_completion` while loading the matching image, then re-enable
+both before committing. Restore the captured inventory identity and journal
+instead of generating positions in import order. See the
+[disposable restore test](../../../../crates/prism3d/tests/drying_archives/restore.rs).
 A binary that knows only versions 1–4 cannot reopen this database; see the
 [rollback boundary](../../../../deploy/alpha/deployment.md#upgrade-and-restore).
 
