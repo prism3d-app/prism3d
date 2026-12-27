@@ -189,12 +189,69 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
     assert!(futures_util::poll!(&mut edit).is_pending());
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(6)).await;
+    assert_eq!(
+        futures_util::poll!(&mut edit),
+        std::task::Poll::Ready(Err(Problem::Unavailable.into()))
+    );
     tokio::time::resume();
     assert_eq!(sweep.await, Ok(None));
-    assert_eq!(edit.await.unwrap().rule.trigger, DRYING);
+    let saved = owner
+        .save(&site.admin, FIRST, Some(first.revision), rule(DRYING))
+        .await
+        .unwrap();
+    assert_eq!(saved.rule.trigger, DRYING);
     let run = owner.history(&site.admin, FIRST).await.unwrap()[0];
     assert_eq!(run.revision, first.revision);
     assert_eq!(run.delivery.unwrap().outcome, OutcomeOfDelivery::Uncertain);
+}
+
+// Host admission is individually fast enough. Rechecking after acquiring
+// the rule fence must still use what remains of the original budget.
+struct SlowAdmission(Host);
+
+impl Access for SlowAdmission {
+    fn admin<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Box<dyn Admin>> {
+        Box::pin(async move {
+            tokio::time::advance(Duration::from_secs(3)).await;
+            self.0.admin(caller).await
+        })
+    }
+    fn execution(&self, status: Status, authority: Authority) -> Operation<'_, Execution> {
+        self.0.execution(status, authority)
+    }
+    fn now(&self) -> DateTime<Utc> {
+        self.0.now()
+    }
+}
+
+#[tokio::test]
+async fn save_budget_is_shared_across_admission_and_revalidation() {
+    let site = Workshop::new(false).await;
+    let owner = site.open().await;
+    let first = owner
+        .save(&site.admin, FIRST, None, rule(JOB))
+        .await
+        .unwrap();
+    drop(owner);
+    let Db::Sqlite(path) = &site.db else {
+        unreachable!()
+    };
+    let slow = Automations::sqlite(path, history(), Arc::new(SlowAdmission(site.host.clone())))
+        .await
+        .unwrap();
+    tokio::time::pause();
+    let result = test_support::without_auto_advance(slow.save(
+        &site.admin,
+        FIRST,
+        Some(first.revision),
+        rule(DRYING),
+    ))
+    .await
+    .unwrap();
+    tokio::time::resume();
+    assert_eq!(result, Err(Problem::Unavailable.into()));
+    drop(slow);
+    assert_eq!(site.open().await.list(&site.admin).await, Ok(vec![first]));
 }
 
 #[tokio::test]

@@ -27,7 +27,7 @@ pub(crate) struct State {
     pub history: VecDeque<Run>,
 }
 
-#[derive(Default, Serialize, Deserialize)]
+#[derive(Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Progress {
     last: Option<DateTime<Utc>>,
     since: Option<DateTime<Utc>>,

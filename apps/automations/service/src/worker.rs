@@ -85,8 +85,8 @@ impl Automations {
         })
         .await;
         match result {
-            Ok((lease, (advanced, evaluations))) => {
-                if advanced || row.state.status != status {
+            Ok((lease, (changed, evaluations))) => {
+                if changed {
                     self.record(&mut row, lease, evaluations).await?;
                 }
             }
@@ -116,6 +116,7 @@ impl Automations {
     ) -> Result<(bool, Vec<Evaluation>), Error> {
         let status = row.state.status;
         let after = row.state.checkpoint.ok_or(Error::Invalid)?;
+        let progress = row.state.progress;
         let page = input.page(status, after).await?;
         let known = if page.facts.is_empty() {
             Default::default()
@@ -139,7 +140,11 @@ impl Automations {
         }
         row.state.status.problem = None;
         row.state.checkpoint = Some(page.next);
-        Ok((page.next != after, evaluations))
+        // A silent interval can clear the notification latch without a
+        // deadline or a new cursor. A late sample must see that reset.
+        let changed =
+            (page.next, row.state.progress, row.state.status) != (after, progress, status);
+        Ok((changed, evaluations))
     }
 
     async fn record(

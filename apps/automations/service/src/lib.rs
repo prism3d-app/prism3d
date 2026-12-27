@@ -23,12 +23,21 @@ use tokio::{
 use uuid::Uuid;
 
 use evaluate::State;
-use ports::Access;
+use ports::{Access, Admin, Input};
 pub use store::StartError;
 use store::{Journal, Row, Store};
 
 // Bound the whole authorization/read phase, not each individual check.
 const READ_LIMIT: Duration = Duration::from_secs(5);
+
+// Preparation can time out; a dispatched commit cannot. Carry its leases
+// across the deadline boundary so edits and revocations stay ordered.
+struct Prepared {
+    row: Row,
+    _input: Option<Input>,
+    _admin: Box<dyn Admin>,
+    _rule: Option<OwnedMutexGuard<()>>,
+}
 
 /// Trusted release handle. Expose only `dyn Rules` to the API adapter.
 /// Open once under deployment writer exclusion with externally verified
@@ -89,33 +98,33 @@ impl Automations {
         self.store.get(id).await?.ok_or(Error::Conflict)
     }
 
-    async fn replace(
+    async fn prepare(
         &self,
         caller: &Caller,
         id: RuleId,
         expected: Option<Revision>,
         rule: Rule,
-    ) -> Result<Status, Error> {
+    ) -> Result<Prepared, Error> {
         // Admit before looking up the rule. Never wait for the per-rule
         // fence while retaining a peer permission lock; worker order is
         // rule first, then Host and the resource owner.
-        let _guard = if expected.is_some() {
-            drop(bounded(self.access.admin(caller)).await?);
+        let guard = if expected.is_some() {
+            drop(self.access.admin(caller).await?);
             self.load(id).await?;
             Some(self.fence(id).await)
         } else {
             None
         };
-        let admin = bounded(self.access.admin(caller)).await?;
+        let admin = self.access.admin(caller).await?;
         evaluate::validate(rule.trigger)?;
         let old = self.store.get(id).await?;
         if old.as_ref().map(|row| row.state.status.revision) != expected {
             return Err(Error::Conflict);
         }
         if let Some(row) = &old {
-            bounded(admin.visible(row.state.status.rule)).await?;
+            admin.visible(row.state.status.rule).await?;
         }
-        bounded(admin.visible(rule)).await?;
+        admin.visible(rule).await?;
         let status = Status {
             id,
             revision: Revision(Uuid::new_v4()),
@@ -126,18 +135,18 @@ impl Automations {
         let enabled_at = self.access.now();
         let input = match rule.mode {
             Mode::Disabled => None,
-            Mode::Enabled => Some(bounded(admin.input(status)).await?),
+            Mode::Enabled => Some(admin.input(status).await?),
         };
         let checkpoint = if let Some(input) = &input {
             let boundary = input.boundary(status)?;
             // Even an empty registration must verify its recovery grant
             // and checkpoint against the owner, not just a profile.
-            bounded(input.page(status, boundary)).await?;
+            input.page(status, boundary).await?;
             Some(boundary)
         } else {
             None
         };
-        let mut row = Row {
+        let row = Row {
             token: old.as_ref().and_then(|row| row.token),
             state: State {
                 status,
@@ -148,10 +157,12 @@ impl Automations {
                 history: old.map(|row| row.state.history).unwrap_or_default(),
             },
         };
-        self.store
-            .commit(&mut row, &[], Journal::Revision(expected))
-            .await?;
-        Ok(status)
+        Ok(Prepared {
+            row,
+            _input: input,
+            _admin: admin,
+            _rule: guard,
+        })
     }
 }
 
@@ -183,7 +194,13 @@ impl Rules for Automations {
         expected: Option<Revision>,
         rule: Rule,
     ) -> Operation<'a, Status> {
-        Box::pin(self.replace(caller, id, expected, rule))
+        Box::pin(async move {
+            let mut edit = bounded(self.prepare(caller, id, expected, rule)).await?;
+            self.store
+                .commit(&mut edit.row, &[], Journal::Revision(expected))
+                .await?;
+            Ok(edit.row.state.status)
+        })
     }
 
     fn preview<'a>(&'a self, caller: &'a Caller, id: RuleId) -> Operation<'a, Vec<Evaluation>> {

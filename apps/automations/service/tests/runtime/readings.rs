@@ -1,5 +1,31 @@
 use super::*;
 
+#[tokio::test]
+async fn silence_after_notification_survives_restart_even_without_a_pending_deadline() {
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        owner
+            .save(&site.admin, FIRST, None, rule(watts(0)))
+            .await
+            .unwrap();
+        site.sample(1, Some(80.0)).await;
+        assert_eq!(owner.reconcile().await, Ok(None));
+        site.time(62);
+        assert_eq!(owner.reconcile().await, Ok(None));
+        drop(owner);
+        // Delivered after silence, but observed less than a minute after
+        // the previous event: comparing only the two timestamps misses it.
+        site.sample(60, Some(71.0)).await;
+        site.time(63);
+        let again = site.open().await;
+        assert_eq!(again.reconcile().await, Ok(None));
+        let runs = again.history(&site.admin, FIRST).await.unwrap();
+        assert_eq!(runs[1].evaluation.decision, Decision::Notify);
+        assert_eq!(runs[1].evaluation.since, Some(at(60)));
+        assert_eq!(site.mails().len(), 2);
+    }
+}
+
 pub(super) fn watts(seconds: u64) -> Trigger {
     Trigger::Reading {
         resource: Resource::Location(Place(id(6))),
