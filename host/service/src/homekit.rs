@@ -2,6 +2,7 @@
 //! of Apple Home, Matter and Home Assistant. One adapter per pairing.
 
 mod pairing;
+mod quarantine;
 mod sensors;
 #[cfg(test)]
 mod tests;
@@ -10,16 +11,14 @@ mod wire;
 use std::{fmt, sync::Arc, time::Duration};
 
 use chrono::{DateTime, TimeDelta, Utc};
-use prism3d_contracts::{
-    host::{
-        configuration_v1::SourceVersion,
-        devices_v1::{
-            Authority, Catalog, Channel, DeviceError, Endpoint, Freshness, Operation,
-            PermissionHold, Provider, Sample, SourceHold, SwitchCommand, SwitchOutcome, Target,
-        },
-        identity_v1::{Action, Caller},
+use prism3d_contracts::host::{
+    configuration_v1::SourceVersion,
+    devices_v1::{
+        Authority, Catalog, Channel, DeviceError, Endpoint, Freshness, Operation, PermissionHold,
+        Provider, Sample, SourceHold, SwitchCommand, SwitchOutcome,
     },
-    observations::measurements_v1::{ChannelId, DeviceId, SourceGeneration},
+    identity_v1::{Action, Caller},
+    source_bindings_v1::{SourceBindingChecks, SourceChange},
 };
 use tokio::{
     sync::{Mutex, OwnedMutexGuard},
@@ -29,8 +28,9 @@ use uuid::Uuid;
 
 use crate::SettingsKey;
 use pairing::Pairing;
-pub use pairing::{Connection, Error};
-use sensors::{Readings, Sensor};
+pub use pairing::{Connection, Error, Registration};
+use quarantine::Quarantine;
+use sensors::Readings;
 
 // Wait for at most one complete preceding read or removal.
 const WAIT: Duration = Duration::from_secs(10);
@@ -38,32 +38,6 @@ const WAIT: Duration = Duration::from_secs(10);
 const IO: Duration = Duration::from_secs(8);
 // Three missed 30-second polls expire the last reading.
 const FRESH: TimeDelta = TimeDelta::seconds(90);
-
-/// Host assigns fresh opaque IDs for each new pairing, not each reconnect.
-#[derive(Debug, Clone, Copy)]
-pub struct Registration {
-    pub version: SourceVersion,
-    pub generation: SourceGeneration,
-    pub device: DeviceId,
-    pub channel: ChannelId,
-}
-
-impl Registration {
-    fn target(self, sensor: Sensor) -> Target {
-        Target {
-            endpoint: Endpoint {
-                source: self.version.source,
-                generation: self.generation,
-                channel: Channel {
-                    device: self.device,
-                    id: self.channel,
-                    capability: sensor.capability(),
-                },
-            },
-            revision: self.version.revision,
-        }
-    }
-}
 
 /// Trusted enrollment code retains this permission fence through its
 /// configuration commit. Domains receive only the scoped `Devices` port.
@@ -99,14 +73,40 @@ impl Administration {
         Pairing::setup(registration, connection, code, key).await
     }
 
-    /// Disable this exact registration locally without contacting the peer.
-    /// Delete the sealed record in the same Host configuration operation.
+    /// Exclude new bindings before asking installed owners about this
+    /// source. Keep the returned fence through Host commit or rollback.
     ///
     /// # Errors
-    /// Refuses a stale version or outstanding source fence.
-    pub async fn revoke(&self, adapter: &HomeKit, expected: SourceVersion) -> Result<(), Error> {
-        *adapter.writer(expected).await? = None;
-        Ok(())
+    /// Refuses a stale version, timeout, failed check or existing binding.
+    pub async fn removal(
+        self,
+        adapter: &HomeKit,
+        expected: SourceVersion,
+        owners: SourceBindingChecks<'_>,
+    ) -> Result<Removal, Error> {
+        let guard = adapter.writer(expected).await?;
+        timeout(WAIT, owners.check(expected.source, SourceChange::Remove))
+            .await
+            .or(Err(Error::Unavailable))??;
+        Ok(Removal {
+            _admin: self,
+            guard,
+        })
+    }
+}
+
+/// Exclusive reservation of an unbound registration and its Admin grant.
+#[must_use = "retain through Host commit or rollback"]
+pub struct Removal {
+    _admin: Administration,
+    guard: OwnedMutexGuard<Option<State>>,
+}
+
+impl Removal {
+    /// Disable local access without contacting the peer. Delete the
+    /// sealed record in the same Host configuration operation.
+    pub fn revoke(&mut self) {
+        *self.guard = None;
     }
 
     /// Remove only our own, sole admin pairing over a verified connection.
@@ -115,13 +115,12 @@ impl Administration {
     /// # Errors
     /// Refuses stale, shared or unverifiable pairings. A lost acknowledgement
     /// leaves local access disabled and remote removal uncertain.
-    pub async fn unpair(&self, adapter: &HomeKit, expected: SourceVersion) -> Result<(), Error> {
-        let mut guard = adapter.writer(expected).await?;
-        let state = guard.as_ref().ok_or(Error::Changed)?;
+    pub async fn unpair(&mut self) -> Result<(), Error> {
+        let state = self.guard.as_ref().ok_or(Error::Changed)?;
         let wire = timeout(IO, state.pairing.exclusive(state.connection))
             .await
             .or(Err(Error::Unavailable))??;
-        let removed = guard.take().ok_or(Error::Changed)?;
+        let removed = self.guard.take().ok_or(Error::Changed)?;
         timeout(IO, removed.pairing.remove(wire))
             .await
             .or(Err(Error::Uncertain))?
@@ -140,7 +139,6 @@ struct State {
     pairing: Pairing,
     last: Option<DateTime<Utc>>,
     samples: Vec<Sample>,
-    conflict: Option<DeviceError>,
 }
 
 impl fmt::Debug for HomeKit {
@@ -176,7 +174,6 @@ impl HomeKit {
             pairing,
             last: None,
             samples: Vec::new(),
-            conflict: None,
         };
         Ok(Self {
             state: Arc::new(Mutex::new(Some(state))),
@@ -184,10 +181,11 @@ impl HomeKit {
         })
     }
 
-    /// Save the pinned registry and keys before permitting bindings.
+    /// Save the pinned registry and keys before permitting bindings, and
+    /// replace the snapshot on quarantine before resuming or restarting.
     ///
     /// # Errors
-    /// Refuses removed, ambiguous or not yet discovered registrations.
+    /// Refuses removed or not yet discovered registrations.
     pub async fn snapshot(
         &self,
         expected: SourceVersion,
@@ -195,7 +193,7 @@ impl HomeKit {
     ) -> Result<Vec<u8>, Error> {
         let guard = self.writer(expected).await?;
         let state = guard.as_ref().ok_or(Error::Changed)?;
-        if state.pairing.registry.is_none() || state.conflict.is_some() {
+        if state.pairing.registry.is_none() && state.pairing.quarantine.is_none() {
             return Err(Error::Changed);
         }
         state
@@ -247,20 +245,23 @@ impl State {
     }
 
     async fn poll(&mut self, at: DateTime<Utc>) -> Result<Poll, DeviceError> {
+        if let Some(conflict) = self.pairing.quarantine {
+            return conflict.report(self);
+        }
         if self.last.is_some_and(|last| last >= at) {
             return Err(DeviceError::NotFresh);
         }
         let until = at
             .checked_add_signed(FRESH)
             .ok_or(DeviceError::InvalidReading)?;
-        let result = match self.conflict {
-            Some(error) => Err(error),
-            None => timeout(IO, self.read())
-                .await
-                .unwrap_or(Err(DeviceError::Unavailable)),
-        };
+        let result = timeout(IO, self.read())
+            .await
+            .unwrap_or(Err(DeviceError::Unavailable));
         if let Err(error @ (DeviceError::SourceChanged | DeviceError::Ambiguous)) = result {
-            self.conflict = Some(error);
+            let conflict = Quarantine::new(error, at);
+            self.pairing.quarantine = Some(conflict);
+            self.samples.clear();
+            return conflict.report(self);
         }
         let mut samples = Vec::new();
         if let Some(registry) = &self.pairing.registry {
@@ -309,11 +310,21 @@ impl Provider for HomeKit {
     }
 
     fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
+        self.reserve(endpoint, None)
+    }
+}
+
+impl HomeKit {
+    fn reserve(
+        &self,
+        endpoint: Endpoint,
+        publishing: Option<Sample>,
+    ) -> Operation<'_, Box<dyn SourceHold>> {
         Box::pin(async move {
             let guard = self.lock().await?;
             let state = guard.as_ref().ok_or(DeviceError::SourceChanged)?;
-            if let Some(error) = state.conflict {
-                return Err(error);
+            if let Some(conflict) = state.pairing.quarantine {
+                conflict.check(state, publishing)?;
             }
             let registry = state
                 .pairing

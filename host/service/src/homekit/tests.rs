@@ -2,10 +2,12 @@
 
 mod accessory;
 mod limits;
+mod publication;
+mod removal;
 
 use prism3d_contracts::{
     host::{
-        devices_v1::{Capability, Evidence, SwitchState},
+        devices_v1::{Capability, Evidence, SwitchState, Target},
         identity_v1::{Admission, IdentityError},
     },
     observations::measurements_v1::{Finite, Quality, Reading, Unit},
@@ -17,6 +19,7 @@ use super::*;
 use crate::device_conformance::{self as suite, Fixture, Workshop, assignment, at, source, target};
 use Capability::{RelativeHumidity, Temperature};
 use accessory::{Accessory, Fault};
+use removal::{no_owners, unpair};
 
 const PIN: &str = "53417482";
 
@@ -159,9 +162,16 @@ async fn only_current_admin_grants_can_manage_pairings() {
     let adapter = &w.fixture.adapter;
     let mut wrong = source();
     wrong.revision = Uuid::from_u128(901).into();
-    assert_eq!(admin.revoke(adapter, wrong).await, Err(Error::Changed));
-    assert_eq!(admin.unpair(adapter, wrong).await, Err(Error::Changed));
-    admin.revoke(adapter, source()).await.unwrap();
+    assert_eq!(
+        admin.removal(adapter, wrong, no_owners()).await.err(),
+        Some(Error::Changed)
+    );
+    let admin = Administration::hold(&*w.host, &w.admin).await.unwrap();
+    admin
+        .removal(adapter, source(), no_owners())
+        .await
+        .unwrap()
+        .revoke();
     assert_eq!(adapter.discover().await, Ok(None));
     assert_eq!(w.read().await, Err(DeviceError::SourceChanged));
     assert!(w.fixture.accessory.state.lock().await.controller.is_some());
@@ -302,10 +312,7 @@ async fn a_replacement_at_the_same_address_or_a_revoked_controller_cannot_rebind
         d.hold(target(Temperature).endpoint).await.err(),
         Some(DeviceError::SourceChanged)
     );
-    assert_eq!(
-        admin().unpair(&d.adapter, source()).await,
-        Err(Error::Stale)
-    );
+    assert_eq!(unpair(&d.adapter).await, Err(Error::Stale));
     {
         let mut state = d.accessory.state.lock().await;
         assert!(state.controller.take().is_some());
@@ -352,19 +359,13 @@ async fn only_our_sole_pairing_can_be_removed_and_old_storage_cannot_restore_acc
     d.poll(20).await;
     let sealed = d.snapshot().await;
     d.accessory.state.lock().await.fault = Fault::RefuseList;
-    assert_eq!(
-        admin().unpair(&d.adapter, source()).await,
-        Err(Error::Rejected)
-    );
+    assert_eq!(unpair(&d.adapter).await, Err(Error::Rejected));
     d.accessory.state.lock().await.fault = Fault::None;
     d.accessory.state.lock().await.shared = true;
-    assert_eq!(
-        admin().unpair(&d.adapter, source()).await,
-        Err(Error::Shared)
-    );
+    assert_eq!(unpair(&d.adapter).await, Err(Error::Shared));
     assert_eq!(d.poll(30).await.status, Ok(()));
     d.accessory.state.lock().await.shared = false;
-    admin().unpair(&d.adapter, source()).await.unwrap();
+    unpair(&d.adapter).await.unwrap();
     assert_eq!(d.accessory.state.lock().await.controller, None);
     assert_eq!(d.discover().await, Ok(None));
     assert_eq!(
@@ -377,16 +378,10 @@ async fn only_our_sole_pairing_can_be_removed_and_old_storage_cannot_restore_acc
 async fn lost_removal_acknowledgement_disables_local_access_without_a_retry() {
     let d = Device::new(vec![humidity()]).await;
     d.accessory.state.lock().await.fault = Fault::LoseRemoval;
-    assert_eq!(
-        admin().unpair(&d.adapter, source()).await,
-        Err(Error::Uncertain)
-    );
+    assert_eq!(unpair(&d.adapter).await, Err(Error::Uncertain));
     assert_eq!(d.accessory.state.lock().await.controller, None);
     assert_eq!(d.discover().await, Ok(None));
-    assert_eq!(
-        admin().unpair(&d.adapter, source()).await,
-        Err(Error::Changed)
-    );
+    assert_eq!(unpair(&d.adapter).await, Err(Error::Changed));
 }
 
 #[tokio::test]

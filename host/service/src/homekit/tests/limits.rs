@@ -99,7 +99,7 @@ async fn source_hold_excludes_revocation_and_invented_channels_are_not_bindable(
     }
     let hold = d.hold(target(Temperature).endpoint).await.unwrap();
     let permit = admin();
-    let revoke = permit.revoke(&d.adapter, source());
+    let revoke = permit.removal(&d.adapter, source(), no_owners());
     tokio::pin!(revoke);
     assert!(futures_util::poll!(&mut revoke).is_pending());
     assert_eq!(
@@ -107,7 +107,7 @@ async fn source_hold_excludes_revocation_and_invented_channels_are_not_bindable(
         measurement(Unit::Celsius, 21.5)
     );
     drop(hold);
-    revoke.await.unwrap();
+    revoke.await.unwrap().revoke();
     assert_eq!(d.discover().await, Ok(None));
 }
 

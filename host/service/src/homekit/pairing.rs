@@ -8,11 +8,22 @@ use hap_crypto::{
     PairVerifyClient, PairVerifyStep,
 };
 use hap_tlv8::{Tlv8Map, Tlv8Writer};
+use prism3d_contracts::{
+    host::{
+        configuration_v1::SourceVersion,
+        devices_v1::{Channel, Endpoint, Target},
+    },
+    observations::measurements_v1::{ChannelId, DeviceId, SourceGeneration},
+};
 use serde::{Deserialize, Serialize};
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{Registration, sensors::Registry, wire::Wire};
+use super::{
+    quarantine::Quarantine,
+    sensors::{Registry, Sensor},
+    wire::Wire,
+};
 use crate::SettingsKey;
 
 // Allow the accessory time for SRP; never repeat a failed PIN attempt.
@@ -44,6 +55,8 @@ pub enum Error {
     Shared,
     #[error("the enrollment changed")]
     Changed,
+    #[error(transparent)]
+    Bindings(#[from] prism3d_contracts::host::source_bindings_v1::SourceChangeError),
     #[error("the accessory may have changed its pairings; reconcile before continuing")]
     Uncertain,
 }
@@ -83,6 +96,7 @@ pub(super) struct Pairing {
     accessory: String,
     public_key: [u8; 32],
     pub registry: Option<Registry>,
+    pub quarantine: Option<Quarantine>,
 }
 
 impl fmt::Debug for Pairing {
@@ -91,7 +105,31 @@ impl fmt::Debug for Pairing {
     }
 }
 
+/// Host assigns fresh opaque IDs for each new pairing, not each reconnect.
+#[derive(Debug, Clone, Copy)]
+pub struct Registration {
+    pub version: SourceVersion,
+    pub generation: SourceGeneration,
+    pub device: DeviceId,
+    pub channel: ChannelId,
+}
+
 impl Registration {
+    pub(super) fn target(self, sensor: Sensor) -> Target {
+        Target {
+            endpoint: Endpoint {
+                source: self.version.source,
+                generation: self.generation,
+                channel: Channel {
+                    device: self.device,
+                    id: self.channel,
+                    capability: sensor.capability(),
+                },
+            },
+            revision: self.version.revision,
+        }
+    }
+
     fn context(self, connection: Connection) -> Result<String, Error> {
         let ids = [
             Uuid::from(self.version.source),
@@ -135,6 +173,7 @@ impl Pairing {
             accessory: peer.pairing_id,
             public_key: peer.ltpk,
             registry: None,
+            quarantine: None,
         }
         .seal(registration, connection, key)
         .or(Err(Error::Uncertain))

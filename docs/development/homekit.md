@@ -93,17 +93,33 @@ identify anything. Missing or invalid values, sensor faults, and transport
 loss produce explicit unavailability on enrolled channels, never zero.
 Busy and malformed Pair Verify replies also cause an outage, not a reset.
 Duplicate identity, a reused characteristic under a different service or
-rejected authentication blocks the source. Do not discard the pinned registry
-and learn a replacement. Investigate and have an Admin reconcile it.
+rejected authentication blocks the source. On `Ambiguous` or `SourceChanged`
+from polling or discovery, stop scheduling and persist the new `snapshot`
+under the Host configuration fence. It seals the quarantine decision and
+outage identity with the pairing. If interrupted before saving, fail closed:
+do not resume from an earlier snapshot without Admin reconciliation.
+Never discard the pinned registry and learn a replacement.
 
-The release polls once per accessory every 30 seconds. Check `Poll.status`
+The enrollment owner must schedule `poll` once per accessory every 30 seconds;
+the adapter installs no poller. Check `Poll.status`
 **and** process `Poll.samples` on failure. Publish each selected sample once
-as described in [device measurements](devices-v1.md#recording-and-access).
+using `HomeKit::publish` with the registered writer and grant from
+[device measurements](devices-v1.md#recording-and-access). This uses the
+shared publisher, but allows the exact sealed outage through the source
+fence during quarantine without opening live access. Retrying a quarantined
+poll after restart yields that same incident, not a new observation.
 Time is Host request time, not a device timestamp. A reading expires after
 90 seconds. A later poll reconnects after transport loss; delayed or tied
 polls cannot undo a gap.
 
 ## Removal
+
+Acquire `Administration::hold`, then `removal` with the exact source version
+and the release's `SourceBindingChecks`. Omit only owners that are not
+installed. This acquires the exclusive registration fence **before** checking
+for bindings and refuses bound or unverifiable owners. Keep the returned
+`Removal` through the chosen operation and Host commit or rollback. A pending
+edit must recheck the source after the fence is released.
 
 - `revoke` disables the exact registration locally, even offline. Delete its
   encrypted record and retire its generation. This does **not** remove the
