@@ -5,6 +5,7 @@ import json
 import os
 import re
 import tarfile
+from dataclasses import dataclass
 from http.client import HTTPException
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -70,29 +71,48 @@ def verify_run(pr: Target, result: dict[str, Any]) -> None:
 
 
 def run_result(run_id: str) -> github.Document:
-    result = json.loads(rwx("results", run_id, "--json"))
-    if not isinstance(result, dict):
-        raise ValueError
-    return result
+    try:
+        result = json.loads(rwx("results", run_id, "--json"))
+        if isinstance(result, dict):
+            return result
+    except (OSError, ValueError) as error:
+        raise ToolError("Could not read RWX run metadata") from error
+    raise ToolError("RWX returned invalid run metadata")
 
 
-def latest_run(pr: MergeHead) -> tuple[Target, github.Document] | None:
+@dataclass(frozen=True)
+class LinkedRun:
+    target: Target
+    result: github.Document
+    state: str
+    status_id: int
+    unrelated: tuple[str, ...]
+
+    @property
+    def terminal(self) -> bool:
+        return self.state in ("success", "failure", "error")
+
+
+def latest_run(pr: MergeHead) -> LinkedRun | None:
     """Choose the newest run for this PR, not the newest run for a shared SHA."""
-    for candidate, terminal in github.candidates(pr):
-        try:
-            result = run_result(candidate.run_id)
-            verify_identity(candidate, result)
-            if result["Init"]["pr-number"] != str(pr.number):
-                continue
-            verify_run(candidate, result)
-        except INVALID:
-            return None  # Unverifiable does not mean unrelated.
-        return (candidate, result) if terminal else None
+    unrelated = []
+    for candidate, state, status_id in github.candidates(pr):
+        result = run_result(candidate.run_id)
+        verify_identity(candidate, result)
+        if result["Init"]["pr-number"] != str(pr.number):
+            unrelated.append(candidate.run_id)
+            continue
+        verify_run(candidate, result)
+        return LinkedRun(candidate, result, state, status_id, tuple(unrelated))
     return None
 
 
 def target(pr: MergeHead) -> Target | None:
-    return selected[0] if (selected := latest_run(pr)) else None
+    try:
+        selected = latest_run(pr)
+    except INVALID:
+        return None  # Visual review retries discovery in its existing wait loop.
+    return selected.target if selected and selected.terminal else None
 
 
 def require_task(result: dict[str, Any], key: str) -> None:

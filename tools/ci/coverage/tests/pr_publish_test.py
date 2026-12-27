@@ -18,6 +18,7 @@ from tools.workflows import load, step
 BASE, MERGE, HEAD = "a" * 40, "b" * 40, "c" * 40
 TREE = "e" * 40
 PR = Target(17, HEAD, MERGE, "d" * 32)
+RECEIPT = {"id": 31, "run": PR.run_id, "unrelated": []}
 REPORT = b"TN:\nSF:apps/printers/web/src/new.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n"
 RUN_OK = {"Result": "succeeded"}
 TASK_OK = RUN_OK | {"FinishedSubStatus": "executed"}
@@ -38,6 +39,7 @@ class Publication(unittest.TestCase):
             "PR_HEAD": HEAD,
             "PR_MERGE": MERGE,
             "PR_BASE": BASE,
+            "RWX_RECEIPT": json.dumps(RECEIPT),
             "RWX_ACCESS_TOKEN": "read-only",
         }
         self.pull: github.Document = {
@@ -51,6 +53,7 @@ class Publication(unittest.TestCase):
         self.comparison: github.Document = {"merge_base_commit": {"sha": BASE}}
         self.statuses = [
             {
+                "id": 31,
                 "state": "success",
                 "context": "RWX: Prism3D",
                 "target_url": RWX_URL + PR.run_id,
@@ -58,6 +61,7 @@ class Publication(unittest.TestCase):
             }
         ]
         self.event = {
+            "id": 31,
             "state": "success",
             "context": "RWX: Prism3D",
             "target_url": RWX_URL + PR.run_id,
@@ -130,7 +134,15 @@ class Publication(unittest.TestCase):
     def test_only_verified_reports_for_the_tested_merge_reach_the_publisher(self) -> None:
         pr_publish.execute("collect", self.env)
         self.assertEqual(
-            self.outputs(), {"number": "17", "head": HEAD, "merge": MERGE, "base": BASE, "owners": '["printers-web"]'}
+            self.outputs(),
+            {
+                "number": "17",
+                "head": HEAD,
+                "merge": MERGE,
+                "base": BASE,
+                "owners": '["printers-web"]',
+                "receipt": json.dumps(RECEIPT),
+            },
         )
         (lcov,) = (self.root / "pr-coverage").iterdir()
         self.assertEqual(lcov.read_bytes(), REPORT)
@@ -154,7 +166,7 @@ class Publication(unittest.TestCase):
 
     def test_empty_selection_cannot_hide_coverage_tasks(self) -> None:
         self.selected = "coverage-owners=[]\n"
-        with self.assertRaisesRegex(ToolError, "coverage evidence"):
+        with self.assertRaises(pr_publish.CoverageEvidenceError):
             pr_publish.execute("collect", self.env)
         self.assertEqual(self.downloaded, ["merge", "selection"])
         self.assertEqual(self.outputs(), {})
@@ -181,13 +193,24 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.downloaded, [])
         self.assertEqual(self.outputs(), {})
 
-    def test_pending_or_targeted_latest_run_does_not_fall_back(self) -> None:
+    def test_pending_latest_run_does_not_fall_back(self) -> None:
         terminal = self.statuses[0]
         self.statuses[:] = [terminal | {"state": "pending"}, terminal]
         pr_publish.execute("collect", self.env)
-        self.statuses[:] = [terminal]
+        self.assertEqual(self.downloaded, [])
+        self.assertEqual(self.outputs(), {})
+
+    def test_targeted_latest_run_is_not_publishable(self) -> None:
         self.targeted = ["coverage"]
-        pr_publish.execute("collect", self.env)
+        with self.assertRaises(ValueError):
+            pr_publish.execute("collect", self.env)
+        self.assertEqual(self.downloaded, [])
+        self.assertEqual(self.outputs(), {})
+
+    def test_rwx_read_failure_after_discovery_is_not_a_successful_skip(self) -> None:
+        self.rwx_cli.side_effect = [self.rwx("results", PR.run_id, "--json"), ValueError]
+        with self.assertRaises(ToolError):
+            pr_publish.execute("collect", self.env)
         self.assertEqual(self.downloaded, [])
         self.assertEqual(self.outputs(), {})
 
@@ -214,7 +237,7 @@ class Publication(unittest.TestCase):
     def test_success_event_does_not_adopt_a_newer_run_on_the_same_pr(self) -> None:
         newer = "f" * 32
         self.run_prs[newer] = PR.number
-        self.statuses.insert(0, self.statuses[0] | {"target_url": RWX_URL + newer})
+        self.statuses.insert(0, self.statuses[0] | {"id": 32, "target_url": RWX_URL + newer})
         pr_publish.execute("collect", self.env)
         self.assertEqual(self.outputs(), {})
         self.assertEqual(self.downloaded, [])
@@ -225,12 +248,39 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.outputs(), {})
         self.assertEqual(self.downloaded, [])
 
+    def test_success_event_waits_briefly_for_unknown_mergeability(self) -> None:
+        self.pull["mergeable"] = None
+
+        def ready(_: int) -> None:
+            self.pull["mergeable"] = True
+
+        with patch("tools.ci.visual_review.github.sleep", side_effect=ready) as delay:
+            pr_publish.execute("collect", self.env)
+        delay.assert_called_once_with(2)
+        self.assertEqual(self.outputs()["merge"], MERGE)
+
+    def test_unsettled_mergeability_blocks_publication_after_bounded_retries(self) -> None:
+        self.pull["mergeable"] = None
+        with (
+            patch("tools.ci.visual_review.github.sleep") as delay,
+            self.assertRaisesRegex(ToolError, "has not computed mergeability"),
+        ):
+            pr_publish.execute("collect", self.env)
+        self.assertEqual(delay.call_count, 3)
+        self.assertEqual(self.downloaded, [])
+        self.assertEqual(self.outputs(), {})
+
     def test_newer_status_from_another_pr_on_the_same_head_does_not_hide_the_notified_run(self) -> None:
         newer = "f" * 32
         self.run_prs[newer] = 18
-        self.statuses.insert(0, self.statuses[0] | {"target_url": RWX_URL + newer})
+        self.statuses.insert(0, self.statuses[0] | {"id": 32, "target_url": RWX_URL + newer})
         pr_publish.execute("collect", self.env)
-        self.assertEqual(self.outputs()["number"], "17")
+        outputs = self.outputs()
+        self.assertEqual(outputs["number"], "17")
+        self.assertEqual(json.loads(outputs["receipt"]), RECEIPT | {"unrelated": [newer]})
+        with patch.object(pr_publish, "index_merge", return_value=(TREE, TREE)):
+            pr_publish.execute("prepare", self.env | {"RWX_RECEIPT": outputs["receipt"]})
+        self.assertEqual(self.authorize_notification(self.outputs()["target"]), {"commit": HEAD})
 
     def test_same_head_with_a_new_test_merge_cannot_use_old_reports(self) -> None:
         self.merge_receipt = f"{'0' * 40} {BASE} {HEAD}"
@@ -283,6 +333,7 @@ class Publication(unittest.TestCase):
                 "number": "17",
                 "branch": "pr17:main",
                 "network": str(self.root / "pr-coverage-tree"),
+                "rwx": RECEIPT,
             },
         )
         self.assertEqual(self.authorize_notification(upload_target), {"commit": HEAD})
@@ -290,6 +341,17 @@ class Publication(unittest.TestCase):
         self.assertEqual(self.authorize_notification(upload_target), {})
         self.pull["merge_commit_sha"] = MERGE
         self.pull["state"] = "closed"
+        self.assertEqual(self.authorize_notification(upload_target), {})
+
+    def test_new_rwx_status_for_the_same_merge_blocks_upload_and_notification(self) -> None:
+        with patch.object(pr_publish, "index_merge", return_value=(TREE, TREE)) as index:
+            pr_publish.execute("prepare", self.env)
+            upload_target = self.outputs()["target"]
+            Path(self.env["GITHUB_OUTPUT"]).unlink()
+            self.statuses.insert(0, self.statuses[0] | {"id": 32})
+            pr_publish.execute("prepare", self.env)
+            index.assert_called_once()
+        self.assertEqual(self.outputs(), {})
         self.assertEqual(self.authorize_notification(upload_target), {})
 
     def test_different_trees_or_merge_bases_can_only_publish_a_merge_report(self) -> None:

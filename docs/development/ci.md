@@ -1546,8 +1546,10 @@ misattributing coverage. For a native PR comment in that case, update the PR bra
 `main` and rerun RWX. For partial uploads, the collector waits for complete coverage on that
 exact first parent so that unselected flags can carry forward.
 
-The publisher rechecks the open PR's merge before uploading and again before requesting
-evaluation after all selected reports are processed. Codecov posts the advisory comment
+The publisher rechecks the open PR's merge and the exact RWX success status before uploading
+and again before requesting evaluation. The collector records which newer statuses belong to
+other PRs sharing the same head. An unrecognized newer status blocks publication until the
+collector can verify a fresh request. Codecov posts the advisory comment
 according to `codecov.yml`; unchanged coverage can suppress it. RWX remains the required
 coverage gate, and PR coverage is not sent to Repowise.
 
