@@ -26,14 +26,14 @@ use prism3d_identity::sign_in::permissions::{self, Access, Action};
 use prism3d_identity::{Host, error};
 
 use error::{ApiError, ApiResult, internal};
-pub use monitor::HomeAssistantMonitor;
+pub use monitor::{HomeAssistantMonitor, PowerPause};
 #[cfg(test)]
 use observations::current_readings;
 pub use prism3d_home_assistant_protocol::client::notifications::{
     Notification, NotificationResult,
 };
 pub use prism3d_home_assistant_protocol::client::{Connect, Error as ProviderError, Socket};
-pub use provider::{DevicePoll, HomeAssistantDevices};
+pub use provider::{DevicePoll, HomeAssistantDevices, PowerChoices};
 pub use store::{SavedConnection, load as load_manual_connection};
 
 #[derive(Clone)]

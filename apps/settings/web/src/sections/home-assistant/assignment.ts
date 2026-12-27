@@ -1,7 +1,16 @@
 import { html, nothing } from "lit";
 import type { Link } from "./binding-api";
 import { type SavedSensor, type SensorStore, targetOptions } from "./sensor-store";
-import { type Choices, type Device, type Role, reading, rolesFor, type Source, sensorTypes } from "./sensors";
+import {
+  type Choices,
+  type Device,
+  type Role,
+  reading,
+  rolesFor,
+  type SensorType,
+  type Source,
+  sensorTypes,
+} from "./sensors";
 import { banner, failureOf, inputValue } from "./view";
 
 export type Assignment = { choices: Choices; target: string };
@@ -22,7 +31,7 @@ type AssignmentForm = {
 };
 
 export function assignment(form: AssignmentForm) {
-  const { id, device, draft, edit, busy } = form;
+  const { device, edit, busy } = form;
   const { options, roles, warning, link } = proposedLink(form);
   return html`
     <form class="ha-link-form settings-page-ha-form" @submit=${(event: Event) => {
@@ -31,11 +40,7 @@ export function assignment(form: AssignmentForm) {
     }}>
       ${pickedDevice(device, roles, busy, form.back)}
       ${targetField(form, options)}
-      ${roles.map((role) =>
-        roleChoice(id, role, draft.choices[role.kind] ?? "", busy, (value) =>
-          form.change({ choices: { [role.kind]: value } }),
-        ),
-      )}
+      ${roles.map((role) => roleChoice(form, role))}
       ${warning ? banner(warning) : nothing}
       <p class="hint settings-page-ha-hint">${edit ? "Choose at least one entity." : "Choose at least one entity and a destination."}</p>
       ${form.error ? banner(form.error) : nothing}
@@ -48,13 +53,13 @@ function proposedLink({ store, device, source, draft, edit }: AssignmentForm) {
   const selected = options.find((option) => option.id === draft.target);
   const roles = rolesFor(device, store.type).filter(({ kind }) => (selected ? selected.roles.includes(kind) : !edit));
   const entries = roles.filter(({ kind }) => draft.choices[kind]).map(({ kind }) => [kind, draft.choices[kind]]);
-  const warning = assignmentWarning(store.type === "climate", source, roles, draft.choices);
+  const warning = assignmentWarning(source, roles, draft.choices);
   if (!canAssign(selected?.linked, entries.length, warning, store)) return { options, roles, warning, link: null };
   const link: Link = {
     target: draft.target,
     ...source,
     deviceId: device.id,
-    deviceName: edit?.binding.deviceName ?? device.name,
+    deviceName: edit && store.type === "climate" ? edit.binding.deviceName : device.name,
     entities: Object.fromEntries(entries),
     revision: edit?.binding.revision,
   };
@@ -72,8 +77,8 @@ function assignmentActions({ busy, cancel, edit }: AssignmentForm, ready: boolea
   </div>`;
 }
 
-function assignmentWarning(climate: boolean, source: Source, roles: ReturnType<typeof rolesFor>, choices: Choices) {
-  if (climate && !(source.source && source.source_id)) {
+function assignmentWarning(source: Source, roles: ReturnType<typeof rolesFor>, choices: Choices) {
+  if (!(source.source && source.source_id)) {
     return "Could not identify the Home Assistant connection. Reopen the sensor editor to try again.";
   }
   const unavailable = roles.some(({ kind, entities }) => {
@@ -106,12 +111,10 @@ function pickedDevice(device: Device, roles: ReturnType<typeof rolesFor>, busy: 
 type RoleOptions = { kind: Role; label: string; entities: Device["entities"] };
 
 function roleChoice(
-  prefix: string,
+  { id: prefix, draft, store, busy, change }: AssignmentForm,
   { kind, label, entities }: RoleOptions,
-  id: string,
-  busy: boolean,
-  choose: (id: string) => void,
 ) {
+  const id = draft.choices[kind] ?? "";
   const hint = `${prefix}-${kind}-hint`;
   const selected = entities.find((entity) => entity.id === id);
   if (!entities.length && !id)
@@ -120,9 +123,9 @@ function roleChoice(
   return html`<div class="text-field">
     <label for=${`${prefix}-${kind}`}>${label} · optional</label>
     <select id=${`${prefix}-${kind}`} aria-describedby=${controlsPlug ? hint : nothing}
-      ?disabled=${busy} @change=${(event: Event) => choose(inputValue(event))}>
+      ?disabled=${busy} @change=${(event: Event) => change({ choices: { [kind]: inputValue(event) } })}>
       <option value="" .selected=${!id}>None</option>
-      ${selected ? nothing : unavailableOption(id)}
+      ${selected ? nothing : unavailableOption(id, store.type)}
       ${entities.map((entity) => html`<option value=${entity.id} .selected=${entity.id === id}>${entity.name} · ${reading(entity)}</option>`)}
     </select>
     ${controlsPlug ? html`<p class="hint settings-page-ha-hint" id=${hint}>Assigning a plug switch enables manual on/off from the printer card.</p>` : nothing}
@@ -130,8 +133,9 @@ function roleChoice(
   </div>`;
 }
 
-function unavailableOption(id: string) {
-  return id ? html`<option value=${id} .selected=${true} disabled>Unavailable: ${id}</option>` : nothing;
+function unavailableOption(id: string, type: SensorType) {
+  const label = type === "power" ? "Unavailable" : `Unavailable: ${id}`;
+  return id ? html`<option value=${id} .selected=${true} disabled>${label}</option>` : nothing;
 }
 
 function targetField(form: AssignmentForm, options: ReturnType<typeof targetOptions>) {

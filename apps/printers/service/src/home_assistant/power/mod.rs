@@ -44,7 +44,7 @@ pub(crate) fn routes() -> Router<AppState> {
 }
 
 #[derive(sqlx::FromRow, Serialize)]
-struct Binding {
+pub(crate) struct Binding {
     printer_id: Uuid,
     revision: Uuid,
     device_id: String,
@@ -92,6 +92,18 @@ impl Slots<String> {
 #[derive(Serialize)]
 struct Bindings {
     bindings: Vec<Binding>,
+}
+
+/// Legacy names remain visible for explicit removal, never for matching
+/// against a newly discovered device, even if the old ID looks like a UUID.
+pub(crate) async fn dormant(pool: &crate::database::Pool) -> ApiResult<Vec<Binding>> {
+    let mut rows = store::list(pool)
+        .await
+        .map_err(internal("list dormant power bindings"))?;
+    for row in &mut rows {
+        row.device_id.insert_str(0, "legacy:");
+    }
+    Ok(rows)
 }
 
 async fn bindings(State(app): State<AppState>) -> ApiResult<Json<Bindings>> {
@@ -223,11 +235,11 @@ fn binding_error(error: store::SaveError) -> ApiError {
 }
 
 #[derive(Deserialize)]
-struct Removal {
-    revision: Uuid,
+pub(crate) struct Removal {
+    pub(crate) revision: Uuid,
 }
 
-async fn detach(
+pub(crate) async fn detach(
     State(app): State<AppState>,
     Path(printer_id): Path<Uuid>,
     Query(removal): Query<Removal>,

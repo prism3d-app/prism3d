@@ -7,6 +7,8 @@ import "../section";
 export const connectionPath = "/api/settings/home-assistant";
 export const climatePath = "/api/filament/place-climate";
 export const powerPath = `${connectionPath}/power`;
+export const devicesPath = `${connectionPath}/devices`;
+export const powerDevicesPath = `${powerPath}/devices`;
 export const provider = "https://home-assistant.example";
 export const saved = { url: provider, token_saved: true, revision: "connection-1", status: { state: "connected" } };
 export const empty = { url: null, token_saved: false };
@@ -113,13 +115,14 @@ export function field(node: HTMLElement) {
 export const noContent = () => new Response(null, { status: 204 });
 
 export const source = { source: `${provider}/ha`, source_id: "generation-one" };
+export const powerSource = { source: "Workshop Home Assistant", source_id: "provider:7/rev+3=gen:1" };
 export const plug = {
-  id: "plug",
+  id: "device:42",
   name: "Smart plug",
   area: "Bench",
   entities: [
-    { id: "switch.plug", name: "Outlet", kind: "plug_state", state: "on", unit: null },
-    { id: "sensor.watts", name: "Watts", kind: "power", state: "11", unit: "W" },
+    { id: "channel:1", name: "Outlet", kind: "plug_state", state: "on", unit: null },
+    { id: "channel:2", name: "Watts", kind: "power", state: "11", unit: "W" },
   ],
 };
 export const weather = {
@@ -156,7 +159,8 @@ export function connected(options?: Parameters<typeof mount>[0]) {
       { code: "ROOM", name: "Room", kind: "room" },
     ],
   });
-  api.json(`${connectionPath}/devices`, { ...source, devices: [plug, weather] });
+  api.json(devicesPath, { ...source, devices: [weather] });
+  api.json(powerDevicesPath, { ...powerSource, devices: [plug] });
   return api;
 }
 

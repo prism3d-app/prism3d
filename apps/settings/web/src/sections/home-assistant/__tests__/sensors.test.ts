@@ -7,22 +7,24 @@ import {
   climatePath,
   connected,
   connectionPath,
+  devicesPath,
   empty,
   field,
   noContent,
   plug,
+  powerDevicesPath,
   powerPath,
+  powerSource,
   source,
   weather,
 } from "./fixtures";
 
-const devicesPath = `${connectionPath}/devices`;
 const power = {
   printer_id: "printer-1",
   revision: "power-rev",
   device_id: plug.id,
   device_name: plug.name,
-  entities: { power: "sensor.watts" },
+  entities: { power: "channel:2" },
 };
 const replyFailed = () => new Response(null, { status: 503 });
 
@@ -37,36 +39,37 @@ test("the one Sensors card links a printer reading without treating a meter as a
   const link = await add.findByRole("combobox", { name: "Link to printer" });
   const watts = add.getByRole("combobox", { name: "Live power · optional" });
   fireEvent.change(link, { target: { value: "printer-1" } });
-  fireEvent.change(watts, { target: { value: "sensor.watts" } });
-  const assignment = { device_id: plug.id, source: source.source, entities: { power: "sensor.watts" } };
+  fireEvent.change(watts, { target: { value: "channel:2" } });
+  const assignment = { ...powerSource, device_id: plug.id, device_name: plug.name, entities: { power: "channel:2" } };
   api.reply("PUT", `${powerPath}/printer-1`, () => {
-    const linked = { ...assignment, printer_id: "printer-1", device_name: plug.name, revision: "power-rev" };
-    api.json(powerPath, { bindings: [linked] });
-    return Response.json(linked);
+    api.json(powerPath, { bindings: [power] });
+    return Response.json(power);
   });
   await waitFor(() => expect(button(add.getByRole("button", { name: "Add sensor" })).disabled).toBe(false));
   fireEvent.click(add.getByRole("button", { name: "Add sensor" }));
   await page.findByRole("button", { name: "Edit Smart plug for Prism printer" });
   await waitFor(() => expect(page.queryByRole("dialog") === null).toBe(true));
   expect(api.requests.find(({ method }) => method === "PUT")?.body).toEqual(assignment);
+  expect(api.requests.some(({ path }) => path === devicesPath)).toBe(false);
   expect(api.unmatched).toEqual([]);
 });
 
 test("Add cannot replace a printer's existing sensor; Edit changes the same revision", async () => {
   const api = connected();
   api.json(powerPath, { bindings: [power] });
-  api.json(devicesPath, {
-    ...source,
+  api.json(powerDevicesPath, {
+    ...powerSource,
     devices: [
       {
         ...plug,
-        entities: [...plug.entities, { id: "sensor.energy", name: "Energy", kind: "energy", state: "2", unit: "kWh" }],
+        name: "Renamed plug",
+        entities: [...plug.entities, { id: "channel:3", name: "Energy", kind: "energy", state: "2", unit: "kWh" }],
       },
       {
         ...plug,
         id: "second-plug",
         name: "Another plug",
-        entities: [{ id: "sensor.second_watts", name: "Watts", kind: "power", state: "13", unit: "W" }],
+        entities: [{ id: "channel:4", name: "Watts", kind: "power", state: "13", unit: "W" }],
       },
     ],
   });
@@ -82,27 +85,27 @@ test("Add cannot replace a printer's existing sensor; Edit changes the same revi
   const edit = within(await api.page.findByRole("dialog", { name: "Edit sensor" }));
   expect(edit.queryByRole("combobox", { name: "Link to printer" })).toBeNull();
   const watts = await edit.findByRole("combobox", { name: "Live power · optional" });
-  expect(field(watts).value).toBe("sensor.watts");
+  expect(field(watts).value).toBe("channel:2");
   fireEvent.change(watts, { target: { value: "" } });
   const save = button(edit.getByRole("button", { name: "Save changes" }));
   await waitFor(() => expect(save.disabled).toBe(true));
   fireEvent.change(edit.getByRole("combobox", { name: "Cumulative energy · optional" }), {
-    target: { value: "sensor.energy" },
+    target: { value: "channel:3" },
   });
   api.reply("PUT", `${powerPath}/${power.printer_id}`, () => {
-    const updated = { ...power, revision: "updated", entities: { energy: "sensor.energy" } };
+    const updated = { ...power, revision: "updated", device_name: "Renamed plug", entities: { energy: "channel:3" } };
     api.json(powerPath, { bindings: [updated] });
     return Response.json(updated);
   });
   await waitFor(() => expect(save.disabled).toBe(false));
   fireEvent.click(save);
-  await waitFor(() => expect(api.page.queryByRole("dialog")).toBeNull());
+  await waitFor(() => expect(api.page.queryByRole("dialog") === null).toBe(true));
   expect(api.requests.filter(({ method }) => method !== "GET")).toEqual([
     {
       method: "PUT",
       path: `${powerPath}/${power.printer_id}`,
       query: "?revision=power-rev",
-      body: { device_id: plug.id, source: source.source, entities: { energy: "sensor.energy" } },
+      body: { ...powerSource, device_id: plug.id, device_name: "Renamed plug", entities: { energy: "channel:3" } },
     },
   ]);
   expect(api.doc.activeElement === opener).toBe(true);
@@ -167,6 +170,55 @@ test("an old climate binding cannot be edited against a new source with the same
   expect(edit.queryByRole("button", { name: "Save changes" }) === null).toBe(true);
 });
 
+test("a legacy power link cannot be edited by matching a device name but can be removed by revision", async () => {
+  const api = connected();
+  const legacy = { ...power, revision: "old/1+2=", device_id: "plug", entities: { power: "sensor.watts" } };
+  api.json(powerPath, { bindings: [legacy] });
+  api.json(devicesPath, { ...source, devices: [{ ...weather, id: "plug", name: plug.name }] });
+  fireEvent.click(await api.page.findByRole("button", { name: "Edit Smart plug for Prism printer" }));
+  const edit = within(await api.page.findByRole("dialog", { name: "Edit sensor" }));
+  expect((await edit.findByRole("alert")).getAttribute("data-error")).toBe("device_unavailable");
+  expect(edit.queryByRole("button", { name: "Save changes" })).toBeNull();
+  fireEvent.click(edit.getByRole("button", { name: "Cancel" }));
+  api.reply("DELETE", `${powerPath}/printer-1`, () => {
+    api.json(powerPath, { bindings: [] });
+    return noContent();
+  });
+  const remove = "Remove Smart plug from Prism printer";
+  fireEvent.click(await api.page.findByRole("button", { name: remove }));
+  const confirm = within(await api.page.findByRole("alertdialog", { name: "Remove sensor?" }));
+  fireEvent.click(confirm.getByRole("button", { name: "Remove sensor" }));
+  await waitFor(() => expect(api.page.queryByRole("button", { name: remove }) === null).toBe(true));
+  expect(api.requests.filter(({ method }) => method !== "GET")).toEqual([
+    { method: "DELETE", path: `${powerPath}/printer-1`, query: "?revision=old%2F1%2B2%3D", body: null },
+  ]);
+});
+
+test("a missing power channel blocks saving without displaying its opaque ID", async () => {
+  const api = connected();
+  api.json(powerPath, { bindings: [{ ...power, entities: { power: "channel:gone" } }] });
+  fireEvent.click(await api.page.findByRole("button", { name: "Edit Smart plug for Prism printer" }));
+  const edit = within(await api.page.findByRole("dialog", { name: "Edit sensor" }));
+  const watts = await edit.findByRole<HTMLSelectElement>("combobox", { name: "Live power · optional" });
+  expect(watts.value).toBe("channel:gone");
+  expect(watts.textContent).not.toContain("channel:gone"); // allow-text-assert: opaque channel IDs are never labels
+  const save = button(edit.getByRole("button", { name: "Save changes" }));
+  expect(save.disabled).toBe(true);
+  fireEvent.change(watts, { target: { value: "channel:2" } });
+  await waitFor(() => expect(save.disabled).toBe(false));
+});
+
+test("power cannot be saved when discovery lacks a source identity", async () => {
+  const api = connected();
+  api.json(powerDevicesPath, { ...powerSource, source_id: "", devices: [plug] });
+  const add = await addSensor(api);
+  fireEvent.click(await add.findByRole("button", { name: /^Smart plug/ }));
+  fireEvent.change(await add.findByLabelText("Link to printer"), { target: { value: "printer-1" } });
+  fireEvent.change(add.getByLabelText("Live power · optional"), { target: { value: "channel:2" } });
+  await add.findByRole("alert");
+  expect(button(add.getByRole("button", { name: "Add sensor" })).disabled).toBe(true);
+});
+
 test("a saved connection without either owner does not offer sensors or query an owner", async () => {
   const api = connected({ installed: [] });
   await api.page.findByRole("button", { name: "Test connection" });
@@ -211,10 +263,10 @@ test("a transient climate startup error is retried and the saved link is display
 
 test("a discovery refusal can be retried; switching types discards the previous device and choices", async () => {
   const api = connected();
-  api.reply("GET", devicesPath, replyFailed);
+  api.reply("GET", powerDevicesPath, replyFailed);
   const add = await addSensor(api);
   await add.findByRole("alert");
-  api.json(devicesPath, { ...source, devices: [plug, weather] });
+  api.json(powerDevicesPath, { ...powerSource, devices: [plug] });
   fireEvent.click(add.getByRole("button", { name: "Retry" }));
   fireEvent.click(await add.findByRole("button", { name: /^Smart plug/ }));
   await add.findByRole("combobox", { name: "Link to printer" });
@@ -232,7 +284,7 @@ async function choosePower(add: ReturnType<typeof within>) {
   const printer = await add.findByRole("combobox", { name: "Link to printer" });
   const watts = add.getByRole("combobox", { name: "Live power · optional" });
   fireEvent.change(printer, { target: { value: "printer-1" } });
-  fireEvent.change(watts, { target: { value: "sensor.watts" } });
+  fireEvent.change(watts, { target: { value: "channel:2" } });
   await waitFor(() => expect(button(add.getByRole("button", { name: "Add sensor" })).disabled).toBe(false));
 }
 
@@ -241,12 +293,9 @@ test("a changed provider restarts discovery instead of keeping a device from the
   const add = await addSensor(api);
   fireEvent.click(await add.findByRole("button", { name: /^Smart plug/ }));
   await choosePower(add);
+  const next = { ...powerSource, source_id: "provider:7/rev+3=gen:2" };
   api.reply("PUT", `${powerPath}/${power.printer_id}`, () => {
-    api.json(devicesPath, {
-      source: "https://other.example",
-      source_id: "new",
-      devices: [{ ...plug, id: "new", name: "Other plug" }],
-    });
+    api.json(powerDevicesPath, { ...next, devices: [{ ...plug, id: "new", name: "Other plug" }] });
     return Response.json({ code: "home_assistant_source_changed", error: "Choose a device again." }, { status: 409 });
   });
   fireEvent.click(add.getByRole("button", { name: "Add sensor" }));
@@ -254,6 +303,22 @@ test("a changed provider restarts discovery instead of keeping a device from the
   await add.findByRole("button", { name: /^Other plug/ });
   expect(add.queryByRole("button", { name: /^Smart plug/ }) === null).toBe(true);
   expect(field(add.getByLabelText("Search devices")).value).toBe("");
+  fireEvent.click(add.getByRole("button", { name: /^Other plug/ }));
+  expect(field(await add.findByLabelText("Live power · optional")).value).toBe("");
+  await choosePower(add);
+  const linked = { ...power, device_id: "new", device_name: "Other plug" };
+  api.reply("PUT", `${powerPath}/${power.printer_id}`, () => {
+    api.json(powerPath, { bindings: [linked] });
+    return Response.json(linked);
+  });
+  fireEvent.click(add.getByRole("button", { name: "Add sensor" }));
+  await api.page.findByRole("button", { name: "Edit Other plug for Prism printer" });
+  expect(api.requests.filter(({ method }) => method === "PUT").at(-1)?.body).toEqual({
+    ...next,
+    device_id: "new",
+    device_name: "Other plug",
+    entities: { power: "channel:2" },
+  });
 });
 
 test("an ordinary assignment conflict keeps the chosen reading and prevents overwriting the new binding", async () => {
@@ -262,12 +327,12 @@ test("an ordinary assignment conflict keeps the chosen reading and prevents over
   fireEvent.click(await add.findByRole("button", { name: /^Smart plug/ }));
   await choosePower(add);
   api.reply("PUT", `${powerPath}/${power.printer_id}`, () => {
-    api.json(powerPath, { bindings: [{ ...power, device_id: "other", entities: { energy: "sensor.energy" } }] });
+    api.json(powerPath, { bindings: [{ ...power, device_id: "other", entities: { energy: "channel:3" } }] });
     return Response.json({ error: "This printer already has a sensor." }, { status: 409 });
   });
   fireEvent.click(add.getByRole("button", { name: "Add sensor" }));
   await add.findByRole("alert");
-  expect(field(add.getByRole("combobox", { name: "Live power · optional" })).value).toBe("sensor.watts");
+  expect(field(add.getByRole("combobox", { name: "Live power · optional" })).value).toBe("channel:2");
   expect(button(add.getByRole("button", { name: "Add sensor" })).disabled).toBe(true);
 });
 
@@ -303,7 +368,7 @@ test("a saved entity missing from otherwise compatible discovery must be replace
 test("editing preserves the saved link when the device is missing, but retries discovery on request", async () => {
   const api = connected();
   api.json(climatePath, { bindings: [climate] });
-  api.json(devicesPath, { ...source, devices: [plug] });
+  api.json(devicesPath, { ...source, devices: [] });
   fireEvent.click(await api.page.findByRole("button", { name: "Edit Weather station for Shelf" }));
   const edit = within(await api.page.findByRole("dialog", { name: "Edit sensor" }));
   expect((await edit.findByRole("alert")).getAttribute("data-error")).toBe("device_unavailable");

@@ -35,6 +35,12 @@ pub trait Authority: Identity {
 
     fn session<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>>;
 
+    /// Verify workshop ingress for a live read. Only a Host that explicitly
+    /// admits an anonymous Guest may issue a caller without a session.
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<Caller>> {
+        Box::pin(async move { Ok(self.session(headers).await?.map(|(caller, _)| caller)) })
+    }
+
     fn hold<'a>(
         &'a self,
         caller: &'a Caller,
