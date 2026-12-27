@@ -30,9 +30,9 @@
   "routes": [
     { "path": "/library", "element": "projects-page" },
     { "path": "/library/discover", "element": "projects-page" },
-    { "path": "/library/import", "element": "projects-page" },
+    { "path": "/library/import", "element": "projects-page", "returns": false },
     { "path": "/library/{id}", "element": "projects-page" },
-    { "path": "/workspace", "element": "projects-page" },
+    { "path": "/workspace", "element": "projects-page", "returnsWithout": ["new", "add"] },
     { "path": "/workspace/uploads", "element": "projects-page" },
     { "path": "/workspace/uploads/{id}", "element": "projects-page" },
     { "path": "/projects", "element": "projects-page" },

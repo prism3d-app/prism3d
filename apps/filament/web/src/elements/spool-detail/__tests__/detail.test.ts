@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/dom";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import type { fakeApi } from "../../../__tests__/fixture";
 import type { SpoolPrint } from "../../../data/prints";
 import {
@@ -24,6 +25,7 @@ afterEach(() => {
 test("opens a lowercase spool code and shows the identified stock and purchase records", async () => {
   const { element } = await detail(spool, {}, { attributes: { "record-id": code.toLowerCase() } });
   await screen.findByRole("heading", { level: 1, name: "Aqua Blue" });
+  expect(saysMissing()).toBe(false);
   expect(screen.getByLabelText("Spool code").getAttribute("value")).toBe(code);
   await waitFor(() => expect(remaining()).toBe("640"));
   expect(screen.getByRole("region", { name: "Where it is" })).toBeInstanceOf(HTMLElement);
@@ -39,6 +41,7 @@ test("a spool opened from Printers links back to Printers", async () => {
 test("an unknown code is not found", async () => {
   await detail(spool, { [`GET ${path}`]: { status: 404 } });
   await screen.findByRole("heading", { name: "Spool not found" });
+  expect(saysMissing()).toBe(true);
   expect(screen.queryByRole("region", { name: "Weight" })).toBeNull();
 });
 

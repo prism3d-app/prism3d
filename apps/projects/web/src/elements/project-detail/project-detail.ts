@@ -133,9 +133,9 @@ class ProjectDetail extends LitElement {
   }
 
   private notFound() {
-    return html`
+    return html`<div class="projects-project-detail-missing" data-missing>
       ${this.heading("Project not found", this.backLink())}
-      ${banner("project_not_found", "Project not found. It may no longer be available in your Library.")}`;
+      ${banner("project_not_found", "Project not found. It may no longer be available in your Library.")}</div>`;
   }
 
   private signIn() {

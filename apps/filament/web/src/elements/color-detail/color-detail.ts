@@ -26,6 +26,7 @@ const colorResource = (id: string, locale: string) =>
     async (context) => (await getColor(id, context, locale)) ?? ("missing" as const),
     {
       staleTime: Infinity,
+      reportRefreshing: true,
     },
   );
 
@@ -63,7 +64,7 @@ class FilamentColorDetail extends LitElement {
 
   protected override render() {
     const { value, error } = readValue(this.page.value);
-    if (!value || value === "missing") return missingDetail("Color", value === "missing" || !this.recordId, error);
+    if (!value || value === "missing") return missingDetail("Color", this.recordId, this.page.value);
     const { filament, color } = value;
     const back = filamentHref(filament.id);
     return html`

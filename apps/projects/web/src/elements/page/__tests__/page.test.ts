@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { html, render } from "lit";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
 import { projectLink } from "../../../screen/navigation";
 import { element } from "../page";
@@ -60,6 +61,7 @@ test("layout resolves legacy links beneath Supervisor and keeps escape and unrec
   window.history.replaceState(null, "", `${prefix}/library/deeper/unrecognized`);
   window.dispatchEvent(new PopStateEvent("popstate"));
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("project_not_found");
+  expect(saysMissing()).toBe(true);
   expect(api.requests).toEqual([]);
 });
 

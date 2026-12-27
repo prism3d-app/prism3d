@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime, type InstalledApp } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../../../shared/web/__tests__/fake-api";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { openedLinks } from "../../../../../../../shared/web/__tests__/opened-links";
 import { convertHelpPage } from "../../../../../../../shared/web/src/help/convert";
 import { element } from "../page";
@@ -97,6 +98,7 @@ test("an absent app and a missing page share the docs link and installed-only se
   fakeApi({ [generalIndex]: { body: [start] } });
   const { view } = await open([general]);
   await view.findByRole("link", { name: "Start" });
+  expect(saysMissing()).toBe(true);
   expect(view.getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual([
     "/help/help/start",
     "/help",

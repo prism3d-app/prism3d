@@ -116,8 +116,9 @@ function scrolled(to: string | null, from: string | null) {
   return withoutHash(new URL(to)) === withoutHash(new URL(from));
 }
 
+/** The phone menu may have closed and taken its link away. */
 function follow(link: HTMLAnchorElement) {
-  if (!link.isConnected) return openLink(link.href);
+  if (!link.isConnected) return openLink(link.href, document, link.dataset);
   link.dataset["discard"] = "";
   link.click();
   delete link.dataset["discard"];

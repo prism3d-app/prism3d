@@ -7,6 +7,10 @@ import settings from "../../../../apps/settings/web/manifest.json";
 import { moduleName } from "../../../../shared/web/src/manifest";
 import { releaseManifestId } from "../../src/release-manifest";
 
+/** Filament's Help articles. The other apps in this assembly have none. */
+export const helpIndex = "/filament/assets/apps/filament/help/index.json";
+export const helpArticles = filament.help.map((id) => ({ id, title: id, text: id }));
+
 export function releaseFixture(selection?: readonly string[]) {
   const apps = [printers, filament, projects, production, help, settings]
     .filter(({ id }) => !selection || selection.includes(id))
@@ -16,6 +20,7 @@ export function releaseFixture(selection?: readonly string[]) {
       sidebar,
       settingsSections,
       apiBase: `/api/${id}/`,
+      ...(id === "filament" && { help: { index: helpIndex, label: "Filament", ids: filament.help } }),
       elements: elements.map(({ tag }) => ({ tag, module: moduleName(id, tag), stylesheet: "/lit-test.css" })),
     }));
   return { apps };

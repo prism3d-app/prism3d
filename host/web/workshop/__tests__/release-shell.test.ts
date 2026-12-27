@@ -145,11 +145,10 @@ test("lost ingress access removes the page, and a verified retry starts a new vi
   const prior = await placed("filament-inventory");
   api.route(admission, { status: 503 });
   fireEvent(window, new Event("focus"));
-  const alert = await screen.findByRole("alert");
-  expect(within(alert).getByRole("heading").textContent).toBe("Filament can't check your access right now");
+  await screen.findByRole("heading", { name: "Filament can't check your access right now" });
   expect(prior.isConnected).toBe(false);
   api.route(admission, { body: member });
-  fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect((await placed("filament-inventory")) === prior).toBe(false);
   expect(api.navigations()).toEqual([]);
 });

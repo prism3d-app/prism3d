@@ -99,7 +99,7 @@ class HelpLibrary extends LitElement {
   }
 
   #missing(query: string) {
-    return html`<div class="help-page-missing">
+    return html`<div class="help-page-missing" data-missing>
       ${
         query
           ? nothing

@@ -1,13 +1,15 @@
 import { followedLink } from "../../../../shared/web/src/links";
 import type { Access, BrowserRuntime } from "../../../../shared/web/src/runtime";
-import { appHref, appPath, isIngress } from "../app-path";
+import { appPath, isIngress } from "../app-path";
 import { Prism3dFrame, type Product } from "../frame/frame";
 import { type FailureStatus, trackAccess } from "../release-access";
 import { readReleaseManifest } from "../release-manifest";
 import { showAccessFailure } from "./access-failure";
 import { placePublished, releaseRuntime } from "./document";
+import { LastPages, whenMissing } from "./last-pages";
+import { ShellNotice } from "./notice";
 import { configurePage, followsAddress, pageTitle, takeFocus } from "./page";
-import { opensHere, type ReleaseRoute, releaseRoute, requiresProfile } from "./routes";
+import { opensHere, type ReleaseRoute, releasePath, releaseRoute, requiresProfile } from "./routes";
 import { ScrollMemory } from "./scroll-memory";
 import { UnsavedChanges, withinPage } from "./unsaved-changes";
 
@@ -18,12 +20,6 @@ function pausable(page: HTMLElement | undefined): page is PausablePage {
 }
 
 const pageAddress = () => location.pathname + location.search;
-
-/** An address of this release, without its ingress prefix. Home Assistant has other pages at the same origin. */
-function releasePath({ origin, pathname }: URL) {
-  const prefix = appHref("/").slice(0, -1);
-  return origin === location.origin && pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : undefined;
-}
 
 /** The server admits the document. The shell checks access again, then places the page for its address. */
 export async function openRelease(root: HTMLElement, product: Product) {
@@ -48,6 +44,8 @@ class ReleaseShell {
   readonly #main: HTMLElement;
   readonly #manifest;
   readonly #listeners = new AbortController();
+  readonly #notice: ShellNotice;
+  readonly #last: LastPages;
   readonly #scroll: ScrollMemory;
   readonly #unsaved: UnsavedChanges;
   /** The selected destination, kept while access is unverified. */
@@ -58,6 +56,8 @@ class ReleaseShell {
   #verified = false;
   #page: HTMLElement | undefined;
   #placing: symbol | undefined;
+  /** Ends the watch on a page the person returned to. */
+  #settle: (() => void) | undefined;
 
   constructor(
     private readonly root: HTMLElement,
@@ -66,12 +66,14 @@ class ReleaseShell {
     const document = root.ownerDocument;
     this.#manifest = readReleaseManifest(document);
     this.#main = document.createElement("main");
+    this.#notice = new ShellNotice(this.#main);
     this.#main.addEventListener("projects-destination", this.#select);
     this.#frame.product = product;
     this.#frame.append(this.#main);
-    this.#status("Checking workshop access…");
+    this.#notice.status("Checking workshop access…");
     root.replaceChildren(this.#frame);
     const { signal } = this.#listeners;
+    this.#last = new LastPages(this.#manifest, signal);
     this.#scroll = new ScrollMemory(window, this.#main, signal);
     this.#unsaved = new UnsavedChanges(this.#main, root, signal);
     document.addEventListener("click", this.#follow, { signal });
@@ -98,8 +100,7 @@ class ReleaseShell {
   }
 
   unavailable(label: string) {
-    const alert = this.#notice("alert", `${label} could not load. Reload the page to try again.`);
-    alert.dataset["error"] = "publication_unavailable";
+    this.#notice.unavailable(label);
   }
 
   #show(access: Access, runtime: BrowserRuntime) {
@@ -113,6 +114,7 @@ class ReleaseShell {
 
   #open(route: ReleaseRoute | undefined, runtime: BrowserRuntime) {
     this.#opened = { route, address: pageAddress() };
+    this.#last.remember();
     this.#current = route?.label ?? "";
     if (!route) return this.unavailable("This page");
     document.title = pageTitle(route, this.product);
@@ -138,12 +140,25 @@ class ReleaseShell {
 
   #follow = (event: MouseEvent) => {
     const link = followedLink(event);
-    const url = link && new URL(link.href);
-    if (!url || !this.#opens(url)) return;
+    if (!link) return;
+    const last = this.#last.of(link, this.#current);
+    const url = last ?? new URL(link.href);
+    if (!this.#opens(url)) return;
     event.preventDefault();
+    this.#last.remember();
+    const top = last ? this.#scroll.at(last) : 0;
     if (url.href !== location.href) history.pushState(null, "", url);
-    this.#move(0);
+    this.#move(top);
+    if (!last) return;
+    const verified = () => this.#verified;
+    this.#settle = whenMissing(this.#main, verified, () => this.#startOver(link.href));
   };
+
+  /** The page the person left is gone, so its section's start page takes its place. */
+  #startOver(start: string) {
+    history.replaceState(null, "", start);
+    this.#move(0);
+  }
 
   #opens(url: URL) {
     const path = releasePath(url);
@@ -155,11 +170,14 @@ class ReleaseShell {
     if (!this.#session) return;
     const { access } = this.#session;
     const path = appPath();
-    if (this.#stillOpen(releaseRoute(this.#manifest, path, access))) return;
+    if (this.#stillOpen(releaseRoute(this.#manifest, path, access))) {
+      if (this.#verified) this.#last.remember();
+      return;
+    }
     // The new address opens once access is verified again.
     if (!this.#verified) this.#discard();
     else if (access.role === "guest" && requiresProfile(this.#manifest, path)) location.reload();
-    else this.#move(this.#scroll.here);
+    else this.#move(this.#scroll.at(location));
   };
 
   #failed(status: FailureStatus, retry: () => void, runtime: BrowserRuntime) {
@@ -167,10 +185,11 @@ class ReleaseShell {
     this.#frame.current = null;
     this.#frame.accessRole = null;
     const ingress = isIngress();
+    if (status !== 503) this.#last.forget();
     if (status === 503 && !ingress) this.#suspend(runtime);
     else this.#discard();
     const message = this.root.ownerDocument.createElement("div");
-    this.#replaceNotice(message);
+    this.#notice.replace(message);
     showAccessFailure(message, status, retry, ingress && this.product === "filament");
   }
 
@@ -189,6 +208,7 @@ class ReleaseShell {
 
   #discard() {
     this.#unsaved.close();
+    this.#settle?.();
     this.#placing = undefined;
     this.#opened = undefined;
     this.#page?.remove();
@@ -198,7 +218,7 @@ class ReleaseShell {
   async #place(route: ReleaseRoute, runtime: BrowserRuntime) {
     const placing = Symbol(route.tag);
     this.#placing = placing;
-    this.#status(`Loading ${route.label}…`);
+    this.#notice.status(`Loading ${route.label}…`);
     const page = await placePublished(route.owner, route.tag).catch(() => undefined);
     if (this.#placing !== placing) return;
     if (!page) {
@@ -216,7 +236,7 @@ class ReleaseShell {
       page.active = true;
       page.style.removeProperty("display");
     }
-    if (page.parentElement === this.#main) this.#clearNotice();
+    if (page.parentElement === this.#main) this.#notice.clear();
     else this.#main.replaceChildren(page);
   }
 
@@ -225,26 +245,4 @@ class ReleaseShell {
     this.#current = event.detail;
     this.#frame.current = event.detail;
   };
-
-  #status(text: string) {
-    this.#notice("status", text);
-  }
-
-  #notice(role: "alert" | "status", text: string) {
-    const notice = this.root.ownerDocument.createElement("p");
-    notice.setAttribute("role", role);
-    notice.dataset["shellNotice"] = "";
-    notice.textContent = text;
-    this.#replaceNotice(notice);
-    return notice;
-  }
-
-  #replaceNotice(notice: HTMLElement) {
-    this.#clearNotice();
-    this.#main.prepend(notice);
-  }
-
-  #clearNotice() {
-    for (const child of [...this.#main.children]) if (child !== this.#page) child.remove();
-  }
 }
