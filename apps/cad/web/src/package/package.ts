@@ -114,25 +114,31 @@ export interface PackageContent {
   readonly files?: Files;
 }
 
-/** A `.cad` file, or undefined when it would be too large to open again. */
-export async function writePackage(content: PackageContent, limits = PACKAGE_LIMITS): Promise<Blob | undefined> {
-  const { design, result: last, files: given = new Map<string, Uint8Array>() } = content;
+/** The files of the package by their path, in the order they are saved. */
+function partsOf({ design, result: last, files: given }: PackageContent) {
   const encoder = new TextEncoder();
-  const parts = new Map([[DESIGN, encoder.encode(writeDesign(design)) as Uint8Array]]);
+  const parts = new Map<string, Uint8Array>([[DESIGN, encoder.encode(writeDesign(design))]]);
   if (last) {
     const { text, meshes } = writeResult(last);
     parts.set(RESULT, encoder.encode(text));
     for (const [path, bytes] of meshes) parts.set(path, bytes);
   }
   // Named again from their bytes, so that a file saved here can always be opened.
-  for (const bytes of given.values()) parts.set(`${FILES}${digestOf(bytes)}`, bytes);
+  for (const bytes of given?.values() ?? []) parts.set(`${FILES}${digestOf(bytes)}`, bytes);
+  return parts;
+}
+
+function fits(parts: ReadonlyMap<string, Uint8Array>, limits: PackageLimits) {
   const size = (path: string) => parts.get(path)?.length ?? 0;
-  const total = [...parts.keys()].reduce((sum, path) => sum + size(path), 0);
-  const fits =
-    total <= limits.bytes &&
-    parts.size <= limits.entries &&
-    size(DESIGN) <= limits.design &&
-    size(RESULT) <= limits.result;
-  const file = fits ? await writeArchive(parts) : undefined;
-  return file && file.size <= limits.bytes ? file : undefined;
+  const total = [...parts.values()].reduce((sum, { length }) => sum + length, 0);
+  const isSmall = size(DESIGN) <= limits.design && size(RESULT) <= limits.result;
+  return isSmall && total <= limits.bytes && parts.size <= limits.entries;
+}
+
+/** A `.cad` file, or undefined when it would be too large to open again. */
+export async function writePackage(content: PackageContent, limits = PACKAGE_LIMITS): Promise<Blob | undefined> {
+  const parts = partsOf(content);
+  if (!fits(parts, limits)) return undefined;
+  const file = await writeArchive(parts);
+  return file.size <= limits.bytes ? file : undefined;
 }

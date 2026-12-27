@@ -59,7 +59,7 @@ export class Archive {
 
   /**
    * Read the list of files, within the limits. `strict` refuses a package that two programs could read differently: a
-   * path listed twice, files that overlap, or a size or checksum that is wrong.
+   * path listed twice, or a size that is not the same everywhere.
    */
   static async open(file: Blob, limits: Limits) {
     if (file.size > limits.bytes) throw new ArchiveError("too-large");
@@ -92,7 +92,7 @@ export class Archive {
     if (!entry) throw new ArchiveError("damaged", path);
     if (entry.uncompressedSize > limit) throw new ArchiveError("too-large", path);
     const { stream, bytes } = collector(entry.uncompressedSize);
-    await orDamaged(path, () => entry.getData(stream));
+    await orDamaged(path, () => entry.getData(stream, { checkSignature: true, checkOverlappingEntry: true }));
     return bytes;
   }
 }
