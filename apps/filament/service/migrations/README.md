@@ -49,6 +49,14 @@ at observation precision on [both engines](sqlite/0004_detector_edges.sql).
 The existing inventory timestamps keep microsecond precision. Earlier
 sessions remain in history but cannot supply a verified archive interval.
 
+Version 5 adds the [dryer completion journal](postgres/0005_dryer_completions.sql)
+on [both engines](sqlite/0005_dryer_completions.sql). Session inserts and
+edits append in the same transaction. Older completed sessions have a
+revision basis, not replay positions: their next edit is a correction.
+Keep the stream bounds, session versions and retained records together.
+A binary that knows only versions 1–4 cannot reopen this database; see the
+[rollback boundary](../../../../deploy/alpha/deployment.md#upgrade-and-restore).
+
 Back up inventory independently of the Host. Keep pending samples, detector
 state and drying history together when backing up or restoring the Filament
 database. Never delete migration history to force a downgrade.

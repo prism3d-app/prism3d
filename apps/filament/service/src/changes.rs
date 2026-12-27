@@ -108,12 +108,14 @@ pub enum Message {
 #[derive(Clone)]
 pub struct Changes {
     sender: broadcast::Sender<Message>,
+    completions: tokio::sync::watch::Sender<()>,
 }
 
 impl Default for Changes {
     fn default() -> Self {
         Self {
             sender: broadcast::channel(64).0,
+            completions: tokio::sync::watch::channel(()).0,
         }
     }
 }
@@ -125,6 +127,13 @@ impl Changes {
         self.sender.subscribe()
     }
 
+    /// Release-only coalesced wake-ups. Any place change may include a
+    /// committed session; no place, activity or authority travels with it.
+    #[must_use]
+    pub fn completion_wakeups(&self) -> tokio::sync::watch::Receiver<()> {
+        self.completions.subscribe()
+    }
+
     /// The release observed a committed inventory revision or an owner recovery.
     pub fn invalidate_printer_slot_reads(&self) {
         let mut changed = Changed::default();
@@ -133,6 +142,12 @@ impl Changes {
     }
 
     fn send(&self, message: Message) {
+        if match &message {
+            Message::Reset => true,
+            Message::Changed(changes) => changes.of("places").is_some(),
+        } {
+            self.completions.send_replace(());
+        }
         // No stream open is not a failure.
         let _ = self.sender.send(message);
     }

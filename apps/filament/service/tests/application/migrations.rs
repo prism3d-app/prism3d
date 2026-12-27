@@ -78,17 +78,73 @@ async fn upgrading_keeps_session_history_without_claiming_exact_detector_times()
 }
 
 #[tokio::test]
+async fn old_completions_get_no_synthetic_order_and_their_first_edit_is_a_correction() {
+    let inventory = OwnerDatabase::fresh().await;
+    let db = &inventory.pool;
+    let prior = |all: Migrator| Migrator::with_migrations(all.iter().take(4).cloned().collect());
+    let old = async || match db {
+        Database::Postgres(pool) => {
+            prior(sqlx::migrate!("./migrations/postgres"))
+                .run(pool)
+                .await
+        }
+        Database::Sqlite(pool) => prior(sqlx::migrate!("./migrations/sqlite")).run(pool).await,
+    };
+    old().await.unwrap();
+    seed_inventory(db).await.unwrap();
+    let session = Uuid::from_u128(5);
+    owner_sql!(
+        db,
+        sqlx::query(
+            "insert into dryer_sessions (id,place_id,started_at,ended_at,detected_start)
+         values ($1,$2,'2026-01-01T00:00:00Z','2026-01-01T00:30:00Z','2026-01-01T00:00:00Z')"
+        )
+        .bind(session)
+        .bind(Uuid::from_u128(1)),
+        execute
+    )
+    .unwrap();
+    db.migrate().await.unwrap();
+    let tail: i64 = owner_sql!(
+        db,
+        sqlx::query_scalar("select tail from dryer_completion_streams"),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(tail, 0);
+    owner_sql!(
+        db,
+        sqlx::query("update dryer_sessions set ended_at='2026-01-01T00:25:00Z' where id=$1")
+            .bind(session),
+        execute
+    )
+    .unwrap();
+    let event: (Uuid, i64, i64) = owner_sql!(
+        db,
+        sqlx::query_as("select session_id,position,revision from dryer_completions"),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(event, (session, 1, 2));
+    assert!(matches!(old().await, Err(MigrateError::VersionMissing(5))));
+}
+
+#[tokio::test]
 async fn the_inventory_baseline_creates_one_history_without_registering_peer_tables() {
     let inventory = OwnerDatabase::fresh().await;
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
     let rows = history(pool).await;
-    assert_eq!(rows.len(), 4);
+    assert_eq!(rows.len(), 5);
     assert_eq!((rows[0].0, rows[0].2), (1, true));
     assert_eq!((rows[1].0, rows[1].2), (2, true));
     assert_eq!((rows[2].0, rows[2].2), (3, true));
     assert_eq!((rows[3].0, rows[3].2), (4, true));
+    assert_eq!((rows[4].0, rows[4].2), (5, true));
     for name in [
+        "dryer_completion_streams",
+        "dryer_completion_versions",
+        "dryer_completions",
         "place_channels",
         "filament_notices",
         "places",

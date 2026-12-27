@@ -16,6 +16,7 @@ mod caller_address;
 mod catalog;
 mod changes;
 mod client_usage;
+pub mod completions;
 mod custom;
 mod database;
 mod deleting;

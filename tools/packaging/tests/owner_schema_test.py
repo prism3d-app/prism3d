@@ -77,6 +77,8 @@ class Schema(unittest.TestCase):
             if owner == "filament":
                 self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
                 history += f"4|t|{checksum}\n"
+                self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
+                history += f"5|t|{checksum}\n"
             self.assertEqual(check_history(owner, history), [])
             for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
                 with self.subTest(owner=owner, actual=actual):

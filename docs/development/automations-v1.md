@@ -223,8 +223,10 @@ The [#601](https://github.com/prism3d-app/prism3d/issues/601) owner tests
 use fixture grants, feeds and delivery receipts. The
 [release test](../../crates/prism3d/tests/workshop_permissions/automations.rs)
 connects the real local Host and rule owner with fake jobs and delivery.
-Still needed: scoped [Machines](https://github.com/prism3d-app/prism3d/issues/1273)
-and [Filament](https://github.com/prism3d-app/prism3d/issues/1274) feeds,
+The [drying fixture](../../crates/prism3d/tests/automation_drying.rs)
+uses the [Filament completion feed](filament-owner-v1.md#recorded-dryer-completions)
+and fake delivery. Still needed: the scoped
+[Machines feed](https://github.com/prism3d-app/prism3d/issues/1273),
 [binding, capture and replay access](https://github.com/prism3d-app/prism3d/issues/1275),
 and [runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host

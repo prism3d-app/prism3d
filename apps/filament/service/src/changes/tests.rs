@@ -27,6 +27,25 @@ fn changed(notices: &[&str]) -> Changed {
     changed
 }
 
+#[tokio::test]
+async fn release_wakeups_coalesce_place_changes_and_resets_without_inventory_payloads() {
+    let changes = Changes::default();
+    let mut hints = changes.completion_wakeups();
+    changes.send(Message::Changed(changed(&["spools:DRY"])));
+    assert!(!hints.has_changed().unwrap());
+    for code in ["places:DRY", "places:WET"] {
+        changes.send(Message::Changed(changed(&[code])));
+    }
+    assert!(hints.has_changed().unwrap());
+    hints.borrow_and_update();
+    assert!(!hints.has_changed().unwrap());
+    changes.send(Message::Reset);
+    assert!(hints.has_changed().unwrap());
+    hints.borrow_and_update();
+    drop(changes);
+    assert!(hints.changed().await.is_err());
+}
+
 #[test]
 fn notices_of_a_kind_are_gathered_into_one_list_of_ids() {
     let gathered = changed(&["spools:K7Q2M", "places:a", "spools:B3XR9", "spools:K7Q2M"]);

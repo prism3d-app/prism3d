@@ -147,6 +147,7 @@ pub async fn delete(
     if kind == "dryer" {
         check_dryer_empty(&mut change, id).await?;
     }
+    let _guard = crate::completions::removing(id)?;
     store::remove(&mut change, id).await?;
     change.commit().await?;
     Ok(StatusCode::NO_CONTENT.into_response())
