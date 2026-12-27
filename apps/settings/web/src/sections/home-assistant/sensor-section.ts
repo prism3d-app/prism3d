@@ -148,7 +148,7 @@ class SensorSection extends LitElement {
 
   private async write(type: SensorType, command: BindingAction) {
     const { action, settings } = this;
-    if (!action || actionType(action) !== type || !settings || !this.canWrite(settings, type)) return;
+    if (!action || !settings || !this.canWrite(settings, action, type)) return;
     this.busy = true;
     this.actionError = null;
     this.requestUpdate();
@@ -160,8 +160,9 @@ class SensorSection extends LitElement {
     this.requestUpdate();
   }
 
-  private canWrite(settings: SectionContext, type: SensorType) {
-    return !this.busy && settings.visible && settings.session.access.role === "admin" && this.types.includes(type);
+  private canWrite(settings: SectionContext, action: SensorAction, type: SensorType) {
+    const active = actionType(action) === type && this.types.includes(type);
+    return active && !this.busy && settings.visible && settings.session.access.role === "admin";
   }
 
   private writeRefused(settings: SectionContext, action: SensorAction, error: RequestFailure) {

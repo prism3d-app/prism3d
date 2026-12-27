@@ -99,6 +99,15 @@ struct Saved {
 }
 
 impl Saved {
+    // A Settings edit changes roles on one reviewed device, never its owner
+    // or source. Remove a dormant link before selecting another device.
+    fn same_device(&self, connection: Uuid, endpoint: Endpoint) -> bool {
+        self.connection_revision == connection
+            && self.device_id == Uuid::from(endpoint.channel.device)
+            && self.source_id == Uuid::from(endpoint.source)
+            && self.generation == Uuid::from(endpoint.generation)
+    }
+
     fn assignment(&self, id: MachineId, capability: Capability) -> Assignment {
         Assignment {
             resource: Resource::Machine(id),
@@ -231,42 +240,50 @@ pub(super) async fn stage(
     let connection = lock_printer(&mut tx, id, LockType::Update).await?;
     let now = clock();
     let at = now.timestamp_nanos_opt().ok_or(DeviceError::Unavailable)?;
-    let mut transitions = Vec::new();
-    for &edit in hold.edits() {
-        let current = saved(&mut tx, id, edit.capability).await?;
-        if let (Some(target), Some(old)) = (selected, &current)
-            && hold.edits().len() > 1
-            && (old.connection_revision != connection
-                || old.device_id != Uuid::from(target.endpoint.channel.device)
-                || old.source_id != Uuid::from(target.endpoint.source)
-                || old.generation != Uuid::from(target.endpoint.generation))
-        {
-            return Err(DeviceError::BindingChanged);
-        }
-        // A full Settings edit compares even omitted slots: a concurrent
-        // assignment must not be overwritten or left behind on detach.
-        if current.is_none() && edit.expected.is_none() && edit.selection.is_none() {
-            continue;
-        }
-        check_boundary(&mut tx, id, edit, at).await?;
-        transitions.push(hold.transition_for(
-            edit.capability,
-            current.map(|row| row.assignment(id, edit.capability)),
-            now,
-            edit.selection.map(|_| Uuid::new_v4().into()),
-        )?);
-    }
-    if transitions.is_empty() {
-        return Err(DeviceError::BindingChanged);
-    }
-    Ok(Staged {
+    Staged {
         tx,
         hold,
-        transitions,
+        transitions: Vec::new(),
         label,
         connection,
         at,
-    })
+    }
+    .prepare(id, now)
+    .await
+}
+
+impl Staged {
+    async fn prepare(mut self, id: MachineId, now: DateTime<Utc>) -> Result<Self, DeviceError> {
+        let selected = self.hold.edits().iter().find_map(|edit| edit.selection);
+        for &edit in self.hold.edits() {
+            let current = saved(&mut self.tx, id, edit.capability).await?;
+            if let (Some(target), Some(old)) = (selected, &current)
+                && self.hold.edits().len() > 1
+                && !old.same_device(self.connection, target.endpoint)
+            {
+                return Err(DeviceError::BindingChanged);
+            }
+            // A full Settings edit compares even omitted slots: a concurrent
+            // assignment must not be overwritten or left behind on detach.
+            if matches!(
+                (&current, edit.expected, edit.selection),
+                (None, None, None)
+            ) {
+                continue;
+            }
+            check_boundary(&mut self.tx, id, edit, self.at).await?;
+            self.transitions.push(self.hold.transition_for(
+                edit.capability,
+                current.map(|row| row.assignment(id, edit.capability)),
+                now,
+                edit.selection.map(|_| Uuid::new_v4().into()),
+            )?);
+        }
+        if self.transitions.is_empty() {
+            return Err(DeviceError::BindingChanged);
+        }
+        Ok(self)
+    }
 }
 
 async fn check_boundary(
