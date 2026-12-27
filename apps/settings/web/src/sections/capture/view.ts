@@ -1,19 +1,23 @@
 import { html, nothing } from "lit";
 import { phases, purposes } from "./api";
-import { applied, assignment, assignmentSummary, deviceCount } from "./assignment";
+import { applied, assignment, deviceCount } from "./assignment";
+import { deviceKey, deviceLabel } from "./channels";
 import { action, card, type Screen, type View } from "./controls";
 import { type Draft, describe, differences, original } from "./draft";
 import { byPurpose, cellEditor, create, editor, home } from "./editor";
 import { impact } from "./impact";
 
-function profileSummary(draft: Draft) {
+function profileSummary(view: View, draft: Draft) {
   const previous = original(draft);
   const workshop = draft.id === null;
   const assigned = draft.base.assignments.filter(({ profile }) => draft.id === profile);
+  const active = new Set(view.data.channels.map(({ series }) => deviceKey(series.device)));
+  const inactive = assigned.filter(({ device }) => !active.has(deviceKey(device)));
   return html`
     <p class="quiet">${previous && previous.name !== draft.name.trim() ? `${previous.name} → ` : nothing}${draft.name.trim()}</p>
     ${!workshop && !previous ? html`<p class="quiet">New profile · No devices assigned</p>` : nothing}
     ${assigned.length ? html`<p class="quiet">Shared profile · ${deviceCount(assigned.length)} assigned</p>` : nothing}
+    ${inactive.map(({ device }) => html`<p class="quiet" data-state="inactive">Readings unavailable: ${deviceLabel(device)}</p>`)}
     ${differences(draft).map(
       ({ phase, purpose, before, after }) => html`
       <div class="settings-page-capture-change" data-phase=${phase} data-purpose=${purpose}>
@@ -28,7 +32,7 @@ function review(view: View, { editor, edit, preview }: Extract<Screen, { kind: "
   return html`${card(
     bulk ? `Review ${deviceCount(editor.draft.selected.size)}` : "Review changes",
     html`
-    ${bulk ? assignmentSummary(editor.draft) : profileSummary(editor.draft)}
+    ${bulk ? nothing : profileSummary(view, editor.draft)}
     ${impact(editor, edit, preview)}
     <div class="settings-page-capture-actions">
       ${action(bulk ? "Apply together" : "Apply change", "apply", view.apply, true)}

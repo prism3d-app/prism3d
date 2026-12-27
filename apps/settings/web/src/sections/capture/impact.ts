@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { type Edit, phases, purposes } from "./api";
+import { assignmentSummary } from "./assignment";
 import {
   bindingLabel,
   deviceKey,
@@ -127,6 +128,7 @@ export function impact(editor: Editor, edit: Edit, preview: Preview) {
         : nothing
     }
     ${preview.archives ? archiveAssignments(preview.archives) : nothing}
+    ${editor.kind === "assign" ? assignmentSummary(editor.draft) : nothing}
     ${
       preview.impacts.length
         ? html`<div role="group" aria-label="Changed readings" class="settings-page-capture-group">

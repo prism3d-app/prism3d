@@ -18,6 +18,10 @@ function count(v: unknown): v is number {
   return typeof v === "number" && Number.isSafeInteger(v) && v >= 0;
 }
 
+function retentionOrigin(v: unknown): v is Origin | "release" {
+  return v === "release" || origin(v);
+}
+
 function tier(v: unknown): v is { after_seconds: number; bucket_seconds: number } {
   return record(v) && count(v["after_seconds"]) && count(v["bucket_seconds"]);
 }
@@ -25,8 +29,7 @@ function tier(v: unknown): v is { after_seconds: number; bucket_seconds: number 
 function graph(edit: Edit, v: unknown) {
   if (!record(v)) return null;
   const { tiers, retain_seconds: seconds, origin: from } = v;
-  if (!listOf(tiers, tier) || !(seconds === null || count(seconds)) || !(from === "release" || origin(from)))
-    return null;
+  if (!listOf(tiers, tier) || !(seconds === null || count(seconds)) || !retentionOrigin(from)) return null;
   const resolution = tiers.map((t) => `${t.bucket_seconds} s buckets after ${t.after_seconds} s`).join(", ");
   const expiry = seconds === null ? "no scheduled expiry" : `keep for ${seconds} s`;
   return `${resolution || "Captured resolution"} · ${expiry} · ${source(edit, from)}`;
@@ -35,7 +38,7 @@ function graph(edit: Edit, v: unknown) {
 function buffer(edit: Edit, v: unknown) {
   if (!record(v)) return null;
   const { seconds, max_records: limit, origin: from } = v;
-  if (!count(seconds) || !count(limit) || !(from === "release" || origin(from))) return null;
+  if (!count(seconds) || !count(limit) || !retentionOrigin(from)) return null;
   return `${seconds} s · Up to ${limit} readings · ${source(edit, from)}`;
 }
 
