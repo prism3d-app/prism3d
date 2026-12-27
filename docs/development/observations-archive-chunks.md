@@ -193,6 +193,15 @@ Observations instance for expiry and placement:
    fresh authority on restart. Physical retirement is a separate decision
    that must still respect every pin and admitted reader.
 
+If expiry wins after verification, finish the ordinary logical release.
+New live reads stop; the source and private copy remain charged. Outside
+the writer permit, a trusted release with independent evidence of the last
+unlink can request [Storage retirement](../../storage/service/README.md#retiring-transferred-bytes)
+one physical version at a time, original first. Retry the same transfer,
+release and part after interruption with fresh evidence. The expiry worker
+neither supplies that evidence nor schedules cleanup. Keep physical removal
+disabled in packages without independent custody.
+
 ### Scheduled expiry
 
 `ArchivePolicy::retention` is a positive duration from the confirmed
