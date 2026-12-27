@@ -26,6 +26,55 @@
 - **Read.** `current_source(grant)` returns the configured `SourceId` and `SourceRevision`, or `Ok(None)` for a healthy Host with no source configured. The release creates a distinct binding for each permitted Machines or Filament consumer; the Host verifies its grant before reading or revealing state. An unregistered caller gets `Forbidden`, and failure to establish state gets `Unavailable`. The address/connection credential remains with the Host/provider. Same-address credential rotation preserves source identity but changes revision; an address switch (including a switch back) gets a new identity. The revision is an equality token, not an ordered cursor. After a divergent restore do not revalidate a stale discovered version: fence restore and issue a fresh revision before serving conditional writes.
 - **Conditional local binding commit.** Match the device discovery result to its exact source version; a notice or independent second read cannot make a check-and-write atomic. `hold_source(grant, expected)` returns `Changed` if the checked source was replaced, revised or removed; `Unavailable` if the Host cannot establish a fence. It returns an owned `SourceHold` only after acquiring the fence and checking both IDs under it. Every Host source mutation must use the same fence. Acquire it after outside discovery, hold it only through the short bounded consumer-local validation/commit, and release on rollback, cancellation or commit. A timeout does not authorize a save. This is not a cross-store transaction or a human permission: keep Admin checks, consumer binding revision and resource constraints. The [reverse binding contract](#host-consumer-configuration-v1) uses the same ordering. Runtime fencing and locking-order tests are required before cutover. [ADR 0011](../adr/0011-settings.md#home-assistant-connection-and-device-bindings) and #566/#589/#591 cover the owner/provider implementation.
 
+## Host notification delivery v1
+
+[`host::notifications_v1`](../../crates/contracts/src/host/notifications_v1.rs)
+is the text delivery port for [ADR 0011](../adr/0011-settings.md#notification-delivery).
+The release makes one `bind` pair per installed caller, gives `Access` to
+[Host](../../host/service/src/notifications.rs) and only the corresponding
+`Grant` and port to the caller. This does not register an automatic sender.
+Machines must authorize and render its own text (1–4096 UTF-8 bytes, no NUL
+or blank message). Storage has only two fixed messages; neither accepts
+private content. Sample through [Storage warnings](#storage-warnings-v1).
+Do not grant either capability to a rule. Rule authority and photo delivery
+need separate, scoped interfaces.
+
+The owner's action ID is stable across attempts and restarts. Reconcile a
+lost response with `receipt` using the **original** destination revision.
+The unique key is caller, action and destination ID, not revision. A changed
+revision cannot redirect a pending message or bypass deduplication. Host
+commits `Uncertain` before external I/O; only the insert winner may send.
+The commit orders dispatch against edits. No Host writer waits on a provider.
+Home Assistant also rechecks the source and destination after authentication.
+Disabling cannot recall a dispatched message. `Delivered` means provider
+acceptance, not that someone saw it. `Failed` is known non-delivery. No
+outcome automatically retries. Cancellation or a missing acknowledgement
+can leave `Uncertain` indefinitely. Run outside control, admission and
+snapshot paths; never keep an owner transaction open for delivery.
+
+Host reserves room for **32,768** receipt identities across callers. A new
+claim at capacity returns `LedgerFull` before any provider I/O. Existing
+receipts remain readable and replay cannot consume a second slot. Never
+delete uncertain or completed evidence to resume sending. Before enabling
+high-volume producers, establish a retirement boundary with each owner
+that excludes replay across restarts and restores; v1 has no such proof.
+
+The private Admin API at `/api/settings/notifications` lists named destinations
+and the current shared Home Assistant revision (`GET`). `PUT` accepts one
+`action`: `add` with `name`, `enabled` and `target`, `enable` with `id`,
+`revision` and `enabled`, or `remove` with `id` and `revision`. Refresh
+after a change or conflict. Add a new target rather than transferring
+authority to a different address. No HTTP route sends notifications.
+
+- `provider: ntfy` requires a single `topic`, optional `token` and HTTPS
+  `server` origin (default `https://ntfy.sh`). Host seals all three with
+  the deployment settings key. Use only trusted servers and enforce network
+  egress policy at deployment; HTTPS alone does not restrict reachable hosts.
+- `provider: home_assistant` requires the observed `source_revision`. Only
+  `notify.<service>` or the default `persistent_notification.create` can be
+  selected with `service`. A changed source revision requires a new selection.
+  No new URL, token or Supervisor credential is stored.
+
 ## Host device capabilities v1
 
 [`host::devices_v1`](../../crates/contracts/src/host/devices_v1.rs) gives each

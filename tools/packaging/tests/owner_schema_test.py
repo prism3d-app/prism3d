@@ -49,11 +49,21 @@ class Schema(unittest.TestCase):
             [Problem(Rule.SCHEMA, "machines: missing ['printer_history_bindings'], unexpected []")],
         )
 
-    def test_host_requires_the_snapshot_journal(self) -> None:
+    def test_host_requires_the_snapshot_journal_and_notifications(self) -> None:
         checksum = "a" * 96
         old = f"1|t|{checksum}\n2|t|{checksum}\n"
-        self.assertEqual(check_history("prism3d", old), [Problem(Rule.HISTORY, "prism3d")])
-        self.assertEqual(check_history("prism3d", old + f"3|t|{checksum}\n"), [])
+        snapshots = old + f"3|t|{checksum}\n"
+        for history in (old, snapshots, snapshots + f"4|f|{checksum}\n"):
+            self.assertEqual(check_history("prism3d", history), [Problem(Rule.HISTORY, "prism3d")])
+        self.assertEqual(check_history("prism3d", snapshots + f"4|t|{checksum}\n"), [])
+
+    def test_host_cannot_lose_notification_configuration_or_delivery_evidence(self) -> None:
+        for table in ("notification_destinations", "notification_ledger", "notification_receipts"):
+            actual = (OWNER_TABLES["prism3d"] | {HISTORY}) - {table}
+            self.assertEqual(
+                check_schema("prism3d", "\n".join(actual)),
+                [Problem(Rule.SCHEMA, f"prism3d: missing ['{table}'], unexpected []")],
+            )
 
     def test_filament_and_projects_require_all_migrations_in_order(self) -> None:
         checksum = "a" * 96

@@ -36,4 +36,7 @@ const TABLES: &[&str] = &[
     "home_assistant_connection",
     "release_updates",
     "installation_snapshots",
+    "notification_destinations",
+    "notification_ledger",
+    "notification_receipts",
 ];

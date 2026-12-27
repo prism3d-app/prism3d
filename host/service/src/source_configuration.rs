@@ -13,6 +13,7 @@ use prism3d_host_db::{Pool, Transaction};
 use tokio::time::timeout;
 
 mod store;
+pub(crate) use store::read_held;
 #[cfg(test)]
 mod tests;
 

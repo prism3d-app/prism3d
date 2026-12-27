@@ -1,3 +1,5 @@
+#[path = "host_routes/notifications.rs"]
+mod notifications;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "host_routes/storage.rs"]
 mod storage;
@@ -82,7 +84,12 @@ async fn local_host_validation_requires_the_exact_sqlx_history() {
     .unwrap();
     assert_eq!(
         history,
-        ["host", "release updates", "installation snapshots"]
+        [
+            "host",
+            "release updates",
+            "installation snapshots",
+            "notifications"
+        ]
     );
     support::fixture_query!(
         execute,
