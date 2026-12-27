@@ -6,6 +6,8 @@ It does not install a device server, adapter or event router. The existing
 Home Assistant paths stay in use until their owners migrate and prove the
 same safeguards. Apply the [version and authority rules](module-contracts.md#version-and-authority).
 
+For the direct HTTP adapter, see [Tasmota setup and limits](tasmota.md).
+
 ## Wiring and identity
 
 The release calls `bind_devices` for each permitted domain and Host connection.
