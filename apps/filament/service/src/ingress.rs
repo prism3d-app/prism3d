@@ -92,12 +92,13 @@ async fn start_with_database(
     let index = web::standalone_index(&settings.web_root).await?;
     let key = checked_settings_key(&host, key, replace)
         .await
-        .map_err(unread("Cannot check the App settings key"))?;
+        .map_err(unread("Cannot check the App settings key"))?
+        .map(Arc::new);
     let (sources, sensors, bindings) = sensor_ports(&host, &state.pool);
     let shared = supervisor_settings_routes(
         host.clone(),
         verifier.clone(),
-        key.map(Arc::new),
+        key.clone(),
         Default::default(),
         sensors,
         bindings,
@@ -105,9 +106,13 @@ async fn start_with_database(
     .await
     .map_err(unread("Cannot load Home Assistant App sensor source"))?;
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let shared = shared.merge(prism3d_host::storage::ingress_routes(
-        crate::standalone::storage(&host, settings, storage_path).await,
-    ));
+    let shared = {
+        let mount = crate::standalone::storage(&host, settings, storage_path).await;
+        if let Some(storage) = &mount {
+            storage.start_warnings(host.clone(), key, Some(verifier.clone()));
+        }
+        shared.merge(prism3d_host::storage::ingress_routes(mount))
+    };
     let router = human(
         state.clone(),
         Human {

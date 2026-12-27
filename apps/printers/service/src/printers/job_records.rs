@@ -315,11 +315,12 @@ pub(super) async fn insert_error(
 }
 
 async fn insert_event(tx: &mut Transaction<'_>, job: Uuid, kind: &str) -> Result<(), sqlx::Error> {
+    let event = Uuid::new_v4();
     let statement = Query::insert()
         .into_table("job_events")
         .columns(["id", "job_id", "kind", "occurred_at", "created_at"])
         .values([
-            Expr::val(Uuid::new_v4()),
+            Expr::val(event),
             Expr::val(job),
             Expr::val(kind),
             tx.now(),
@@ -328,5 +329,5 @@ async fn insert_event(tx: &mut Transaction<'_>, job: Uuid, kind: &str) -> Result
         .expect("each job event column has one value")
         .take();
     query_tx!(tx, statement, query_with, execute)?;
-    Ok(())
+    super::job_alerts::enqueue(tx, event, job, kind).await
 }

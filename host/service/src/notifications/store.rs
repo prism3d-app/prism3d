@@ -2,7 +2,7 @@
 //! permission to send. No transaction waits on a notification provider.
 
 use prism3d_host_db::{Pool, Transaction, query_pool, query_tx};
-use sea_query::{Expr, ExprTrait, LockType, OnConflict, Order, Query};
+use sea_query::{Expr, ExprTrait, Func, LockType, OnConflict, Order, Query};
 use uuid::Uuid;
 
 use super::{Attempt, Destination, Error, Receipt, SettingsKey, ntfy::Ntfy};
@@ -13,6 +13,9 @@ const LEDGER: &str = "notification_ledger";
 // At roughly 256 bytes per logical row budget about 8 MiB of the 64 MiB
 // Host image. Never expire the keys protecting against a replay.
 const RECEIPT_LIMIT: i64 = 32_768;
+// Storage and Machines each have a guaranteed half of the fixed image
+// budget. A noisy installation cannot spend the other caller's share.
+const CALLER_LIMIT: i64 = RECEIPT_LIMIT / 2;
 const IDENTITY: [&str; 3] = ["caller", "action_id", "destination_id"];
 
 #[derive(sqlx::FromRow)]
@@ -172,7 +175,7 @@ pub(super) async fn approve_key_change(
 
 /// Only the insert winner pays for a slot. The short writer reservation on
 /// SQLite and the row lock on PostgreSQL serialize competing last-slot claims.
-async fn reserve_receipt(tx: &mut Transaction<'_>) -> Result<(), Error> {
+async fn reserve_receipt(tx: &mut Transaction<'_>, caller: &'static str) -> Result<(), Error> {
     let read = Query::select()
         .column("claimed")
         .from(LEDGER)
@@ -182,6 +185,20 @@ async fn reserve_receipt(tx: &mut Transaction<'_>) -> Result<(), Error> {
         query_tx!(&mut *tx, read, query_scalar_with, fetch_one).map_err(super::unavailable)?;
     if claimed >= RECEIPT_LIMIT {
         return Err(Error::LedgerFull);
+    }
+    if claimed >= CALLER_LIMIT {
+        // The provisional insert is visible here. Read only after locking
+        // the shared ledger, so concurrent last-slot claims serialize.
+        let query = Query::select()
+            .expr(Func::count(Expr::col("action_id")))
+            .from(RECEIPTS)
+            .and_where(Expr::col("caller").eq(caller))
+            .take();
+        let used: i64 =
+            query_tx!(&mut *tx, query, query_scalar_with, fetch_one).map_err(super::unavailable)?;
+        if used > CALLER_LIMIT {
+            return Err(Error::LedgerFull);
+        }
     }
     let update = Query::update()
         .table(LEDGER)
@@ -246,7 +263,7 @@ impl Attempt {
             .rows_affected()
             == 1;
         if inserted {
-            reserve_receipt(tx).await?;
+            reserve_receipt(tx, self.caller).await?;
         }
         Ok(inserted)
     }

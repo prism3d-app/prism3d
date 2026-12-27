@@ -129,6 +129,7 @@ mod read;
 mod reclaim;
 mod record;
 mod retention;
+pub(crate) mod selection;
 mod start;
 mod write;
 

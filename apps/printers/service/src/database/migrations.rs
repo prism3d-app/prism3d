@@ -29,6 +29,8 @@ common_tables! {
     "ai_settings_key_check",
     "ams_drying_runs",
     "ams_drying_spots",
+    "job_alert_outbox",
+    "job_alert_policy",
     "job_events",
     "job_usage",
     "job_usage_evidence",

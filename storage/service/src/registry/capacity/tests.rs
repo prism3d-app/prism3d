@@ -5,6 +5,38 @@ use uuid::Uuid;
 use super::*;
 use crate::registry::store::{Decision, Reservation};
 
+#[tokio::test]
+async fn an_old_probe_cannot_reopen_a_recovered_warning_or_overwrite_an_edit() {
+    use crate::registry::RegistryError;
+    let root = tempfile::tempdir().unwrap();
+    let pool = SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let registry = LocalRegistry::sqlite(
+        pool,
+        [("disk".into(), root.path().canonicalize().unwrap())].into(),
+    )
+    .await
+    .unwrap();
+    let disk = registry.register("disk", "Local").await.unwrap();
+    let store = &registry.store;
+    let mut stale = store.episodes(disk.id).await.unwrap();
+    stale.unavailable_action = Some(Uuid::new_v4());
+    let mut recovery = store.save_episodes(disk.id, stale).await.unwrap();
+    recovery.unavailable_action = None;
+    let current = store.save_episodes(disk.id, recovery).await.unwrap();
+    assert!(matches!(
+        store.save_episodes(disk.id, stale).await,
+        Err(RegistryError::Conflict)
+    ));
+    registry
+        .rename(disk.id, disk.revision, "Renamed")
+        .await
+        .unwrap();
+    assert!(matches!(
+        store.save_episodes(disk.id, current).await,
+        Err(RegistryError::Conflict)
+    ));
+}
+
 #[test]
 fn an_inconsistent_capacity_sample_is_not_a_low_space_warning() {
     use crate::registry::LocationRevision;

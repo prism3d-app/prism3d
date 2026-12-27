@@ -41,6 +41,12 @@ pub async fn host(
     if let Some(code) = host.setup_code {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let mount = storage(&host.identity.pool, settings, storage_path).await;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    if let Some(storage) = &mount {
+        storage.start_warnings(host.identity.pool.clone(), host.settings_key.clone(), None);
+    }
     let routes = settings_routes(
         &host.identity,
         host.settings_key,
@@ -50,7 +56,7 @@ pub async fn host(
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let routes = routes.merge(prism3d_host::storage::local_routes(
         std::sync::Arc::new(prism3d_host::LocalIdentity::new(host.identity.clone())),
-        storage(&host.identity.pool, settings, storage_path).await,
+        mount,
     ));
     Ok(LocalHost {
         identity: host.identity,

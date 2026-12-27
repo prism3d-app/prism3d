@@ -18,7 +18,7 @@ use workshop::Catalog;
 
 // The ordinary Admin can configure a policy and inspect charges. It never
 // gets an installation grant or permission to decide that a file is unused.
-struct Admin(CallerAudience);
+pub(super) struct Admin(CallerAudience, Action);
 
 impl Identity for Admin {
     fn admit<'a>(
@@ -35,16 +35,20 @@ impl Identity for Admin {
         action: Action,
     ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
         Box::pin(async move {
-            assert_eq!(action, Action::Administer);
+            assert_eq!(action, self.1);
             Ok(Admission::Profile(*self.0.evidence(caller)?))
         })
     }
 }
 
-fn admin() -> (Admin, Caller) {
+pub(super) fn admin() -> (Admin, Caller) {
+    for_action(Action::Administer)
+}
+
+pub(super) fn for_action(action: Action) -> (Admin, Caller) {
     let (issuer, audience) = bind_caller_audience();
     (
-        Admin(audience),
+        Admin(audience, action),
         issuer.issue(ProfileId::from(Uuid::new_v4())),
     )
 }

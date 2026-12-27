@@ -12,6 +12,9 @@ use prism3d_observations::archive::{
 };
 use std::{collections::HashMap, io::Read, sync::Mutex};
 
+#[path = "archives/reads.rs"]
+mod reads;
+
 fn at(seconds: i64) -> chrono::DateTime<chrono::Utc> {
     DateTime::from_timestamp(seconds, 0).unwrap()
 }
@@ -253,6 +256,8 @@ struct State {
     data: HashMap<WriteId, Vec<u8>>,
     released: HashMap<storage::ReleaseId, ObjectRef>,
     fault: Option<Fault>,
+    opens: Vec<ObjectRef>,
+    pause: Option<std::sync::Arc<reads::Pause>>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -395,6 +400,14 @@ impl ManagedObjects for Objects {
         range: storage::ByteRange,
     ) -> Operation<'a, Box<dyn ByteStream>> {
         Box::pin(async move {
+            let pause = {
+                let mut db = self.0.lock().unwrap();
+                db.opens.push(reference);
+                db.pause.take()
+            };
+            if let Some(pause) = pause {
+                pause.wait().await;
+            }
             let db = self.0.lock().unwrap();
             assert_eq!((range.offset, range.length), (0, reference.content.bytes));
             let id = db

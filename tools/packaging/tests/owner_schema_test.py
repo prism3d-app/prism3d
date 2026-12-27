@@ -35,15 +35,15 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_the_power_assignments_migration(self) -> None:
+    def test_machines_requires_the_job_alerts_migration(self) -> None:
         checksum = "a" * 96
-        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 7))
+        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 8))
         self.assertEqual(check_history("machines", old), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", old + f"7|t|{checksum}\n"), [])
-        self.assertEqual(check_history("machines", old + f"7|f|{checksum}\n"), [Problem(Rule.HISTORY, "machines")])
+        self.assertEqual(check_history("machines", old + f"8|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", old + f"8|f|{checksum}\n"), [Problem(Rule.HISTORY, "machines")])
 
-    def test_machines_requires_the_history_and_power_bindings(self) -> None:
-        for table in ("printer_history_bindings", "printer_power_assignments"):
+    def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
+        for table in ("printer_history_bindings", "printer_power_assignments", "job_alert_policy", "job_alert_outbox"):
             before = OWNER_TABLES["machines"] - {table}
             self.assertEqual(
                 check_schema("machines", "\n".join(before | {HISTORY})),
@@ -82,7 +82,7 @@ class Schema(unittest.TestCase):
 
     def test_storage_requires_its_own_complete_history(self) -> None:
         checksum = "a" * 96
-        versions = [f"{version}|t|{checksum}\n" for version in range(1, 17)]
+        versions = [f"{version}|t|{checksum}\n" for version in range(1, 18)]
         self.assertEqual(check_history("storage", "".join(versions)), [])
         self.assertEqual(check_history("storage", "".join(versions[:-1])), [Problem(Rule.HISTORY, "storage")])
         self.assertEqual(

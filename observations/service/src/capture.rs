@@ -2,10 +2,12 @@
 //! and new inputs here, before dispatch to any optional recording sink.
 
 mod recorder;
+mod sessions;
 mod stream;
 
 pub(crate) use recorder::Recovered;
 pub use recorder::{CaptureError, Receipt, Recorder};
+pub use sessions::{ArchivePolicy, Provisional, Sealed};
 
 use std::{collections::HashMap, num::NonZeroU16, sync::Arc};
 

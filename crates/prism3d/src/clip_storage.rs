@@ -119,6 +119,8 @@ pub(super) async fn settings(
     profile: WorkshopProfile,
     clips: Option<&Mount>,
     identity: Arc<prism3d_host::LocalIdentity>,
+    host: &prism3d_host::HostPool,
+    key: Option<Arc<prism3d_host::SettingsKey>>,
     sqlite: Option<&sqlx::SqlitePool>,
 ) -> axum::Router {
     if !matches!(profile, WorkshopProfile::WithoutProjects) {
@@ -135,5 +137,8 @@ pub(super) async fn settings(
             .await
         }
     };
+    if let Some(storage) = &mount {
+        storage.start_warnings(host.clone(), key, None);
+    }
     prism3d_host::storage::local_routes(identity, mount)
 }

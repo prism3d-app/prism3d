@@ -102,7 +102,7 @@ async fn forward(db: Observations, archive: Published) {
     let peer = participant(&db, &directory);
     let grant = peer.grant(point(), OwnerAction::Capture);
     let report = peer.port.capture(&grant, point()).await.unwrap();
-    assert_eq!(report.image.image.schema_version, SchemaVersion(6));
+    assert_eq!(report.image.image.schema_version, SchemaVersion(7));
     assert_eq!(report.objects, archive.objects);
     archives::restored(&db, archive).await;
 }
