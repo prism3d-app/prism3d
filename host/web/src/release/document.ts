@@ -1,5 +1,5 @@
 import { elementLoader } from "../../../../shared/web/src/element-loader";
-import type { BrowserRuntime, Session } from "../../../../shared/web/src/runtime";
+import type { BrowserRuntime } from "../../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
 import { publishedElement, type ReleaseManifest, readReleaseManifest } from "../release-manifest";
 import { releaseFetch } from "./transport";
@@ -15,24 +15,17 @@ const nativeImports = {
 let config: ReleaseManifest = { apps: [] };
 let modules: ImportModules = nativeImports;
 let runtime: Promise<BrowserRuntime> | undefined;
-let loadedRuntime: BrowserRuntime | undefined;
-let session: Session | null = null;
 
 export function initializeRelease(imports: ImportModules = nativeImports) {
   config = readReleaseManifest(document);
   modules = imports;
 }
 
-export function setReleaseSession(next: Session | null) {
-  session = next;
-  loadedRuntime?.setSession(next);
-}
-
 function start(declarations: ReleaseManifest) {
   const place = elementLoader(modules.element);
   const ingressPath = appHref("/").slice(0, -1);
-  return modules.runtime().then(({ installRuntime }) => {
-    const loaded = installRuntime(document, {
+  return modules.runtime().then(({ installRuntime }) =>
+    installRuntime(document, {
       installed: [{ id: "host", apiBase: "/api/" }, ...declarations.apps],
       ingressPath,
       fetch: releaseFetch,
@@ -41,11 +34,8 @@ function start(declarations: ReleaseManifest) {
         if (!element) return Promise.reject(new Error(`No publication for ${tag}`));
         return place(element);
       },
-    });
-    loaded.setSession(session);
-    loadedRuntime = loaded;
-    return loaded;
-  });
+    }),
+  );
 }
 
 export function releaseRuntime() {

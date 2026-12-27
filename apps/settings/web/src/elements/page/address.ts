@@ -71,6 +71,11 @@ export function cleanReturn(url: URL) {
   return clean;
 }
 
+/** Another app's address is not this page's to read or tidy. */
+export function atSettings({ location }: Window, ingressPath: string) {
+  return location.pathname.replace(/\/$/, "") === `${ingressPath}/settings`;
+}
+
 export function normalizeSettingsAddress(view: Window) {
   const clean = cleanReturn(new URL(view.location.href));
   if (clean.href !== view.location.href) view.history.replaceState(view.history.state, "", clean);

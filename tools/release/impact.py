@@ -53,15 +53,12 @@ WORKSHOP_INPUTS = {
     "scripts/filaments.ts",  # Printer details, not the shared Filament catalog.
     "host/service/src/release.rs",
     "host/service/src/identity/production.rs",
-    "host/web/src/workshop-release.ts",
-    "host/web/src/workshop-route.ts",
 }
 WORKSHOP_TREES = (
     "crates/prism3d/",
     "host/service/src/release/",
     "host/web/workshop/",
     "host/web/projects/",
-    "host/web/src/release/",
 )
 FILAMENT_INPUTS = {
     "deploy/compose/filament.settings.yaml",  # Downloaded separately from the Compose archive.

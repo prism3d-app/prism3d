@@ -11,6 +11,13 @@ type Place = ReturnType<typeof currentPlace>;
 
 const inFilament = (path: string) => path === "/filament" || path.startsWith("/filament/");
 
+/** The app's root and a scanned label stand for another address. */
+function redirect({ path, search }: Place) {
+  if (path === "/filament" || !path) return search ? MY_SPOOLS + search : mySpoolsAddress();
+  const scan = scannedSpool(path);
+  return scan && `/filament/spools/${scan}${search}`;
+}
+
 /** Layout only: match the address and place its owner element with route inputs. */
 class Inventory extends LitElement {
   static override properties = { active: { attribute: false } };
@@ -43,17 +50,14 @@ class Inventory extends LitElement {
   };
 
   #arrive(place: Place) {
-    const { path, search } = place;
+    const elsewhere = redirect(place);
+    if (elsewhere) navigate(elsewhere, true);
+    else this.#show(place);
+  }
+
+  #show(place: Place) {
     const before = this.#place?.path;
-    if (path === "/filament" || !path) {
-      navigate(search ? MY_SPOOLS + search : mySpoolsAddress(), true);
-      return;
-    }
-    const scan = scannedSpool(path);
-    if (scan) {
-      navigate(`/filament/spools/${scan}${search}`, true);
-      return;
-    }
+    const { path } = place;
     if (before !== undefined && before !== path) this.setAttribute("data-filament-arrival", "");
     if (before !== path && !routeAt(path)?.keepScroll) window.scrollTo(0, 0);
     this.#place = place;

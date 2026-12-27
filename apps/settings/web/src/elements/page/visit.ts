@@ -7,6 +7,7 @@ import type {
 } from "../../../../../../shared/web/src/settings";
 import { settingsRuntime } from "../../settings-runtime";
 import {
+  atSettings,
   type Category,
   categoryOfFocus,
   cleanReturn,
@@ -218,8 +219,7 @@ export class SettingsVisit extends LitElement {
 
   private onHistory = () => {
     const view = this.ownerDocument.defaultView;
-    // Another app's address is not this page's to read or tidy.
-    if (!view || view.location.pathname.replace(/\/$/, "") !== `${this.context.ingressPath}/settings`) return;
+    if (!view || !atSettings(view, this.context.ingressPath)) return;
     const next = readSettingsAddress(new URL(view.location.href), settingsRuntime(this).installed);
     this.restoreLink =
       !next.target && (next.category !== this.address.category || next.overlays !== this.address.overlays);
