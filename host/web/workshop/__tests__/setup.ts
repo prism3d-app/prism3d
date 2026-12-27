@@ -23,7 +23,8 @@ GlobalRegistrator.register({
 });
 
 const { fakeApi, resetFakeApi } = await import("./fake-api");
-const { initializeRelease, placePublished, setReleaseSession } = await import("../../src/release/document");
+const { initializeRelease, placePublished } = await import("../../src/release/document");
+const { setReleaseSession } = await import("./release-document");
 const { appHref } = await import("../../src/app-path");
 
 const publications: Readonly<Record<string, () => Promise<unknown>>> = {
@@ -40,6 +41,7 @@ const publications: Readonly<Record<string, () => Promise<unknown>>> = {
   "@prism3d/printers/history": () => import("../../../../apps/printers/web/src/elements/history/history"),
   "@prism3d/printers/timelapses": () => import("../../../../apps/printers/web/src/elements/timelapses/timelapses"),
   "@prism3d/printers/plate-check": () => import("../../../../apps/printers/web/src/elements/plate-check/plate-check"),
+  "@prism3d/filament/inventory": () => import("../../../../apps/filament/web/src/elements/inventory/inventory"),
   "@prism3d/filament/spool": () => import("../../../../apps/filament/web/src/elements/spool/spool"),
   "@prism3d/production/page": () => import("../../../../apps/production/web/src/elements/page/page"),
   "@prism3d/help/page": () => import("../../../../apps/help/web/src/elements/page/page"),
@@ -51,6 +53,8 @@ const publications: Readonly<Record<string, () => Promise<unknown>>> = {
   "@prism3d/printers/connected-account": () =>
     import("../../../../apps/printers/web/src/elements/connected-account/connected-account"),
   "@prism3d/filament/settings": () => import("../../../../apps/filament/web/src/elements/settings/settings"),
+  "@prism3d/projects/page": () => import("../../../../apps/projects/web/src/elements/page/page"),
+  "@prism3d/projects/my-designs": () => import("../../../../apps/projects/web/src/elements/my-designs/my-designs"),
   "@prism3d/projects/settings": () => import("../../../../apps/projects/web/src/elements/settings/settings"),
   "@prism3d/projects/connected-account": () =>
     import("../../../../apps/projects/web/src/elements/connected-account/connected-account"),

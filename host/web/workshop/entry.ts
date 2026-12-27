@@ -1,20 +1,14 @@
-import "@fontsource-variable/figtree";
-import "../../../shared/web/foundation-tokens.css";
-import { startAppearance } from "../../../shared/web/src/appearance";
 import { appPath } from "../src/app-path";
 import { initializeRelease, placePublished } from "../src/release/document";
-import { mountSignIn } from "../src/sign-in/mount";
-import { mountWorkshopRelease } from "../src/workshop-release";
-import "../src/release/styles.css";
+import { releaseRoot, startRelease } from "../src/release/start";
 
-const path = appPath();
-if (path !== "/overlay") startAppearance();
-const root = document.getElementById("root");
-if (!root) throw new Error("missing root");
-initializeRelease();
-if (path === "/login") mountSignIn(root);
-else if (path === "/overlay") {
+if (appPath() === "/overlay") openOverlay(releaseRoot());
+else startRelease("prism3d");
+
+/** A streaming overlay has its own credential and no shell. */
+function openOverlay(root: HTMLElement) {
   document.documentElement.dataset["overlay"] = "";
+  initializeRelease();
   void placePublished("printers", "printers-overlay").then(
     (element) => root.append(element),
     () => {
@@ -24,11 +18,4 @@ else if (path === "/overlay") {
       root.append(message);
     },
   );
-} else {
-  void mountWorkshopRelease(root, path).catch(() => {
-    const notice = document.createElement("p");
-    notice.setAttribute("role", "alert");
-    notice.textContent = "The Workshop could not load. Reload the page to try again.";
-    root.replaceChildren(notice);
-  });
 }

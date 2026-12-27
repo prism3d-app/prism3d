@@ -1,7 +1,7 @@
 import { afterEach, expect, spyOn, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { openRelease } from "../../src/release/shell";
 import { releaseFetch } from "../../src/release/transport";
-import { mountWorkshopRelease } from "../../src/workshop-release";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
 import { releaseFixture } from "./release-fixture";
@@ -29,12 +29,11 @@ async function open(path = "/") {
   window.history.replaceState(null, "", path);
   const root = document.createElement("div");
   document.body.append(root);
-  close = await mountWorkshopRelease(root, location.pathname);
+  close = await openRelease(root, "prism3d");
 }
 
 async function accessRetry() {
-  const notice = await screen.findByRole("main", { name: "Workshop access" });
-  return within(notice).getByRole("button", { name: "Retry" });
+  return within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" });
 }
 
 test("Workshop opens the owner fleet with the correct navigation selected", async () => {
@@ -175,7 +174,9 @@ test.each([null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member
     const api = fakeApi({ [permissions]: { body } });
     await open();
     expect(within(await screen.findByRole("alert")).getByRole("button", { name: "Retry" })).toBeTruthy();
-    expect(document.querySelector("prism3d-frame")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    expect(document.querySelector("printers-workshop")).toBeNull();
     expect(api.sent("GET", "/api/printers")).toEqual([]);
   },
 );
@@ -201,7 +202,7 @@ test("a temporary verification outage hides Settings until access is confirmed a
   api.route(permissions, { body: admin });
   fireEvent.click(retry);
   await screen.findByRole("textbox", { name: "Home Assistant URL" });
-  expect(screen.queryByRole("main", { name: "Workshop access" })).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
   expect(api.navigations()).toEqual([]);
 });
 

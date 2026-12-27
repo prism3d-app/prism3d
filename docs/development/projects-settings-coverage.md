@@ -1,6 +1,6 @@
 # Projects Settings coverage transfer (#558)
 
-[Workshop's route table](../../host/web/src/workshop-route.ts) selects `settings-page` for `/settings`. The [release mount](../../host/web/src/workshop-release.ts) supplies the verified session and installed manifests. The [Projects manifest](../../apps/projects/web/manifest.json) publishes `projects-settings` for Library and `projects-connected-account` for General. Standalone Projects [places the same Settings publication](../../host/web/projects/release.ts). This map records how those owners cover behavior previously asserted against a legacy, non-shipping Settings page.
+The [release shell](../../host/web/src/release/shell.ts) selects `settings-page` for `/settings` from the installed manifests' routes and supplies the verified session. The [Projects manifest](../../apps/projects/web/manifest.json) publishes `projects-settings` for Library and `projects-connected-account` for General. Standalone Projects places the same Settings publication through that shell. This map records how those owners cover behavior previously asserted against a legacy, non-shipping Settings page.
 
 ## Case map
 
