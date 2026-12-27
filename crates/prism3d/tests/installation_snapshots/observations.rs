@@ -4,15 +4,17 @@ use std::path::Path;
 use std::sync::Arc;
 
 use chrono::DateTime;
+use prism3d_contracts::host::identity_v1::{Action, Caller, IdentityError};
 use prism3d_contracts::machines::{
     dispatch_v1::MachineBinding,
     print_records_v1::{RecordedPrint, RecordingThreshold},
 };
 use prism3d_contracts::observations::{
+    archives_v1::{ArchiveAccess, ArchiveReader, RecordedSession, Request, Scope},
     capture_v1::{Consumer, Phase, Purpose, Sampling},
     measurements_v1::{
-        BindingScope, Capability, Finite, Observation, Quality, Reading, Resource, Series,
-        TimeRange,
+        BindingScope, Capability, Finite, Observation, Quality, Reading, Resource, ResourceOwner,
+        Series, TimeRange,
     },
 };
 use prism3d_contracts::snapshots_v1::{
@@ -23,14 +25,17 @@ use prism3d_contracts::storage::objects_v1::{self as objects, bind_owner};
 use prism3d_host::snapshots::{HostImage, Participant};
 use prism3d_observations::{
     GraphBinding, GraphExpiry, Observations,
-    archive::{Attempt, Chunk, ChunkKey, Outcome, Session},
+    archive::{Archives, Attempt, Chunk, ChunkKey, Outcome, ReadLimits, Session},
     capture::{ArchivePolicy, Sealed},
 };
 use prism3d_storage::registry::LocalRegistry;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-use super::{retirement::admin, workshop::point};
+use super::{
+    retirement::{admin, for_action},
+    workshop::point,
+};
 
 #[path = "observations/interrupted.rs"]
 mod interrupted;
@@ -70,6 +75,61 @@ fn capture() -> (ChunkKey, [Observation; 3]) {
     (key, rows)
 }
 
+fn record() -> RecordedPrint {
+    RecordedPrint {
+        print: Uuid::from_u128(17).into(),
+        target: MachineBinding {
+            machine: Uuid::from_u128(15).into(),
+            revision: Uuid::from_u128(18).into(),
+        },
+        threshold: RecordingThreshold::FirstFlow,
+        recorded_at: capture().1[2].observed_at,
+    }
+}
+
+struct PrintAccess;
+
+impl ArchiveAccess for PrintAccess {
+    fn authorize<'a>(
+        &'a self,
+        _: &'a Caller,
+        _: Request,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Scope, IdentityError>> + Send + 'a>> {
+        Box::pin(async {
+            let (key, _) = capture();
+            Ok(Scope {
+                archive: key.archive.into(),
+                session: RecordedSession::Print(record()),
+                binding: BindingScope {
+                    resource: key.binding.resource,
+                    revision: key.binding.revision,
+                    series: key.binding.series,
+                    from: key.range.start(),
+                    until: Some(key.range.end()),
+                },
+            })
+        })
+    }
+}
+
+async fn check_authorized(archives: &Archives<'_>) {
+    let (identity, caller) = for_action(Action::ViewWorkshop);
+    let limits = ReadLimits {
+        decoded_bytes: 1_048_576.try_into().unwrap(),
+        timeout_ms: 10_000.try_into().unwrap(),
+    };
+    let reader = archives.reader(ResourceOwner::Machines, &identity, &PrintAccess, limits);
+    let (key, rows) = capture();
+    let request = Request {
+        archive: key.archive.into(),
+        series: key.binding.series,
+        range: key.range,
+    };
+    let slice = reader.read(&caller, request).await.unwrap();
+    assert_eq!(slice.observations, rows);
+    assert!(slice.session_gaps.is_empty());
+}
+
 async fn select(owner: &Observations, location: objects::LocationId) -> Sealed {
     let (key, rows) = capture();
     let s = key.binding.series;
@@ -104,15 +164,7 @@ async fn select(owner: &Observations, location: objects::LocationId) -> Sealed {
         .register(s, vec![consumer], Phase::Preparation, start)
         .await
         .unwrap();
-    let record = RecordedPrint {
-        print: Uuid::from_u128(17).into(),
-        target: MachineBinding {
-            machine: Uuid::from_u128(15).into(),
-            revision: Uuid::from_u128(18).into(),
-        },
-        threshold: RecordingThreshold::FirstFlow,
-        recorded_at: rows[2].observed_at,
-    };
+    let record = record();
     let policy = ArchivePolicy {
         location,
         outcomes: [Outcome::Failed].into(),
@@ -165,9 +217,8 @@ impl Archive {
         let version = self.pin.version;
         let (grant, access) = bind_owner(version.owner);
         let port = storage.objects(access);
-        let (key, rows) = capture();
         let archive = self.owner.archives(&port, &grant);
-        assert_eq!(archive.read(key.archive, 0).await.unwrap(), rows);
+        check_authorized(&archive).await;
         let range = objects::ByteRange {
             offset: 0,
             length: version.reference.content.bytes,
@@ -196,7 +247,7 @@ impl Archive {
         let location = storage.register("primary", "Archives").await.unwrap().id;
         let (grant, access) = bind_owner(owner);
         let port = storage.objects(access);
-        let (key, rows) = capture();
+        let (key, _) = capture();
         let path = root.join("observations.sqlite");
         let open = || async {
             match server {
@@ -223,7 +274,7 @@ impl Archive {
             .await
             .unwrap();
         let archives = observations.archives(&port, &grant);
-        assert_eq!(archives.read(key.archive, 0).await.unwrap(), rows);
+        check_authorized(&archives).await;
         assert_eq!(archives.published(key.archive).await.unwrap(), linked);
         assert_eq!(linked.plan, plan);
         let [reference] = linked.objects.try_into().unwrap();

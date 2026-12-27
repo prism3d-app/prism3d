@@ -50,6 +50,7 @@ pub mod machines;
 
 /// Workshop capture policy, measurement submission, scoped history and ordered recovery.
 pub mod observations {
+    pub mod archives_v1;
     pub mod capture_v1;
     pub mod dryer_inputs_v1;
     pub mod measurements_v1;

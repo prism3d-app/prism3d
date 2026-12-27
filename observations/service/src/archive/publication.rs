@@ -10,7 +10,7 @@ use prism3d_contracts::{
 };
 use uuid::Uuid;
 
-use super::{Chunk, ChunkError, Frame, Plan, Session};
+use super::{Chunk, ChunkError, Frame, MAX_BYTES, Plan, Session};
 use crate::{Observations, store::Failure};
 
 /// Finalized owner record. A finalized archive can still have coverage gaps.
@@ -59,7 +59,7 @@ impl From<Failure> for ArchiveError {
 
 /// Trusted background port. Do not delegate it to a producer or an end user.
 pub struct Archives<'a> {
-    owner: &'a Observations,
+    pub(super) owner: &'a Observations,
     storage: &'a dyn ManagedObjects,
     grant: &'a OwnerGrant,
 }
@@ -150,7 +150,7 @@ impl Archives<'_> {
                 WriteStatus::Reserved | WriteStatus::Staged => return Err(ArchiveError::Pending),
                 WriteStatus::Abandoned => return Err(ArchiveError::Conflict),
             };
-            self.reopen(frame, reference).await?;
+            self.reopen(frame, reference, MAX_BYTES).await?;
             objects.push(reference);
         }
         let verified = Published {
@@ -186,14 +186,17 @@ impl Archives<'_> {
             .get(index)
             .zip(published.objects.get(index))
             .ok_or(ArchiveError::Invalid)?;
-        self.reopen(*frame, *reference).await
+        self.reopen(*frame, *reference, MAX_BYTES)
+            .await
+            .map(|(rows, _)| rows)
     }
 
-    async fn reopen(
+    pub(super) async fn reopen(
         &self,
         frame: Frame,
         reference: ObjectRef,
-    ) -> Result<Vec<Observation>, ArchiveError> {
+        decode_limit: usize,
+    ) -> Result<(Vec<Observation>, usize), ArchiveError> {
         if reference.content != frame.content {
             return Err(ChunkError::Unverified.into());
         }
@@ -218,10 +221,10 @@ impl Archives<'_> {
         if reader.read(&mut [0]).await? != 0 {
             return Err(ChunkError::Unverified.into());
         }
-        Ok(
-            tokio::task::spawn_blocking(move || Chunk::decode(frame.key, frame.content, &bytes))
-                .await??,
-        )
+        Ok(tokio::task::spawn_blocking(move || {
+            Chunk::decode_bounded(frame.key, frame.content, &bytes, decode_limit)
+        })
+        .await??)
     }
 
     /// Unlink first. The tombstone retains every exact release request,
