@@ -6,9 +6,10 @@ use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::automations_v1::{
     Decision, Error, Evaluation, Evidence, Fact, Problem, Run, Skip, Status, Threshold, Trigger,
 };
+use prism3d_contracts::host::automation_access_v1::Authority;
 use serde::{Deserialize, Serialize};
 
-use crate::{input::Checkpoint, ports::Authority};
+use crate::input::Checkpoint;
 
 // Require a measured sample at least every minute. The user's chosen duration
 // may span at most one day; never add unchecked outside durations to a clock.

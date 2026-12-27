@@ -49,6 +49,7 @@ impl Bundle {
         let host = Host {
             product: Product::Prism3D,
             pool: workshop.pool.clone().into(),
+            grant_fences: Default::default(),
             session_key: Arc::new([11; 32]),
             public_url: "https://workshop.example".into(),
             providers: Arc::default(),

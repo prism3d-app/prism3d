@@ -49,7 +49,7 @@ pub use config::{
     read_settings_key, web_root,
 };
 pub use identity::{
-    LocalHomeAssistant, LocalIdentity, LocalProductionSubmitters,
+    LocalAutomationPermissions, LocalHomeAssistant, LocalIdentity, LocalProductionSubmitters,
     hold_local_filament_administration,
 };
 pub use notifications::checked_settings_key;

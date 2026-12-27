@@ -111,14 +111,16 @@ impl Automations {
             return Ok(None);
         }
         let result = bounded(async {
-            let lease = self.access.execution(status, row.state.authority).await?;
+            let (host, grant) = self.access.permissions();
+            let permission = host.background(grant, status, row.state.authority).await?;
+            let lease = self.access.execution(&permission).await?;
             let plan = self.plan(&mut row, &lease.input).await?;
             plan.check_capacity(&self.store, status).await?;
-            Ok((lease, plan))
+            Ok((permission, lease, plan))
         })
         .await;
         match result {
-            Ok((lease, plan)) => {
+            Ok((_permission, lease, plan)) => {
                 if plan.changed {
                     self.record(&mut row, lease, plan.evaluations).await?;
                 }

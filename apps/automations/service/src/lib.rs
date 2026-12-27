@@ -13,7 +13,7 @@ use prism3d_contracts::{
     automations_v1::{
         Error, Evaluation, Mode, Operation, Problem, Revision, Rule, RuleId, Rules, Run, Status,
     },
-    host::identity_v1::Caller,
+    host::{automation_access_v1::AdminHold, identity_v1::Caller},
 };
 use prism3d_snapshots::{Config, owner_v2::Participant};
 use tokio::{
@@ -37,6 +37,7 @@ struct Prepared {
     row: Row,
     _input: Option<Input>,
     _admin: Box<dyn Admin>,
+    _permission: AdminHold,
     _rule: Option<OwnedMutexGuard<()>>,
     _custody: Custody,
 }
@@ -130,6 +131,13 @@ impl Automations {
         self.store.get(id).await?.ok_or(Error::Conflict)
     }
 
+    async fn admin(&self, caller: &Caller) -> Result<(AdminHold, Box<dyn Admin>), Error> {
+        let (host, grant) = self.access.permissions();
+        let permission = host.administer(grant, caller).await?;
+        let admin = self.access.admin(&permission).await?;
+        Ok((permission, admin))
+    }
+
     async fn prepare(
         &self,
         caller: &Caller,
@@ -141,7 +149,7 @@ impl Automations {
         // fence while retaining a peer permission lock; worker order is
         // rule first, then Host and the resource owner.
         let guard = if expected.is_some() {
-            drop(self.access.admin(caller).await?);
+            drop(self.admin(caller).await?);
             {
                 let _custody = self.live_custody()?;
                 self.load(id).await?;
@@ -150,7 +158,7 @@ impl Automations {
         } else {
             None
         };
-        let admin = self.access.admin(caller).await?;
+        let (permission, admin) = self.admin(caller).await?;
         let custody = self.live_custody()?;
         evaluate::validate(rule.trigger)?;
         let old = self.store.get(id).await?;
@@ -187,7 +195,7 @@ impl Automations {
             token: old.as_ref().and_then(|row| row.token),
             state: State {
                 status,
-                authority: admin.authority(),
+                authority: permission.record(id, status.revision),
                 checkpoint,
                 enabled_at,
                 progress: Default::default(),
@@ -198,6 +206,7 @@ impl Automations {
             row,
             _input: input,
             _admin: admin,
+            _permission: permission,
             _rule: guard,
             _custody: custody,
         })
@@ -219,7 +228,7 @@ async fn bounded<T>(operation: impl Future<Output = Result<T, Error>>) -> Result
 impl Rules for Automations {
     fn list<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Vec<Status>> {
         Box::pin(bounded(async move {
-            let admin = self.access.admin(caller).await?;
+            let (_permission, admin) = self.admin(caller).await?;
             let _custody = self.custody()?;
             let mut statuses = Vec::new();
             for row in self.store.list().await? {
@@ -249,7 +258,7 @@ impl Rules for Automations {
 
     fn preview<'a>(&'a self, caller: &'a Caller, id: RuleId) -> Operation<'a, Vec<Evaluation>> {
         Box::pin(bounded(async move {
-            let admin = self.access.admin(caller).await?;
+            let (_permission, admin) = self.admin(caller).await?;
             let _custody = self.custody()?;
             let mut row = self.load(id).await?;
             let status = row.state.status;
@@ -261,7 +270,7 @@ impl Rules for Automations {
 
     fn history<'a>(&'a self, caller: &'a Caller, id: RuleId) -> Operation<'a, Vec<Run>> {
         Box::pin(bounded(async move {
-            let admin = self.access.admin(caller).await?;
+            let (_permission, admin) = self.admin(caller).await?;
             let _custody = self.custody()?;
             let state = self.load(id).await?.state;
             admin.visible(state.status.rule).await?;

@@ -1,3 +1,5 @@
+#[path = "host_identity/automations.rs"]
+mod automations;
 #[path = "host_identity/bootstrap.rs"]
 mod bootstrap;
 #[path = "host_identity/devices.rs"]

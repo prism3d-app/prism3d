@@ -30,6 +30,8 @@ impl Product {
 pub struct AppState {
     pub product: Product,
     pub pool: Pool,
+    /// Share one registry across all local sign-in routes and workers.
+    pub grant_fences: crate::sign_in::permissions::GrantFences,
     pub session_key: Arc<SessionKey>,
     pub public_url: String,
     pub providers: Arc<Vec<Provider>>,

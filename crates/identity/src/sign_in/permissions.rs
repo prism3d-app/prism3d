@@ -1,5 +1,6 @@
 //! Workshop policy, independent of project membership and device safety checks.
 //! The existing admission gate is not a substitute for an action check.
+mod background;
 mod grants;
 
 use axum::extract::{Path, State};
@@ -23,6 +24,7 @@ use crate::error::{ApiError, ApiResult, internal};
 pub use crate::PermissionError as Error;
 pub(super) use crate::bootstrap::confirm;
 pub use crate::bootstrap::{nominate, recovery_code, roster};
+pub use background::{BackgroundAdmin, GrantFences, hold_background_admin};
 pub(super) use grants::can_remove;
 pub use grants::{Grant, change};
 pub use policy::hold_sign_in_required;

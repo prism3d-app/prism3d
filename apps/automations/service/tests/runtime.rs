@@ -15,9 +15,8 @@ use std::{
 use automations_service::{
     Automations, StartError,
     ports::{
-        Access, Admin, Admission, Authority, Custody, Execution, Feed, FeedId, Generation,
-        GrantRevision, Input, Measurements, Mount, MountGeneration, Notification, Position,
-        Profile, Records,
+        Access, Admin, Admission, Custody, Execution, Feed, FeedId, Generation, Input,
+        Measurements, Mount, MountGeneration, Notification, Position, Records,
     },
 };
 use chrono::{DateTime, Utc};
@@ -28,7 +27,13 @@ use prism3d_contracts::{
         OutcomeOfDelivery, Place, Problem, Resource, Rule, RuleId, Rules, Skip, Status, Threshold,
         Trigger,
     },
-    host::identity_v1::{Caller, CallerAudience, bind_caller_audience},
+    host::{
+        automation_access_v1::{
+            self, AdminHold, Authority, Grant, GrantRevision, Permissions, Profile, RunHold,
+            Verifier,
+        },
+        identity_v1::{Caller, CallerAudience, bind_caller_audience},
+    },
     observations::{
         capture_v1::{Eligibility, Required, Requirement, RuleInput},
         measurements_v1::{self as m, MeasurementWriter},
@@ -113,7 +118,6 @@ enum Reply {
 }
 
 struct Policy {
-    authority: Authority,
     hidden: Option<Trigger>,
     destination: Destination,
     capture: Eligibility,
@@ -126,6 +130,9 @@ struct Policy {
 
 struct Data {
     audience: CallerAudience,
+    grant: Grant,
+    verifier: Verifier,
+    version: Arc<RwLock<GrantRevision>>,
     policy: Arc<RwLock<Policy>>,
     // Deployment evidence is not part of either owner's restorable image.
     deployment: Arc<RwLock<(Mount, Admission)>>,
@@ -144,7 +151,37 @@ struct Host(Arc<Data>);
 
 struct Held(Host, OwnedRwLockReadGuard<Policy>);
 
+impl Permissions for Host {
+    fn administer<'a>(&'a self, grant: &'a Grant, caller: &'a Caller) -> Operation<'a, AdminHold> {
+        Box::pin(async move {
+            self.0.verifier.authorize(grant)?;
+            if self.0.audience.evidence::<bool>(caller) != Ok(&true) {
+                return Err(Error::Forbidden);
+            }
+            let version = self.0.version.clone().read_owned().await;
+            Ok(AdminHold::from_guard(Profile(id(16)), *version, version))
+        })
+    }
+
+    fn background<'a>(
+        &'a self,
+        grant: &'a Grant,
+        status: Status,
+        saved: Authority,
+    ) -> Operation<'a, RunHold> {
+        Box::pin(async move {
+            self.0.verifier.authorize(grant)?;
+            let version = self.0.version.clone().read_owned().await;
+            RunHold::verify(status, saved, *version, version)
+        })
+    }
+}
+
 impl Access for Host {
+    fn permissions(&self) -> (&dyn Permissions, &Grant) {
+        (self, &self.0.grant)
+    }
+
     fn custody(&self) -> Result<Custody, Error> {
         let hold = self
             .0
@@ -155,11 +192,8 @@ impl Access for Host {
         Ok(Custody::from_guard(hold.0, hold.1, hold))
     }
 
-    fn admin<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Box<dyn Admin>> {
+    fn admin<'a>(&'a self, _: &'a AdminHold) -> Operation<'a, Box<dyn Admin>> {
         Box::pin(async move {
-            if self.0.audience.evidence::<bool>(caller) != Ok(&true) {
-                return Err(Error::Forbidden);
-            }
             Ok(
                 Box::new(Held(self.clone(), self.0.policy.clone().read_owned().await))
                     as Box<dyn Admin>,
@@ -167,12 +201,10 @@ impl Access for Host {
         })
     }
 
-    fn execution(&self, status: Status, authority: Authority) -> Operation<'_, Execution> {
+    fn execution<'a>(&'a self, hold: &'a RunHold) -> Operation<'a, Execution> {
         Box::pin(async move {
+            let status = hold.status();
             let held = Held(self.clone(), self.0.policy.clone().read_owned().await);
-            if held.authority() != authority {
-                return Err(Error::Forbidden);
-            }
             held.visible(status.rule).await?;
             Ok(Execution {
                 input: held.input(status).await?,
@@ -187,10 +219,6 @@ impl Access for Host {
 }
 
 impl Admin for Held {
-    fn authority(&self) -> Authority {
-        self.1.authority
-    }
-
     fn visible(&self, rule: Rule) -> Operation<'_, ()> {
         Box::pin(async move {
             if self.1.hidden == Some(rule.trigger) {
@@ -355,11 +383,8 @@ impl Workshop {
             .activate(series.source, None, series.generation)
             .await
             .unwrap();
+        let (grant, verifier) = automation_access_v1::bind();
         let policy = Policy {
-            authority: Authority {
-                profile: Profile(id(16)),
-                grant: GrantRevision(id(17)),
-            },
             hidden: None,
             destination: DESTINATION,
             capture: Eligibility::Sufficient,
@@ -371,6 +396,9 @@ impl Workshop {
         };
         let host = Host(Arc::new(Data {
             audience,
+            grant,
+            verifier,
+            version: Arc::new(RwLock::new(GrantRevision(id(17)))),
             observations,
             policy: Arc::new(RwLock::new(policy)),
             deployment: Arc::new(RwLock::new((original(), Admission::Live))),

@@ -176,6 +176,7 @@ pub async fn serve_with_cookie(db: &Database, options: Options, cookie: Option<S
     let host = Host {
         product: Product::Prism3D,
         pool: db.host_store(),
+        grant_fences: Default::default(),
         session_key: Arc::new(*session_key()),
         // Browsers offer passkeys at localhost, never at a bare IP address.
         public_url: if options.bare_address {

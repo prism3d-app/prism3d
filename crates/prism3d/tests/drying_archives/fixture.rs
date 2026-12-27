@@ -99,6 +99,7 @@ impl Workshop {
         let host = Host {
             product: Product::Prism3D,
             pool: host_db.pool.clone().into(),
+            grant_fences: Default::default(),
             session_key: Arc::new(*common::session_key()),
             public_url: "https://workshop.example".into(),
             providers: Arc::new(vec![provider]),
