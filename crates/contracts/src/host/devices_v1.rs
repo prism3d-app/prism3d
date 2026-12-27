@@ -14,13 +14,15 @@ use crate::observations::measurements_v1::{
 mod bindings;
 mod port;
 mod readings;
+mod session;
 
 pub use bindings::{Assignment, BindingEdit, BindingKey, EditHold, Transition};
 pub use port::{
     Authority, BindingHold, BindingOwner, DeviceGrant, Devices, Outlet, PermissionHold, Provider,
-    SourceHold, SwitchCommand, SwitchOutcome, bind_devices,
+    SourceHold, SwitchCommand, SwitchOutcome, bind_device_host, bind_devices,
 };
 pub use readings::{BoundReading, Current, Evidence, Freshness, Sample, SwitchState, publish};
+pub use session::{DeviceHost, DeviceSession, SourceSession};
 
 /// Version of the in-process device interface.
 pub const VERSION: u16 = 1;

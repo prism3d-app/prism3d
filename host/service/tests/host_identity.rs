@@ -1,5 +1,7 @@
 #[path = "host_identity/bootstrap.rs"]
 mod bootstrap;
+#[path = "host_identity/devices.rs"]
+mod devices;
 mod support;
 
 use std::time::Duration;

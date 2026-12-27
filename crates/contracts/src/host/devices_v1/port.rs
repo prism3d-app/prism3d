@@ -3,8 +3,9 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 
 use super::{
-    Assignment, BindingEdit, BindingKey, BoundReading, Capability, Catalog, DeviceError, EditHold,
-    Endpoint, Freshness, Operation, Sample, SwitchState, Target,
+    Assignment, BindingEdit, BindingKey, BoundReading, Capability, Catalog, DeviceError,
+    DeviceHost, DeviceSession, EditHold, Endpoint, Freshness, Operation, Sample, SwitchState,
+    Target, session::Independent,
 };
 use crate::{
     binding::Binding,
@@ -15,7 +16,7 @@ use crate::{
 /// Host-side guard excluding revocation for the bounded operation.
 #[must_use = "retain until commit, disclosure or command completion"]
 pub struct PermissionHold {
-    admission: Admission,
+    pub(super) admission: Admission,
     _guard: Box<dyn Send>,
 }
 
@@ -166,8 +167,7 @@ pub struct DeviceGrant(Binding);
 pub struct Devices {
     registration: Binding,
     owner: ResourceOwner,
-    authority: Arc<dyn Authority>,
-    provider: Arc<dyn Provider>,
+    host: Arc<dyn DeviceHost>,
     bindings: Arc<dyn BindingOwner>,
 }
 
@@ -179,14 +179,30 @@ pub fn bind_devices(
     provider: Arc<dyn Provider>,
     bindings: Arc<dyn BindingOwner>,
 ) -> (DeviceGrant, Devices) {
+    bind_device_host(
+        owner,
+        Arc::new(Independent {
+            authority,
+            provider,
+        }),
+        bindings,
+    )
+}
+
+/// Bind a connection that verifies authority and source in one session.
+#[must_use]
+pub fn bind_device_host(
+    owner: ResourceOwner,
+    host: Arc<dyn DeviceHost>,
+    bindings: Arc<dyn BindingOwner>,
+) -> (DeviceGrant, Devices) {
     let registration = Binding::new();
     (
         DeviceGrant(registration.clone()),
         Devices {
             registration,
             owner,
-            authority,
-            provider,
+            host,
             bindings,
         },
     )
@@ -214,12 +230,27 @@ impl Devices {
         }
     }
 
-    async fn admin(&self, caller: &Caller) -> Result<PermissionHold, DeviceError> {
-        let permission = self.authority.hold(caller, Action::Administer).await?;
+    async fn admin(&self, caller: &Caller) -> Result<DeviceSession, DeviceError> {
+        let permission = self.host.begin(caller, Action::Administer).await?;
         if permission.admission == Admission::Guest {
             return Err(IdentityError::Forbidden.into());
         }
         Ok(permission)
+    }
+
+    /// Authorize owner-local reads such as the saved key and history scope
+    /// through the same audience as live reads, without needing a provider.
+    ///
+    /// # Errors
+    /// Refuses foreign registrations or lost workshop access.
+    pub async fn hold_view(
+        &self,
+        grant: &DeviceGrant,
+        caller: &Caller,
+    ) -> Result<PermissionHold, DeviceError> {
+        self.authorize(grant)?;
+        let session = self.host.begin(caller, Action::ViewWorkshop).await?;
+        Ok(session.into_permission())
     }
 
     /// Admin-only discovery. Do not hold a permission lock across the probe.
@@ -233,7 +264,7 @@ impl Devices {
     ) -> Result<Option<Catalog>, DeviceError> {
         self.authorize(grant)?;
         drop(self.admin(caller).await?);
-        let result = self.provider.discover().await;
+        let result = self.host.discover().await;
         let _permission = self.admin(caller).await?;
         result
     }
@@ -250,12 +281,12 @@ impl Devices {
     ) -> Result<EditHold, DeviceError> {
         self.authorize(grant)?;
         self.check_owner(edit.resource, edit.capability)?;
-        let permission = self.admin(caller).await?;
+        let mut permission = self.admin(caller).await?;
         let source = if let Some(selection) = edit.selection {
             if selection.endpoint.channel.capability != edit.capability {
                 return Err(DeviceError::Unsupported);
             }
-            let source = self.provider.hold(selection.endpoint).await?;
+            let source = permission.guard.acquire(selection.endpoint).await?;
             source.catalog().verify(selection)?;
             Some(source)
         } else {
@@ -263,26 +294,26 @@ impl Devices {
         };
         Ok(EditHold {
             edit,
-            _permission: permission,
+            _permission: permission.into_permission(),
             _source: source,
         })
     }
 
     async fn bound(
         &self,
-        admission: Admission,
+        session: &mut DeviceSession,
         key: BindingKey,
     ) -> Result<(Box<dyn SourceHold>, BindingHold), DeviceError> {
         self.check_owner(key.resource, key.capability)?;
         // Check resource visibility before consulting the provider. Release
         // that first guard before locking in Host -> source -> domain order.
-        let before = self.bindings.hold(admission, key).await?.current;
+        let before = self.bindings.hold(session.admission, key).await?.current;
         if before.key() != key || before.until.is_some() {
             return Err(DeviceError::BindingChanged);
         }
-        let source = self.provider.hold(before.endpoint).await?;
+        let source = session.guard.acquire(before.endpoint).await?;
         source.catalog().resolve(before.endpoint)?;
-        let binding = self.bindings.hold(admission, key).await?;
+        let binding = self.bindings.hold(session.admission, key).await?;
         if binding.current != before || source.now() < before.from {
             return Err(DeviceError::BindingChanged);
         }
@@ -300,8 +331,8 @@ impl Devices {
         key: BindingKey,
     ) -> Result<Option<BoundReading>, DeviceError> {
         self.authorize(grant)?;
-        let permission = self.authority.hold(caller, Action::ViewWorkshop).await?;
-        let (source, binding) = self.bound(permission.admission, key).await?;
+        let mut permission = self.host.begin(caller, Action::ViewWorkshop).await?;
+        let (source, binding) = self.bound(&mut permission, key).await?;
         reading(&*source, binding.current)
     }
 
@@ -322,7 +353,8 @@ impl Devices {
         if key.capability != Capability::Switch {
             return Err(DeviceError::Unsupported);
         }
-        let (source, mut binding) = self.bound(permission.admission, key).await?;
+        let (source, mut binding) = self.bound(&mut permission, key).await?;
+        let mut permission = permission.into_permission();
         if binding.outlet != Outlet::Exclusive {
             return Err(DeviceError::Ambiguous);
         }

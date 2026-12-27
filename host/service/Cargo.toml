@@ -6,6 +6,9 @@ license.workspace = true
 publish.workspace = true
 description = "Prism3D host configuration, sign-in and shell composition."
 
+[features]
+power-fixture = ["prism3d-home-assistant/power-fixture"]
+
 [dependencies]
 axum = "0.8"
 base64 = "0.23"

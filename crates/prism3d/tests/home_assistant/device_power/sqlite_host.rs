@@ -1,0 +1,299 @@
+//! Real SQLite Host and independent Machines store, with a loopback Core.
+use super::*;
+use prism3d_identity::cookie::{Session, Way};
+use test_support::HostDatabase;
+
+struct Local {
+    db: HostDatabase,
+    _machines: common::MachinesDatabase,
+    identity: Arc<LocalIdentity>,
+    peer: Peer,
+    power: PowerDevices,
+    adapter: Arc<LocalHomeAssistant>,
+    machine: MachineId,
+    second: Arc<AtomicI64>,
+}
+
+impl Local {
+    async fn start(kind: Capability) -> Self {
+        let db = HostDatabase::start_sqlite().await;
+        let sql = db.pool.sqlite().unwrap();
+        let machines = common::MachinesDatabase::new().await;
+        let machine = printer(&machines.pool).await.into();
+        let peer = Peer::start(kind, "/api/websocket").await;
+        let host = prism3d_identity::Host {
+            product: prism3d_identity::Product::Prism3D,
+            pool: db.pool.clone(),
+            session_key: Arc::new(*common::session_key()),
+            public_url: "http://localhost".into(),
+            providers: Arc::new(vec![]),
+            http: reqwest::Client::new(),
+            web_index: None,
+        };
+        let identity = Arc::new(LocalIdentity::new(host));
+        sqlx::query("insert into profiles (id,name,workshop_role) values ($1,'Pat','admin')")
+            .bind(Uuid::from_u128(10))
+            .execute(sql)
+            .await
+            .unwrap();
+        sqlx::query("insert into passkeys (id,profile_id,credential_id,credential,label) values ($1,$2,$3,'{}','Fixture')")
+            .bind(Uuid::from_u128(11)).bind(Uuid::from_u128(10)).bind(&[1_u8][..])
+            .execute(sql).await.unwrap();
+        sqlx::query("insert into home_assistant_connection (source_id, revision, url, access_token) values ($1, $2, $3, 'fixture')")
+            .bind(Uuid::from_u128(1)).bind(Uuid::from_u128(2)).bind(&peer.address)
+            .execute(sql).await.unwrap();
+        let second = Arc::new(AtomicI64::new(100));
+        let clock = second.clone();
+        let adapter = Arc::new(
+            identity
+                .home_assistant_devices(Uuid::from_u128(3).into())
+                .with_fixture_clock(Arc::new(move || {
+                    conformance::at(clock.load(Ordering::SeqCst))
+                })),
+        );
+        let power = port(&machines.pool, adapter.clone(), second.clone());
+        Self {
+            db,
+            _machines: machines,
+            identity,
+            peer,
+            power,
+            adapter,
+            machine,
+            second,
+        }
+    }
+
+    async fn caller(&self, seconds: i64) -> Caller {
+        let session = Session {
+            profile_id: Uuid::from_u128(10),
+            way: Way::Passkey(Uuid::from_u128(11)),
+            version: 0,
+            exp: (Utc::now() + TimeDelta::seconds(seconds))
+                .timestamp()
+                .try_into()
+                .unwrap(),
+        };
+        let mut headers = HeaderMap::new();
+        let cookie = session.sealed(common::session_key());
+        headers.insert(COOKIE, format!("prism3d_session={cookie}").parse().unwrap());
+        self.identity
+            .verified_session(&headers)
+            .await
+            .unwrap()
+            .unwrap()
+            .0
+    }
+
+    async fn bind(&self, admin: &Caller, kind: Capability) -> Assignment {
+        let selected = target(kind);
+        let catalog = self.power.discover(admin).await.unwrap().unwrap();
+        assert_eq!(catalog.targets().collect::<Vec<_>>(), [selected]);
+        let edit = BindingEdit {
+            resource: Resource::Machine(self.machine),
+            capability: kind,
+            expected: None,
+            selection: Some(selected),
+        };
+        let row = self.power.edit(admin, edit).await.unwrap().opened.unwrap();
+        self.second.store(110, Ordering::SeqCst);
+        self.peer
+            .change(|core| core.states[0]["last_reported"] = json!(row.from));
+        self.adapter.provider().refresh().await.unwrap();
+        row
+    }
+}
+
+#[tokio::test]
+async fn sqlite_host_binds_reads_and_dispatches_once_under_the_same_authority() {
+    let local = Local::start(Capability::Switch).await;
+    let admin = local.caller(3600).await;
+    let row = local.bind(&admin, Capability::Switch).await;
+    let current = local
+        .power
+        .current(&admin, row.key())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        current.sample.evidence(),
+        Evidence::Switch(Some(SwitchState::Off))
+    );
+    let target = current.sample.target();
+    let send = || {
+        local
+            .power
+            .set_switch(&admin, row.key(), target, SwitchState::On)
+    };
+    assert_eq!(send().await, Ok(SwitchOutcome::Acknowledged));
+    sqlx::query("delete from passkeys")
+        .execute(local.db.pool.sqlite().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(send().await, Err(DeviceError::Forbidden));
+    assert_eq!(
+        local.peer.core.lock().unwrap().handoffs(),
+        [(target, SwitchState::On)]
+    );
+}
+
+#[tokio::test]
+async fn an_open_guest_can_monitor_but_not_edit_or_switch_and_loses_access_when_closed() {
+    let local = Local::start(Capability::Switch).await;
+    let admin = local.caller(3600).await;
+    let row = local.bind(&admin, Capability::Switch).await;
+    let guest = local.identity.verified_guest().await.unwrap().unwrap();
+    let read = || local.power.current(&guest, row.key());
+    let live = read().await.unwrap().unwrap();
+    assert_eq!(live.freshness, Freshness::Fresh);
+    assert_eq!(
+        local.power.discover(&guest).await,
+        Err(DeviceError::Forbidden)
+    );
+    let detach = BindingEdit {
+        resource: row.resource,
+        capability: Capability::Switch,
+        expected: Some(row.revision),
+        selection: None,
+    };
+    assert_eq!(
+        local.power.edit(&guest, detach).await,
+        Err(DeviceError::Forbidden)
+    );
+    assert_eq!(
+        local
+            .power
+            .set_switch(&guest, row.key(), live.sample.target(), SwitchState::Off)
+            .await,
+        Err(DeviceError::Forbidden)
+    );
+    sqlx::query("update sign_in_policy set required=1")
+        .execute(local.db.pool.sqlite().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(read().await, Err(DeviceError::Forbidden));
+    assert_eq!(
+        local
+            .power
+            .key(&guest, local.machine, Capability::Switch)
+            .await,
+        Err(DeviceError::Forbidden)
+    );
+    assert!(local.peer.core.lock().unwrap().sent.is_empty());
+}
+
+#[tokio::test]
+async fn short_sessions_and_rotated_credentials_cannot_issue_a_command() {
+    let local = Local::start(Capability::Switch).await;
+    let admin = local.caller(3600).await;
+    let row = local.bind(&admin, Capability::Switch).await;
+    let old = target(Capability::Switch);
+    let short = local.caller(30).await;
+    assert_eq!(
+        local
+            .power
+            .set_switch(&short, row.key(), old, SwitchState::On)
+            .await,
+        Err(DeviceError::Forbidden)
+    );
+    let sql = local.db.pool.sqlite().unwrap();
+    sqlx::query("update home_assistant_connection set revision=$1, access_token='rotated'")
+        .bind(Uuid::from_u128(90))
+        .execute(sql)
+        .await
+        .unwrap();
+    let send = || {
+        local
+            .power
+            .set_switch(&admin, row.key(), old, SwitchState::On)
+    };
+    assert_eq!(send().await, Err(DeviceError::SourceChanged));
+    local.peer.change(|core| {
+        core.token = "rotated";
+        core.states[0]["last_reported"] = json!(conformance::at(115));
+    });
+    local.second.store(120, Ordering::SeqCst);
+    local.adapter.provider().refresh().await.unwrap();
+    assert_eq!(send().await, Err(DeviceError::SourceChanged));
+    sqlx::query("delete from home_assistant_connection")
+        .execute(sql)
+        .await
+        .unwrap();
+    assert_eq!(send().await, Err(DeviceError::SourceChanged));
+    assert!(local.peer.core.lock().unwrap().sent.is_empty());
+    let detach = BindingEdit {
+        resource: row.resource,
+        capability: Capability::Switch,
+        expected: Some(row.revision),
+        selection: None,
+    };
+    assert_eq!(
+        local
+            .power
+            .edit(&admin, detach)
+            .await
+            .unwrap()
+            .closed
+            .unwrap()
+            .key(),
+        row.key()
+    );
+}
+
+#[tokio::test]
+async fn discovery_releases_the_writer_during_io_and_rechecks_the_exact_session() {
+    let local = Local::start(Capability::Power).await;
+    let admin = local.caller(3600).await;
+    let pause = local.peer.pause("get_states");
+    let (result, ()) = tokio::join!(local.power.discover(&admin), async {
+        timeout(Duration::from_secs(5), pause.waiting.notified())
+            .await
+            .unwrap();
+        sqlx::query("update profiles set suspended=1")
+            .execute(local.db.pool.sqlite().unwrap())
+            .await
+            .unwrap();
+        pause.resume.notify_one();
+    });
+    assert_eq!(result, Err(DeviceError::Forbidden));
+}
+
+#[tokio::test]
+async fn cancellation_after_dispatch_keeps_the_host_writer_until_receipt() {
+    let local = Local::start(Capability::Switch).await;
+    let admin = local.caller(3600).await;
+    let row = local.bind(&admin, Capability::Switch).await;
+    let target = target(Capability::Switch);
+    let pause = local.peer.pause("call_service");
+    tokio::select! {
+        () = pause.waiting.notified() => (),
+        done = local.power.set_switch(&admin, row.key(), target, SwitchState::On) => panic!("premature completion: {done:?}"),
+    }
+    let mut writer = local.db.pool.sqlite().unwrap().acquire().await.unwrap();
+    sqlx::query("pragma busy_timeout=0")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let error = sqlx::query("update sign_in_policy set required=1")
+        .execute(&mut *writer)
+        .await
+        .unwrap_err();
+    assert_eq!(error.as_database_error().unwrap().code().unwrap(), "5");
+    sqlx::query("pragma busy_timeout=5000")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    pause.resume.notify_one();
+    sqlx::query("delete from passkeys")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    assert_eq!(
+        local.power.current(&admin, row.key()).await,
+        Err(DeviceError::Forbidden)
+    );
+    assert_eq!(
+        local.peer.core.lock().unwrap().handoffs(),
+        [(target, SwitchState::On)]
+    );
+}

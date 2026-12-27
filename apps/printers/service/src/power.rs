@@ -9,11 +9,11 @@ use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::{
         devices_v1::{
-            Assignment, Authority, BindingEdit, BindingHold, BindingKey, BindingOwner,
-            BoundReading, Capability, Catalog, DeviceError, DeviceGrant, Devices, Operation,
-            Outlet, SwitchOutcome, SwitchState, Target, Transition,
+            Assignment, BindingEdit, BindingHold, BindingKey, BindingOwner, BoundReading,
+            Capability, Catalog, DeviceError, DeviceGrant, Devices, Operation, Outlet,
+            SwitchOutcome, SwitchState, Target, Transition,
         },
-        identity_v1::{Action, Admission, Caller},
+        identity_v1::{Admission, Caller},
     },
     machines::MachineId,
     observations::measurements_v1::{
@@ -31,7 +31,6 @@ const OWNER_WAIT: Duration = Duration::from_secs(8);
 /// One release registration, shared by all requests for this connection.
 pub struct PowerDevices {
     pool: Pool,
-    authority: Arc<dyn Authority>,
     grant: DeviceGrant,
     devices: Devices,
     history: Option<(HistoryIssuer, Arc<dyn HistoryReader>)>,
@@ -44,13 +43,11 @@ impl PowerDevices {
     #[must_use]
     pub fn new(
         pool: Pool,
-        authority: Arc<dyn Authority>,
-        register: impl FnOnce(Arc<dyn Authority>, Arc<dyn BindingOwner>) -> (DeviceGrant, Devices),
+        register: impl FnOnce(Arc<dyn BindingOwner>) -> (DeviceGrant, Devices),
     ) -> Self {
-        let (grant, devices) = register(authority.clone(), Arc::new(Bindings(pool.clone())));
+        let (grant, devices) = register(Arc::new(Bindings(pool.clone())));
         Self {
             pool,
-            authority,
             grant,
             devices,
             history: None,
@@ -110,7 +107,7 @@ impl PowerDevices {
         machine: MachineId,
         capability: Capability,
     ) -> Result<Option<BindingKey>, DeviceError> {
-        let _permission = self.authority.hold(caller, Action::ViewWorkshop).await?;
+        let _permission = self.devices.hold_view(&self.grant, caller).await?;
         bounded(store::key(&self.pool, machine, capability)).await
     }
 
@@ -175,7 +172,7 @@ impl PowerDevices {
         caller: &Caller,
         key: BindingKey,
     ) -> Result<(Assignment, impl Send + use<>), DeviceError> {
-        let permission = self.authority.hold(caller, Action::ViewWorkshop).await?;
+        let permission = self.devices.hold_view(&self.grant, caller).await?;
         let (row, tx) = bounded(store::hold(&self.pool, key)).await?;
         Ok((row, (permission, tx)))
     }

@@ -1,5 +1,6 @@
 //! Local sign-in as the Host Identity v1 contract, with a separate bundle bridge.
 
+mod devices;
 mod production;
 
 use std::future::{Future, ready};
@@ -17,6 +18,7 @@ use prism3d_identity::sign_in::permissions::{self, Access};
 use prism3d_identity::sign_in::{self, AuthenticatedSession, Target};
 use prism3d_identity::{ForwardedIdentity, Host};
 
+pub use devices::LocalHomeAssistant;
 pub use production::LocalProductionSubmitters;
 
 /// The local Host's ingress and Identity v1 adapter for one release audience.

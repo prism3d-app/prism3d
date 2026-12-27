@@ -5,6 +5,8 @@
 mod history;
 #[path = "../../../home-assistant/src/provider/tests/peer.rs"]
 mod peer;
+#[path = "device_power/sqlite_host.rs"]
+mod sqlite_host;
 
 use std::{
     sync::{
@@ -20,19 +22,16 @@ use printer_service::{database::Pool, power::PowerDevices, power_source_bindings
 use prism3d_contracts::{
     host::{
         devices_v1::{
-            Assignment, Authority, BindingEdit, Capability, Channel, DeviceError, Endpoint,
-            Evidence, Freshness, Operation, PermissionHold, SwitchOutcome, SwitchState, Target,
-            bind_devices,
+            Assignment, BindingEdit, Capability, Channel, DeviceError, Endpoint, Evidence,
+            Freshness, SwitchOutcome, SwitchState, Target, bind_device_host,
         },
-        identity_v1::{Action, Admission, Caller},
+        identity_v1::Caller,
         source_bindings_v1::{BindingPresence, bind_source_bindings},
     },
     machines::MachineId,
     observations::measurements_v1::{Finite, Quality, Reading, Resource, ResourceOwner, Unit},
 };
-use prism3d_home_assistant::HomeAssistantDevices;
-use prism3d_host::LocalIdentity;
-use prism3d_identity::sign_in::permissions::Access;
+use prism3d_host::{LocalHomeAssistant, LocalIdentity};
 use serde_json::json;
 use tokio::time::timeout;
 use uuid::Uuid;
@@ -65,51 +64,21 @@ mod conformance {
     }
 }
 
-struct SessionFence(Arc<LocalIdentity>);
-
-impl Authority for SessionFence {
-    fn hold<'a>(&'a self, caller: &'a Caller, action: Action) -> Operation<'a, PermissionHold> {
-        Box::pin(async move {
-            let (actor, tx) = self
-                .0
-                .hold_actions(caller, &[action])
-                .await
-                .unwrap()
-                .ok_or(DeviceError::Forbidden)?;
-            let profile = match actor {
-                Access::Admin { profile, .. } | Access::Member { profile, .. } => profile,
-                Access::Guest => return Err(DeviceError::Forbidden),
-            };
-            Ok(PermissionHold::from_guard(
-                Admission::Profile(profile.into()),
-                tx,
-            ))
-        })
-    }
-}
-
 struct Workshop {
     db: common::Database,
     identity: Arc<LocalIdentity>,
     admin: Caller,
-    adapter: Arc<HomeAssistantDevices>,
+    adapter: Arc<LocalHomeAssistant>,
     peer: Peer,
     machine: MachineId,
     power: PowerDevices,
     second: Arc<AtomicI64>,
 }
 
-fn port(
-    db: &common::Database,
-    identity: Arc<LocalIdentity>,
-    adapter: Arc<HomeAssistantDevices>,
-    second: Arc<AtomicI64>,
-) -> PowerDevices {
-    PowerDevices::new(
-        db.pool.clone(),
-        Arc::new(SessionFence(identity)),
-        |authority, bindings| bind_devices(ResourceOwner::Machines, authority, adapter, bindings),
-    )
+fn port(pool: &Pool, adapter: Arc<LocalHomeAssistant>, second: Arc<AtomicI64>) -> PowerDevices {
+    PowerDevices::new(pool.clone(), |bindings| {
+        bind_device_host(ResourceOwner::Machines, adapter, bindings)
+    })
     .with_fixture_clock(Arc::new(move || {
         conformance::at(second.load(Ordering::SeqCst))
     }))
@@ -131,13 +100,14 @@ impl Workshop {
         let second = Arc::new(AtomicI64::new(100));
         let clock = second.clone();
         let adapter = Arc::new(
-            HomeAssistantDevices::manual(db.host_store(), Uuid::from_u128(3).into())
+            identity
+                .home_assistant_devices(Uuid::from_u128(3).into())
                 .with_fixture_clock(Arc::new(move || {
                     conformance::at(clock.load(Ordering::SeqCst))
                 })),
         );
         let machine = printer(&db.pool).await.into();
-        let power = port(&db, identity.clone(), adapter.clone(), second.clone());
+        let power = port(&db.pool, adapter.clone(), second.clone());
         let choices = power.discover(&admin).await.unwrap().unwrap();
         assert_eq!(choices.targets().collect::<Vec<_>>(), [target(kind)]);
         Self {
@@ -178,7 +148,7 @@ impl Workshop {
     async fn report(&self, at: DateTime<Utc>) {
         self.peer
             .change(|core| core.states[0]["last_reported"] = json!(at));
-        self.adapter.refresh().await.unwrap();
+        self.adapter.provider().refresh().await.unwrap();
     }
 
     async fn switch(&self, row: Assignment) -> Result<SwitchOutcome, DeviceError> {
@@ -208,12 +178,7 @@ impl Workshop {
 async fn meter_only_survives_restart_without_authorizing_a_switch() {
     let w = Workshop::new(Capability::Power).await;
     let row = w.bind(Capability::Power).await;
-    let restarted = port(
-        &w.db,
-        w.identity.clone(),
-        w.adapter.clone(),
-        w.second.clone(),
-    );
+    let restarted = port(&w.db.pool, w.adapter.clone(), w.second.clone());
     assert_eq!(
         restarted.key(&w.admin, w.machine, Capability::Power).await,
         Ok(Some(row.key()))
@@ -401,9 +366,12 @@ async fn lost_reply_requires_new_evidence_and_reconnect_never_sends() {
     w.peer.change(|core| core.fault = Fault::LoseReply);
     assert_eq!(w.switch(row).await, Ok(SwitchOutcome::Uncertain));
     w.peer.change(|core| core.fault = Fault::Disconnect);
-    assert_eq!(w.adapter.refresh().await, Err(DeviceError::Unavailable));
+    assert_eq!(
+        w.adapter.provider().refresh().await,
+        Err(DeviceError::Unavailable)
+    );
     w.peer.change(|core| core.recover(true));
-    w.adapter.refresh().await.unwrap();
+    w.adapter.provider().refresh().await.unwrap();
     assert_eq!(w.switch(row).await, Err(DeviceError::NotFresh));
     let outage = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
     assert_eq!(outage.freshness, Freshness::Unavailable);
@@ -439,7 +407,10 @@ async fn changed_ownership_or_failed_authentication_cannot_operate_an_outlet() {
     assert_eq!(w.switch(row).await, Err(DeviceError::SourceChanged));
     for fault in [Fault::DuplicateRegistry, Fault::DuplicateState] {
         w.peer.change(|core| core.fault = fault);
-        assert_eq!(w.adapter.refresh().await, Err(DeviceError::Ambiguous));
+        assert_eq!(
+            w.adapter.provider().refresh().await,
+            Err(DeviceError::Ambiguous)
+        );
     }
     w.peer.change(|core| core.fault = Fault::Healthy);
     w.second.store(120, Ordering::SeqCst);

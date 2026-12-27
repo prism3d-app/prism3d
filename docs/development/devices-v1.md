@@ -11,9 +11,11 @@ For the direct HTTP adapter, see [Tasmota setup and limits](tasmota.md).
 
 ## Wiring and identity
 
-The release calls `bind_devices` for each permitted domain and Host connection.
-Give that domain only `Devices` and its matching `DeviceGrant`. Host supplies
-the `Authority` for that audience and the `Provider`. Only this port gets the
+The release registers each permitted domain and Host connection once.
+Use `bind_devices` for an independent `Authority` and `Provider` (such as
+`LocalIdentity` and Tasmota). Use `bind_device_host` when the two share a
+database transaction, as for local Home Assistant. Give the domain only
+`Devices` and its matching `DeviceGrant`. Only this port gets the
 owner's `BindingOwner` callback; it passes the Host decision from the current
 permission fence, never a profile or role from a request body. Do not expose
 the callback, raw provider or source hold as an app API.
@@ -114,8 +116,11 @@ are only wake-ups after commit.
 ## Home Assistant
 
 Release wiring shares one [`HomeAssistantDevices`](../../crates/home-assistant/src/provider.rs)
-per installation. Use `manual` with the existing Host pool for Compose and
-Helm; without a saved connection, discovery and refresh return `Ok(None)`
+per installation. For local device access, call
+[`LocalIdentity::home_assistant_devices`](../../host/service/src/identity/devices.rs)
+once with the source generation. Register the resulting `LocalHomeAssistant`
+with `bind_device_host`. Use its `provider()` for refresh and publication.
+Without a saved connection, discovery and refresh return `Ok(None)`
 without opening a socket. For the App, use `supervisor` with Host's existing
 `Ingress`. Only the provisioned `supervisor` source and fixed Core proxy
 qualify. This socket never admits a user. Keep verifying ingress on the
@@ -162,9 +167,11 @@ the production Host store and a loopback Core, not a workshop.
 
 [`PowerDevices`](../../apps/printers/service/src/power.rs) is the in-process
 Machines consumer, not a second installed monitor or HTTP route. At release
-composition, give `PowerDevices::new` the Machines pool and Host device
-authority. Its registration callback calls `bind_devices(ResourceOwner::Machines,
-authority, provider, bindings)` for that connection. An installation without
+composition, give `PowerDevices::new` the Machines pool and a registration
+callback. That callback passes `ResourceOwner::Machines` and the supplied
+`bindings` to the [appropriate registration](#wiring-and-identity). Saved keys
+and history use the same audience as live reads through `Devices::hold_view`,
+without requiring a reachable provider. An installation without
 external power needs none of these ports. Never try a second provider on error.
 
 - An Admin selects power, cumulative energy or a switch independently. `edit`
@@ -187,15 +194,22 @@ identity. While any legacy assignment remains, no capability binding can
 open, and vice versa. Both stores participate in Host's reverse check.
 Detach before rediscovery; never translate saved names. The released
 workshop still uses the existing routes. Before changing that, wire one
-refresh/publishing owner, reviewed Settings and command targets, and Host
-authority covering expiry and open Guest policy. On SQLite the Home
-Assistant source and permission hold must **share** the Host writer
-reservation; taking it twice would block the operation.
+refresh/publishing owner and reviewed Settings and command targets.
+
+`LocalIdentity` locks the session's profile and exact credential, requiring
+more than one minute of validity for the bounded operation. An explicit Guest
+can only view, under the locked open-workshop policy. Discovery releases
+these locks during the probe and reacquires them before returning. For a
+bound operation `LocalHomeAssistant` transfers the same transaction into
+the source hold. This locks the source row on PostgreSQL and avoids taking
+SQLite's writer reservation twice. Detach retains the permission transaction
+without consulting the source. Never pair a manual `HomeAssistantDevices`
+and `LocalIdentity` as independent fences.
 
 Run `cargo test --locked -p prism3d --test home_assistant device_power::`
 with `MACHINES_TEST_ENGINE=sqlite` and `MACHINES_TEST_ENGINE=postgres`.
-These cases use disposable Machines stores, PostgreSQL Host session and
-source fences, a loopback Core and the SQLite Observations owner.
+These cases use disposable Machines stores, SQLite and PostgreSQL Host
+session and source fences, a loopback Core and the SQLite Observations owner.
 
 ## Running the same cases against an adapter
 

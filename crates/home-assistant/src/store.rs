@@ -3,8 +3,7 @@
 #[cfg(test)]
 mod tests;
 
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
 use prism3d_contracts::host::{
     configuration_v1::SourceId,
@@ -128,9 +127,16 @@ fn lock_source(mut query: SelectStatement, engine: Engine, lock: LockType) -> Se
 }
 
 pub async fn load(pool: &Pool) -> sqlx::Result<Option<SavedConnection>> {
+    read_manual(pool.into()).await
+}
+
+pub(super) async fn read_manual(db: Read<'_, '_>) -> sqlx::Result<Option<SavedConnection>> {
     let mut query = select_connection(["url", "access_token", "source_id", "revision"]);
     query.and_where(Expr::col("access_token").is_not_null());
-    query_pool!(pool, query, query_as_with, fetch_optional)
+    if let Read::Transaction(tx) = &db {
+        query = lock_source(query, tx.engine(), LockType::Share);
+    }
+    query_read!(db, query, query_as_with, fetch_optional)
 }
 
 pub(super) async fn load_managed(pool: &Pool) -> sqlx::Result<(String, Uuid, Uuid)> {
@@ -142,10 +148,7 @@ pub(crate) async fn current_source(
     tx: &mut Transaction<'_>,
     revision: Uuid,
 ) -> sqlx::Result<Option<Uuid>> {
-    let mut query = select_connection(["source_id"]);
-    query.and_where(Expr::col("revision").eq(revision));
-    let query = lock_source(query, tx.engine(), LockType::Share);
-    query_tx!(tx, query, query_scalar_with, fetch_optional)
+    Ok(current_selection(tx, revision).await?.map(|(id, _)| id))
 }
 
 pub(super) async fn summary(pool: &Pool) -> sqlx::Result<Option<(String, Uuid)>> {

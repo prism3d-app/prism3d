@@ -243,6 +243,16 @@ async fn the_app_uses_only_the_supervisor_proxy_and_does_not_persist_its_credent
         [target(Capability::Power)]
     );
     assert!(store::load(pool).await.unwrap().is_none());
+    assert_eq!(
+        adapter
+            .hold_manual_in(
+                pool.begin_fence().await.unwrap(),
+                target(Capability::Power).endpoint
+            )
+            .await
+            .err(),
+        Some(DeviceError::SourceChanged)
+    );
     peer.change(|core| core.fault = Fault::Reject);
     assert_eq!(adapter.discover().await, Err(DeviceError::Unavailable));
     let other = meter().await;
