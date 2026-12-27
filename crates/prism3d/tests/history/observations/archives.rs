@@ -12,7 +12,9 @@ use prism3d_contracts::{
     host::identity_v1::{Caller, IdentityError},
     machines::{MachineId, print_records_v1::RecordingThreshold},
     observations::{
-        archives_v1::{ArchiveAccess, ArchiveReader, Gap, GapReason, ReadError, Request, Slice},
+        archives_v1::{
+            ArchiveAccess, ArchiveId, ArchiveReader, Gap, GapReason, ReadError, Request, Slice,
+        },
         capture_v1::{Consumer, Phase},
         measurements_v1::{
             Finite, HistoryReader, Observation, Quality, ReadPurpose, Reading, ResourceOwner,
@@ -201,6 +203,19 @@ async fn registry(root: &Path, database: Option<&test_support::Postgres>) -> Loc
 async fn publish(w: &Workshop, storage: &LocalRegistry, cancelled: TerminalPrint, run: &Run) {
     let location = storage.register("local", "Archives").await.unwrap().id;
     assert_eq!(cancelled.record, None);
+    let owner = PrintArchives::new(w.db.pool.clone());
+    let identity = w.app.state.identity.as_ref();
+    let (caller, _) = member(w).await;
+    let access = owner.access(identity, ARCHIVE.into(), cancelled, "bed");
+    let request = Request {
+        archive: ARCHIVE.into(),
+        series: cancelled.attempt.binding.series,
+        range: TimeRange::new(cancelled.attempt.started_at, cancelled.ended_at).unwrap(),
+    };
+    assert_eq!(
+        access.authorize(&caller, request).await,
+        Err(IdentityError::Forbidden)
+    );
     assert!(recover(w, cancelled, location).await.is_none());
     let sealed = recover(w, run.terminal, location).await.unwrap();
     let (grant, access) = bind_owner(Uuid::from_u128(902).into());
@@ -240,10 +255,11 @@ fn limits() -> ReadLimits {
     }
 }
 
-async fn verify(w: &Workshop, archives: &Archives<'_>, run: &Run, other: TerminalPrint) {
-    let identity = w.app.state.identity.as_ref();
-    let (caller, profile) = member(w).await;
-    let owner = PrintArchives::new(w.db.pool.clone());
+async fn selection(
+    owner: &PrintArchives,
+    archives: &Archives<'_>,
+    run: &Run,
+) -> (TerminalPrint, ArchiveId) {
     let job = run.terminal.attempt.job;
     let terminal = owner.terminal(job, "bed").await.unwrap().unwrap();
     assert_eq!(terminal, run.terminal);
@@ -258,6 +274,14 @@ async fn verify(w: &Workshop, archives: &Archives<'_>, run: &Run, other: Termina
         .unwrap();
     let archive = plan.frames[0].key.archive.into();
     assert_eq!(archive, ARCHIVE.into());
+    (terminal, archive)
+}
+
+async fn verify(w: &Workshop, archives: &Archives<'_>, run: &Run, other: TerminalPrint) {
+    let identity = w.app.state.identity.as_ref();
+    let (caller, profile) = member(w).await;
+    let owner = PrintArchives::new(w.db.pool.clone());
+    let (terminal, archive) = selection(&owner, archives, run).await;
     let access = owner.access(identity, archive, terminal, "bed");
     let reader = archives.reader(ResourceOwner::Machines, identity, &access, limits());
     let range = TimeRange::new(terminal.attempt.started_at, terminal.ended_at).unwrap();
