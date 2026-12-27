@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::detector::{Finished, Run};
 use super::{Time, store, worker};
-use crate::place_climate::MeterSource;
+use crate::place_climate::{MeterSource, archives::detector_edges};
 use crate::{Failure, drying};
 use completion::complete;
 
@@ -240,7 +240,7 @@ pub(super) async fn finish(
         ));
     }
     if let Some(run) = detector.active() {
-        measurements(&mut tx, id, run, run.energy(), false).await?;
+        measurements(&mut tx, id, run, run.energy(), false, None).await?;
     }
     complete(&mut tx, place, id, end, false).await?;
     detector.manual_finish();
@@ -269,7 +269,9 @@ pub(super) async fn reconcile(
     };
     if !interrupted {
         let end = finished.ended_at.filter(|at| *at > start);
-        measurements(db, id, &finished.run, finished.energy_kwh, end.is_none()).await?;
+        let run = &finished.run;
+        let edges = detector_edges(run.started(), end, run.last_reading())?;
+        measurements(db, id, run, finished.energy_kwh, end.is_none(), Some(edges)).await?;
         if let Some(end) = end {
             complete(db, place, id, end, true).await?;
         }
@@ -283,6 +285,7 @@ async fn measurements(
     run: &Run,
     energy: Option<f64>,
     interrupted: bool,
+    edges: Option<serde_json::Value>,
 ) -> sqlx::Result<()> {
     query_tx!(
         db,
@@ -291,6 +294,7 @@ async fn measurements(
             .value("detected_start", run.started())
             .value("last_reading", run.last_reading())
             .value("meter_revision", run.meter)
+            .value("detector_edges", edges)
             .value("peak_watts", run.peak_watts)
             .value("energy_kwh", energy)
             .value("power_interrupted", interrupted)
