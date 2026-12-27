@@ -147,7 +147,12 @@ async fn check_images(client: &Client, manifest: &Manifest, machines: Engine, pi
         (Module::Observations, 3, 1, SqliteOnlineBackup),
         (Module::Production, 4, 1, machine_group),
         (Module::Filament, 5, 2, other_group),
-        (Module::Machines, printers, 6, machine_group),
+        (
+            Module::Machines,
+            printers,
+            common::machines::SCHEMA_VERSION,
+            machine_group,
+        ),
         (Module::Projects, projects, 3, machine_group),
     ];
     assert_eq!(manifest.images().len(), expected.len());
