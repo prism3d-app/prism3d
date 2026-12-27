@@ -307,7 +307,7 @@ test("without a registration, an override identifies a device but does not make 
 test("retention-only changes identify the affected reading without inventing a sampling change", async () => {
   const { api } = open(single);
   const before = {
-    graph: { origin: "release", tiers: [], retain_seconds: null },
+    graph: { origin: "release", tiers: [{ after_seconds: 0, bucket_seconds: 0.5 }], retain_seconds: 600.5 },
     pre_event: { origin: "release", seconds: 3600, max_records: 800 },
   };
   const after = {
