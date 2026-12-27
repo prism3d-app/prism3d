@@ -124,30 +124,15 @@ pub(in crate::printers) async fn resolve(
     }
 }
 
-/// Remember new channels and label changes, returning all known scopes.
-/// A replaced or removed session gets `None`, never its successor's channels.
-pub(in crate::printers) async fn observe(
+/// Include missing and ambiguously labelled channels in outages. A replaced
+/// session gets `None`, never its successor's channels. A mapping change
+/// invalidates open panels independently of the subsequent sampling choice.
+pub(super) async fn poll(
     pool: &Pool,
     printer: &Connection,
     at: DateTime<Utc>,
     channels: &[Channel<'_>],
-) -> sqlx::Result<Option<Vec<BindingScope>>> {
-    poll(pool, printer, Some((at, channels))).await
-}
-
-/// Include temporarily missing and ambiguously labelled channels in outages.
-pub(in crate::printers) async fn known(
-    pool: &Pool,
-    printer: &Connection,
-) -> sqlx::Result<Option<Vec<BindingScope>>> {
-    poll(pool, printer, None).await
-}
-
-async fn poll(
-    pool: &Pool,
-    printer: &Connection,
-    report: Option<(DateTime<Utc>, &[Channel<'_>])>,
-) -> sqlx::Result<Option<Vec<BindingScope>>> {
+) -> sqlx::Result<Option<(Vec<BindingScope>, bool)>> {
     let mut tx = pool.begin().await?;
     if !lock_binding(&mut tx, printer).await? {
         tx.rollback().await?;
@@ -157,9 +142,9 @@ async fn poll(
         .and_where(connection(printer.id, printer.revision))
         .take();
     let mut rows: Vec<Binding> = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
-    if let Some((at, channels)) = report
-        && save_changes(&mut tx, printer, at, channels, &rows).await?
-    {
+    let changed =
+        !channels.is_empty() && save_changes(&mut tx, printer, at, channels, &rows).await?;
+    if changed {
         rows = query_tx!(&mut tx, query, query_as_with, fetch_all)?;
     }
     let scopes = rows
@@ -167,7 +152,7 @@ async fn poll(
         .map(Binding::scope)
         .collect::<sqlx::Result<_>>()?;
     tx.commit().await?;
-    Ok(Some(scopes))
+    Ok(Some((scopes, changed)))
 }
 
 type Labels<'a> = BTreeMap<(&'a str, Uuid), Option<&'a str>>;

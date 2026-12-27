@@ -13,7 +13,7 @@ use tokio::sync::{Notify, broadcast};
 use uuid::Uuid;
 
 use super::{
-    History, PrinterStatus, Sample,
+    History, PrinterStatus,
     bindings::{self, Channel},
     channels::{self, Measurement},
 };
@@ -27,11 +27,6 @@ pub(in crate::printers) struct Observed {
 }
 
 /// Only queue graph inputs, not a copy of the card, slots or job details.
-pub(in crate::printers) enum Batch {
-    Local(Sample),
-    Bound(Arc<Observed>, Poll),
-}
-
 pub(in crate::printers) struct Poll {
     at: DateTime<Utc>,
     phase: Option<Phase>,
@@ -40,7 +35,7 @@ pub(in crate::printers) struct Poll {
 }
 
 impl Poll {
-    fn new(status: &PrinterStatus, at: DateTime<Utc>) -> Self {
+    pub(in crate::printers) fn new(status: &PrinterStatus, at: DateTime<Utc>) -> Self {
         let down = status.state == "unavailable";
         let readings = status
             .readings
@@ -57,28 +52,7 @@ impl Poll {
     }
 }
 
-impl Batch {
-    pub(in crate::printers) async fn submit(self, pool: &Pool, printer: &Connection) {
-        match self {
-            Self::Local(sample) => super::keep(pool, printer, Some(sample)).await,
-            Self::Bound(owner, poll) => owner.submit(pool, printer, poll).await,
-        }
-    }
-}
-
 impl History {
-    pub(in crate::printers) fn batch(
-        &self,
-        status: &PrinterStatus,
-        at: DateTime<Utc>,
-        sample: Option<Sample>,
-    ) -> Option<Batch> {
-        match &self.observed {
-            Some(owner) => Some(Batch::Bound(owner.clone(), Poll::new(status, at))),
-            None => sample.map(Batch::Local),
-        }
-    }
-
     pub(in crate::printers) fn bound(issuer: HistoryIssuer, port: Arc<dyn PrinterGraphs>) -> Self {
         Self {
             observed: Some(Arc::new(Observed {
@@ -113,14 +87,14 @@ impl Observed {
 
     /// The session worker holds this printer's fence through the last commit.
     /// No transaction spans the two owner databases.
-    async fn submit(&self, pool: &Pool, printer: &Connection, poll: Poll) {
+    pub(in crate::printers) async fn submit(&self, pool: &Pool, printer: &Connection, poll: Poll) {
         let Poll {
             at,
             phase,
             down,
             readings,
         } = poll;
-        let scopes = match scopes(pool, printer, at, &readings).await {
+        let (scopes, mut changed) = match scopes(pool, printer, at, &readings).await {
             Ok(Some(scopes)) => scopes,
             Ok(None) => return,
             Err(error) => {
@@ -130,7 +104,6 @@ impl Observed {
         };
         // One immutable poll identity, independently scoped by series.
         let id = Uuid::new_v4().into();
-        let mut changed = false;
         for scope in scopes {
             let reading = if down {
                 Some(Reading::Unavailable)
@@ -190,10 +163,7 @@ async fn scopes(
     printer: &Connection,
     at: DateTime<Utc>,
     readings: &[Measurement],
-) -> sqlx::Result<Option<Vec<BindingScope>>> {
-    if readings.is_empty() {
-        return bindings::known(pool, printer).await;
-    }
+) -> sqlx::Result<Option<(Vec<BindingScope>, bool)>> {
     let channels: Vec<_> = readings
         .iter()
         .map(|r| Channel {
@@ -202,7 +172,7 @@ async fn scopes(
             channel: r.channel,
         })
         .collect();
-    bindings::observe(pool, printer, at, &channels).await
+    bindings::poll(pool, printer, at, &channels).await
 }
 
 fn unique(readings: &[Measurement], scope: BindingScope) -> Option<Reading> {

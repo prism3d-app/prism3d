@@ -291,7 +291,10 @@ impl Session {
         mut inbox: mpsc::Receiver<Command>,
         mut transfers: mpsc::Receiver<transfer::Command>,
     ) {
-        let queue = self.workers.start(&self);
+        let queue = self
+            .history
+            .observed()
+            .map(|owner| self.workers.start(&self, owner.clone()));
         let mut jobs = Jobs::new(self.id);
         let mut previous_failure = None;
         let mut webcams = webcams::Refresh::default();
@@ -305,7 +308,7 @@ impl Session {
             let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
             // Retire the previous job's pictures before the new status can be read.
             let finished = self.settle_photos(&update);
-            self.keep(&queue, &update, observed_at);
+            self.keep(queue.as_ref(), &update, observed_at).await;
             let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.

@@ -184,15 +184,26 @@ impl Store {
         let expected = inventory(decision)?;
         let mut tx = self.begin(Mode::Write).await?;
         let generation = write::lock_generation(&mut tx, decision.series).await?;
-        if !generation.is_some_and(|source| !source.active && source.tracks_bindings) {
-            return Err(WriteError::StaleSource.into());
-        }
         let query = series_row(decision.series)
             .columns(["id", "tail", "released_seconds", "released_nanos"])
             .take();
         let state: Option<SeriesState> = with_backend!(&mut tx, |conn, builder| {
             fetch!(*conn, builder, query, fetch_optional)
         });
+        // Machines can retire a mapping that never reached activation,
+        // even after a different revision has started. Acknowledge only
+        // an empty, unregistered, explicitly closed binding. Never delete
+        // or advance a floor on the strength of a missing generation.
+        if generation.is_none()
+            && state.is_none()
+            && let [binding] = decision.all_consumers
+            && retention::closed_without_registration(&mut tx, *binding).await?
+        {
+            return Ok(0);
+        }
+        if !generation.is_some_and(|source| !source.active && source.tracks_bindings) {
+            return Err(WriteError::StaleSource.into());
+        }
         // All-off policy or interrupted registration may leave no journal.
         // This is strictly a no-op: never publish a floor without proof.
         let removed = match state {

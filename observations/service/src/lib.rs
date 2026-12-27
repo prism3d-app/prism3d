@@ -194,7 +194,8 @@ impl Observations {
     /// with `activate`; closing a recorder window alone does not fence retries.
     /// Generations opened before schema 5 lack complete binding evidence.
     /// An interrupted registration with no journal is a no-op on a verified
-    /// retired generation; it never advances the series' coverage boundary.
+    /// retired generation. An explicitly cleared, unregistered binding with
+    /// no generation or journal is also a no-op. Neither advances coverage.
     ///
     /// # Errors
     /// Returns `Forbidden` for incomplete, unexpired or non-printer bindings,

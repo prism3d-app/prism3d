@@ -15,7 +15,10 @@ use uuid::Uuid;
 use super::{Session, Sessions, Tasks};
 use crate::{
     database::Pool,
-    printers::{history::Batch, store::Connection},
+    printers::{
+        history::{Observed, Poll},
+        store::Connection,
+    },
 };
 
 #[derive(Clone, Default)]
@@ -28,6 +31,7 @@ struct Registry {
 }
 
 struct Writer {
+    owner: Arc<Observed>,
     fence: Arc<Mutex<()>>,
     task: tokio::task::Id,
     tasks: Tasks,
@@ -36,7 +40,7 @@ struct Writer {
 }
 
 pub(super) struct Queue {
-    sender: mpsc::Sender<Batch>,
+    sender: mpsc::Sender<Poll>,
     // Wake even a writer waiting behind an earlier session of the same printer.
     _stop: oneshot::Sender<()>,
 }
@@ -44,8 +48,8 @@ pub(super) struct Queue {
 impl Queue {
     /// Refuse the newest whole poll on overflow. Never wait, reorder the
     /// accepted polls or manufacture an outage to stand in for a lost poll.
-    pub(super) fn offer(&self, id: Uuid, batch: Batch) {
-        if let Err(error) = self.sender.try_send(batch) {
+    pub(super) fn offer(&self, id: Uuid, poll: Poll) {
+        if let Err(error) = self.sender.try_send(poll) {
             tracing::warn!(printer = %id, %error, "printer history poll dropped");
         }
     }
@@ -66,7 +70,7 @@ impl Registry {
 }
 
 impl Workers {
-    pub(super) fn start(&self, session: &Session) -> Queue {
+    pub(super) fn start(&self, session: &Session, owner: Arc<Observed>) -> Queue {
         let mut registry = self.0.lock().expect("history workers");
         while let Some(result) = registry.writers.try_join_next() {
             if let Err(error) = result {
@@ -74,6 +78,7 @@ impl Workers {
             }
         }
         let writer = Writer {
+            owner,
             fence: registry.fence(session.id),
             task: tokio::task::id(),
             tasks: session.tasks.clone(),
@@ -92,8 +97,8 @@ impl Workers {
 }
 
 impl Writer {
-    async fn run(self, mut pending: mpsc::Receiver<Batch>, mut stopped: oneshot::Receiver<()>) {
-        while let Some(batch) = pending.recv().await {
+    async fn run(self, mut pending: mpsc::Receiver<Poll>, mut stopped: oneshot::Receiver<()>) {
+        while let Some(poll) = pending.recv().await {
             let _guard = tokio::select! {
                 biased;
                 _ = &mut stopped => return,
@@ -108,7 +113,7 @@ impl Writer {
             ) {
                 return;
             }
-            batch.submit(&self.pool, &self.printer).await;
+            self.owner.submit(&self.pool, &self.printer, poll).await;
         }
     }
 }

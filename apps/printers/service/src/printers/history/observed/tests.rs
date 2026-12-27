@@ -87,6 +87,49 @@ async fn the_first_binding_during_an_empty_read_is_not_a_printer_removal() {
 }
 
 #[tokio::test]
+async fn a_committed_key_change_invalidates_the_panel_even_without_a_graph_receipt() {
+    let db = Database::new().await;
+    let p = printer(&db.pool).await;
+    let history = History::bound(
+        bind_reader(ResourceOwner::Machines).0,
+        Arc::new(Unavailable::default()),
+    );
+    let owner = history.observed().unwrap();
+    let mut notices = owner.subscribe();
+    let mut poll = status(Some("printing"), None, 204.0);
+    owner
+        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+        .await;
+    assert_eq!(notices.try_recv(), Ok((p.id, p.revision)));
+    owner
+        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+        .await;
+    assert_eq!(notices.try_recv(), Err(TryRecvError::Empty));
+    let left = bindings::resolve(&db.pool, p.id, p.revision, "Left")
+        .await
+        .unwrap()
+        .unwrap();
+    poll.readings.as_mut().unwrap().toolheads[0].label = "Right".into();
+    owner
+        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+        .await;
+    assert_eq!(notices.try_recv(), Ok((p.id, p.revision)));
+    assert_eq!(
+        bindings::resolve(&db.pool, p.id, p.revision, "Left")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        bindings::resolve(&db.pool, p.id, p.revision, "Right")
+            .await
+            .unwrap(),
+        Some(left)
+    );
+    assert_eq!(notices.try_recv(), Err(TryRecvError::Empty));
+}
+
+#[tokio::test]
 async fn a_failed_handoff_stays_pending_across_restart_until_acknowledged() {
     let db = Database::new().await;
     let p = printer(&db.pool).await;
@@ -103,6 +146,7 @@ async fn a_failed_handoff_stays_pending_across_restart_until_acknowledged() {
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(notices.try_recv(), Ok((p.id, p.revision)));
     let delete = Query::delete()
         .from_table("printers")
         .and_where(Expr::col("id").eq(p.id))

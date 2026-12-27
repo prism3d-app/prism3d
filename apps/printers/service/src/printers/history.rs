@@ -18,7 +18,7 @@ mod channels;
 mod graphs;
 mod observed;
 mod store;
-pub(super) use observed::{Batch, Observed};
+pub(super) use observed::{Observed, Poll};
 pub use store::{clear, keep};
 
 /// How often a printer's readings are sampled, in seconds: far coarser than a poll, and fine
@@ -130,8 +130,8 @@ pub struct Stats {
 }
 
 impl History {
-    pub(super) fn observed(&self) -> Option<&Observed> {
-        self.observed.as_deref()
+    pub(super) fn observed(&self) -> Option<&Arc<Observed>> {
+        self.observed.as_ref()
     }
 
     pub fn forget(&self, id: Uuid) {

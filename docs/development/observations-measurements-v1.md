@@ -117,7 +117,9 @@ is an in-process contract, not an environment flag. At composition:
    Exact per-channel scopes come from saved state, never from a browser ID
    alone. Resolve the key again before returning the response. A display
    rename cannot rewrite the series or change its effective start.
-4. The registered session updates its print window immediately and
+4. Only the Observations configuration queues polls. The installed legacy
+   path still awaits each eligible write before saving live status.
+   A bound session updates its print window immediately and
    [hands off graph inputs](../../apps/printers/service/src/printers/session/observation.rs)
    to one ordered worker per session.
    Up to eight polls can wait behind the one in flight. If full, log and
@@ -142,7 +144,8 @@ age tier used before display reduction; `null` means no age grouping.
 line breaks as null points. `sampled` carries printer IDs after commit,
 not series IDs or readings. A slow subscriber must still have the same
 workshop admission immediately before that event. A reset invalidates all
-open graphs.
+open graphs. A new or changed browser-key mapping also triggers a refetch,
+even with capture disabled or if the measurement write fails.
 
 Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test history --test printer_events`
 and repeat with `MACHINES_TEST_ENGINE=postgres`. The integrated tests use

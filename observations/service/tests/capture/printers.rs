@@ -251,6 +251,27 @@ async fn a_cold_offline_printer_expires_history_without_inventing_a_capture_phas
 }
 
 #[tokio::test]
+async fn an_unactivated_binding_can_retire_after_a_successor_starts() {
+    let f = Fixture::new().await;
+    f.enable().await;
+    let old = poll(2);
+    let mut replacement = poll(3);
+    replacement.scope.series.generation = id(17);
+    replacement.scope.revision = id(17);
+    assert_eq!(f.port.observe(replacement).await, Ok(true));
+    f.port.retire(old.scope, at(4)).await.unwrap();
+    f.port.retire(old.scope, at(5)).await.unwrap();
+    assert_eq!(
+        f.graph(old.scope).await.slice.gaps[0].reason,
+        GapReason::Expired
+    );
+    assert_eq!(
+        f.graph(replacement.scope).await.latest.unwrap().id,
+        replacement.id
+    );
+}
+
+#[tokio::test]
 async fn expiry_and_retirement_affect_only_the_approved_sensor_generation() {
     let mut f = Fixture::new().await;
     let scope = poll(0).scope;

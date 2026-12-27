@@ -55,6 +55,21 @@ async fn graph(pool: &Pool, key: &str) -> Option<BindingScope> {
     resolve(pool, PRINTER, REVISION, key).await.unwrap()
 }
 
+async fn observe(
+    pool: &Pool,
+    printer: &Connection,
+    at: DateTime<Utc>,
+    channels: &[Channel<'_>],
+) -> sqlx::Result<Option<Vec<BindingScope>>> {
+    Ok(poll(pool, printer, at, channels)
+        .await?
+        .map(|(scopes, _)| scopes))
+}
+
+async fn known(pool: &Pool, printer: &Connection) -> sqlx::Result<Option<Vec<BindingScope>>> {
+    observe(pool, printer, instant(0), &[]).await
+}
+
 #[tokio::test]
 async fn a_renamed_sensor_keeps_its_exact_scope_across_offline_restart_without_samples() {
     let db = Database::new().await;

@@ -32,15 +32,30 @@ fn key(binding: GraphBinding) -> [(&'static str, Expr); 8] {
 const BOUNDARY: [&str; 2] = ["keep_seconds", "keep_nanos"];
 
 pub(super) async fn registered(tx: &mut Transaction, binding: GraphBinding) -> Result<bool, Error> {
+    Ok(registration(tx, binding)
+        .await?
+        .is_some_and(|(registered, _, _)| registered))
+}
+
+pub(super) async fn closed_without_registration(
+    tx: &mut Transaction,
+    binding: GraphBinding,
+) -> Result<bool, Error> {
+    Ok(registration(tx, binding).await? == Some((false, None, None)))
+}
+
+async fn registration(
+    tx: &mut Transaction,
+    binding: GraphBinding,
+) -> Result<Option<(bool, Option<i64>, Option<i32>)>, Error> {
     let mut query = Query::select();
-    query.column("registered").from(RETENTION);
+    query.column("registered").columns(BOUNDARY).from(RETENTION);
     for (name, value) in key(binding) {
         query.and_where(Expr::col(name).eq(value));
     }
-    let row: Option<(bool,)> = with_backend!(tx, |conn, builder| {
+    Ok(with_backend!(tx, |conn, builder| {
         fetch!(*conn, builder, query, fetch_optional)
-    });
-    Ok(row == Some((true,)))
+    }))
 }
 
 // Retain the union of registrations, even across rebindings and restarts.
