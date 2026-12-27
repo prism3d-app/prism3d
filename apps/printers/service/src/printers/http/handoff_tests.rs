@@ -288,6 +288,34 @@ async fn settlement_waits_for_the_whole_queue_without_taking_a_poll_slot_or_the_
 }
 
 #[tokio::test]
+async fn a_poll_queued_during_the_binding_check_requires_a_fresh_receipt() {
+    let mut f = Fixture::new().await;
+    let (id, revision) = (f.connection.id, f.connection.revision);
+    f.next(revision, 40.0).await.send(()).unwrap();
+    let from = DateTime::UNIX_EPOCH;
+    let before = f.delivered(from).await.unwrap();
+    let sessions = f.state.sessions.clone();
+    let guard = sessions.history_fence(id).await;
+    let mut checking = sessions.settle(f.target(), f.port.clone(), from);
+    assert!(futures::poll!(&mut checking).is_pending());
+    f.control().await;
+    drop(guard);
+    assert_eq!(
+        timeout(WAIT, checking).await.unwrap(),
+        Err(WriteError::Conflict)
+    );
+    f.next(revision, 41.0).await.send(()).unwrap();
+    assert_eq!(
+        f.delivered(from).await,
+        Ok(PollReceipt {
+            delivered: 2,
+            ..before
+        })
+    );
+    f.stop().await;
+}
+
+#[tokio::test]
 async fn a_refused_channel_taints_the_attempt_but_not_a_later_window() {
     let mut f = Fixture::new().await;
     let revision = f.connection.revision;

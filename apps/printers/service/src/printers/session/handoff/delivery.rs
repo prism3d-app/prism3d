@@ -114,7 +114,7 @@ impl Sessions {
         completed
             .wait_for(|&count| count >= accepted)
             .await
-            .map_err(|_| WriteError::Unavailable)?;
+            .map_err(|_writer_stopped| WriteError::Unavailable)?;
         let id = target.machine.into();
         let _guard = self.history_fence(id).await;
         let saved = store::session_is_current(&delivery.pool, id, target.revision.into())

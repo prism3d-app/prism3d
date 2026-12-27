@@ -172,6 +172,12 @@ async fn retired(db: &Database) {
         port.provision_print(&polls, request(&[closed])).await,
         Err(ArchiveError::Conflict)
     ));
+    let mut mismatched = scope;
+    mismatched.from = at(1);
+    assert!(matches!(
+        port.provision_print(&polls, request(&[mismatched])).await,
+        Err(ArchiveError::Conflict)
+    ));
     let live = port
         .provision_print(&polls, request(&[scope]))
         .await
