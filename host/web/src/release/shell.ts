@@ -135,16 +135,20 @@ class ReleaseShell {
 
   #follow = (event: MouseEvent) => {
     const link = followedLink(event);
-    if (!link || !this.#session || !this.#verified) return;
-    const url = new URL(link.href);
-    const path = releasePath(url);
-    if (path === undefined || !opensHere(this.#manifest, path, this.#session.access)) return;
-    // The browser moves within the open page.
-    if (url.hash && url.pathname + url.search === pageAddress()) return;
+    const url = link && new URL(link.href);
+    if (!url || !this.#opens(url)) return;
     event.preventDefault();
     if (url.href !== location.href) history.pushState(null, "", url);
     this.#move(0);
   };
+
+  #opens(url: URL) {
+    const path = releasePath(url);
+    if (path === undefined || !this.#session || !this.#verified) return false;
+    // The browser moves within the open page.
+    if (url.hash && url.pathname + url.search === pageAddress()) return false;
+    return opensHere(this.#manifest, path, this.#session.access);
+  }
 
   #return = () => {
     if (!this.#session) return;
