@@ -14,8 +14,17 @@ async fn refuses_divergent_restart() {
             timeline: id(29).into(),
             ..history()
         };
+        site.data().deployment.write().await.0.history = rotated;
         assert!(matches!(
-            site.db.open(&site.host, rotated).await,
+            site.db
+                .open(
+                    &site.host,
+                    Mount {
+                        history: rotated,
+                        ..original()
+                    }
+                )
+                .await,
             Err(StartError::Diverged)
         ));
     }
@@ -26,7 +35,7 @@ async fn never_migrates_a_peer_store_or_implicitly_selected_database() {
     let site = Workshop::new(false).await;
     let peer = Db::Sqlite(site.root.path().join("observations.db"));
     assert!(matches!(
-        peer.open(&site.host, history()).await,
+        peer.open(&site.host, original()).await,
         Err(StartError::NotDedicated)
     ));
     for url in [
@@ -34,7 +43,7 @@ async fn never_migrates_a_peer_store_or_implicitly_selected_database() {
         "postgres://localhost/db?dbname=other",
     ] {
         assert!(matches!(
-            Automations::postgres(url, history(), Arc::new(site.host.clone())).await,
+            Automations::postgres(url, original(), Arc::new(site.host.clone())).await,
             Err(StartError::PostgresUrl)
         ));
     }
@@ -218,6 +227,142 @@ pub(super) async fn copy(site: &Workshop, bytes: Vec<u8>) -> Db {
 }
 
 #[tokio::test]
+async fn missing_deployment_evidence_cannot_create_an_empty_owner() {
+    let site = Workshop::new(false).await;
+    let Db::Sqlite(path) = &site.db else {
+        unreachable!()
+    };
+    let mut writer = site.data().deployment.write().await;
+    assert!(matches!(
+        site.db.open(&site.host, original()).await,
+        Err(StartError::Custody(Error::Dependency(Problem::Unavailable)))
+    ));
+    let missing = Mount {
+        generation: MountGeneration(Uuid::nil()),
+        ..original()
+    };
+    writer.0 = missing;
+    drop(writer);
+    assert!(matches!(
+        site.db.open(&site.host, missing).await,
+        Err(StartError::Diverged)
+    ));
+    assert!(!path.try_exists().unwrap());
+}
+
+#[tokio::test]
+async fn restored_or_rotated_deployment_cannot_reuse_an_old_handle() {
+    for site in Workshop::both().await {
+        let mut owner = site.open().await;
+        let saved = owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        let finished = event(46, Evidence::Job(Outcome::Finished));
+        site.job(finished);
+        let fence = &site.data().deployment;
+        let mut writer = fence.write().await;
+        assert_eq!(owner.reconcile().await, Err(Problem::Unavailable.into()));
+        assert_eq!(site.mails(), []);
+        writer.1 = Admission::Recovery;
+        drop(writer);
+        assert_eq!(
+            owner.save(&site.admin, SECOND, None, rule(DRYING)).await,
+            Err(Problem::Gap.into())
+        );
+        assert_eq!(
+            owner
+                .save(&site.admin, FIRST, Some(saved.revision), rule(DRYING))
+                .await,
+            Err(Problem::Gap.into())
+        );
+        assert_eq!(owner.list(&site.admin).await.unwrap(), [saved]);
+        assert_eq!(
+            owner.preview(&site.admin, FIRST).await.unwrap()[0].fact,
+            finished
+        );
+        assert_eq!(owner.history(&site.admin, FIRST).await.unwrap(), []);
+        fence.write().await.1 = Admission::Live;
+        owner.reconcile().await.unwrap();
+        let delivered = site.mails();
+        assert_eq!(delivered.len(), 1);
+
+        // Another mount can be approved for the very same timeline. The
+        // old handle can no longer read, edit, settle or run against it.
+        fence.write().await.0 = recovered();
+        site.job(event(47, Evidence::Job(Outcome::Finished)));
+        assert_eq!(owner.list(&site.admin).await, Err(Problem::Gap.into()));
+        assert_eq!(
+            owner.preview(&site.admin, FIRST).await,
+            Err(Problem::Gap.into())
+        );
+        assert_eq!(
+            owner.history(&site.admin, FIRST).await,
+            Err(Problem::Gap.into())
+        );
+        assert_eq!(
+            owner.reconcile_receipts(&NoReceipts, None).await,
+            Err(Problem::Gap.into())
+        );
+        let (_wake, hints) = tokio::sync::watch::channel(());
+        assert_eq!(
+            tokio::time::timeout(Duration::from_secs(5), owner.run(hints)).await,
+            Ok(Err(Problem::Gap.into()))
+        );
+        assert_eq!(site.mails(), delivered);
+    }
+}
+
+#[tokio::test]
+async fn restoring_a_pre_send_image_cannot_repeat_a_completed_notification() {
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        let saved = owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        let before = image(&site, &owner, 42).await;
+        let finished = event(43, Evidence::Job(Outcome::Finished));
+        site.job(finished);
+        owner.reconcile().await.unwrap();
+        let delivered = site.mails();
+        assert_eq!(delivered.len(), 1);
+        drop(owner);
+
+        // The original authority, feed and timeline still match. The restored
+        // journal predates the action, so no receipt lookup can find it.
+        let copy = copy(&site, before).await;
+        assert!(matches!(
+            copy.open(&site.host, recovered()).await,
+            Err(StartError::Diverged)
+        ));
+        // Even after the deployment permits inspection of this specific
+        // restore, a successful empty scan is not permission to resume.
+        *site.data().deployment.write().await = (recovered(), Admission::Recovery);
+        let mut restored = copy.open(&site.host, recovered()).await.unwrap();
+        let scan = restored
+            .reconcile_receipts(&NoReceipts, None)
+            .await
+            .unwrap();
+        assert_eq!((scan.settled, scan.unresolved, scan.next), (0, 0, None));
+        assert_eq!(restored.list(&site.admin).await.unwrap(), [saved]);
+        assert_eq!(restored.history(&site.admin, FIRST).await.unwrap(), []);
+        let result = restored.reconcile().await;
+        assert_eq!(site.mails(), delivered);
+        assert_eq!(result, Err(Problem::Gap.into()));
+        assert_eq!(restored.history(&site.admin, FIRST).await.unwrap(), []);
+    }
+}
+
+struct NoReceipts;
+
+impl automations_service::ports::Receipts for NoReceipts {
+    fn receipt(&self, _: ActionId, _: Destination) -> Operation<'_, Option<OutcomeOfDelivery>> {
+        Box::pin(async { Ok(None) })
+    }
+}
+
+#[tokio::test]
 async fn empty_owner_participates_and_restored_timer_cannot_use_a_revoked_grant() {
     for site in Workshop::both().await {
         let owner = site.open().await;
@@ -241,17 +386,24 @@ async fn empty_owner_participates_and_restored_timer_cannot_use_a_revoked_grant(
         drop(owner);
         site.data().policy.write().await.authority.grant = GrantRevision(id(35));
         let restored = copy(&site, captured).await;
-        let diverged = History {
-            timeline: id(36).into(),
-            ..history()
+        // Deployment approves this mount. Only the restored database can
+        // tell us that its own timeline does not match the proposed one.
+        let diverged = Mount {
+            history: History {
+                timeline: id(36).into(),
+                ..history()
+            },
+            ..recovered()
         };
+        *site.data().deployment.write().await = (diverged, Admission::Recovery);
         assert!(matches!(
             restored.open(&site.host, diverged).await,
             Err(StartError::Diverged)
         ));
         // Inspect only under the fixture's original history, with the current
         // Host grant. The image is not an installation recovery decision.
-        let reader = restored.open(&site.host, history()).await.unwrap();
+        *site.data().deployment.write().await = (recovered(), Admission::Recovery);
+        let reader = restored.open(&site.host, recovered()).await.unwrap();
         assert_eq!(
             reader.list(&site.admin).await.unwrap()[0].deadline,
             Some(at(61))
@@ -260,6 +412,9 @@ async fn empty_owner_participates_and_restored_timer_cannot_use_a_revoked_grant(
             reader.history(&site.admin, SECOND).await.unwrap(),
             delivered
         );
+        assert_eq!(reader.reconcile().await, Err(Problem::Gap.into()));
+        // Even an independent deployment approval cannot revive a revoked grant.
+        site.data().deployment.write().await.1 = Admission::Live;
         assert_eq!(reader.reconcile().await, Ok(None));
         let stopped = reader.list(&site.admin).await.unwrap();
         assert_eq!(stopped[0].problem, Some(Problem::Revoked));

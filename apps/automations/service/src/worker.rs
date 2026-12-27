@@ -53,7 +53,8 @@ impl Automations {
     /// The release subscribes before starting this future and owns its
     /// lifetime. Lag, startup and periodic checks all take the same path.
     /// # Errors
-    /// A store failure stops the loop for supervision; peer failures do not.
+    /// Store failure or loss of deployment custody stops the loop for
+    /// supervision. Individual rule dependency failures do not.
     pub async fn run(&self, mut hints: watch::Receiver<()>) -> Result<(), Error> {
         let mut connected = true;
         loop {
@@ -73,10 +74,16 @@ impl Automations {
     /// Reconcile one bounded page per enabled rule, returning the earliest
     /// pending evidence check. No hint or timer contains action authority.
     /// # Errors
-    /// Reports storage failure after giving unrelated rules their turn.
+    /// Reports storage or deployment failure. A missing deployment permit
+    /// is not a rule problem and must never be written into a suspect store.
     pub async fn reconcile(&self) -> Result<Option<DateTime<Utc>>, Error> {
         let _sweep = self.sweep.lock().await;
-        let rows = self.store.list().await?;
+        // Check even an empty installation. Reacquire for each rule instead
+        // of excluding a restore for the duration of an entire sweep.
+        let rows = {
+            let _custody = self.live_custody()?;
+            self.store.list().await?
+        };
         let mut checks = stream::iter(rows.into_iter().map(|row| self.check(row.state.status.id)))
             .buffer_unordered(PARALLEL);
         let mut earliest = None;
@@ -95,6 +102,7 @@ impl Automations {
 
     async fn check(&self, id: RuleId) -> Result<Option<DateTime<Utc>>, Error> {
         let _guard = self.fence(id).await;
+        let _custody = self.live_custody()?;
         let mut row = self.load(id).await?;
         let status = row.state.status;
         if status.rule.mode == Mode::Disabled

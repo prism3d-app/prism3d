@@ -170,6 +170,30 @@ async fn cancellation_after_the_external_effect_leaves_an_uncertain_receipt_not_
 }
 
 #[tokio::test]
+async fn deployment_cannot_change_between_a_successful_send_and_its_final_commit() {
+    let site = Workshop::new(false).await;
+    let owner = site.open().await;
+    owner
+        .save(&site.admin, FIRST, None, rule(JOB))
+        .await
+        .unwrap();
+    site.data().policy.write().await.outcome = Reply::Paused;
+    let finished = event(27, Evidence::Job(Outcome::Finished));
+    site.job(finished);
+    assert_eq!(
+        recovery::with_pending_settlement(&site, owner.reconcile()).await,
+        Ok(None)
+    );
+    drop(owner);
+    let restarted = site.open().await;
+    let delivery = restarted.history(&site.admin, FIRST).await.unwrap()[0]
+        .delivery
+        .unwrap();
+    assert_eq!(delivery.outcome, OutcomeOfDelivery::Delivered);
+    assert_eq!(site.mails(), [(delivery.action, finished)]);
+}
+
+#[tokio::test]
 async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
     let site = Workshop::new(false).await;
     let owner = site.open().await;
@@ -185,6 +209,7 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
         () = site.data().sent.notified() => {}
     }
     assert!(site.data().policy.try_write().is_err());
+    assert!(site.data().deployment.try_write().is_err());
     let mut edit = owner.save(&site.admin, FIRST, Some(first.revision), rule(DRYING));
     assert!(futures_util::poll!(&mut edit).is_pending());
     // Cancel the competing request before advancing the send clock. Its
@@ -209,6 +234,10 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
 struct SlowAdmission(Host);
 
 impl Access for SlowAdmission {
+    fn custody(&self) -> Result<Custody, Error> {
+        self.0.custody()
+    }
+
     fn admin<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Box<dyn Admin>> {
         Box::pin(async move {
             tokio::time::advance(Duration::from_secs(3)).await;
@@ -235,7 +264,7 @@ async fn save_budget_is_shared_across_admission_and_revalidation() {
     let Db::Sqlite(path) = &site.db else {
         unreachable!()
     };
-    let slow = Automations::sqlite(path, history(), Arc::new(SlowAdmission(site.host.clone())))
+    let slow = Automations::sqlite(path, original(), Arc::new(SlowAdmission(site.host.clone())))
         .await
         .unwrap();
     tokio::time::pause();
