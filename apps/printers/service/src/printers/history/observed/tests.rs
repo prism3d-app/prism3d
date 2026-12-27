@@ -97,9 +97,11 @@ async fn a_committed_key_change_invalidates_the_panel_even_without_a_graph_recei
     let owner = history.observed().unwrap();
     let mut notices = owner.subscribe();
     let mut poll = status(Some("printing"), None, 204.0);
-    owner
-        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
-        .await;
+    assert!(
+        !owner
+            .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+            .await
+    );
     assert_eq!(notices.try_recv(), Ok((p.id, p.revision)));
     owner
         .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
@@ -152,9 +154,11 @@ async fn a_failed_handoff_stays_pending_across_restart_until_acknowledged() {
         .and_where(Expr::col("id").eq(p.id))
         .take();
     query_pool!(&db.pool, delete, query_with, execute).unwrap();
-    owner
-        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
-        .await;
+    assert!(
+        !owner
+            .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+            .await
+    );
     assert_eq!(notices.try_recv(), Err(TryRecvError::Empty));
     owner.retire(&db.pool).await.unwrap();
     let pending = bindings::stale(&db.pool).await.unwrap();
@@ -164,4 +168,21 @@ async fn a_failed_handoff_stays_pending_across_restart_until_acknowledged() {
     port.0.store(true, Ordering::SeqCst);
     bind().observed().unwrap().retire(&db.pool).await.unwrap();
     assert_eq!(bindings::stale(&db.pool).await.unwrap(), []);
+}
+
+#[tokio::test]
+async fn an_unreadable_binding_is_not_an_empty_successful_poll() {
+    let db = Database::new().await;
+    let p = printer(&db.pool).await;
+    let history = History::bound(
+        bind_reader(ResourceOwner::Machines).0,
+        Arc::new(Unavailable::default()),
+    );
+    let owner = history.observed().unwrap();
+    let mut notices = owner.subscribe();
+    let poll = || Poll::new(&PrinterStatus::unavailable(), Utc::now());
+    assert!(owner.submit(&db.pool, &p, poll()).await);
+    db.pool.close().await;
+    assert!(!owner.submit(&db.pool, &p, poll()).await);
+    assert_eq!(notices.try_recv(), Err(TryRecvError::Empty));
 }

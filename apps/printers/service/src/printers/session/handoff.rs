@@ -1,25 +1,25 @@
 //! One ordered history writer per session. Stopping a poller discards its
 //! backlog, but cannot cancel an owner commit whose outcome is still unknown.
 
+mod delivery;
+
 use std::{
     collections::HashMap,
     sync::{Arc, Weak},
 };
 
 use tokio::{
-    sync::{Mutex, OwnedMutexGuard, mpsc, oneshot},
+    sync::{Mutex, OwnedMutexGuard, mpsc, oneshot, watch},
     task::JoinSet,
 };
 use uuid::Uuid;
 
 use super::{Session, Sessions, Tasks};
-use crate::{
-    database::Pool,
-    printers::{
-        history::{Observed, Poll},
-        store::Connection,
-    },
+use crate::printers::{
+    history::{Observed, Poll},
+    store::Connection,
 };
+use delivery::Delivery;
 
 #[derive(Clone, Default)]
 pub(super) struct Workers(Arc<std::sync::Mutex<Registry>>);
@@ -28,19 +28,21 @@ pub(super) struct Workers(Arc<std::sync::Mutex<Registry>>);
 struct Registry {
     writers: JoinSet<()>,
     fences: HashMap<Uuid, Weak<Mutex<()>>>,
+    deliveries: HashMap<tokio::task::Id, Weak<Delivery>>,
 }
 
 struct Writer {
-    owner: Arc<Observed>,
+    delivery: Arc<Delivery>,
+    completed: watch::Sender<u64>,
     fence: Arc<Mutex<()>>,
     task: tokio::task::Id,
     tasks: Tasks,
-    pool: Pool,
     printer: Connection,
 }
 
 pub(super) struct Queue {
     sender: mpsc::Sender<Poll>,
+    delivery: Arc<Delivery>,
     // Wake even a writer waiting behind an earlier session of the same printer.
     _stop: oneshot::Sender<()>,
 }
@@ -49,7 +51,7 @@ impl Queue {
     /// Refuse the newest whole poll on overflow. Never wait, reorder the
     /// accepted polls or manufacture an outage to stand in for a lost poll.
     pub(super) fn offer(&self, id: Uuid, poll: Poll) {
-        if let Err(error) = self.sender.try_send(poll) {
+        if let Err(error) = self.delivery.offer(&self.sender, poll) {
             tracing::warn!(printer = %id, %error, "printer history poll dropped");
         }
     }
@@ -59,6 +61,7 @@ impl Registry {
     // Retain only live workers across repeated disconnects, including
     // workers that exited with a cancellation or panic.
     fn reap(&mut self) {
+        self.deliveries.retain(|_, live| live.strong_count() > 0);
         while let Some(result) = self.writers.try_join_next() {
             if let Err(error) = result {
                 tracing::warn!(%error, "printer history worker failed");
@@ -83,12 +86,16 @@ impl Workers {
     pub(super) fn start(&self, session: &Session, owner: Arc<Observed>) -> Queue {
         let mut registry = self.0.lock().expect("history workers");
         registry.reap();
+        let task = tokio::task::id();
+        let (completed, progress) = watch::channel(0);
+        let delivery = Delivery::new(owner, session.pool.clone(), progress);
+        registry.deliveries.insert(task, Arc::downgrade(&delivery));
         let writer = Writer {
-            owner,
+            delivery: delivery.clone(),
+            completed,
             fence: registry.fence(session.id),
-            task: tokio::task::id(),
+            task,
             tasks: session.tasks.clone(),
-            pool: session.pool.clone(),
             printer: session.printer.clone(),
         };
         // Eight pending polls plus the one currently being committed.
@@ -97,6 +104,7 @@ impl Workers {
         registry.writers.spawn(writer.run(pending, stopped));
         Queue {
             sender,
+            delivery,
             _stop: stop,
         }
     }
@@ -119,7 +127,8 @@ impl Writer {
             ) {
                 return;
             }
-            self.owner.submit(&self.pool, &self.printer, poll).await;
+            self.delivery.submit(&self.printer, poll).await;
+            self.completed.send_modify(|count| *count += 1);
         }
     }
 }

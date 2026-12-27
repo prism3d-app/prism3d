@@ -76,6 +76,24 @@ pub struct Sealed {
     chunks: Vec<Chunk>,
 }
 
+/// Owned evidence so compression never needs the live sampler lock.
+pub(crate) struct Selected {
+    id: Uuid,
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    plan: Plan,
+    inputs: Vec<(BindingScope, Vec<Observation>)>,
+}
+
+impl Selected {
+    pub(crate) async fn encode(self) -> Result<Sealed, ArchiveError> {
+        tokio::task::spawn_blocking(move || {
+            frames::encode(self.id, self.start, self.end, self.plan, self.inputs)
+        })
+        .await?
+    }
+}
+
 impl Sealed {
     /// Immutable expectations for `Archives::prepare`.
     #[must_use]
@@ -154,6 +172,22 @@ impl Recorder {
         outcome: Outcome,
         end: DateTime<Utc>,
     ) -> Result<Option<Sealed>, ArchiveError> {
+        match self
+            .select_archive(provisional, confirmed, outcome, end)
+            .await?
+        {
+            None => Ok(None),
+            Some(selected) => selected.encode().await.map(Some),
+        }
+    }
+
+    pub(crate) async fn select_archive(
+        &self,
+        provisional: &Provisional,
+        confirmed: Option<Session>,
+        outcome: Outcome,
+        end: DateTime<Utc>,
+    ) -> Result<Option<Selected>, ArchiveError> {
         let Some(session) = confirmed else {
             return Ok(None);
         };
@@ -206,9 +240,13 @@ impl Recorder {
         };
         let id = provisional.id;
         let start = provisional.prefix.map_or(range.start(), TimeRange::start);
-        tokio::task::spawn_blocking(move || frames::encode(id, start, end, plan, inputs))
-            .await?
-            .map(Some)
+        Ok(Some(Selected {
+            id,
+            start,
+            end,
+            plan,
+            inputs,
+        }))
     }
 }
 

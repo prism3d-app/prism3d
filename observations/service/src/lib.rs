@@ -22,7 +22,7 @@ use prism3d_contracts::snapshots_v1::History;
 use prism3d_snapshots::{Config, Participant};
 use tokio::sync::broadcast;
 
-pub use printers::PrinterHistory;
+pub use printers::{LivePrint, PrintStart, PrinterHistory};
 pub use store::StartError;
 use store::Store;
 pub use tiers::{AgeTier, GraphPolicy, PolicyError, TieredHistory, TieredRange, TieredReader};
