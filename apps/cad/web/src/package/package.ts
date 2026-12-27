@@ -2,7 +2,7 @@ import { type Design, MAX_BODY_NAMES } from "../design/design";
 import { type ReadDesign, readDesign, writeDesign } from "../design/document";
 import type { StepTypes } from "../design/step-types";
 import { Archive, ArchiveError, writeArchive } from "./archive";
-import { digestOf, digestOfDesign, isDigest } from "./digest";
+import { digestOf, isDigest } from "./digest";
 import { type Result, readResult, writeResult } from "./result";
 
 const MIB = 1024 * 1024;
@@ -27,15 +27,12 @@ export type Files = ReadonlyMap<string, Uint8Array>;
 interface Shown {
   /** Undefined when there is none, or when it cannot be read. It can be built again, so the design still opens. */
   readonly result: Result | undefined;
+  /** The result was built from the design in this package. When not, say that it is older. */
+  readonly isCurrent: boolean;
 }
 
 export type ReadPackage =
-  | (Extract<ReadDesign, { status: "ready" }> &
-      Shown & {
-        readonly files: Files;
-        /** The result was built from this design as it is now. */
-        readonly isCurrent: boolean;
-      })
+  | (Extract<ReadDesign, { status: "ready" }> & Shown & { readonly files: Files })
   | (Extract<ReadDesign, { status: "newer" }> & Shown)
   | { readonly status: "not-a-design" }
   | { readonly status: "too-large" }
@@ -78,24 +75,24 @@ async function files(archive: Archive): Promise<Files> {
   return read;
 }
 
-async function designIn(archive: Archive, types: StepTypes, limits: PackageLimits): Promise<ReadDesign> {
-  if (!archive.has(DESIGN)) return { status: "not-a-design" };
-  const text = textOf(await archive.read(DESIGN, limits.design));
-  return text === undefined ? { status: "not-a-design" } : readDesign(text, types);
+/** The design's digest is of its bytes as saved, so that it can be compared even when the format is newer. */
+async function shown(archive: Archive, design: Uint8Array, limits: PackageLimits): Promise<Shown> {
+  const last = await result(archive, limits);
+  return { result: last, isCurrent: last?.design === digestOf(design) };
 }
 
 async function read(file: Blob, types: StepTypes, limits: PackageLimits): Promise<ReadPackage> {
   const archive = await Archive.open(file, limits);
-  const design = await designIn(archive, types, limits);
+  if (!archive.has(DESIGN)) return { status: "not-a-design" };
+  const bytes = await archive.read(DESIGN, limits.design);
+  const design = readDesign(textOf(bytes) ?? "", types);
   if (design.status === "damaged") return { ...design, at: DESIGN };
   if (design.status === "not-a-design") return design;
   // A newer Prism3D may keep more in the package, and nothing here will save over it.
-  if (design.status === "newer") return { ...design, result: await result(archive, limits) };
+  if (design.status === "newer") return { ...design, ...(await shown(archive, bytes, limits)) };
   const unexpected = archive.paths.find((path) => !isExpected(path));
   if (unexpected !== undefined) return { status: "damaged", at: unexpected };
-  const last = await result(archive, limits);
-  const isCurrent = last?.design === digestOfDesign(design.design);
-  return { ...design, files: await files(archive), result: last, isCurrent };
+  return { ...design, ...(await shown(archive, bytes, limits)), files: await files(archive) };
 }
 
 /** Read a `.cad` file. Nothing in it is trusted. */

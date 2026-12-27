@@ -59,19 +59,22 @@ async function readMesh(listed: { points: number; triangles: number; mesh: strin
 /** `result.json`, and the meshes by their path. Bodies with the same shape share one. */
 export function writeResult({ design, bodies }: Result) {
   const meshes = new Map<string, Uint8Array>();
-  const listed = bodies.map(({ id, mesh }) => {
+  const describe = (mesh: Mesh) => {
     const bytes = bytesOf(mesh);
     const digest = digestOf(bytes);
     meshes.set(pathOfMesh(digest), bytes);
-    return { id, points: mesh.points.length / 3, triangles: mesh.triangles.length / 3, mesh: digest };
-  });
+    return { points: mesh.points.length / 3, triangles: mesh.triangles.length / 3, mesh: digest };
+  };
+  // Thousands of bodies can share one large mesh, so each is copied and hashed only once.
+  const described = new Map([...new Set(bodies.map(({ mesh }) => mesh))].map((mesh) => [mesh, describe(mesh)]));
+  const listed = bodies.map(({ id, mesh }) => ({ id, ...described.get(mesh) }));
   return { text: `${JSON.stringify({ version: VERSION, design, bodies: listed }, null, 2)}\n`, meshes };
 }
 
 const fits = ({ points: xyz, triangles: corners }: Mesh, points: number, triangles: number) =>
   xyz.length === points * 3 && corners.length === triangles * 3;
 
-/** The result, or undefined when any of it does not fit.  */
+/** The result, or undefined when any of it does not fit. */
 export async function readResult(file: unknown, read: ReadFile): Promise<Result | undefined> {
   const shape = readShape(file, resultShape);
   if (!shape.ok || shape.value.bodies.length > MAX_BODY_NAMES) return undefined;

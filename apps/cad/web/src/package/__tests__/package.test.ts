@@ -7,7 +7,7 @@ import { StepTypes } from "../../design/step-types";
 import { Archive } from "../archive";
 import { digestOf } from "../digest";
 import { PACKAGE_LIMITS, readPackage, writePackage } from "../package";
-import { pathOfMesh } from "../result";
+import { pathOfMesh, writeResult } from "../result";
 import { content, font, forged, pyramid, result, saved, tampered } from "./fixtures";
 
 const design = writeDesign(plate);
@@ -43,6 +43,22 @@ describe("a saved design", () => {
     expect(archive.paths.filter((path) => path.startsWith("result/"))).toHaveLength(1);
   });
 
+  test("copies a shape once, however many bodies have it", () => {
+    const readsWith = (bodies: number) => {
+      let reads = 0;
+      const mesh = {
+        triangles: pyramid.triangles,
+        get points() {
+          reads += 1;
+          return pyramid.points;
+        },
+      };
+      writeResult({ design: hash, bodies: Array.from({ length: bodies }, (_, at) => ({ id: `s_block/${at}`, mesh })) });
+      return reads;
+    };
+    expect(readsWith(50)).toBe(readsWith(1));
+  });
+
   test("is byte for byte the same when saved again", async () => {
     expect(await (await saved()).arrayBuffer()).toEqual(await (await saved()).arrayBuffer());
   });
@@ -62,7 +78,17 @@ describe("a saved design", () => {
       "design.json": design.replace('"version": 1', '"version": 2'),
       "history.json": "{}",
     });
-    expect(await open(newer)).toEqual({ status: "newer", version: 2, result });
+    // Its result is of the design before the version was changed.
+    expect(await open(newer)).toEqual({ status: "newer", version: 2, result, isCurrent: false });
+  });
+
+  test("from a newer Prism3D says when its result is current", async () => {
+    const newer = design.replace('"version": 1', '"version": 2');
+    const file = await forged({
+      "design.json": newer,
+      "result.json": JSON.stringify({ version: 1, design: digestOf(new TextEncoder().encode(newer)), bodies: [] }),
+    });
+    expect(await open(file)).toMatchObject({ status: "newer", isCurrent: true });
   });
 });
 
