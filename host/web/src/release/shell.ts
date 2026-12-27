@@ -1,17 +1,27 @@
+import { followedLink } from "../../../../shared/web/src/links";
 import type { Access, BrowserRuntime } from "../../../../shared/web/src/runtime";
-import { appPath, isIngress } from "../app-path";
+import { appHref, appPath, isIngress } from "../app-path";
 import { Prism3dFrame, type Product } from "../frame/frame";
 import { type FailureStatus, trackAccess } from "../release-access";
 import { readReleaseManifest } from "../release-manifest";
 import { showAccessFailure } from "./access-failure";
 import { placePublished, releaseRuntime } from "./document";
-import { configurePage } from "./page";
-import { type ReleaseRoute, releaseRoute, requiresProfile } from "./routes";
+import { configurePage, followsAddress, pageTitle, takeFocus } from "./page";
+import { opensHere, type ReleaseRoute, releaseRoute, requiresProfile } from "./routes";
+import { ScrollMemory } from "./scroll-memory";
 
 type PausablePage = HTMLElement & { active: boolean };
 
 function pausable(page: HTMLElement | undefined): page is PausablePage {
   return page !== undefined && "active" in page;
+}
+
+const pageAddress = () => location.pathname + location.search;
+
+/** An address of this release, without its ingress prefix. Home Assistant has other pages at the same origin. */
+function releasePath({ origin, pathname }: URL) {
+  const prefix = appHref("/").slice(0, -1);
+  return origin === location.origin && pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : undefined;
 }
 
 /** The server admits the document. The shell checks access again, then places the page for its address. */
@@ -24,9 +34,10 @@ export async function openRelease(root: HTMLElement, product: Product) {
     shell.unavailable("This page");
     return () => root.replaceChildren();
   }
-  const guard = trackAccess(runtime, shell.view(runtime), shell.requiresProfile);
+  const guard = trackAccess(runtime, shell.view(runtime), () => shell.requiresProfile);
   return () => {
     guard.dispose();
+    shell.dispose();
     root.replaceChildren();
   };
 }
@@ -35,9 +46,14 @@ class ReleaseShell {
   readonly #frame = new Prism3dFrame();
   readonly #main: HTMLElement;
   readonly #manifest;
-  readonly #path = appPath();
+  readonly #listeners = new AbortController();
+  readonly #scroll: ScrollMemory;
   /** The selected destination, kept while access is unverified. */
-  #current: string | undefined;
+  #current = "";
+  /** What the current page was placed for. */
+  #opened: { readonly route: ReleaseRoute | undefined; readonly address: string } | undefined;
+  #session: { readonly access: Access; readonly runtime: BrowserRuntime } | undefined;
+  #verified = false;
   #page: HTMLElement | undefined;
   #placing: symbol | undefined;
 
@@ -53,10 +69,18 @@ class ReleaseShell {
     this.#frame.append(this.#main);
     this.#status("Checking workshop access…");
     root.replaceChildren(this.#frame);
+    const { signal } = this.#listeners;
+    this.#scroll = new ScrollMemory(window, this.#main, signal);
+    document.addEventListener("click", this.#follow, { signal });
+    window.addEventListener("popstate", this.#return, { signal });
   }
 
   get requiresProfile() {
-    return this.product === "projects" || requiresProfile(this.#manifest, this.#path);
+    return this.product === "projects" || requiresProfile(this.#manifest, appPath());
+  }
+
+  dispose() {
+    this.#listeners.abort();
   }
 
   view(runtime: BrowserRuntime) {
@@ -76,16 +100,65 @@ class ReleaseShell {
   }
 
   #show(access: Access, runtime: BrowserRuntime) {
-    const route = releaseRoute(this.#manifest, this.#path, access);
-    this.#current ??= route?.label ?? "";
+    this.#session = { access, runtime };
+    this.#verified = true;
+    if (this.#page) this.#attach(this.#page);
+    else if (!this.#placing) this.#open(releaseRoute(this.#manifest, appPath(), access), runtime);
     this.#frame.current = this.#current;
     this.#frame.accessRole = access.role;
-    if (this.#page) this.#attach(this.#page);
-    else if (!route) this.unavailable("This page");
-    else if (!this.#placing) void this.#place(route, runtime);
   }
 
+  #open(route: ReleaseRoute | undefined, runtime: BrowserRuntime) {
+    this.#opened = { route, address: pageAddress() };
+    this.#current = route?.label ?? "";
+    if (!route) return this.unavailable("This page");
+    document.title = pageTitle(route, this.product);
+    void this.#place(route, runtime);
+  }
+
+  /** Whether the open page is still the one for the address, or follows the address itself. */
+  #stillOpen(route: ReleaseRoute | undefined) {
+    const opened = this.#opened;
+    if (opened?.route?.tag !== route?.tag) return false;
+    return opened?.address === pageAddress() || followsAddress(route?.tag);
+  }
+
+  /** Open the address in this page. Keyboard focus and the scroll position move with it. */
+  #move(top: number) {
+    const session = this.#session;
+    if (!session) return;
+    this.#discard();
+    this.#show(session.access, session.runtime);
+    takeFocus(this.#main);
+    this.#scroll.restore(top);
+  }
+
+  #follow = (event: MouseEvent) => {
+    const link = followedLink(event);
+    if (!link || !this.#session || !this.#verified) return;
+    const url = new URL(link.href);
+    const path = releasePath(url);
+    if (path === undefined || !opensHere(this.#manifest, path, this.#session.access)) return;
+    // The browser moves within the open page.
+    if (url.hash && url.pathname + url.search === pageAddress()) return;
+    event.preventDefault();
+    if (url.href !== location.href) history.pushState(null, "", url);
+    this.#move(0);
+  };
+
+  #return = () => {
+    if (!this.#session) return;
+    const { access } = this.#session;
+    const path = appPath();
+    if (this.#stillOpen(releaseRoute(this.#manifest, path, access))) return;
+    // The new address opens once access is verified again.
+    if (!this.#verified) this.#discard();
+    else if (access.role === "guest" && requiresProfile(this.#manifest, path)) location.reload();
+    else this.#move(this.#scroll.here);
+  };
+
   #failed(status: FailureStatus, retry: () => void, runtime: BrowserRuntime) {
+    this.#verified = false;
     this.#frame.current = null;
     this.#frame.accessRole = null;
     const ingress = isIngress();
@@ -111,6 +184,7 @@ class ReleaseShell {
 
   #discard() {
     this.#placing = undefined;
+    this.#opened = undefined;
     this.#page?.remove();
     this.#page = undefined;
   }

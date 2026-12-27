@@ -5,6 +5,11 @@
   background: transparent;
 }
 
+/* The shell focuses the new section after a move. It is not a control. */
+main:focus {
+  outline: none;
+}
+
 /* As tall as the text Action beside it, so the message stays put when Retry appears. */
 [data-shell-notice] {
   display: flex;

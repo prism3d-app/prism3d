@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
+import { samePage } from "./same-page";
 import { destinations } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
@@ -82,6 +83,45 @@ test("a failed access check keeps the sidebar, hides the workshop, and Retry ret
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
   await expect(failure).toHaveCount(0);
   await expect(page).toHaveURL("/settings");
+});
+
+test("sections and links open in the same page, and Back returns to where each one was", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await longFleet(page);
+  const same = samePage(page);
+  await page.mouse.wheel(0, 900);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
+  const sidebar = page.getByRole("complementary");
+  for (const name of ["Filament", "Library", "Workspace", "Production", "Settings", "Help"]) {
+    const link = sidebar.getByRole("link", { name, exact: true });
+    await link.press("Enter");
+    await expect(link).toHaveAttribute("aria-current", "page");
+    await expect(page.getByRole("main")).toBeFocused();
+    await expect(page).toHaveTitle(`${name} · Prism3D`);
+    await expect(page.getByRole("main").getByRole("heading").first()).toBeVisible();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  }
+  await page.getByRole("main").getByRole("link", { name: "Find your way around Prism3D" }).click();
+  await expect(page).toHaveURL("/help/help/workshop");
+  await expect(page.getByRole("heading", { level: 1, name: "Find your way around Prism3D" })).toBeVisible();
+
+  for (const path of ["/help", "/settings", "/production", "/workspace", "/library"]) {
+    await page.goBack();
+    await expect(page).toHaveURL(path);
+  }
+  await expect(sidebar.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
+  await page.goBack();
+  await expect(page).toHaveURL(/\/filament\/spools/);
+  await page.goBack();
+  await expect(page.getByRole("article")).toHaveCount(24);
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
+  await page.goForward();
+  await expect(sidebar.getByRole("link", { name: "Filament" })).toHaveAttribute("aria-current", "page");
+  same();
+
+  await page.reload();
+  await expect(page).toHaveURL(/\/filament\/spools/);
+  await expect(sidebar.getByRole("link", { name: "Filament" })).toHaveAttribute("aria-current", "page");
 });
 
 test("the sidebar stays put and can reclaim width without changing the fleet", async ({ page }) => {

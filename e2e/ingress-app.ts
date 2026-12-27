@@ -12,6 +12,7 @@ import {
   withDryer,
 } from "./place-sensors";
 import { publishedUrl, releaseManifest } from "./release-document";
+import { samePage } from "./same-page";
 import { remainingWeight } from "./spool-reading";
 import { invoiceFlow } from "./standalone-ai";
 import { vendorInvoice } from "./standalone-shell";
@@ -526,6 +527,7 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   const help = page.getByRole("complementary").getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("aria-current", "page");
   await expect(help).toHaveAttribute("href", `${member.prefix}/help`);
+  const same = samePage(page);
   await help.click();
   await expect(page).toHaveURL(`${member.prefix}/help`);
   await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
@@ -533,6 +535,11 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
     await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
   }
   await expect(main.getByRole("region")).toHaveCount(3);
+  await page.getByRole("complementary").getByRole("link", { name: "Filament", exact: true }).click();
+  await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
+  await page.goBack();
+  await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
+  same();
   await check();
 });
 

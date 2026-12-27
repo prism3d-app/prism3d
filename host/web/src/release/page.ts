@@ -2,7 +2,9 @@ import type { BrowserRuntime } from "../../../../shared/web/src/runtime";
 import type { SettingsRoute } from "../../../../shared/web/src/settings";
 import { appHref } from "../app-path";
 import type { Product } from "../frame/frame";
+import { filamentBrand } from "../frame/sidebar-about";
 import type { ReleaseApp } from "../release-manifest";
+import type { ReleaseRoute } from "./routes";
 
 export interface PageHost {
   readonly product: Product;
@@ -35,6 +37,29 @@ const configurations: Readonly<Record<string, Configure>> = {
     page.setAttribute("printer-id", pathname.split("/").filter(Boolean).at(-1) ?? "");
   },
 };
+
+const productNames = { prism3d: "Prism3D", filament: filamentBrand, projects: "Projects" } satisfies Record<
+  Product,
+  string
+>;
+
+/** Standalone Filament's own pages carry the product's name alone. */
+export function pageTitle({ owner, label }: ReleaseRoute, product: Product) {
+  const name = productNames[product];
+  return owner === "filament" && product === "filament" ? name : `${label} · ${name}`;
+}
+
+/** Focusable only for the move. Otherwise a click on the page's background would take focus too. */
+export function takeFocus(main: HTMLElement) {
+  main.tabIndex = -1;
+  main.addEventListener("blur", () => main.removeAttribute("tabindex"), { once: true });
+  main.focus({ preventScroll: true });
+}
+
+const addressFollowers = new Set(["filament-inventory", "projects-page", "settings-page"]);
+
+/** These pages handle Back and Forward within their own section. */
+export const followsAddress = (tag: string | undefined) => tag !== undefined && addressFollowers.has(tag);
 
 /** Pass the address and release facts a published page declares as inputs. */
 export function configurePage(page: HTMLElement, host: PageHost, address: URL) {

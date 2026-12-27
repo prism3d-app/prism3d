@@ -1,6 +1,7 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
+import { openLink } from "../../../../../../shared/web/src/links";
 import { siteOrigin } from "../../reader/links";
 import { helpHref } from "../../reader/publication";
 import { catalog, type Group } from "./catalog";
@@ -94,7 +95,7 @@ class HelpLibrary extends LitElement {
   #openFirst(event: KeyboardEvent) {
     if (event.key !== "Enter" || event.isComposing || !this.#query.trim()) return;
     const first = search(this.#groups, this.#query.trim())[0];
-    if (first) window.location.assign(helpHref(first.id));
+    if (first) openLink(helpHref(first.id));
   }
 
   #missing(query: string) {

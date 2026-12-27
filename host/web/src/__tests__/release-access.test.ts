@@ -37,7 +37,7 @@ function guard(requireProfile = false) {
         refresh = retry;
       },
     },
-    requireProfile,
+    () => requireProfile,
   );
   disposals.push(tracked.dispose);
   return { runtime, failed, retry: () => refresh() };

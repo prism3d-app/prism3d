@@ -17,7 +17,7 @@ function setAccess(runtime: BrowserRuntime, access: Access | null) {
 export function trackAccess(
   runtime: BrowserRuntime,
   view: { show(access: Access): void; failed(status: FailureStatus, retry: () => void): void; replaced(): void },
-  profileRequired: boolean,
+  profileRequired: () => boolean,
 ) {
   let active: AbortController | undefined;
   let last: string | undefined;
@@ -49,7 +49,7 @@ export function trackAccess(
     active?.abort();
     const pending = new AbortController();
     active = pending;
-    void readAccess(appHref("/").slice(0, -1), pending.signal, { requireProfile: profileRequired }).then(
+    void readAccess(appHref("/").slice(0, -1), pending.signal, { requireProfile: profileRequired() }).then(
       (result) => {
         if (pending.signal.aborted) return;
         if ("access" in result) show(result.access);

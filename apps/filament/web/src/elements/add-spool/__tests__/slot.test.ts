@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { openedLinks } from "../../../../../../../shared/web/__tests__/opened-links";
 import { screen, waitFor, within } from "../../../__tests__/fixture";
 import { addSpoolHref } from "../../../add-spool/address";
 import { today } from "../../../add-spool/form";
@@ -209,10 +210,11 @@ test("linking an existing spool uses only its RFID endpoint and leaves a slot re
 });
 
 test("cancelling the untagged spool choice leaves Filament for Printers", async () => {
+  using links = openedLinks();
   const { api, user } = await mountAdd(search, { [`GET ${untaggedPath}`]: { body: { spools: [existing] } } });
   const dialog = within(await screen.findByRole("dialog", { name: "Which of your spools is this?" }));
   await user.click(dialog.getByRole("button", { name: "Cancel" }));
-  expect(api.navigations()).toEqual(["/"]);
+  expect(links.hrefs).toEqual(["/"]);
   expect(api.sent("POST", addPath)).toEqual([]);
 });
 

@@ -1,4 +1,6 @@
 import { html, type LitElement, nothing } from "lit";
+import { openLink } from "../../../../../shared/web/src/links";
+import { appHref } from "../app-path";
 import { FROM_PRINTERS, navigate } from "../data/location";
 import { type PlacementReview, stalePlacement } from "../data/placement-review";
 import { type PrinterSlot, slotPath } from "../data/printer-slot";
@@ -125,7 +127,7 @@ type Options = {
 function whichSpool(options: Options) {
   const { colorId, where, placed, spools, all, busy, error, onAll, onPick, onNew } = options;
   const blocked = busy || error?.code === stalePlacement;
-  const cancel = () => window.location.assign("/");
+  const cancel = () => openLink(appHref("/"));
   return spoolDialog({
     scope: "filament-add-spool",
     title: "Which of your spools is this?",
