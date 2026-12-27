@@ -18,7 +18,7 @@ import {
 } from "./api";
 import { ReadbackError, runPrusa, type Task } from "./jobs";
 import type { Target } from "./results";
-import { type Review, reviewPrinters } from "./review";
+import { type Review, reviewPrinters, unsavedReview } from "./review";
 import { AccountVisit } from "./visit";
 
 type Panel =
@@ -173,7 +173,7 @@ export class PrusaEditor {
       "A live view of the machines in your workshop.",
       button("‹ Fleet", () => this.host.close(), this.busy === "enroll", "link"),
     )}
-      <section class="printers-editor-panel printers-editor-flow">
+      <section class="printers-editor-panel printers-editor-flow" ?data-unsaved=${unsavedReview(this.panel)}>
         <h2 class="printers-editor-panel-title" tabindex="-1" data-pe-focus="prusa">${title}</h2>
         ${banner(this.error)}${this.content()}
       </section>`;

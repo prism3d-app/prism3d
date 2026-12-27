@@ -7,6 +7,7 @@ import type {
   ResourceKey,
 } from "@prism3d/shared/runtime";
 import { RuntimeError } from "@prism3d/shared/runtime";
+import { leaveFor } from "../../../../../../shared/web/src/unsaved";
 
 export const hostOwner: DataOwner = { id: "host" };
 export const printerRecord = (id?: string) => ["printer", id ?? "new"];
@@ -14,8 +15,8 @@ export const printerRecord = (id?: string) => ["printer", id ?? "new"];
 /** Local printer endpoints already send an expired browser session back to sign-in. */
 export function signInAgain(runtime: BrowserRuntime, document: Document) {
   if (runtime.apiBase("printers") !== "/api/printers/") return;
-  const location = document.defaultView?.location;
-  if (location) location.assign(`/login?next=${encodeURIComponent(location.pathname)}`);
+  const view = document.defaultView;
+  if (view) leaveFor(`/login?next=${encodeURIComponent(view.location.pathname)}`, view);
 }
 
 export function post(context: RequestContext, path: string, draft: object, privateRequest = false) {

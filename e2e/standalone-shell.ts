@@ -1,5 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { bambuOrderEmail } from "./invoice-files";
+import { leavePrompt } from "./leave-prompt";
 import { absentSensorRoute, assistant } from "./place-sensors";
 import { releaseManifest } from "./release-document";
 import { samePage } from "./same-page";
@@ -76,6 +77,7 @@ async function phoneImport(page: Page) {
     if (index < 3) await action.click();
   }
   await page.getByRole("link", { name: "← My spools" }).click();
+  await leavePrompt(page).answer("Leave without saving");
   await expect(page.getByRole("heading", { name: "Start your filament inventory" })).toBeVisible();
   await page.setViewportSize(desktop);
 }
@@ -84,7 +86,12 @@ export async function vendorInvoice(page: Page, prefix = "") {
   await page.goto(`${prefix}/filament/invoice`);
   await expect(page.getByRole("heading", { name: "Choose one purchase document" })).toBeVisible();
   await page.getByLabel("Choose file").setInputFiles(await bambuOrderEmail());
-  await expect(page.getByRole("heading", { name: "Bambu Lab parser · No AI · order.eml" })).toBeVisible();
+  const review = page.getByRole("heading", { name: "Bambu Lab parser · No AI · order.eml" });
+  await expect(review).toBeVisible();
+  await page.getByRole("link", { name: "Help", exact: true }).click();
+  await leavePrompt(page).answer("Stay");
+  await expect(review).toBeVisible();
+  await expect(page).toHaveURL(`${prefix}/filament/invoice`);
   await page.getByRole("link", { name: "Cancel" }).click();
 }
 

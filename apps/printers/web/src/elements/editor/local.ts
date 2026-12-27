@@ -182,9 +182,9 @@ export class LocalEditor {
     const camera = this.cameraFor(protocol);
     const options = catalog.filter((model) => model.protocol === protocol);
     return html`
-      <section ?hidden=${this.bambu.step.kind !== "fields" || Boolean(this.bambu.manual)}>
+      <section ?data-unsaved=${this.bambu.staged} ?hidden=${this.bambu.step.kind !== "fields" || Boolean(this.bambu.manual)}>
         ${localHeading(this.initial, type)}
-        <form class="printers-editor-form" @submit=${(event: Event) => this.submit(event, bambu)}
+        <form class="printers-editor-form" data-details @submit=${(event: Event) => this.submit(event, bambu)}
           @input=${this.connectionInput} @change=${this.connectionInput}>
           ${this.typeField(models?.status === "loading" || !models, types, type)}
           ${identityFields(this.host.id, this.initial, type)}

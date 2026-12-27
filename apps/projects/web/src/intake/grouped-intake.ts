@@ -96,7 +96,7 @@ export class GroupedIntake {
     const plan = reviewPlan(review, this.location.destination?.id, this.project.current);
     const title = review.entries.length > 1 ? "Save files to Library" : "Save to Library";
     return html`<h2 id=${this.heading} class=${intakeClass("heading")} tabindex="-1">${title}</h2>
-      <form class=${intakeClass("grid")} aria-label="Review import" novalidate @submit=${preventSubmit}>
+      <form class=${intakeClass("grid")} aria-label="Review import" data-unsaved novalidate @submit=${preventSubmit}>
         <fieldset class=${`card ${intakeClass("panel")}`} ?disabled=${disabled}>
           ${selectionSummary(review.entries)}
           ${projectChoice(review, options.library, this.device.update)}

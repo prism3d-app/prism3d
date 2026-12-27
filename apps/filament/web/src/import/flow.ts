@@ -60,6 +60,11 @@ export class ImportFlow implements ReactiveController {
     return this.state.file;
   }
 
+  get unsaved() {
+    const { state } = this;
+    return state.file !== null && !(state.status === "review" && state.commit.status === "saved");
+  }
+
   get source() {
     return this.state.source;
   }

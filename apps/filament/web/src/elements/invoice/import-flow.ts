@@ -59,6 +59,11 @@ export class ImportFlow {
     );
   }
 
+  /** An unconfirmed import can already be saved, so its result is checked elsewhere. */
+  get unsaved() {
+    return this.step.kind !== "done" && this.step.kind !== "unconfirmed";
+  }
+
   dispose() {
     this.pending?.abort();
     this.finishLabel();

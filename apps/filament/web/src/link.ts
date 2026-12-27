@@ -8,6 +8,8 @@ type LinkOptions = {
   current?: string | undefined;
   label?: string | undefined;
   accepts?: string | undefined;
+  /** The person chose to give up their changes, so nothing asks about them. */
+  discard?: boolean | undefined;
   onClick?: ((event: MouseEvent) => void) | undefined;
 };
 
@@ -24,5 +26,5 @@ export function link(href: string, content: unknown, options: LinkOptions = {}) 
   }
   return html`<a href=${appHref(href)} class=${classes.join(" ") || "link-chip"}
     aria-current=${options.current ?? nothing} aria-label=${options.label ?? nothing}
-    data-accepts=${options.accepts ?? nothing} @click=${follow}>${content}</a>`;
+    data-accepts=${options.accepts ?? nothing} ?data-discard=${options.discard} @click=${follow}>${content}</a>`;
 }

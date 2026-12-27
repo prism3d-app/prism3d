@@ -35,7 +35,7 @@ export function button(text: string, action: (() => void) | null, className = "p
 }
 
 export function discard(label = "Cancel", className = "link-chip") {
-  return link(mySpoolsAddress(), label, { className: `filament-invoice-action ${className}` });
+  return link(mySpoolsAddress(), label, { className: `filament-invoice-action ${className}`, discard: true });
 }
 
 export function settingsLink(text: string, destination: "filament" | "providers", className = "link-chip") {

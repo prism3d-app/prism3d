@@ -5,6 +5,7 @@ import { personalPrinter } from "../../fleet-data/fleet-printer";
 import type { Printer, PrinterModel } from "../../fleet-data/printers";
 import { type PrusaPrinter, prusaFleetResource } from "../../fleet-data/prusa-fleet";
 import { modelsResource, printersOwner, printersResource } from "../../fleet-data/resources";
+import { FormChanges } from "./changes";
 import { type EditorHost, LocalEditor } from "./local";
 import { problem } from "./local-api";
 import { AddLocalPrusa } from "./prusa/add-local";
@@ -48,6 +49,12 @@ class PrintersEditor extends LitElement {
   private dialog: HTMLDialogElement | undefined;
   private closed = false;
   private consumedReturn = false;
+  private readonly changes = new FormChanges();
+
+  constructor() {
+    super();
+    this.addEventListener("input", this.markChanges);
+  }
 
   protected override createRenderRoot() {
     return this;
@@ -140,8 +147,11 @@ class PrintersEditor extends LitElement {
     this.requestUpdate();
   };
 
+  private markChanges = () => this.changes.mark(this.querySelector<HTMLFormElement>("form[data-details]"));
+
   protected override updated() {
     if (!this.isConnected) return;
+    this.markChanges();
     const next = this.querySelector<HTMLDialogElement>("dialog.printers-editor-dialog") ?? undefined;
     if (next !== this.dialog && this.dialog?.open) this.dialog.close();
     this.dialog = next;

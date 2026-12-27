@@ -1,5 +1,6 @@
 import { type ReadValue, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { leaveFor } from "../../../../../../shared/web/src/unsaved";
 import { type CalibrationAnswer, calibrationFor, failure, forbidden, signedOut } from "./data";
 import type { Command, PrinterId } from "./model";
 import { References } from "./references";
@@ -84,10 +85,10 @@ class PrintersPlateCheck extends LitElement {
       this.visit?.problem?.code === "signed_out" ||
       (current?.status === "failed" && failure(current.error).code === "signed_out");
     if (!expired || this.authReported || this.ingressPath) return;
-    const location = this.ownerDocument.defaultView?.location;
-    if (!location) return;
+    const view = this.ownerDocument.defaultView;
+    if (!view) return;
     this.authReported = true;
-    location.assign(`/login?next=${encodeURIComponent(location.pathname + location.search)}`);
+    leaveFor(`/login?next=${encodeURIComponent(view.location.pathname + view.location.search)}`, view);
   }
 
   private dropVisit() {

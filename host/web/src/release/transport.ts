@@ -1,4 +1,5 @@
 import type { FetchApi } from "../../../../shared/web/src/runtime";
+import { leaveFor } from "../../../../shared/web/src/unsaved";
 import { appHref, appPath, isIngress } from "../app-path";
 import { loginPath } from "../sign-in/flow";
 import { appRequest, reportIngressDenial } from "./requests";
@@ -17,7 +18,7 @@ export const releaseFetch: FetchApi = async (address, init) => {
   if (init.signal?.aborted || reportIngressDenial(response)) return response;
   if (response.status === 401 && appPath() === "/" && lostWorkshopAccess(logical, init.method)) {
     const { pathname, search, hash } = window.location;
-    window.location.assign(loginPath(pathname + search + hash));
+    leaveFor(loginPath(pathname + search + hash));
   }
   if (!isIngress() && response.status === 401 && appPath() === "/settings") {
     // A section can refuse an operation even when the workshop session is current.

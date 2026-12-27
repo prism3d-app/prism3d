@@ -1,4 +1,5 @@
 import { type RequestContext, RuntimeError, runtimeFor } from "@prism3d/shared/runtime";
+import { leaveFor } from "../../../../../shared/web/src/unsaved";
 import { isIngress } from "../app-path";
 import { signInHere } from "../host";
 import { filament } from "./changes";
@@ -42,7 +43,7 @@ export async function request(path: string, init: RequestInit, context: RequestC
 export async function answer(path: string, init: RequestInit, context: RequestContext): Promise<Response> {
   const response = await request(path, init, context);
   if (response.status === 401) {
-    window.location.assign(signInHere());
+    leaveFor(signInHere());
     throw new SignedOut(path);
   }
   return response;
