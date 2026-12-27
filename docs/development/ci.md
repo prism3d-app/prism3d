@@ -199,14 +199,15 @@ Suite selection and whole-file coverage compare the first parent of GitHub's PR 
 
 ### Selective CodeRabbit reviews
 
-CodeRabbit is advisory, not a required check. Reserve it for complex changes.
-Assess the **whole diff**, not the issue, file count or last commit. What
-non-obvious interaction or failure mode should a second reviewer check?
-If you cannot name one, skip CodeRabbit.
+Default to self-review, local validation and CI. CodeRabbit is advisory,
+not a required check. After fixing known issues, assess the **whole diff**,
+not the issue, file count or last commit. Skip CodeRabbit unless the change
+is complex and you can name a non-obvious interaction or failure mode that
+warrants an independent review.
 
-- Review changes where correctness depends on how parts interact, such as
-  permission checks across services, recovery after a partial migration, or
-  a stale response that can reveal another profile's data.
+- Look for risks such as inconsistent permission checks across services,
+  incomplete recovery after a partial migration, or a stale response that
+  can reveal another profile's data.
 - A sensitive topic alone does not qualify. Changing how concurrent writes
   are ordered may warrant review; fixing log capture in a single flaky test
   does not. Skip other straightforward changes such as prose, visual polish,
@@ -217,11 +218,19 @@ push the changes together and run `gh pr edit --add-label review:deep` from the 
 
 The [repository configuration](../../.coderabbit.yaml) uses a positive label to
 [opt in](https://docs.coderabbit.ai/pr-reviews/when-reviews-run) with automatic
-reviews otherwise off. Leave the label in place. Later pushes do not request
-another review. Only if a follow-up materially changes correctness or safety,
-comment `@coderabbitai review` once for the changes since the last review.
+reviews otherwise off. Leave the label in place. Later pushes do not
+trigger another review.
+
+**Do not request a re-review to verify fixes to existing findings.** Even
+for a permission or concurrency bug, run the relevant regression tests and
+reply with the results. Consider a single incremental review (`@coderabbitai review`)
+only if a material change in scope or architecture introduces a new
+non-obvious risk. For example, fixing a missed notification is not a reason
+to ask again; replacing the notification mechanism with a shared queue may be.
+
 Check the actual review on the relevant commit: a [rate-limited review](https://docs.coderabbit.ai/management/rate-limits)
-can have a passing status without reviewing anything.
+can have a passing status without reviewing anything. Report skipped or
+rate-limited reviews as such, not as passes.
 
 [Reviewer guidance](../../REVIEW.md) focuses on defects rather than style.
 The file exclusions remove generated token outputs and the upstream Spoolman
