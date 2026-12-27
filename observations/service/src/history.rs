@@ -6,24 +6,109 @@ use prism3d_contracts::observations::measurements_v1::{
     Reading, Summary, TimeRange,
 };
 
+use crate::{TieredHistory, tiers::Ages};
+
+mod grouping;
+use grouping::{Run, buckets, runs};
+
 /// Project one authorized series in observation-time and acceptance order.
+/// Supply sorted, non-overlapping capture gaps clipped to `range`. Outages
+/// come from the observations and the state immediately before `range`.
 ///
 /// # Errors
-/// Returns `PointBudget` if even the reduced graph and outage spans cannot fit.
+/// Returns `Unavailable` for inconsistent evidence or `PointBudget` if the
+/// reduced graph and all coverage and outage spans cannot fit.
 pub(crate) fn project(
     rows: Vec<Observation>,
     range: TimeRange,
     budget: NonZeroU32,
     starts_unavailable: bool,
-    expired: Option<TimeRange>,
-) -> Result<HistorySlice, ReadError> {
-    let mut gaps = Vec::new();
-    if let Some(over) = expired {
-        gaps.push(CoverageGap {
-            over,
-            reason: GapReason::Expired,
-        });
+    gaps: Vec<CoverageGap>,
+    ages: Option<Ages<'_>>,
+) -> Result<TieredHistory, ReadError> {
+    if !ordered_in_range(&rows, range) {
+        return Err(ReadError::Unavailable);
     }
+
+    // A break in capture bounds both display means and any open outage.
+    // Only the first stretch can inherit a predecessor's unavailability.
+    let mut remaining = rows.as_slice();
+    let mut captured = Vec::new();
+    let mut spans = Vec::with_capacity(gaps.len());
+    let mut start = range.start();
+    let mut outage = starts_unavailable.then_some(start);
+    for gap in gaps {
+        let end = gap.over.start();
+        if gap.reason == GapReason::Outage || end < start || gap.over.end() > range.end() {
+            return Err(ReadError::Unavailable);
+        }
+        let count = remaining.iter().take_while(|r| r.observed_at < end).count();
+        let (before, after) = remaining.split_at(count);
+        if after
+            .first()
+            .is_some_and(|r| r.observed_at < gap.over.end())
+        {
+            return Err(ReadError::Unavailable);
+        }
+        captured.push(Captured {
+            rows: before,
+            start,
+            end,
+            outage,
+        });
+        outages(before, outage.take(), end, &mut spans);
+        spans.push(gap);
+        remaining = after;
+        start = gap.over.end();
+    }
+    captured.push(Captured {
+        rows: remaining,
+        start,
+        end: range.end(),
+        outage,
+    });
+    outages(remaining, outage, range.end(), &mut spans);
+
+    let slots = usize::try_from(budget.get())
+        .unwrap_or(usize::MAX)
+        .checked_sub(spans.len())
+        .ok_or(ReadError::PointBudget)?;
+    // Age and display buckets are views over exact rows. Summing their
+    // means would weight an idle minute like a minute of dense readings.
+    let stats = summary(&rows);
+    let (points, resolution) = display(&rows, &captured, slots, ages)?;
+    Ok(TieredHistory {
+        slice: HistorySlice {
+            summary: stats.map(|s| s.summary),
+            points,
+            gaps: spans,
+        },
+        sum: stats.and_then(|s| s.sum),
+        resolution,
+        latest: rows.last().copied(),
+        last_value: rows.iter().rev().find_map(measured),
+    })
+}
+
+fn ordered_in_range(rows: &[Observation], range: TimeRange) -> bool {
+    rows.is_sorted_by(|a, b| a.series == b.series && a.observed_at <= b.observed_at)
+        && rows.first().is_none_or(|r| r.observed_at >= range.start())
+        && rows.last().is_none_or(|r| r.observed_at < range.end())
+}
+
+struct Captured<'a> {
+    rows: &'a [Observation],
+    start: DateTime<Utc>,
+    end: DateTime<Utc>,
+    outage: Option<DateTime<Utc>>,
+}
+
+fn outages(
+    rows: &[Observation],
+    mut outage: Option<DateTime<Utc>>,
+    end: DateTime<Utc>,
+    gaps: &mut Vec<CoverageGap>,
+) {
     let mut record_outage = |start, end| {
         // Recovery at the same instant leaves a marker but no uncovered span.
         if let Some(over) = TimeRange::new(start, end) {
@@ -33,8 +118,7 @@ pub(crate) fn project(
             });
         }
     };
-    let mut outage = starts_unavailable.then_some(range.start());
-    for row in &rows {
+    for row in rows {
         if row.reading == Reading::Unavailable {
             outage.get_or_insert(row.observed_at);
         } else if let Some(start) = outage.take() {
@@ -42,18 +126,8 @@ pub(crate) fn project(
         }
     }
     if let Some(start) = outage {
-        record_outage(start, range.end());
+        record_outage(start, end);
     }
-
-    let slots = usize::try_from(budget.get())
-        .unwrap_or(usize::MAX)
-        .checked_sub(gaps.len())
-        .ok_or(ReadError::PointBudget)?;
-    Ok(HistorySlice {
-        summary: summary(&rows),
-        points: display(&rows, range, slots)?,
-        gaps,
-    })
 }
 
 fn measured(row: &Observation) -> Option<Finite> {
@@ -71,101 +145,90 @@ fn measured(row: &Observation) -> Option<Finite> {
     }
 }
 
-enum Run<'a> {
-    Exact(&'a [Observation]),
-    Measured {
-        rows: &'a [Observation],
-        times: usize,
-    },
+struct Capacity {
+    minimum: usize,
+    possible: usize,
+    natural: usize,
+    resolution: Option<TimeDelta>,
 }
 
-fn runs(rows: &[Observation]) -> impl Iterator<Item = Run<'_>> {
-    // Match Machines' graph break, not a capture or outage policy.
-    const MAX_STEP: TimeDelta = TimeDelta::seconds(150);
-    rows.chunk_by(|a, b| b.observed_at - a.observed_at <= MAX_STEP)
-        .flat_map(quality_runs)
-}
-
-// A timestamp containing an estimate or outage stays entirely raw: a
-// half-open mean cannot express the acceptance order within that instant.
-fn quality_runs(mut rows: &[Observation]) -> impl Iterator<Item = Run<'_>> {
-    let mut times = rows
-        .chunk_by(|a, b| a.observed_at == b.observed_at)
-        .peekable();
-    let eligible = |group: &&[Observation]| group.iter().all(|row| measured(row).is_some());
-    std::iter::from_fn(move || {
-        let first = times.next()?;
-        if !eligible(&first) {
-            return Some(Run::Exact(rows.split_off(..first.len())?));
+fn capacity(plan: &[Run<'_>], count: usize) -> Capacity {
+    // Neither an age bucket nor a tied timestamp can be split for reduction.
+    let mut minimum = 0;
+    let mut possible = 0;
+    let mut natural = count;
+    let mut resolution = None;
+    for run in plan {
+        match run {
+            Run::Exact(group) => minimum += group.len(),
+            Run::Measured { units, .. } => {
+                minimum += 1;
+                possible += units.len() - 1;
+                for unit in units.iter().filter(|unit| unit.resolution.is_some()) {
+                    natural -= unit.len - 1;
+                    resolution = resolution.max(unit.resolution);
+                }
+            }
         }
-        let mut len = first.len();
-        let mut distinct = 1;
-        while let Some(group) = times.next_if(eligible) {
-            len += group.len();
-            distinct += 1;
-        }
-        Some(Run::Measured {
-            rows: rows.split_off(..len)?,
-            times: distinct,
-        })
-    })
+    }
+    Capacity {
+        minimum,
+        possible,
+        natural,
+        resolution,
+    }
 }
 
 fn display(
     rows: &[Observation],
-    range: TimeRange,
+    captured: &[Captured<'_>],
     slots: usize,
-) -> Result<Vec<HistoryPoint>, ReadError> {
-    if rows.len() <= slots {
-        return Ok(rows.iter().copied().map(HistoryPoint::Sample).collect());
+    ages: Option<Ages<'_>>,
+) -> Result<(Vec<HistoryPoint>, Option<TimeDelta>), ReadError> {
+    if ages.is_none() && rows.len() <= slots {
+        return Ok((
+            rows.iter().copied().map(HistoryPoint::Sample).collect(),
+            None,
+        ));
     }
-    // Only distinct timestamps can use separate slots in a measured run.
-    // Count the capacity up front so ties cannot starve an earlier run.
-    let (minimum, mut possible) = runs(rows).fold((0, 0), |(min, spare), run| match run {
-        Run::Exact(group) => (min + group.len(), spare),
-        Run::Measured { times, .. } => (min + 1, spare + (times - 1)),
-    });
+    let plan: Vec<_> = captured.iter().flat_map(|part| runs(part, ages)).collect();
+    let Capacity {
+        minimum,
+        mut possible,
+        natural,
+        resolution,
+    } = capacity(&plan, rows.len());
     let mut extra = slots
         .checked_sub(minimum)
         .ok_or(ReadError::PointBudget)?
         .min(possible);
-    let mut points = Vec::with_capacity(slots);
+    let mut points = Vec::with_capacity(slots.min(natural));
     let mut offset = 0;
-    for run in runs(rows) {
+    for run in plan {
         match run {
             Run::Exact(group) => {
                 points.extend(group.iter().copied().map(HistoryPoint::Sample));
                 offset += group.len();
             }
-            Run::Measured { rows: group, times } => {
+            Run::Measured {
+                rows: group,
+                units,
+                end,
+            } => {
+                let spare = units.len() - 1;
                 // Both factors are bounded by the graph input limit.
-                let share = (extra * (times - 1)).checked_div(possible).unwrap_or(0);
-                possible -= times - 1;
+                let share = (extra * spare).checked_div(possible).unwrap_or(0);
+                possible -= spare;
                 extra -= share;
-                for bucket in buckets(group, times, share + 1) {
+                for bucket in buckets(group, units, share + 1, natural > slots) {
                     offset += bucket.len();
-                    let next = rows.get(offset).map_or(range.end(), |row| row.observed_at);
+                    let next = rows.get(offset).map_or(end, |row| row.observed_at.min(end));
                     points.push(point(bucket, next));
                 }
             }
         }
     }
-    Ok(points)
-}
-
-fn buckets(
-    mut run: &[Observation],
-    mut times: usize,
-    slots: usize,
-) -> impl Iterator<Item = &[Observation]> {
-    let mut groups = run.chunk_by(|a, b| a.observed_at == b.observed_at);
-    (1..=slots).rev().map(move |remaining| {
-        let count = times.div_ceil(remaining);
-        let len = groups.by_ref().take(count).map(|group| group.len()).sum();
-        times -= count;
-        run.split_off(..len)
-            .expect("groups partition the measured run")
-    })
+    Ok((points, resolution))
 }
 
 fn point(bucket: &[Observation], next: DateTime<Utc>) -> HistoryPoint {
@@ -185,6 +248,7 @@ fn point(bucket: &[Observation], next: DateTime<Utc>) -> HistoryPoint {
         over: TimeRange::new(first.observed_at, end).expect("the next timestamp is distinct"),
         value: summary(bucket)
             .expect("only measured samples are reduced")
+            .summary
             .mean,
         last_target: bucket.iter().rev().find_map(|row| match row.reading {
             Reading::Available { target, .. } => target,
@@ -193,7 +257,13 @@ fn point(bucket: &[Observation], next: DateTime<Utc>) -> HistoryPoint {
     }
 }
 
-fn summary(rows: &[Observation]) -> Option<Summary> {
+#[derive(Clone, Copy)]
+struct Statistics {
+    summary: Summary,
+    sum: Option<Finite>,
+}
+
+fn summary(rows: &[Observation]) -> Option<Statistics> {
     let measured = rows.iter().filter_map(measured);
     let mut values = measured.clone();
     let mut min = values.next()?;
@@ -231,166 +301,16 @@ fn summary(rows: &[Observation]) -> Option<Summary> {
         sum = next;
     }
     let mean = (sum / (n / scale) + correction / n).clamp(min.get(), max.get());
-    Some(Summary {
-        count: count.into(),
-        mean: Finite::new(mean).expect("the bounded mean lies between finite extrema"),
-        min,
-        max,
+    Some(Statistics {
+        summary: Summary {
+            count: count.into(),
+            mean: Finite::new(mean).expect("the bounded mean lies between finite extrema"),
+            min,
+            max,
+        },
+        sum: Finite::new(sum * scale + correction),
     })
 }
 
 #[cfg(test)]
-mod tests {
-    use chrono::{DateTime, Utc};
-    use prism3d_contracts::observations::measurements_v1::{Capability, Series};
-    use uuid::Uuid;
-
-    use super::*;
-
-    mod reduction;
-
-    fn at(second: i64) -> DateTime<Utc> {
-        DateTime::from_timestamp_secs(second).unwrap()
-    }
-
-    fn range(start: i64, end: i64) -> TimeRange {
-        TimeRange::new(at(start), at(end)).unwrap()
-    }
-
-    fn row(id: u128, second: i64, reading: Reading) -> Observation {
-        Observation {
-            series: Series {
-                source: Uuid::from_u128(10).into(),
-                generation: Uuid::from_u128(11).into(),
-                device: Uuid::from_u128(12).into(),
-                capability: Capability::Power,
-                channel: Uuid::from_u128(13).into(),
-            },
-            id: Uuid::from_u128(id).into(),
-            observed_at: at(second),
-            reading,
-        }
-    }
-
-    fn measured(watts: f64) -> Reading {
-        Reading::Available {
-            value: Finite::new(watts).unwrap(),
-            target: None,
-            quality: Quality::Measured,
-        }
-    }
-
-    fn estimate() -> Reading {
-        Reading::Available {
-            value: Finite::new(80.0).unwrap(),
-            target: Finite::new(100.0),
-            quality: Quality::Estimated,
-        }
-    }
-
-    #[test]
-    fn zero_counts_but_estimates_and_targets_are_display_only() {
-        let rows = [
-            row(3, 0, measured(0.0)),
-            row(2, 0, estimate()),
-            row(1, 4, measured(12.0)),
-        ];
-        let slice = project(rows.to_vec(), range(0, 5), NonZeroU32::MAX, false, None).unwrap();
-        assert_eq!(slice.points, rows.map(HistoryPoint::Sample));
-        assert_eq!(
-            slice.summary,
-            Some(Summary {
-                count: 2_u64.try_into().unwrap(),
-                mean: Finite::new(6.0).unwrap(),
-                min: Finite::new(0.0).unwrap(),
-                max: Finite::new(12.0).unwrap(),
-            })
-        );
-        assert!(slice.gaps.is_empty());
-    }
-
-    #[test]
-    fn repeated_outages_end_at_an_estimate_or_the_exclusive_end() {
-        let rows = vec![
-            row(1, 1, Reading::Unavailable),
-            row(2, 2, Reading::Unavailable),
-            row(3, 3, estimate()),
-            row(4, 4, Reading::Unavailable),
-        ];
-        let slice = project(rows, range(0, 7), NonZeroU32::new(6).unwrap(), false, None).unwrap();
-        assert_eq!(
-            slice.gaps,
-            [
-                CoverageGap {
-                    over: range(1, 3),
-                    reason: GapReason::Outage,
-                },
-                CoverageGap {
-                    over: range(4, 7),
-                    reason: GapReason::Outage,
-                },
-            ]
-        );
-        assert_eq!(slice.summary, None);
-    }
-
-    #[test]
-    fn acceptance_order_decides_whether_an_outage_is_still_open() {
-        let down = row(1, 2, Reading::Unavailable);
-        let up = row(2, 2, measured(0.0));
-        let budget = NonZeroU32::new(2).unwrap();
-        let recovered = project(vec![down, up], range(0, 3), budget, false, None).unwrap();
-        assert_eq!(
-            recovered.points,
-            [HistoryPoint::Sample(down), HistoryPoint::Sample(up)]
-        );
-        assert!(recovered.gaps.is_empty());
-        assert_eq!(
-            project(vec![up, down], range(0, 3), budget, false, None),
-            Err(ReadError::PointBudget)
-        );
-        assert_eq!(
-            project(vec![down, up], range(0, 3), NonZeroU32::MIN, false, None),
-            Err(ReadError::PointBudget)
-        );
-    }
-
-    #[test]
-    fn silence_is_neither_an_outage_nor_a_measurement() {
-        assert_eq!(
-            project(vec![], range(0, 1), NonZeroU32::MIN, false, None),
-            Ok(HistorySlice {
-                points: vec![],
-                gaps: vec![],
-                summary: None,
-            })
-        );
-    }
-
-    #[test]
-    fn repeated_and_opposite_extremes_keep_a_finite_mean() {
-        let high = row(1, 0, measured(f64::MAX));
-        let another = row(2, 1, measured(f64::MAX));
-        let low = row(3, 2, measured(f64::MIN));
-        let small = row(4, 1, measured(3.0));
-        let mean = |rows| {
-            project(rows, range(0, 3), NonZeroU32::MAX, false, None)
-                .unwrap()
-                .summary
-                .unwrap()
-                .mean
-                .get()
-        };
-        assert_eq!(mean(vec![high, another]), f64::MAX);
-        assert_eq!(mean(vec![high, low]), 0.0);
-        assert!((mean(vec![high, small, low]) - 1.0).abs() <= f64::EPSILON);
-        let tiny = row(5, 1, measured(1e-20));
-        let expected = 1e-20 / 3.0;
-        assert!((mean(vec![high, tiny, low]) - expected).abs() <= expected * f64::EPSILON);
-        let subnormal = row(6, 0, measured(f64::from_bits(1)));
-        assert_eq!(
-            mean(vec![high, subnormal, subnormal, subnormal, low]),
-            f64::from_bits(1)
-        );
-    }
-}
+mod tests;

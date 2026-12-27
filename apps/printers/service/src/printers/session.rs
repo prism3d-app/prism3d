@@ -2,6 +2,7 @@
 //! Controls are sent to that task, so only it ever talks to the printer.
 
 mod commands;
+mod handoff;
 mod materials;
 mod observation;
 mod pictures;
@@ -25,7 +26,7 @@ use super::camera::Cameras;
 use super::drying::Drying;
 use super::errors;
 use super::finish_photo::{self, Finish};
-use super::history::{self, History, unix_now};
+use super::history::History;
 use super::jobs::Jobs;
 use super::pictures::Pictures;
 use super::plate_image::Fetched;
@@ -41,6 +42,7 @@ use materials::MaterialStatus;
 #[derive(Clone)]
 pub struct Sessions {
     tasks: Tasks,
+    workers: handoff::Workers,
     configuration: Arc<tokio::sync::Mutex<()>>,
     every: Duration,
     history: History,
@@ -67,6 +69,7 @@ impl Sessions {
         let nudges = broadcast::channel(64).0;
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            workers: handoff::Workers::default(),
             configuration: Arc::default(),
             every,
             history: History::default(),
@@ -185,10 +188,12 @@ impl Sessions {
     }
 
     pub fn is_watching(&self, id: Uuid) -> bool {
-        self.tasks
-            .lock()
-            .expect("printer sessions")
-            .contains_key(&id)
+        self.watched_revision(id).is_some()
+    }
+
+    pub(super) fn watched_revision(&self, id: Uuid) -> Option<Uuid> {
+        let tasks = self.tasks.lock().expect("printer sessions");
+        tasks.get(&id).map(|handle| handle.revision)
     }
 
     /// Starts the session for one printer, unless it already has one.
@@ -226,6 +231,7 @@ impl Sessions {
             printer,
             every: self.every,
             tasks: self.tasks.clone(),
+            workers: self.workers.clone(),
             configuration: self.configuration.clone(),
             history: self.history.clone(),
             plate_images: self.plate_images.clone(),
@@ -244,6 +250,7 @@ impl Sessions {
 }
 
 struct Handle {
+    revision: Uuid,
     task: JoinHandle<()>,
     commands: mpsc::Sender<Command>,
     transfers: mpsc::Sender<transfer::Command>,
@@ -261,6 +268,7 @@ struct Session {
     live: Live,
     every: Duration,
     tasks: Tasks,
+    workers: handoff::Workers,
     configuration: Arc<tokio::sync::Mutex<()>>,
     history: History,
     plate_images: Pictures,
@@ -283,6 +291,10 @@ impl Session {
         mut inbox: mpsc::Receiver<Command>,
         mut transfers: mpsc::Receiver<transfer::Command>,
     ) {
+        let queue = self
+            .history
+            .observed()
+            .map(|owner| self.workers.start(&self, owner.clone()));
         let mut jobs = Jobs::new(self.id);
         let mut previous_failure = None;
         let mut webcams = webcams::Refresh::default();
@@ -296,7 +308,7 @@ impl Session {
             let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
             // Retire the previous job's pictures before the new status can be read.
             let finished = self.settle_photos(&update);
-            self.keep(&update).await;
+            self.keep(queue.as_ref(), &update, observed_at).await;
             let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
                 // session is done. A database error is not that.
@@ -348,24 +360,15 @@ impl Session {
         tracing::warn!(printer = %self.id, address = %self.printer.address, "{reason}");
     }
 
-    /// Only the registered task may retire the last plate image or add a sample.
-    /// Keep the registration locked through both changes, never through I/O.
-    async fn keep(&mut self, update: &PrinterStatus) {
-        let sample = {
-            let tasks = self.tasks.lock().expect("printer sessions");
-            Self::is_current(&tasks, self.id).then(|| {
-                self.fetched.observe(&self.plate_images, self.id, update);
-                self.history.note(self.id, update, unix_now())
-            })
-        };
-        history::keep(&self.pool, &self.printer, sample.flatten()).await;
-    }
-
     /// Whether this task is still the one registered for its printer.
     fn is_current(tasks: &HashMap<Uuid, Handle>, id: Uuid) -> bool {
+        Self::registered(tasks, id, tokio::task::id())
+    }
+
+    fn registered(tasks: &HashMap<Uuid, Handle>, id: Uuid, task: tokio::task::Id) -> bool {
         tasks
             .get(&id)
-            .is_some_and(|handle| handle.task.id() == tokio::task::id())
+            .is_some_and(|handle| handle.task.id() == task)
     }
 
     /// Removes this session's entry, unless a newer session for the printer already replaced it.

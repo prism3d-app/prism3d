@@ -7,7 +7,7 @@ use super::device::bits;
 use super::device::number;
 use super::nozzle;
 use crate::numbers;
-use crate::printers::status::Toolhead;
+use crate::printers::status::{Toolhead, channel};
 
 const BED_TEMP: &str = "/bed/info/temp";
 const CHAMBER_TEMP: &str = "/ctc/info/temp";
@@ -57,6 +57,7 @@ pub(super) fn heaters(print: &Value) -> Heaters {
     let toolheads = extruders(device).unwrap_or_else(|| {
         let temperature = print.get("nozzle_temper").and_then(number);
         vec![Toolhead {
+            channel: Some(channel("bambu:extruder:0")),
             label: "T1".to_string(),
             temperature,
             target: print.get("nozzle_target_temper").and_then(number),
@@ -112,6 +113,7 @@ fn extruders(device: &Value) -> Option<Vec<Toolhead>> {
             Some((
                 id,
                 Toolhead {
+                    channel: Some(channel(&format!("bambu:extruder:{id}"))),
                     label: label.to_string(),
                     temperature: Some(temperature),
                     target,
@@ -195,6 +197,24 @@ mod tests {
             (Some(218.0), Some(58.0), Some(31.0))
         );
         assert_eq!(heaters.extruding, Some(218.0));
+    }
+
+    #[test]
+    fn an_extruders_channel_follows_its_native_id_not_its_position_or_label() {
+        let single = heaters(&json!({"device":{"extruder":{"info":[{"id":0, "temp":25}]}}}));
+        let pair = heaters(&json!({"device":{"extruder":{"info":[
+            {"id":0, "temp":25}, {"id":1, "temp":30}
+        ]}}}));
+        assert_eq!(single.toolheads[0].label, "T1");
+        assert_eq!(pair.toolheads[1].label, "Right");
+        assert_eq!(
+            single.toolheads[0].channel.unwrap(),
+            pair.toolheads[1].channel.unwrap()
+        );
+        assert_ne!(
+            pair.toolheads[0].channel.unwrap(),
+            pair.toolheads[1].channel.unwrap()
+        );
     }
 
     #[test]

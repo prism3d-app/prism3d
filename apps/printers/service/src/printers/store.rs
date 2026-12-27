@@ -34,6 +34,22 @@ use crate::postgres::{is_distinct_from, is_not_distinct_from};
 
 const PRINTERS: &str = "printers";
 
+/// Reject stale poll results and order publication against an edit or removal.
+/// The caller holds this transaction only after the printer I/O has finished.
+pub(super) async fn lock_binding(
+    tx: &mut Transaction<'_>,
+    printer: &Connection,
+) -> sqlx::Result<bool> {
+    let mut binding = Query::select()
+        .expr(1)
+        .from(PRINTERS)
+        .cond_where(connection::matches_binding(printer))
+        .take();
+    lock(&mut binding, tx.engine(), LockType::Share);
+    let current: Option<i32> = query_tx!(tx, binding, query_scalar_with, fetch_optional)?;
+    Ok(current.is_some())
+}
+
 #[derive(sqlx::FromRow)]
 pub struct Binding {
     pub revision: Uuid,

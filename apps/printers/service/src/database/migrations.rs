@@ -43,6 +43,7 @@ common_tables! {
     "plate_references",
     "print_recording_policy",
     "printer_change_outbox",
+    "printer_history_bindings",
     "printer_positions",
     "printer_power_bindings",
     "printers",

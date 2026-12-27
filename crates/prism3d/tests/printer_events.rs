@@ -2,6 +2,8 @@
 //! removed one as removed, a new sample by its printer, and a gap or journal outage tells
 //! every stream to read everything again.
 
+#[path = "printer_events/admission.rs"]
+mod admission;
 #[path = "common/mod.rs"]
 mod anonymous;
 use anonymous::equipment as common;
@@ -122,7 +124,7 @@ const FIRST: Uuid = Uuid::from_u128(1);
 const SECOND: Uuid = Uuid::from_u128(2);
 
 /// Seed before serving, without resuming sessions: only API writes can change these cards.
-async fn finished_printers(db: &common::Database) -> common::App {
+async fn seed_finished_printers(db: &common::Database) {
     machines_sql!(
         &db.pool,
         sqlx::query(
@@ -135,6 +137,10 @@ async fn finished_printers(db: &common::Database) -> common::App {
         execute
     )
     .unwrap();
+}
+
+async fn finished_printers(db: &common::Database) -> common::App {
+    seed_finished_printers(db).await;
     common::serve(db).await
 }
 

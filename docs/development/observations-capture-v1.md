@@ -78,14 +78,64 @@ or authorization for any read.
   Sufficient policy alone says nothing about freshness, outages, successful
   storage or safe operation.
 
+## Durable selection
+
+Use `Observations::recorder` for the durable path. The
+[recorder](../../observations/service/src/capture/recorder.rs) owns the
+in-memory sampler, not a second journal. Supply the release-bound Host
+identity, activate the source and register all of the current bindings before
+admitting readings. Use `policy()` to read or preview, and the recorder's
+own `apply`, `transition`, `submit` and `retire` to change state. Retire a
+series before replacing its source.
+
+- Schema 4 stores the versioned configuration, control boundaries and purpose
+  flags in the Observations database. The installation starts with recording
+  off. An edit and all of its active series boundaries commit together.
+  An unknown policy version, corrupt profile or failed lookup is not a
+  request to start over with defaults.
+- A series registered for policy capture cannot accept new input through the
+  unrestricted measurement writer, even during an off interval. The owner
+  checks the producer and source generation, then reconciles prior evidence
+  before committing any change to sampler state. One `Committed` receipt
+  shares the selected reading across history, detector and archive purposes.
+  An identical retry is `Duplicate` without advancing the sampler, sending
+  a hint or applying the new policy to the original input. A changed retry
+  is a conflict. `Transient` means there was no durable destination. Do
+  not resubmit it: neither all-off inputs nor pre-event-only values enter
+  the journal, and the bounded pre-event buffer is deliberately volatile.
+- The database checks the recorder's epoch in the same transaction as each
+  control change or durable input. Only after success does the recorder
+  install its proposed state. A stale recorder cannot overwrite newer
+  decisions. For a direct recorder, reload after an uncertain commit and
+  epoch conflict, verify bindings again and reconcile the original input ID
+  rather than minting a replacement. The epoch is not a restore witness.
+- The printer adapter keeps one pending operation across the commit await.
+  Before another poll, retirement or policy operation, it locks and reloads
+  the durable policy. An unchanged epoch leaves the sampler untouched.
+  For the next epoch, only the exact receipt, active generation and saved
+  registration can advance the original sampler. A lost control reply or
+  intervening change invalidates the live grants and requires fresh channel
+  registration. A failed append cannot consume a committed expiry hint:
+  the next successful handoff for that series delivers the invalidation.
+- After restart, load the approved choices, not the old process's permits,
+  edit tokens or in-memory sampling baselines. Re-register at a fresh time
+  strictly after accepted evidence. On resuming an active window, the owner
+  marks unproven graph coverage `Unknown` after the last receipt or control
+  boundary until registration. Explicit off remains `NotCaptured`. Neither
+  gap can extend a measured outage or be hidden inside a display mean.
+  Detector replay across a disabled or unverified span returns `Gap`, not
+  an empty successful page. A separately authorized interval with continuous
+  capture can still be replayed.
+
 ## Integration boundary
 
-The policy is an in-memory decision, not a durable writer. Before cutover,
-persist the approved configuration and coverage boundaries in Observations,
-order authorization, edits and binding changes against acceptance, and commit
-the selected purposes with retry evidence. Do not first submit every reading
-to the existing unrestricted journal: that would record disabled input.
-An interrupted window must survive restart or be reported as unknown.
+The [printer integration](observations-measurements-v1.md#selecting-the-printer-history-owner)
+uses this API without turning on packaged capture. Machines orders edits
+against poll submission and rechecks workshop access before returning graphs
+and sending sample notices. The archive flag is a selection, not a finalized
+session or a Storage reference. [#478](https://github.com/prism3d-app/prism3d/issues/478)
+owns the [deployment witness and writer fence](snapshots-v1.md#release-custody-and-deferred-cleanup)
+for package activation.
 [Printer history](https://github.com/prism3d-app/prism3d/issues/615),
 [archive finalization](https://github.com/prism3d-app/prism3d/issues/620)
 and [Settings](https://github.com/prism3d-app/prism3d/issues/624) are separate
@@ -93,4 +143,5 @@ integrations. No archive format or storage limit is selected here.
 
 Run `cargo test --locked -p prism3d-contracts --test capture_v1` for the public
 choices and `cargo test --locked -p prism3d-observations --test capture` for
-the fixture producers, Host decisions, previews, transitions and binding changes.
+the fixture producers, Host decisions, previews, transitions, binding changes
+and durable restart and failure cases on both engines.

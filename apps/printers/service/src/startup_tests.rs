@@ -91,8 +91,19 @@ impl Authority for IdentityFixture {
         })
     }
 
-    fn recheck<'a>(&'a self, _: &'a HeaderMap, _: Action) -> Decision<'a, Option<GrantHold>> {
-        Box::pin(async { Ok(None) })
+    fn recheck<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+        action: Action,
+    ) -> Decision<'a, Option<GrantHold>> {
+        Box::pin(async move {
+            Ok((action == Action::Administer
+                && self
+                    .current(headers)
+                    .await?
+                    .is_some_and(|access| access.is_admin()))
+            .then(|| GrantHold::new(())))
+        })
     }
 }
 
@@ -185,7 +196,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "change journal",
             "clip storage",
             "clip retirement",
-            "clip tiering"
+            "clip tiering",
+            "history bindings"
         ]
     );
     let tables: Vec<String> = match &db.pool {

@@ -360,10 +360,25 @@ fn names_a_job(update: &PrinterStatus) -> bool {
 /// Whether `update` is about the open job: by the printer's id when both have one, else by name.
 /// A poll that names no job, as PrusaLink's does once a print is stopped, is about the open one.
 fn same(open: &Open, update: &PrinterStatus) -> bool {
-    match (&open.printer_job_id, &update.job_id) {
+    !names_a_job(update)
+        || matches_job(
+            open.printer_job_id.as_deref(),
+            open.name.as_deref(),
+            update.job_id.as_deref(),
+            update.job_name.as_deref(),
+        )
+}
+
+/// Use the same identity rule for the job journal and its graph window.
+pub(super) fn matches_job(
+    native: Option<&str>,
+    name: Option<&str>,
+    current_native: Option<&str>,
+    current_name: Option<&str>,
+) -> bool {
+    match (native, current_native) {
         (Some(open), Some(now)) => open == now,
-        _ if update.job_id.is_none() && update.job_name.is_none() => true,
-        _ => open.name == update.job_name,
+        _ => name == current_name,
     }
 }
 

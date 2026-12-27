@@ -133,15 +133,16 @@ pub fn newer_protocol(report: &Value) -> bool {
 
 /// Bambu's print states, in the job-state words the rest of Prism3D uses. A job a person
 /// cancelled ends as `FAILED` on the printer, and as `cancelled` here.
-fn job_state(state: &str, print: &Value) -> &'static str {
-    match state {
+fn job_state(state: &str, print: &Value) -> Option<&'static str> {
+    Some(match state {
+        "IDLE" => "standby",
         "RUNNING" | "PREPARE" | "SLICING" => "printing",
         "PAUSE" => "paused",
         "FINISH" => "complete",
         "FAILED" if stage::cancelled(print) => "cancelled",
         "FAILED" => "error",
-        _ => "standby",
-    }
+        _ => return None,
+    })
 }
 
 /// Unknown states may display as standby, but cannot authorize a command.
@@ -163,10 +164,12 @@ pub fn parse(report: &Value) -> PrinterStatus {
     };
     let heaters = heaters::heaters(print);
     let (units, slots) = ams::filament(print);
+    let state = text("gcode_state");
+    let reported = state.and_then(|state| job_state(state, print));
     PrinterStatus {
         state: "connected".to_string(),
         errors: errors::errors(print),
-        job_state: text("gcode_state").map(|state| job_state(state, print).to_string()),
+        job_state: state.map(|_| reported.unwrap_or("standby").to_owned()),
         job_name: text("subtask_name")
             .or_else(|| text("gcode_file"))
             .map(str::to_string),
@@ -190,6 +193,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
             drying: drying::drying(print),
             light: light(print),
             details: Details {
+                job_state_fallback: state.is_some() && reported.is_none(),
                 units,
                 motion: Some(motion::motion(report, heaters.extruding)),
                 ..device::details(print)
@@ -325,7 +329,7 @@ mod tests {
             ("FINISH", "complete"),
             ("FAILED", "error"),
         ] {
-            assert_eq!(job_state(bambu, &serde_json::Value::Null), ours, "{bambu}");
+            assert_eq!(job_state(bambu, &Value::Null), Some(ours), "{bambu}");
         }
     }
 
