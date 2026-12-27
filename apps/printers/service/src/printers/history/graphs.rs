@@ -97,7 +97,10 @@ impl History {
         key: &str,
         scope: Option<BindingScope>,
     ) -> ApiResult<bool> {
-        if self.observed().is_none() {
+        // An empty result has no channel evidence to disclose. The first
+        // poll can bind this key between lookup and admission; that is not
+        // a removal. Its commit will also invalidate the empty response.
+        if scope.is_none() {
             return Ok(true);
         }
         let current = bindings::resolve(pool, id, revision, key)

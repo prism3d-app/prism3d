@@ -46,6 +46,47 @@ impl PrinterGraphs for Unavailable {
 }
 
 #[tokio::test]
+async fn the_first_binding_during_an_empty_read_is_not_a_printer_removal() {
+    use crate::printers::history::Range;
+
+    let db = Database::new().await;
+    let p = printer(&db.pool).await;
+    let history = History::bound(
+        bind_reader(ResourceOwner::Machines).0,
+        Arc::new(Unavailable::default()),
+    );
+    let (view, read) = history
+        .panel(&db.pool, p.id, p.revision, "bed", Range::Day)
+        .await
+        .unwrap();
+    assert_eq!(read, None);
+    assert_eq!(view.stats, None);
+    assert!(view.points.is_empty());
+    let poll = status(Some("printing"), None, 204.0);
+    history
+        .observed()
+        .unwrap()
+        .submit(&db.pool, &p, Poll::new(&poll, Utc::now()))
+        .await;
+    let bed = bindings::resolve(&db.pool, p.id, p.revision, "bed")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        history
+            .still_bound(&db.pool, p.id, p.revision, "bed", read)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !history
+            .still_bound(&db.pool, p.id, p.revision, "Left", Some(bed))
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
 async fn a_failed_handoff_stays_pending_across_restart_until_acknowledged() {
     let db = Database::new().await;
     let p = printer(&db.pool).await;
