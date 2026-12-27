@@ -2,6 +2,8 @@
 #[path = "common/mod.rs"]
 mod anonymous;
 use anonymous::equipment as common;
+#[path = "home_assistant/device_power.rs"]
+mod device_power;
 mod passkey_support;
 #[path = "home_assistant/power_control.rs"]
 mod power_control;

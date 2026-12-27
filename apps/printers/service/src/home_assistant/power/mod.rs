@@ -1,7 +1,7 @@
 //! Bind Home Assistant power entities to printers, read them, and manually switch a bound plug.
 
 mod control;
-mod store;
+pub(crate) mod store;
 
 use axum::Router;
 use axum::extract::{Json, Path, Query, State};
