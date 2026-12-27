@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Disposable Observations storage benchmark, not a service"
+description = "Disposable Observations storage and event benchmarks, not a service"
 
 [dependencies]
 flate2 = "1"
@@ -13,6 +13,17 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "3"
 thiserror = "2"
+
+[[example]]
+name = "event_routes"
+path = "examples/event_routes/main.rs"
+test = true
+
+[dev-dependencies]
+async-nats = { version = "0.53", default-features = false, features = ["jetstream", "ring", "server_2_10"] }
+futures-util = "0.3"
+tokio = { version = "1", features = ["rt", "time", "sync"] }
+uuid = { version = "1", features = ["v4"] }
 
 [lints]
 workspace = true

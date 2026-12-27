@@ -4,6 +4,8 @@ This benchmark supplies proxy measurements for [#612](https://github.com/prism3d
 and [ADR 0013](../adr/0013-sampled-readings.md). It does not install a backend,
 run a workshop, read credentials, or connect to a printer or Home Assistant.
 The workloads are **generated approximations**, not captures from equipment.
+For the separate comparison of delivering committed facts, see the
+[event routing benchmark](event-routing-benchmark.md).
 
 ## Reproduce
 
