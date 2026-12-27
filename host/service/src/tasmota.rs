@@ -58,6 +58,15 @@ pub enum Access {
     DedicatedOutlet,
 }
 
+impl Access {
+    fn check(self, connection: &Connection) -> Result<(), DeviceError> {
+        if self == Self::DedicatedOutlet && !connection.has_password() {
+            return Err(DeviceError::Forbidden);
+        }
+        Ok(())
+    }
+}
+
 /// One source fence shared by polling, configuration and device operations.
 pub struct Tasmota {
     state: Arc<Mutex<State>>,
@@ -84,9 +93,7 @@ impl Tasmota {
         connection: Connection,
         purpose: Access,
     ) -> Result<Self, DeviceError> {
-        if purpose == Access::DedicatedOutlet && !connection.has_password() {
-            return Err(DeviceError::Forbidden);
-        }
+        purpose.check(&connection)?;
         Ok(Self {
             state: Arc::new(Mutex::new(State {
                 registration,
@@ -126,20 +133,9 @@ impl Tasmota {
         if old.version != expected || next.version.revision == old.version.revision {
             return Err(DeviceError::SourceChanged);
         }
-        if state.purpose == Access::DedicatedOutlet && !connection.has_password() {
-            return Err(DeviceError::Forbidden);
-        }
+        state.purpose.check(&connection)?;
         if next.generation == old.generation {
-            if next.version.source != old.version.source
-                || next.device != old.device
-                || next.channel != old.channel
-                || !connection.same_device(&state.connection)
-            {
-                return Err(DeviceError::SourceChanged);
-            }
-            for (&kind, slot) in &mut state.slots {
-                *slot = Current::new(next.target(kind));
-            }
+            state.rotate(next, &connection)?;
         } else {
             state.slots.clear();
             state.blocked = None;
@@ -198,6 +194,19 @@ impl Provider for Tasmota {
 }
 
 impl State {
+    fn rotate(&mut self, next: Registration, connection: &Connection) -> Result<(), DeviceError> {
+        // Within a generation only the credential revision may change.
+        let mut rotated = self.registration;
+        rotated.version.revision = next.version.revision;
+        if rotated != next || !connection.same_device(&self.connection) {
+            return Err(DeviceError::SourceChanged);
+        }
+        for (&kind, slot) in &mut self.slots {
+            *slot = Current::new(next.target(kind));
+        }
+        Ok(())
+    }
+
     fn catalog(&self) -> Result<Catalog, DeviceError> {
         if let Some(error) = self.blocked {
             return Err(error);
