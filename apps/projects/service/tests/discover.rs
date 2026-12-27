@@ -106,20 +106,30 @@ async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profi
     assert_eq!(server.read(ADA).await["credentials_available"], false);
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
-async fn community_consent_uses_the_registered_origin_without_needing_search_keys() {
-    use base64::{Engine, engine::general_purpose::STANDARD};
+async fn community_consent_uses_the_registered_origin_even_when_search_key_is_damaged() {
+    use std::os::unix::fs::PermissionsExt;
+
     let db = OwnerDatabase::fresh().await;
-    let mut key = [0; 32];
-    getrandom::fill(&mut key).unwrap();
-    let config = Config::from_lookup(|name| match name {
-        "PROJECT_COMMUNITY_KEY" => Some(STANDARD.encode(key)),
-        "PRISM3D_PUBLIC_URL" => Some("https://workshop.example/".into()),
-        "PROJECT_MYMINIFACTORY_CLIENT_ID" => Some("example-client".into()),
-        "PROJECT_MYMINIFACTORY_CLIENT_SECRET" => Some("fixture-only-secret".into()),
-        _ => None,
-    })
-    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let mount = tempfile::tempdir().unwrap();
+    let key = dir.path().join("discover.key");
+    tokio::fs::write(&key, "broken").await.unwrap();
+    tokio::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))
+        .await
+        .unwrap();
+    tokio::fs::write(mount.path().join("client-id"), "example-client\n")
+        .await
+        .unwrap();
+    tokio::fs::write(mount.path().join("client-secret"), "fixture-only-secret")
+        .await
+        .unwrap();
+    let config = Config::default().with_connector_files(
+        std::fs::File::open(dir.path()).unwrap(),
+        mount.path().canonicalize().unwrap(),
+        Some("https://workshop.example/".into()),
+    );
     let server = Discover::configured(&db.database, config).await;
     assert_eq!(server.read(ADA).await["credentials_available"], false);
     let base = server.url.trim_end_matches("/discover");

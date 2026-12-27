@@ -41,7 +41,7 @@ test.each(["not declared", "catalog 404"] as const)(
     const guide = await screen.findByRole("button", { name: "Setup guide" });
     const builtIn = row("SearXNG");
     expect(builtIn.getAllByRole("button")).toEqual([guide]);
-    expect(openSetupGuide(view.tagged, guide)).toEqual(["projects.model-communities#enable-search-as-an-operator"]);
+    expect(openSetupGuide(view.tagged, guide)).toEqual(["projects.built-in-search#restore-built-in-search"]);
     expect(row("Brave Search").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false);
     expect(row("Tavily").getByRole("button", { name: "Add" })).toHaveProperty("disabled", false);
     if (reason === "not declared") expect(view.requests.some(({ url }) => url === enginesPath)).toBe(false);

@@ -1,6 +1,6 @@
 import { html, type LitElement, nothing } from "lit";
 import { ProjectsDialog } from "../dialog";
-import { banner, button, field } from "../ui";
+import { banner, button, field, settingsId } from "../ui";
 import type { SearchProvider, SettingsAction } from "./api";
 import type { DiscoverEditor } from "./editor";
 import { type CheckResult, checkedTime, checkNotice, failureReason, providerLinks } from "./hosted-status";
@@ -18,6 +18,7 @@ type Draft = {
 type Connection = { provider: SearchProvider; vault: boolean };
 
 export class HostedProviders {
+  readonly setupId = settingsId("hosted-search-setup");
   private readonly dialog: ProjectsDialog;
   private draft: Draft | undefined;
   private focus: { heading: string; initialFocus?: string } | undefined;
@@ -39,11 +40,14 @@ export class HostedProviders {
 
   row({ provider, vault }: Connection, stale: boolean) {
     const saved = isSaved(provider);
+    const blocked = !saved && !vault;
+    const detail = saved ? this.status(provider, vault, stale) : blocked ? "Encryption key unavailable" : "Not added";
     return html`<fieldset class="projects-settings-connection" aria-label=${provider.name}>
       <div><strong class="projects-settings-connection-name" tabindex="-1" data-provider-heading=${provider.id}>${provider.name}</strong>
-        <p class="projects-settings-connection-detail" data-outdated=${stale}>${saved ? this.status(provider, vault, stale) : "Not added"}</p></div>
+        <p class="projects-settings-connection-detail" data-outdated=${stale}>${detail}</p></div>
       ${button(saved ? "Manage" : "Add", () => this.open(provider), {
-        disabled: this.editor.busy || stale || (!saved && !vault),
+        disabled: this.editor.busy || stale || blocked,
+        describedBy: blocked ? this.setupId : undefined,
         variant: "secondary",
       })}
     </fieldset>`;

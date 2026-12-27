@@ -10,6 +10,17 @@ use crate::database::{Pool, query_pool, query_tx};
 
 const ACCOUNTS: &str = "community_accounts";
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) async fn has_credentials(pool: &Pool) -> Result<bool, sqlx::Error> {
+    let statement = Query::select()
+        .column("profile_id")
+        .from(ACCOUNTS)
+        .and_where(Expr::col("credential").is_not_null())
+        .limit(1)
+        .take();
+    query_pool!(pool, statement, query_with, fetch_optional).map(|row| row.is_some())
+}
+
 fn account(profile: Uuid) -> Condition {
     Cond::all()
         .add(Expr::col("profile_id").eq(profile))

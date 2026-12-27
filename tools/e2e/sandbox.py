@@ -59,7 +59,6 @@ COMPOSED = replace(
     BUNDLED,
     environment={
         **BUNDLED.environment,
-        "PROJECT_DISCOVER_KEY": "",
         "PROJECT_SERPER_ENABLED": "false",
     },
     config="composed.config.ts",

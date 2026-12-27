@@ -200,6 +200,33 @@ async fn fresh_start_refuses_nonempty_roots_and_private_catalog_overlap() {
 }
 
 #[tokio::test]
+async fn release_offers_hosted_search_without_registration_or_operator_keys() {
+    let (_temp, path, _) = fixture();
+    let (database, _server) = owner_database(&path).await;
+    let profile = Uuid::new_v4().to_string();
+    let (base, stop, served, _lock) = serve(&database, &path, None).await;
+    let settings = storage_settings(
+        reqwest::Client::new().get(format!("{base}/api/projects/discover/settings")),
+        &profile,
+    )
+    .await;
+    assert_eq!(settings["credentials_available"], true);
+    let providers = settings["providers"].as_array().unwrap();
+    for id in ["brave", "tavily"] {
+        assert!(
+            providers
+                .iter()
+                .any(|provider| provider["id"] == id && provider["has_api_key"] == false)
+        );
+    }
+    assert!(path.join("discover.key").is_file());
+    assert!(!path.join("library/discover.key").exists());
+    assert!(!path.join("community.key").exists());
+    stop.send(()).unwrap();
+    served.await.unwrap().unwrap();
+}
+
+#[tokio::test]
 async fn fresh_projects_downloads_the_same_original_after_storage_restarts_without_s3() {
     let (_temp, path, _) = fixture();
     let (database, _server) = owner_database(&path).await;
