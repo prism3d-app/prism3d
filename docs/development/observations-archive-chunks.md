@@ -126,6 +126,33 @@ Publication cannot infer an omitted series or gap from compressed bytes.
 Wiring owner events, the maintenance timer and user-facing routes into
 the release remains separate from the recorder and Storage operations.
 
+### Placement of finalized frames
+
+Each linked frame is an independent Storage version. A verified candidate,
+a published prefix of an unfinished selection and a snapshot pin are **not**
+live archive membership. Select the ordinal and logical reference from the
+complete owner publication, never a Storage listing. A finalized session may
+have recorded gaps. Moving its bytes does not change its plan or deadline.
+
+The trusted release holds installation writer custody and uses the same
+Observations instance for expiry and placement:
+
+1. Under an explicit owner-approved policy, obtain
+   [`authorize_transfer(archive, ordinal, reference)`](../../observations/service/src/archive/placement.rs)
+   before reservation or copying. Match the exact object, length and digest.
+   Keep the permit until the operation has drained, including late I/O.
+   No owner database transaction stays open during Storage work.
+2. Drop the copy permit. Reacquire for that exact frame immediately before
+   switching and hold through the switch. If expiry won, do not switch.
+   Reconcile interrupted work with the original Storage request, not a new
+   logical object or a new policy. Storage still checks the grant, policy
+   revisions, source and destination. The permit grants no access to bytes.
+3. An explicit expiry racing a held frame conflicts. Scheduled expiry skips
+   busy archives and revisits them on later ticks. The process-local guard
+   is not a deployment fence: drain workers before replacement and reacquire
+   fresh authority on restart. Physical retirement is a separate decision
+   that must still respect every pin and admitted reader.
+
 ### Scheduled expiry
 
 `ArchivePolicy::retention` is a positive duration from the confirmed

@@ -238,7 +238,8 @@ impl Archives<'_> {
     }
 
     /// Process one finalized archive due at or before a trusted UTC cutoff.
-    /// `None` means no new expiry is due. Reserve a separate maintenance
+    /// Skip archives held for placement. `None` means no new expiry is
+    /// available at this snapshot. Reserve a separate maintenance
     /// slot for `retry_release` even while new deadlines keep arriving.
     ///
     /// # Errors
@@ -258,10 +259,17 @@ impl Archives<'_> {
     }
 
     async fn expire_one(&self, work: Expiry) -> Result<Option<Uuid>, ArchiveError> {
-        let Some(id) = self.owner.store.next_expiry(work).await? else {
+        let busy = self.owner.placements.busy();
+        let Some(id) = self.owner.store.next_expiry(work, busy).await? else {
             return Ok(None);
         };
-        if let Some(published) = self.owner.store.unlink_archive(id, work).await? {
+        let release = {
+            // Take the same exclusion after selection. Never hold it over
+            // release I/O: the committed tombstone now refuses every move.
+            let _hold = self.owner.placements.hold(id)?;
+            self.owner.store.unlink_archive(id, work).await?
+        };
+        if let Some(published) = release {
             for reference in published.objects {
                 self.release(reference).await?;
             }

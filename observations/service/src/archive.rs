@@ -2,12 +2,15 @@
 //! and a stable key, never a filename or a browser-supplied Storage reference.
 //! Verifying a chunk establishes neither session completeness nor read access.
 
+mod placement;
 mod publication;
 mod reader;
 mod recovery;
 mod session;
 mod wire;
 
+pub(crate) use placement::Placements;
+pub use placement::TransferPermit;
 pub use publication::{ArchiveError, Archives, Published};
 pub use reader::ReadLimits;
 pub(crate) use recovery::Prepared;

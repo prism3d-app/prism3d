@@ -76,6 +76,7 @@ pub struct PrinterRelease<'a> {
 /// Trusted release handle. Give each consumer only its registered ports.
 pub struct Observations {
     store: Store,
+    placements: archive::Placements,
     notices: broadcast::Sender<Series>,
     dryer_notices: broadcast::Sender<DryerInputBinding>,
     graph_notices: broadcast::Sender<GraphBinding>,
@@ -106,6 +107,7 @@ impl Observations {
         let (graph_notices, _) = broadcast::channel(NOTICE_CAPACITY);
         Self {
             store,
+            placements: archive::Placements::default(),
             notices,
             dryer_notices,
             graph_notices,

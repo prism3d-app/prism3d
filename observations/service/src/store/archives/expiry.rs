@@ -41,7 +41,11 @@ async fn rotate(tx: &mut Transaction, id: Uuid) -> Result<(), ArchiveError> {
 }
 
 impl Store {
-    pub(crate) async fn next_expiry(&self, work: Expiry) -> Result<Option<Uuid>, ArchiveError> {
+    pub(crate) async fn next_expiry(
+        &self,
+        work: Expiry,
+        busy: Vec<Uuid>,
+    ) -> Result<Option<Uuid>, ArchiveError> {
         let mut query = match work {
             Expiry::Explicit(id) => return Ok(Some(id)),
             Expiry::Due(now) => {
@@ -56,6 +60,9 @@ impl Store {
                 .order_by("release_turn", Order::Asc)
                 .take(),
         };
+        if !busy.is_empty() {
+            query.and_where(Expr::col("id").is_not_in(busy));
+        }
         query.column("id").order_by("id", Order::Asc).limit(1);
         let mut tx = self.begin(Mode::Read).await?;
         let row: Option<(Uuid,)> = with_backend!(&mut tx, |conn, builder| {

@@ -88,10 +88,15 @@ async fn prepare_transfer(w: &Workshop) -> (TransferRequest, LocationId) {
         .assign_policy(&grant, PolicySubject(Uuid::new_v4()), None, saved.version)
         .await
         .unwrap();
+    let permit = w
+        .archive
+        .authorize_transfer(pin.version.reference)
+        .await
+        .unwrap();
     let request = TransferRequest {
         id: Uuid::new_v4().into(),
         assignment,
-        reference: pin.version.reference,
+        reference: permit.reference(),
         finalized_at: UNIX_EPOCH,
     };
     assert_eq!(
@@ -127,7 +132,7 @@ pub(super) async fn target(w: &Workshop) -> ReclaimTarget {
 async fn a_transfer_in_progress_keeps_its_source_even_with_a_matching_release() {
     let w = Workshop::new().await;
     let _client = w.connect();
-    let (_, destination) = prepare_transfer(&w).await;
+    let (request, destination) = prepare_transfer(&w).await;
     let storage = w.installation.storage();
     let original = target(&w).await;
     let (grant, access) = bind_owner(original.owner);
@@ -140,6 +145,10 @@ async fn a_transfer_in_progress_keeps_its_source_even_with_a_matching_release() 
     let remove = || objects.reclaim_local(&grant, original.release);
     assert_eq!(remove().await, Err(StorageError::Uncertain));
     w.archive.unlink(storage).await;
+    assert!(matches!(
+        w.archive.authorize_transfer(request.reference).await,
+        Err(prism3d_observations::archive::ArchiveError::Expired)
+    ));
     assert_eq!(remove().await, Err(StorageError::Uncertain));
     assert_eq!(charge(&w, original.location).await, 4096);
     assert_eq!(charge(&w, destination).await, 4096);
@@ -156,7 +165,7 @@ async fn source_and_final_backing_require_separate_decisions_and_refund_each_cha
     let (grant, access) = bind_owner(original.owner);
     let objects = storage.objects(access);
     let retire = |part| objects.reclaim_tier_local(&grant, request, part);
-    objects.copy_transfer(&grant, request).await.unwrap();
+    w.archive.copy_transfer(storage, request).await;
     let path = w.files.path().join("archive");
     let backing = path
         .read_dir()
@@ -195,7 +204,7 @@ async fn source_and_final_backing_require_separate_decisions_and_refund_each_cha
         )
         .await
         .unwrap();
-    objects.switch_transfer(&grant, request).await.unwrap();
+    w.archive.switch_transfer(storage, request).await;
     // An admitted ordinary reader can outlive the release ports. Rebinding
     // must not lose the file lock or make the switch a removal decision.
     drop(_client);

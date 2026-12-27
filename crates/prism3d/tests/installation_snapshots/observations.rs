@@ -25,10 +25,13 @@ use prism3d_contracts::storage::objects_v1::{self as objects, bind_owner};
 use prism3d_host::snapshots::{HostImage, Participant};
 use prism3d_observations::{
     GraphBinding, GraphExpiry, Observations,
-    archive::{Archives, Attempt, Chunk, ChunkKey, Outcome, ReadLimits, Session},
+    archive::{
+        ArchiveError, Archives, Attempt, Chunk, ChunkKey, Outcome, ReadLimits, Session,
+        TransferPermit,
+    },
     capture::{ArchivePolicy, Sealed},
 };
-use prism3d_storage::registry::LocalRegistry;
+use prism3d_storage::registry::{LocalRegistry, TransferRequest};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
@@ -207,6 +210,36 @@ pub(super) struct Archive {
 }
 
 impl Archive {
+    pub(super) async fn authorize_transfer(
+        &self,
+        reference: objects::ObjectRef,
+    ) -> Result<TransferPermit<'_>, ArchiveError> {
+        let key = self.chunk.frame().key;
+        self.owner
+            .authorize_transfer(key.archive, key.ordinal, reference)
+            .await
+    }
+
+    pub(super) async fn copy_transfer(&self, storage: &LocalRegistry, request: TransferRequest) {
+        let (grant, access) = bind_owner(self.pin.version.owner);
+        let _permit = self.authorize_transfer(request.reference).await.unwrap();
+        storage
+            .objects(access)
+            .copy_transfer(&grant, request)
+            .await
+            .unwrap();
+    }
+
+    pub(super) async fn switch_transfer(&self, storage: &LocalRegistry, request: TransferRequest) {
+        let (grant, access) = bind_owner(self.pin.version.owner);
+        let _permit = self.authorize_transfer(request.reference).await.unwrap();
+        storage
+            .objects(access)
+            .switch_transfer(&grant, request)
+            .await
+            .unwrap();
+    }
+
     pub(super) fn check(&self, bytes: &[u8]) {
         assert_eq!(bytes, self.chunk.bytes());
         let (key, rows) = capture();
