@@ -10,6 +10,7 @@
     "settings.connected-accounts",
     "settings.network",
     "settings.release-updates",
+    "settings.capture",
     "settings.storage"
   ],
   "settingsHelp": {
@@ -21,6 +22,7 @@
     "connected-accounts": "settings.connected-accounts",
     "network": "settings.network",
     "release-updates": "settings.release-updates",
+    "capture": "settings.capture",
     "storage": "settings.storage"
   },
   "routes": [{ "path": "/settings", "element": "settings-page", "returns": false }],

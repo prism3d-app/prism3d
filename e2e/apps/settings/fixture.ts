@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 export async function openSettings(
   page: Page,
   role: "member" | "admin" = "member",
-  ...capabilities: ("climate" | "invoice-ai")[]
+  ...capabilities: ("climate" | "invoice-ai" | "capture")[]
 ) {
   const unexpected: string[] = [];
   await page.context().route("**/api/**", async (route) => {

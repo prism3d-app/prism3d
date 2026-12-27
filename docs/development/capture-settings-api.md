@@ -10,6 +10,10 @@ configuration. It grants no access to recorded values or equipment.
 The release merges [Host's routes](../../host/service/src/capture.rs) into
 its Settings router. Do not mount them when capture is absent. Use the
 release's installed capabilities for navigation, not an endpoint probe.
+Set `SettingsContext.capture` to `true` only in releases that mount these
+routes. Omission hides the category; a mounted but unavailable recorder
+still offers the category and a retry. The isolated Settings host exercises
+this opt-in without activating a release.
 
 - Local sign-in: `capture::local_routes(identity, Some(owner))` takes the
   same `Arc<LocalIdentity>` used to open the recorder. Host holds the exact

@@ -16,7 +16,7 @@ import {
   revealBookmark,
 } from "./address";
 import { observeColumns } from "./columns";
-import { categoryUnavailable, general, settingsHeader } from "./general";
+import { capture, categoryUnavailable, general, settingsHeader } from "./general";
 import { VisitHelp } from "./help";
 import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
 import "../../sections/storage/section";
@@ -79,6 +79,7 @@ export class SettingsVisit extends LitElement {
       "storage",
       ...ownerCategories.filter((item) => this.offered(item)).map(({ id }) => id),
     ]);
+    if (this.context.capture && this.context.session.access.role === "admin") enabled.add("capture");
     const active = enabled.has(this.address.category) ? this.address.category : "general";
     const overlay = active === "printers" && this.overlaysAllowed && this.address.overlays;
     this.openedSettings ||= !overlay;
@@ -95,6 +96,7 @@ export class SettingsVisit extends LitElement {
       ${categoryUnavailable(this.unavailableLabel(active))}
       <div ?hidden=${!context.visible}>${general(context, this.personalAccounts(context))}</div>
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay))}
+      ${enabled.has("capture") ? capture(this.sectionContext(active === "capture" && !overlay, "capture")) : nothing}
       <settings-storage ?hidden=${active !== "storage"}
         .settings=${this.sectionContext(active === "storage" && !overlay, "storage")}></settings-storage>
     </div>`;

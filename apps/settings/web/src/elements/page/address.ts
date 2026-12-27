@@ -11,6 +11,7 @@ export const ownerCategories = [
 export const categories = [
   { id: "general", label: "General" },
   ...ownerCategories,
+  { id: "capture", label: "Capture" },
   { id: "storage", label: "Storage" },
 ] as const;
 export type Category = (typeof categories)[number]["id"];
@@ -42,7 +43,11 @@ export function readSettingsAddress(url: URL, installed: readonly InstalledApp[]
     const card = contributedCard(url.hash, installed);
     if (card) return card;
   }
-  const requested = target ? (target === "storage" ? target : "general") : url.searchParams.get("category");
+  const requested = target
+    ? target === "storage" || target === "capture"
+      ? target
+      : "general"
+    : url.searchParams.get("category");
   return {
     category: categories.find(({ id }) => id === requested)?.id ?? "general",
     overlays: !target && url.searchParams.get("view") === "overlays",
