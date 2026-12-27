@@ -1,0 +1,192 @@
+//! Optional, read-only MQTT 3.1.1 device provider. A broker subscription
+//! proves neither exclusive relay ownership nor permission to switch power.
+
+mod connection;
+mod live;
+mod payload;
+mod registration;
+#[cfg(test)]
+mod tests;
+
+use std::{net::Ipv4Addr, sync::Arc, time::Duration};
+
+use chrono::{DateTime, Utc};
+use prism3d_contracts::host::{
+    configuration_v1::SourceVersion,
+    devices_v1::{
+        Catalog, DeviceError, Endpoint, Operation, Provider, Sample, SourceHold, SwitchCommand,
+        SwitchOutcome,
+    },
+};
+use tokio::{
+    sync::{OwnedRwLockReadGuard, RwLock, watch},
+    task::JoinHandle,
+    time::timeout,
+};
+
+pub use connection::Connection;
+use live::Live;
+pub use registration::{Mapping, Registration};
+
+// A slow consumer can delay rotation, but never bypass an in-flight source hold.
+const HOLD_WAIT: Duration = Duration::from_secs(5);
+type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+
+/// One Host registration. Constructing it does not open a socket or start
+/// a timer. Share it via `bind_devices`, not by sharing broker credentials.
+pub struct Mqtt {
+    active: Arc<RwLock<Option<Active>>>,
+    now: Clock,
+}
+
+impl Default for Mqtt {
+    fn default() -> Self {
+        Self {
+            active: Arc::default(),
+            now: Arc::new(Utc::now),
+        }
+    }
+}
+
+struct Active {
+    address: Ipv4Addr,
+    registration: Arc<Registration>,
+    live: watch::Receiver<Live>,
+    worker: JoinHandle<()>,
+}
+
+impl Drop for Active {
+    fn drop(&mut self) {
+        // The task only receives telemetry. Nothing can be mid-command or
+        // mid-commit, and an old receiver can never write into a new one.
+        self.worker.abort();
+    }
+}
+
+impl Mqtt {
+    /// Enable an explicitly configured connection, or rotate its credentials
+    /// using the exact current version. Host supplies never-reused revisions.
+    ///
+    /// # Errors
+    /// Refuses a stale update or an in-place change to the device namespace.
+    pub async fn configure(
+        &self,
+        expected: Option<SourceVersion>,
+        next: Registration,
+        connection: Connection,
+    ) -> Result<(), DeviceError> {
+        let mut active = self.writer(expected).await?;
+        let mut live = Live::new(&next);
+        if let Some(old) = active.as_ref() {
+            old.registration
+                .check_change(&next, old.address == connection.address)?;
+            // A retained report already visible to the old credential must
+            // not become new evidence under the replacement.
+            live.retire_through((self.now)());
+        }
+        let registration = Arc::new(next);
+        let address = connection.address;
+        let (send, live) = watch::channel(live);
+        let worker = tokio::spawn(connection.run(registration.clone(), send, self.now.clone()));
+        *active = Some(Active {
+            address,
+            registration,
+            live,
+            worker,
+        });
+        Ok(())
+    }
+
+    /// Remove a matching registration and stop its subscriber.
+    ///
+    /// # Errors
+    /// Refuses a stale version or an outstanding source fence.
+    pub async fn disable(&self, expected: SourceVersion) -> Result<(), DeviceError> {
+        let mut active = self.writer(Some(expected)).await?;
+        *active = None;
+        Ok(())
+    }
+
+    async fn writer(
+        &self,
+        expected: Option<SourceVersion>,
+    ) -> Result<tokio::sync::RwLockWriteGuard<'_, Option<Active>>, DeviceError> {
+        let active = timeout(HOLD_WAIT, self.active.write())
+            .await
+            .or(Err(DeviceError::Unavailable))?;
+        if active.as_ref().map(|a| a.registration.version) != expected {
+            return Err(DeviceError::SourceChanged);
+        }
+        Ok(active)
+    }
+
+    async fn read(&self) -> Result<OwnedRwLockReadGuard<Option<Active>>, DeviceError> {
+        let active = timeout(HOLD_WAIT, self.active.clone().read_owned())
+            .await
+            .or(Err(DeviceError::Unavailable))?;
+        if active.as_ref().is_some_and(|a| a.worker.is_finished()) {
+            return Err(DeviceError::Unavailable);
+        }
+        Ok(active)
+    }
+}
+
+impl Provider for Mqtt {
+    fn discover(&self) -> Operation<'_, Option<Catalog>> {
+        Box::pin(async move {
+            let guard = self.read().await?;
+            let Some(active) = guard.as_ref() else {
+                return Ok(None);
+            };
+            active
+                .live
+                .borrow()
+                .discover(&active.registration, (self.now)())
+                .map(Some)
+        })
+    }
+
+    fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
+        Box::pin(async move {
+            let guard = self.read().await?;
+            let active = guard.as_ref().ok_or(DeviceError::SourceChanged)?;
+            let (catalog, sample) =
+                active
+                    .live
+                    .borrow()
+                    .snapshot(&active.registration, endpoint, (self.now)())?;
+            Ok(Box::new(Held {
+                _registration: guard,
+                catalog,
+                sample,
+                now: self.now.clone(),
+            }) as Box<dyn SourceHold>)
+        })
+    }
+}
+
+// Holding the registration blocks replacement, not new telemetry.
+struct Held {
+    _registration: OwnedRwLockReadGuard<Option<Active>>,
+    catalog: Catalog,
+    sample: Option<Sample>,
+    now: Clock,
+}
+
+impl SourceHold for Held {
+    fn catalog(&self) -> &Catalog {
+        &self.catalog
+    }
+
+    fn latest(&self) -> Option<Sample> {
+        self.sample
+    }
+
+    fn now(&self) -> DateTime<Utc> {
+        (self.now)()
+    }
+
+    fn set_switch<'a>(self: Box<Self>, _: SwitchCommand<'a>) -> Operation<'a, SwitchOutcome> {
+        Box::pin(async { Err(DeviceError::Unsupported) })
+    }
+}
