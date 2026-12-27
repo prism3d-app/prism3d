@@ -6,7 +6,7 @@ import { deviceKey } from "./channels";
 import type { Editor, Problem, Screen, View } from "./controls";
 import { captureLinks, returnToDevice } from "./device";
 import { matchesOverride } from "./override-review";
-import { currentPreview } from "./preview";
+import { currentPreview, type Preview } from "./preview";
 import { denied, readFailure, screen } from "./view";
 import "./capture.css";
 
@@ -145,14 +145,16 @@ export class SettingsCapture extends LocalSettingsSection {
     this.complete(result, editor, edit);
   }
 
+  private reviewable(editor: Editor, preview: Preview) {
+    const value = this.reader.value;
+    if (value?.status !== "ready" || !currentPreview(value.data, preview)) return false;
+    return editor.kind !== "override" || matchesOverride(value.data, editor.draft, preview);
+  }
+
   private complete(result: Outcome, editor: Editor, edit: Edit) {
     if (result.kind === "denied") return this.deny();
     if (result.kind === "review") {
-      const value = this.reader.value;
-      if (value?.status !== "ready" || !currentPreview(value.data, result.preview))
-        return this.show({ kind: "conflict" }, "alert");
-      if (editor.kind === "override" && !matchesOverride(value.data, editor.draft, result.preview))
-        return this.show({ kind: "conflict" }, "alert");
+      if (!this.reviewable(editor, result.preview)) return this.show({ kind: "conflict" }, "alert");
       return this.show({ kind: "review", editor, edit, preview: result.preview }, "heading");
     }
     if (result.kind === "saved") {

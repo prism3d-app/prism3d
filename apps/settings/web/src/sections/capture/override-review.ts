@@ -34,22 +34,25 @@ function matchesImpact(current: Channel, impact: Impact, { choice }: OverrideDra
   return sameInputs(current, change);
 }
 
+function maskedReadings({ scope, choice }: OverrideDraft, preview: Preview) {
+  if (scope === "series") return [];
+  return preview.preserved.filter(
+    (cell) => cell.phase === choice.phase && cell.purpose === choice.purpose && cell.origin === "series",
+  );
+}
+
 // A more specific override can mask every change. Require the owner's evidence
 // for each registered reading, rather than treating a missing impact as safe.
 export function matchesOverride(data: Capture, draft: OverrideDraft, preview: Preview) {
-  const { channel, choice, scope } = draft;
+  if (preview.archives) return false;
+  const { channel, scope } = draft;
   const channels = scope === "series" ? [channel] : readings(data, channel.series.device).active;
   const affected = new Map(preview.impacts.map((impact) => [seriesKey(impact.series), impact]));
-  const masked = new Set(
-    preview.preserved
-      .filter((cell) => cell.phase === choice.phase && cell.purpose === choice.purpose && cell.origin === "series")
-      .map((cell) => seriesKey(cell.series)),
-  );
-  if (preview.archives) return false;
+  const masked = new Set(maskedReadings(draft, preview).map((cell) => seriesKey(cell.series)));
   for (const current of channels) {
     const key = seriesKey(current.series);
+    if (masked.has(key)) continue;
     const impact = affected.get(key);
-    if (!impact && scope === "device" && masked.has(key)) continue;
     if (!impact || !matchesImpact(current, impact, draft)) return false;
     affected.delete(key);
   }
@@ -73,21 +76,16 @@ function result(view: View, channel: Channel, next: Effective, change?: Change) 
 }
 
 function outcomes(view: View, draft: OverrideDraft, preview: Preview) {
-  const {
-    channel,
-    choice: { phase, purpose },
-  } = draft;
-  const active = readings(view.data, channel.series.device).active;
+  const active = readings(view.data, draft.channel.series.device).active;
   const channels = new Map(active.map((reading) => [seriesKey(reading.series), reading]));
   const changes = preview.impacts.map(({ series, changes }) => {
     const current = channels.get(seriesKey(series));
     const [change] = changes;
     return current && change && result(view, current, change.after, change);
   });
-  if (draft.scope === "series") return changes;
-  const masked = preview.preserved.map((cell) => {
+  const masked = maskedReadings(draft, preview).map((cell) => {
     const current = channels.get(seriesKey(cell.series));
-    return current && cell.phase === phase && cell.purpose === purpose ? result(view, current, cell) : nothing;
+    return current && result(view, current, cell);
   });
   return html`${changes}${masked}`;
 }
