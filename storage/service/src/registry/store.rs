@@ -94,8 +94,10 @@ mod capacity;
 mod policies;
 pub(super) mod snapshots;
 mod suggestion;
+mod warnings;
 mod writes;
 pub(super) use capacity::{Limits, Usage};
+pub(super) use warnings::Episodes;
 pub(super) use writes::{Decision, Disposition, Reclaim, Reservation, State, Transfer, Write};
 
 /// Only the metadata needed for the destination list, never credentials.

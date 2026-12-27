@@ -32,7 +32,8 @@
 is the text delivery port for [ADR 0011](../adr/0011-settings.md#notification-delivery).
 The release makes one `bind` pair per installed caller, gives `Access` to
 [Host](../../host/service/src/notifications.rs) and only the corresponding
-`Grant` and port to the caller. This does not register an automatic sender.
+`Grant` and port to the caller. The [Storage worker](#storage-warnings-v1)
+uses a separate registration from Machines.
 Machines must authorize and render its own text (1–4096 UTF-8 bytes, no NUL
 or blank message). Storage has only two fixed messages; neither accepts
 private content. Sample through [Storage warnings](#storage-warnings-v1).
@@ -52,8 +53,10 @@ outcome automatically retries. Cancellation or a missing acknowledgement
 can leave `Uncertain` indefinitely. Run outside control, admission and
 snapshot paths; never keep an owner transaction open for delivery.
 
-Host reserves room for **32,768** receipt identities across callers. A new
-claim at capacity returns `LedgerFull` before any provider I/O. Existing
+Host reserves room for **32,768** receipt identities across callers, with
+at most **16,384** new and historical identities per caller. The global
+ceiling also protects installations with an older, uneven allocation.
+A new claim at either limit returns `LedgerFull` before any provider I/O. Existing
 receipts remain readable and replay cannot consume a second slot. Never
 delete uncertain or completed evidence to resume sending. Before enabling
 high-volume producers, establish a retirement boundary with each owner
@@ -285,8 +288,35 @@ Each sample pairs the saved rule with [Storage's decision](../../storage/service
 means low-space warnings are off. `NoLimit` cannot evaluate a saved percentage.
 `Unavailable` reports failed destination verification independently of low
 space. An error, such as an uncertain accounting read or a conflicting edit,
-is neither a measurement nor evidence of recovery. [#9](https://github.com/prism3d-app/prism3d/issues/9)
-owns delivery, repeat suppression and restart behavior.
+is neither a measurement nor evidence of recovery.
+
+For [#9](https://github.com/prism3d-app/prism3d/issues/9), the
+[Storage worker](../../storage/service/src/registry/warnings.rs) samples
+on startup and one minute after each completed sweep. The local Host
+[mount](../../host/service/src/storage/mount.rs) starts it once for Printers
+without Projects and for standalone Filament (local sign-in or Supervisor).
+Never open a second Storage catalog: when Projects owns the registry in
+another process, it does not have this in-process Host port. Those releases
+still need shared release composition. No browser request, clip migration,
+or backup operation starts a sweep.
+
+Storage records independent low-space and unavailable episodes on each
+location. The worker samples all locations before the first delivery wait,
+then offers **only a currently observed** warning to each
+enabled Host destination, including a newly enabled one. It reuses the
+same action ID until recovery and consults Host receipts before dispatch.
+A failed, pending, uncertain or completed attempt, a changed revision, or a
+failed receipt read is not permission to send again. Storage rechecks the
+episode and location revision after that read. Host provisionally claims
+the exact destination, then waits up to two seconds for Storage to hold
+the active action through the receipt commit. Any capacity edit requires
+a new sample, even when the rule stays enabled. Off, removal, or recovery
+before this hold rolls the claim back; a later edit cannot recall the
+committed attempt. Cancellation never releases the hold during commit.
+Both owners release their writers before provider I/O. Never call Host
+from inside a Storage transaction. For divergent restores, use the
+[deployment suspension and reconciliation procedure](../../deploy/alpha/deployment.md#suspend-storage-warnings-during-recovery)
+before starting any application process.
 
 ## Host consumer configuration v1
 

@@ -49,6 +49,8 @@ pub struct Delivery {
     access: Access,
     key: Option<Arc<SettingsKey>>,
     supervisor: Option<Ingress>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    warning_claims: Option<prism3d_storage::registry::WarningClaims>,
 }
 
 #[derive(Clone, Copy)]
@@ -112,7 +114,39 @@ impl Delivery {
             access,
             key,
             supervisor,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            warning_claims: None,
         }
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn for_warnings(mut self, claims: prism3d_storage::registry::WarningClaims) -> Self {
+        self.warning_claims = Some(claims);
+        self
+    }
+
+    async fn commit_claim(&self, tx: Transaction<'static>, _action: ActionId) -> Result<(), Error> {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        if let Some(claims) = &self.warning_claims {
+            // Bound the cross-owner wait while Host has a provisional write.
+            const CLAIM_WAIT: Duration = Duration::from_secs(2);
+            let fence = match timeout(CLAIM_WAIT, claims.hold(_action)).await {
+                Ok(Ok(fence)) => fence,
+                Ok(Err(prism3d_storage::registry::RegistryError::Conflict)) => {
+                    return Err(Error::Changed);
+                }
+                _ => return Err(Error::Unavailable),
+            };
+            // Cancellation must not drop the Storage hold while the database
+            // can still commit. Only the commit, never the send, is detached.
+            return tokio::spawn(async move {
+                let _fence = fence;
+                tx.commit().await.map_err(unavailable)
+            })
+            .await
+            .unwrap_or(Err(Error::Unavailable));
+        }
+        tx.commit().await.map_err(unavailable)
     }
 
     async fn attempt(&self, attempt: Attempt, message: &str) -> Result<Receipt, Error> {
@@ -122,12 +156,13 @@ impl Delivery {
         let mut tx = self.pool.begin_fence().await.map_err(unavailable)?;
         let target = store::target(&mut tx, attempt.destination).await?;
         let claimed = attempt.claim(&mut tx).await?;
-        // This commit orders dispatch against edits. Never keep SQLite's
-        // writer (or a Postgres row lock) while awaiting the remote reply.
-        tx.commit().await.map_err(unavailable)?;
         if !claimed {
+            tx.rollback().await.map_err(unavailable)?;
             return attempt.receipt(&self.pool).await?.ok_or(Error::Unavailable);
         }
+        // This commit orders dispatch against edits. Never keep SQLite's
+        // writer (or a Postgres row lock) while awaiting the remote reply.
+        self.commit_claim(tx, attempt.action).await?;
         let result = timeout(DEADLINE, self.send(attempt.destination, target, message))
             .await
             .unwrap_or(Receipt::Uncertain);

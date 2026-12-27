@@ -66,7 +66,7 @@ MIGRATION_COUNTS = {
     "filament": 2,
     "projects": 3,
     "production": 1,
-    "storage": 16,
+    "storage": 17,
 }
 HISTORY = "_sqlx_migrations"
 PROBED = ", ".join(f"'{name}'" for name in sorted(set().union(*OWNER_TABLES.values(), REMOVED, {HISTORY})))

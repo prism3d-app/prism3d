@@ -124,6 +124,8 @@ async fn run() -> Result<(), RunError> {
         workshop,
         clips.as_ref(),
         identity.clone(),
+        &host.pool,
+        host_key.clone(),
         host.pool.sqlite().or_else(|| machines.sqlite()),
     )
     .await;
