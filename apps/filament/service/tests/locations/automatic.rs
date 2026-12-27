@@ -2,6 +2,7 @@
 
 mod assisted;
 mod fixture;
+mod ordered;
 mod recovery;
 mod trial;
 

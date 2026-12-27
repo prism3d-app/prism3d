@@ -7,15 +7,25 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{Config, Time, Visit, assisted, worker};
-use crate::place_climate::{MeterScope, Sources};
+use crate::place_climate::{MeterScope, MeterSource, Sources, dryer_scope};
 use crate::{Failure, access::Admin, places};
 
 pub(super) async fn clock_and_meter(
     db: &mut Transaction<'_>,
     place: Uuid,
-    meter: MeterScope,
+    meter: MeterScope<'_>,
 ) -> sqlx::Result<(Time, Option<Uuid>)> {
     let clock = clock(db.engine());
+    let MeterScope::Legacy(meter) = meter else {
+        let now = query_tx!(
+            &mut *db,
+            Query::select().expr(clock),
+            query_scalar_with,
+            fetch_one
+        )?;
+        let scope = dryer_scope(db, place, now).await?;
+        return Ok((now, scope.map(|s| s.binding().power().revision.into())));
+    };
     query_tx!(
         db,
         Query::select()
@@ -26,7 +36,10 @@ pub(super) async fn clock_and_meter(
     )
 }
 
-fn meter_at(place: Uuid, meter: MeterScope) -> SelectStatement {
+fn meter_at(
+    place: Uuid,
+    meter: Option<prism3d_contracts::host::configuration_v1::SourceId>,
+) -> SelectStatement {
     Query::select()
         .from("dryer_meters")
         .and_where(Expr::col("place_id").eq(place))
@@ -61,7 +74,9 @@ pub(super) async fn lock_dryer(db: &mut Transaction<'_>, code: &str) -> Result<U
             .columns(["id", "kind"])
             .from("places")
             .and_where(Expr::col("code").eq(places::normal(code)))
-            .lock(LockType::Update),
+            // Serialize edits without blocking the worker's FK checks while
+            // we wait for its dryer_settings update lock.
+            .lock(LockType::NoKeyUpdate),
         query_as_with,
         fetch_optional
     )?
@@ -85,7 +100,12 @@ pub(super) async fn configure(
     let mut tx = authority.begin().await?;
     let meter = source.scope();
     let place = lock_dryer(&mut tx, code).await?;
-    let mut detector = worker::advance(&mut tx, place, meter).await?;
+    let outage = if config.is_none() {
+        worker::Outage::Interrupt
+    } else {
+        worker::Outage::Retry
+    };
+    let mut detector = worker::advance(&mut tx, place, meter, outage).await?;
     if detector.active().is_some() || assisted::active(&mut tx, place).await?.is_some() {
         return Err(Failure::Conflict(
             "Wait until this drying session ends before changing detection.".into(),
@@ -98,7 +118,14 @@ pub(super) async fn configure(
             ));
         }
         detector.reconfigure();
-        save_config(&mut tx, place, config, detector).await?;
+        save_config(
+            &mut tx,
+            place,
+            config,
+            detector,
+            matches!(meter, MeterScope::Ordered(_)),
+        )
+        .await?;
         seed_visits(&mut tx, place).await?;
     } else {
         query_tx!(
@@ -122,6 +149,7 @@ async fn save_config(
     place: Uuid,
     config: Config,
     detector: super::detector::Detector,
+    ordered: bool,
 ) -> sqlx::Result<()> {
     const CONFIG: [&str; 5] = [
         "start_watts",
@@ -135,9 +163,10 @@ async fn save_config(
         db,
         Query::insert()
             .into_table("dryer_settings")
-            .columns(["place_id"].into_iter().chain(CONFIG))
+            .columns(["place_id", "ordered_inputs"].into_iter().chain(CONFIG))
             .values_panic([
                 place.into(),
+                ordered.into(),
                 config.start_watts.into(),
                 config.standby_watts.into(),
                 config.start_seconds.into(),
@@ -148,6 +177,8 @@ async fn save_config(
                 OnConflict::column("place_id")
                     .update_columns(CONFIG)
                     .value("tracking", false)
+                    .value("input_cursor", Expr::null())
+                    .value("input_review", false)
                     .value("enabled_at", clock)
                     .to_owned(),
             ),
@@ -191,6 +222,10 @@ pub(super) async fn settings(
             "start_seconds",
             "stop_seconds",
             "detector",
+            "enabled_at",
+            "ordered_inputs",
+            "input_cursor",
+            "input_review",
         ])
         .from("dryer_settings")
         .and_where(Expr::col("place_id").eq(place));
@@ -204,6 +239,8 @@ pub(super) async fn settings(
 pub(super) struct Dryer {
     power_linked: bool,
     meter_name: Option<String>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    input_review: bool,
     config: Option<Config>,
     sessions: Vec<Session>,
 }
@@ -234,16 +271,26 @@ pub(super) async fn load(
     pool: &Pool,
     code: &str,
     admin: bool,
-    meter: MeterScope,
+    source: MeterSource,
 ) -> Result<Dryer, Failure> {
+    let meter = source.scope();
     let mut tx = pool.read().await?;
     let place = places::known(&mut tx, code).await?;
-    let meter: Option<String> = query_tx!(
-        &mut tx,
-        meter_at(place, meter).column("device_name"),
-        query_scalar_with,
-        fetch_optional
-    )?;
+    let (power_linked, meter_name) = match meter {
+        MeterScope::Legacy(source) => {
+            let name: Option<String> = query_tx!(
+                &mut tx,
+                meter_at(place, source).column("device_name"),
+                query_scalar_with,
+                fetch_optional
+            )?;
+            (name.is_some(), name.filter(|_| admin))
+        }
+        MeterScope::Ordered(_) => (
+            clock_and_meter(&mut tx, place, meter).await?.1.is_some(),
+            None,
+        ),
+    };
     let settings = settings(&mut tx, place, None).await?;
     let mut sessions = sessions::list(&mut tx, place).await?;
     if let Some(run) = settings.as_ref().and_then(|s| s.detector.active()) {
@@ -286,8 +333,9 @@ pub(super) async fn load(
     }
     tx.commit().await?;
     Ok(Dryer {
-        power_linked: meter.is_some(),
-        meter_name: meter.filter(|_| admin),
+        power_linked,
+        meter_name,
+        input_review: settings.as_ref().is_some_and(|s| s.input_review),
         config: settings.map(|s| s.config),
         sessions,
     })

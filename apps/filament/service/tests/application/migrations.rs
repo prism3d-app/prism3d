@@ -37,10 +37,12 @@ async fn the_inventory_baseline_creates_one_history_without_registering_peer_tab
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
     let rows = history(pool).await;
-    assert_eq!(rows.len(), 2);
+    assert_eq!(rows.len(), 3);
     assert_eq!((rows[0].0, rows[0].2), (1, true));
     assert_eq!((rows[1].0, rows[1].2), (2, true));
+    assert_eq!((rows[2].0, rows[2].2), (3, true));
     for name in [
+        "place_channels",
         "filament_notices",
         "places",
         "filament_places",

@@ -68,6 +68,20 @@ async fn check_assignment(
     let device = &binding.device;
     let kind = kind.ok_or_else(crate::places::no_place)?;
     device.entities.validate_place(mode, &kind)?;
+    let channels = super::channels::open()
+        .expr(Expr::val(1))
+        .and_where(Expr::col("place_id").eq(binding.place_id))
+        .take();
+    if query_tx!(
+        &mut *change,
+        Query::select().expr(Expr::exists(channels)),
+        query_scalar_with,
+        fetch_one
+    )? {
+        return Err(Failure::Conflict(
+            "Unlink the place's device channels first.".into(),
+        ));
+    }
 
     let entities = device.entities.ids();
     let overlaps = ["humidity", "temperature", "power", "energy"]

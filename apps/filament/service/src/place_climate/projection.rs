@@ -100,7 +100,13 @@ async fn binding_exists(pool: &Pool, source: Uuid) -> sqlx::Result<bool> {
         .from(BINDINGS)
         .and_where(Expr::col("source_id").eq(source))
         .take();
-    let statement = Statement::select().expr(Expr::exists(bindings)).take();
+    let channels = super::channels::open()
+        .expr(Expr::val(1))
+        .and_where(Expr::col("source_id").eq(source))
+        .take();
+    let statement = Statement::select()
+        .expr(Expr::exists(bindings).or(Expr::exists(channels)))
+        .take();
     query_pool!(pool, statement, query_scalar_with, fetch_one)
 }
 
@@ -141,7 +147,7 @@ async fn locked_bindings(
     Ok(rows.into_iter().collect())
 }
 
-async fn set_statement_timeout(tx: &mut Transaction<'_>) -> sqlx::Result<()> {
+pub(super) async fn set_statement_timeout(tx: &mut Transaction<'_>) -> sqlx::Result<()> {
     // SQLite bounds lock waits on BEGIN IMMEDIATE via the pool's busy timeout.
     let Transaction::Postgres(tx) = tx else {
         return Ok(());

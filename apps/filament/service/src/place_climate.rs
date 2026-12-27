@@ -1,6 +1,8 @@
 //! Place sensors. Each device supplies one or more roles at a place. Only dryers accept meters.
 
+pub(crate) mod channels;
 mod projection;
+mod publication;
 mod source;
 mod store;
 
@@ -24,9 +26,12 @@ use crate::Failure;
 use crate::Mode;
 use crate::access::Admin;
 
+pub use channels::PlaceChannels;
 pub use projection::Sensors;
+pub use publication::PublisherBindings;
+pub(crate) use publication::dryer_scope;
 pub use source::Sources;
-pub(crate) use source::{MeterScope, MeterSource};
+pub(crate) use source::{Inputs, MeterScope, MeterSource};
 
 pub(crate) fn routes(sources: Sources) -> Router<AppState> {
     Router::new()
