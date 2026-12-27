@@ -32,7 +32,8 @@ struct RegisteredEntity {
 
 #[derive(Deserialize)]
 pub(super) struct State {
-    entity_id: String,
+    pub entity_id: String,
+    pub last_reported: Option<String>,
     state: String,
     attributes: Attributes,
 }
@@ -80,7 +81,7 @@ pub(super) struct Entity {
     pub id: String,
     name: String,
     pub kind: Kind,
-    state: String,
+    pub state: String,
     unit: Option<String>,
 }
 
@@ -153,19 +154,7 @@ impl DeviceReadings {
         if owner != device_id || entity.kind != kind {
             return None;
         }
-        let value = entity.state.trim().parse::<f64>().ok()?;
-        let (value, unit) = match (kind, entity.unit.as_deref()?) {
-            (Kind::Humidity, "%") if (0.0..=100.0).contains(&value) => (value, "%"),
-            (Kind::Temperature, unit @ ("°C" | "°F" | "K")) => (value, unit),
-            (Kind::Power, "W") => (value, "W"),
-            (Kind::Power, "kW") => (value * 1000.0, "W"),
-            (Kind::Power, "mW") => (value / 1000.0, "W"),
-            (Kind::Energy, "kWh") => (value, "kWh"),
-            (Kind::Energy, "Wh") => (value / 1000.0, "kWh"),
-            (Kind::Energy, "MWh") => (value * 1000.0, "kWh"),
-            _ => return None,
-        };
-        value.is_finite().then(|| (value, unit.to_owned()))
+        entity.measurement()
     }
 
     /// Preview a climate reading, but not a switch or power/energy meter.
@@ -190,6 +179,24 @@ impl DeviceReadings {
                 .as_str(),
             "on" | "off"
         )
+    }
+}
+
+impl Entity {
+    pub fn measurement(&self) -> Option<(f64, String)> {
+        let value = self.state.trim().parse::<f64>().ok()?;
+        let (value, unit) = match (self.kind, self.unit.as_deref()?) {
+            (Kind::Humidity, "%") if (0.0..=100.0).contains(&value) => (value, "%"),
+            (Kind::Temperature, unit @ ("°C" | "°F" | "K")) => (value, unit),
+            (Kind::Power, "W") => (value, "W"),
+            (Kind::Power, "kW") => (value * 1000.0, "W"),
+            (Kind::Power, "mW") => (value / 1000.0, "W"),
+            (Kind::Energy, "kWh") => (value, "kWh"),
+            (Kind::Energy, "Wh") => (value / 1000.0, "kWh"),
+            (Kind::Energy, "MWh") => (value * 1000.0, "kWh"),
+            _ => return None,
+        };
+        value.is_finite().then(|| (value, unit.to_owned()))
     }
 }
 
@@ -266,6 +273,14 @@ impl Registry {
 }
 
 impl State {
+    /// An absent classification is not evidence of a different capability.
+    pub fn missing_class(&self) -> bool {
+        self.entity_id.starts_with("sensor.")
+            && (self.attributes.device_class.is_none()
+                || (self.attributes.device_class.as_deref() == Some("energy")
+                    && self.attributes.state_class.is_none()))
+    }
+
     pub fn into_entity(self, label: Option<String>) -> Option<Entity> {
         let (domain, _) = self.entity_id.split_once('.')?;
         let kind = match (
