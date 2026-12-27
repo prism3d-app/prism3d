@@ -270,6 +270,34 @@ test("a retired binding is never replaced with a reading of the same name", asyn
   expect(previews()).toEqual([{ ...edit, archives: [{ ...rule, channels: [{ ...printer, revision: "new" }] }] }]);
 });
 
+test("removing a retired reading keeps the next selected reading checked through preview and save", async () => {
+  const previous = { ...rule, channels: [{ ...heater, revision: "retired" }, printer] };
+  const { api, element, previews, saves } = open({
+    ...data,
+    edit: { ...edit, archives: [previous] },
+    archive_options: { ...options, max_channels: 2 },
+  });
+  api.route(post, { body: archivePreview([previous], [rule]) });
+  await start();
+  await click("Selected readings");
+  const fan = "fan speed · Channel part · Device primary · Source printer · Generation installed · Binding now";
+  expect(box(fan).checked).toBe(true);
+  fireEvent.click(
+    box(
+      "temperature · Channel bed · Device primary · Source printer · Generation installed · Binding retired · Unavailable",
+    ),
+  );
+  await element.updateComplete;
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(box(fan).checked).toBe(true);
+  expect(screen.getAllByRole("checkbox", { checked: true })).toHaveLength(1);
+  await select("Keep readings", "Review limits", "Apply change");
+  await state("saved");
+  const expected = { ...edit, archives: [rule] };
+  expect(previews()).toEqual([expected]);
+  expect(saves()).toEqual([expected]);
+});
+
 test("a missing catalog choice can be cleared, never replaced without a decision", async () => {
   const { saves } = open({ ...configured, archive_options: { ...options, policies: [] } });
   await start();

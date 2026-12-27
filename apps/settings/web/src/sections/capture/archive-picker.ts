@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { repeat } from "lit/directives/repeat.js";
 import { type ArchivePicker, eligibleReadings } from "./archive-draft";
 import { type Outcome, outcomes, type Reading, readingKey, samePolicy } from "./archives";
 import { deviceLabel, readingLabel } from "./channels";
@@ -70,7 +71,7 @@ function readings(view: View, page: ArchivePicker) {
     <p class="quiet">Choose up to ${limit} in the order they should use the session limit.
       ${"machine" in editor.target ? "Temperature readings include their targets." : nothing}</p>
     ${missing.length ? html`<p role="alert" data-code="binding">Remove unavailable readings. A replacement binding is a new choice.</p>` : nothing}
-    ${[...missing, ...available.values()].map((item) => {
+    ${repeat([...missing, ...available.values()], readingKey, (item) => {
       const saved = selected.get(readingKey(item));
       const change = () => view.show({ ...page, channels: toggle(channels, saved ?? item) });
       return html`<label class="checkbox">
