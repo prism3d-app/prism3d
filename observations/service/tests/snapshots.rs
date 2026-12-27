@@ -290,10 +290,19 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> (Vec
     dryer::submit(owner, after.input).await;
     dryer::check_replay(owner, &[before, after]).await;
 
+    (reopen_cut(owner, first, &directory, image).await, archive)
+}
+
+async fn reopen_cut(
+    owner: &Observations,
+    first: Participant,
+    directory: &TempDir,
+    image: OwnerImage,
+) -> Vec<u8> {
     let key = point();
     let stale = first.grant(key, OwnerAction::Open(image));
     drop(first);
-    let rebound = participant(owner, &directory);
+    let rebound = participant(owner, directory);
     assert_eq!(
         rebound.port.open_image(&stale, key, image).await.err(),
         Some(SnapshotError::Forbidden)
@@ -304,7 +313,7 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> (Vec
         rebound.port.capture(&retry, key).await,
         Err(SnapshotError::ExportFailed)
     );
-    (copy_and_release(&rebound, image).await, archive)
+    copy_and_release(&rebound, image).await
 }
 
 async fn copy_and_release(owner: &Participant, image: OwnerImage) -> Vec<u8> {

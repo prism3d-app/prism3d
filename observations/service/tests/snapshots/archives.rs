@@ -485,15 +485,7 @@ async fn recover(db: &Observations, objects: &Objects) {
     archives.prepare(&plan()).await.unwrap();
     archives.stage(&chunk(0)).await.unwrap();
     archives.stage(&chunk(1)).await.unwrap();
-    for fault in [Fault::Short, Fault::Extra, Fault::Damaged] {
-        objects.0.lock().unwrap().fault = Some(fault);
-        assert!(matches!(
-            archives.finalize(id).await,
-            Err(ArchiveError::Chunk(_))
-        ));
-        assert!(inventory(db).await.is_empty());
-    }
-    objects.0.lock().unwrap().fault = None;
+    reject_damaged_frames(db, &archives, objects, id).await;
     let saved = check_publication(db, &archives, id).await;
     objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
     assert!(matches!(
@@ -508,6 +500,23 @@ async fn recover(db: &Observations, objects: &Objects) {
     for reference in saved.objects {
         assert!(db.released.values().any(|released| *released == reference));
     }
+}
+
+async fn reject_damaged_frames(
+    db: &Observations,
+    archives: &Archives<'_>,
+    objects: &Objects,
+    id: Uuid,
+) {
+    for fault in [Fault::Short, Fault::Extra, Fault::Damaged] {
+        objects.0.lock().unwrap().fault = Some(fault);
+        assert!(matches!(
+            archives.finalize(id).await,
+            Err(ArchiveError::Chunk(_))
+        ));
+        assert!(inventory(db).await.is_empty());
+    }
+    objects.0.lock().unwrap().fault = None;
 }
 
 async fn check_publication(db: &Observations, archives: &Archives<'_>, id: Uuid) -> Published {

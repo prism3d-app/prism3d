@@ -164,6 +164,24 @@ struct Digest {
 }
 
 impl Frame {
+    fn check_position(
+        &self,
+        id: Uuid,
+        index: usize,
+        resource: Resource,
+    ) -> Result<(), ArchiveError> {
+        self.key.check()?;
+        if self.key.archive != id
+            || usize::try_from(self.key.ordinal) != Ok(index)
+            || self.key.binding.resource != resource
+            || Uuid::from(self.key.binding.revision).is_nil()
+            || !(1..=MAX_BYTES as u64).contains(&self.content.bytes)
+        {
+            return Err(ArchiveError::Invalid);
+        }
+        Ok(())
+    }
+
     // Archive IDs are never reused. The ordinal and this derivation are
     // part of the v1 journal, not fresh random IDs on each recovery attempt.
     pub(super) fn request(self, location: LocationId) -> WriteRequest {
@@ -222,16 +240,7 @@ impl Plan {
             return Err(ArchiveError::Invalid);
         }
         for (index, frame) in self.frames.iter().enumerate() {
-            let key = frame.key;
-            key.check()?;
-            if key.archive != id
-                || usize::try_from(key.ordinal) != Ok(index)
-                || key.binding.resource != resource
-                || Uuid::from(key.binding.revision).is_nil()
-                || !(1..=MAX_BYTES as u64).contains(&frame.content.bytes)
-            {
-                return Err(ArchiveError::Invalid);
-            }
+            frame.check_position(id, index, resource)?;
         }
         Ok(id)
     }
