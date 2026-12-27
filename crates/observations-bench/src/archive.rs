@@ -1,5 +1,6 @@
 //! Time-indexed, independently readable gzip files, never a production archive format.
 
+pub(crate) mod bounds;
 mod codec;
 pub(crate) mod publication;
 
@@ -44,6 +45,12 @@ pub(crate) enum Error {
     ChildExit,
     #[error("unexpected manifest state after writer exit")]
     Publication,
+    #[error("selective archive read exceeded its time limit")]
+    Deadline,
+    #[error("selective archive reader exited without a result")]
+    ReaderClosed,
+    #[error("archive index exceeds the fixture limit")]
+    IndexTooLarge,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -62,6 +69,16 @@ struct Chunk {
 
 impl Manifest {
     fn select(&self, dir: &Path, range: Range<i64>) -> Result<(u64, usize, Vec<Sample>), Error> {
+        self.select_with(range, |index| {
+            Ok(self.format.read(&chunk_path(dir, index))?)
+        })
+    }
+
+    fn select_with(
+        &self,
+        range: Range<i64>,
+        mut read: impl FnMut(usize) -> Result<Vec<Sample>, Error>,
+    ) -> Result<(u64, usize, Vec<Sample>), Error> {
         let mut bytes = 0;
         let mut chunks = 0;
         let mut rows = Vec::new();
@@ -70,8 +87,7 @@ impl Manifest {
                 bytes += chunk.bytes;
                 chunks += 1;
                 rows.extend(
-                    self.format
-                        .read(&chunk_path(dir, index))?
+                    read(index)?
                         .into_iter()
                         .filter(|row| range.contains(&row.second)),
                 );
@@ -108,12 +124,7 @@ fn variant(
     let manifest_bytes = write_manifest(&path, &serde_json::to_vec(&manifest)?)?;
     let write = timer.elapsed();
 
-    let start = match workload {
-        // Include the outage edge in the selective query.
-        Workload::Dryer => OUTAGE - 60,
-        Workload::Idle | Workload::LongPrint | Workload::Fleet => manifest.range.start + 123,
-    };
-    let range = start..start + TEN_MINUTES;
+    let range = selection(workload, manifest.range.start);
     let timer = Instant::now();
     let reopened: Manifest = serde_json::from_reader(BufReader::new(File::open(&path)?))?;
     let (select_bytes, files, selected) = reopened.select(dir.path(), range.clone())?;
@@ -145,6 +156,15 @@ fn variant(
         recovered
     ))?;
     Ok(())
+}
+
+fn selection(workload: Workload, session_start: i64) -> Range<i64> {
+    let start = match workload {
+        // Include the outage edge in the selective query.
+        Workload::Dryer => OUTAGE - 60,
+        Workload::Idle | Workload::LongPrint | Workload::Fleet => session_start + 123,
+    };
+    start..start + TEN_MINUTES
 }
 
 fn write_chunks(

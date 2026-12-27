@@ -1,5 +1,6 @@
 //! Writer, concurrent range reader and file-size measurements for disposable SQLite.
 
+pub(crate) mod churn;
 mod tier;
 
 use std::fs;
@@ -44,6 +45,34 @@ impl Plan {
             Self::Tiered => Layout::Samples,
         }
     }
+
+    fn create(self, path: &Path) -> rusqlite::Result<rusqlite::Connection> {
+        let db = sqlite::create(path, self.incoming())?;
+        if let Self::Tiered = self {
+            tier::create(&db)?;
+        }
+        Ok(db)
+    }
+
+    fn probe(
+        self,
+        db: &rusqlite::Connection,
+        workload: Workload,
+        window: Window,
+        end: i64,
+    ) -> rusqlite::Result<Probe> {
+        let start = Instant::now();
+        let points = match self {
+            Self::Uniform(table) => sqlite::read(db, table, workload, window, end)?,
+            Self::Tiered => sqlite::read_chart(db, tier::READ, workload, window, end)?,
+        };
+        Ok(Probe {
+            end,
+            window,
+            elapsed: start..Instant::now(),
+            points,
+        })
+    }
 }
 
 #[derive(Debug, Error)]
@@ -64,6 +93,16 @@ pub(crate) enum Error {
     WrongPruneCount(&'static str),
     #[error("SQLite checkpoint could not truncate the WAL")]
     CheckpointBusy,
+    #[error("SQLite maintenance worker panicked")]
+    MaintenancePanic,
+    #[error("{0}: graph retention or outage markers differed from the fixture")]
+    WrongRetention(&'static str),
+    #[error("large WAL fixture did not exit with uncommitted frames")]
+    WalChild,
+    #[error("large WAL recovery fixture was smaller than 64 MiB")]
+    WalRecovery,
+    #[error("SQLite WAL still occupies space after truncate checkpoint")]
+    WalNotTruncated,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -126,10 +165,7 @@ pub(crate) fn run(workload: Workload, plan: Option<Plan>) -> Result<(), Error> {
 fn variant(workload: Workload, layout: Plan) -> Result<Vec<Vec<Point>>, Error> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("graph.db");
-    let mut db = sqlite::create(&path, layout.incoming())?;
-    if let Plan::Tiered = layout {
-        tier::create(&db)?;
-    }
+    let mut db = layout.create(&path)?;
     let (ingest, probes) = thread::scope(|scope| {
         let (send, receive) = sync_channel(0);
         let reader = scope.spawn(|| range_reader(&path, layout, workload, receive));
@@ -237,17 +273,7 @@ fn range_reader(
     for (index, end) in probes.into_iter().enumerate() {
         // Rotate first read so the long range is not always warmed by the short one.
         for window in [Window::ALL[index % 2], Window::ALL[(index + 1) % 2]] {
-            let start = Instant::now();
-            let points = match layout {
-                Plan::Uniform(table) => sqlite::read(&db, table, workload, window, end)?,
-                Plan::Tiered => sqlite::read_chart(&db, tier::READ, workload, window, end)?,
-            };
-            results.push(Probe {
-                end,
-                window,
-                elapsed: start..Instant::now(),
-                points,
-            });
+            results.push(layout.probe(&db, workload, window, end)?);
         }
     }
     Ok(results)
@@ -281,14 +307,19 @@ fn prune(db: &mut rusqlite::Connection, layout: Plan) -> rusqlite::Result<(usize
     let mut removed = 0;
     for hour in 0..DAY / HOUR {
         let tx = db.transaction()?;
-        let bounds = [hour * HOUR, (hour + 1) * HOUR];
-        removed += tx.execute("DELETE FROM graph WHERE t >= ?1 AND t < ?2", bounds)?;
-        if let Plan::Tiered = layout {
-            removed += tx.execute("DELETE FROM minutes WHERE t >= ?1 AND t < ?2", bounds)?;
-        }
+        removed += prune_hour(&tx, layout, hour * HOUR)?;
         tx.commit()?;
     }
     Ok((removed, started.elapsed()))
+}
+
+fn prune_hour(tx: &rusqlite::Transaction<'_>, layout: Plan, start: i64) -> rusqlite::Result<usize> {
+    let bounds = [start, start + HOUR];
+    let mut removed = tx.execute("DELETE FROM graph WHERE t >= ?1 AND t < ?2", bounds)?;
+    if let Plan::Tiered = layout {
+        removed += tx.execute("DELETE FROM minutes WHERE t >= ?1 AND t < ?2", bounds)?;
+    }
+    Ok(removed)
 }
 
 fn checkpoint(db: &rusqlite::Connection) -> Result<Duration, Error> {

@@ -143,6 +143,32 @@ fn archive_reports_full_and_selective_record_counts_and_the_recovered_next_file(
 }
 
 #[test]
+fn bounded_reads_keep_the_outage_and_an_unfinished_chunk_never_publishes_a_session() {
+    let out = String::from_utf8(run(&["archive-bounds", "dryer-outage"]).stdout).unwrap();
+    let trials = rows(&out, "archive_bounds");
+    assert_eq!(trials.len(), 4);
+    for format in ["jsonl-gzip", "fixed16-gzip"] {
+        // The outage begins at 03:02 and ends at 03:40. Full frames include
+        // two minutes of readings before it and, for the hour, 20 after it.
+        for (width, chunks, decoded, prefix) in [(600, 2, 18, 160), (3600, 1, 178, 960)] {
+            let row = trials
+                .iter()
+                .find(|row| row[1] == format && number(row[2]) == width)
+                .unwrap();
+            assert_eq!(row[0], "dryer-outage");
+            assert_eq!((number(row[4]), number(row[5])), (chunks, 10));
+            // Two unavailable readings in the ten-minute selection.
+            assert_eq!(number(row[6]), 2);
+            if format == "fixed16-gzip" {
+                assert_eq!(number(row[7]), decoded * 16);
+            }
+            assert_eq!((number(row[10]), number(row[12])), (prefix, 0));
+            assert!(number(row[11]) > 0);
+        }
+    }
+}
+
+#[test]
 fn only_a_published_manifest_exposes_the_verified_dryer_session_after_writer_exit() {
     let out = String::from_utf8(run(&["archive-recovery", "dryer-outage"]).stdout).unwrap();
     let trials = rows(&out, "archive_recovery");

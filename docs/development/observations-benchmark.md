@@ -5,6 +5,63 @@ and [ADR 0013](../adr/0013-sampled-readings.md). It does not install a backend,
 run a workshop, read credentials, or connect to a printer or Home Assistant.
 The workloads are **generated approximations**, not captures from equipment.
 
+## Recovery and capacity
+
+The [SQLite churn trial](observations-sqlite-churn.md) compares a rolling
+week of indexed samples with background compaction, delayed first delivery,
+two readers and pruning. It also interrupts a writer with a 72 MB WAL.
+Use `sqlite-churn` for this test, not the original inline `sqlite` replay.
+
+The [PostgreSQL trial](observations-postgres-trial.md) compares the indexed
+and age-tiered layouts under concurrent chart queries and verifies the
+retained inventory after interrupting the server. It uses a dedicated,
+network-disabled container per layout. The [earlier PostgreSQL
+replay](#separate-disposable-postgresql-replay) does not exercise those paths.
+
+The [ordered dryer trial](observations-detector-trial.md) exercises the
+actual Observations and Filament owners independently with the same trace.
+It supersedes the small SQLite replay below for detector sizing. The
+[bounded archive trial](#bounded-selective-reads-and-unfinished-chunks)
+tests a different failure boundary: file publication, not detector replay.
+Neither a graph bucket nor a partially written archive can replace pending
+detector inputs.
+
+### Software-only acceptance
+
+Reproducible local or container runs with [generated fixtures](#generated-workloads-and-semantics)
+and disposable stores are sufficient for [#1061](https://github.com/prism3d-app/prism3d/issues/1061)
+and [#612](https://github.com/prism3d-app/prism3d/issues/612).
+[#478](https://github.com/prism3d-app/prism3d/issues/478) links these
+measurements for release planning. There is no physical validation step
+for Observations, including at release.
+
+Record the revision, software versions, filesystem, resource limits,
+concurrent load and cache treatment with the results. Keep timing and
+memory output with the CSV. Report failed or skipped runs, read/write
+overlap and peak database and WAL sizes. A fresh process or cache hint
+does not prove a cold device read. Test managed Storage recovery separately
+from file decoding.
+
+### Optional offline build
+
+The standalone benchmark can be prepared for offline use without copying
+the whole workspace. From a clean revision, on a connected build machine:
+
+```sh
+cargo package --locked --no-verify -p observations-bench
+bundle=$(mktemp -d)
+tar -xf target/package/observations-bench-0.1.0.crate -C "$bundle" --strip-components=1
+cd "$bundle"
+mkdir .cargo
+cargo vendor --locked vendor > .cargo/config.toml
+```
+
+Use that directory, including `.cargo`, outside any Cargo workspace,
+locally or in an isolated container. With the Rust toolchain, a C compiler and
+build tools installed, run `cargo test --locked --offline --release` there.
+Use the resulting `target/release/observations-bench` for the commands
+below. The owner integration tests still require the repository checkout.
+
 ## Printer recorder and retirement trial
 
 Run the [opt-in owner trial](../../observations/service/tests/capture/workload.rs)
@@ -44,8 +101,8 @@ indexes, not peak disk or WAL. Initial sizes were 96 KiB (SQLite, 120 KiB
 for fleet) and 312 KiB (PostgreSQL). No database shrank on row removal;
 the fleet retirement records added 4 KiB and 56 KiB respectively. The
 trial verifies actual row deletion, not filesystem space returned. Active
-generations still need their retry receipts. Longer runs, including hardware
-and concurrent storage measurements, remain with #612.
+generations still need their retry receipts. See the [SQLite](observations-sqlite-churn.md)
+and [PostgreSQL](observations-postgres-trial.md) trials for concurrent reads.
 
 ## Reproduce
 
@@ -64,6 +121,8 @@ mkdir -p target/observations-evidence
     > target/observations-evidence/archive.csv 2> target/observations-evidence/archive.time
 /usr/bin/time -l target/release/observations-bench archive-recovery \
     > target/observations-evidence/archive-recovery.csv 2> target/observations-evidence/archive-recovery.time
+/usr/bin/time -l target/release/observations-bench archive-bounds \
+    > target/observations-evidence/archive-bounds.csv 2> target/observations-evidence/archive-bounds.time
 cargo test --locked -p observations-bench
 cargo fmt --check -p observations-bench
 cargo clippy --locked -p observations-bench --all-targets -- -D warnings
@@ -103,7 +162,7 @@ only on a private Unix socket inside the container and `--rm` discards its data.
 target/release/observations-bench postgres-sql > target/observations-evidence/postgres.sql
 docker --host unix:///var/run/docker.sock run --pull=never --rm -i --network none \
     --user postgres --entrypoint sh \
-    postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67 -ec '
+    postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 -ec '
         scratch=$(mktemp -d /var/lib/postgresql/data/observations.XXXXXX)
         initdb -D "$scratch/db" --no-locale -A trust >&2
         pg_ctl -D "$scratch/db" -l "$scratch/server.log" -w start \
@@ -211,9 +270,7 @@ Apple AP1024Z SSD. Rust 1.99.1 (`58cf8f9c3`) used the locked `rusqlite` 0.43.0
 (bundled SQLite 3.54.1) and `flate2` 1.1.11 (`miniz_oxide` 0.9.1). PostgreSQL
 17.12 ran separately on the same host in OrbStack's Linux arm64 VM (Docker
 29.8.2, Btrfs-backed VM volume, `fsync` and `synchronous_commit` on).
-**Neither is a representative workshop ARM/storage measurement**: no
-low-power target, SD/eMMC, or deployment-class SSD was measured. No real traces
-were available for this slice.
+The measurements describe these environments and generated inputs only.
 
 Values separated by `/` below are **indexed samples / 60-second buckets**.
 MiB are binary units. CSV and process metrics from the local run are in
@@ -372,34 +429,87 @@ committed inventory before reporting completion or reclaiming bytes.
 This measures process exit with the OS page cache intact, not cold storage,
 directory sync, power loss, a concurrent reader during rename, or a managed
 Storage write and owner database commit. It does not test resuming an active
-chunk, automatic salvage, remote storage, or representative workshop hardware.
+chunk, automatic salvage or remote storage.
 
-## Direction for the next slice
+## Bounded selective reads and unfinished chunks
 
-- Start [#613](https://github.com/prism3d-app/prism3d/issues/613) with indexed
-  samples. Retest dense-only compaction outside the ingest transaction before
-  enabling it by default. Measure paced writes, late arrivals, sustained churn,
-  multi-reader latency and byte limits with headroom for WAL and pruning.
-- Budget ordered recovery inputs separately as required in ADR 0013. For a
-  15-second power input, **24 h is 5,760 values per meter** at uninterrupted
-  cadence before outage, reconnect or retry events. Test at least 24 h of cursor
-  lag and an expired-cursor case, size time *and* bytes at the expected meter
-  count, and exercise Filament's committed cursor/session flow. A graph average
-  must never substitute for missing input.
-- Keep independently decodable archive chunks on the shortlist. Ten-minute
-  files narrow the interruption boundary (at full print cadence, 2,400 records
-  instead of 14,400) and reduced bytes for the chosen selective print query,
-  but meant 180 rather than 30 files. The fixed-width representation decoded
-  the dense print faster, but gzip JSONL was slightly smaller. Test both with a
-  time limit and a hard decoded-byte limit, real traces, cold media, and failure
-  during an active chunk. Do not pick a container or archive default
-  from this run.
+`archive-bounds` runs the same ten-minute queries as `archive` on freshly
+written files. It requests `F_NOCACHE` on each write and read on macOS. On
+Linux it requests `POSIX_FADV_DONTNEED` after syncing each file. Other
+platforms report `none`. These hints affect only the disposable files.
+This is a **cold-read proxy**, not proof that pages were evicted or that
+controller, network or device caches were cold.
 
-Before closing [#612](https://github.com/prism3d-app/prism3d/issues/612), repeat
-on representative small ARM hardware and deployed storage, use approved traces
-or calibrate the generator, and measure large-WAL recovery, true cold/selective
-reads and managed archive recovery. The PostgreSQL replay still needs a tier
-comparison, concurrent reads, server memory and recovery evidence. Representative hardware
-is not a prerequisite for starting #613. These results inform [#96](https://github.com/prism3d-app/prism3d/issues/96)
-and [#543](https://github.com/prism3d-app/prism3d/issues/543); they do not select
-production limits or a different engine.
+One two-second deadline covers starting a reader thread, reopening the
+index, reading and decoding **all** intersecting frames and returning the
+result. A timeout fails the command rather than waiting for the worker.
+The index has a separate 64 KiB limit. The request permits at most 1 MiB of
+decompressed frame data before filtering, not 1 MiB per frame. One extra
+byte detects overflow. These are experiment limits, not memory or latency
+guarantees for a service. The benchmark compares the selected timestamps,
+series, values and unavailable markers with the generated input and checks
+the source and unit metadata. It does not time the comparison.
+
+Five release runs on 2026-12-27, Apple M5 Pro, macOS 27.0.1, local APFS,
+Rust 1.99.1, `flate2` 1.1.11. Other builds shared this machine. Bytes read
+include the index, not filesystem allocation. Each print query returned
+2,400 records and each dryer query returned ten, including both outage
+markers. All 40 reads completed within the bounds. The large variation is
+why these timings are not a basis for a production timeout.
+
+| Session | Encoding | Minutes | Frames read | Bytes read | Decoded bytes | Median ms (min–max) | Unfinished bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Print | JSONL/gzip | 10 | 2 | 26,156 | 198,570 | 2.380 (1.615–4.651) | 3,629 |
+| Print | JSONL/gzip | 60 | 1 | 46,727 | 595,770 | 3.183 (2.241–5.702) | 21,276 |
+| Print | fixed16/gzip | 10 | 2 | 25,375 | 76,800 | 1.685 (1.369–6.871) | 3,767 |
+| Print | fixed16/gzip | 60 | 1 | 46,080 | 230,400 | 2.500 (1.690–11.564) | 21,469 |
+| Dryer | JSONL/gzip | 10 | 2 | 2,944 | 748 | 1.953 (1.361–22.138) | 222 |
+| Dryer | JSONL/gzip | 60 | 1 | 1,430 | 7,358 | 0.865 (0.713–2.263) | 917 |
+| Dryer | fixed16/gzip | 10 | 2 | 2,912 | 288 | 1.102 (1.040–4.611) | 189 |
+| Dryer | fixed16/gzip | 60 | 1 | 1,334 | 2,848 | 1.571 (0.817–3.679) | 800 |
+
+The last column comes from a separate child process per row. It syncs two
+complete frames, flushes and syncs half the third interval **without**
+finishing the gzip stream, then exits without running destructors. On
+reopen, all 40 incomplete frames failed with unexpected EOF. No index was
+published. The first two frames matched the fixture exactly: 4,800 or
+28,800 print rows and 160 or 960 dryer rows at ten or sixty minutes. Only
+the benchmark knows the intended prefix. This does not establish automatic
+salvage, power-loss safety, a managed Storage commit or a complete archive.
+
+An offline release run of the same crate in a local Linux arm64 VM
+(OrbStack 7.2.12 kernel, Rust 1.99.1) also verified all eight cases using
+`fadvise-dontneed`, with matching byte and row counts. The VM exercises
+the Linux path on the same host.
+
+For [#620](https://github.com/prism3d-app/prism3d/issues/620), start with
+independent frames capped by **both** elapsed time and decoded bytes.
+Compare ten minutes for dense print streams with an hour for sparse
+dryers: the shorter print frames cut selective transfer by about 44%,
+but the larger dryer index alone can outweigh the saved frame bytes.
+For [#96](https://github.com/prism3d-app/prism3d/issues/96), page larger
+requests rather than resetting the byte or time budget per chunk. The
+fixed records here represent scaled fixture integers and whole seconds;
+they are **not** a lossless encoding of arbitrary production timestamps,
+values, targets and quality. See [full-record measurements](observations-archive-chunks.md#evidence)
+for the owner codec and its per-frame limits.
+
+## Recommendations
+
+- Keep indexed samples as the default. In the [SQLite fleet trial](observations-sqlite-churn.md#implications)
+  background compaction saved 40% of the checkpointed database and lowered
+  weekly read p95 during ingestion, but increased foreground write time.
+  Test a bounded maintenance queue on paced input before enabling it. Keep
+  late arrivals separate from sealed summaries and do not infer order or
+  sub-minute gap boundaries from counts.
+- Budget ordered recovery by age and bytes. [One meter with a reconnect
+  burst](observations-detector-trial.md) needed 6,169 pending pairs in the
+  last 24 hours, more than a 5,760-row steady-cadence allowance. Repeat
+  with the expected meter count and the eventual cross-owner adapter.
+- Apply the [bounded read](#bounded-selective-reads-and-unfinished-chunks)
+  budget across all selected frames. Managed archive publication and
+  recovery belong to [#620](https://github.com/prism3d-app/prism3d/issues/620).
+
+These results inform [#96](https://github.com/prism3d-app/prism3d/issues/96)
+and [#543](https://github.com/prism3d-app/prism3d/issues/543); they do not
+select production limits or a different engine.

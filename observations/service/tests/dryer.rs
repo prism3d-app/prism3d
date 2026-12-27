@@ -1,3 +1,6 @@
+#[path = "dryer/trial.rs"]
+mod trial;
+
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
 use chrono::{DateTime, Utc};

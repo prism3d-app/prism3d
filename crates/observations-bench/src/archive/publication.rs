@@ -1,4 +1,4 @@
-//! Stop a writer on either side of a same-directory manifest rename.
+//! Stop a writer mid-frame or on either side of a same-directory manifest rename.
 
 use std::fs;
 use std::ops::Range;
@@ -11,14 +11,16 @@ use crate::report;
 use crate::workload::{Sample, Workload};
 
 use super::{
-    Codec, Error, FORMATS, INDEX, Manifest, WIDTHS, build_index, chunk_path, write_chunks,
-    write_manifest,
+    Codec, Error, FORMATS, INDEX, Manifest, WIDTHS, build_index, chunk_path, codec, cut,
+    write_chunks, write_manifest,
 };
 
 const CAPTURE: &str = "capture";
 const PENDING: &str = "index.pending";
 // Distinguish a deliberate exit without Rust cleanup from success or an I/O failure.
 const INTERRUPTED: i32 = 78;
+// The third frame is nonempty for both sessions at both widths.
+const ACTIVE: usize = 2;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Point {
@@ -84,6 +86,9 @@ pub(crate) fn child(name: &str, format: &str, width: &str, point: &str) -> Resul
     let trial = variants(workload, workload.session().ok_or(Error::Trial)?)
         .find(|trial| trial.format.name() == format && trial.width.to_string() == width)
         .ok_or(Error::Trial)?;
+    if point == "active" {
+        return trial.interrupt_frame();
+    }
     let point = Point::ALL
         .into_iter()
         .find(|candidate| candidate.name() == point)
@@ -113,21 +118,41 @@ pub(crate) fn child(name: &str, format: &str, width: &str, point: &str) -> Resul
 }
 
 impl Trial {
-    fn replay(&self, point: Point, source: &[Sample]) -> Result<(), Error> {
-        let dir = tempfile::tempdir()?;
+    fn interrupt_frame(&self) -> Result<(), Error> {
+        let dir = Path::new(CAPTURE);
+        fs::create_dir(dir)?;
+        let mut start = self.range.start;
+        for index in 0..ACTIVE {
+            let rows = self.workload.samples(start..start + self.width);
+            self.format.write(&chunk_path(dir, index), &rows)?;
+            start += self.width;
+        }
+        let rows = self.workload.samples(start..start + self.width / 2);
+        let _unfinished = self.format.open_chunk(&chunk_path(dir, ACTIVE), &rows)?;
+        // process::exit skips GzEncoder::drop, so there is no valid gzip trailer.
+        exit(INTERRUPTED)
+    }
+
+    fn launch(&self, dir: &Path, point: &str) -> Result<(), Error> {
         let status = Command::new(std::env::current_exe()?)
-            .current_dir(dir.path())
+            .current_dir(dir)
             .args([
                 "archive-child",
                 self.workload.name(),
                 self.format.name(),
                 &self.width.to_string(),
-                point.name(),
+                point,
             ])
             .status()?;
         if status.code() != Some(INTERRUPTED) {
             return Err(Error::ChildExit);
         }
+        Ok(())
+    }
+
+    fn replay(&self, point: Point, source: &[Sample]) -> Result<(), Error> {
+        let dir = tempfile::tempdir()?;
+        self.launch(dir.path(), point.name())?;
         let capture = dir.path().join(CAPTURE);
         let timer = Instant::now();
         let expected = build_index(
@@ -158,6 +183,52 @@ impl Trial {
             ms(verify)
         ))?;
         Ok(())
+    }
+}
+
+/// Audit the known fixture prefix. No published inventory means no complete session.
+pub(super) fn unfinished(
+    workload: Workload,
+    format: Codec,
+    width: i64,
+    source: &[Sample],
+) -> Result<(usize, u64), Error> {
+    let dir = tempfile::tempdir()?;
+    let trial = Trial {
+        workload,
+        range: workload.session().ok_or(Error::Trial)?,
+        format,
+        width,
+    };
+    trial.launch(dir.path(), "active")?;
+    verify_unfinished(&dir.path().join(CAPTURE), &trial, source)
+}
+
+fn verify_unfinished(
+    capture: &Path,
+    trial: &Trial,
+    source: &[Sample],
+) -> Result<(usize, u64), Error> {
+    if capture.join(INDEX).try_exists()? || capture.join(PENDING).try_exists()? {
+        return Err(Error::Publication);
+    }
+    let mut verified = 0;
+    let mut start = trial.range.start;
+    for index in 0..ACTIVE {
+        let rows = trial.format.read(&chunk_path(capture, index))?;
+        if rows != cut(source, start..start + trial.width) {
+            return Err(Error::DifferentReadback("prefix before active chunk"));
+        }
+        verified += rows.len();
+        start += trial.width;
+    }
+    let active = chunk_path(capture, ACTIVE);
+    let bytes = fs::metadata(&active)?.len();
+    match trial.format.read(&active) {
+        Err(codec::Error::Io(e)) if bytes > 0 && e.kind() == std::io::ErrorKind::UnexpectedEof => {
+            Ok((verified, bytes))
+        }
+        _ => Err(Error::Truncation),
     }
 }
 
@@ -197,6 +268,39 @@ fn inspect(
 mod tests {
     use super::*;
     use crate::archive::Chunk;
+
+    #[test]
+    fn interruption_evidence_requires_the_right_prefix_and_an_unfinished_frame() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path();
+        let trial = Trial {
+            workload: Workload::Dryer,
+            range: 0..1800,
+            format: Codec::FixedLe,
+            width: 600,
+        };
+        let rows = trial.workload.samples(trial.range.clone());
+        for (i, start) in [0, 600, 1200].into_iter().enumerate() {
+            trial
+                .format
+                .write(&chunk_path(path, i), cut(&rows, start..start + 600))
+                .unwrap();
+        }
+        // A cleanly closed third frame would make this an invalid crash trial.
+        assert!(matches!(
+            verify_unfinished(path, &trial, &rows),
+            Err(Error::Truncation)
+        ));
+        assert!(matches!(
+            verify_unfinished(path, &trial, &rows[1..]),
+            Err(Error::DifferentReadback(_))
+        ));
+        fs::write(path.join(INDEX), []).unwrap();
+        assert!(matches!(
+            verify_unfinished(path, &trial, &rows),
+            Err(Error::Publication)
+        ));
+    }
 
     #[test]
     fn final_name_does_not_make_a_partial_or_wrong_manifest_valid() {
