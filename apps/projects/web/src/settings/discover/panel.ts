@@ -173,7 +173,7 @@ export class DiscoverPanel {
 }
 
 function hostedSetup(id: string) {
-  return html`<p class="quiet"><span id=${id}>Projects can’t access the encryption key for hosted search.
+  return html`<p class="quiet" role="note"><span id=${id}>Projects can’t access the encryption key for hosted search.
     Ask the workshop operator to restore access before adding a provider.</span>
     ${cardHelp("hosted-search-setup", "Restore hosted search")}</p>`;
 }

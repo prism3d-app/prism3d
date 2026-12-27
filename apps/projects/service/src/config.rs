@@ -7,7 +7,7 @@ use crate::vault::Vault;
 
 pub struct Config {
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    pub(crate) connectors: Option<crate::connectors::Files>,
+    pub(crate) connectors: Option<crate::connectors::Mount>,
     pub(crate) builtin: Vec<communities::Entry>,
     pub(crate) vault: Option<Vault>,
     pub(crate) searxng: bool,
@@ -51,7 +51,7 @@ impl Config {
         secrets: PathBuf,
         origin: Option<String>,
     ) -> Self {
-        self.connectors = Some(crate::connectors::Files {
+        self.connectors = Some(crate::connectors::Mount {
             private,
             secrets,
             origin,

@@ -123,7 +123,7 @@ async fn community_consent_uses_the_registered_origin_even_when_search_key_is_da
         .unwrap();
     let config = Config::default().with_connector_files(
         std::fs::File::open(dir.path()).unwrap(),
-        mount.path().into(),
+        mount.path().canonicalize().unwrap(),
         Some("https://workshop.example/".into()),
     );
     let server = Discover::configured(&db.database, config).await;

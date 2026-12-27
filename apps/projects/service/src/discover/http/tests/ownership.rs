@@ -14,10 +14,12 @@ async fn personal_keys_survive_restart_and_a_missing_key_requires_the_original()
     let restart = || async {
         let config = Config::default().with_connector_files(
             std::fs::File::open(dir.path()).unwrap(),
-            mount.path().into(),
+            mount.path().canonicalize().unwrap(),
             None,
         );
-        let (config, _) = crate::connectors::initialize(config, &db.pool).await;
+        let (config, _) = crate::connectors::initialize(config, &db.pool)
+            .await
+            .unwrap();
         ApiClient::start(&db.pool, config.vault.map(Arc::new)).await
     };
     let first = restart().await;
@@ -50,6 +52,14 @@ async fn personal_keys_survive_restart_and_a_missing_key_requires_the_original()
     tokio::fs::rename(backup, mount.path().join("discover.key"))
         .await
         .unwrap();
+    // An explicitly present but damaged private key must not silently switch sources.
+    tokio::fs::write(&key, b"broken").await.unwrap();
+    let damaged = restart().await;
+    assert_eq!(
+        damaged.settings(PROFILE).await["credentials_available"],
+        false
+    );
+    tokio::fs::remove_file(&key).await.unwrap();
     let restored = restart().await;
     assert_eq!(restored.test("brave").await, StatusCode::NO_CONTENT);
     assert_eq!(restored.test("tavily").await, StatusCode::NO_CONTENT);

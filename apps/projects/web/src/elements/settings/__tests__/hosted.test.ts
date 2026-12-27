@@ -204,13 +204,15 @@ test("canceling a replacement returns focus to Manage without writing the draft"
 test("missing encryption explains disabled Add and links to hosted search recovery", async () => {
   const view = place();
   view.route("GET", settingsPath, braveSettings({ ...brave, has_api_key: false, checked_at: null }, false));
-  await screen.findByRole("group", { name: "Brave Search" });
+  const recovery = await screen.findByRole("note");
+  const guide = within(recovery).getByRole("button", { name: "Restore hosted search" });
   for (const name of ["Brave Search", "Tavily"]) {
     const add = row(name).getByRole("button", { name: "Add", description: /.+/ });
     expect(add).toHaveProperty("disabled", true);
+    const explanation = document.getElementById(add.getAttribute("aria-describedby") ?? "");
+    expect(recovery.contains(explanation)).toBe(true);
   }
   expect(row("SearXNG").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false);
-  const guide = screen.getByRole("button", { name: "Restore hosted search" });
   expect(openSetupGuide(view.tagged, guide)).toEqual(["projects.search-providers#restore-hosted-search"]);
 });
 

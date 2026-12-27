@@ -213,7 +213,7 @@ pub async fn start_database(
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
-    let (config, registration) = connectors::initialize(config, &pool).await;
+    let (config, registration) = connectors::initialize(config, &pool).await?;
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     let registration = None;
     let local = library::Library::new(pool.clone(), &config);

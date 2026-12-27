@@ -6,16 +6,41 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
-use prism3d_storage::{registry::publish_new_file, regular_file};
+use prism3d_storage::registry::{deployment::secret_directory, publish_new_file};
+use prism3d_storage::regular_file;
 
 use crate::community::{self, Registration};
 use crate::vault::Vault;
-use crate::{Config, Pool, discover};
+use crate::{Config, Pool, StartError, discover};
 
-pub(crate) struct Files {
+pub(crate) struct Mount {
     pub(crate) private: File,
     pub(crate) secrets: PathBuf,
     pub(crate) origin: Option<String>,
+}
+
+struct Files {
+    private: File,
+    secrets: Option<File>,
+    origin: Option<String>,
+}
+
+impl Mount {
+    fn pin(self) -> Files {
+        let secrets = match secret_directory(&self.secrets) {
+            Ok(dir) => Some(dir),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+            Err(error) => {
+                tracing::warn!(%error, "Could not open the optional connector mount");
+                None
+            }
+        };
+        Files {
+            private: self.private,
+            secrets,
+            origin: self.origin,
+        }
+    }
 }
 
 const SEARCH: &str = "discover.key";
@@ -23,16 +48,22 @@ const COMMUNITY: &str = "community.key";
 // Standard base64 for the vault's 32 bytes, excluding the optional line ending.
 const KEY_LENGTH: u16 = 44;
 
-pub(crate) async fn initialize(mut config: Config, pool: &Pool) -> (Config, Option<Registration>) {
-    let Some(files) = config.connectors.take() else {
-        return (config, None);
+pub(crate) async fn initialize(
+    mut config: Config,
+    pool: &Pool,
+) -> Result<(Config, Option<Registration>), StartError> {
+    let Some(mount) = config.connectors.take() else {
+        return Ok((config, None));
     };
-    let (search, grants) = tokio::join!(
+    // Treat an unknown inventory like the other startup database checks: let
+    // the supervisor retry rather than serving indefinitely without credentials.
+    let (search, grants) = tokio::try_join!(
         discover::has_credentials(pool),
         community::has_credentials(pool)
-    );
-    // A failed inventory must never be treated as an empty database.
+    )
+    .map_err(StartError::VerifyDatabase)?;
     let loaded = tokio::task::spawn_blocking(move || {
+        let files = mount.pin();
         let vault = match files.key(SEARCH, search) {
             Ok(vault) => Some(vault),
             Err(error) => {
@@ -50,19 +81,17 @@ pub(crate) async fn initialize(mut config: Config, pool: &Pool) -> (Config, Opti
     match loaded {
         Ok((vault, registration)) => {
             config.vault = vault;
-            (config, registration)
+            Ok((config, registration))
         }
         Err(error) => {
             tracing::error!(%error, "Could not initialize Projects connectors");
-            (config, None)
+            Ok((config, None))
         }
     }
 }
 
 #[derive(Debug, thiserror::Error)]
 enum Error {
-    #[error("could not check for existing credentials")]
-    Inventory(#[from] sqlx::Error),
     #[error("could not access the private connector files")]
     Files(#[from] io::Error),
     #[error("restore the original key for existing credentials")]
@@ -76,8 +105,7 @@ enum Error {
 }
 
 impl Files {
-    fn key(&self, name: &str, saved: Result<bool, sqlx::Error>) -> Result<Vault, Error> {
-        let saved = saved?;
+    fn key(&self, name: &str, saved: bool) -> Result<Vault, Error> {
         let encoded = match regular_file(&self.private, name.as_ref()) {
             Ok(file) => {
                 if file.metadata()?.permissions().mode() & 0o077 != 0 {
@@ -102,7 +130,7 @@ impl Files {
 
     fn registration(
         &self,
-        grants: Result<bool, sqlx::Error>,
+        grants: bool,
         search: Option<&Vault>,
     ) -> Result<Option<Registration>, Error> {
         let id = self.secret("client-id", 256)?;
@@ -119,9 +147,11 @@ impl Files {
             .ok_or(Error::Registration)
     }
 
-    // Only the trusted, read-only deployment mount uses projected Secret symlinks.
     fn secret(&self, name: &str, limit: u16) -> io::Result<Option<String>> {
-        match File::open(self.secrets.join(name)) {
+        let Some(dir) = &self.secrets else {
+            return Ok(None);
+        };
+        match regular_file(dir, name.as_ref()) {
             Ok(file) => read_line(file, limit).map(Some),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(error) => Err(error),
@@ -130,9 +160,6 @@ impl Files {
 }
 
 fn read_line(file: File, limit: u16) -> io::Result<String> {
-    if !file.metadata()?.is_file() {
-        return Err(io::ErrorKind::InvalidData.into());
-    }
     let mut text = String::new();
     // Allow a final CRLF and read one extra byte to detect truncation.
     file.take(u64::from(limit) + 3).read_to_string(&mut text)?;
@@ -163,43 +190,97 @@ mod tests {
         let configure = || {
             Config::default().with_connector_files(
                 File::open(dir.path()).unwrap(),
-                mount.path().to_owned(),
+                mount.path().canonicalize().unwrap(),
                 Some("https://workshop.example".into()),
             )
         };
-        fs::write(mount.path().join("client-id"), "fixture").unwrap();
-        let (config, registration) = initialize(configure(), &db.pool).await;
+        tokio::fs::write(mount.path().join("client-id"), "fixture")
+            .await
+            .unwrap();
+        let (config, registration) = initialize(configure(), &db.pool).await.unwrap();
         assert!(config.vault.is_some());
         assert!(registration.is_none());
         assert!(!dir.path().join(COMMUNITY).exists());
 
-        fs::write(mount.path().join("client-secret"), "fixture").unwrap();
-        let (config, registration) = initialize(configure(), &db.pool).await;
+        tokio::fs::write(mount.path().join("client-secret"), "fixture")
+            .await
+            .unwrap();
+        let (config, registration) = initialize(configure(), &db.pool).await.unwrap();
         assert!(config.vault.is_some());
         assert!(registration.is_some());
     }
 
+    #[tokio::test]
+    async fn a_failed_inventory_stops_startup_before_creating_keys() {
+        let db = crate::test_database::database().await;
+        match &db.pool {
+            Pool::Postgres(pool) => pool.close().await,
+            Pool::Sqlite(_) => db.pool.sqlite().unwrap().close().await,
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let config = Config::default().with_connector_files(
+            File::open(dir.path()).unwrap(),
+            dir.path().join("absent"),
+            None,
+        );
+        assert!(matches!(
+            initialize(config, &db.pool).await,
+            Err(StartError::VerifyDatabase(sqlx::Error::PoolClosed))
+        ));
+        assert!(!dir.path().join(SEARCH).exists());
+    }
+
     #[test]
-    fn failed_inventory_or_untrusted_files_never_create_or_replace_a_key() {
+    fn mounted_secrets_stay_in_one_generation_and_reject_other_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let mount = tempfile::tempdir().unwrap();
+        let path = mount.path().canonicalize().unwrap();
+        let generation = path.join("..2026_12_27.001");
+        fs::create_dir(&generation).unwrap();
+        fs::write(generation.join("client-id"), "first").unwrap();
+        symlink("..2026_12_27.001", path.join("..data")).unwrap();
+        let pin = || {
+            Mount {
+                private: File::open(dir.path()).unwrap(),
+                secrets: path.clone(),
+                origin: None,
+            }
+            .pin()
+        };
+        let files = pin();
+        fs::remove_file(path.join("..data")).unwrap();
+        symlink(dir.path(), path.join("..data")).unwrap();
+        assert!(pin().secrets.is_none());
+        assert_eq!(
+            files.secret("client-id", 256).unwrap().as_deref(),
+            Some("first")
+        );
+        fs::write(path.join("outside"), "not a credential").unwrap();
+        symlink("../outside", generation.join("client-secret")).unwrap();
+        for (name, expected) in [
+            ("client-secret", io::ErrorKind::InvalidData),
+            ("../outside", io::ErrorKind::InvalidInput),
+        ] {
+            assert_eq!(files.secret(name, 256).unwrap_err().kind(), expected);
+        }
+    }
+
+    #[test]
+    fn untrusted_files_never_create_or_replace_a_key() {
         let dir = tempfile::tempdir().unwrap();
         let files = Files {
             private: File::open(dir.path()).unwrap(),
-            secrets: dir.path().join("absent"),
+            secrets: None,
             origin: None,
         };
         let key = dir.path().join(SEARCH);
-        assert!(matches!(
-            files.key(SEARCH, Err(sqlx::Error::PoolClosed)),
-            Err(Error::Inventory(_))
-        ));
-        assert!(!key.exists());
         symlink("absent", &key).unwrap();
-        assert!(matches!(files.key(SEARCH, Ok(false)), Err(Error::Files(_))));
+        assert!(matches!(files.key(SEARCH, false), Err(Error::Files(_))));
         assert!(key.is_symlink());
         fs::remove_file(&key).unwrap();
         fs::write(&key, "broken").unwrap();
         fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
-        assert!(matches!(files.key(SEARCH, Ok(false)), Err(Error::Invalid)));
+        assert!(matches!(files.key(SEARCH, false), Err(Error::Invalid)));
         assert_eq!(fs::read(&key).unwrap(), b"broken");
     }
 
@@ -207,48 +288,41 @@ mod tests {
     fn registration_requires_both_files_and_uses_an_independent_persistent_key() {
         let dir = tempfile::tempdir().unwrap();
         let mount = tempfile::tempdir().unwrap();
-        let files = Files {
+        let files = Mount {
             private: File::open(dir.path()).unwrap(),
-            secrets: mount.path().to_owned(),
+            secrets: mount.path().canonicalize().unwrap(),
             origin: Some("https://workshop.example".into()),
-        };
-        let search = files.key(SEARCH, Ok(false)).unwrap();
+        }
+        .pin();
+        let search = files.key(SEARCH, false).unwrap();
         fs::write(mount.path().join("client-id"), "fixture\r\n").unwrap();
         assert!(matches!(
-            files.registration(Ok(false), Some(&search)),
+            files.registration(false, Some(&search)),
             Err(Error::Registration)
         ));
         let secret = mount.path().join("client-secret");
         fs::create_dir(&secret).unwrap();
         assert!(matches!(
-            files.registration(Ok(false), Some(&search)),
+            files.registration(false, Some(&search)),
             Err(Error::Files(_))
         ));
         fs::remove_dir(&secret).unwrap();
         fs::write(&secret, "x".repeat(4097)).unwrap();
         assert!(matches!(
-            files.registration(Ok(false), Some(&search)),
+            files.registration(false, Some(&search)),
             Err(Error::Files(_))
         ));
         fs::write(&secret, "fixture").unwrap();
         assert!(matches!(
-            files.registration(Ok(true), Some(&search)),
+            files.registration(true, Some(&search)),
             Err(Error::Missing)
         ));
-        assert!(
-            files
-                .registration(Ok(false), Some(&search))
-                .unwrap()
-                .is_some()
-        );
-        let grants = files.key(COMMUNITY, Ok(true)).unwrap();
+        assert!(files.registration(false, Some(&search)).unwrap().is_some());
+        let grants = files.key(COMMUNITY, true).unwrap();
         assert!(search.0 != grants.0);
-        assert!(files.key(COMMUNITY, Ok(true)).unwrap().0 == grants.0);
+        assert!(files.key(COMMUNITY, true).unwrap().0 == grants.0);
         let key = dir.path().join(COMMUNITY);
         fs::set_permissions(key, fs::Permissions::from_mode(0o644)).unwrap();
-        assert!(matches!(
-            files.key(COMMUNITY, Ok(true)),
-            Err(Error::Invalid)
-        ));
+        assert!(matches!(files.key(COMMUNITY, true), Err(Error::Invalid)));
     }
 }
