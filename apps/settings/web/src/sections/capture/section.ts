@@ -36,10 +36,7 @@ export class SettingsCapture extends LocalSettingsSection {
   protected override willUpdate() {
     this.bind();
     const value = this.reader.value;
-    const error = value?.status === "failed" ? value.error : undefined;
-    if (error && error !== this.readError) this.focusKey = "alert";
-    this.readError = error;
-    if (error instanceof SettingsReadError && error.status === 403) this.deny();
+    this.recordFailure(value?.status === "failed" ? value.error : undefined);
     if (
       value?.status === "ready" &&
       "draft" in this.page &&
@@ -49,6 +46,12 @@ export class SettingsCapture extends LocalSettingsSection {
       this.page = { kind: "conflict" };
       this.focusKey = "alert";
     }
+  }
+
+  private recordFailure(error: Error | undefined) {
+    if (error && error !== this.readError) this.focusKey = "alert";
+    this.readError = error;
+    if (error instanceof SettingsReadError && error.status === 403) this.deny();
   }
 
   override disconnectedCallback() {
@@ -122,15 +125,19 @@ export class SettingsCapture extends LocalSettingsSection {
     );
   }
 
+  private current(binding: SectionSession) {
+    return binding === this.binding && binding.session === this.lease()?.session;
+  }
+
   private async submit(operation: "preview" | "save", draft: Draft, edit: Edit) {
     const binding = this.binding;
-    if (!binding || binding.session !== this.lease()?.session || !this.canSubmit(edit)) return;
+    if (!binding || !this.current(binding) || !this.canSubmit(edit)) return;
     const pending = new AbortController();
     this.pending = pending;
     this.show({ kind: operation === "preview" ? "previewing" : "saving", draft });
     const result = await send(binding.runtime, operation, edit, pending.signal);
     if (this.pending === pending) this.pending = undefined;
-    if (pending.signal.aborted || binding !== this.binding || binding.session !== this.lease()?.session) return;
+    if (pending.signal.aborted || !this.current(binding)) return;
     this.complete(result, draft, edit);
   }
 
