@@ -121,9 +121,9 @@ export class Prism3dFrame extends LitElement {
           ${this.collapsed ? nothing : this.#footer(product, navigation, guest)}
         </div>
         ${this.#widthButton()}
-        ${verified ? this.openWork.announcement() : nothing}
+        ${this.openWork.announcement()}
       </aside>
-      ${verified ? this.openWork.status() : nothing}`;
+      ${this.openWork.status()}`;
   }
 
   #menuButton(navId: string, title: string) {

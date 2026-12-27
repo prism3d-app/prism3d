@@ -62,6 +62,11 @@ export class OpenWorkView implements ReactiveController {
     if (!this.#elsewhere.some(({ address }) => address === this.#announced)) this.#announced = undefined;
   }
 
+  /** The frame has no current section while access is not verified. */
+  get #shown() {
+    return this.#items.length > 0 && this.frame.current !== null;
+  }
+
   get #elsewhere() {
     return this.#items.filter(({ section }) => section === undefined || section !== this.frame.current);
   }
@@ -88,14 +93,14 @@ export class OpenWorkView implements ReactiveController {
 
   /** Present before anything changes, so that a screen reader reads the change. */
   announcement() {
-    if (!this.#items.length) return nothing;
+    if (!this.#shown) return nothing;
     const item = this.#items.find(({ address }) => address === this.#announced);
     return html`<p class="open-work-announcement" role="status">${item ? summary(item) : nothing}</p>`;
   }
 
   /** Its page is not offered at phone width, so this leads nowhere. */
   status() {
-    if (!this.#items.length) return nothing;
+    if (!this.#shown) return nothing;
     return html`<div class="open-work-status">${this.#items.map(
       ({ name, state }) => html`
       <div class="open-work-row" data-state=${state}>
