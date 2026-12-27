@@ -383,7 +383,8 @@ async fn a_lost_hint_is_recovered_periodically_and_a_cancelled_send_is_not_retri
         site.mail.sent.notified().await;
         site.start(SECOND).await;
         site.finish(SECOND).await;
-        tokio::time::advance(Duration::from_secs(2)).await;
+        // Tokio rounds deadlines up to its next millisecond tick.
+        tokio::time::advance(Duration::from_millis(2_001)).await;
         tokio::select! {
             outcome = &mut worker => panic!("worker exited: {outcome:?}"),
             () = site.mail.sent.notified() => {},
