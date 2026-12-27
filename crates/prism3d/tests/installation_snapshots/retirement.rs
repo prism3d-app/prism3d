@@ -111,9 +111,9 @@ pub(super) async fn target(w: &Workshop) -> ReclaimTarget {
             .lineage,
         owner: pin.version.owner,
         location: pin.location,
-        write: Uuid::from_u128(41).into(),
+        write: Uuid::new_v5(&Uuid::from_u128(14), &0_u32.to_be_bytes()).into(),
         release: ReleaseRequest {
-            id: Uuid::from_u128(42).into(),
+            id: Uuid::from(pin.version.reference.object).into(),
             reference: pin.version.reference,
         },
     }
