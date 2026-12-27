@@ -19,6 +19,7 @@ pub mod filament {
 /// Host-owned caller identity and shared configuration.
 pub mod host {
     pub mod ai_v1;
+    pub mod automation_access_v1;
     pub mod configuration_v1;
     pub mod devices_v1;
     pub mod filament_access_v1;

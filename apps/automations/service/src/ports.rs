@@ -10,7 +10,7 @@ use prism3d_contracts::{
         ActionId, Destination, Error, Evidence, Fact, Operation, OutcomeOfDelivery, Problem, Rule,
         Status, Trigger,
     },
-    host::identity_v1::Caller,
+    host::automation_access_v1::{AdminHold, Grant, Permissions, RunHold},
     observations::{
         capture_v1::RuleInput,
         measurements_v1::{Cursor, HistoryGrant, ReplayReader},
@@ -65,21 +65,6 @@ impl Custody {
         }
     }
 }
-
-/// Durable reference only. Neither identifier can authorize an operation.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Authority {
-    pub profile: Profile,
-    pub grant: GrantRevision,
-}
-
-/// Enabling Host profile; never an ingress cookie or a caller object.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Profile(pub Uuid);
-
-/// Host equality token, invalidated on a change of permissions.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct GrantRevision(pub Uuid);
 
 /// Identity of one owner-scoped, commit-ordered feed for an exact trigger.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -181,12 +166,9 @@ pub trait Receipts: Send + Sync {
     ) -> Operation<'_, Option<OutcomeOfDelivery>>;
 }
 
-/// Host administration hold for one verified request. Also retain resource
-/// fences acquired by `visible` and `input` through disclosure or commit.
+/// Retain resource fences acquired by `visible` and `input` through
+/// disclosure or commit. Host admission is a separate prerequisite.
 pub trait Admin: Send + Sync {
-    /// Durable profile and grant revision of this administrator.
-    fn authority(&self) -> Authority;
-
     /// Verify access to this exact historical resource and destination.
     /// # Errors
     /// Reject any unavailable permission check.
@@ -207,16 +189,19 @@ pub trait Access: Send + Sync {
     /// Refuse unavailable or unverified custody; there is no default grant.
     fn custody(&self) -> Result<Custody, Error>;
 
-    /// Verify this audience and current Admin permission, retaining the fence.
-    /// # Errors
-    /// Deny stale callers; never fall back to an open workshop.
-    fn admin<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Box<dyn Admin>>;
+    /// Release-bound Host port and its Automations registration.
+    fn permissions(&self) -> (&dyn Permissions, &Grant);
 
-    /// Revalidate the original enabling grant, exact resource, binding,
-    /// required capture policy and destination under a fresh background hold.
+    /// Bind resource checks to this verified administrator.
+    /// # Errors
+    /// Fail closed if access cannot be established.
+    fn admin<'a>(&'a self, hold: &'a AdminHold) -> Operation<'a, Box<dyn Admin>>;
+
+    /// Revalidate this exact resource, binding, required capture policy and
+    /// destination. Retain their fences independently of Host permission.
     /// # Errors
     /// A replacement or unavailable owner cannot inherit the authorization.
-    fn execution(&self, status: Status, authority: Authority) -> Operation<'_, Execution>;
+    fn execution<'a>(&'a self, hold: &'a RunHold) -> Operation<'a, Execution>;
 
     /// Read current UTC for freshness, never as a substitute for observations.
     fn now(&self) -> DateTime<Utc>;

@@ -9,12 +9,12 @@ export interface StepType {
 }
 
 /** The steps this page can run. A plugin's types join the built-in ones. */
-export class StepTypes {
-  readonly #types = new Map<string, Map<number, StepType>>();
+export class StepTypes<T extends StepType = StepType> {
+  readonly #types = new Map<string, Map<number, T>>();
 
-  constructor(types: readonly StepType[]) {
+  constructor(types: readonly T[]) {
     for (const type of types) {
-      const versions = this.#types.get(type.type) ?? new Map<number, StepType>();
+      const versions = this.#types.get(type.type) ?? new Map<number, T>();
       if (versions.has(type.version)) throw new Error(`Step type ${type.type} ${type.version} is listed twice`);
       this.#types.set(type.type, versions.set(type.version, type));
     }

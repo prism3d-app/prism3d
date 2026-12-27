@@ -104,7 +104,8 @@ export function referenceTo(bodies: readonly Topology[], kind: Kind, { body, ind
   const topology = bodies[body];
   const part = topology && partsOf(topology, body, kind)[index];
   if (!part) return undefined;
-  const names = part.own.flatMap(([name]) => name ?? []).sort();
+  // Engines may list the names of a merged face in any order.
+  const names = part.own.flatMap((face) => face.toSorted()[0] ?? []).sort();
   const all = candidatesIn(bodies, kind, names);
   const picked = all.find((other) => other.body === body && other.index === index);
   if (!picked || names.length > MAX_NAMES) return undefined;

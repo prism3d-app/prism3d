@@ -209,6 +209,7 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
         () = site.data().sent.notified() => {}
     }
     assert!(site.data().policy.try_write().is_err());
+    assert!(site.data().version.try_write().is_err());
     assert!(site.data().deployment.try_write().is_err());
     let mut edit = owner.save(&site.admin, FIRST, Some(first.revision), rule(DRYING));
     assert!(futures_util::poll!(&mut edit).is_pending());
@@ -234,18 +235,22 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
 struct SlowAdmission(Host);
 
 impl Access for SlowAdmission {
+    fn permissions(&self) -> (&dyn Permissions, &Grant) {
+        self.0.permissions()
+    }
+
     fn custody(&self) -> Result<Custody, Error> {
         self.0.custody()
     }
 
-    fn admin<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Box<dyn Admin>> {
+    fn admin<'a>(&'a self, hold: &'a AdminHold) -> Operation<'a, Box<dyn Admin>> {
         Box::pin(async move {
             tokio::time::advance(Duration::from_secs(3)).await;
-            self.0.admin(caller).await
+            self.0.admin(hold).await
         })
     }
-    fn execution(&self, status: Status, authority: Authority) -> Operation<'_, Execution> {
-        self.0.execution(status, authority)
+    fn execution<'a>(&'a self, hold: &'a RunHold) -> Operation<'a, Execution> {
+        self.0.execution(hold)
     }
     fn now(&self) -> DateTime<Utc> {
         self.0.now()

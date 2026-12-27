@@ -42,6 +42,7 @@ impl Local {
         let host = prism3d_identity::Host {
             product: prism3d_identity::Product::Prism3D,
             pool: db.pool.clone(),
+            grant_fences: Default::default(),
             session_key: Arc::new(*common::session_key()),
             public_url: "http://localhost".into(),
             providers: Arc::new(vec![]),

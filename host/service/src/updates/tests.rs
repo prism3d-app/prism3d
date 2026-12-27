@@ -88,6 +88,7 @@ impl Fixture {
         let host = Host {
             product,
             pool: db.pool.clone(),
+            grant_fences: Default::default(),
             session_key: Arc::new(KEY),
             public_url: "http://localhost".into(),
             providers: Arc::default(),

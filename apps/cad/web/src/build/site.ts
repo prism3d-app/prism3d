@@ -1,0 +1,90 @@
+import { bodyStep } from "../design/design";
+import type { Leaf } from "../design/fields";
+import { type PartReference, type Reference, sameReference } from "../design/references";
+import type { Body, Engine, Profile, Topology } from "../engine/engine";
+import { find } from "../engine/find";
+import type { Made, Modeling, Site } from "./build-step";
+import { StepFailure } from "./failure";
+
+/** What there is after a step. */
+export interface Shapes {
+  readonly bodies: ReadonlyMap<string, Body>;
+  readonly sketches: ReadonlyMap<string, Profile>;
+}
+
+export const NOTHING: Shapes = { bodies: new Map(), sketches: new Map() };
+
+type TopologyOf = (body: Body) => Topology;
+
+/** The engine, with a note of every body it makes. */
+function noting(engine: Engine, topology: TopologyOf, made: Set<Body>): Modeling {
+  const note = (body: Body) => {
+    made.add(body);
+    return body;
+  };
+  return {
+    extrude: (...given) => note(engine.extrude(...given)),
+    combine: (...given) => engine.combine(...given).map(note),
+    round: (...given) => note(engine.round(...given)),
+    topology,
+  };
+}
+
+/** Where one step runs. */
+export class StepSite implements Site {
+  readonly engine: Modeling;
+  readonly #made = new Set<Body>();
+
+  constructor(
+    readonly step: string,
+    private readonly before: Shapes,
+    private readonly leaves: readonly Leaf[],
+    private readonly owner: Engine,
+    private readonly topologyOf: TopologyOf,
+  ) {
+    this.engine = noting(owner, topologyOf, this.#made);
+  }
+
+  get bodies() {
+    return this.before.bodies;
+  }
+
+  body(reference: Extract<Reference, { kind: "body" }>) {
+    return this.bodies.get(reference.body) ?? this.#lost("missing", reference);
+  }
+
+  sketch(reference: Extract<Reference, { kind: "step" }>) {
+    return this.before.sketches.get(reference.step) ?? this.#lost("missing", reference);
+  }
+
+  find(reference: PartReference) {
+    const ids = [...this.bodies.keys()];
+    const found = find([...this.bodies.values()].map(this.topologyOf), reference);
+    if (!found.ok) return this.#lost(found.reason, reference);
+    return { body: ids[found.part.body] ?? "", index: found.part.index };
+  }
+
+  /** What there is now, and the new bodies in it. Everything else the step made is let go. */
+  finish({ bodies = this.bodies, sketch }: Made) {
+    const stranger = [...bodies.keys()].find((id) => !this.bodies.has(id) && bodyStep(id) !== this.step);
+    if (stranger !== undefined) throw new Error(`Step ${this.step} made a body under another step's name, ${stranger}`);
+    const kept = new Set(bodies.values());
+    const made = [...this.#made].filter((body) => kept.has(body));
+    this.#release((body) => !kept.has(body));
+    const { sketches } = this.before;
+    return { made, after: { bodies, sketches: sketch ? new Map(sketches).set(this.step, sketch) : sketches } };
+  }
+
+  abandon() {
+    this.#release(() => true);
+  }
+
+  #release(isLoose: (body: Body) => boolean) {
+    for (const body of this.#made) if (isLoose(body)) this.owner.release(body);
+  }
+
+  #lost(reason: "missing" | "ambiguous", reference: Reference): never {
+    const leaf = this.leaves.find((other) => other.kind === "reference" && sameReference(other.reference, reference));
+    throw new StepFailure({ reason, field: leaf?.field ?? "input" });
+  }
+}
