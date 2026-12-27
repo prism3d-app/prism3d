@@ -22,6 +22,7 @@ mod config;
 #[path = "../../../crates/contracts/tests/devices_v1/conformance.rs"]
 mod device_conformance;
 pub mod events;
+pub mod homekit;
 mod identity;
 pub mod mqtt;
 pub mod notifications;
