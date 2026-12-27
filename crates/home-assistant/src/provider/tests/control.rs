@@ -1,4 +1,13 @@
 use super::*;
+use prism3d_contracts::{
+    host::{
+        devices_v1::{
+            Authority, BindingHold, BindingKey, BindingOwner, Outlet, PermissionHold, bind_devices,
+        },
+        identity_v1::{Action, Admission, Caller, bind_caller_audience},
+    },
+    observations::measurements_v1::ResourceOwner,
+};
 
 #[tokio::test]
 async fn a_removed_switch_does_not_invalidate_a_quiet_meter() {
@@ -162,40 +171,65 @@ async fn a_cancelled_receipt_requires_a_new_observation_before_retry() {
     assert_eq!(w.read().await, Err(DeviceError::SourceChanged));
 }
 
+#[derive(Default)]
+struct Owners {
+    admin: Arc<Mutex<()>>,
+    binding: Arc<Mutex<()>>,
+}
+
+impl Authority for Owners {
+    fn hold<'a>(&'a self, _: &'a Caller, _: Action) -> Operation<'a, PermissionHold> {
+        Box::pin(async {
+            Ok(PermissionHold::from_guard(
+                Admission::Profile(Uuid::from_u128(8).into()),
+                self.admin.clone().lock_owned().await,
+            ))
+        })
+    }
+}
+
+impl BindingOwner for Owners {
+    fn hold(&self, _: Admission, _: BindingKey) -> Operation<'_, BindingHold> {
+        Box::pin(async {
+            Ok(BindingHold::new(
+                assignment(Capability::Switch),
+                Outlet::Exclusive,
+                self.binding.clone().lock_owned().await,
+            ))
+        })
+    }
+}
+
 #[tokio::test]
-async fn a_cancelled_request_cannot_release_the_owned_command_fence_before_acknowledgement() {
-    let w = Arc::new(Workshop::new(
-        outlet().await,
-        assignment(Capability::Switch),
-    ));
+async fn a_cancelled_request_cannot_release_the_three_fences_before_acknowledgement() {
+    let fixture = Arc::new(outlet().await);
+    let owners = Arc::new(Owners::default());
+    let (grant, devices) = bind_devices(
+        ResourceOwner::Machines,
+        owners.clone(),
+        fixture.clone(),
+        owners.clone(),
+    );
+    let caller = bind_caller_audience().0.issue(());
+    let key = assignment(Capability::Switch).key();
     let switch = target(Capability::Switch);
-    let pause = w.fixture.peer.pause("call_service");
-    // The current port borrows both non-source holds. Model the release
-    // retaining the entire operation, not just the socket's reply future.
-    let mut operations = tokio::task::JoinSet::new();
-    let (reply, request) = tokio::sync::oneshot::channel();
-    let owner = w.clone();
-    operations.spawn(async move {
-        let result = owner.switch(&owner.admin, switch).await;
-        reply.send(result).unwrap_err()
-    });
+    let pause = fixture.peer.pause("call_service");
     tokio::select! {
         () = pause.waiting.notified() => (),
-        done = operations.join_next() => panic!("early completion: {done:?}"),
+        done = devices.set_switch(&grant, &caller, key, switch, SwitchState::On) => panic!("early completion: {done:?}"),
     }
-    drop(request);
-    assert_locked(&w.fixture.db.pool).await;
+    assert!(owners.admin.try_lock().is_err());
+    assert!(owners.binding.try_lock().is_err());
+    assert_locked(&fixture.db.pool).await;
     pause.resume.notify_one();
-    assert_eq!(
-        operations.join_next().await.unwrap().unwrap(),
-        Ok(SwitchOutcome::Acknowledged)
-    );
-    w.fixture.rotate().await;
-    assert_eq!(
-        w.switch(&w.admin, switch).await,
-        Err(DeviceError::SourceChanged)
-    );
-    assert_eq!(w.fixture.sent(), [(switch, SwitchState::On)]);
+    timeout(Duration::from_secs(5), async {
+        drop(owners.admin.lock().await);
+        drop(owners.binding.lock().await);
+        fixture.rotate().await;
+    })
+    .await
+    .unwrap();
+    assert_eq!(fixture.sent(), [(switch, SwitchState::On)]);
 }
 
 async fn assert_locked(pool: &Pool) {

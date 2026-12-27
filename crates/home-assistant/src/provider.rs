@@ -206,19 +206,15 @@ struct Held {
 }
 
 impl Held {
-    async fn preflight(
-        &mut self,
-        deadline: Instant,
-    ) -> Result<client::VerifiedSwitch, DeviceError> {
-        let snapshot = timeout_at(deadline, Snapshot::read(&self.connection))
+    async fn preflight(&mut self, deadline: Instant) -> Result<Snapshot, DeviceError> {
+        timeout_at(deadline, Snapshot::read(&self.connection))
             .await
             .or(Err(DeviceError::Unavailable))
             .and_then(|result| result.map_err(provider))
             .inspect_err(|&error| {
                 let now = self.now();
                 self.fence.live.failed(error, now);
-            })?;
-        self.verify_switch(snapshot)
+            })
     }
 
     fn verify_switch(&mut self, snapshot: Snapshot) -> Result<client::VerifiedSwitch, DeviceError> {
@@ -252,6 +248,28 @@ impl Held {
             .into_switch(channel.device.into(), channel.id.into())
             .ok_or(DeviceError::SourceChanged)
     }
+
+    async fn handoff(
+        mut self: Box<Self>,
+        snapshot: Snapshot,
+        state: client::SwitchState,
+        deadline: Instant,
+        _fences: impl Send,
+    ) -> Result<(Pending, bool), DeviceError> {
+        // Check freshness inside the task: scheduling may consume the budget.
+        let switch = self.verify_switch(snapshot)?;
+        if Instant::now() >= deadline {
+            return Err(DeviceError::Unavailable);
+        }
+        let pending = Pending(Some(self));
+        // Once dispatch is polled even a write error may mean delivery.
+        let acknowledged = tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(deadline) => false,
+            result = async { switch.dispatch(state).await?.confirm().await } => result.is_ok(),
+        };
+        Ok((pending, acknowledged))
+    }
 }
 
 impl SourceHold for Held {
@@ -272,43 +290,37 @@ impl SourceHold for Held {
         command: SwitchCommand<'a>,
     ) -> Operation<'a, SwitchOutcome> {
         Box::pin(async move {
-            let (target, state) = command.into_parts();
+            let (target, state, fences) = command.into_fenced_parts();
             if target != self.target {
                 return Err(DeviceError::SourceChanged);
             }
             let deadline = Instant::now() + CONTROL_WAIT;
-            let switch = self.preflight(deadline).await?;
-            if Instant::now() >= deadline {
-                return Err(DeviceError::Unavailable);
-            }
+            let snapshot = self.preflight(deadline).await?;
             let state = match state {
                 SwitchState::On => client::SwitchState::On,
                 SwitchState::Off => client::SwitchState::Off,
             };
-            // Once dispatch is polled even a write error may mean delivery.
-            let mut pending = Pending(Some(&mut self));
-            tokio::select! {
-                biased;
-                () = tokio::time::sleep_until(deadline) => (),
-                result = async { switch.dispatch(state).await?.confirm().await } => {
-                    if result.is_ok() {
-                        pending.0 = None;
-                        return Ok(SwitchOutcome::Acknowledged);
-                    }
-                }
-            }
-            Ok(SwitchOutcome::Uncertain)
+            // Only the bounded handoff survives request cancellation. It owns
+            // the source, permission and assignment until receipt or timeout.
+            let task = tokio::spawn(self.handoff(snapshot, state, deadline, fences));
+            let Ok(result) = task.await else {
+                return Ok(SwitchOutcome::Uncertain);
+            };
+            let (mut pending, true) = result? else {
+                return Ok(SwitchOutcome::Uncertain);
+            };
+            pending.0 = None;
+            Ok(SwitchOutcome::Acknowledged)
         })
     }
 }
 
-// Even a cancelled caller must reconcile a possible handoff with a new
-// report. The release owns the command future through completion.
-struct Pending<'a>(Option<&'a mut Held>);
+// Only a receipt delivered to the caller preserves the original sample.
+struct Pending(Option<Box<Held>>);
 
-impl Drop for Pending<'_> {
+impl Drop for Pending {
     fn drop(&mut self) {
-        if let Some(held) = self.0.take() {
+        if let Some(mut held) = self.0.take() {
             let now = held.now();
             held.fence
                 .live
