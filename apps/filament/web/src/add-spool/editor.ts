@@ -7,10 +7,12 @@ import { amount, type Checked, type Form } from "./form";
 import { newLabel } from "./label";
 import { type CatalogForm, type CustomForm, catalogBack, type FormScreen } from "./screens";
 
-export type Draft = {
+type Values = { readonly form: Form; readonly typed: Record<string, string> };
+
+export type Draft = Values & {
   key: string;
-  form: Form;
-  typed: Record<string, string>;
+  /** What the form was opened with. */
+  start: Values;
   details: "closed" | "some" | "all";
   save:
     | { kind: "idle" }
@@ -19,14 +21,17 @@ export type Draft = {
 };
 
 export function startDraft(screen: FormScreen): Draft {
+  const start = { form: screen.initial, typed: screen.kind === "custom" ? textsOf(screen.values) : {} };
   return {
     key: screen.key,
-    form: screen.initial,
-    typed: screen.kind === "custom" ? textsOf(screen.values) : {},
+    ...start,
+    start,
     details: "closed",
     save: { kind: "idle" },
   };
 }
+
+const valuesOf = ({ form, typed }: Values) => JSON.stringify({ form, typed });
 
 type Options = {
   draft: Draft;
@@ -52,7 +57,8 @@ export function editor(screen: FormScreen, options: Options) {
     event.preventDefault();
     onSave(false);
   };
-  return html`<form class="filament-add-spool-form add-spool" novalidate @submit=${submit}>
+  return html`<form class="filament-add-spool-form add-spool" novalidate @submit=${submit}
+    ?data-unsaved=${valuesOf(draft) !== valuesOf(draft.start)}>
     ${intro}
     <div class="filament-add-spool-columns">
       <div class="filament-add-spool-main">${fields(screen, options)}</div>

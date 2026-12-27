@@ -85,9 +85,10 @@ test("Filament refuses a saved RFID review when Machines no longer reports its s
   const slotRoute = `**${slotApi}?*`;
   await page.route(slotRoute, (route) => route.fulfill({ json: { ...preview, placement_review: proof } }));
 
-  const untagged = page.waitForResponse("**/api/filament/spools/untagged");
+  // The page can drop its own read of these and start another, so its response body is not always there.
+  const untagged = await page.request.get("/api/filament/spools/untagged");
+  const spools = (await untagged.json()).spools as { color_id: string }[];
   await page.goto(`/filament/spools/new?${slot}`);
-  const spools = (await (await untagged).json()).spools as { color_id: string }[];
   if (spools.some((spool) => spool.color_id === preview.color?.color_id)) {
     const which = page.getByRole("dialog", { name: "Which of your spools is this?" });
     await which.getByRole("button", { name: "Add as a new spool" }).click();

@@ -35,7 +35,7 @@ export function choosePlace(choice: Choice) {
         <button type="button" class=${`pill primary filament-inventory-pill ${scope}-action`} ?disabled=${!destinationOf(places, spot)} @click=${onContinue}>
           Continue
         </button>
-        ${link(back, "Cancel", { className: `pill secondary ${scope}-action` })}
+        ${link(back, "Cancel", { className: `pill secondary ${scope}-action`, discard: true })}
       </div>
     </section>
     ${aside}

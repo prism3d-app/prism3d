@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import type { Bookmark } from "../screen/navigation";
 import type { Editor } from "./editor";
-import { rememberDraft } from "./editor";
+import { rememberDraft, unsaved } from "./editor";
 import { type Design, type DesignDetails, type LibraryTarget, priorities, stages } from "./model";
 import { type Actions, button, guidance, header, notice, panels } from "./view";
 
@@ -27,13 +27,15 @@ export function designForm({ mode, editor, item, actions, bookmark }: FormView) 
   const conflict = editor.conflict(item);
   const cancel = () =>
     item ? actions.show({ kind: "detail", id: item.id }, "edit-design") : actions.show({ kind: "choose" }, mode);
+  const start = editor.original ?? { title: linkTitle(bookmark), source_url: bookmark?.url };
+  const edit = (event: Event) => rememberDraft(event, editor, actions.render);
   function submit(event: SubmitEvent) {
     event.preventDefault();
     if (conflict || !(event.currentTarget instanceof HTMLFormElement)) return;
     actions.save(editor.submission(event.currentTarget, item), (id) => ({ kind: "detail", id }));
   }
   const form = html`<form class="projects-my-designs-form" aria-label=${title} @submit=${submit}
-    @input=${(event: Event) => rememberDraft(event, editor)} @change=${(event: Event) => rememberDraft(event, editor)}>
+    ?data-unsaved=${unsaved(editor, start)} @input=${edit} @change=${edit}>
     <h2 class="projects-my-designs-heading">${heading}</h2>
     ${fields(mode, detail, !!pinned, bookmark)}
     ${conflict ? reviewConflict(editor, item, actions.render) : nothing}
@@ -45,10 +47,12 @@ export function designForm({ mode, editor, item, actions, bookmark }: FormView) 
   return html`${header(title)}${panels(form, formGuidance(mode))}`;
 }
 
+const linkTitle = (bookmark?: Bookmark) => bookmark?.title.slice(0, 200) ?? "";
+
 function fields(mode: Mode, details: DesignDetails | undefined, disabled: boolean, bookmark?: Bookmark) {
   return html`<label class="projects-my-designs-field">Title
       <input class="projects-my-designs-control" name="title" maxlength="200" required pattern=".*\\S.*"
-        .value=${details?.title ?? bookmark?.title.slice(0, 200) ?? ""} ?disabled=${disabled}>
+        .value=${details?.title ?? linkTitle(bookmark)} ?disabled=${disabled}>
     </label>
     ${
       mode === "idea"
@@ -136,7 +140,7 @@ export function createReference(editor: Editor, actions: Actions, target: Librar
     actions.save(editor.submission(event.currentTarget, undefined, target), (id) => ({ kind: "linked", id }));
   }
   return html`<form class="projects-my-designs-form projects-my-designs-link-form" aria-label="New personal design" @submit=${submit}
-    @input=${(event: Event) => rememberDraft(event, editor)}>
+    ?data-unsaved=${unsaved(editor)} @input=${(event: Event) => rememberDraft(event, editor, actions.render)}>
     <label class="projects-my-designs-field">Design title
       <input class="projects-my-designs-control" name="title" maxlength="200" required pattern=".*\\S.*"
         .value=${detail?.title ?? ""} aria-describedby=${hint} ?disabled=${!!pinned}>

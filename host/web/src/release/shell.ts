@@ -9,6 +9,7 @@ import { placePublished, releaseRuntime } from "./document";
 import { configurePage, followsAddress, pageTitle, takeFocus } from "./page";
 import { opensHere, type ReleaseRoute, releaseRoute, requiresProfile } from "./routes";
 import { ScrollMemory } from "./scroll-memory";
+import { UnsavedChanges, withinPage } from "./unsaved-changes";
 
 type PausablePage = HTMLElement & { active: boolean };
 
@@ -48,6 +49,7 @@ class ReleaseShell {
   readonly #manifest;
   readonly #listeners = new AbortController();
   readonly #scroll: ScrollMemory;
+  readonly #unsaved: UnsavedChanges;
   /** The selected destination, kept while access is unverified. */
   #current = "";
   /** What the current page was placed for. */
@@ -71,6 +73,7 @@ class ReleaseShell {
     root.replaceChildren(this.#frame);
     const { signal } = this.#listeners;
     this.#scroll = new ScrollMemory(window, this.#main, signal);
+    this.#unsaved = new UnsavedChanges(this.#main, root, signal);
     document.addEventListener("click", this.#follow, { signal });
     window.addEventListener("popstate", this.#return, { signal });
   }
@@ -145,9 +148,7 @@ class ReleaseShell {
   #opens(url: URL) {
     const path = releasePath(url);
     if (path === undefined || !this.#session || !this.#verified) return false;
-    // The browser moves within the open page.
-    if (url.hash && url.pathname + url.search === pageAddress()) return false;
-    return opensHere(this.#manifest, path, this.#session.access);
+    return !withinPage(url) && opensHere(this.#manifest, path, this.#session.access);
   }
 
   #return = () => {
@@ -187,6 +188,7 @@ class ReleaseShell {
   }
 
   #discard() {
+    this.#unsaved.close();
     this.#placing = undefined;
     this.#opened = undefined;
     this.#page?.remove();

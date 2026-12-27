@@ -4,4 +4,4 @@ import { startRelease } from "../src/release/start";
 
 const icon = document.getElementById("icon");
 if (icon instanceof HTMLLinkElement) icon.href = appHref(iconUrl);
-startRelease(import.meta.env.MODE === "projects-standalone" ? "projects" : "prism3d");
+void startRelease(import.meta.env.MODE === "projects-standalone" ? "projects" : "prism3d");

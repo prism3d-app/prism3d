@@ -107,7 +107,7 @@ export class AddLocalPrusa {
     const reviewing = step.kind === "review";
     const title = reviewing ? "Share with the workshop?" : "Add PrusaLink";
     const catalog = answer(models)?.filter((model) => model.protocol === "prusalink");
-    return html`<dialog class="printers-editor-dialog" aria-labelledby=${`${host.id}-dialog-title`}
+    return html`<dialog class="printers-editor-dialog" ?data-unsaved=${step.details !== undefined} aria-labelledby=${`${host.id}-dialog-title`}
       @cancel=${(event: Event) => {
         event.preventDefault();
         if (!busy) host.close();
@@ -152,7 +152,7 @@ export class AddLocalPrusa {
     const type = typeOf("prusalink");
     return html`<p class="printers-editor-hint">Use HTTPS where available. A bare address uses unencrypted HTTP with Digest
       authentication. Only use a trusted network.</p>
-      <form class="printers-editor-flow" id=${`${host.id}-local-form`} method="dialog" autocomplete="off"
+      <form class="printers-editor-flow" data-details id=${`${host.id}-local-form`} method="dialog" autocomplete="off"
         @submit=${(event: Event) => this.review(event, catalog)}>
         ${field(host.id, { label: "Address", name: "address", required: true, initial: initial?.address, ...type?.address })}
         ${field(host.id, { label: "PrusaLink API key", name: "token", secret: true, required: true, hint: type?.key.hint })}

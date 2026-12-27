@@ -104,7 +104,7 @@ class FilamentImport extends LitElement {
     const back = mySpoolsAddress();
     const narrow = this.narrow.value;
     return html`
-      <div class="filament-import-body" ?hidden=${!this.active}>
+      <div class="filament-import-body" ?hidden=${!this.active} ?data-unsaved=${this.flow.unsaved}>
         ${link(back, "← My spools")}
         <header class="filament-header">
           <h1 tabindex="-1">Import spools</h1>
@@ -217,7 +217,7 @@ class FilamentImport extends LitElement {
       <div class="filament-import-actions">
         ${
           this.step === 1
-            ? link(back, "Cancel", { className: "pill secondary" })
+            ? link(back, "Cancel", { className: "pill secondary", discard: true })
             : html`
           <button type="button" class="pill secondary filament-inventory-pill" @click=${this.back}>Back</button>`
         }

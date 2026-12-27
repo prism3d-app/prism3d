@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { type Appearance, readAppearance, saveAppearance } from "../../../../shared/web/src/appearance";
+import { leaveWithoutAsking } from "../../../../shared/web/src/unsaved";
 import { sidebarIcon } from "./icons";
 
 const themes: readonly { label: string; value: Appearance; icon: string }[] = [
@@ -37,7 +38,7 @@ function themePicker(name: string, chosen: () => void) {
 /** Sign-out is a form post so it works before any script has a session to end. */
 function signOut() {
   return html`
-    <form class="sidebar-sign-out" action="/logout" method="post">
+    <form class="sidebar-sign-out" action="/logout" method="post" @submit=${() => leaveWithoutAsking()}>
       <button type="submit" class="sidebar-link">
         ${sidebarIcon("M10 3H3v14h7M8 10h10m-4-4 4 4-4 4")}<span class="sidebar-link-label">Sign out</span>
       </button>

@@ -1,5 +1,6 @@
 import { type BrowserRuntime, RuntimeError } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { areaChanged, initialArea } from "./area";
 import { automaticCheck, Draft, detectionArea, newReference } from "./calibration";
 import { comparisonCamera, outcome, type PhotoView } from "./comparison";
 import { type ActionOutcome, failure, type Problem, plateAction } from "./data";
@@ -48,6 +49,11 @@ export class PlateSession {
 
   get problem() {
     return this.action.status === "failed" ? this.action.problem : undefined;
+  }
+
+  private get unsaved() {
+    const { area, name, confirmed } = this.draft;
+    return areaChanged(area, this.data.area ?? initialArea) || name.trim() !== "" || confirmed;
   }
 
   sync(data: Calibration) {
@@ -110,7 +116,7 @@ export class PlateSession {
         ${this.modeButton("Calibration", true, busy)}
       </fieldset>
       ${this.status()}
-      <div class="printers-plate-check-layout">
+      <div class="printers-plate-check-layout" ?data-unsaved=${this.unsaved}>
         ${this.editing ? this.calibration(submit, busy) : this.comparison(submit, busy)}
       </div>`;
   }

@@ -21,6 +21,10 @@ const placesResource = resource(keys.places, (context) => getPlaces(context));
 type CatalogPage = Awaited<ReturnType<typeof getFilament>>;
 type Screen = Exclude<IntakeStep, Review> | { kind: "review"; flow: ReviewFlow };
 
+/** An invoice is read once and not kept. A file that could not be read leaves nothing to lose. */
+const unsaved = (step: Screen) =>
+  step.kind === "review" ? step.flow.unsaved : step.kind === "reading" || step.kind === "ai-reading";
+
 class FilamentInvoice extends LitElement {
   static override properties = { search: { type: String } };
   declare search: string;
@@ -103,7 +107,7 @@ class FilamentInvoice extends LitElement {
   protected override render() {
     const data = this.reviewData();
     const title = this.step.kind === "review" ? this.step.flow.title(data) : intakeTitle(this.step);
-    return html`<header class="filament-invoice-header"><h1 class="filament-invoice-heading" tabindex="-1">${title}</h1></header>
+    return html`<header class="filament-invoice-header" ?data-unsaved=${unsaved(this.step)}><h1 class="filament-invoice-heading" tabindex="-1">${title}</h1></header>
       ${this.step.kind === "review" ? this.step.flow.view(data, this.again) : this.intake(this.step)}`;
   }
 

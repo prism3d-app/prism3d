@@ -135,7 +135,16 @@ function isPriority(input: string) {
   return (key: string): key is DesignDetails["priority"] => key === input;
 }
 
-export function rememberDraft(event: Event, editor: Editor) {
+const unanswered = { stage: "idea", priority: "normal" } satisfies Partial<DesignDetails>;
+
+/** Whether the form differs from what it was opened with. */
+export function unsaved({ draft, pendingCreation }: Editor, start: { [Key in keyof DesignDetails]?: unknown } = {}) {
+  if (!draft) return pendingCreation !== undefined;
+  const opened: typeof start = { ...unanswered, ...start };
+  return Object.entries(draft).some(([key, value]) => (value ?? "") !== (opened[key as keyof DesignDetails] ?? ""));
+}
+
+export function rememberDraft(event: Event, editor: Editor, render: () => void) {
   if (!(event.currentTarget instanceof HTMLFormElement)) return;
   const form = event.currentTarget;
   const draft = readDesign(form);
@@ -147,4 +156,5 @@ export function rememberDraft(event: Event, editor: Editor) {
   draft.printer_type = String(fields.get("printer_type") ?? "");
   draft.material = String(fields.get("material") ?? "");
   editor.draft = draft;
+  render();
 }

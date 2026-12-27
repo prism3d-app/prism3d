@@ -1,5 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { leaveFor } from "../../../../../../shared/web/src/unsaved";
 import { DesignError } from "../../designs/api";
 import { readNeeds } from "../../designs/editor";
 import { browseLibrary, designList, workspaceHeader } from "../../designs/list";
@@ -158,7 +159,7 @@ class MyDesigns extends LitElement {
     if (this.signInCheck === this.visit.check || projectsIngress(this.ownerDocument)) return;
     this.signInCheck = this.visit.check;
     const href = signInHref(this.ownerDocument);
-    if (href) this.ownerDocument.defaultView?.location.assign(href);
+    if (href) leaveFor(href, this.ownerDocument.defaultView ?? undefined);
   }
 
   protected override updated() {

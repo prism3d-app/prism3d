@@ -3,7 +3,7 @@ import { initializeRelease, placePublished } from "../src/release/document";
 import { releaseRoot, startRelease } from "../src/release/start";
 
 if (appPath() === "/overlay") openOverlay(releaseRoot());
-else startRelease("prism3d");
+else void startRelease("prism3d");
 
 /** A streaming overlay has its own credential and no shell. */
 function openOverlay(root: HTMLElement) {

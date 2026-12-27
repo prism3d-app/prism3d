@@ -191,20 +191,18 @@ test("a release document opens its shell at any address other than sign-in", asy
   const root = document.createElement("div");
   root.id = "root";
   document.body.append(root);
-  startRelease("prism3d");
+  close = await startRelease("prism3d");
   await placed("help-page");
-  // Leave the way a browser does, so this document's access checks stop.
-  window.dispatchEvent(new Event("pagehide"));
 });
 
 test("a standalone document signs in under its own name, and a document without a root reports it", async () => {
   window.history.replaceState(null, "", "/login");
   fakeApi({ "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } } });
-  expect(() => startRelease("filament")).toThrow("Missing release root");
+  await expect(startRelease("filament")).rejects.toThrow("Missing release root");
   const root = document.createElement("div");
   root.id = "root";
   document.body.append(root);
-  startRelease("filament");
+  await startRelease("filament");
   expect(root.querySelector("prism3d-sign-in")?.getAttribute("product")).toBe("filament");
   await screen.findByRole("button", { name: "Sign in with a passkey" });
 });

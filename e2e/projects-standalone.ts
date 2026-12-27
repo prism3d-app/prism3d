@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { leavePrompt } from "./leave-prompt";
 import { enroll } from "./owner-passkey";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
@@ -62,6 +63,17 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await nav.getByRole("link", { name: "Workspace", exact: true }).click();
   await expect(page).toHaveURL(workspace);
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Add a design" }).click();
+  await page.getByRole("button", { name: "Write an idea" }).click();
+  const title = page.getByRole("textbox", { name: "Title" });
+  await title.fill("Hinge");
+  await nav.getByRole("link", { name: "Library", exact: true }).click();
+  await leavePrompt(page).answer("Stay");
+  await expect(title).toHaveValue("Hinge");
+  await page.goBack();
+  await leavePrompt(page).answer("Leave without saving");
+  await expect(page.getByRole("button", { name: "Add a design" })).toBeVisible();
+  await expect(page).toHaveURL(workspace);
   same();
 
   await page.goto("/projects/workspace/uploads?from=bookmark");
