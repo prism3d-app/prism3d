@@ -34,7 +34,7 @@ pub(crate) enum Pending {
 
 pub(crate) enum Recovery {
     RolledBack,
-    Recorded(Epoch),
+    Recorded(Epoch, Observation),
     Reload(Box<Saved>),
 }
 
@@ -121,6 +121,18 @@ async fn load(tx: &mut Transaction, lock: bool) -> Result<Saved, Failure> {
     Ok(row.decode()?)
 }
 
+async fn confirmed(
+    tx: &mut Transaction,
+    input: Observation,
+    binding: GraphBinding,
+) -> Result<bool, Error> {
+    let source = write::lock_generation(tx, input.series).await?;
+    Ok(source.is_some_and(|s| s.active)
+        && binding.series == input.series
+        && retention::registered(tx, binding).await?
+        && write::retry(tx, input).await?.is_some())
+}
+
 impl Store {
     pub(crate) async fn policy(&self) -> Result<Saved, Failure> {
         let mut tx = self.begin(Mode::Read).await?;
@@ -145,17 +157,11 @@ impl Store {
         if saved.epoch == expected {
             return Ok(Recovery::RolledBack);
         }
-        if let Pending::Receipt(input) = pending
-            && let Some(binding) = binding
-            && binding.series == input.series
+        if let (Pending::Receipt(input), Some(binding)) = (pending, binding)
             && expected.0.checked_add(1) == Some(saved.epoch.0)
-            && write::lock_generation(&mut tx, input.series)
-                .await?
-                .is_some_and(|s| s.active)
-            && retention::registered(&mut tx, binding).await?
-            && write::retry(&mut tx, input).await?.is_some()
+            && confirmed(&mut tx, input, binding).await?
         {
-            return Ok(Recovery::Recorded(saved.epoch));
+            return Ok(Recovery::Recorded(saved.epoch, input));
         }
         // Lost control reply or a different writer: never transplant live
         // grants onto unverified settings. Require a fresh registration.

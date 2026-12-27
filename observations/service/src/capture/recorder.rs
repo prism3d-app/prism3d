@@ -140,10 +140,7 @@ impl Recorder {
         };
         let result = match self.store.recover(self.epoch, pending, binding).await? {
             Recovery::RolledBack => Recovered::Unchanged,
-            Recovery::Recorded(epoch) => {
-                let Pending::Receipt(input) = pending else {
-                    return Err(WriteError::Unavailable);
-                };
+            Recovery::Recorded(epoch, input) => {
                 let stream = self
                     .capture
                     .streams
