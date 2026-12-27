@@ -98,7 +98,9 @@ transaction as the relevant change, under the same progress token.
   on Observations never assigning a second position to an observation in
   that history. A feed that cannot guarantee this must not use this path.
 - `JournalFull` stops just the affected rule before committing the input or
-  sending. Review the gap before explicitly enabling another revision.
+  sending. An authorized preview can still inspect the next page, including
+  the blocked input. It does not reserve space or clear the problem. Review
+  the gap before explicitly enabling another revision at the current tail.
   Disabling is still possible. Re-enabling does not bypass a full attempt
   journal. Legacy excess is not permission to discard unresolved evidence.
 

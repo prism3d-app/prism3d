@@ -493,6 +493,24 @@ async fn settle_last_page(site: &Workshop, owner: &mut Automations) {
     assert_eq!(delivery.outcome, OutcomeOfDelivery::Failed);
 }
 
+async fn inspect_blocked_job(site: &Workshop, owner: &Automations, n: u128) {
+    let expected = Evaluation {
+        fact: event(n, Evidence::Job(Outcome::Finished)),
+        since: None,
+        decision: Decision::Notify,
+    };
+    let before = owner.list(&site.admin).await.unwrap();
+    assert_eq!(before[0].problem, Some(Problem::JournalFull));
+    assert_eq!(
+        owner.preview(&site.member, FIRST).await,
+        Err(Error::Forbidden)
+    );
+    for _ in 0..2 {
+        assert_eq!(owner.preview(&site.admin, FIRST).await, Ok(vec![expected]));
+    }
+    assert_eq!(owner.list(&site.admin).await.unwrap(), before);
+}
+
 #[tokio::test]
 async fn a_full_uncertainty_journal_stops_only_its_rule_and_requires_review() {
     for site in Workshop::both().await {
@@ -515,13 +533,10 @@ async fn a_full_uncertainty_journal_stops_only_its_rule_and_requires_review() {
         site.data().sessions.lock().unwrap().push(session);
         site.job(event(65, Evidence::Job(Outcome::Finished)));
         owner.reconcile().await.unwrap();
+        inspect_blocked_job(&site, &owner, 65).await;
         assert_eq!(site.mails().len(), 65);
         assert_eq!(site.mails()[64].1, session);
         assert_eq!(site.db.counts().await, (2, 65, 65, 64));
-        assert_eq!(
-            owner.list(&site.admin).await.unwrap()[0].problem,
-            Some(Problem::JournalFull)
-        );
         let off = Rule {
             mode: Mode::Disabled,
             ..rule(JOB)
@@ -600,11 +615,8 @@ async fn record_capacity_allows_corrections_but_never_evicts_an_id_to_admit_anot
         site.job(event(32769, job.evidence));
         owner.reconcile().await.unwrap();
         owner.reconcile().await.unwrap();
-        assert_eq!(
-            owner.preview(&site.admin, FIRST).await,
-            Err(Problem::JournalFull.into())
-        );
         owner.reconcile().await.unwrap();
+        inspect_blocked_job(&site, &owner, 32769).await;
         let runs = owner.history(&site.admin, FIRST).await.unwrap();
         assert_eq!(runs.len(), 1);
         assert_eq!(

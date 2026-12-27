@@ -4,7 +4,7 @@
 use std::{collections::HashMap, num::NonZeroU64};
 
 use prism3d_contracts::{
-    automations_v1::{Error, Fact, Revision, RuleId, Run, Trigger},
+    automations_v1::{Error, Fact, Revision, RuleId, Run},
     snapshots_v1::History,
 };
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
@@ -160,11 +160,6 @@ impl Store {
             let mut conn = db.acquire().await?;
             fetch!(conn, dialect, query, fetch_all)
         });
-        // Domain pages have one event. Only a new identity needs a slot;
-        // corrections replace an existing receipt even at capacity.
-        if records.is_empty() && !matches!(status.rule.trigger, Trigger::Reading { .. }) {
-            self.check_record_budget(status.revision).await?;
-        }
         records
             .into_iter()
             .map(|(id, revision)| Ok((id, revision.parse()?)))

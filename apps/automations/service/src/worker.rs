@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use prism3d_contracts::automations_v1::{
     ActionId, Decision, Delivery, Error, Evaluation, Fact, Mode, OutcomeOfDelivery, Problem,
-    RuleId, Run,
+    RuleId, Run, Status,
 };
 use tokio::{
     sync::watch,
@@ -15,7 +15,7 @@ use uuid::Uuid;
 use crate::{
     Automations, bounded,
     ports::{Execution, Input},
-    store::{Journal, Row},
+    store::{Journal, Row, Store},
 };
 
 // Match the native router's periodic recovery interval. Four independent
@@ -24,6 +24,30 @@ const PERIOD: Duration = Duration::from_secs(2);
 const PARALLEL: usize = 4;
 // No retry after the marker, even when the Host reply is lost.
 const SEND_LIMIT: Duration = Duration::from_secs(5);
+
+pub(super) struct Plan {
+    pub(super) evaluations: Vec<Evaluation>,
+    changed: bool,
+    new_record: bool,
+}
+
+impl Plan {
+    // Only execution needs journal slots. A read-only preview must still
+    // explain the input at which the worker stopped.
+    async fn check_capacity(&self, store: &Store, status: Status) -> Result<(), Error> {
+        if self.new_record {
+            store.check_record_budget(status.revision).await?;
+        }
+        if self
+            .evaluations
+            .iter()
+            .any(|e| e.decision == Decision::Notify)
+        {
+            store.check_attempt_budget(status.id).await?;
+        }
+        Ok(())
+    }
+}
 
 impl Automations {
     /// The release subscribes before starting this future and owns its
@@ -81,13 +105,14 @@ impl Automations {
         let result = bounded(async {
             let lease = self.access.execution(status, row.state.authority).await?;
             let plan = self.plan(&mut row, &lease.input).await?;
+            plan.check_capacity(&self.store, status).await?;
             Ok((lease, plan))
         })
         .await;
         match result {
-            Ok((lease, (changed, evaluations))) => {
-                if changed {
-                    self.record(&mut row, lease, evaluations).await?;
+            Ok((lease, plan)) => {
+                if plan.changed {
+                    self.record(&mut row, lease, plan.evaluations).await?;
                 }
             }
             Err(error) => {
@@ -109,11 +134,7 @@ impl Automations {
         Ok(row.state.status.deadline)
     }
 
-    pub(super) async fn plan(
-        &self,
-        row: &mut Row,
-        input: &Input,
-    ) -> Result<(bool, Vec<Evaluation>), Error> {
+    pub(super) async fn plan(&self, row: &mut Row, input: &Input) -> Result<Plan, Error> {
         let status = row.state.status;
         let after = row.state.checkpoint.ok_or(Error::Invalid)?;
         let progress = row.state.progress;
@@ -131,9 +152,6 @@ impl Automations {
             let tail = !page.more && index + 1 == page.facts.len();
             evaluations.push(row.state.evaluate(*fact, tail, now)?);
         }
-        if evaluations.iter().any(|e| e.decision == Decision::Notify) {
-            self.store.check_attempt_budget(status.id).await?;
-        }
         if !page.more {
             row.state.expire_silence(now);
         }
@@ -143,7 +161,13 @@ impl Automations {
         // deadline or a new cursor. A late sample must see that reset.
         let changed =
             (page.next, row.state.progress, row.state.status) != (after, progress, status);
-        Ok((changed, evaluations))
+        // Corrections replace an existing receipt even at capacity.
+        let new_record = matches!(input, Input::Records { .. }) && known.len() < page.facts.len();
+        Ok(Plan {
+            changed,
+            evaluations,
+            new_record,
+        })
     }
 
     async fn record(

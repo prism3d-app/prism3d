@@ -213,8 +213,7 @@ impl Rules for Automations {
             let status = row.state.status;
             admin.visible(status.rule).await?;
             let input = admin.input(status).await?;
-            let (_, evaluations) = self.plan(&mut row, &input).await?;
-            Ok(evaluations)
+            Ok(self.plan(&mut row, &input).await?.evaluations)
         }))
     }
 
