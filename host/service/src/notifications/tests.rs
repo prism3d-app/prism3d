@@ -171,6 +171,43 @@ async fn storage_can_deliver_without_machines_but_cannot_supply_private_text() {
 }
 
 #[tokio::test]
+async fn full_ledger_blocks_new_claims_but_reconciles_old_ones_across_registration() {
+    let mut fixture = Fixture::start().await;
+    let destination = fixture.target(None).await;
+    let (host, grant) = fixture.register(Caller::Storage);
+    let near_limit = sea_query::Query::update()
+        .table("notification_ledger")
+        .value("claimed", 32_767_i64)
+        .take();
+    prism3d_host_db::query_pool!(&fixture.db.pool, near_limit, query_with, execute).unwrap();
+    let last = Uuid::new_v4().into();
+    let next = Uuid::new_v4().into();
+    let send = host.deliver(&grant, last, destination, Content::LowSpace);
+    let (result, ()) = tokio::join!(send, async {
+        let call = fixture.receive().await;
+        let denied = host
+            .deliver(&grant, next, destination, Content::LowSpace)
+            .await;
+        assert_eq!(denied, Err(Error::LedgerFull));
+        call.reply.send(ack()).unwrap();
+    });
+    assert_eq!(result, Ok(Receipt::Delivered));
+    let (restarted, fresh) = fixture.register(Caller::Storage);
+    assert_eq!(restarted.receipt(&fresh, next, destination).await, Ok(None));
+    assert_eq!(
+        restarted.receipt(&fresh, last, destination).await,
+        Ok(Some(Receipt::Delivered))
+    );
+    assert_eq!(
+        restarted
+            .deliver(&fresh, last, destination, Content::LowSpace)
+            .await,
+        Ok(Receipt::Delivered)
+    );
+    assert!(fixture.calls.is_empty());
+}
+
+#[tokio::test]
 async fn racing_attempts_have_one_winner_per_caller_action_and_destination() {
     let mut fixture = Fixture::start().await;
     let first = fixture.target(None).await;

@@ -9,6 +9,10 @@ use super::{Attempt, Destination, Error, Receipt, SettingsKey, ntfy::Ntfy};
 
 const DESTINATIONS: &str = "notification_destinations";
 const RECEIPTS: &str = "notification_receipts";
+const LEDGER: &str = "notification_ledger";
+// At roughly 256 bytes per logical row budget about 8 MiB of the 64 MiB
+// Host image. Never expire the keys protecting against a replay.
+const RECEIPT_LIMIT: i64 = 32_768;
 const IDENTITY: [&str; 3] = ["caller", "action_id", "destination_id"];
 
 #[derive(sqlx::FromRow)]
@@ -166,6 +170,27 @@ pub(super) async fn approve_key_change(
     Ok(true)
 }
 
+/// Only the insert winner pays for a slot. The short writer reservation on
+/// SQLite and the row lock on PostgreSQL serialize competing last-slot claims.
+async fn reserve_receipt(tx: &mut Transaction<'_>) -> Result<(), Error> {
+    let read = Query::select()
+        .column("claimed")
+        .from(LEDGER)
+        .lock(LockType::Update)
+        .take();
+    let claimed: i64 =
+        query_tx!(&mut *tx, read, query_scalar_with, fetch_one).map_err(super::unavailable)?;
+    if claimed >= RECEIPT_LIMIT {
+        return Err(Error::LedgerFull);
+    }
+    let update = Query::update()
+        .table(LEDGER)
+        .value("claimed", claimed + 1)
+        .take();
+    query_tx!(tx, update, query_with, execute).map_err(super::unavailable)?;
+    Ok(())
+}
+
 impl Attempt {
     fn matching(self) -> Expr {
         Expr::col("caller")
@@ -196,7 +221,7 @@ impl Attempt {
         }
     }
 
-    pub(super) async fn claim(self, tx: &mut Transaction<'_>) -> sqlx::Result<bool> {
+    pub(super) async fn claim(self, tx: &mut Transaction<'_>) -> Result<bool, Error> {
         let insert = Query::insert()
             .into_table(RECEIPTS)
             .columns([
@@ -216,7 +241,14 @@ impl Attempt {
             .expect("each receipt column has a value")
             .on_conflict(OnConflict::columns(IDENTITY).do_nothing().to_owned())
             .take();
-        Ok(query_tx!(tx, insert, query_with, execute)?.rows_affected() == 1)
+        let inserted = query_tx!(&mut *tx, insert, query_with, execute)
+            .map_err(super::unavailable)?
+            .rows_affected()
+            == 1;
+        if inserted {
+            reserve_receipt(tx).await?;
+        }
+        Ok(inserted)
     }
 
     pub(super) async fn finish(self, pool: &Pool, result: Receipt) -> Receipt {

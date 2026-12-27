@@ -52,6 +52,13 @@ outcome automatically retries. Cancellation or a missing acknowledgement
 can leave `Uncertain` indefinitely. Run outside control, admission and
 snapshot paths; never keep an owner transaction open for delivery.
 
+Host reserves room for **32,768** receipt identities across callers. A new
+claim at capacity returns `LedgerFull` before any provider I/O. Existing
+receipts remain readable and replay cannot consume a second slot. Never
+delete uncertain or completed evidence to resume sending. Before enabling
+high-volume producers, establish a retirement boundary with each owner
+that excludes replay across restarts and restores; v1 has no such proof.
+
 The private Admin API at `/api/settings/notifications` lists named destinations
 and the current shared Home Assistant revision (`GET`). `PUT` accepts one
 `action`: `add` with `name`, `enabled` and `target`, `enable` with `id`,

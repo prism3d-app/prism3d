@@ -93,6 +93,9 @@ pub enum Error {
     Disabled,
     #[error("destination missing or changed")]
     Changed,
+    /// No send occurred. Never remove existing evidence to make room.
+    #[error("notification receipt ledger is full")]
+    LedgerFull,
     #[error("Host cannot verify delivery state")]
     Unavailable,
 }

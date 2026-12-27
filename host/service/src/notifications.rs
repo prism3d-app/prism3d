@@ -121,7 +121,7 @@ impl Delivery {
         }
         let mut tx = self.pool.begin_fence().await.map_err(unavailable)?;
         let target = store::target(&mut tx, attempt.destination).await?;
-        let claimed = attempt.claim(&mut tx).await.map_err(unavailable)?;
+        let claimed = attempt.claim(&mut tx).await?;
         // This commit orders dispatch against edits. Never keep SQLite's
         // writer (or a Postgres row lock) while awaiting the remote reply.
         tx.commit().await.map_err(unavailable)?;

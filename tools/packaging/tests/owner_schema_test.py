@@ -58,7 +58,7 @@ class Schema(unittest.TestCase):
         self.assertEqual(check_history("prism3d", snapshots + f"4|t|{checksum}\n"), [])
 
     def test_host_cannot_lose_notification_configuration_or_delivery_evidence(self) -> None:
-        for table in ("notification_destinations", "notification_receipts"):
+        for table in ("notification_destinations", "notification_ledger", "notification_receipts"):
             actual = (OWNER_TABLES["prism3d"] | {HISTORY}) - {table}
             self.assertEqual(
                 check_schema("prism3d", "\n".join(actual)),

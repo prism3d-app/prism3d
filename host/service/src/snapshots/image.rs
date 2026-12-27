@@ -37,5 +37,6 @@ const TABLES: &[&str] = &[
     "release_updates",
     "installation_snapshots",
     "notification_destinations",
+    "notification_ledger",
     "notification_receipts",
 ];

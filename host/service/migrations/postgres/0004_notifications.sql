@@ -10,6 +10,13 @@ create table notification_destinations (
         or (sealed_ntfy is null and source_revision is not null))
 );
 
+-- Charged in the same transaction as the first claim for an action.
+create table notification_ledger (
+    singleton integer primary key check (singleton = 1),
+    claimed bigint not null check (claimed >= 0)
+);
+insert into notification_ledger values (1, 0);
+
 -- Deliberately no destination FK: removing a target must not erase evidence.
 create table notification_receipts (
     caller text not null,
