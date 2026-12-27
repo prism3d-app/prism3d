@@ -4,8 +4,9 @@
 mod common;
 #[path = "archive_maintenance/fixture.rs"]
 mod fixture;
+#[path = "archive_maintenance/printers.rs"]
+mod printers;
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -189,11 +190,11 @@ async fn recovery_of_a_backlog_settles_only_one_tombstone_per_turn() {
 async fn only_the_registered_namespace_and_owner_history_can_schedule_work() {
     let site = Site::new().await;
     assert_eq!(
-        site.bind(site.owner.clone(), Uuid::nil()).err(),
+        site.bind(&site.owner, Uuid::nil()).err(),
         Some(SnapshotError::Uncertain)
     );
     assert_eq!(
-        site.bind(site.owner.clone(), Uuid::from_u128(42)).err(),
+        site.bind(&site.owner, Uuid::from_u128(42)).err(),
         Some(SnapshotError::Uncertain)
     );
     let other = tempfile::tempdir().unwrap();
@@ -203,7 +204,7 @@ async fn only_the_registered_namespace_and_owner_history_can_schedule_work() {
         .await
         .unwrap();
     assert_eq!(
-        site.bind(Arc::new(owner), NAMESPACE).err(),
+        site.bind(&owner, NAMESPACE).err(),
         Some(SnapshotError::Diverged)
     );
 }
@@ -244,7 +245,7 @@ async fn a_changed_owner_timeline_quarantines_the_release_even_if_restored_again
     assert_eq!(site.readable(first).await, Ok(1));
     drop(release.snapshots);
     assert_eq!(
-        site.bind(site.owner.clone(), NAMESPACE).err(),
+        site.bind(&site.owner, NAMESPACE).err(),
         Some(SnapshotError::Diverged)
     );
 }
@@ -319,7 +320,7 @@ async fn shutdown_during_retry_drains_only_that_release_and_never_starts_a_new_u
 async fn the_idle_runner_allows_a_cut_and_deadline_expiry_preserves_its_exact_pin() {
     let site = Site::new().await;
     let first = site.publish(FIRST, 60).await;
-    let (release, issuer) = site.bind(site.owner.clone(), NAMESPACE).unwrap();
+    let (release, issuer) = site.bind(&site.owner, NAMESPACE).unwrap();
     let (worker, mut clock) = start(release.maintenance, at(59));
     assert!(matches!(clock.turn().await.deadline, Step::Idle));
     let key = request().key;
@@ -370,7 +371,7 @@ async fn the_idle_runner_allows_a_cut_and_deadline_expiry_preserves_its_exact_pi
 async fn cancelled_shutdown_drains_the_release_before_snapshot_or_rebind() {
     let site = Site::new().await;
     let first = site.publish(FIRST, 60).await;
-    let (release, issuer) = site.bind(site.owner.clone(), NAMESPACE).unwrap();
+    let (release, issuer) = site.bind(&site.owner, NAMESPACE).unwrap();
     // Park the Storage mutation after Observations commits the unlink.
     let lock = site.catalog.lock_release().await;
     let (worker, mut clock) = start(release.maintenance, at(60));
@@ -398,7 +399,7 @@ async fn cancelled_shutdown_drains_the_release_before_snapshot_or_rebind() {
     );
     drop(release.snapshots);
     assert_eq!(
-        site.bind(site.owner.clone(), NAMESPACE).err(),
+        site.bind(&site.owner, NAMESPACE).err(),
         Some(SnapshotError::Conflict)
     );
     lock.unlock().await;

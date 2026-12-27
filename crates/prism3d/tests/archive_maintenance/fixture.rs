@@ -197,7 +197,7 @@ pub struct Site {
     pub installation: Arc<Installation<Supervisor>>,
     pub witness: Arc<Supervisor>,
     pub catalog: Catalog,
-    pub owner: Arc<ArchiveOwner>,
+    pub owner: ArchiveOwner,
     host: HostDatabase,
     filament: Filament,
     location: LocationId,
@@ -298,7 +298,7 @@ impl Site {
 
     pub fn bind(
         &self,
-        owner: Arc<ArchiveOwner>,
+        owner: &ArchiveOwner,
         namespace: Uuid,
     ) -> Result<(ArchiveRelease<Supervisor>, ScopeIssuer<HandoffScope>), SnapshotError> {
         let image = |id: Uuid| HostImage {
@@ -327,7 +327,7 @@ impl Site {
     }
 
     pub fn connect(&self) -> ArchiveRelease<Supervisor> {
-        self.bind(self.owner.clone(), NAMESPACE).unwrap().0
+        self.bind(&self.owner, NAMESPACE).unwrap().0
     }
 
     pub async fn publish(&self, id: Uuid, deadline: i64) -> ObjectRef {
@@ -394,12 +394,12 @@ impl Site {
     }
 }
 
-async fn open(root: &TempDir, database: Option<&Postgres>) -> Arc<ArchiveOwner> {
-    let owner = match database {
+async fn open(root: &TempDir, database: Option<&Postgres>) -> ArchiveOwner {
+    match database {
         Some(db) => ArchiveOwner::postgres(&db.url, history()).await,
         None => ArchiveOwner::sqlite(&root.path().join("owner.db"), history()).await,
-    };
-    Arc::new(owner.unwrap())
+    }
+    .unwrap()
 }
 
 pub fn request() -> HandoffScope {

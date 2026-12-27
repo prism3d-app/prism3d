@@ -15,8 +15,10 @@ bootstrap method to establish authority.
    evidence outside the stores. Supply the enrolled history, Storage lineage,
    independent `Witness` and **one** existing registry to `Installation::new`.
    Open `ArchiveOwner::sqlite` or `ArchiveOwner::postgres` with that history.
-   Use `observations()` for the release's other ports, not another database
-   handle. Opening can [migrate the owner](observations-archive-chunks.md#forward-recovery-and-rollback).
+   Use `owner.observations().printer_history(...)` for Machines. The shared
+   `Arc<Observations>` keeps commit notifications on the same channels;
+   opening a second handle on the same database would not. Opening can
+   [migrate the owner](observations-archive-chunks.md#forward-recovery-and-rollback).
 2. Call `Installation::bind_archives` on the shared installation with the
    Host pool, backup audience, release and other owners, that `ArchiveOwner`
    and its `HostImage`. Do **not** also provide an Observations peer.

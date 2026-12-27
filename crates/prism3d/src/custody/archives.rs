@@ -19,9 +19,10 @@ use super::{Installation, Owners, Session, Witness};
 
 /// Keep the exact history used to admit the owner, not a second assertion
 /// about an already-open database supplied when scheduling work.
+#[derive(Clone)]
 pub struct ArchiveOwner {
     history: History,
-    owner: Observations,
+    owner: Arc<Observations>,
 }
 
 impl ArchiveOwner {
@@ -31,7 +32,7 @@ impl ArchiveOwner {
     /// Refuses an unavailable, incompatible or differently enrolled store.
     pub async fn sqlite(path: &Path, history: History) -> Result<Self, StartError> {
         Ok(Self {
-            owner: Observations::sqlite(path, history).await?,
+            owner: Arc::new(Observations::sqlite(path, history).await?),
             history,
         })
     }
@@ -42,14 +43,15 @@ impl ArchiveOwner {
     /// Refuses an invalid URL, unavailable store or conflicting history.
     pub async fn postgres(url: &str, history: History) -> Result<Self, StartError> {
         Ok(Self {
-            owner: Observations::postgres(url, history).await?,
+            owner: Arc::new(Observations::postgres(url, history).await?),
             history,
         })
     }
 
-    /// Supply the other release adapters from this same owner.
+    /// Share this owner and its notification channels with other release
+    /// adapters, including `Observations::printer_history`.
     #[must_use]
-    pub fn observations(&self) -> &Observations {
+    pub fn observations(&self) -> &Arc<Observations> {
         &self.owner
     }
 }
@@ -73,7 +75,7 @@ impl<W: Witness> Installation<W> {
         pool: HostPool,
         access: ScopeAccess<HandoffScope>,
         mut owners: Owners,
-        owner: Arc<ArchiveOwner>,
+        owner: &ArchiveOwner,
         image: HostImage,
     ) -> Result<ArchiveRelease<W>, SnapshotError> {
         let namespace = image.namespace;
@@ -85,7 +87,7 @@ impl<W: Witness> Installation<W> {
         let maintenance = Maintenance {
             installation: self.clone(),
             host: Arc::downgrade(&snapshots),
-            owner,
+            owner: owner.clone(),
             namespace,
         };
         Ok(ArchiveRelease {
@@ -100,7 +102,7 @@ impl<W: Witness> Installation<W> {
 pub struct Maintenance<W> {
     installation: Arc<Installation<W>>,
     host: Weak<Coordinator<Session<W>>>,
-    owner: Arc<ArchiveOwner>,
+    owner: ArchiveOwner,
     namespace: OwnerId,
 }
 
