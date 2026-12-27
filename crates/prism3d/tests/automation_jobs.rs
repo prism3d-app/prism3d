@@ -224,9 +224,11 @@ impl Workshop {
             Engine::Sqlite => RulesStore::Sqlite(tempfile::tempdir().unwrap()),
             Engine::Postgres => RulesStore::Postgres(test_support::postgres().await),
         };
+        let sessions = Sessions::default();
+        sessions.synthetic_observer(MACHINE, BINDING);
         Self {
             db,
-            sessions: Sessions::default(),
+            sessions,
             host,
             identity,
             caller,
@@ -421,10 +423,43 @@ async fn a_replacement_at_the_same_position_cannot_inherit_a_rule() {
         .and_where(Expr::col("id").eq(MACHINE))
         .take();
     query_pool!(&w.db.pool, edit, query_with, execute).unwrap();
+    w.sessions.synthetic_observer(MACHINE, replacement);
     w.job(24, MACHINE, replacement).await;
     w.event(24, "finished", 1).await;
     assert_eq!(owner.preview(&w.caller, ID).await, Err(Problem::Gap.into()));
     w.stopped(&owner, Problem::Gap).await;
+}
+
+#[tokio::test]
+async fn a_saved_binding_needs_its_own_observer_before_enable_and_each_attempt() {
+    let w = Workshop::new().await;
+    let owner = w.open().await;
+    w.sessions.synthetic_observer(MACHINE, Uuid::from_u128(99));
+    let unavailable = Error::Dependency(Problem::Unavailable);
+    assert_eq!(
+        owner.save(&w.caller, ID, None, RULE).await,
+        Err(unavailable)
+    );
+    w.sessions.stop(MACHINE);
+    assert_eq!(
+        owner.save(&w.caller, ID, None, RULE).await,
+        Err(unavailable)
+    );
+    assert_eq!(owner.list(&w.caller).await.unwrap(), []);
+    // Registered but offline is enough: this port never probes the printer.
+    w.sessions.synthetic_observer(MACHINE, BINDING);
+    owner.save(&w.caller, ID, None, RULE).await.unwrap();
+    w.job(32, MACHINE, BINDING).await;
+    w.event(32, "finished", 1).await;
+    w.sessions.stop(MACHINE);
+    assert_eq!(owner.preview(&w.caller, ID).await, Err(unavailable));
+    w.stopped(&owner, Problem::Unavailable).await;
+    w.sessions.synthetic_observer(MACHINE, BINDING);
+    owner.reconcile().await.unwrap();
+    assert_eq!(owner.list(&w.caller).await.unwrap()[0].problem, None);
+    let sent = w.mail.sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].id, FactId(Uuid::from_u128(32)));
 }
 
 #[tokio::test]

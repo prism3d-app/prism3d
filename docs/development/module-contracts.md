@@ -261,6 +261,11 @@ job capabilities to a browser or reuse them outside a single Host hold.
   `visible` permits review of shared references, even after removal. `input`
   requires an enabled job rule and an actual configured workshop connection.
   A personal cloud snapshot is not one. Missing equipment has no input.
+  Register or resume the Machines sessions before enabling rules. A saved
+  connection without a running observer for its exact revision (for example,
+  an interrupted edit) is `Unavailable`, not an empty feed. Recover the
+  observer before retrying. This verifies registration, not reachability:
+  an offline printer can still have committed facts to read.
 - Use `execution` with the original enabler's fresh `RunHold`; there is no
   separate machine or rule argument. Check destination access separately
   on both paths. Keep the returned `Input` and Host permission through

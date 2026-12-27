@@ -74,7 +74,7 @@ pub struct AutomationJobs {
 #[derive(Clone)]
 struct Owner {
     pool: Pool,
-    bindings: Bindings,
+    sessions: Sessions,
     verified: History,
     // The index currently retains the whole journal. Any future pruning
     // must respect the registered minimum, not event timestamps.
@@ -95,7 +95,7 @@ impl AutomationJobs {
             verifier,
             owner: Owner {
                 pool,
-                bindings: sessions.job_feeds.clone(),
+                sessions: sessions.clone(),
                 verified,
                 _minimum: minimum,
             },
@@ -108,7 +108,7 @@ impl AutomationJobs {
     /// Refuse any other registration.
     pub fn subscribe(&self, grant: &Grant) -> Result<watch::Receiver<()>, ReadError> {
         self.verifier.authorize(grant)?;
-        Ok(self.owner.bindings.wakes.subscribe())
+        Ok(self.owner.sessions.job_feeds.wakes.subscribe())
     }
 
     fn admit(&self, grant: &Grant, profile: Profile) -> Result<(), ReadError> {
@@ -144,8 +144,10 @@ impl Jobs for AutomationJobs {
 
 fn shared_machine(rule: Rule) -> Result<Machine, ReadError> {
     match rule.trigger {
-        Trigger::Job { machine, .. } if !machine.0.is_nil() => Ok(machine),
-        _ => Err(ReadError::Forbidden),
+        Trigger::Job { machine, .. } => (!machine.0.is_nil())
+            .then_some(machine)
+            .ok_or(ReadError::Forbidden),
+        Trigger::DryingCompleted { .. } | Trigger::Reading { .. } => Err(ReadError::Forbidden),
     }
 }
 
@@ -170,7 +172,8 @@ impl Owner {
         // Host may already be fenced. Do not wait behind an admitted edit
         // that needs its own Host recheck. Other readers never conflict.
         let guard = self
-            .bindings
+            .sessions
+            .job_feeds
             .lock(machine.0)
             .try_read_owned()
             .map_err(|_busy| ReadError::Unavailable)?;
@@ -181,6 +184,7 @@ impl Owner {
             return Ok(None);
         };
         let scope = store::Scope::new(machine, binding, status, self.verified)?;
+        scope.require_observer(&self.sessions)?;
         let mut tx = self.pool.read().await.map_err(store::unavailable)?;
         let window = scope.window(&mut tx).await?;
         // A broken last pointer is not a verified enablement boundary.
@@ -188,7 +192,7 @@ impl Owner {
             scope.terminal(&mut tx, window.tail).await?;
         }
         Ok(Some(Box::new(Lease {
-            pool: self.pool.clone(),
+            owner: self.clone(),
             scope,
             tail: Cursor {
                 version: VERSION,
@@ -201,7 +205,7 @@ impl Owner {
 }
 
 struct Lease {
-    pool: Pool,
+    owner: Owner,
     scope: store::Scope,
     tail: Cursor,
     _guard: OwnedRwLockReadGuard<()>,
@@ -214,8 +218,9 @@ impl Feed for Lease {
 
     fn next(&self, after: Cursor) -> Read<'_, Option<Terminal>> {
         Box::pin(async move {
-            self.scope.check_binding(&self.pool).await?;
-            let mut tx = self.pool.read().await.map_err(store::unavailable)?;
+            self.scope.check_binding(&self.owner.pool).await?;
+            self.scope.require_observer(&self.owner.sessions)?;
+            let mut tx = self.owner.pool.read().await.map_err(store::unavailable)?;
             let window = self.scope.window(&mut tx).await?;
             let start = window.resume_after(Some(after))?;
             if window.tail < self.tail.position || start > self.tail.position {
