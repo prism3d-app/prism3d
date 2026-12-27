@@ -44,6 +44,11 @@ and the detector's input mode, checkpoint and review flag on
 local inbox. The migration does not guess device or channel IDs from entity
 names, enable a provider or start another worker.
 
+Version 4 preserves [detector boundaries](postgres/0004_detector_edges.sql)
+at observation precision on [both engines](sqlite/0004_detector_edges.sql).
+The existing inventory timestamps keep microsecond precision. Earlier
+sessions remain in history but cannot supply a verified archive interval.
+
 Back up inventory independently of the Host. Keep pending samples, detector
 state and drying history together when backing up or restoring the Filament
 database. Never delete migration history to force a downgrade.

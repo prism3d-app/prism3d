@@ -5,6 +5,7 @@ mod store;
 
 use std::{future::Future, pin::Pin};
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     filament::drying_v1::SessionId,
     host::identity_v1::{AdmissionTarget, Caller, Identity, IdentityError},
@@ -16,6 +17,25 @@ use prism3d_contracts::{
 use uuid::Uuid;
 
 use crate::Database;
+
+// SQL timestamps in inventory have microsecond precision. Keep just the
+// detector edges, not a second copy of the underlying measurements.
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Edges {
+    start: DateTime<Utc>,
+    end: Option<DateTime<Utc>>,
+    last: DateTime<Utc>,
+}
+
+pub(crate) fn detector_edges(
+    start: DateTime<Utc>,
+    end: Option<DateTime<Utc>>,
+    last: DateTime<Utc>,
+) -> sqlx::Result<serde_json::Value> {
+    serde_json::to_value(Edges { start, end, last })
+        .map_err(|error| sqlx::Error::Encode(Box::new(error)))
+}
 
 /// A detector-confirmed finish or just the observed prefix of an interrupted run.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

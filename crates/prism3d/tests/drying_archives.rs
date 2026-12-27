@@ -5,6 +5,8 @@
 mod common;
 #[path = "drying_archives/fixture.rs"]
 mod fixture;
+#[path = "drying_archives/restore.rs"]
+mod restore;
 
 use std::sync::Arc;
 
@@ -49,7 +51,7 @@ const TRACE: [(i64, Option<f64>); 7] = [
     (10, Some(50.5)),
     (21, Some(45.)),
     (40, Some(0.)),
-    (60, Some(0.)),
+    (61, Some(0.)),
     (80, Some(61.)),
     (90, Some(50.)),
     (95, None),
@@ -416,8 +418,8 @@ async fn a_later_assignment_cannot_take_over_history_or_extend_a_session() {
         Err(IdentityError::NotAdmitted)
     );
     for range in [
-        TimeRange::new(at(9), at(21)),
-        TimeRange::new(at(21), at(41)),
+        TimeRange::new(at(10) - TimeDelta::nanoseconds(1), at(21)),
+        TimeRange::new(at(21), at(40) + TimeDelta::nanoseconds(1)),
     ] {
         assert_eq!(
             access
@@ -587,6 +589,21 @@ async fn overlapping_or_corrected_sessions_do_not_authorize_the_same_evidence() 
     inventory!(
         db,
         sqlx::query("delete from dryer_sessions where ended_at is not null"),
+        execute
+    );
+    inventory!(
+        db,
+        sqlx::query("update dryer_sessions set last_reading='2025-01-01T00:01:31.000000Z'"),
+        execute
+    );
+    assert_eq!(
+        resolve(interrupted).await.unwrap(),
+        None,
+        "disagreeing timestamp witnesses"
+    );
+    inventory!(
+        db,
+        sqlx::query("update dryer_sessions set last_reading='2025-01-01T00:01:30.000000Z'"),
         execute
     );
     assert_eq!(

@@ -22,7 +22,16 @@ pub fn id<T: From<Uuid>>(n: u128) -> T {
 }
 
 pub fn at(seconds: i64) -> DateTime<Utc> {
-    DateTime::from_timestamp(1_735_689_600 + seconds, 0).unwrap()
+    // The detector and recorder must agree even when the session's normal
+    // SQL timestamps cannot represent the exact boundary.
+    let nanos = match seconds {
+        10 => 123_456_789,
+        40 => 100_000_321,
+        80 => 111,
+        90 => 500,
+        _ => 0,
+    };
+    DateTime::from_timestamp(1_735_689_600 + seconds, nanos).unwrap()
 }
 
 macro_rules! inventory {

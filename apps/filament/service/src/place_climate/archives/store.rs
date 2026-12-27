@@ -9,7 +9,7 @@ use prism3d_contracts::{
 use sea_query::{Expr, ExprTrait, JoinType, Order, Query};
 use uuid::Uuid;
 
-use super::{DryingCapture, Outcome};
+use super::{DryingCapture, Edges, Outcome};
 use crate::{
     database::{Pool, Transaction, query_tx},
     place_climate::channels::{COLUMNS, Saved},
@@ -23,6 +23,7 @@ struct Session {
     detected_start: DateTime<Utc>,
     detected_end: Option<DateTime<Utc>>,
     last_reading: DateTime<Utc>,
+    detector_edges: sqlx::types::Json<Edges>,
     energy_kwh: Option<f64>,
 }
 
@@ -31,7 +32,10 @@ pub(super) async fn resolve(
     session: SessionId,
 ) -> sqlx::Result<Option<DryingCapture>> {
     let mut db = pool.read().await?;
-    let Some(run) = terminal(&mut db, session).await? else {
+    let Some(run) = terminal(&mut db, session)
+        .await?
+        .filter(Session::consistent)
+    else {
         return Ok(None);
     };
     let meters = meters(&mut db, &run).await?;
@@ -65,6 +69,7 @@ async fn terminal(db: &mut Transaction<'_>, session: SessionId) -> sqlx::Result<
                     "detected_start",
                     "detected_end",
                     "last_reading",
+                    "detector_edges",
                     "energy_kwh",
                 ]
                 .map(|column| ("d", column))
@@ -81,6 +86,7 @@ async fn terminal(db: &mut Transaction<'_>, session: SessionId) -> sqlx::Result<
             .and_where(Expr::col("corrected").not())
             .and_where(Expr::col("power_interrupted").not())
             .and_where(Expr::col("meter_revision").is_not_null())
+            .and_where(Expr::col("detector_edges").is_not_null())
             .and_where(Expr::col("detected_start").gte(Expr::col("started_at")))
             .and_where(Expr::col("last_reading").gt(Expr::col("detected_start")))
             .and_where(Expr::not_exists(competing))
@@ -130,6 +136,15 @@ async fn meters(db: &mut Transaction<'_>, run: &Session) -> sqlx::Result<Vec<Bin
 }
 
 impl Session {
+    fn consistent(&self) -> bool {
+        let exact = &self.detector_edges;
+        let micros = |time: DateTime<Utc>| time.timestamp_micros();
+        micros(exact.start) == micros(self.detected_start)
+            && exact.end.map(micros) == self.detected_end.map(micros)
+            && micros(exact.last) == micros(self.last_reading)
+            && exact.end.is_none_or(|end| end <= exact.last)
+    }
+
     fn capture(self, session: SessionId, meters: Vec<BindingScope>) -> Option<DryingCapture> {
         let identifiers = [Uuid::from(session), self.place_id, self.revision];
         if identifiers.iter().any(Uuid::is_nil)
@@ -138,21 +153,21 @@ impl Session {
         {
             return None;
         }
-        let (outcome, end) = match self.detected_end {
+        let edges = self.detector_edges.0;
+        let (outcome, end) = match edges.end {
             Some(end) => (Outcome::Succeeded, end),
             // The detector did not see a finish. Include the last known point
             // in a half-open selection without claiming any later sample.
             None => (
                 Outcome::Interrupted,
-                self.last_reading
-                    .checked_add_signed(TimeDelta::nanoseconds(1))?,
+                edges.last.checked_add_signed(TimeDelta::nanoseconds(1))?,
             ),
         };
         Some(DryingCapture {
             session,
             place: self.place_id.into(),
             revision: self.revision,
-            range: TimeRange::new(self.detected_start, end)?,
+            range: TimeRange::new(edges.start, end)?,
             outcome,
             meters,
         })
@@ -183,7 +198,7 @@ impl Session {
         ];
         // The final confirmation can be later than the first standby edge.
         !identifiers.iter().any(Uuid::is_nil)
-            && meter.contains(self.detected_start)
-            && meter.contains(self.last_reading)
+            && meter.contains(self.detector_edges.start)
+            && meter.contains(self.detector_edges.last)
     }
 }

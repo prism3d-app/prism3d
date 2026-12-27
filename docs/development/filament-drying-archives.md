@@ -43,6 +43,13 @@ manually timed without confirmed edges, discarded or corrected results
 cannot authorize a selection. Unassigned spool credit does not change a
 confirmed dryer interval.
 
+Filament [schema 4](../../apps/filament/service/migrations/README.md)
+stores the exact start, optional finish and last reading with the session.
+The ordinary inventory columns have only microsecond precision. They must
+agree with the exact edges at that precision but cannot replace them.
+Pre-upgrade records remain visible as history, not as archive authority.
+Reopening a verified session does not require retained detector inputs.
+
 ## Reading a slice
 
 Resolve the session again and obtain the archive ID from its owner journal,
@@ -78,4 +85,6 @@ recorder, managed Storage registry and authorized reader across restart
 and graph pruning. It also expires a finalized archive before sealing the
 next run on the same meters. The old archive is unreadable, the original
 Filament evidence is unchanged and the pending readings still produce
-the next archive. This is not provider rollout or installed verification.
+the next archive. It reopens a separate SQLite image or restores the
+relevant rows from the PostgreSQL owner export and checks the original
+nanosecond bounds. This is not provider rollout or installed verification.
