@@ -71,6 +71,15 @@
   grid-area: 1 / 2;
 }
 
+/* In a title row, the title takes the slack: scope, actions and Learn more gather at the end. */
+.settings-page-heading-row:has(> .help-learn) > :is(h2, h3) {
+  margin-inline-end: auto;
+}
+
+.settings-page-heading-row > .help-learn {
+  margin: 0;
+}
+
 /* The card supplies the surface, even when the editor is nested in a section. */
 .settings-page-card form {
   grid-template-columns: minmax(0, 1fr);

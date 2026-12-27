@@ -91,8 +91,8 @@ export class BuiltInSearch {
   renderPanel(staleSettings: boolean) {
     const title = this.mode === "overview" ? "Built-in search (SearXNG)" : "Choose search engines";
     return html`<section class="settings-page-card projects-settings-list" aria-labelledby=${this.id} id="built-in-search" tabindex="-1">
-      <h3 class="projects-settings-card-title" id=${this.id} tabindex="-1">${title}</h3>
-      ${cardHelp("built-in-search")}
+      <header class="settings-page-heading-row"><h3 class="projects-settings-card-title" id=${this.id} tabindex="-1">${title}</h3>
+        ${cardHelp("built-in-search")}</header>
       ${this.mode === "overview" ? this.overview(staleSettings) : this.picker(staleSettings)}
     </section>`;
   }

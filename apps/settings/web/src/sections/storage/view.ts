@@ -15,8 +15,9 @@ function overview(view: View) {
       "Destinations",
       html`
       <p>Manage where files are kept. This does not grant access to them.</p>
-      ${learnMore(settingsHelp.storage)}
       ${destinations(view)}`,
+      true,
+      learnMore(settingsHelp.storage),
     )}
     ${policies(view)}`;
 }

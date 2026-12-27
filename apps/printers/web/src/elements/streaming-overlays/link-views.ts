@@ -111,9 +111,11 @@ export type IssuedLink = { url: string; description: string };
 
 export function browserSource(link: IssuedLink, notice: string, copy: () => void, done: () => void) {
   return html`<section class="settings-card settings-page-card overlay-link printers-streaming-overlays-stack" aria-label="Browser source">
-    <h2 class="settings-page-card-title" tabindex="-1" data-issued-heading>Browser source</h2>
+    <header class="settings-heading-row settings-page-heading-row">
+      <h2 class="settings-page-card-title" tabindex="-1" data-issued-heading>Browser source</h2>
+      ${learnMore(settingsHelp["overlay-browser-source"])}
+    </header>
     <p class="quiet">Copy this URL into OBS now. It’s shown only once. Anyone with this link can view it.</p>
-    ${learnMore(settingsHelp["overlay-browser-source"])}
     <p>${link.description}</p>
     <input class="printers-streaming-overlays-input" data-obs-url aria-label="OBS URL" readonly autocomplete="off"
       .value=${link.url} @focus=${(event: Event) => {

@@ -24,8 +24,11 @@ test("Member card help opens the Library articles without changing the search pr
     if (event instanceof CustomEvent) entries.push(event.detail);
   });
   async function openHelp(name: string) {
-    const card = within(await screen.findByRole("region", { name }));
-    click("Learn more", card);
+    const card = await screen.findByRole("region", { name });
+    // In the card's title row or header, never a direct child of the card on its own row.
+    const more = within(card).getByRole("button", { name: "Learn more" });
+    expect(more.parentElement).not.toBe(card);
+    click("Learn more", within(card));
   }
   await openHelp("Search providers");
   await openHelp("Discover communities");
