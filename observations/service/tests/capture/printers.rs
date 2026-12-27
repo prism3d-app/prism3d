@@ -2,6 +2,7 @@ use super::*;
 use chrono::TimeDelta;
 use prism3d_contracts::{
     observations::{
+        capture_v1::retention::{Rule, Target},
         measurements_v1::{
             GapReason, HistoryIssuer, ReadError, ReadPurpose, ResourceOwner, TimeRange, bind_reader,
         },
@@ -44,6 +45,18 @@ fn poll(second: i64) -> Input {
 }
 
 impl Fixture {
+    async fn set_policy(&self, series: Series, policy: GraphPolicy, at: DateTime<Utc>) {
+        let mut edit = self.port.settings(&self.admin).await.unwrap();
+        edit.configuration.retention = vec![Rule {
+            target: Target::Series(series.into()),
+            graph: Some(policy),
+            pre_event: None,
+        }]
+        .try_into()
+        .unwrap();
+        self.port.apply(&self.admin, edit, at).await.unwrap();
+    }
+
     async fn new() -> Self {
         let (login, audience) = bind_caller_audience();
         let admin = login.issue(Ok::<(), IdentityError>(()));
@@ -215,12 +228,10 @@ async fn first_seen_and_exact_printer_namespace_are_not_controlled_by_a_sample()
 
 #[tokio::test]
 async fn a_failed_append_cannot_consume_an_already_committed_expiry_notice() {
-    let mut f = Fixture::new().await;
+    let f = Fixture::new().await;
     let policy = GraphPolicy::new(vec![], Some(TimeDelta::seconds(60))).unwrap();
     let scope = poll(2).scope;
-    Arc::get_mut(&mut f.port)
-        .unwrap()
-        .set_policy(scope.series, policy);
+    f.set_policy(scope.series, policy, at(0)).await;
     f.enable().await;
     assert_eq!(f.port.observe(poll(2)).await, Ok(true));
     // A changed retry fails after expiry has advanced to second 10.
@@ -240,16 +251,14 @@ async fn a_failed_append_cannot_consume_an_already_committed_expiry_notice() {
 
 #[tokio::test]
 async fn a_cold_offline_printer_expires_history_without_inventing_a_capture_phase() {
-    let mut f = Fixture::new().await;
+    let f = Fixture::new().await;
     let policy = GraphPolicy::new(vec![], Some(TimeDelta::seconds(30))).unwrap();
     let input = Input {
         phase: None,
         reading: Some(Reading::Unavailable),
         ..poll(70)
     };
-    Arc::get_mut(&mut f.port)
-        .unwrap()
-        .set_policy(input.scope.series, policy);
+    f.set_policy(input.scope.series, policy, at(0)).await;
     assert_eq!(f.port.observe(input).await, Ok(true));
     assert_eq!(f.port.observe(input).await, Ok(false));
     let graph = f.graph(input.scope).await;
@@ -284,16 +293,14 @@ async fn an_unactivated_binding_can_retire_after_a_successor_starts() {
 
 #[tokio::test]
 async fn expiry_and_retirement_affect_only_the_approved_sensor_generation() {
-    let mut f = Fixture::new().await;
+    let f = Fixture::new().await;
     let scope = poll(0).scope;
     let tier = AgeTier {
         after: TimeDelta::seconds(10),
         resolution: TimeDelta::seconds(5),
     };
     let policy = GraphPolicy::new(vec![tier], Some(TimeDelta::seconds(60))).unwrap();
-    Arc::get_mut(&mut f.port)
-        .unwrap()
-        .set_policy(scope.series, policy);
+    f.set_policy(scope.series, policy, at(0)).await;
     f.enable().await;
     for sec in [2, 10, 11, 70, 71] {
         assert_eq!(f.port.observe(poll(sec)).await, Ok(true));
@@ -304,6 +311,7 @@ async fn expiry_and_retirement_affect_only_the_approved_sensor_generation() {
     assert_eq!(graph.slice.summary.unwrap().count.get(), 4);
     assert_eq!(graph.resolution, Some(TimeDelta::seconds(5)));
 
+    check_shorter_horizon(&f, scope).await;
     let mut replacement = poll(75);
     replacement.scope.revision = id(18);
     replacement.scope.series.generation = id(18);
@@ -320,4 +328,22 @@ async fn expiry_and_retirement_affect_only_the_approved_sensor_generation() {
         f.graph(replacement.scope).await.latest.unwrap().observed_at,
         at(75)
     );
+}
+
+async fn check_shorter_horizon(f: &Fixture, scope: BindingScope) {
+    // A shorter horizon must not wait for the old one-minute throttle.
+    // Removing the tiers switches to exact retained readings immediately.
+    let raw = GraphPolicy::new(vec![], Some(TimeDelta::seconds(15))).unwrap();
+    f.set_policy(scope.series, raw, at(72)).await;
+    let graph = f.graph(scope).await;
+    assert_eq!(graph.resolution, None);
+    assert_eq!(graph.slice.points.len(), 4);
+    let silent = Input {
+        reading: None,
+        ..poll(73)
+    };
+    assert_eq!(f.port.observe(silent).await, Ok(true));
+    let graph = f.graph(scope).await;
+    assert_eq!(graph.slice.gaps[0].over.end(), at(58));
+    assert_eq!(graph.slice.summary.unwrap().count.get(), 2);
 }

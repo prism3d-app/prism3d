@@ -1,6 +1,7 @@
 use std::num::NonZeroU32;
 
 use chrono::DateTime;
+use prism3d_contracts::observations::capture_v1::retention::{Buffer, Rule, Target};
 use prism3d_contracts::observations::capture_v1::{Consumer, Phase, Purpose, Sampling};
 use prism3d_contracts::observations::measurements_v1::{
     BindingScope, Capability, CoverageGap, Finite, GapReason, HistoryReader, Observation,
@@ -136,6 +137,19 @@ async fn start_capture(owner: &Observations) -> (Recorder, ProducerGrant) {
         .unwrap();
     let (mut writer, admin) = host::recorder(owner).await;
     let mut edit = writer.policy().settings(&admin).await.unwrap();
+    edit.configuration.retention = vec![Rule {
+        target: Target::Workshop,
+        graph: Some(
+            prism3d_observations::GraphPolicy::new(vec![], Some(chrono::TimeDelta::seconds(73)))
+                .unwrap(),
+        ),
+        pre_event: Some(Buffer {
+            seconds: 16.try_into().unwrap(),
+            max_records: 2.try_into().unwrap(),
+        }),
+    }]
+    .try_into()
+    .unwrap();
     for purpose in [Purpose::History, Purpose::Detector] {
         edit.configuration
             .workshop
@@ -382,6 +396,12 @@ async fn check_cut(copy: &Observations, archive: Published) {
         config.workshop[&(Phase::Print, Purpose::Detector)],
         Sampling::Full
     );
+    let bounds = config.retention.get(Target::Workshop).unwrap();
+    assert_eq!(
+        bounds.graph.as_ref().unwrap().retention(),
+        Some(chrono::TimeDelta::seconds(73))
+    );
+    assert_eq!(bounds.pre_event.unwrap().seconds.get(), 16);
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
     let scope = machine();
     let reader = copy.reader(access);

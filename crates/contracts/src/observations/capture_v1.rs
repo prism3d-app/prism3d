@@ -1,6 +1,9 @@
 //! Capture choices for normalized measurements, never a polling or control request.
 
 pub mod archives;
+pub mod graph;
+pub mod keys;
+pub mod retention;
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -143,6 +146,8 @@ pub struct Configuration {
     pub assignments: HashMap<Device, ProfileId>,
     pub devices: HashMap<Device, Schedule>,
     pub series: HashMap<Series, Schedule>,
+    /// Explicit graph and pre-event limits, separate from sampling.
+    pub retention: retention::Rules,
 }
 
 /// One coherent view for editing, bulk assignment and preview.
@@ -153,8 +158,11 @@ pub struct Settings {
 }
 
 /// Layer supplying one setting, not the entire schedule.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Origin {
+    /// Composition-time bounds when no Admin has set this choice.
+    Release,
     Workshop,
     Profile(ProfileId),
     Device,
@@ -284,6 +292,7 @@ pub struct Impact {
     pub series: Series,
     pub bindings: Vec<BindingScope>,
     pub changes: Vec<Change>,
+    pub retention: Option<retention::Change>,
 }
 
 /// Registration metadata only. No producer authority, samples or buffered evidence.
@@ -292,6 +301,7 @@ pub struct Channel {
     pub phase: Phase,
     pub bindings: Vec<BindingScope>,
     pub rules: Vec<RuleInput>,
+    pub retention: retention::Effective,
 }
 
 /// Current policy and registrations from one revision. For a preview, impacts
@@ -300,6 +310,7 @@ pub struct Overview {
     pub settings: Settings,
     pub channels: Vec<Channel>,
     pub impacts: Vec<Impact>,
+    pub retention_options: retention::Options,
 }
 
 /// A capture administration operation bound to the current Host caller.
@@ -335,6 +346,8 @@ pub enum PolicyError {
     MissingProfile,
     #[error("a capture profile needs a valid name")]
     InvalidName,
+    #[error("invalid graph or pre-event bounds")]
+    InvalidRetention,
     #[error("the selected device or reading is not registered")]
     UnknownTarget,
     #[error("capture settings could not be verified")]

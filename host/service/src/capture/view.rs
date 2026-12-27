@@ -4,7 +4,7 @@ use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{
         Change, Configuration, Effective, Eligibility, Origin, PHASES, PURPOSES, Phase, Preset,
-        Purpose, Required, RuleImpact, RuleInput, Sampling,
+        Purpose, Required, RuleImpact, RuleInput, Sampling, keys::SeriesKey, retention,
     },
     measurements_v1::{BindingScope, Resource, Series},
 };
@@ -15,7 +15,7 @@ use prism3d_contracts::{
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::edit::{Cell, Edit, Mode, SeriesKey, State, Use, cells};
+use super::edit::{Cell, Edit, Mode, State, Use, cells};
 
 #[derive(Serialize)]
 struct PhaseName(#[serde(with = "State")] Phase);
@@ -59,31 +59,17 @@ impl From<BindingScope> for Binding {
 }
 
 #[derive(Serialize)]
-#[serde(rename_all = "snake_case")]
-enum Source {
-    Workshop,
-    Profile(Uuid),
-    Device,
-    Series,
-}
-
-#[derive(Serialize)]
 struct Value {
     #[serde(with = "Mode")]
     sampling: Sampling,
-    origin: Source,
+    origin: Origin,
 }
 
 impl From<Effective> for Value {
     fn from(value: Effective) -> Self {
         Self {
             sampling: value.sampling,
-            origin: match value.origin {
-                Origin::Workshop => Source::Workshop,
-                Origin::Profile(id) => Source::Profile(id.into()),
-                Origin::Device => Source::Device,
-                Origin::Series => Source::Series,
-            },
+            origin: value.origin,
         }
     }
 }
@@ -159,6 +145,7 @@ impl From<RuleInput> for Input {
 #[derive(Serialize)]
 struct Channel {
     series: SeriesKey,
+    retention: retention::Effective,
     phase: PhaseName,
     bindings: Vec<Binding>,
     effective: Vec<Setting>,
@@ -183,6 +170,7 @@ struct Options {
 #[derive(Serialize)]
 pub(super) struct View {
     edit: Edit,
+    retention_options: retention::Options,
     phases: Vec<PhaseName>,
     purposes: Vec<PurposeName>,
     presets: Vec<Template>,
@@ -216,6 +204,7 @@ impl From<archives::Overview> for View {
             .into_iter()
             .map(|channel| Channel {
                 series: channel.series.into(),
+                retention: channel.retention,
                 phase: PhaseName(channel.phase),
                 bindings: channel.bindings.into_iter().map(Binding::from).collect(),
                 effective: effective(&snapshot.settings.configuration, channel.series)
@@ -226,6 +215,7 @@ impl From<archives::Overview> for View {
             .collect();
         Self {
             archive_options,
+            retention_options: snapshot.retention_options,
             edit: Edit::new(snapshot.settings, view.archives),
             phases: PHASES.into_iter().map(PhaseName).collect(),
             purposes: PURPOSES.into_iter().map(PurposeName).collect(),
@@ -290,6 +280,8 @@ impl From<Change> for Difference {
 #[derive(Serialize)]
 struct Affected {
     series: SeriesKey,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    retention: Option<retention::Change>,
     bindings: Vec<Binding>,
     changes: Vec<Difference>,
 }
@@ -352,6 +344,7 @@ impl Preview {
             .into_iter()
             .map(|impact| Affected {
                 series: impact.series.into(),
+                retention: impact.retention,
                 bindings: impact.bindings.into_iter().map(Binding::from).collect(),
                 changes: impact.changes.into_iter().map(Difference::from).collect(),
             })

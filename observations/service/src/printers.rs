@@ -40,14 +40,13 @@ pub struct PrinterHistory {
     identity: Arc<dyn Identity>,
     producers: admin::Producers,
     reader: TieredReader,
-    policy: GraphPolicy,
-    overrides: HashMap<Series, GraphPolicy>,
+    fallback: GraphPolicy,
 }
 
 struct Active {
     recorder: Recorder,
     channels: HashMap<Series, Channel>,
-    expired: HashMap<Series, DateTime<Utc>>,
+    expired: HashMap<Series, (TimeDelta, DateTime<Utc>)>,
     invalidated: HashSet<Series>,
 }
 
@@ -83,14 +82,16 @@ impl Observations {
         buffer_limit: NonZeroU16,
         policy: GraphPolicy,
     ) -> Result<Arc<PrinterHistory>, ReadError> {
-        let recorder = self.recorder(identity.clone(), buffer_limit).await?;
+        let recorder = self
+            .recorder(identity.clone(), buffer_limit)
+            .await?
+            .with_graph_fallback(policy.clone());
         Ok(Arc::new(PrinterHistory {
             owner: self.clone(),
             identity,
             producers: admin::Producers::default(),
             reader: self.tiered_reader(access),
-            policy,
-            overrides: HashMap::new(),
+            fallback: policy,
             capture: Mutex::new(Active {
                 recorder,
                 channels: HashMap::new(),
@@ -121,16 +122,6 @@ fn generation_error(error: ReadError) -> WriteError {
 }
 
 impl PrinterHistory {
-    /// Supply trusted per-series age policies at composition, before sharing
-    /// this handle. An override never reopens an expired boundary.
-    pub fn set_policy(&mut self, series: Series, policy: GraphPolicy) {
-        self.overrides.insert(series, policy);
-    }
-
-    fn policy(&self, series: Series) -> &GraphPolicy {
-        self.overrides.get(&series).unwrap_or(&self.policy)
-    }
-
     /// Read current settings through the registered Host authority.
     ///
     /// # Errors
@@ -227,35 +218,28 @@ impl PrinterHistory {
             // On a cold start silence cannot establish an idle/printing
             // policy. Still expire the known graph while the device is down.
             let Some(phase) = input.phase else {
-                return self
-                    .expire(&mut active.expired, input.scope, input.at)
-                    .await;
+                return self.expire(active, input.scope, input.at).await;
             };
             self.start(active, input, phase).await?;
         }
-        let Active {
-            channels,
-            recorder,
-            expired,
-            invalidated,
-        } = active;
-        let channel = channels.get_mut(&s).ok_or(WriteError::Forbidden)?;
+        let channel = active.channels.get_mut(&s).ok_or(WriteError::Forbidden)?;
         if input.scope != channel.scope {
             return Err(WriteError::Forbidden);
         }
         if let Some(phase) = input.phase
             && phase != channel.phase
         {
-            recorder
+            active
+                .recorder
                 .transition(&channel.grant, s, phase, input.at)
                 .await?;
             channel.phase = phase;
         }
-        let changed = self.expire(expired, channel.scope, input.at).await?;
+        let changed = self.expire(active, input.scope, input.at).await?;
         if changed {
             // Expiry committed independently. A failed or cancelled append
             // must not eat the notice for the rest of the expiry interval.
-            invalidated.insert(s);
+            active.invalidated.insert(s);
         }
         let Some(reading) = input.reading else {
             return Ok(false);
@@ -266,32 +250,37 @@ impl PrinterHistory {
             id: input.id,
             reading,
         };
-        let (_, graphed) = recorder.record(&channel.grant, observation).await?;
+        let channel = active.channels.get(&s).ok_or(WriteError::Forbidden)?;
+        let (_, graphed) = active.recorder.record(&channel.grant, observation).await?;
         Ok(graphed)
     }
 
     async fn expire(
         &self,
-        expired: &mut HashMap<Series, DateTime<Utc>>,
+        active: &mut Active,
         scope: BindingScope,
         at: DateTime<Utc>,
     ) -> Result<bool, WriteError> {
         // Keep expiry work off the two-second poll path. Shorter policies
         // still get at least one pass per retention interval.
         const CADENCE: TimeDelta = TimeDelta::minutes(1);
-        let policy = self.policy(scope.series);
+        let policy = active.recorder.policy().graph_policy(scope.series);
         let Some(keep) = policy.retention() else {
             return Ok(false);
         };
         if at - scope.from < keep
-            || expired
+            || active
+                .expired
                 .get(&scope.series)
-                .is_some_and(|last| at - *last < keep.min(CADENCE))
+                .is_some_and(|(prior, last)| keep == *prior && at - *last < keep.min(CADENCE))
         {
             return Ok(false);
         }
-        let advanced = self.owner.tick_expiry(scope.into(), policy, at).await?;
-        expired.insert(scope.series, at);
+        let advanced = self
+            .owner
+            .tick_expiry(scope.into(), &self.fallback, at)
+            .await?;
+        active.expired.insert(scope.series, (keep, at));
         Ok(advanced)
     }
 
@@ -354,10 +343,9 @@ impl PrinterGraphs for PrinterHistory {
         budget: NonZeroU32,
     ) -> Reply<'a, Graph, ReadError> {
         Box::pin(async move {
-            let scope = self.reader.scope(grant, range)?;
             let answer = self
                 .reader
-                .at(self.policy(scope.series), range.end())
+                .at(&self.fallback, range.end())
                 .range(grant, range, budget)
                 .await?;
             Ok(Graph {

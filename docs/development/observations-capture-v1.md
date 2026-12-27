@@ -68,10 +68,14 @@ or authorization for any read.
   Unchanged readings advance the change baseline, not the interval timer.
   No timer manufactures a value.
 - `select` identifies the purposes sharing this input. Only the pre-event
-  buffer retains a window of readings here, capped at the configured number
-  per series, oldest arrival evicted first. Off stops additions without
-  erasing prior evidence. Never infer archive selection from a buffered or
-  graphed value.
+  buffer retains a window of readings here. The [effective limits](capture-settings-api.md#graph-history-and-pre-event-bounds)
+  cap both age and number per series. Age follows observation and control
+  times, not delivery order. Keep the inclusive time boundary, then evict
+  oldest arrivals first for capacity. Apply both bounds even on edits and
+  phase transitions without new readings. At an event, check age again
+  against the opening time. Off stops additions without erasing prior
+  evidence; normal expiry still applies. Never infer archive selection
+  from a buffered or graphed value.
 - `interrupted` records a disabled span even without an input. An archive
   that skipped a reading cannot claim lossless coverage. `rule_inputs`
   distinguishes current eligibility from a prior policy interruption. A late
@@ -97,6 +101,10 @@ series before replacing its source.
   off. An edit and all of its active series boundaries commit together.
   An unknown policy version, corrupt profile or failed lookup is not a
   request to start over with defaults.
+  The existing V1 document also carries explicit retention choices in the
+  same snapshot. A stored document without them has no overrides. Reopening
+  with a smaller recorder cap than a saved choice fails rather than silently
+  changing it. No in-memory prefix, producer authority or edit token is restored.
 - A series registered for policy capture cannot accept new input through the
   unrestricted measurement writer, even during an off interval. The owner
   checks the producer and source generation, then reconciles prior evidence

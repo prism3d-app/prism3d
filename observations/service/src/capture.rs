@@ -5,6 +5,7 @@ pub(crate) mod admin;
 pub(crate) mod choices;
 mod configured;
 mod recorder;
+pub(crate) mod retention;
 mod sessions;
 mod stream;
 
@@ -40,6 +41,7 @@ pub struct Capture {
     settings: Settings,
     applied_at: Option<DateTime<Utc>>,
     streams: HashMap<Series, Stream>,
+    fallback: crate::GraphPolicy,
     buffer_limit: NonZeroU16,
 }
 
@@ -56,6 +58,7 @@ impl Capture {
             },
             applied_at: None,
             streams: HashMap::new(),
+            fallback: crate::GraphPolicy::default(),
             buffer_limit,
         }
     }
@@ -101,9 +104,11 @@ impl Capture {
                 &self.settings.configuration,
                 &edit.configuration,
             );
-            if !changes.is_empty() {
+            let retention = self.retention_change(&edit.configuration, series);
+            if !changes.is_empty() || retention.is_some() {
                 impacts.push(Impact {
                     series,
+                    retention,
                     bindings: stream.consumers.iter().map(|c| c.scope).collect(),
                     changes,
                 });
@@ -135,6 +140,8 @@ impl Capture {
             return Err(PolicyError::Conflict);
         }
         for (&series, stream) in &mut self.streams {
+            let window = retention::window(&edit.configuration, series, self.buffer_limit);
+            stream.resize(window.bounds, at);
             stream.configure(series, &edit.configuration, stream.phase, at);
         }
         self.settings.configuration = edit.configuration;
@@ -147,6 +154,7 @@ impl Capture {
             return Err(PolicyError::Conflict);
         }
         validate_configuration(&edit.configuration)?;
+        retention::check_limit(&edit.configuration, self.buffer_limit)?;
         self.validate_archives(&edit.configuration, archives)
     }
 
@@ -196,7 +204,8 @@ impl Capture {
             return Err(WriteError::Conflict);
         }
         let (grant, access) = bind_producer(series);
-        let mut stream = Stream::new(access, consumers, phase, at);
+        let window = retention::window(&self.settings.configuration, series, self.buffer_limit);
+        let mut stream = Stream::new(access, consumers, phase, at, window.bounds);
         stream.configure(series, &self.settings.configuration, phase, at);
         Ok((grant, stream))
     }
@@ -234,9 +243,8 @@ impl Capture {
         grant: &ProducerGrant,
         input: Observation,
     ) -> Result<Selection, WriteError> {
-        let buffer_limit = self.buffer_limit;
         let stream = self.authorized_stream(grant, input)?;
-        Ok(stream.select(input, buffer_limit))
+        Ok(stream.select(input))
     }
 
     fn authorized_stream(
@@ -283,6 +291,7 @@ impl Capture {
 }
 
 pub(crate) fn validate_configuration(config: &Configuration) -> Result<(), PolicyError> {
+    retention::check_profiles(config)?;
     if config
         .assignments
         .values()
