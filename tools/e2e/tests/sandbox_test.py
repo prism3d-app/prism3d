@@ -110,9 +110,8 @@ class Ports(unittest.TestCase):
         self.assertEqual(published(SUITES["ingress"], [])["FILAMENT_STANDALONE_SETTINGS_KEY_REPLACE"], "false")
 
     def test_composed_does_not_inherit_external_search_provider_settings(self) -> None:
-        with patch.dict("os.environ", {"PROJECT_DISCOVER_KEY": "outside-sandbox", "PROJECT_SERPER_ENABLED": "true"}):
+        with patch.dict("os.environ", {"PROJECT_SERPER_ENABLED": "true"}):
             env = Sandbox("composed", None).env
-            self.assertEqual(env["PROJECT_DISCOVER_KEY"], "")
             self.assertEqual(env["PROJECT_SERPER_ENABLED"], "false")
 
     def test_printers_owner_uses_both_disposable_ports_and_only_the_test_camera(self) -> None:

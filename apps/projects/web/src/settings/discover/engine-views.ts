@@ -16,7 +16,7 @@ export function notInstalled() {
   return html`<fieldset class="projects-settings-connection" aria-label="SearXNG">
     <div><strong class="projects-settings-connection-name">SearXNG</strong>
       <p class="projects-settings-connection-detail">Not installed on this server</p></div>
-    ${cardHelp("search-setup", "Setup guide")}
+    ${cardHelp("built-in-search-setup", "Setup guide")}
   </fieldset>`;
 }
 

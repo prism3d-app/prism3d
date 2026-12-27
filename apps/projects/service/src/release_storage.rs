@@ -132,7 +132,7 @@ async fn configured(
     lookup: impl Fn(&str) -> Option<String>,
 ) -> Result<(Config, File), Error> {
     let root = path.join(LIBRARY_DIR);
-    let config = Config::from_lookup_with_default_root(lookup, DEFAULT_ROOT, root)
+    let config = Config::from_lookup_with_default_root(&lookup, DEFAULT_ROOT, root)
         .map_err(Error::Projects)?;
     let deployment = match slots {
         Some(dir) => Some(s3::load(dir).await?),
@@ -140,6 +140,11 @@ async fn configured(
     };
     let (mut registry, lineage, initial, lock) =
         open(path, catalog, config.storage_roots().clone()).await?;
+    let config = config.with_connector_files(
+        lock.try_clone().map_err(Error::DataDirectory)?,
+        "/run/project-connectors".into(),
+        lookup("PRISM3D_PUBLIC_URL"),
+    );
     if let Some(deployment) = deployment {
         registry = registry.with_s3(deployment);
     }

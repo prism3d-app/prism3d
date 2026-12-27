@@ -1,0 +1,107 @@
+# Workshop automation owner
+
+[`automations-service`](../../apps/automations/service/src/lib.rs) implements
+[the in-process rule API](../../crates/contracts/src/automations_v1.rs).
+It is a library, not another server, a scheduler in a browser, or a device
+adapter. No release starts it yet. Run `cargo test --locked -p automations-service`
+with Docker available. The external client uses disposable PostgreSQL, SQLite
+files, real Observations replay, and stand-ins for trusted release ports.
+
+## Admission
+
+Open one owner with independently verified installation and timeline IDs.
+Do not make the release handle available to the web adapter. Give it only
+`dyn Rules` and a request-scoped `Caller` admitted by Host. The release
+implements [Access](../../apps/automations/service/src/ports.rs):
+
+- Verify the original caller audience and current Admin permission. The
+  returned hold must protect permission through commit or disclosure.
+  Check every historical resource before returning a history page; checking
+  only the present rule would expose prior targets. `visible` checks permission
+  to see a reference, not whether it can still execute.
+- `save` creates with no expected revision, or replaces the exact expected
+  revision. Each enable starts at the owner's verified current tail. Resolve
+  the exact resource, capability and enabled destination version under holds
+  through commit. Store the enabling profile and grant revision, not a proof.
+  Disabling needs no working input or notification provider. An edit does not
+  migrate an outstanding timer.
+- On each worker pass, acquire the per-rule fence before the scoped execution
+  lease. The release must verify the original enabling grant and retain
+  revocation, binding, capture and destination fences through the send. A
+  replacement never inherits authority. No Automations SQL transaction spans
+  a peer call. The trusted adapter must not reenter Automations under a hold.
+- Return only normalized observed facts, never arbitrary payloads. Bind the
+  one notification port to this rule, caller scope and configured destination
+  ID **and revision**. It accepts an action UUID and typed evidence only.
+  No template, URL, arbitrary service, switch or start command is accepted.
+
+## Execution and recovery
+
+Subscribe before starting `run`. The release owns its future and a coalescing
+watch channel. Keep authorized source subscriptions at the binding owner,
+cancel them on changes, and forward only wake-ups. Startup, hints, pending
+deadlines and a two-second periodic fallback all run the same sweep. A
+disconnected hint source does not prevent recovery. Stop and supervise a
+failed store, not a replacement database.
+
+- Machines supplies scoped, terminal job outcomes; Filament supplies recorded
+  completed sessions. They supply contiguous commit order and one exact
+  stream identity and generation, with revision one for the original fact.
+  A later revision records a correction, not a new notification. Neither
+  Projects' print grant nor a Filament inventory read authorizes this feed.
+- A reading rule selects a domain resource, immutable binding revision and
+  compatible metric. Require `EveryReading` eligibility from capture v1 and
+  a new owner-issued `Recovery` grant for each
+  [measurement read](observations-measurements-v1.md#ordered-recovery).
+  Preserve the series, generation, interval, binding, history and checkpoint.
+  Never switch on capture, read graph points or interpret a drying session.
+- Evaluate at most 64 unreduced inputs or one domain event per rule per
+  sweep. Require strictly increasing measured timestamps, at most 60 seconds
+  apart. A threshold is strictly above its configured value for up to a day.
+  Only a fresh sample at the verified tail can notify; earlier samples can
+  establish or interrupt continuity. Without a threshold, a reading trigger
+  uses the newest fresh measurement. Missing, estimated, late and future
+  samples cannot substitute for zero. A sustained condition fires once,
+  until interrupted or false. A transient unavailable owner may recover
+  from the checkpoint. Other failures require a new authorized revision.
+- `preview` evaluates the next page of a saved enabled revision under the
+  current Admin's own access. A caught-up rule has no pending inputs. No
+  preview saves a run, writes a receipt, advances a timer or sends.
+- One transaction persists the rule progress token, checkpoint, receipts,
+  recent explanations, deadline and any uncertain action marker. Only the
+  task that committed a **new** marker can send. Record the result separately;
+  interruption before or during I/O leaves uncertainty, not permission to
+  retry. Four checks can run concurrently. Read and send budgets are five
+  seconds each. The rule limit is 64; the last 64 decisions per rule remain
+  visible. Revision records, deduplication receipts and action journals are
+  separate from this window. They are not yet reclaimed.
+
+## Snapshot participation and remaining work
+
+[`snapshot_owner_v2`](../../crates/contracts/src/snapshot_owner_v2.rs)
+names Automations directly alongside original owner roles. Its private
+grants cover the role, namespace, key and action, including the exact image
+for a read. Use only under the [deployment custody and writer fence](snapshots-v1.md#release-custody-and-deferred-cleanup).
+One image includes the full owner database, even with zero rules, and no
+managed objects. Inventory checks the captured history; the shared exporter
+checks schema, tables and content. The fixture recovers an online SQLite
+backup and a PostgreSQL export under the original history, and refuses
+both under a rotated timeline.
+
+**Not an installation handoff.** The frozen v1 roster cannot represent
+Automations. Before activation, version the complete roster, manifest,
+pin and Host coordination path. Require the owner once in Printers,
+Filament and Workshop, never standalone Projects. Never publish a subset
+as ready. Exclude writers across the entire cut. Matching IDs alone do not
+detect rollback: after a restore, keep workers stopped until independent
+evidence establishes lineage and input coverage, and reconcile pending
+actions with current Host receipts. Preserve unresolved attempts for review.
+
+Remaining work for [#601](https://github.com/prism3d-app/prism3d/issues/601)
+includes the release's live grant and scoped owner-feed adapters, snapshot
+coordination successor, restore reconciliation and a retention budget for
+the journals before rollout. [#602](https://github.com/prism3d-app/prism3d/issues/602)
+connects Host notification delivery. The editor, deletion flow and any draft
+simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).
+Installed combinations and external recovery still need
+[#478](https://github.com/prism3d-app/prism3d/issues/478).

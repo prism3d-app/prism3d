@@ -15,7 +15,7 @@ export function checkedTime(seconds: number, inline: boolean) {
 
 export function failureReason(provider: SearchProvider, vault: boolean) {
   if (!vault) {
-    return { code: "vault_disabled", message: "Ask the workshop operator to enable hosted search credentials." };
+    return { code: "vault_disabled", message: "Ask the workshop operator to restore the search encryption key." };
   }
   if (provider.key_needs_replacement) {
     return {

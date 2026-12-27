@@ -23,7 +23,8 @@
     "library-accounts": "projects.connected-accounts",
     "project-configuration": "projects.project-configuration",
     "protected-history": "projects.project-configuration#protected-history",
-    "search-setup": "projects.model-communities#enable-search-as-an-operator",
+    "built-in-search-setup": "projects.built-in-search#restore-built-in-search",
+    "hosted-search-setup": "projects.search-providers#restore-hosted-search",
     "myminifactory-setup": "projects.model-communities#enable-myminifactory-as-an-operator"
   },
   "routes": [

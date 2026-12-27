@@ -1,7 +1,7 @@
 import unittest
 
 from tools.packaging.checks import Problem
-from tools.packaging.project_storage import Rule, check_compose
+from tools.packaging.project_storage import CONNECTOR_FILES, Rule, check_compose
 from tools.packaging.tests.mutate import changed
 
 
@@ -33,6 +33,11 @@ def compose(*, s3: bool = False) -> dict[str, object]:
 class ManagedStorage(unittest.TestCase):
     def test_default_release_owns_one_private_persistent_volume_and_no_s3(self) -> None:
         self.assertEqual(check_compose(compose()), [])
+
+    def test_projects_does_not_receive_connector_secrets_in_the_environment(self) -> None:
+        for key in CONNECTOR_FILES:
+            config = changed(compose(), "services", "projects", "environment", key, to="fixture")
+            self.assertEqual(check_compose(config), [Problem(Rule.CONNECTOR_FILES)])
 
     def test_another_service_cannot_share_the_storage_volume(self) -> None:
         config = changed(

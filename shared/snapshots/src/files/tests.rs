@@ -64,7 +64,7 @@ async fn rejects_oversize(db: Database) {
     let root = directory();
     let files = Files::for_test(root.path(), 1).await;
     let schema = Schema {
-        module: Module::Host,
+        module: crate::v2::Module::Original(Module::Host),
         tables: &["_sqlx_migrations", "sample"],
         sequences: &[],
         inventory: None,

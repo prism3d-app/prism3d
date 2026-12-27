@@ -234,8 +234,8 @@ runs only on an empty claim; rotating the Secret alone does not rotate a passwor
 
 Both packages default to a persistent local Library with no object server.
 Compose includes SearXNG; Helm does not ship a local search engine.
-`projects.connectorsSecret` supplies optional `PROJECT_DISCOVER_KEY`,
-`PROJECT_COMMUNITY_KEY` and MyMiniFactory client credentials. See
+Projects generates its own encryption keys. `projects.connectorsSecret`
+mounts optional [MyMiniFactory credentials and pre-upgrade keys](discover.md#connector-files) as read-only files. See
 [Discover](discover.md) and [Library](projects-library.md). The reduced
 profile removes Projects services, not the alpha shell's existing links;
 an authenticated request for an omitted app returns 404. A service outage

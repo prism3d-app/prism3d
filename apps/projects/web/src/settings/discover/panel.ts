@@ -155,7 +155,7 @@ export class DiscoverPanel {
 
   private hostedRows(hosted: SearchProvider[], vault: boolean, builtIn: boolean, stale: boolean) {
     if (!hosted.length) return builtIn ? nothing : html`<p>No web search providers are available.</p>`;
-    return html`${vault ? nothing : hostedSetup()}
+    return html`${vault ? nothing : hostedSetup(this.hosted.setupId)}
       ${hosted.map((provider) => this.hosted.row({ provider, vault }, stale))}`;
   }
 
@@ -172,7 +172,8 @@ export class DiscoverPanel {
   }
 }
 
-function hostedSetup() {
-  return html`<p class="quiet">To use hosted search, ask the workshop operator to set <code>PROJECT_DISCOVER_KEY</code>.
-    ${cardHelp("search-setup", "Set up Discover")}</p>`;
+function hostedSetup(id: string) {
+  return html`<p class="quiet" role="note"><span id=${id}>Projects can’t access the encryption key for hosted search.
+    Ask the workshop operator to restore access before adding a provider.</span>
+    ${cardHelp("hosted-search-setup", "Restore hosted search")}</p>`;
 }

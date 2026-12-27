@@ -5,6 +5,9 @@
 
 mod ids;
 
+/// Shared workshop rules, bounded evidence and configured notification actions.
+pub mod automations_v1;
+
 /// Filament owns physical inventory, placed spools, accounting and drying.
 pub mod filament {
     pub mod drying_v1;
@@ -67,6 +70,9 @@ pub mod recovery_v1;
 
 /// Host-coordinated owner images and exact managed object versions.
 pub mod snapshots_v1;
+
+/// Owner-image successor; not an installation manifest or readiness decision.
+pub mod snapshot_owner_v2;
 
 /// Owner-scoped access to managed bytes.
 pub mod storage {

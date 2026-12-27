@@ -15,6 +15,17 @@ const SEARXNG: &str = "discover_searxng";
 
 pub const KEY_REFUSED: &str = "The provider rejected the saved API key.";
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) async fn has_credentials(pool: &Pool) -> Result<bool, sqlx::Error> {
+    let statement = Query::select()
+        .column("profile_id")
+        .from(CREDENTIALS)
+        .and_where(Expr::col("credential").is_not_null())
+        .limit(1)
+        .take();
+    query_pool!(pool, statement, query_with, fetch_optional).map(|row| row.is_some())
+}
+
 #[derive(sqlx::FromRow)]
 pub struct Connection {
     pub provider: String,

@@ -20,6 +20,8 @@ mod store;
 mod tests;
 
 pub(crate) use registration::Registration;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub(crate) use store::has_credentials;
 
 const SERVICE: &str = "myminifactory";
 const CALLBACK: &str = "/api/projects/community-accounts/myminifactory/callback";

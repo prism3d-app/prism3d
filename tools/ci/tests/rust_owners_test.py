@@ -99,7 +99,8 @@ class OwnerPlan(unittest.TestCase):
         self.assertIn(("prism3d-ai", ("test",), "new_target"), groups["host"])
         self.assertIn(("prism3d-snapshots", ("lib",), "prism3d-snapshots"), groups["shared"])
         self.assertIn(("prism3d-observations", ("lib",), "prism3d-observations"), groups["shared"])
-        self.assertEqual(sum(len(groups[owner]) for owner in LINT_PACKAGES), 26)
+        self.assertIn(("automations-service", ("lib",), "automations-service"), groups["shared"])
+        self.assertEqual(sum(len(groups[owner]) for owner in LINT_PACKAGES), 27)
 
     def test_the_real_workspace_has_distinct_owner_and_composition_targets(self) -> None:
         groups = plan(workspace_packages())
@@ -108,6 +109,7 @@ class OwnerPlan(unittest.TestCase):
         self.assertIn("installation_snapshots", {key[2] for key in groups["prism3d"]})
         self.assertIn("prism3d_snapshots", {key[2] for key in groups["shared"]})
         self.assertIn("prism3d_observations", {key[2] for key in groups["shared"]})
+        self.assertIn("automations_service", {key[2] for key in groups["shared"]})
         self.assertEqual([key[2] for key in groups["filament-machines"]], ["printers"])
         self.assertEqual([key[2] for key in groups["projects-production"]], ["library"])
 

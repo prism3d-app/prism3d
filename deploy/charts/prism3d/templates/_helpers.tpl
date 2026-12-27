@@ -85,20 +85,17 @@ periodSeconds: 5
     - name: PROJECT_STORAGE_S3_DIR
       value: /run/project-storage-s3
     {{- end }}
-    {{- with .Values.projects.connectorsSecret }}
-    {{- $secret := . }}
-    {{- range $key := list "PROJECT_DISCOVER_KEY" "PROJECT_COMMUNITY_KEY" "PROJECT_MYMINIFACTORY_CLIENT_ID" "PROJECT_MYMINIFACTORY_CLIENT_SECRET" }}
-    - name: {{ $key }}
-      valueFrom:
-        secretKeyRef: {name: {{ $secret | quote }}, key: {{ $key }}, optional: true}
-    {{- end }}
-    {{- end }}
   readinessProbe:
     {{- include "prism3d.probe" "http://127.0.0.1:8084/health" | nindent 4 }}
   volumeMounts:
     - name: project-storage
       mountPath: /var/lib/project-storage
       subPath: private
+    {{- if .Values.projects.connectorsSecret }}
+    - name: project-connectors
+      mountPath: /run/project-connectors
+      readOnly: true
+    {{- end }}
     {{- if .Values.projects.storageS3Secret }}
     - name: project-storage-s3
       mountPath: /run/project-storage-s3
