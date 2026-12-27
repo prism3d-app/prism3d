@@ -19,6 +19,21 @@ pub enum TierRetirement {
     Source,
     /// Retire the final local backing only after the exact owner release.
     Backing(ReleaseId),
+    /// The final release won before switch. Retire the original local file.
+    UnswitchedSource(ReleaseId),
+    /// Retire the never-published verified copy after its source is gone.
+    Candidate(ReleaseId),
+}
+
+impl TierRetirement {
+    /// Select the original physical version rather than the transfer copy.
+    #[must_use]
+    pub fn is_source(self) -> bool {
+        match self {
+            Self::Source | Self::UnswitchedSource(_) => true,
+            Self::Backing(_) | Self::Candidate(_) => false,
+        }
+    }
 }
 
 /// Evidence to reconcile independently under an installation-wide fence.
@@ -57,7 +72,8 @@ impl<R: Deref<Target = LocalRegistry>> LocalObjects<R> {
         Ok((target, transfer))
     }
 
-    /// Reclaim one local placement of a switched independent version.
+    /// Reclaim one local placement of a verified transfer, source first.
+    /// Without a switch, both decisions must name the final release.
     /// Repeat with the identical request and part after a lost reply. Keep
     /// both write receipts, including after the last file is gone.
     ///
