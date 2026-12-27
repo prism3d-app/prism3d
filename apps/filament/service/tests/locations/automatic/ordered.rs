@@ -400,24 +400,26 @@ impl Rig {
     }
 
     async fn wait(&self, position: u64, review: bool) {
+        tokio::time::timeout(Duration::from_secs(30), self.drive_to((position, review)))
+            .await
+            .expect("replay stalled");
+    }
+
+    async fn drive_to(&self, expected: (u64, bool)) {
         // Advance on each new checkpoint, not while its page is in flight.
-        tokio::time::timeout(Duration::from_secs(30), async {
-            let mut last = None;
-            let mut poll = tokio::time::interval(Duration::from_millis(25));
-            loop {
-                let current = self.checkpoint().await;
-                if current == (position, review) {
-                    return;
-                }
-                if last != Some(current) {
-                    last = Some(current);
-                    support::advance(Duration::from_secs(1)).await;
-                }
-                poll.tick().await;
+        let mut last = None;
+        let mut poll = tokio::time::interval(Duration::from_millis(25));
+        loop {
+            let current = self.checkpoint().await;
+            if current == expected {
+                return;
             }
-        })
-        .await
-        .expect("replay stalled");
+            if last != Some(current) {
+                last = Some(current);
+                support::advance(Duration::from_secs(1)).await;
+            }
+            poll.tick().await;
+        }
     }
 
     async fn sessions(&self) -> Value {
