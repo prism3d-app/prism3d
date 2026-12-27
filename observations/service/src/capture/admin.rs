@@ -41,7 +41,8 @@ impl Direct {
                 .store
                 .recover(recorder.epoch, pending, None)
                 .await
-                .map_err(|_| PolicyError::Unavailable)?;
+                .map_err(WriteError::from)
+                .map_err(refusal)?;
             if !matches!(outcome, Recovery::RolledBack) {
                 return Err(PolicyError::Unavailable);
             }
