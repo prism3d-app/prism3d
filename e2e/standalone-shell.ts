@@ -151,7 +151,7 @@ export async function memberSettings(page: Page) {
   await page.setViewportSize(phone);
   await page.getByRole("button", { name: "Menu", exact: true }).press("Enter");
   await page.getByRole("link", { name: "Settings" }).press("Enter");
-  await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "My devices" })).toBeVisible();
   const devices = page.getByRole("region", { name: "My devices" });
   const recovery = devices.getByRole("button", { name: "Help for Account recovery" });

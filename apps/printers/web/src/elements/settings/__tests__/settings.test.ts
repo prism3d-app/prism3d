@@ -37,7 +37,10 @@ test("each Printers card requests its own Help page without opening a settings e
   });
   for (const name of ["Fleet display", "Cameras view", "Streaming overlays", "Print history"]) {
     const card = within(view.screen.getByRole("region", { name }));
-    fireEvent.click(card.getByRole("button", { name: "Learn more" }));
+    const more = card.getByRole("button", { name: "Learn more" });
+    // In the card's header, where the shared card style gives it the title row.
+    expect(more.parentElement?.matches("header.settings-page-card-head")).toBe(true);
+    fireEvent.click(more);
   }
   expect(entries).toEqual([
     "printers.fleet-display",

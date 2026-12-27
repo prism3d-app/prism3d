@@ -68,17 +68,33 @@ test("the desktop shell leaves space for fleet controls when a classic scrollbar
   expect(narrowHeading.y + narrowHeading.height).toBeLessThan(narrowGroup.y);
 });
 
-test("the theme saved in Settings follows navigation to Printers and Filament", async ({ page }) => {
+test("the sidebar theme follows the system and the keyboard, then navigation and a reload", async ({ page }) => {
   await signIn(page);
   await page.emulateMedia({ colorScheme: "light" });
-  await page.getByRole("link", { name: "Settings" }).click();
 
-  const theme = page.getByRole("radiogroup", { name: "Theme" });
+  const theme = page.getByRole("complementary").getByRole("radiogroup", { name: "Theme" });
+  const system = theme.getByRole("radio", { name: "System" });
+  const lightChoice = theme.getByRole("radio", { name: "Light" });
   const darkChoice = theme.getByRole("radio", { name: "Dark" });
   const body = page.locator("body");
+  const main = page.getByRole("main");
   const dark = "rgb(31, 36, 44)";
-  await darkChoice.click();
+  const light = "rgb(246, 241, 231)";
+  await expect(system).toBeChecked();
+  await expect(body).toHaveCSS("background-color", light);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await expect(body).toHaveCSS("background-color", dark);
+  await expect(main).toHaveCSS("color", "rgb(236, 238, 241)");
+  await lightChoice.click();
+  await expect(body).toHaveCSS("background-color", light);
+  await expect(main).toHaveCSS("color", "rgb(35, 38, 45)");
+  await expect(theme).toHaveCSS("color-scheme", "light");
+  // Figma's Appearance / Theme segments: the chosen segment is filled with the accent.
+  await expect(theme.getByText("Light", { exact: true })).toHaveCSS("background-color", "rgb(46, 52, 64)");
+  await lightChoice.press("ArrowRight");
+  await expect(darkChoice).toBeFocused();
   await expect(darkChoice).toBeChecked();
+  await expect(body).toHaveCSS("background-color", dark);
 
   const navigation = page.getByRole("navigation", { name: "Main" });
   await navigation.getByRole("link", { name: "Printers" }).click();
@@ -87,12 +103,26 @@ test("the theme saved in Settings follows navigation to Printers and Filament", 
   await navigation.getByRole("link", { name: "Filament" }).click();
   await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
   await expect(body).toHaveCSS("background-color", dark);
+  await page.reload();
+  await expect(darkChoice).toBeChecked();
+  await expect(body).toHaveCSS("background-color", dark);
+});
+
+test("Sign out in the sidebar ends the session", async ({ page }) => {
+  await signIn(page);
+  const signOut = page.getByRole("complementary").getByRole("button", { name: "Sign out" });
+  await page.getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await signOut.click();
+  await expect(signOut).toHaveCount(0);
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toHaveCount(0);
 });
 
 test("every app uses the saved dark canvas before its bundles load", async ({ page }) => {
   await signIn(page);
   await page.emulateMedia({ colorScheme: "light" });
-  await page.getByRole("link", { name: "Settings" }).click();
   await page.getByRole("radio", { name: "Dark" }).click();
   await expect(page.getByRole("radio", { name: "Dark" })).toBeChecked();
 

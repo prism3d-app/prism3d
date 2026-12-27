@@ -55,8 +55,7 @@ function personActions({ own, admin, busy, device, recovery, remove }: PersonRow
         own
           ? html`
         <button type="button" class="secondary" ?disabled=${busy} @click=${device}>Add a device</button>
-        <button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>
-        ${settingHelp("Account recovery", "Making a code replaces your previous code. Using it replaces all your passkeys and signs you out elsewhere.", settingsHelp["account-recovery"])}`
+        <span class="settings-page-people-recovery"><button type="button" class="secondary" ?disabled=${busy} @click=${recovery}>Recovery code</button>${settingHelp("Account recovery", "Making a code replaces your previous code. Using it replaces all your passkeys and signs you out elsewhere.", settingsHelp["account-recovery"])}</span>`
           : nothing
       }
       ${admin ? html`<button type="button" class="secondary" ?disabled=${busy} @click=${remove}>Remove</button>` : nothing}

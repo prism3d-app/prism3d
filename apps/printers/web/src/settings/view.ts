@@ -1,17 +1,25 @@
 import { type ReadValue, runtimeFor } from "@prism3d/shared/runtime";
-import { html, LitElement, nothing, type ReactiveController } from "lit";
+import { html, LitElement, nothing, type ReactiveController, type TemplateResult } from "lit";
 import { type SectionContext, settingsHref } from "../../../../../shared/web/src/settings";
 
 export const printers = { id: "printers" };
 export const host = { id: "host" };
 
-export function settingsHeading(title: string, scope?: "Your profile" | "Workshop", id?: string, help?: string) {
+/** `more` is the card's Learn more chip: inside the header it sits in the title row. */
+export function settingsHeading(
+  title: string,
+  scope?: "Your profile" | "Workshop",
+  id?: string,
+  help?: string,
+  more?: TemplateResult,
+) {
   return html`<header class="section-head settings-page-card-head">
     <div class="settings-heading-row settings-page-heading-row">
       <h2 id=${id ?? nothing} class="settings-page-card-title">${title}</h2>
       ${scope ? html`<span class="settings-scope settings-page-scope">${scope}</span>` : nothing}
     </div>
     ${help ? html`<p>${help}</p>` : nothing}
+    ${more ?? nothing}
   </header>`;
 }
 

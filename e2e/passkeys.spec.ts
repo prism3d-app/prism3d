@@ -43,7 +43,7 @@ test("someone invited joins with a passkey, then signs in with it again", async 
   await grace.goto("/login?next=/settings");
   await grace.getByRole("button", { name: "Sign in with a passkey" }).click();
   await expect(grace).toHaveURL("/settings");
-  await expect(grace.getByRole("heading", { name: "Appearance" })).toBeVisible();
+  await expect(grace.getByRole("heading", { name: "Release updates" })).toBeVisible();
   await expect(assistant(grace)).toHaveCount(0);
 
   // The bundled Projects service accepts the same Prism3D passkey session, without a second login.

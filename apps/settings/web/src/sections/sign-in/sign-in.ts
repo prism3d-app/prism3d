@@ -172,8 +172,8 @@ export class SettingsSignIn extends LocalSettingsSection {
   private rows(read: Read, standalone: boolean) {
     return html`<div class="providers settings-page-sign-in-rows">
       <article class="provider settings-page-sign-in-row">
-        <div><p class="provider-name">Require sign-in</p><p>${requireText(read, standalone)}</p></div>
-        ${settingHelp("Require sign-in", "When this is on, everyone must sign in before viewing the workshop.", settingsHelp["sign-in"])}
+        <div><p class="provider-name">Require sign-in${settingHelp("Require sign-in", "When this is on, everyone must sign in before viewing the workshop.", settingsHelp["sign-in"])}</p>
+          <p>${requireText(read, standalone)}</p></div>
         <button type="button" class="switch" role="switch" aria-label="Require sign-in"
           aria-checked=${read.required ? "true" : "false"} ?disabled=${this.busy || !canToggle(read)}
           @click=${() => void this.toggle(read)}></button>

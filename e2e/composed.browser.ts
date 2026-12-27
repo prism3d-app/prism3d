@@ -138,7 +138,7 @@ admitted(
     await expect(admin.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
     await expect(admin.getByRole("button", { name: "Create invite code" })).toBeVisible();
     const { profile } = await joinWorkshop(admin, member, "Morgan", "/settings");
-    await expect(member.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(member.getByRole("heading", { name: "Release updates" })).toBeVisible();
     await expect(member.getByRole("switch", { name: "Require sign-in" })).toHaveCount(0);
     await expect(member.getByRole("button", { name: "Create invite code" })).toHaveCount(0);
     const policy = "/api/sign-in-policy";

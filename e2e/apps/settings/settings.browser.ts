@@ -1,15 +1,48 @@
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
 import { openSettings } from "./fixture";
 
-test("Learn more is a keyboard-focusable chip in both the card and its phone popover", async ({ page }) => {
-  await openSettings(page);
-  const appearance = page.getByRole("region", { name: "Appearance" });
-  const more = appearance.getByRole("button", { name: "Learn more" });
+const own = {
+  id: "fixture",
+  name: "Ada",
+  workshop_role: "admin",
+  suspended: false,
+  access_version: 1,
+  printer_ids: null,
+  sign_ins: [],
+  passkeys: [],
+};
+
+/** An Admin with their own row, so People offers the Account recovery description. */
+async function openAsAdmin(page: Page) {
+  await page.route("**/api/people", (route) => route.fulfill({ json: { you: own.id, people: [own], invites: [] } }));
+  return openSettings(page, "admin");
+}
+
+test("Learn more is a compact chip beside the card title, and keyboard-focusable in a phone popover", async ({
+  page,
+}) => {
+  await openAsAdmin(page);
+  const card = page.getByRole("region", { name: "Sign-in" });
+  const more = card.getByRole("button", { name: "Learn more" });
   await expect(more).toHaveCSS("text-decoration-line", "none");
   await expect(more).toHaveCSS("border-radius", "999px");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await appearance.getByRole("button", { name: "Help for Theme" }).press("Enter");
+  await expect(more).toHaveCSS("font-size", "12px");
+  await expect(more).toHaveCSS("padding", "2px 8px");
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    // The page lays out again after the resize, so measure until it has settled.
+    await expect(async () => {
+      const title = await card.getByRole("heading", { name: "Sign-in" }).boundingBox();
+      const chip = await more.boundingBox();
+      if (!title || !chip) throw new Error("The Sign-in card was not laid out");
+      // The chip shares the title's row instead of taking one below the description.
+      expect(chip.x).toBeGreaterThan(title.x + title.width);
+      expect(chip.y + chip.height / 2).toBeGreaterThan(title.y);
+      expect(chip.y + chip.height / 2).toBeLessThan(title.y + title.height);
+    }).toPass();
+  }
+  await card.getByRole("button", { name: "Help for Require sign-in" }).press("Enter");
   await page.keyboard.press("Tab");
   await expect(more.last()).toBeFocused();
   await expect(more.last()).toHaveCSS("outline-width", "2px");
@@ -19,24 +52,63 @@ test("Learn more is a keyboard-focusable chip in both the card and its phone pop
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
 
+test("a setting's ? is a superscript after its label and its description opens under it", async ({ page }) => {
+  await openAsAdmin(page);
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const question = page.getByRole("button", { name: "Help for Require sign-in" });
+    const label = question.locator("xpath=ancestor::p[1]");
+    // The page lays out again after the resize, so measure until it has settled.
+    await expect(async () => {
+      const mark = await question.boundingBox();
+      const line = await label.boundingBox();
+      if (!mark || !line) throw new Error("The Require sign-in row was not laid out");
+      expect(mark.width).toBe(14);
+      expect(mark.height).toBe(14);
+      // Raised above the label's middle, and on the label's own line, not in a column of its own.
+      expect(mark.y + mark.height / 2).toBeLessThan(line.y + line.height / 2);
+      expect(mark.x + mark.width).toBeLessThanOrEqual(line.x + line.width);
+      expect(mark.x - line.x).toBeLessThan(140);
+    }).toPass();
+    const mark = await question.boundingBox();
+    if (!mark) throw new Error("The Require sign-in row was not laid out");
+    // The target reaches 5px past the 14px circle on every side: 24px in all.
+    const reached = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute("aria-label"), [
+      mark.x - 4.5,
+      mark.y - 4.5,
+    ] as const);
+    expect(reached).toBe("Help for Require sign-in");
+    await question.click();
+    const tip = page.getByRole("tooltip");
+    await expect(tip).toBeInViewport({ ratio: 1 });
+    const popover = await tip.locator("xpath=..").boundingBox();
+    if (!popover) throw new Error("The description did not open");
+    expect(popover.y).toBeGreaterThanOrEqual(mark.y + mark.height);
+    expect(popover.y - (mark.y + mark.height)).toBeLessThan(16);
+    if (width === 1280) expect(Math.abs(popover.x - mark.x)).toBeLessThan(2);
+    await page.keyboard.press("Escape");
+    await expect(tip).toHaveCount(0);
+  }
+});
+
 test("description popovers are mutually exclusive and dismiss without operating a setting", async ({ page }) => {
-  const unexpected = await openSettings(page, "admin");
-  const theme = page.getByRole("button", { name: "Help for Theme" });
+  const unexpected = await openAsAdmin(page);
+  const recovery = page.getByRole("button", { name: "Help for Account recovery" });
   const signIn = page.getByRole("button", { name: "Help for Require sign-in" });
   await expect(page.getByRole("button", { name: "Set up HTTPS" })).toHaveCount(0);
   const tip = page.getByRole("tooltip");
-  await theme.press("Enter");
+  await recovery.press("Enter");
   await expect(tip).toBeInViewport({ ratio: 1 });
-  await expect(tip).toHaveAttribute("id", (await theme.getAttribute("aria-describedby")) ?? "");
+  await expect(tip).toHaveAttribute("id", (await recovery.getAttribute("aria-describedby")) ?? "");
   await signIn.click();
   await expect(tip).toHaveCount(1);
   await expect(tip).toHaveAttribute("id", (await signIn.getAttribute("aria-describedby")) ?? "");
   await page.keyboard.press("Escape");
   await expect(tip).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
-  await theme.click();
+  await recovery.click();
   await expect(tip).toBeInViewport({ ratio: 1 });
-  await page.getByRole("heading", { name: "Appearance" }).click();
+  await page.getByRole("heading", { name: "People" }).click();
   await expect(tip).toHaveCount(0);
   await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
   expect(unexpected).toEqual([]);
@@ -60,40 +132,12 @@ test("Settings keeps platform categories without contributors and never probes S
   expect(unexpected).toEqual([]);
 });
 
-test("the theme controls follow system, support keyboard selection and keep the saved theme on reload", async ({
-  page,
-}) => {
+test("Settings has no theme or Sign out: the shell's sidebar owns both", async ({ page }) => {
   const unexpected = await openSettings(page);
-  const theme = page.getByRole("radiogroup", { name: "Theme" });
-  const system = theme.getByRole("radio", { name: "System" });
-  const light = theme.getByRole("radio", { name: "Light" });
-  const dark = theme.getByRole("radio", { name: "Dark" });
-  const canvas = page.locator("body");
-  const main = page.getByRole("main");
-  await expect(system).toBeChecked();
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(canvas).toHaveCSS("background-color", "rgb(31, 36, 44)");
-  await expect(main).toHaveCSS("color", "rgb(236, 238, 241)");
-  await light.click();
-  await expect(canvas).toHaveCSS("background-color", "rgb(246, 241, 231)");
-  await expect(main).toHaveCSS("color", "rgb(35, 38, 45)");
-  await expect(theme).toHaveCSS("color-scheme", "light");
-  await page.emulateMedia({ colorScheme: "light" });
-  await light.press("ArrowRight");
-  await expect(dark).toBeFocused();
-  await expect(dark).toBeChecked();
-  await expect(canvas).toHaveCSS("background-color", "rgb(31, 36, 44)");
-  await expect(theme).toHaveCSS("color-scheme", "dark");
-  await page.reload();
-  await expect(dark).toBeChecked();
-  await expect(canvas).toHaveCSS("background-color", "rgb(31, 36, 44)");
-  await page.setViewportSize({ width: 390, height: 844 });
-  await theme.scrollIntoViewIfNeeded();
-  await expect(theme).toBeInViewport({ ratio: 1 });
-  await system.click();
-  await expect(canvas).toHaveCSS("background-color", "rgb(246, 241, 231)");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(canvas).toHaveCSS("background-color", "rgb(31, 36, 44)");
+  await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "Theme" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Appearance" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Sign out" })).toHaveCount(0);
   expect(unexpected).toEqual([]);
 });
 

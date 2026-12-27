@@ -51,7 +51,7 @@ The colors, type, spacing and radius come from the Foundations page in the Prism
 
 A status color always comes with its word ("Printing", "Paused"), never on its own. The spectrum is not a status palette or a chart palette.
 
-[Settings → Appearance](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=451-365) shows three labeled choices side by side: Light (sun), Dark (moon), and System (monitor). System is the default and follows the device's `prefers-color-scheme` live. Light and Dark override it immediately. The choice is saved in this browser and applies to the workshop, sign-in, Filament and Projects screens on the same origin. Both palettes use the same layouts and the Foundations page's tokens.
+The [theme control](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=278-49) at the bottom of the expanded sidebar and the phone menu shows three labeled choices side by side: Light (sun), Dark (moon), and System (monitor). System is the default and follows the device's `prefers-color-scheme` live. Light and Dark override it immediately. The choice is saved in this browser and applies to the workshop, sign-in, Filament and Projects screens on the same origin. Both palettes use the same layouts and the Foundations page's tokens.
 
 ## Type
 

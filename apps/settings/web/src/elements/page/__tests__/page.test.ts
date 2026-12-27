@@ -107,26 +107,23 @@ afterEach(() => {
   failedTag = undefined;
   runtime.setSession(null);
   localStorage.clear();
-  delete document.documentElement.dataset["appearance"];
-  delete document.documentElement.dataset["colorScheme"];
 });
 
 test("the current Settings visit places one Help panel and only explicit Learn more changes its page", async () => {
   open("/settings", [filament]);
-  const appearance = within(await screen.findByRole("region", { name: "Appearance" }));
-  const control = appearance.getAllByRole("button", { name: "Learn more" })[0];
-  if (!control) throw new Error("Missing card help");
+  const updates = within(await screen.findByRole("region", { name: "Release updates" }));
+  const control = updates.getByRole("button", { name: "Learn more" });
   fireEvent.click(control);
   await screen.findByRole("textbox", { name: "Example owner draft" });
   const placedPanel = placed.find(({ tag }) => tag === "help-panel");
   expect(placedPanel?.owner).toBe("help");
   const panel = placedPanel?.element;
   if (!panel) throw new Error("No panel");
-  expect(panel.getAttribute("entry")).toBe("settings.appearance");
+  expect(panel.getAttribute("entry")).toBe("settings.release-updates");
   const signIn = within(screen.getByRole("region", { name: "Sign-in" }));
   const next = signIn.getByRole("button", { name: "Learn more" });
   next.focus();
-  expect(panel.getAttribute("entry")).toBe("settings.appearance");
+  expect(panel.getAttribute("entry")).toBe("settings.release-updates");
   fireEvent.click(next);
   expect(panel.getAttribute("entry")).toBe("settings.sign-in");
   fireEvent.click(tabs().getByRole("link", { name: "Filament" }));
@@ -158,9 +155,8 @@ test.each([
 test("a failed panel placement leaves its card usable and a later placement can succeed", async () => {
   failedTag = "help-panel";
   open("/settings", [], { session: member });
-  const appearance = within(await screen.findByRole("region", { name: "Appearance" }));
-  const control = appearance.getAllByRole("button", { name: "Learn more" })[0];
-  if (!control) throw new Error("Missing control");
+  const devices = within(await screen.findByRole("region", { name: "My devices" }));
+  const control = devices.getByRole("button", { name: "Learn more" });
   fireEvent.click(control);
   fireEvent.click(await screen.findByRole("button", { name: "Close help" }));
   expect(document.activeElement).toBe(control);
@@ -188,8 +184,11 @@ test("only an installed owner's card declaration can select its category from He
   expect(readSettingsAddress(url, [])).toEqual({ category: "general", target: undefined, overlays: false });
   url.hash = "detail";
   expect(readSettingsAddress(url, installed)).toEqual({ category: "general", target: undefined, overlays: false });
+  url.hash = "people";
+  expect(readSettingsAddress(url, installed)).toEqual({ category: "general", target: "people", overlays: false });
+  // The theme moved to the sidebar, so an old Appearance bookmark opens General without a target.
   url.hash = "appearance";
-  expect(readSettingsAddress(url, installed)).toEqual({ category: "general", target: "appearance", overlays: false });
+  expect(readSettingsAddress(url, installed)).toEqual({ category: "general", target: undefined, overlays: false });
 });
 
 test("an overlay bookmark selects the builder or link recovery, never a previously issued URL", () => {
@@ -221,7 +220,7 @@ test("bundled labels match approved categories and open a Projects bookmark as L
 
 test("standalone Projects does not place or label absent owners even with a Filament bookmark", async () => {
   open("/settings?category=filament", [projects], { invoiceAi: false });
-  await screen.findByRole("heading", { name: "Appearance" });
+  await screen.findByRole("heading", { name: "Release updates" });
   expect(labels()).toEqual(["General", "Library", "Storage"]);
   expect(tabs().getByRole("link", { name: "General", current: "page" })).toBeTruthy();
   expect(placed.every(({ owner }) => owner === "projects")).toBe(true);
@@ -272,7 +271,6 @@ test("ingress Member uses prefixed links and has no local identity actions", asy
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
   ).toEqual([`${prefix}/settings`, `${prefix}/settings?category=filament`, `${prefix}/settings?category=storage`]);
-  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
   expect(placed[0]?.element.settings?.policy).toBe("required");
 });
 
@@ -316,7 +314,7 @@ test("an Admin opens the overlays publication without loading the Printers Setti
 
 test("a Member without invoice reading has no empty Filament category", async () => {
   open("/settings?category=filament", [filament], { session: member, invoiceAi: false });
-  await screen.findByRole("heading", { name: "Appearance" });
+  await screen.findByRole("heading", { name: "Release updates" });
   expect(labels()).toEqual(["General", "Storage"]);
   expect(placed).toEqual([]);
 });
@@ -328,7 +326,7 @@ test("a failed installed module does not hide the rest of Settings", async () =>
   expect(notice.getAttribute("role")).toBe("alert");
   expect(tabs().getByRole("link", { name: "Filament", current: "page" })).toBeTruthy();
   fireEvent.click(tabs().getByRole("link", { name: "General" }));
-  await screen.findByRole("heading", { name: "Appearance" });
+  await screen.findByRole("heading", { name: "Release updates" });
   expect(notice.closest("[hidden]")).toBeTruthy();
 });
 
@@ -354,7 +352,7 @@ test("history does not steal focus an owner has already restored before the next
   open("/settings?category=filament", [filament]);
   const draft = await screen.findByRole("textbox", { name: "Example owner draft" });
   fireEvent.click(tabs().getByRole("link", { name: "General" }));
-  await screen.findByRole("heading", { name: "Appearance" });
+  await screen.findByRole("heading", { name: "Release updates" });
 
   window.history.replaceState(null, "", "/settings?category=filament");
   window.dispatchEvent(new PopStateEvent("popstate"));
@@ -369,7 +367,7 @@ test("category history retains an editor, while a replacement session discards i
   const draft = await screen.findByRole<HTMLInputElement>("textbox", { name: "Example owner draft" });
   fireEvent.input(draft, { target: { value: "unsaved" } });
   fireEvent.click(tabs().getByRole("link", { name: "General" }));
-  await screen.findByRole("heading", { name: "Appearance" });
+  await screen.findByRole("heading", { name: "Release updates" });
   expect(draft.isConnected).toBe(true);
   expect(screen.queryByRole("textbox", { name: "Example owner draft" })).toBeNull();
 
@@ -446,34 +444,12 @@ test("a standalone Admin's unread sign-in policy stays unknown to Filament", asy
   await waitFor(() => expect(placed[0]?.element.settings?.policy).toBe("unavailable"));
 });
 
-test("Appearance is a browser preference with a labelled radio group", async () => {
+test("Settings leaves Sign out and the theme to the sidebar", async () => {
   open("/settings", [], { invoiceAi: false });
-  const panel = within(await screen.findByRole("region", { name: "Appearance" }));
-  expect(panel.getByText("This browser")).toBeTruthy();
-  const picker = within(panel.getByRole("radiogroup", { name: "Theme" }));
-  expect(picker.getByRole("radio", { name: "System", checked: true })).toBeTruthy();
-  fireEvent.click(picker.getByRole("radio", { name: "Dark" }));
-  expect(await picker.findByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
-  expect(localStorage.getItem("prism3d.appearance")).toBe("dark");
-  expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
-});
-
-test("the current tab can still change Appearance when browser storage is blocked", async () => {
-  const storage = Object.getOwnPropertyDescriptor(window, "localStorage");
-  if (!storage) throw new Error("No storage on the test window");
-  Object.defineProperty(window, "localStorage", {
-    get() {
-      throw new DOMException("Storage is blocked", "SecurityError");
-    },
-  });
-  try {
-    open("/settings", [], { invoiceAi: false });
-    fireEvent.click(await screen.findByRole("radio", { name: "Dark" }));
-    expect(await screen.findByRole("radio", { name: "Dark", checked: true })).toBeTruthy();
-    expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
-  } finally {
-    Object.defineProperty(window, "localStorage", storage);
-  }
+  await screen.findByRole("heading", { name: "Release updates" });
+  expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+  expect(screen.queryByRole("radiogroup", { name: "Theme" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Appearance" })).toBeNull();
 });
 
 test("packs cards by shortest column without reordering them", () => {

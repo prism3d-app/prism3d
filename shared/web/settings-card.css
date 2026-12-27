@@ -55,6 +55,22 @@
   margin: 0;
 }
 
+/* Beside the title and scope, Learn more costs the card no row of its own. */
+.settings-page-card
+  > header:has(> .settings-page-heading-row + .help-learn, > .settings-page-heading-row + p + .help-learn) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-8);
+  align-items: center;
+}
+
+.settings-page-card > header > .settings-page-heading-row ~ p {
+  grid-column: 1 / -1;
+}
+
+.settings-page-card > header > .settings-page-heading-row ~ .help-learn {
+  grid-area: 1 / 2;
+}
+
 /* The card supplies the surface, even when the editor is nested in a section. */
 .settings-page-card form {
   grid-template-columns: minmax(0, 1fr);

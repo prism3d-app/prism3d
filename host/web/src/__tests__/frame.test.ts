@@ -52,6 +52,138 @@ afterEach(() => {
   delete document.documentElement.dataset["filamentHost"];
   delete document.documentElement.dataset["ingressPath"];
   document.defaultView?.localStorage.removeItem("prism3d.sidebar");
+  document.defaultView?.localStorage.removeItem("prism3d.appearance");
+  delete document.documentElement.dataset["appearance"];
+  delete document.documentElement.dataset["colorScheme"];
+});
+
+async function signedIn(role: "guest" | "member" | "admin" | null = "member") {
+  if (!document.getElementById(releaseManifestId)) install(filamentSettings);
+  const frame = document.createElement("prism3d-frame");
+  frame.current = "Filament";
+  frame.accessRole = role;
+  document.body.append(frame);
+  await frame.updateComplete;
+  return frame;
+}
+
+function theme(scope: ParentNode, label: string) {
+  const options = [...scope.querySelectorAll<HTMLLabelElement>('[role="radiogroup"][aria-label="Theme"] label')];
+  const radio = options.find((option) => option.textContent?.trim() === label)?.querySelector("input");
+  if (!radio) throw new Error(`Missing theme: ${label}`);
+  return radio;
+}
+
+test("the expanded sidebar puts Sign out under Settings, then this browser's theme", async () => {
+  const frame = await signedIn();
+  const footer = frame.querySelector(".sidebar-footer");
+  if (!footer) throw new Error("Missing sidebar footer");
+  const settings = footer.querySelector("a[aria-label=Settings]");
+  const form = footer.querySelector<HTMLFormElement>("form");
+  expect(form?.getAttribute("action")).toBe("/logout");
+  expect(form?.method).toBe("post");
+  expect(form?.querySelector("button[type=submit]")?.textContent?.trim()).toBe("Sign out");
+  expect(settings?.compareDocumentPosition(form as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  expect(form?.compareDocumentPosition(theme(footer, "System"))).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+  expect(theme(footer, "System").checked).toBe(true);
+  theme(footer, "Dark").click();
+  await frame.updateComplete;
+  expect(theme(footer, "Dark").checked).toBe(true);
+  expect(theme(footer, "System").checked).toBe(false);
+  expect(localStorage.getItem("prism3d.appearance")).toBe("dark");
+  expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
+
+  button(frame, "Collapse sidebar").click();
+  await frame.updateComplete;
+  expect(frame.querySelector("form")).toBeNull();
+  expect(frame.querySelector("[role=radiogroup]")).toBeNull();
+});
+
+test("a Guest, an ingress profile and an unverified visitor can change the theme but have no Sign out", async () => {
+  const guest = await signedIn("guest");
+  expect(guest.querySelector("form")).toBeNull();
+  expect(theme(guest, "Light")).toBeTruthy();
+  guest.remove();
+
+  const unverified = await signedIn(null);
+  expect(unverified.querySelector("form")).toBeNull();
+  theme(unverified, "Light").click();
+  expect(document.documentElement.dataset["colorScheme"]).toBe("light");
+  unverified.remove();
+
+  document.documentElement.dataset["filamentHost"] = "home-assistant";
+  document.documentElement.dataset["ingressPath"] = "/api/hassio_ingress/test";
+  const ingress = await signedIn("admin");
+  expect(ingress.querySelector("form")).toBeNull();
+  expect(theme(ingress, "Light").checked).toBe(true);
+});
+
+test("standalone Projects keeps Sign out for the local host it treats as a profile", async () => {
+  const frame = await signedIn("guest");
+  frame.product = "projects";
+  await frame.updateComplete;
+  expect(frame.querySelector(".sidebar-footer form")?.getAttribute("action")).toBe("/logout");
+});
+
+test("the phone menu ends with Sign out and its own theme group", async () => {
+  const dom: unknown = Reflect.get(window, "happyDOM");
+  if (!dom || typeof dom !== "object" || !("setViewport" in dom) || typeof dom.setViewport !== "function")
+    throw new Error("Expected Happy DOM viewport controls");
+  const width = window.innerWidth;
+  try {
+    dom.setViewport({ width: 390 });
+    const frame = await signedIn();
+    expect(frame.querySelector("nav form")).toBeNull();
+    const menu = button(frame, "Menu");
+    menu.click();
+    await frame.updateComplete;
+    const nav = frame.querySelector("nav");
+    if (!nav) throw new Error("Missing phone menu");
+    expect(nav.lastElementChild?.querySelector("form")?.getAttribute("action")).toBe("/logout");
+    const dark = theme(nav, "Dark");
+    const footer = theme(frame.querySelector(".sidebar-footer") as Element, "Dark");
+    // One name would make the hidden footer group and the menu group a single set of radios.
+    expect(dark.name).not.toBe(footer.name);
+    dark.click();
+    await frame.updateComplete;
+    expect(menu.getAttribute("aria-expanded")).toBe("true");
+    expect(theme(nav, "Dark").checked).toBe(true);
+    expect(footer.checked).toBe(true);
+    expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
+
+    dark.focus();
+    // Happy DOM reports a media change only against the previous resize.
+    dom.setViewport({ width: 768 });
+    dom.setViewport({ width: 1280 });
+    await frame.updateComplete;
+    expect(dark.isConnected).toBe(false);
+    expect(document.activeElement).toBe(button(frame, "Collapse sidebar"));
+  } finally {
+    dom.setViewport({ width });
+  }
+});
+
+test("the theme still applies to the current page when storage is blocked", async () => {
+  const view = document.defaultView;
+  if (!view) throw new Error("No browser window");
+  const original = Object.getOwnPropertyDescriptor(view, "localStorage");
+  Object.defineProperty(view, "localStorage", {
+    configurable: true,
+    get() {
+      throw new DOMException("Storage denied", "SecurityError");
+    },
+  });
+  try {
+    const frame = await signedIn();
+    theme(frame, "Dark").click();
+    await frame.updateComplete;
+    expect(theme(frame, "Dark").checked).toBe(true);
+    expect(document.documentElement.dataset["colorScheme"]).toBe("dark");
+  } finally {
+    if (original) Object.defineProperty(view, "localStorage", original);
+    else Reflect.deleteProperty(view, "localStorage");
+  }
 });
 
 test("native frame keeps the route's light-DOM screen and hides destinations until a verified grant arrives", async () => {

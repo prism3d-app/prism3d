@@ -1,17 +1,43 @@
-.help-learn {
-  display: block;
-  margin-block-start: var(--space-12);
+/* Learn more is a compact chip: it ends the text it expands on instead of taking a row. */
+.help-learn.link-chip {
+  padding: var(--space-2) var(--space-8);
+  font: var(--type-secondary);
+  vertical-align: baseline;
+}
+
+/* The question mark is a superscript on the label it explains, so its description opens there. */
+.help-question {
+  display: inline-flex;
+  align-self: flex-start;
+  margin-inline-start: var(--space-2);
+  vertical-align: top;
 }
 
 .help-question-button {
-  width: 1.875rem;
-  height: 1.875rem;
+  position: relative;
+  width: 0.875rem;
+  height: 0.875rem;
   padding: 0;
-  border: 1px solid var(--line);
+  border: 1px solid var(--field);
   border-radius: 50%;
-  background: var(--surface);
+  background: transparent;
+  color: var(--muted);
+  font: var(--type-label);
+  cursor: pointer;
+}
+
+/* A superscript is a small target. This keeps a 24px one without moving the label:
+ * the inset is measured from the 12px padding box, inside the 1px border. */
+.help-question-button::after {
+  content: "";
+  position: absolute;
+  inset: -0.375rem;
+}
+
+.help-question-button:hover,
+.help-question-button:has(+ :popover-open) {
+  border-color: var(--ink);
   color: var(--ink);
-  font: var(--type-body-strong);
 }
 
 .help-question-button:focus-visible,
@@ -22,7 +48,7 @@
 .help-description {
   position: fixed;
   inset: auto;
-  position-area: bottom span-left;
+  position-area: bottom span-right;
   position-try-fallbacks: flip-block, flip-inline;
   margin: var(--space-8) 0;
   padding: var(--space-12);
