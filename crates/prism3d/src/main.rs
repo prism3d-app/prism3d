@@ -131,17 +131,14 @@ async fn run() -> Result<(), RunError> {
     let (filament_routes, home_assistant) =
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
             .await?;
-    let settings = prism3d_host::settings_routes(
-        &host,
-        host_key.clone(),
-        prism3d::AiReach::default(),
-        home_assistant,
-    );
+    let printer = with_job_alerts(printer, &host, host_key.clone());
+    let settings =
+        prism3d_host::settings_routes(&host, host_key, prism3d::AiReach::default(), home_assistant);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let settings = settings.merge(storage);
     let state = AppState {
         pool: machines,
-        printer: with_job_alerts(printer, &host, host_key),
+        printer,
         identity,
         public_url: host.public_url.clone(),
         settings_key: machines_key.map(Arc::new),
