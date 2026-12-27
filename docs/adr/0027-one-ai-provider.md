@@ -48,6 +48,8 @@ Each provider kind at an address is unique **within its scope and owner**, not a
 
 Prism3D does not rank the listed models by capability. If the preferred model fails, use only that person's configured, still-authorized backup and report which model ran and why. With no usable model, explain what is missing, link to setup and offer the non-AI path. For example, vendor parsers and manual entry still work. A reviewed purchase saved to the shared inventory is visible under the inventory's usual rules. Seeing that purchase does not authorize anyone to run another extraction with the original person's key.
 
+**CAD.** The [agent in CAD](0033-browser-cad.md#working-with-an-agent) has no saved preferred or backup model. The person picks any model they may use in the agent panel and can change it at any time. A failed model is reported there, and nothing switches by itself. The access rules here apply to every step the agent takes.
+
 **Providers.** Anthropic, OpenAI, Google Gemini and xAI are reached through their own APIs. **OpenAI-compatible** takes an address and an optional key, and covers Ollama, LM Studio, vLLM and OpenRouter. Each provider states how it can be connected:
 - an API key;
 - an address, for a model on the network;

@@ -49,7 +49,9 @@ This is the initial deployment model, not a ban on future network adapters. A fu
 | Printers | Yes | Monitoring, control, cameras, history | None |
 | Filament | Yes | Spools, places, drying, catalog | None |
 | Projects | Yes | Files, revisions, provenance, discovery and import | None |
-| Production | No | Plate preparation, slicer, CAD and queue | Projects and Machines; Filament optional |
+| CAD | With Projects | Design editor and its agent | Projects |
+| Slicer | With Projects | Plate preparation and slicing | Projects; Machines and Filament optional |
+| Production | No | Queue and dispatch across printers | Projects and Machines; Filament optional |
 | Automations | No separate release | Rule editor, safe preview and execution history | Only capabilities used by a rule |
 | Settings | Included in every release | Common and contributed settings screens | Only the sections that apply |
 
@@ -66,6 +68,8 @@ The host supplies sign-in, profiles, grants, shared configuration and the shell.
 - **[Storage](0029-managed-storage.md)** manages file and object locations, credentials, capacity and physical cleanup. Each domain still controls access to its records and decides when to release its content.
 - **Filament** alone writes places, spools and drying entries. It applies machine observations when available, but does not need Machines for inventory ([ADR 0015](0015-filament-service-process.md), [ADR 0022](0022-filament-product.md)).
 - **Projects** owns files, revisions, standalone artifacts, access checks, locks and connectors ([ADR 0023](0023-project-app.md), [ADR 0024](0024-model-connectors.md)). [#568](https://github.com/prism3d-app/prism3d/issues/568) removes plate preparation. [My Designs](0023-project-app.md#personal-work-is-not-project-membership) stays in Projects under its current access rules pending a separate decision.
+- **Slicer** owns preparation profiles and server slicing jobs. It takes files from Projects and saves results there. [#32](https://github.com/prism3d-app/prism3d/issues/32) defines the module.
+- **CAD** has no backend module. It models in the browser, Projects stores its files and conversations, and the host runs its model requests ([ADR 0033](0033-browser-cad.md)).
 - **Production** owns plate requests, queue reservations and confirmed dispatch instructions. It takes files from Projects, uses Filament for spool matching when present and requests execution from Machines. [#569](https://github.com/prism3d-app/prism3d/issues/569) gathers this code into a library crate under `apps/production/service/` in the full release. It owns no machine connection.
 
 ### Machines and capabilities
@@ -80,7 +84,7 @@ FDM printing is the only process in scope. Keep machine availability and job out
 
 ### Storage and events
 
-The host, Storage, Observations, Machines, Filament, Projects, Production and Automations each own a database and a [published contract](0021-public-filament-api.md). Settings owns no database. Each owner defaults to SQLite and can opt into Postgres independently. Sharing a process does not permit sharing a schema, database connection, transaction, query, migration or foreign key. Store external IDs and handle missing records after a restore ([ADR 0007](0007-schema-migrations.md)).
+The host, Storage, Observations, Machines, Filament, Projects, Slicer, Production and Automations each own a database and a [published contract](0021-public-filament-api.md). Settings owns no database. Each owner defaults to SQLite and can opt into Postgres independently. Sharing a process does not permit sharing a schema, database connection, transaction, query, migration or foreign key. Store external IDs and handle missing records after a restore ([ADR 0007](0007-schema-migrations.md)).
 
 The read-only [filament catalog](0018-published-filament-catalog.md) is not an app database. Managed file bytes are separate from the domain records that reference them. A standalone release can use Storage without installing Projects.
 
