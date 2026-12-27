@@ -54,6 +54,8 @@ Start with indexed samples for captured graph readings. In the [SQLite tier comp
 
 Moving compaction to a separate SQLite connection still competes for the writer. In the [rolling fleet trial](../development/observations-sqlite-churn.md#implications), it saved 40% of the final database but increased foreground write time in both runs. Bound maintenance work and retain late readings alongside sealed summaries. Do not claim exact statistics across partial buckets, or discard retry evidence when compacting.
 
+Do not translate fewer rows into a disk budget. The [PostgreSQL fleet trial](../development/observations-postgres-trial.md#interpretation-and-limits) reduced the number of retained rows but increased peak graph plus WAL size by 36% with autovacuum off. Verify page reuse, restart and concurrent queries on the target deployment before changing the indexed baseline.
+
 The printer history API stays with Machines. It checks access and requests the relevant series and time range from Observations. Preserve the card's heater keys (toolhead label, `nozzle`, `bed`, `chamber`) and fan keys (`fan:` plus label). The current value is the newest sample, with its age. Compute average, minimum and maximum from all valid samples in the range before reducing points for display.
 
 A job keeps its events, not a second copy of the series. Machines uses the job's start and end to query history. Removing a printer clears its own graph samples without deleting its jobs or another resource's history from a shared meter.

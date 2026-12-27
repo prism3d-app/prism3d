@@ -78,7 +78,7 @@ span is the distance from the last checkpoint's redo pointer to the WAL insert
 position just after pruning, not a measured count of replayed records.
 Fingerprints are regression checks, not collision-free proofs.
 
-## Proxy run
+## Proxy run, 2026-12-27 UTC
 
 Apple M5 Pro, macOS 27.0.1, 18 logical CPUs, 48 GiB RAM, internal AP1024Z SSD;
 OrbStack Linux arm64 VM (18 CPUs, about 16 GiB RAM), Btrfs data volume,
@@ -100,21 +100,33 @@ dryer inputs and all eight unavailable print inputs, without the pending row.
 
 | Workload | Write ms | Prune ms | 6 h p95 ms (overlaps) | 7 d p95 ms (overlaps) |
 | --- | ---: | ---: | ---: | ---: |
-| Dryer/outage | 1,417 / 3,742 | 287 / 159 | 1.40 (22) / 2.62 (22) | 4.63 (23) / 6.24 (24) |
-| Idle | 9,873 / 5,109 | 186 / 262 | 0.91 (22) / 2.58 (23) | 12.23 (24) / 19.18 (24) |
+| Dryer/outage | 1,194 / 567 | 352 / 47 | 2.31 (19) / 1.00 (22) | 5.06 (24) / 7.21 (24) |
+| Idle | 2,170 / 4,985 | 122 / 60 | 1.23 (23) / 1.27 (24) | 13.29 (24) / 14.85 (24) |
+| Long print | 3,290 / 3,646 | 66 / 107 | 47.72 (24) / 41.36 (24) | 180.24 (24) / 155.55 (24) |
+| Fleet | 16,984 / 51,555 | 522 / 241 | 9.68 (24) / 8.57 (24) | 113.70 (24) / 80.53 (24) |
 
 | Workload | Graph MiB before prune | Peak graph + WAL MiB | Inserted WAL MiB during ingest | Prune WAL MiB | Peak server PSS MiB |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| Dryer/outage | 1.51 / 1.52 | 17.51 / 17.52 | 2.45 / 2.44 | 0.08 / 0.08 | 30.1 / 30.1 |
-| Idle | 4.30 / 4.32 | 20.30 / 20.32 | 7.59 / 7.58 | 0.31 / 0.31 | 36.2 / 36.6 |
+| Dryer/outage | 1.51 / 1.52 | 17.51 / 17.52 | 2.45 / 2.44 | 0.08 / 0.08 | 30.0 / 31.0 |
+| Idle | 4.30 / 4.32 | 20.30 / 20.32 | 7.59 / 7.58 | 0.31 / 0.31 | 35.2 / 37.4 |
+| Long print | 45.57 / 46.09 | 141.57 / 142.09 | 82.79 / 90.10 | 0.62 / 0.65 | 80.9 / 78.5 |
+| Fleet | 360.99 / 420.62 | 1,048.99 / 1,428.62 | 675.53 / 993.52 | 53.65 / 27.74 | 160.2 / 156.1 |
 
 | Workload | Redo span MiB | Restart to ready ms | Restart through verified read ms |
 | --- | ---: | ---: | ---: |
-| Dryer/outage | 2.53 / 2.52 | 448 / 1,084 | 504 / 1,174 |
-| Idle | 7.90 / 7.89 | 1,180 / 977 | 1,258 / 1,053 |
+| Dryer/outage | 2.53 / 2.52 | 2,710 / 361 | 2,783 / 427 |
+| Idle | 7.90 / 7.89 | 457 / 3,136 | 529 / 3,208 |
+| Long print | 83.41 / 90.76 | 1,695 / 1,364 | 1,834 / 1,479 |
+| Fleet | 729.18 / 494.92 | 3,834 / 3,174 | 4,413 / 3,911 |
 
 ## Interpretation and limits
 
+- In this fleet run the weekly read p95 fell by 29%, but writes took
+  three times as long and peak graph plus WAL grew by 36%. Deleting
+  the folded raw rows did not shrink the heap. Relation sizes after
+  pruning were unchanged in every case. Do not size PostgreSQL from
+  retained row counts alone or assume a tier saves disk without testing
+  page reuse under normal vacuum.
 - The fleet replaced 2,903,040 samples with 483,840 summaries; the long
   print replaced 115,200 with 3,840. No idle or dryer minute qualified.
   The active dryer session was all in the raw day. The outage checks
