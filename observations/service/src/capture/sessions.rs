@@ -112,16 +112,8 @@ impl Recorder {
             if scope.resource != attempt.resource() || !seen.insert(scope.series) {
                 return Err(ArchiveError::Invalid);
             }
-            let channel = match self.capture.streams.get(&scope.series) {
-                Some(stream) => Channel::freeze(stream, scope, start, prefix, remaining)?,
-                None if scope.until.is_some() && scope.contains(start) => Channel {
-                    scope,
-                    registration: None,
-                    before: Vec::new(),
-                    loss: None,
-                },
-                None => return Err(ArchiveError::Conflict),
-            };
+            let stream = self.capture.streams.get(&scope.series);
+            let channel = Channel::freeze(stream, scope, start, prefix, remaining)?;
             remaining -= channel.before.len();
             channels.push(channel);
         }
@@ -219,34 +211,51 @@ fn prefix(
 
 impl Channel {
     fn freeze(
-        stream: &Stream,
+        stream: Option<&Stream>,
         scope: BindingScope,
         start: DateTime<Utc>,
         prefix: Option<TimeRange>,
         remaining: usize,
     ) -> Result<Self, ArchiveError> {
-        if !scope.contains(start) || !stream.consumers.iter().any(|c| c.scope == scope) {
+        if !scope.contains(start) {
             return Err(ArchiveError::Conflict);
         }
         let mut channel = Self {
             scope,
-            registration: Some(stream.access.clone()),
+            registration: None,
             before: Vec::new(),
             loss: None,
         };
+        let Some(stream) = stream else {
+            return scope.until.map(|_| channel).ok_or(ArchiveError::Conflict);
+        };
+        if !stream.consumers.iter().any(|c| c.scope == scope) {
+            return Err(ArchiveError::Conflict);
+        }
+        channel.registration = Some(stream.access.clone());
         let Some(over) = prefix else {
             return Ok(channel);
         };
-        let from = over.start().max(scope.from).max(stream.registered_at);
+        channel.freeze_prefix(stream, over, remaining)?;
+        Ok(channel)
+    }
+
+    fn freeze_prefix(
+        &mut self,
+        stream: &Stream,
+        over: TimeRange,
+        remaining: usize,
+    ) -> Result<(), ArchiveError> {
+        let from = over.start().max(self.scope.from).max(stream.registered_at);
         let Some(over) = TimeRange::new(from, over.end()) else {
-            return Ok(channel);
+            return Ok(());
         };
-        channel.loss = stream
+        self.loss = stream
             .evictions
             .loss(over, GapReason::Capacity)
             .or_else(|| stream.skipped(Purpose::PreEvent, over))
             .map(|reason| Gap { over, reason });
-        channel.before = stream
+        self.before = stream
             .buffer
             .iter()
             .filter(|r| from <= r.observed_at && r.observed_at < over.end())
@@ -254,10 +263,10 @@ impl Channel {
             .copied()
             .collect();
         // Never let the optional prefix consume the whole session budget.
-        if channel.before.len() == remaining {
+        if self.before.len() == remaining {
             return Err(ArchiveError::Invalid);
         }
-        Ok(channel)
+        Ok(())
     }
 
     fn check(

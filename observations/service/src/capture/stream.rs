@@ -157,17 +157,21 @@ impl Stream {
         selected
     }
 
-    pub fn buffer_selected(&mut self, input: Observation, selected: &Selection, limit: NonZeroU16) {
+    fn record_skips(&mut self, at: DateTime<Utc>, selected: &Selection) {
         // Update the bounded omission history only after admission, never
         // for a duplicate, failed write or speculative sampler clone.
         for purpose in [Purpose::PreEvent, Purpose::Archive] {
             if let Some(slot) = self.slots.get_mut(&purpose)
                 && !selected.contains(&purpose)
-                && (slot.mode != Sampling::Off || input.observed_at < slot.since)
+                && (slot.mode != Sampling::Off || at < slot.since)
             {
-                slot.skips.record(input.observed_at);
+                slot.skips.record(at);
             }
         }
+    }
+
+    pub fn buffer_selected(&mut self, input: Observation, selected: &Selection, limit: NonZeroU16) {
+        self.record_skips(input.observed_at, selected);
         if selected.contains(&Purpose::PreEvent) {
             let buffer = Arc::make_mut(&mut self.buffer);
             if buffer.len() == usize::from(limit.get())
