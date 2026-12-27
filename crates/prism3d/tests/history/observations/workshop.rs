@@ -76,7 +76,11 @@ impl Storage {
                     .unwrap();
                 *sessions = sessions.clone().with_history(issuer, port.clone());
                 *routes = Arc::new(move |state, _| {
-                    prism3d_host::capture::local_routes(state.identity.clone(), Some(port.clone()))
+                    prism3d_host::capture::local_routes(
+                        state.identity.clone(),
+                        Some(port.clone()),
+                        prism3d_host::capture::Offer::Printers,
+                    )
                 });
             },
         )

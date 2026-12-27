@@ -44,8 +44,10 @@ cover revocation, including while a read or preview is in flight.
 
 The [mount contract](capture-settings-api.md#mount-once) distinguishes an
 absent installation capability from a mounted but unavailable owner. Only the
-latter offers retry. The [product fixtures](../../e2e/apps/settings/capture-products.browser.ts)
-exercise restricted offers and prefixed navigation. The [standalone and Supervisor
+latter offers retry. The [Host product tests](../../crates/prism3d/tests/capture_settings/products.rs)
+exercise the actual recorder's read, preview and save boundary for each offer.
+The [browser fixtures](../../e2e/apps/settings/capture-products.browser.ts)
+exercise the corresponding restricted presets, controls and prefixed navigation. The [standalone and Supervisor
 sandboxes](../../e2e/standalone-capture.ts) check the unmounted case; the
 [Workshop sandbox](../../e2e/composed.browser.ts) follows a Member's link from
 [Capture Help](../../apps/settings/help/capture.md). These checks do not prove

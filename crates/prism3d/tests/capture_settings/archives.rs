@@ -120,6 +120,128 @@ async fn unavailable(api: &Api, edit: &Value) {
     .await;
 }
 
+async fn product(f: &Fixture, offer: Offer) -> Api {
+    let routes = prism3d_host::capture::local_archive_routes(
+        f.workshop.app.state.identity.clone(),
+        prism3d_observations::capture::archive_administration(f.recorder.clone()),
+        offer,
+    );
+    f.workshop.serve(routes).await
+}
+
+// Power is eligible only for drying. Register a temperature channel on the
+// same assigned device so both rules are valid for Workshop at once.
+async fn machine_rule(f: &Fixture, place: &Value) -> Value {
+    let scope = BindingScope {
+        resource: Resource::Machine(id(7)),
+        revision: id(8),
+        series: Series {
+            source: id(3),
+            generation: id(4),
+            device: id(5),
+            capability: Capability::Temperature,
+            channel: id(16),
+        },
+        from: DateTime::UNIX_EPOCH,
+        until: None,
+    };
+    let consumer = Consumer {
+        scope,
+        requirements: vec![],
+    };
+    f.recorder
+        .lock()
+        .await
+        .register(
+            scope.series,
+            vec![consumer],
+            Phase::Idle,
+            DateTime::UNIX_EPOCH,
+        )
+        .await
+        .unwrap();
+    let mut rule = place.clone();
+    rule["target"] = json!({"machine":id::<Uuid>(7)});
+    rule["channels"][0]["capability"] = json!("temperature");
+    rule["channels"][0]["channel"] = json!(id::<Uuid>(16));
+    rule["channels"][0]["revision"] = json!(id::<Uuid>(8));
+    rule
+}
+
+#[tokio::test]
+async fn each_product_can_replace_only_its_own_archive_selection() {
+    let mut f = Fixture::new().await;
+    let mut edit = f.edit().await;
+    let place = edit["archives"][0].clone();
+    let machine = machine_rule(&f, &place).await;
+    let view = f.api.read().await;
+    let options = view["archive_options"]["channels"].as_array().unwrap();
+    let option = |rule: &Value| json!({"target":rule["target"],"channel":rule["channels"][0]});
+    assert_eq!(options.len(), 2);
+    assert!(options.contains(&option(&machine)));
+    assert!(options.contains(&option(&place)));
+    edit["revision"] = view["edit"]["revision"].clone();
+    edit["archives"] = json!([machine, place]);
+    f.api.apply(&edit).await;
+
+    let printers = product(&f, Offer::Printers).await;
+    let filament = product(&f, Offer::Filament).await;
+    let stale = printers.read().await["edit"].clone();
+    let mut unassign = stale.clone();
+    unassign["assignments"] = json!([]);
+    refused(
+        &printers,
+        &unassign,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_capture_settings",
+    )
+    .await;
+    for (api, visible, hidden) in [(&printers, &machine, &place), (&filament, &place, &machine)] {
+        let view = api.read().await;
+        assert_eq!(
+            view["archive_options"]["channels"],
+            json!([option(visible)])
+        );
+        let mut draft = view["edit"].clone();
+        assert_eq!(draft["archives"], json!([visible]));
+        let mut bad = draft.clone();
+        bad["archives"] = json!([hidden]);
+        bad["archives"][0]["max_records"] = json!(31);
+        refused(
+            api,
+            &bad,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_capture_settings",
+        )
+        .await;
+        assert_eq!(api.read().await["edit"], draft);
+        draft["archives"][0]["retention_days"] = json!(21);
+        let preview = ok(api.preview(&draft).await).await;
+        assert_eq!(
+            preview["archives"],
+            json!({"before":[visible],"after":draft["archives"],
+                   "assigned_before":[visible["target"]],"assigned_after":[visible["target"]]})
+        );
+        let saved = api.apply(&draft).await;
+        assert_eq!(api.read().await["edit"], saved);
+    }
+
+    let mut clear = printers.read().await["edit"].clone();
+    conflict(printers.preview(&stale).await).await;
+    conflict(printers.put(&stale).await).await;
+    let mut expected = machine;
+    expected["retention_days"] = json!(21);
+    assert_eq!(clear["archives"], json!([expected]));
+    clear["archives"] = json!([]);
+    printers.apply(&clear).await;
+    assert!(printers.read().await["edit"].get("archives").is_none());
+    let mut expected = place;
+    expected["retention_days"] = json!(21);
+    f.workshop.reopen_with(f.placement.catalog()).await;
+    let (workshop, _) = f.workshop.archive_recorder().await;
+    assert_eq!(workshop.read().await["edit"]["archives"], json!([expected]));
+}
+
 #[tokio::test]
 async fn a_saved_http_edit_selects_only_archive_receipts_on_the_active_recorder() {
     use prism3d_contracts::observations::measurements_v1::{HistoryReader, Observation};
@@ -431,6 +553,7 @@ async fn the_legacy_port_cannot_overwrite_a_selection_or_leak_it_to_a_demoted_ad
         Some(prism3d_observations::capture::administration(
             f.recorder.clone(),
         )),
+        Offer::Workshop,
     );
     let old = f.workshop.serve(routes).await;
     unavailable(&old, &saved).await;

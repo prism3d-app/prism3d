@@ -2,7 +2,7 @@ use std::{num::NonZeroU16, sync::Arc};
 
 use printer_service::database::Engine;
 use prism3d_contracts::snapshots_v1::History;
-use prism3d_host::capture::local_routes;
+use prism3d_host::capture::{Offer, local_routes};
 use prism3d_observations::{
     Observations,
     capture::{Recorder, administration},
@@ -57,7 +57,8 @@ impl Workshop {
             .unwrap();
         let recorder = Arc::new(Mutex::new(recorder));
         let settings = prism3d_observations::capture::archive_administration(recorder.clone());
-        let routes = prism3d_host::capture::local_archive_routes(identity, settings);
+        let routes =
+            prism3d_host::capture::local_archive_routes(identity, settings, Offer::Workshop);
         (self.serve(routes).await, recorder)
     }
 
@@ -97,7 +98,11 @@ impl Workshop {
             .await
             .unwrap();
         let recorder = Arc::new(Mutex::new(recorder));
-        let routes = local_routes(identity, Some(administration(recorder.clone())));
+        let routes = local_routes(
+            identity,
+            Some(administration(recorder.clone())),
+            Offer::Workshop,
+        );
         (self.serve(routes).await, recorder)
     }
 

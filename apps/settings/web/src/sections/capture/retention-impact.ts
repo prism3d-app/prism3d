@@ -1,6 +1,6 @@
-import { html } from "lit";
+import { html, nothing } from "lit";
 import { listOf, record } from "../sign-in/session";
-import type { Edit } from "./api";
+import type { Capture, Edit } from "./api";
 import { profileLabel } from "./assignment";
 import { type Origin, origin } from "./channels";
 import { bufferLabel, graphLabel } from "./retention";
@@ -46,21 +46,23 @@ function buffer(edit: Edit, v: unknown) {
   return `${bufferLabel({ seconds, max_records: limit })} · ${source(edit, from)}`;
 }
 
-function bounds(edit: Edit, v: unknown) {
+function bounds(edit: Edit, v: unknown, withBuffer: boolean) {
   if (!record(v)) return null;
   const history = graph(edit, v["graph"]);
-  const prefix = buffer(edit, v["pre_event"]);
-  return history && prefix ? { history, prefix } : null;
+  const prefix = withBuffer ? buffer(edit, v["pre_event"]) : null;
+  return history && (!withBuffer || prefix) ? { history, prefix } : null;
 }
 
-export function retentionImpact(v: unknown, base: Edit, edit: Edit) {
-  const before = record(v) && bounds(base, v["before"]);
-  const after = record(v) && bounds(edit, v["after"]);
+export function retentionImpact(v: unknown, base: Capture, edit: Edit) {
+  const withBuffer = base.purposes.includes("pre_event");
+  const label = withBuffer ? "Retention and buffer" : "Graph history";
+  const before = record(v) && bounds(base.edit, v["before"], withBuffer);
+  const after = record(v) && bounds(edit, v["after"], withBuffer);
   if (!before || !after)
-    return html`<div role="group" aria-label="Retention and buffer" data-retention="unknown">Retention changes. Details are unavailable.</div>`;
-  return html`<div role="group" aria-label="Retention and buffer" data-retention="changed">
-    <strong>Retention and buffer</strong>
+    return html`<div role="group" aria-label=${label} data-retention="unknown">Retention changes. Details are unavailable.</div>`;
+  return html`<div role="group" aria-label=${label} data-retention="changed">
+    <strong>${label}</strong>
     <p>Graph: ${before.history} → ${after.history}</p>
-    <p>Pre-event: ${before.prefix} → ${after.prefix}</p>
+    ${withBuffer ? html`<p>Pre-event: ${before.prefix} → ${after.prefix}</p>` : nothing}
   </div>`;
 }

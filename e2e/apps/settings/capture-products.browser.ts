@@ -3,8 +3,8 @@ import { samePage } from "../../same-page";
 import { button, fits } from "./capture";
 import { openSettings, retentionOptions } from "./fixture";
 
-// Exercise the Settings contract with restricted owner offers. Installed
-// releases don't yet register the recorder or supply these offers (#478).
+// Mirror the Host offers verified by the disposable capture_settings product tests.
+// Installed activation and upgrades are separate (#478).
 const products = {
   Printers: {
     phases: ["idle", "preparation", "print", "pause", "fault", "cooldown"],
@@ -25,6 +25,7 @@ type Product = keyof typeof products;
 function offer(product: Product) {
   const { phases, purposes, target, readings } = products[product];
   const device = { source: "bench", generation: "one", device: "unit" };
+  const cells = phases.flatMap((phase) => purposes.map((purpose) => ({ phase, purpose })));
   return {
     edit: {
       revision: "one",
@@ -37,13 +38,17 @@ function offer(product: Product) {
     },
     phases,
     purposes,
-    presets: [],
+    presets: [
+      { name: "monitoring_only", schedule: cells.map((cell) => ({ ...cell, sampling: "off" })) },
+      { name: "diagnostics", schedule: phases.map((phase) => ({ phase, purpose: "history", sampling: "full" })) },
+      { name: "full_archival", schedule: phases.map((phase) => ({ phase, purpose: "archive", sampling: "full" })) },
+    ],
     channels: readings.map((capability) => ({
       series: { device, capability, channel: capability },
       phase: "idle",
       bindings: [{ resource: target, revision: "v1", from: "2026-01-01T00:00:00Z", until: null }],
       rules: [],
-      effective: [],
+      effective: cells.map((cell) => ({ ...cell, origin: "workshop", sampling: "off" })),
     })),
     retention_options: retentionOptions,
     archive_options: {
@@ -125,6 +130,39 @@ for (const width of [1280, 390]) {
 const prefix = "/api/hassio_ingress/fixture-491";
 
 for (const product of ["Printers", "Filament"] as const) {
+  test(`${product} first use: monitoring preset reviews only the supported cells`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const data = offer(product);
+    const proposals: unknown[] = [];
+    await page.route("**/api/settings/capture", (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ json: { ...data, edit: { ...data.edit, profiles: [] }, channels: [] } })
+        : route.fallback(),
+    );
+    await page.route("**/api/settings/capture/preview", (route) => {
+      proposals.push(route.request().postDataJSON());
+      return route.fulfill({ json: { revision: "one", impacts: [], preserved: [] } });
+    });
+    const unexpected = await openSettings(page, "admin", "capture");
+    await page.getByRole("link", { name: "Capture" }).press("Enter");
+    await button(page, "Monitoring only").press("Enter");
+    const name = page.getByRole("textbox", { name: "Profile name" });
+    await expect(name).toBeFocused();
+    await name.fill("Observe");
+    await button(page, "Review changes").press("Enter");
+    await expect(button(page, "Apply change")).toBeEnabled();
+    const changes = page.locator("[data-phase][data-purpose]");
+    await expect(changes).toHaveCount(product === "Printers" ? 18 : 3);
+    const excluded =
+      product === "Printers" ? '[data-purpose="detector"]' : '[data-purpose="pre_event"], [data-phase="print"]';
+    await expect(page.locator(excluded)).toHaveCount(0);
+    expect(proposals).toMatchObject([{ profiles: [{ name: "Observe", schedule: data.presets[0]?.schedule }] }]);
+    await fits(page);
+    await page.keyboard.press("Escape");
+    await expect(button(page, "Review changes")).toBeFocused();
+    expect(unexpected).toEqual([]);
+  });
+
   test(`${product} ingress keeps the Capture editor and history under the Supervisor path`, async ({ page }) => {
     await page.setViewportSize({ width: product === "Filament" ? 390 : 1280, height: 844 });
     const unexpected: string[] = [];
