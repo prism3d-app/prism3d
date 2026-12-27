@@ -6,8 +6,8 @@ use serde_json::Value;
 use super::control::settable_name;
 use crate::printers::motion::STEPS;
 use crate::printers::status::Details;
-use crate::printers::status::Fan;
 use crate::printers::status::Motion;
+use crate::printers::status::{Fan, channel};
 
 pub(super) const GENERIC_FAN: &str = "fan_generic ";
 
@@ -17,6 +17,7 @@ pub(super) const GENERIC_FAN: &str = "fan_generic ";
 fn fans(status: &Value) -> Vec<Fan> {
     let speed = |value: &Value| value.get("speed").and_then(Value::as_f64);
     let part = status.get("fan").and_then(speed).map(|speed| Fan {
+        channel: Some(channel("moonraker:fan")),
         label: "Part".to_string(),
         percent: (speed * 100.0).round(),
         id: Some("fan".to_string()),
@@ -28,6 +29,7 @@ fn fans(status: &Value) -> Vec<Fan> {
         .filter_map(|(name, value)| {
             let label = name.strip_prefix(GENERIC_FAN)?;
             Some(Fan {
+                channel: Some(channel(&format!("moonraker:{name}"))),
                 label: fan_label(label),
                 percent: (speed(value)? * 100.0).round(),
                 id: settable_name(name).map(|_| name.clone()),
@@ -129,6 +131,18 @@ mod tests {
             .map(|fan| (fan.label.as_str(), fan.percent))
             .collect();
         assert_eq!(fans, [("Part", 50.0), ("Cavity", 0.0), ("Exhaust", 100.0)]);
+    }
+
+    #[test]
+    fn a_prettified_label_cannot_merge_two_fan_channels() {
+        let status = serde_json::json!({
+            "fan_generic exhaust": {"speed": 0.2},
+            "fan_generic exhaust_fan": {"speed": 0.3}
+        });
+        let pair = fans(&status);
+        assert_eq!(pair[0].label, "Exhaust");
+        assert_eq!(pair[1].label, "Exhaust");
+        assert_ne!(pair[0].channel.unwrap(), pair[1].channel.unwrap());
     }
 
     #[test]

@@ -3,7 +3,9 @@
 pub mod capture;
 mod dryer;
 mod history;
+mod printers;
 mod store;
+mod tiers;
 
 use std::{future::Future, num::NonZeroU32, path::Path, pin::Pin};
 
@@ -19,8 +21,10 @@ use prism3d_contracts::snapshots_v1::History;
 use prism3d_snapshots::{Config, Participant};
 use tokio::sync::broadcast;
 
+pub use printers::PrinterHistory;
 pub use store::StartError;
 use store::Store;
+pub use tiers::{AgeTier, GraphPolicy, PolicyError, TieredHistory, TieredRange, TieredReader};
 
 // Bound allocations even if a caller asks for the largest representable page.
 const MAX_ROWS: NonZeroU32 = NonZeroU32::new(4096).expect("positive row bound");
@@ -52,6 +56,20 @@ pub enum GraphExpiry {
     Before(DateTime<Utc>),
     /// The binding has ended. A replacement must use a new revision.
     Clear,
+}
+
+/// Trusted release decision for one dedicated printer heater or fan.
+/// Inventory every historical graph binding, not just the current revision.
+/// Do not issue this decision for a shared device or an uncertain inventory.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PrinterRelease<'a> {
+    /// Exact series in a permanently retired source generation.
+    pub series: Series,
+    /// Every listed graph must already have expired strictly before this instant.
+    pub before: DateTime<Utc>,
+    /// Complete, nonempty set of registered bindings for this printer series
+    /// (at most 64 distinct revisions of a single machine).
+    pub all_consumers: &'a [GraphBinding],
 }
 
 /// Trusted release handle. Give each consumer only its registered ports.
@@ -154,10 +172,37 @@ impl Observations {
         binding: GraphBinding,
         expiry: GraphExpiry,
     ) -> Result<(), WriteError> {
-        if self.store.expire_graph(binding, expiry).await? {
+        self.advance_graph(binding, expiry).await?;
+        Ok(())
+    }
+
+    async fn advance_graph(
+        &self,
+        binding: GraphBinding,
+        expiry: GraphExpiry,
+    ) -> Result<bool, WriteError> {
+        let changed = self.store.expire_graph(binding, expiry).await?;
+        if changed {
             let _ = self.graph_notices.send(binding);
         }
-        Ok(())
+        Ok(changed)
+    }
+
+    /// Reclaim one bounded batch of graph-only receipts. Repeat the same
+    /// decision until zero rows are removed. Retrying after interruption is safe.
+    /// The release must first expire every graph and replace the generation
+    /// with `activate`; closing a recorder window alone does not fence retries.
+    /// Generations opened before schema 5 lack complete binding evidence.
+    /// An interrupted registration with no journal is a no-op on a verified
+    /// retired generation. An explicitly cleared, unregistered binding with
+    /// no generation or journal is also a no-op. Neither advances coverage.
+    ///
+    /// # Errors
+    /// Returns `Forbidden` for incomplete, unexpired or non-printer bindings,
+    /// `StaleSource` without a proven retired generation, or `Unavailable`
+    /// if the store cannot verify or commit the decision.
+    pub async fn reclaim_printer(&self, decision: PrinterRelease<'_>) -> Result<u64, WriteError> {
+        Ok(self.store.reclaim_printer(decision).await?)
     }
 
     /// Subscribe the trusted router to committed expiry changes. On lag,
@@ -225,7 +270,8 @@ impl HistoryReader for Reader {
     ) -> Reply<'a, HistorySlice, ReadError> {
         Box::pin(async move {
             let scope = self.access.authorize_range(grant, range)?;
-            self.store.range(scope, range, budget.min(MAX_ROWS)).await
+            let graph = self.store.range(scope, range, budget, None).await?;
+            Ok(graph.slice)
         })
     }
 }

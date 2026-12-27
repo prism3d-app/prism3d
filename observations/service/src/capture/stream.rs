@@ -1,6 +1,7 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     num::NonZeroU16,
+    sync::Arc,
 };
 
 use chrono::{DateTime, TimeDelta, Utc};
@@ -8,21 +9,22 @@ use prism3d_contracts::observations::{
     capture_v1::{
         Configuration, Consumer, Eligibility, PURPOSES, Phase, Purpose, RuleInput, Sampling,
     },
-    measurements_v1::{Observation, ProducerAccess, Reading, Series},
+    measurements_v1::{Observation, ProducerAccess, ProducerGrant, Reading, Series, WriteError},
 };
 
 /// Destinations selected for this input. Empty means no recording, not
 /// unavailable live status. The pre-event buffer is maintained by the owner.
 pub type Selection = BTreeSet<Purpose>;
 
+#[derive(Clone)]
 pub(super) struct Stream {
-    pub access: ProducerAccess,
-    pub consumers: Vec<Consumer>,
+    pub access: Arc<ProducerAccess>,
+    pub consumers: Arc<[Consumer]>,
     pub phase: Phase,
     // Earliest effective time for the next control change. Not a lower
     // bound on observation times: late inputs still use each slot's window.
     pub watermark: DateTime<Utc>,
-    pub buffer: VecDeque<Observation>,
+    pub buffer: Arc<VecDeque<Observation>>,
     pub rules: Vec<RuleInput>,
     slots: BTreeMap<Purpose, Slot>,
 }
@@ -46,14 +48,30 @@ impl Stream {
             }
         }
         Self {
-            access,
-            consumers,
+            access: Arc::new(access),
+            consumers: consumers.into(),
             phase,
             watermark: at,
-            buffer: VecDeque::new(),
+            buffer: Arc::default(),
             rules,
             slots: BTreeMap::new(),
         }
+    }
+
+    pub fn transition(
+        &mut self,
+        grant: &ProducerGrant,
+        series: Series,
+        config: &Configuration,
+        phase: Phase,
+        at: DateTime<Utc>,
+    ) -> Result<(), WriteError> {
+        self.access.authorize(grant, series)?;
+        if at < self.watermark {
+            return Err(WriteError::Conflict);
+        }
+        self.configure(series, config, phase, at);
+        Ok(())
     }
 
     pub fn configure(
@@ -97,6 +115,12 @@ impl Stream {
     }
 
     pub fn select(&mut self, input: Observation, limit: NonZeroU16) -> Selection {
+        let selected = self.decide(input);
+        self.buffer_selected(input, &selected, limit);
+        selected
+    }
+
+    pub fn decide(&mut self, input: Observation) -> Selection {
         let mut selected = Selection::new();
         for (&purpose, slot) in &mut self.slots {
             let decision = slot.decide(input);
@@ -114,13 +138,17 @@ impl Stream {
                 interrupt(&mut self.rules, lost);
             }
         }
-        if selected.contains(&Purpose::PreEvent) {
-            if self.buffer.len() == usize::from(limit.get()) {
-                self.buffer.pop_front();
-            }
-            self.buffer.push_back(input);
-        }
         selected
+    }
+
+    pub fn buffer_selected(&mut self, input: Observation, selected: &Selection, limit: NonZeroU16) {
+        if selected.contains(&Purpose::PreEvent) {
+            let buffer = Arc::make_mut(&mut self.buffer);
+            if buffer.len() == usize::from(limit.get()) {
+                buffer.pop_front();
+            }
+            buffer.push_back(input);
+        }
     }
 }
 
@@ -130,6 +158,7 @@ fn interrupt(rules: &mut [RuleInput], lost: DateTime<Utc>) {
     }
 }
 
+#[derive(Clone)]
 struct Slot {
     mode: Sampling,
     since: DateTime<Utc>,
@@ -176,7 +205,7 @@ impl Slot {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct Baseline {
     newest: Option<(DateTime<Utc>, Reading)>,
     arrival: Option<Reading>,

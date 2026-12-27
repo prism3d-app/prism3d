@@ -23,6 +23,12 @@ the writer with `BEGIN IMMEDIATE` before checking lineage for a mutation.
 PostgreSQL sets a transaction-local five-second statement timeout on writes
 so a blocked source or lineage lock cannot indefinitely hold a dryer assignment.
 Single-series and paired dryer replay use the same receipt and interval checks.
+Printer graph reclamation uses `FOR UPDATE` on the source generation in
+PostgreSQL, or the reserved SQLite writer, to order the binding inventory
+against registration and expiry. The literal `graph and not detector and
+not archive` matches the partial index on both engines, including a generic
+PostgreSQL plan. Each transaction removes at most 512 eligible receipts.
+
 Use the owning tests to prove the result, not a snapshot of emitted SQL. For
 example, Filament's inventory suite checks fractional weights in `RETURNING`,
 catalog JSON and rollback when a history insert fails. Its owner-boundary suite
@@ -73,7 +79,6 @@ the transaction gap or drop a predicate to fit the portable API.
 | Machines `home_assistant::power::store::{limit_wait, lock_outlet}` | Keep the transaction-local timeout and the exact PostgreSQL advisory key used to fence a possibly absent row. |
 | Machines `printers::positions::{upsert, detach_missing}` | Zip typed arrays (including null elements and composite slot keys) in one statement; independent array matches have different semantics. |
 | Machines `printers::materials::{feed::append, occupancy::stamp, placement::lock_placement}` | Allocate contiguous feed positions atomically, zip complete composite keys, and retain the non-waiting table lock that orders placement and removal. |
-| Machines `printers::history::store::keep_postgres` | Zip the sampled values with their nullable targets while checking the locked connection in the same insert. |
 | Machines `printers::timelapses::{capture::save_frame, library::store::save}` | Only a frame accepted by the job update may be inserted; keep bulk mode changes paired with their locked printer IDs. |
 | Machines `printers::usage::store::append_postgres` | Allocate ordered usage positions with the tail update in one writable CTE. Both engines read replay bounds and changes in one snapshot. |
 | Machines `prusa::store::consent::claim` | The locked update claims a verifier once and returns its pre-update value. |
@@ -154,7 +159,13 @@ state back on that writer when SQLite `RETURNING` would show the earlier row.
 Host still owns identity and source grants; acquire those holds before the
 Machines writer when a command or edit requires both.
 
-Readings, job history, camera and timelapse metadata stay in Machines.
+Until the [Observations cutover](observations-measurements-v1.md#printer-inputs),
+Machines writes and prunes its graph samples in one transaction. Check the
+same connection revision and settings as a status poll under the SQLite
+writer reservation or a PostgreSQL `FOR SHARE` lock. An expired session cannot
+prune a replacement's readings, even if no sample was taken.
+
+Job history, camera and timelapse metadata stay in Machines.
 Machines also owns temporary frames, inline video and the journal for
 [managed clips](README.md#managed-clip-transition). It accesses managed bytes
 only through the Storage port, never through a query against another owner.

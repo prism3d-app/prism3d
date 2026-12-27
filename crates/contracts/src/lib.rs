@@ -50,6 +50,7 @@ pub mod observations {
     pub mod capture_v1;
     pub mod dryer_inputs_v1;
     pub mod measurements_v1;
+    pub mod printer_v1;
 }
 
 /// Projects-owned immutable input and retention.

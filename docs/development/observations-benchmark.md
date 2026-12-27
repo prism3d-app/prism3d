@@ -5,6 +5,48 @@ and [ADR 0013](../adr/0013-sampled-readings.md). It does not install a backend,
 run a workshop, read credentials, or connect to a printer or Home Assistant.
 The workloads are **generated approximations**, not captures from equipment.
 
+## Printer recorder and retirement trial
+
+Run the [opt-in owner trial](../../observations/service/tests/capture/workload.rs)
+with local Docker. It uses the same generator as the layout comparison,
+but commits each selected observation through the real recorder. It verifies
+the graph, expires each binding, closes the source generation, and reclaims
+graph-only rows through the owner until no more qualify.
+
+```sh
+cargo test --locked --release -p prism3d-observations --test capture workload:: -- --ignored --nocapture --test-threads=1
+```
+
+One proxy run on macOS arm64, Rust 1.99.1, bundled SQLite and local
+`postgres:17-alpine`. These are unpaced slices, not sustained rates or
+deployment evidence. Each row compares **full / 30-second interval** on
+fresh databases. Times are elapsed milliseconds, rounded. Write time
+includes rejected sampling candidates, not setup or graph reads. Expiry
+and reclamation exclude source retirement.
+
+| Engine and slice | Inputs | Stored and reclaimed | Write ms | Expire ms | Reclaim ms | Allocated KiB after writes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| SQLite, one idle hour | 120 | 120 / 120 | 88 / 56 | 0.8 / 0.4 | 2.2 / 1.9 | 112 / 112 |
+| SQLite, ten minutes around a print outage | 905 | 905 / 65 | 419 / 199 | 1.1 / 1.7 | 6.5 / 5.5 | 252 / 104 |
+| SQLite, four fleet minutes | 360 | 360 / 168 | 185 / 99 | 11 / 9 | 36 / 29 | 200 / 172 |
+| PostgreSQL, one idle hour | 120 | 120 / 120 | 5,770 / 5,987 | 106 / 25 | 117 / 43 | 416 / 416 |
+| PostgreSQL, ten minutes around a print outage | 905 | 905 / 65 | 11,642 / 3,452 | 50 / 1,362 | 97 / 79 | 744 / 376 |
+| PostgreSQL, four fleet minutes | 360 | 360 / 168 | 4,142 / 6,126 | 1,605 / 962 | 3,519 / 1,200 | 576 / 448 |
+
+The fleet slice uses the nozzle and part fan on 24 devices. The 30-second
+schedule kept both outage edges, reduced dense print rows and did not
+reduce idle rows. Fewer rows did not always mean faster writes: the owner
+also checks skipped inputs and other builds and tests shared this machine.
+Do not set a default or infer a latency budget from these timings.
+
+Sizes are SQLite logical pages or PostgreSQL user relations including
+indexes, not peak disk or WAL. Initial sizes were 96 KiB (SQLite, 120 KiB
+for fleet) and 312 KiB (PostgreSQL). No database shrank on row removal;
+the fleet retirement records added 4 KiB and 56 KiB respectively. The
+trial verifies actual row deletion, not filesystem space returned. Active
+generations still need their retry receipts. Longer runs, including hardware
+and concurrent storage measurements, remain with #612.
+
 ## Reproduce
 
 Run from the repository root with the repository's Rust toolchain. Put `TMPDIR`

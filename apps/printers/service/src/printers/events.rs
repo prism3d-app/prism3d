@@ -19,6 +19,7 @@ use tokio::time::Instant;
 
 use super::changes::Message;
 use crate::app::AppState;
+use crate::permissions::Access;
 
 /// A comment this often keeps the proxy and the browser from closing a quiet stream.
 const HEARTBEAT: Duration = Duration::from_secs(25);
@@ -30,33 +31,48 @@ const LIFETIME: Duration = Duration::from_secs(15 * 60);
 pub(super) async fn stream(
     State(state): State<AppState>,
     headers: axum::http::HeaderMap,
-    axum::Extension(access): axum::Extension<crate::permissions::Access>,
+    axum::Extension(access): axum::Extension<Access>,
 ) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
     let receiver = state.changes.sender.subscribe();
     let revoked = super::access::revoked(state.clone(), headers.clone(), access.clone());
     let actor = access.clone();
     let events = messages(receiver, Instant::now() + LIFETIME)
+        .flat_map(move |message| stream::iter(events(message, &access)))
         .take_until(revoked)
-        .take_while(move |message| {
-            // A new advisory must not reach a former Admin between periodic
-            // grant checks. Ordinary fleet updates still share one database read.
-            if !matches!(actor, crate::permissions::Access::Admin { .. }) || !has_advisory(message)
-            {
+        .take_while(move |pending| {
+            // A slow reader can lose access between a card and the sample in the same batch.
+            if !pending.recheck {
                 return futures::future::Either::Left(futures::future::ready(true));
             }
             let (state, headers, actor) = (state.clone(), headers.clone(), actor.clone());
             futures::future::Either::Right(async move {
-                state.current(&headers).await.ok().flatten() == Some(actor)
+                match state.current(&headers).await {
+                    Ok(current) => current == Some(actor),
+                    Err(error) => {
+                        tracing::warn!(%error, "could not recheck printer stream access");
+                        false
+                    }
+                }
             })
         })
-        .flat_map(move |message| stream::iter(events(message, &access).into_iter().map(Ok)));
+        .map(|pending| Ok(pending.event));
     // A comment first, so the browser and the proxy see the stream open at once.
     let opened = stream::once(async { Ok(Event::default().comment("open")) });
     Sse::new(opened.chain(events)).keep_alive(KeepAlive::new().interval(HEARTBEAT))
 }
 
-fn has_advisory(message: &Message) -> bool {
-    matches!(message,Message::Changed {printers,..} if printers.iter().any(|(_,view)| view.as_ref().is_some_and(|v|v.has_advisory)))
+struct Pending {
+    event: Event,
+    recheck: bool,
+}
+
+impl Pending {
+    fn ordinary(kind: &'static str, data: &str) -> Self {
+        Self {
+            event: Event::default().event(kind).data(data),
+            recheck: false,
+        }
+    }
 }
 
 /// The messages for one stream until `end`. Nothing more is sent once `end` has passed, even
@@ -75,36 +91,40 @@ fn messages(receiver: broadcast::Receiver<Message>, end: Instant) -> impl Stream
     })
 }
 
-fn events(message: Message, access: &crate::permissions::Access) -> Vec<Event> {
+fn events(message: Message, access: &Access) -> Vec<Pending> {
     match message {
         Message::Changed { printers, sampled } => printer_events(printers, sampled, access),
-        Message::Filament => vec![Event::default().event("filament").data("{}")],
-        Message::Reset => vec![Event::default().event("reset").data("{}")],
+        Message::Filament => vec![Pending::ordinary("filament", "{}")],
+        Message::Reset => vec![Pending::ordinary("reset", "{}")],
     }
 }
 
 fn printer_events(
     printers: Vec<(uuid::Uuid, Option<std::sync::Arc<super::changes::Views>>)>,
     sampled: Vec<uuid::Uuid>,
-    access: &crate::permissions::Access,
-) -> Vec<Event> {
-    use crate::permissions::Access;
-    let mut events: Vec<Event> = printers
+    access: &Access,
+) -> Vec<Pending> {
+    let mut events: Vec<Pending> = printers
         .into_iter()
         .map(|(id, view)| match view {
-            Some(view) => Event::default().event("printer").data(match access {
-                Access::Admin { .. } => &view.admin,
-                Access::Member { .. } => view.linked.as_ref().unwrap_or(&view.monitoring),
-                Access::Guest => &view.monitoring,
-            }),
-            None => Event::default()
-                .event("removed")
-                .data(json!({ "id": id }).to_string()),
+            Some(view) => Pending {
+                event: Event::default().event("printer").data(match access {
+                    Access::Admin { .. } => &view.admin,
+                    Access::Member { .. } => view.linked.as_ref().unwrap_or(&view.monitoring),
+                    Access::Guest => &view.monitoring,
+                }),
+                recheck: access.is_admin() && view.has_advisory,
+            },
+            None => Pending::ordinary("removed", &json!({ "id": id }).to_string()),
         })
         .collect();
     if !sampled.is_empty() {
         let data = json!({ "ids": sampled }).to_string();
-        events.push(Event::default().event("sampled").data(data));
+        // History is a workshop read, independent of which printers a Member can operate.
+        events.push(Pending {
+            event: Event::default().event("sampled").data(data),
+            recheck: true,
+        });
     }
     events
 }

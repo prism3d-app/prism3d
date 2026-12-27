@@ -1,7 +1,11 @@
 //! Owner-side capture policy. The release serializes edits, binding changes
 //! and new inputs here, before dispatch to any optional recording sink.
 
+mod recorder;
 mod stream;
+
+pub(crate) use recorder::Recovered;
+pub use recorder::{CaptureError, Receipt, Recorder};
 
 use std::{collections::HashMap, num::NonZeroU16, sync::Arc};
 
@@ -116,20 +120,7 @@ impl Capture {
         if self.settings.revision != edit.revision {
             return Err(PolicyError::Conflict);
         }
-        let config = &edit.configuration;
-        if config
-            .assignments
-            .values()
-            .any(|id| !config.profiles.contains_key(id))
-        {
-            return Err(PolicyError::MissingProfile);
-        }
-        if config.profiles.values().any(|profile| {
-            profile.name.trim().is_empty() || profile.name.chars().any(char::is_control)
-        }) {
-            return Err(PolicyError::InvalidName);
-        }
-        Ok(())
+        validate_configuration(&edit.configuration)
     }
 
     fn advance(&mut self) -> Revision {
@@ -149,6 +140,19 @@ impl Capture {
         phase: Phase,
         at: DateTime<Utc>,
     ) -> Result<ProducerGrant, WriteError> {
+        let (grant, stream) = self.registration(series, consumers, phase, at)?;
+        self.streams.insert(series, stream);
+        self.advance();
+        Ok(grant)
+    }
+
+    fn registration(
+        &self,
+        series: Series,
+        consumers: Vec<Consumer>,
+        phase: Phase,
+        at: DateTime<Utc>,
+    ) -> Result<(ProducerGrant, Stream), WriteError> {
         if consumers.is_empty()
             || consumers
                 .iter()
@@ -167,9 +171,7 @@ impl Capture {
         let (grant, access) = bind_producer(series);
         let mut stream = Stream::new(access, consumers, phase, at);
         stream.configure(series, &self.settings.configuration, phase, at);
-        self.streams.insert(series, stream);
-        self.advance();
-        Ok(grant)
+        Ok((grant, stream))
     }
 
     /// Retire a window before replacing its source, or after its last consumer leaves.
@@ -191,11 +193,7 @@ impl Capture {
         at: DateTime<Utc>,
     ) -> Result<(), WriteError> {
         let stream = self.streams.get_mut(&series).ok_or(WriteError::Forbidden)?;
-        stream.access.authorize(grant, series)?;
-        if at < stream.watermark {
-            return Err(WriteError::Conflict);
-        }
-        stream.configure(series, &self.settings.configuration, phase, at);
+        stream.transition(grant, series, &self.settings.configuration, phase, at)?;
         Ok(())
     }
 
@@ -209,6 +207,16 @@ impl Capture {
         grant: &ProducerGrant,
         input: Observation,
     ) -> Result<Selection, WriteError> {
+        let buffer_limit = self.buffer_limit;
+        let stream = self.authorized_stream(grant, input)?;
+        Ok(stream.select(input, buffer_limit))
+    }
+
+    fn authorized_stream(
+        &mut self,
+        grant: &ProducerGrant,
+        input: Observation,
+    ) -> Result<&mut Stream, WriteError> {
         let stream = self
             .streams
             .get_mut(&input.series)
@@ -221,7 +229,7 @@ impl Capture {
         {
             return Err(WriteError::Forbidden);
         }
-        Ok(stream.select(input, self.buffer_limit))
+        Ok(stream)
     }
 
     /// Owner-only pre-event evidence for this window, oldest arrival first.
@@ -245,6 +253,24 @@ impl Capture {
             .get(&series)
             .map(|stream| stream.rules.as_slice())
     }
+}
+
+pub(crate) fn validate_configuration(config: &Configuration) -> Result<(), PolicyError> {
+    if config
+        .assignments
+        .values()
+        .any(|id| !config.profiles.contains_key(id))
+    {
+        return Err(PolicyError::MissingProfile);
+    }
+    if config
+        .profiles
+        .values()
+        .any(|profile| profile.name.trim().is_empty() || profile.name.chars().any(char::is_control))
+    {
+        return Err(PolicyError::InvalidName);
+    }
+    Ok(())
 }
 
 fn changes(

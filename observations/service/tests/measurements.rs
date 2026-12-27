@@ -663,6 +663,24 @@ async fn seed_measurements(db: &Fixture, version: i64) {
                 .execute(&mut *$conn)
                 .await
                 .unwrap();
+            if version == 3 {
+                let series_id = Uuid::from_u128(900);
+                sqlx::query("insert into observation_series values ($1, $2, $3, $4, 'power', $5, 1, 0)")
+                    .bind(series_id)
+                    .bind(Uuid::from(s.source))
+                    .bind(Uuid::from(s.generation))
+                    .bind(Uuid::from(s.device))
+                    .bind(Uuid::from(s.channel))
+                    .execute(&mut *$conn)
+                    .await
+                    .unwrap();
+                sqlx::query("insert into observations values ($1, 1, $2, 100, 14, 'measured', 20.0, 125.25)")
+                    .bind(series_id)
+                    .bind(Uuid::from_u128(901))
+                    .execute(&mut *$conn)
+                    .await
+                    .unwrap();
+            }
         }};
     }
     match db {
@@ -701,6 +719,38 @@ async fn upgrade(db: &Fixture) {
     drop(upgraded);
     db.change("drop table dryer_inputs").await;
     db.change("drop table dryer_streams").await;
+    assert!(matches!(
+        db.open(history()).await,
+        Err(StartError::DifferentHistory)
+    ));
+}
+
+async fn upgrade_retention(db: &Fixture) {
+    seed_measurements(db, 3).await;
+    let owner = db.open(history()).await.unwrap();
+    let (grant, access) = bind_producer(series());
+    let input = reading(901, 14, 20.0);
+    let writer = owner.writer(access);
+    assert_eq!(
+        writer.submit(&grant, input).await,
+        Ok(WriteOutcome::Duplicate)
+    );
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let graph = issuer.issue(place(), ReadPurpose::History).unwrap();
+    let reader = owner.reader(access);
+    assert_eq!(
+        reader.latest(&graph).await.unwrap().observation,
+        Some(input)
+    );
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let page = reader
+        .catch_up(&grant, None, NonZeroU32::MAX)
+        .await
+        .unwrap();
+    assert_eq!(page.inputs()[0].observation, input);
+    drop(owner);
+    db.change("drop table capture_windows").await;
+    db.change("drop table capture_policy").await;
     assert!(matches!(
         db.open(history()).await,
         Err(StartError::DifferentHistory)
@@ -879,8 +929,15 @@ macro_rules! both {
 mod graph;
 #[path = "measurements/retention.rs"]
 mod retention;
+#[path = "measurements/tiers.rs"]
+mod tiers;
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
+both!(
+    upgrade_retention,
+    sqlite_upgrades_retention,
+    postgres_upgrades_retention
+);
 both!(
     upgrade,
     sqlite_upgrades_measurements,

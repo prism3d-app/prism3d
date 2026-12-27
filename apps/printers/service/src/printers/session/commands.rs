@@ -123,8 +123,10 @@ impl Session {
         let (commands, inbox) = mpsc::channel(8);
         // Bulk transfers cannot fill the operator control queue.
         let (transfers, files) = mpsc::channel(2);
+        let revision = self.printer.revision;
         let task = tokio::spawn(self.run(inbox, files));
         Handle {
+            revision,
             task,
             commands,
             transfers,
@@ -232,6 +234,7 @@ mod tests {
         sessions.tasks.lock().unwrap().insert(
             id,
             Handle {
+                revision: Uuid::new_v4(),
                 task: tokio::spawn(std::future::pending()),
                 commands,
                 transfers: mpsc::channel(1).0,

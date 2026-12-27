@@ -14,7 +14,7 @@ use super::device::number;
 use super::report;
 use crate::printers::protocol::ControlError;
 use crate::printers::status::AirDuct;
-use crate::printers::status::Fan;
+use crate::printers::status::{Fan, channel};
 
 /// The fans shown, by id. Others, such as the heatbreak and board fans, are the firmware's.
 const NAMES: [(u64, &str); 6] = [
@@ -86,6 +86,7 @@ fn current_mode(print: &Value) -> Option<u64> {
 fn fan(id: u64, percent: f64, settable: bool) -> Option<Fan> {
     let (_, label) = NAMES.iter().find(|(known, _)| *known == id)?;
     Some(Fan {
+        channel: Some(channel(&format!("bambu:fan:{id}"))),
         label: (*label).to_string(),
         percent,
         id: settable.then(|| id.to_string()),
@@ -228,6 +229,24 @@ mod tests {
         heating["device"]["airduct"]["modeCur"] = json!(1);
         let ids: Vec<_> = fans(&heating).into_iter().map(|fan| fan.id).collect();
         assert_eq!(ids, [None, some("2"), None]);
+    }
+
+    #[test]
+    fn a_fans_channel_is_independent_of_its_control_and_display_label() {
+        let mut print = h2();
+        let before = fans(&print);
+        print["device"]["airduct"]["modeCur"] = json!(1);
+        let after = fans(&print);
+        assert_eq!(before[0].id.as_deref(), Some("1"));
+        assert_eq!(after[0].id, None);
+        assert_eq!(before[0].channel.unwrap(), after[0].channel.unwrap());
+        let chamber = fan(3, 0.0, false).unwrap();
+        let other = fan(15, 0.0, false).unwrap();
+        assert_eq!(chamber.label, other.label);
+        assert_ne!(chamber.channel.unwrap(), other.channel.unwrap());
+        let card = serde_json::to_value(&chamber).unwrap();
+        assert_eq!(card, json!({"label": "Chamber", "percent": 0.0}));
+        assert_eq!(serde_json::from_value::<Fan>(card).unwrap().channel, None);
     }
 
     #[test]

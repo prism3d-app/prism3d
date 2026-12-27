@@ -9,6 +9,7 @@ OWNER_TABLES = {
     "prism3d": {"profiles", "sign_in_policy", "home_assistant_connection", "release_updates", "installation_snapshots"},
     "machines": {
         "printers",
+        "printer_history_bindings",
         "jobs",
         "recorded_prints",
         "machine_profile_preferences",
@@ -47,6 +48,7 @@ REMOVED = {
     "_filament_migrations",
     "_project_migrations",
 }
+MIGRATION_COUNTS = {"prism3d": 3, "machines": 6, "filament": 2, "projects": 3, "production": 1, "storage": 16}
 HISTORY = "_sqlx_migrations"
 PROBED = ", ".join(f"'{name}'" for name in sorted(set().union(*OWNER_TABLES.values(), REMOVED, {HISTORY})))
 SCHEMA_QUERY = f"""SELECT relname FROM pg_class
@@ -82,7 +84,7 @@ def check_schema(owner: str, answer: str) -> list[Problem]:
 
 def check_history(owner: str, answer: str) -> list[Problem]:
     found = Findings()
-    count = {"prism3d": 3, "machines": 5, "filament": 2, "projects": 3, "storage": 16}.get(owner, 1)
+    count = MIGRATION_COUNTS[owner]
     pattern = r"\n".join(rf"{version}\|t\|[0-9a-f]{{96}}" for version in range(1, count + 1))
     found.expect(Rule.HISTORY, re.fullmatch(pattern, answer.strip()), owner)
     return found.problems
