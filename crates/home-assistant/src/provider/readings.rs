@@ -33,6 +33,24 @@ pub(super) struct Live {
 }
 
 impl Live {
+    fn select(&mut self, version: SourceVersion, generation: SourceGeneration) {
+        if self.version == Some(version) {
+            return;
+        }
+        if self.version.is_some_and(|old| old.source == version.source) {
+            self.retired_through = self.last_refresh;
+            // Preserve identity, never old samples. Until the new credential
+            // verifies the registry these keys cannot authorize an edit.
+            for (&channel, slot) in &mut self.slots {
+                *slot = Current::new(target(version, generation, channel));
+            }
+            self.invalid = Some(DeviceError::Unavailable);
+        } else {
+            *self = Self::default();
+        }
+        self.version = Some(version);
+    }
+
     pub(super) fn refresh(
         &mut self,
         version: SourceVersion,
@@ -40,29 +58,13 @@ impl Live {
         result: Result<Snapshot, DeviceError>,
         now: DateTime<Utc>,
     ) -> Result<Catalog, DeviceError> {
-        if self.version != Some(version) {
-            *self = Self {
-                version: Some(version),
-                retired_through: self
-                    .version
-                    .filter(|old| old.source == version.source)
-                    .and(self.last_refresh),
-                ..Self::default()
-            };
-        }
+        self.select(version, generation);
         self.last_refresh = Some(now);
         let snapshot = result.inspect_err(|&error| self.failed(error, now))?;
         let mut next = HashMap::new();
         for report in snapshot.reports() {
             let channel = channel(report);
-            let target = Target {
-                endpoint: Endpoint {
-                    source: version.source,
-                    generation,
-                    channel,
-                },
-                revision: version.revision,
-            };
+            let target = target(version, generation, channel);
             let mut slot = self
                 .slots
                 .remove(&channel)
@@ -99,6 +101,10 @@ impl Live {
         }
     }
 
+    pub(super) fn retire(&mut self, channel: Channel) {
+        self.slots.remove(&channel);
+    }
+
     pub(super) fn switch_unavailable(&mut self, channel: Channel, now: DateTime<Utc>) {
         if let Some(slot) = self.slots.get_mut(&channel)
             && let Err(error) = disconnect(slot, now)
@@ -126,6 +132,17 @@ impl Live {
             .get(&target.endpoint.channel)?
             .latest()
             .filter(|sample| sample.target() == target)
+    }
+}
+
+fn target(version: SourceVersion, generation: SourceGeneration, channel: Channel) -> Target {
+    Target {
+        endpoint: Endpoint {
+            source: version.source,
+            generation,
+            channel,
+        },
+        revision: version.revision,
     }
 }
 

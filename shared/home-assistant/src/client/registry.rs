@@ -155,6 +155,11 @@ fn join(
         if !seen.insert(state.entity_id.clone()) {
             return Err(Failure::Ambiguous);
         }
+        // A missing class keeps a known registration silent. An explicit
+        // incompatible class (e.g. interval energy) retires the old role.
+        if state.missing_class() {
+            continue;
+        }
         let Some(entry) = registry.remove(&state.entity_id) else {
             continue;
         };

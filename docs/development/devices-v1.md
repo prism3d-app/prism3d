@@ -121,7 +121,9 @@ hints and reconnects). A hold does no discovery. It takes the same source
 fence as configuration writers, then locks the local registry. A rotated
 configuration needs a new discovery or refresh; a report already seen under
 the old credential cannot populate the new slot. Repeated Core `last_reported`
-times do not extend the 90-second freshness window. Keep the generation
+times do not extend the 90-second freshness window. This includes an
+on-change-only plug: an old state remains visible as stale but cannot
+authorize control until Core reports again. Keep the generation
 stable across refreshes, restart and credential rotation. Retire the old
 registration and issue a new generation before resuming after an uncertain
 restore or in-place replacement. Core cannot prove continuity of cloned

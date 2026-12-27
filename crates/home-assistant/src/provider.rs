@@ -210,32 +210,36 @@ impl Held {
         &mut self,
         deadline: Instant,
     ) -> Result<client::VerifiedSwitch, DeviceError> {
-        let result = timeout_at(deadline, Snapshot::read(&self.connection))
+        let snapshot = timeout_at(deadline, Snapshot::read(&self.connection))
             .await
             .or(Err(DeviceError::Unavailable))
-            .and_then(|result| result.map_err(provider));
-        result
-            .and_then(|snapshot| self.verify_switch(snapshot))
+            .and_then(|result| result.map_err(provider))
             .inspect_err(|&error| {
                 let now = self.now();
-                if error == DeviceError::NotFresh {
-                    self.fence
-                        .live
-                        .switch_unavailable(self.target.endpoint.channel, now);
-                } else {
-                    self.fence.live.failed(error, now);
-                }
-            })
+                self.fence.live.failed(error, now);
+            })?;
+        self.verify_switch(snapshot)
     }
 
-    fn verify_switch(&self, snapshot: Snapshot) -> Result<client::VerifiedSwitch, DeviceError> {
+    fn verify_switch(&mut self, snapshot: Snapshot) -> Result<client::VerifiedSwitch, DeviceError> {
         let channel = self.target.endpoint.channel;
-        let report = snapshot
+        let now = self.now();
+        let Some(report) = snapshot
             .reports()
             .find(|report| readings::channel(report) == channel)
-            .ok_or(DeviceError::SourceChanged)?;
-        let now = self.now();
+        else {
+            if snapshot.silent(channel.device.into(), channel.id.into()) {
+                self.fence.live.switch_unavailable(channel, now);
+                return Err(DeviceError::NotFresh);
+            }
+            self.fence.live.retire(channel);
+            return Err(DeviceError::SourceChanged);
+        };
         let sample = readings::sample(self.target, report, now)?;
+        if sample.freshness(now) == Freshness::Unavailable {
+            self.fence.live.switch_unavailable(channel, now);
+            return Err(DeviceError::NotFresh);
+        }
         let previous = self.latest().ok_or(DeviceError::NotFresh)?;
         if previous.freshness(now) != Freshness::Fresh
             || sample.freshness(now) != Freshness::Fresh

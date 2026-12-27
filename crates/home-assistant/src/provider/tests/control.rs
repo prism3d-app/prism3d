@@ -1,6 +1,71 @@
 use super::*;
 
 #[tokio::test]
+async fn a_removed_switch_does_not_invalidate_a_quiet_meter() {
+    let w = Workshop::new(outlet().await, assignment(Capability::Switch));
+    w.fixture.peer.change(|core| {
+        core.registry.push(json!({
+            "device_id": Uuid::from_u128(4), "id": Uuid::from_u128(8), "entity_id": "sensor.power"
+        }));
+        core.states.push(json!({
+            "entity_id":"sensor.power","state":"17","last_reported":at(20).to_rfc3339(),
+            "attributes":{"device_class":"power","unit_of_measurement":"W"}
+        }));
+    });
+    let catalog = w.fixture.discover().await.unwrap().unwrap();
+    let meter = catalog
+        .targets()
+        .find(|t| t.endpoint.channel.capability == Capability::Power)
+        .unwrap();
+    w.fixture.peer.change(|core| {
+        core.registry.remove(0);
+        core.states.remove(0);
+    });
+    assert_eq!(
+        w.switch(&w.admin, target(Capability::Switch)).await,
+        Err(DeviceError::SourceChanged)
+    );
+    assert_eq!(w.fixture.sent(), []);
+    let sample = w
+        .fixture
+        .hold(meter.endpoint)
+        .await
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert_eq!(sample.evidence(), conformance::watts(17.0));
+    assert_eq!(w.read().await, Err(DeviceError::SourceChanged));
+}
+
+#[tokio::test]
+async fn a_quiet_switch_is_stale_not_a_new_report_or_an_outage() {
+    let w = Workshop::new(outlet().await, assignment(Capability::Switch));
+    w.fixture.time(111);
+    w.fixture.discover().await.unwrap();
+    assert_eq!(
+        w.switch(&w.admin, target(Capability::Switch)).await,
+        Err(DeviceError::NotFresh)
+    );
+    assert_eq!(w.read().await.unwrap().unwrap().freshness, Freshness::Stale);
+    assert_eq!(w.fixture.sent(), []);
+}
+
+#[tokio::test]
+async fn a_silent_switch_during_preflight_is_an_outage_not_a_command() {
+    let w = Workshop::new(outlet().await, assignment(Capability::Switch));
+    w.fixture.peer.change(|core| core.states.clear());
+    assert_eq!(
+        w.switch(&w.admin, target(Capability::Switch)).await,
+        Err(DeviceError::NotFresh)
+    );
+    assert_eq!(
+        w.read().await.unwrap().unwrap().freshness,
+        Freshness::Unavailable
+    );
+    assert_eq!(w.fixture.sent(), []);
+}
+
+#[tokio::test]
 async fn a_switch_lost_or_unavailable_since_discovery_is_not_commanded() {
     let w = Workshop::new(outlet().await, assignment(Capability::Switch));
     let switch = target(Capability::Switch);
@@ -60,6 +125,7 @@ async fn a_switch_report_expiring_during_verification_prevents_handoff() {
         pause.resume.notify_one();
     });
     assert_eq!(result, Err(DeviceError::NotFresh));
+    assert_eq!(w.read().await.unwrap().unwrap().freshness, Freshness::Stale);
     assert_eq!(w.fixture.sent(), []);
 }
 

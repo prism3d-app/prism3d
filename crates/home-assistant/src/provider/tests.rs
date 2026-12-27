@@ -305,6 +305,32 @@ async fn a_disconnect_supersedes_an_earlier_unavailable_report() {
 }
 
 #[tokio::test]
+async fn a_still_registered_meter_without_a_class_is_unavailable_not_removed() {
+    let w = Workshop::new(meter().await, assignment(Capability::Power));
+    w.fixture.time(30);
+    w.fixture
+        .peer
+        .change(|core| core.states[0]["attributes"] = json!({}));
+    w.fixture.discover().await.unwrap();
+    let live = w.read().await.unwrap().unwrap();
+    assert_eq!(live.freshness, Freshness::Unavailable);
+    assert_eq!(live.sample.observed_at(), at(30));
+}
+
+#[tokio::test]
+async fn a_silent_registered_meter_survives_rotation_without_its_previous_sample() {
+    let w = Workshop::new(meter().await, assignment(Capability::Power));
+    let state = w.fixture.peer.core.lock().unwrap().states.pop().unwrap();
+    w.fixture.event(Event::RotateCredentials).await;
+    assert_eq!(w.read().await, Ok(None));
+    w.fixture.peer.change(|core| core.states.push(state));
+    w.fixture.event(Event::Reconnect).await;
+    let live = w.read().await.unwrap().unwrap();
+    assert_eq!(live.sample.evidence(), conformance::watts(0.0));
+    assert_ne!(live.sample.target().revision, REVISION.into());
+}
+
+#[tokio::test]
 async fn a_silent_registered_meter_recovers_only_on_a_newer_report() {
     let w = Workshop::new(meter().await, assignment(Capability::Power));
     let state = w.fixture.peer.core.lock().unwrap().states.pop().unwrap();

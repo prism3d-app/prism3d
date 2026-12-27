@@ -273,6 +273,14 @@ impl Registry {
 }
 
 impl State {
+    /// An absent classification is not evidence of a different capability.
+    pub fn missing_class(&self) -> bool {
+        self.entity_id.starts_with("sensor.")
+            && (self.attributes.device_class.is_none()
+                || (self.attributes.device_class.as_deref() == Some("energy")
+                    && self.attributes.state_class.is_none()))
+    }
+
     pub fn into_entity(self, label: Option<String>) -> Option<Entity> {
         let (domain, _) = self.entity_id.split_once('.')?;
         let kind = match (
