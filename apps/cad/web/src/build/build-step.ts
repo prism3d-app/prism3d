@@ -54,5 +54,5 @@ export function buildStep<const F extends Fields>(step: {
   readonly fields: F;
   run(input: InputOf<F>, site: Site): Made;
 }): BuildStep {
-  return { ...step, run: (input, site) => step.run(input as unknown as InputOf<F>, site) };
+  return { ...step, run: (input, site) => step.run(input as Input & InputOf<F>, site) };
 }

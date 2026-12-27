@@ -129,11 +129,14 @@ export class DesignSession {
       this.#publish({ isBuilding: false, ...result });
     } catch (error) {
       if (this.#builder === starting) this.#builder = undefined;
-      if (!isWanted()) return;
-      this.#options.onFault(error);
-      const isMemory = error instanceof EngineFailure && error.reason === "memory";
-      this.#publish({ isBuilding: false, stopped: isMemory ? "memory" : "fault" });
+      if (isWanted()) this.#stop(error);
     }
+  }
+
+  #stop(error: unknown) {
+    this.#options.onFault(error);
+    const isMemory = error instanceof EngineFailure && error.reason === "memory";
+    this.#publish({ isBuilding: false, stopped: isMemory ? "memory" : "fault" });
   }
 
   async #start() {
