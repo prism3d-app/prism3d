@@ -31,7 +31,7 @@ use tokio::{
 pub use controller::Fabric;
 use controller::{Controller, DEADLINE, Session};
 pub use enrollment::{Access, Enrollment, Pairing};
-pub use lifecycle::ChangeError;
+pub use lifecycle::{ChangeError, Retirement};
 use subscription::Live;
 
 // Give the controller less time than the WebSocket deadline to report

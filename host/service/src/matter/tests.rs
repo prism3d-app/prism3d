@@ -1,5 +1,6 @@
 //! Real WebSocket client against a disposable matter.js API simulator.
 
+mod retirement;
 mod safety;
 mod server;
 mod timing;
@@ -15,6 +16,7 @@ use prism3d_contracts::{
         identity_v1::{
             Action, Admission, Caller, CallerAudience, IdentityError, bind_caller_audience,
         },
+        source_bindings_v1::{BindingCheck, SourceBindingChecks},
     },
     observations::measurements_v1::{Finite, Quality, Reading, Unit},
 };
@@ -60,6 +62,13 @@ fn ids() -> Registration {
         generation: endpoint.generation,
         device: endpoint.channel.device,
         channel: endpoint.channel.id,
+    }
+}
+
+fn unbound() -> SourceBindingChecks<'static> {
+    SourceBindingChecks {
+        machines: BindingCheck::Omitted,
+        filament: BindingCheck::Omitted,
     }
 }
 
@@ -168,9 +177,14 @@ impl Device {
         next.version.revision = Uuid::new_v4().into();
         if generation {
             next.generation = Uuid::from_u128(60).into();
+            self.adapter
+                .retire(&self.admin, &self.admin.caller, old.version, unbound())
+                .await
+                .unwrap()
+                .revoke();
         }
         self.adapter
-            .configure(Some(old.version), next, record)
+            .configure((!generation).then_some(old.version), next, record)
             .await
             .unwrap();
         self.wait(|live| live.sequence > 0).await;
@@ -312,14 +326,21 @@ async fn pairing_is_not_access_and_only_an_admin_can_revoke_or_remove() {
         watts(42.0)
     );
     assert_eq!(
-        d.adapter.revoke(host, &w.member, source()).await,
-        Err(denied)
+        d.adapter
+            .retire(host, &w.member, source(), unbound())
+            .await
+            .err(),
+        Some(ChangeError::Refused(denied))
     );
     assert_eq!(
         d.adapter.remove(host, &w.admin, &record).await,
         Err(ChangeError::Refused(DeviceError::SourceChanged))
     );
-    d.adapter.revoke(host, &w.admin, source()).await.unwrap();
+    d.adapter
+        .retire(host, &w.admin, source(), unbound())
+        .await
+        .unwrap()
+        .revoke();
     assert_eq!(w.read().await, Err(DeviceError::SourceChanged));
     assert!(d.server.peer.lock().unwrap().joined);
     assert_eq!(

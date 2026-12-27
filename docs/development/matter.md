@@ -96,14 +96,20 @@ Only trusted Host configuration code holds the adapter. Use the original
    restart, **never** the previous live values. Call `configure(Some(old),
    ...)` with the exact prior `SourceVersion` to rotate. Every change needs
    a new revision. Replace equipment, access or physical mapping only with
-   a new generation, after reverse binding checks and explicit rebind.
+   a new generation, after retirement and explicit rebind.
    Never reuse a retired revision or generation. After uncertain restore
    or divergent backups, keep Host disabled, reconcile both stores and
    retire the generation before resuming. Even a matching identity cannot
    detect a clone of the entire fabric and Host store.
-4. `revoke` stops local access without contacting the device. Durably retire
-   the registration so restart cannot resume it. Keep the enrollment for
-   removal. After detach and reverse checks, `remove` verifies the same
+4. For removal **or replacement**, detach bindings first. Call `retire`
+   with the exact revision and `SourceBindingChecks` for all installed owners
+   (never omit an unavailable owner). It acquires Admin and exclusive source
+   fences before checking both owners. Keep the `Retirement` guard through
+   the durable Host transaction. Drop on rollback. On commit immediately
+   call `Retirement::revoke` before yielding, even if the caller disconnected.
+   This stops local access without contacting the device. Never restore the
+   retired registration. Configure any replacement from `None` with new IDs.
+   Keep the old enrollment for removal. `remove` verifies the same
    device again and requests `remove_node`. No automatic replay on loss.
    Success confirms **controller removal only**: the server may have
    forgotten a device that failed to drop its fabric. Verify membership

@@ -4,8 +4,9 @@
 use std::{sync::Arc, time::Duration};
 
 use prism3d_contracts::host::{
-    devices_v1::Authority,
+    devices_v1::{Authority, PermissionHold},
     identity_v1::{Action, Caller},
+    source_bindings_v1::{SourceBindingChecks, SourceChange, SourceChangeError},
 };
 use serde_json::{Value, json};
 use tokio::{
@@ -31,8 +32,25 @@ const COMMISSION: Duration = Duration::from_secs(40);
 pub enum ChangeError {
     #[error(transparent)]
     Refused(#[from] DeviceError),
+    #[error(transparent)]
+    Bindings(#[from] SourceChangeError),
     #[error("check controller membership before any new attempt")]
     Uncertain,
+}
+
+/// Exclusive retirement reservation. Keep it through the durable Host
+/// transaction. Drop on rollback; after commit call `revoke` without yielding.
+#[must_use]
+pub struct Retirement {
+    _permission: PermissionHold,
+    active: OwnedRwLockWriteGuard<Option<Active>>,
+}
+
+impl Retirement {
+    /// Invalidate the registration before releasing the source fence.
+    pub fn revoke(mut self) {
+        *self.active = None;
+    }
 }
 
 impl Matter {
@@ -106,8 +124,8 @@ impl Matter {
     /// Admin edit. Never accept a serialized enrollment from a client.
     ///
     /// # Errors
-    /// Refuses stale revisions, unsafe restored IDs and changes of identity
-    /// or access inside a generation.
+    /// Refuses stale revisions, unsafe restored IDs and any changes besides
+    /// revision rotation. Retire the old registration before replacement.
     pub async fn configure(
         &self,
         expected: Option<SourceVersion>,
@@ -130,8 +148,8 @@ impl Matter {
             let mut rotated = old.registration;
             rotated.version.revision = next.version.revision;
             if old.registration.version.revision == next.version.revision
-                || (old.registration.generation == next.generation
-                    && (rotated != next || *old.enrollment != enrollment))
+                || rotated != next
+                || *old.enrollment != enrollment
             {
                 return Err(DeviceError::SourceChanged);
             }
@@ -155,20 +173,31 @@ impl Matter {
         Ok(())
     }
 
-    /// Stop the subscription and invalidate local access immediately. Host
-    /// must durably retire the registration before restoring any workers.
+    /// Before removal or replacement, exclude edits and verify both owners
+    /// under the same fence as binding commits. Never contact a device.
     ///
     /// # Errors
-    /// Refuses a stale writer or missing Admin authority.
-    pub async fn revoke(
+    /// Refuses missing Admin authority, stale versions, outstanding bindings
+    /// and unavailable binding owners.
+    pub async fn retire(
         &self,
         authority: &dyn Authority,
         caller: &Caller,
         expected: SourceVersion,
-    ) -> Result<(), DeviceError> {
-        let _permission = authority.hold(caller, Action::Administer).await?;
-        *self.writer(Some(expected)).await? = None;
-        Ok(())
+        checks: SourceBindingChecks<'_>,
+    ) -> Result<Retirement, ChangeError> {
+        let permission = authority.hold(caller, Action::Administer).await?;
+        let active = self.writer(Some(expected)).await?;
+        timeout(
+            DEADLINE,
+            checks.check(expected.source, SourceChange::Remove),
+        )
+        .await
+        .or(Err(DeviceError::Unavailable))??;
+        Ok(Retirement {
+            _permission: permission,
+            active,
+        })
     }
 
     /// After revocation and reverse binding checks, ask the controller to
