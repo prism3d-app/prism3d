@@ -398,13 +398,17 @@ async fn a_configuration_hold_blocks_retirement_without_stalling_live_updates() 
     assert_eq!(
         device
             .adapter
-            .prepare(Some(source()), next, different)
+            .prepare(admin(), Some(source()), next, different)
             .await
             .unwrap_err(),
         DeviceError::SourceChanged
     );
     assert_eq!(
-        device.adapter.prepare_removal(version).await.unwrap_err(),
+        device
+            .adapter
+            .prepare_removal(admin(), version)
+            .await
+            .unwrap_err(),
         DeviceError::SourceChanged
     );
     let hold = device
@@ -417,14 +421,18 @@ async fn a_configuration_hold_blocks_retirement_without_stalling_live_updates() 
     assert_eq!(hold.latest().unwrap().evidence(), watts(42.0));
     tokio::time::pause();
     assert_eq!(
-        device.adapter.prepare_removal(source()).await.unwrap_err(),
+        device
+            .adapter
+            .prepare_removal(admin(), source())
+            .await
+            .unwrap_err(),
         DeviceError::Unavailable
     );
     tokio::time::resume();
     drop(hold);
     device
         .adapter
-        .prepare_removal(source())
+        .prepare_removal(admin(), source())
         .await
         .unwrap()
         .apply();
@@ -438,7 +446,12 @@ async fn abandoned_enablement_keeps_the_key_private_and_the_source_disabled() {
     let sensor = probe(&node, entity(Capability::Power)).await;
     let adapter = EspHome::default();
     let change = adapter
-        .prepare(None, registration(sensor, source(), 3), node.connection(8))
+        .prepare(
+            admin(),
+            None,
+            registration(sensor, source(), 3),
+            node.connection(8),
+        )
         .await
         .unwrap();
     let diagnostic = format!("{change:?}");
@@ -452,7 +465,7 @@ async fn abandoned_enablement_keeps_the_key_private_and_the_source_disabled() {
 async fn a_new_binding_cannot_slip_between_reverse_checks_and_retirement() {
     let workshop = Workshop::new(Device::meter().await, assignment(Capability::Power));
     let adapter = &workshop.fixture.adapter;
-    let change = adapter.prepare_removal(source()).await.unwrap();
+    let change = adapter.prepare_removal(admin(), source()).await.unwrap();
     tokio::time::pause();
     assert_eq!(
         workshop
@@ -473,7 +486,7 @@ async fn a_new_binding_cannot_slip_between_reverse_checks_and_retirement() {
     assert_eq!(edit.edits(), [workshop.edit()]);
     drop(edit);
 
-    let removal = adapter.prepare_removal(source()).await.unwrap();
+    let removal = adapter.prepare_removal(admin(), source()).await.unwrap();
     let pending = workshop
         .devices
         .hold_edit(&workshop.grant, &workshop.admin, workshop.edit());

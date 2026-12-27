@@ -14,9 +14,11 @@ use chrono::{DateTime, Utc};
 use prism3d_contracts::host::{
     configuration_v1::SourceVersion,
     devices_v1::{
-        Catalog, DeviceError, Endpoint, Operation, Provider, Sample, SourceHold, SwitchCommand,
-        SwitchOutcome,
+        Authority, Catalog, DeviceError, Endpoint, Operation, PermissionHold, Provider, Sample,
+        SourceHold, SwitchCommand, SwitchOutcome,
     },
+    identity_v1::{Action, Caller},
+    source_bindings_v1::{SourceBindingChecks, SourceChange, SourceChangeError},
 };
 use tokio::{
     sync::{OwnedRwLockReadGuard, RwLock, RwLockWriteGuard, watch},
@@ -64,10 +66,44 @@ impl Drop for Active {
     }
 }
 
-/// Exclusive Host fence. Check binding owners and commit the protected
-/// configuration while holding this guard, then apply it without an await.
+/// Current Host permission and the release's installed reverse ports.
+pub struct Administration<'a> {
+    permission: PermissionHold,
+    checks: SourceBindingChecks<'a>,
+}
+
+impl<'a> Administration<'a> {
+    /// Acquire the Admin fence after any draft probe, before the source fence.
+    ///
+    /// # Errors
+    /// Refuses absent, expired and non-Admin grants.
+    pub async fn hold(
+        authority: &dyn Authority,
+        caller: &Caller,
+        checks: SourceBindingChecks<'a>,
+    ) -> Result<Self, DeviceError> {
+        let permission = authority.hold(caller, Action::Administer).await?;
+        Ok(Self { permission, checks })
+    }
+
+    async fn check(
+        self,
+        source: SourceVersion,
+        change: SourceChange,
+    ) -> Result<PermissionHold, DeviceError> {
+        match timeout(HOLD_WAIT, self.checks.check(source.source, change)).await {
+            Ok(Ok(())) => Ok(self.permission),
+            Ok(Err(SourceChangeError::Bound(_))) => Err(DeviceError::BindingChanged),
+            Ok(Err(SourceChangeError::Unverified { .. })) | Err(_) => Err(DeviceError::Unavailable),
+        }
+    }
+}
+
+/// Admin and exclusive source fences after reverse checks. Commit the
+/// protected configuration while holding both, then apply without an await.
 #[must_use = "dropping the change leaves the running source untouched"]
 pub struct Change<'a> {
+    _permission: PermissionHold,
     source: RwLockWriteGuard<'a, Source>,
     next: Option<(Registration, Connection)>,
     clock: Arc<Clock>,
@@ -97,19 +133,20 @@ impl Change<'_> {
 }
 
 impl EspHome {
-    /// Reserve enablement or replacement before reverse binding checks.
+    /// Reserve enablement or replacement and check binding owners.
     /// Host issues a fresh revision even when only the credential changes.
     ///
     /// # Errors
-    /// Refuses stale writers and in-place changes to the device or channels.
+    /// Refuses stale writers, blocked changes and in-place retargeting.
     pub async fn prepare(
         &self,
+        admin: Administration<'_>,
         expected: Option<SourceVersion>,
         next: Registration,
         connection: Connection,
     ) -> Result<Change<'_>, DeviceError> {
         let source = self.writer(expected).await?;
-        if let Some(old) = source.as_ref() {
+        let permission = if let Some(old) = source.as_ref() {
             let prior = &old.registration;
             let same = prior.version.source == next.version.source
                 && prior.routes == next.routes
@@ -120,24 +157,36 @@ impl EspHome {
             {
                 return Err(DeviceError::SourceChanged);
             }
-        }
+            let change = if prior.generation == next.generation {
+                SourceChange::RotateCredentials
+            } else {
+                SourceChange::Replace
+            };
+            admin.check(prior.version, change).await?
+        } else {
+            admin.permission
+        };
         Ok(Change {
+            _permission: permission,
             source,
             next: Some((next, connection)),
             clock: self.clock.clone(),
         })
     }
 
-    /// Reserve removal before asking owners about the exact old source.
+    /// Reserve removal and ask installed owners about the exact old source.
     ///
     /// # Errors
-    /// Refuses stale writers and outstanding source holds.
+    /// Refuses stale writers, outstanding holds and bound or unverified sources.
     pub async fn prepare_removal(
         &self,
+        admin: Administration<'_>,
         expected: SourceVersion,
     ) -> Result<Change<'_>, DeviceError> {
+        let source = self.writer(Some(expected)).await?;
         Ok(Change {
-            source: self.writer(Some(expected)).await?,
+            _permission: admin.check(expected, SourceChange::Remove).await?,
+            source,
             next: None,
             clock: self.clock.clone(),
         })

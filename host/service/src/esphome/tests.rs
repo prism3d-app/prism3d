@@ -2,6 +2,7 @@
 
 mod limits;
 mod peer;
+mod retirement;
 
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -17,6 +18,7 @@ use super::*;
 use crate::device_conformance as conformance;
 use conformance::{Event, Fixture, Workshop, assignment, at, source, target, watts};
 use peer::{Node, Session, WAIT};
+use retirement::admin;
 
 fn entity(kind: Capability) -> Entity {
     let (class, unit, state_class) = match kind {
@@ -99,6 +101,7 @@ impl Device {
         };
         adapter
             .prepare(
+                admin(),
                 None,
                 registration(sensor.clone(), source(), 3),
                 node.connection(8),
@@ -163,7 +166,12 @@ impl Device {
         };
         let registration = registration(self.sensor.clone(), next, generation);
         self.adapter
-            .prepare(Some(version), registration, self.node.connection(key))
+            .prepare(
+                admin(),
+                Some(version),
+                registration,
+                self.node.connection(key),
+            )
             .await
             .unwrap()
             .apply();
@@ -326,7 +334,7 @@ async fn reordered_inventory_and_interleaved_reports_keep_independent_series() {
     .unwrap();
     let adapter = EspHome::default();
     adapter
-        .prepare(None, registration, settings)
+        .prepare(admin(), None, registration, settings)
         .await
         .unwrap()
         .apply();

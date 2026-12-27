@@ -69,20 +69,23 @@ Only trusted Host configuration code acting for a verified Admin may:
    metadata out of bindings, logs and consumer contracts.
 2. Construct `Registration::new(version, generation, device, selected)`
    with the persisted opaque IDs and 1–32 `(ChannelId, Sensor)` pairs.
-   Create one `EspHome::default()` and await
-   `prepare(None, registration, connection)`. Apply the returned `Change`
+   Create one `EspHome::default()`. After the probe, use `Administration::hold`
+   with Host authority, the original caller and the release's registered
+   `SourceBindingChecks`. Await `prepare(admin, None, registration, connection)`.
+   Apply the returned `Change`
    after committing the Host configuration.
    Register that same provider through `bind_devices` for each authorized
    owner. Configuration starts a background worker; it is not evidence of
    a successful subscription. Discovery offers only fresh readings.
-3. On restart restore the reviewed registration, not live readings. Use
-   `prepare(Some(version), registration, connection)` for replacement or
-   `prepare_removal(version)` for removal, passing the exact current
-   `SourceVersion`. Both return an exclusive fence against binding edits.
-   After the draft probe, acquire this fence **before** performing
+3. On restart use the same Admin-gated path to restore the reviewed
+   registration, not live readings. Use
+   `prepare(admin, Some(version), registration, connection)` for replacement
+   or `prepare_removal(admin, version)` for removal, passing a fresh Admin
+   hold and the exact current `SourceVersion`. Both acquire an exclusive
+   fence against binding edits **before** the bounded
    [reverse binding checks](host-configuration-v1.md#home-assistant-forward-source-and-reverse-binding-checks).
-   Keep it through the bounded owner checks and Host commit under current
-   Admin authority. Drop it on refusal or rollback. Once committing, retain
+   Register every installed owner even if unavailable. Keep the returned
+   guard through Host commit. Drop it on refusal or rollback. Once committing, retain
    ownership even on request cancellation and call `Change::apply` immediately
    after success. No second writer or binding edit can enter in between.
    Never reuse a revision. Key rotation clears live slots, not series.
