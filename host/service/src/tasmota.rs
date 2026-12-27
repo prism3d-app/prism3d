@@ -14,7 +14,8 @@ use prism3d_contracts::{
         configuration_v1::SourceVersion,
         devices_v1::{
             Capability, Catalog, Channel, Current, DeviceError, Endpoint, Evidence, Freshness,
-            Operation, Provider, Sample, SourceHold, SwitchCommand, SwitchOutcome, Target,
+            Operation, Provider, Sample, SourceHold, SwitchCommand, SwitchOutcome, SwitchState,
+            Target,
         },
     },
     observations::measurements_v1::{ChannelId, DeviceId, SourceGeneration},
@@ -288,6 +289,22 @@ struct Held {
     kind: Capability,
 }
 
+impl Held {
+    async fn handoff(
+        self,
+        previous: Sample,
+        requested: SwitchState,
+        _fences: impl Send,
+    ) -> Result<(Self, bool), DeviceError> {
+        // Check at the wire, not before scheduling the task.
+        if previous.freshness(self.now()) != Freshness::Fresh {
+            return Err(DeviceError::NotFresh);
+        }
+        let acknowledged = self.state.connection.switch(requested).await;
+        Ok((self, acknowledged))
+    }
+}
+
 impl SourceHold for Held {
     fn catalog(&self) -> &Catalog {
         &self.catalog
@@ -328,14 +345,7 @@ impl SourceHold for Held {
             }
             // Only the bounded wire operation survives cancellation. Until
             // this point dropping the request prevents the send entirely.
-            let handoff = tokio::spawn(async move {
-                let _fences = fences;
-                if previous.freshness(self.now()) != Freshness::Fresh {
-                    return Err(DeviceError::NotFresh);
-                }
-                let acknowledged = self.state.connection.switch(requested).await;
-                Ok((self, acknowledged))
-            });
+            let handoff = tokio::spawn(self.handoff(previous, requested, fences));
             let Ok(completed) = handoff.await else {
                 return Ok(SwitchOutcome::Uncertain);
             };

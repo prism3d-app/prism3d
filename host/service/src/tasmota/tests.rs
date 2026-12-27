@@ -24,7 +24,6 @@ use prism3d_contracts::{
     filament::sensor_bindings_v1::{
         SensorBindingGrant, SensorBindingHold, SensorSource, bind_sensor_source,
     },
-    host::devices_v1::SwitchState,
     observations::{
         dryer_inputs_v1::{
             DryerInputBinding, DryerInputScope, MeterBinding, PowerReading, Watts,
