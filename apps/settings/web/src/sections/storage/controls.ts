@@ -38,11 +38,13 @@ export interface View {
   readonly fail: (problem: Problem) => void;
 }
 
-export function card(title: string, content: TemplateResult, admin = true) {
+/** `more` is the card's Learn more chip, which ends the title row. */
+export function card(title: string, content: TemplateResult, admin = true, more?: TemplateResult) {
   return html`<section class="settings-page-card" aria-label=${title} tabindex="-1">
     <header class="settings-page-heading-row">
       <h2 class="settings-page-card-title">${title}</h2>
       ${admin ? html`<span class="settings-page-scope">Admin</span>` : nothing}
+      ${more ?? nothing}
     </header>
     ${content}
   </section>`;

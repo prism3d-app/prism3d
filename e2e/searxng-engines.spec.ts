@@ -78,6 +78,13 @@ test("SearXNG uses saved engine preferences without mixing results across change
   await settings.goto("/settings?category=projects");
   await settings.getByRole("group", { name: "SearXNG" }).getByRole("button", { name: "Manage" }).click();
   const overview = settings.getByRole("region", { name: "Built-in search (SearXNG)" });
+  // Learn more shares the title's row.
+  const title = await overview.getByRole("heading", { name: "Built-in search (SearXNG)" }).boundingBox();
+  const chip = await overview.getByRole("button", { name: "Learn more" }).boundingBox();
+  if (!title || !chip) throw new Error("The built-in search card was not laid out");
+  expect(chip.x).toBeGreaterThan(title.x + title.width);
+  expect(chip.y + chip.height / 2).toBeGreaterThan(title.y);
+  expect(chip.y + chip.height / 2).toBeLessThan(title.y + title.height);
   await overview.getByRole("button", { name: "Learn more" }).press("Enter");
   const panel = settings.getByRole("dialog", { name: "Help" });
   await panel.getByRole("link", { name: "Open in Help" }).click();

@@ -141,13 +141,12 @@ export class DiscoverPanel {
     const rows = html`${this.builtIn.renderRow(builtIn)}${this.hostedRows(hosted, vault, builtIn, stale)}`;
     return html`<section class="settings-page-card projects-settings-list" aria-labelledby=${this.providersTitle} id="search-providers" tabindex="-1">
       <div class="settings-page-heading-row"><h3 class="projects-settings-card-title" id=${this.providersTitle}>Search providers</h3>
-        ${scopeBadge("Your profile")}</div>
+        ${scopeBadge("Your profile")}${cardHelp("search-providers")}</div>
       <p class="quiet">${
         builtIn
           ? "Discover searches with one provider at a time. Only you can use your hosted connections."
           : "Without built-in search, Discover needs at least one hosted provider."
       }</p>
-      ${cardHelp("search-providers")}
       ${this.defaults.render(settings, builtIn ? this.builtIn.installedCatalog : null, rows, stale)}
       ${this.hosted.renderDialog(hosted, vault, stale)}
     </section>`;

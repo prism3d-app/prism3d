@@ -24,6 +24,24 @@ async function builder(page: Page) {
   await expect(page.getByRole("heading", { name: "Streaming overlays" })).toBeVisible();
 }
 
+test("Learn more ends each builder card's title row, after any action", async ({ page }) => {
+  await builder(page);
+  for (const [name, action] of [
+    ["Source", undefined],
+    ["Shared details", "Reset"],
+    ["Appearance", undefined],
+  ] as const) {
+    const card = page.getByRole("region", { name, exact: true });
+    const title = await card.getByRole("heading", { name, exact: true }).boundingBox();
+    const chip = await card.getByRole("button", { name: "Learn more" }).boundingBox();
+    const before = action ? await card.getByRole("button", { name: action }).boundingBox() : title;
+    if (!title || !chip || !before) throw new Error(`The ${name} card was not laid out`);
+    expect(chip.x).toBeGreaterThan(before.x + before.width);
+    expect(chip.y + chip.height / 2).toBeGreaterThan(title.y);
+    expect(chip.y + chip.height / 2).toBeLessThan(title.y + title.height);
+  }
+});
+
 async function artworkPositions(page: Page) {
   const artwork = page.locator(".overlay-graphics");
   await expect(artwork.getByText("64%", { exact: true })).toBeVisible();
