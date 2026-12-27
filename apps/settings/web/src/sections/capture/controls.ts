@@ -46,7 +46,7 @@ export interface View {
 
 export function card(title: string, body: TemplateResult, help = true) {
   return html`<section aria-label=${title} class="settings-page-card">
-    <header class="settings-page-heading-row">
+    <header class="settings-page-heading-row ${help ? "settings-page-capture-heading" : ""}">
       <h2 class="settings-page-card-title" tabindex="-1">${title}</h2>
       ${help ? html`<span class="settings-page-scope">Workshop</span>${learnMore(settingsHelp.capture)}` : nothing}
     </header>

@@ -1,4 +1,4 @@
-settings-capture .settings-page-heading-row:has(> .help-learn) {
+settings-page .settings-page-capture-heading {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
