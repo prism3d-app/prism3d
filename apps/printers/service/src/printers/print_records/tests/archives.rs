@@ -130,7 +130,7 @@ async fn a_key_must_identify_one_channel_covering_the_original_opening() {
 }
 
 #[tokio::test]
-async fn a_second_end_or_missing_start_is_not_a_verified_terminal_session() {
+async fn a_second_end_is_not_a_verified_terminal_session() {
     let db = Database::new().await;
     let (mut jobs, owner, first) = open(&db.pool, Threshold::Completion).await;
     jobs.observe(&db.pool, &report("1", "complete", false))
@@ -151,9 +151,22 @@ async fn a_second_end_or_missing_start_is_not_a_verified_terminal_session() {
         .take();
     query_pool!(&db.pool, event, query_with, execute).unwrap();
     assert_eq!(owner.terminal(first.job, "bed").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn a_missing_start_is_not_a_verified_terminal_session() {
+    // A committed terminal event now has a durable replay position. Create
+    // the missing-start case independently instead of deleting a correction.
+    let db = Database::new().await;
+    let (mut jobs, owner, first) = open(&db.pool, Threshold::Completion).await;
+    jobs.observe(&db.pool, &report("1", "complete", false))
+        .await
+        .unwrap();
+    let finished = owner.terminal(first.job, "bed").await.unwrap().unwrap();
+    assert_eq!(finished.outcome, PrintOutcome::Succeeded);
     let remove = Query::delete()
         .from_table("job_events")
-        .and_where(Expr::col("kind").is_in(["started", "failed"]))
+        .and_where(Expr::col("kind").eq("started"))
         .take();
     query_pool!(&db.pool, remove, query_with, execute).unwrap();
     assert_eq!(owner.terminal(first.job, "bed").await.unwrap(), None);
