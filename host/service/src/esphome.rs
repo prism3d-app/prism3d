@@ -64,19 +64,51 @@ impl Drop for Active {
     }
 }
 
+/// Exclusive Host fence. Check binding owners and commit the protected
+/// configuration while holding this guard, then apply it without an await.
+#[must_use = "dropping the change leaves the running source untouched"]
+pub struct Change<'a> {
+    source: RwLockWriteGuard<'a, Source>,
+    next: Option<(Registration, Connection)>,
+    clock: Arc<Clock>,
+}
+
+impl std::fmt::Debug for Change<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Change").finish_non_exhaustive()
+    }
+}
+
+impl Change<'_> {
+    /// Apply the approved change and release the exclusive source fence.
+    pub fn apply(mut self) {
+        *self.source = self.next.map(|(next, connection)| {
+            let (send, updates) = watch::channel(Live::new(&next));
+            let registration = Arc::new(next);
+            Active {
+                address: connection.address,
+                mac: connection.mac,
+                worker: tokio::spawn(connection.run(registration.clone(), send, self.clock)),
+                registration,
+                updates,
+            }
+        });
+    }
+}
+
 impl EspHome {
-    /// Enable a reviewed registration or replace the current version.
+    /// Reserve enablement or replacement before reverse binding checks.
     /// Host issues a fresh revision even when only the credential changes.
     ///
     /// # Errors
     /// Refuses stale writers and in-place changes to the device or channels.
-    pub async fn configure(
+    pub async fn prepare(
         &self,
         expected: Option<SourceVersion>,
         next: Registration,
         connection: Connection,
-    ) -> Result<(), DeviceError> {
-        let mut source = self.writer(expected).await?;
+    ) -> Result<Change<'_>, DeviceError> {
+        let source = self.writer(expected).await?;
         if let Some(old) = source.as_ref() {
             let prior = &old.registration;
             let same = prior.version.source == next.version.source
@@ -89,25 +121,26 @@ impl EspHome {
                 return Err(DeviceError::SourceChanged);
             }
         }
-        let (send, updates) = watch::channel(Live::new(&next));
-        let registration = Arc::new(next);
-        *source = Some(Active {
-            address: connection.address,
-            mac: connection.mac,
-            worker: tokio::spawn(connection.run(registration.clone(), send, self.clock.clone())),
-            registration,
-            updates,
-        });
-        Ok(())
+        Ok(Change {
+            source,
+            next: Some((next, connection)),
+            clock: self.clock.clone(),
+        })
     }
 
-    /// Stop the subscriber and discard the live slots.
+    /// Reserve removal before asking owners about the exact old source.
     ///
     /// # Errors
     /// Refuses stale writers and outstanding source holds.
-    pub async fn disable(&self, expected: SourceVersion) -> Result<(), DeviceError> {
-        *self.writer(Some(expected)).await? = None;
-        Ok(())
+    pub async fn prepare_removal(
+        &self,
+        expected: SourceVersion,
+    ) -> Result<Change<'_>, DeviceError> {
+        Ok(Change {
+            source: self.writer(Some(expected)).await?,
+            next: None,
+            clock: self.clock.clone(),
+        })
     }
 
     async fn writer(

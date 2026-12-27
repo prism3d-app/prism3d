@@ -69,13 +69,22 @@ Only trusted Host configuration code acting for a verified Admin may:
    metadata out of bindings, logs and consumer contracts.
 2. Construct `Registration::new(version, generation, device, selected)`
    with the persisted opaque IDs and 1–32 `(ChannelId, Sensor)` pairs.
-   Create one `EspHome::default()` and `configure(None, registration, connection)`.
+   Create one `EspHome::default()` and await
+   `prepare(None, registration, connection)`. Apply the returned `Change`
+   after committing the Host configuration.
    Register that same provider through `bind_devices` for each authorized
    owner. Configuration starts a background worker; it is not evidence of
    a successful subscription. Discovery offers only fresh readings.
 3. On restart restore the reviewed registration, not live readings. Use
-   the exact current `SourceVersion` for replacement or `disable` and
-   respect [reverse binding checks](host-configuration-v1.md#home-assistant-forward-source-and-reverse-binding-checks).
+   `prepare(Some(version), registration, connection)` for replacement or
+   `prepare_removal(version)` for removal, passing the exact current
+   `SourceVersion`. Both return an exclusive fence against binding edits.
+   After the draft probe, acquire this fence **before** performing
+   [reverse binding checks](host-configuration-v1.md#home-assistant-forward-source-and-reverse-binding-checks).
+   Keep it through the bounded owner checks and Host commit under current
+   Admin authority. Drop it on refusal or rollback. Once committing, retain
+   ownership even on request cancellation and call `Change::apply` immediately
+   after success. No second writer or binding edit can enter in between.
    Never reuse a revision. Key rotation clears live slots, not series.
    Issue a fresh generation and require explicit rebinding for a different
    address, node, channel mapping or changed sensor. A source hold fences

@@ -84,10 +84,9 @@ impl Live {
             .slots
             .get_mut(&route.channel)
             .expect("enrolled channel has a live slot");
-        let initial = std::mem::take(&mut slot.initial);
         let reading = match normalize(slot.unit, route.unit(), f64::from(state.state)) {
             Ok(value) if !state.missing_state => {
-                if initial || time.wall < time.now {
+                if std::mem::take(&mut slot.initial) || time.wall < time.now {
                     return;
                 }
                 Reading::Available {

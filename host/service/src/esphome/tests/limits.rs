@@ -269,6 +269,37 @@ async fn malformed_unit_or_changed_object_id_on_a_reused_key_needs_new_review() 
 }
 
 #[tokio::test]
+async fn an_initial_gap_does_not_consume_the_cached_state_filter() {
+    let device = Device::meter().await;
+    device.disconnect().await;
+    let peer = device.node.subscribe(8, entity(Capability::Power)).await;
+    *device.peer.lock().await = Some(peer);
+    device.time.store(31, Ordering::SeqCst);
+    device
+        .send(State {
+            missing_state: true,
+            ..state(0.0)
+        })
+        .await;
+    device.time.store(32, Ordering::SeqCst);
+    device.send(state(f32::NAN)).await;
+    let gap = device.latest().await.unwrap();
+    assert_eq!(gap.freshness(at(32)), Freshness::Unavailable);
+    device.time.store(33, Ordering::SeqCst);
+    device.send(state(42000.0)).await;
+    assert_eq!(device.latest().await, Some(gap));
+    assert_eq!(
+        device.discover().await.unwrap().unwrap().targets().count(),
+        0
+    );
+    device.time.store(34, Ordering::SeqCst);
+    device.send(state(4000.0)).await;
+    let live = device.latest().await.unwrap();
+    assert_eq!(live.evidence(), watts(4.0));
+    assert_eq!(live.freshness(at(34)), Freshness::Fresh);
+}
+
+#[tokio::test]
 async fn missing_invalid_and_stale_values_are_never_fresh_or_zero() {
     let device = Device::start(Capability::Power).await;
     assert_eq!(device.latest().await, None);
@@ -367,13 +398,14 @@ async fn a_configuration_hold_blocks_retirement_without_stalling_live_updates() 
     assert_eq!(
         device
             .adapter
-            .configure(Some(source()), next, different)
-            .await,
-        Err(DeviceError::SourceChanged)
+            .prepare(Some(source()), next, different)
+            .await
+            .unwrap_err(),
+        DeviceError::SourceChanged
     );
     assert_eq!(
-        device.adapter.disable(version).await,
-        Err(DeviceError::SourceChanged)
+        device.adapter.prepare_removal(version).await.unwrap_err(),
+        DeviceError::SourceChanged
     );
     let hold = device
         .hold(target(Capability::Power).endpoint)
@@ -385,14 +417,70 @@ async fn a_configuration_hold_blocks_retirement_without_stalling_live_updates() 
     assert_eq!(hold.latest().unwrap().evidence(), watts(42.0));
     tokio::time::pause();
     assert_eq!(
-        device.adapter.disable(source()).await,
-        Err(DeviceError::Unavailable)
+        device.adapter.prepare_removal(source()).await.unwrap_err(),
+        DeviceError::Unavailable
     );
     tokio::time::resume();
     drop(hold);
-    device.adapter.disable(source()).await.unwrap();
+    device
+        .adapter
+        .prepare_removal(source())
+        .await
+        .unwrap()
+        .apply();
     device.peer.into_inner().unwrap().closed().await;
     assert_eq!(device.adapter.discover().await, Ok(None));
+}
+
+#[tokio::test]
+async fn abandoned_enablement_keeps_the_key_private_and_the_source_disabled() {
+    let node = Node::start().await;
+    let sensor = probe(&node, entity(Capability::Power)).await;
+    let adapter = EspHome::default();
+    let change = adapter
+        .prepare(None, registration(sensor, source(), 3), node.connection(8))
+        .await
+        .unwrap();
+    let diagnostic = format!("{change:?}");
+    assert!(!diagnostic.contains(&STANDARD.encode([8; 32]))); // allow-text-assert: no encoded key
+    assert!(!diagnostic.contains("8, 8")); // allow-text-assert: no decoded key
+    drop(change);
+    assert_eq!(adapter.discover().await, Ok(None));
+}
+
+#[tokio::test]
+async fn a_new_binding_cannot_slip_between_reverse_checks_and_retirement() {
+    let workshop = Workshop::new(Device::meter().await, assignment(Capability::Power));
+    let adapter = &workshop.fixture.adapter;
+    let change = adapter.prepare_removal(source()).await.unwrap();
+    tokio::time::pause();
+    assert_eq!(
+        workshop
+            .devices
+            .hold_edit(&workshop.grant, &workshop.admin, workshop.edit())
+            .await
+            .err(),
+        Some(DeviceError::Unavailable)
+    );
+    tokio::time::resume();
+    // A failed reverse check or cancelled change leaves the source intact.
+    drop(change);
+    let edit = workshop
+        .devices
+        .hold_edit(&workshop.grant, &workshop.admin, workshop.edit())
+        .await
+        .unwrap();
+    assert_eq!(edit.edits(), [workshop.edit()]);
+    drop(edit);
+
+    let removal = adapter.prepare_removal(source()).await.unwrap();
+    let pending = workshop
+        .devices
+        .hold_edit(&workshop.grant, &workshop.admin, workshop.edit());
+    tokio::pin!(pending);
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    removal.apply();
+    assert_eq!(pending.await.err(), Some(DeviceError::SourceChanged));
 }
 
 #[tokio::test]

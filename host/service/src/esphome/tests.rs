@@ -98,13 +98,14 @@ impl Device {
             ..EspHome::default()
         };
         adapter
-            .configure(
+            .prepare(
                 None,
                 registration(sensor.clone(), source(), 3),
                 node.connection(8),
             )
             .await
-            .unwrap();
+            .unwrap()
+            .apply();
         let peer = node.subscribe(8, entity(kind)).await;
         let device = Self {
             adapter,
@@ -162,9 +163,10 @@ impl Device {
         };
         let registration = registration(self.sensor.clone(), next, generation);
         self.adapter
-            .configure(Some(version), registration, self.node.connection(key))
+            .prepare(Some(version), registration, self.node.connection(key))
             .await
-            .unwrap();
+            .unwrap()
+            .apply();
         let peer = self.node.subscribe(key, entity(Capability::Power)).await;
         self.peer.lock().await.replace(peer).unwrap().closed().await;
         self.send(state(42000.0)).await;
@@ -324,9 +326,10 @@ async fn reordered_inventory_and_interleaved_reports_keep_independent_series() {
     .unwrap();
     let adapter = EspHome::default();
     adapter
-        .configure(None, registration, settings)
+        .prepare(None, registration, settings)
         .await
-        .unwrap();
+        .unwrap()
+        .apply();
     let mut peer = node.list(8).await;
     peer.send(energy).await;
     peer.send(power).await;
