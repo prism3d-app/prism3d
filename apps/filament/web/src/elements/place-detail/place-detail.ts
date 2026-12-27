@@ -6,7 +6,7 @@ import { focusArrival, navigate } from "../../data/location";
 import { placeSearch, placeViewFrom, shownOf } from "../../data/place-view";
 import { getPlace, kilograms, type OnePlace } from "../../data/places";
 import { inPrinter } from "../../data/printer-places";
-import { keys, readValue, resource } from "../../data/query";
+import { isGone, keys, readValue, resource } from "../../data/query";
 import { gridOf } from "../../data/spots";
 import { access, capabilities } from "../../host";
 import { link } from "../../link";
@@ -54,7 +54,7 @@ export const element = class FilamentPlaceDetail extends LitElement {
     const code = this.recordId?.trim().toUpperCase();
     this.place.use(
       code ? runtimeFor(this.ownerDocument) : undefined,
-      code ? resource(keys.place(code), (context) => getPlace(code, context)) : undefined,
+      code ? resource(keys.place(code), (context) => getPlace(code, context), { reportRefreshing: true }) : undefined,
     );
   }
 
@@ -82,17 +82,16 @@ export const element = class FilamentPlaceDetail extends LitElement {
     const { value, error } = readValue(this.place.value);
     const hidden = value && inPrinter(value.place) && !capabilities().printers;
     return html`${link(PLACES, "← Places")}
-      ${value && !hidden ? keyed(value.place.code, this.content(value, !!error)) : this.emptyRead(this.gone(!!hidden), !!error)}`;
+      ${value && !hidden ? keyed(value.place.code, this.content(value, !!error)) : this.emptyRead(!!hidden, !!error)}`;
   }
 
-  private gone(hidden: boolean) {
+  private emptyRead(hidden: boolean, failed: boolean) {
     const read = this.place.value;
-    return hidden || !this.recordId || (read?.status === "ready" && read.data === null);
-  }
-
-  private emptyRead(gone: boolean, failed: boolean) {
-    if (gone) return html`<p class="banner filament-inventory-banner" role="alert" data-missing>Place not found.</p>`;
-    if (failed) return banner("Your spools could not be read. Reload the page to try again.");
+    const gone = hidden || !this.recordId || (read?.status === "ready" && read.data === null);
+    if (gone)
+      return html`<p class="banner filament-inventory-banner" role="alert" data-error="place_not_found"
+        ?data-missing=${hidden || !this.recordId || isGone(read)}>Place not found.</p>`;
+    if (failed) return banner("Your spools could not be read. Reload the page to try again.", "place_unread");
     const status = this.place.value?.status;
     const text =
       status === "signed-out"

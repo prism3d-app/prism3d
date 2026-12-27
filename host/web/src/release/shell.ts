@@ -149,7 +149,9 @@ class ReleaseShell {
     const top = last ? this.#scroll.at(last) : 0;
     if (url.href !== location.href) history.pushState(null, "", url);
     this.#move(top);
-    if (last) this.#settle = whenMissing(this.#main, () => this.#startOver(link.href));
+    if (!last) return;
+    const verified = () => this.#verified;
+    this.#settle = whenMissing(this.#main, verified, () => this.#startOver(link.href));
   };
 
   /** The page the person left is gone, so its section's start page takes its place. */

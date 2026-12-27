@@ -247,11 +247,11 @@ test("the list's Code link reaches the canonical fragment and arrival focuses Pr
 
 test("a place that is gone says so, and a failed read does not", async () => {
   await mountDetail(RACK_C, "", { [`GET ${rackPath}`]: { status: 404 } });
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Place not found."));
+  await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("place_not_found"));
   expect(saysMissing()).toBe(true);
   document.body.replaceChildren();
   await mountDetail(RACK_C, "", { [`GET ${rackPath}`]: { status: 500 } });
-  await waitFor(() => expect(screen.getByRole("alert").textContent).toStartWith("Your spools could not be read."));
+  await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("place_unread"));
   expect(saysMissing()).toBe(false);
 });
 

@@ -26,6 +26,11 @@ export function readValue<T>(state: ReadValue<T> | undefined, failed = unread) {
   };
 }
 
+/** The record is gone. A saved answer does not count until the read that checks it again has finished. */
+export function isGone(state: ReadValue<unknown> | undefined) {
+  return state?.status === "ready" && !state.refreshing && (state.data === null || state.data === "missing");
+}
+
 /** Resolve a short-lived read (such as a search choice) through the same runtime and key. */
 export function readOnce<T>(
   definition: Resource<T>,

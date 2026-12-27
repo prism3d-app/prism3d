@@ -1,11 +1,10 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { Product } from "../../src/frame/frame";
-import { releaseRuntime } from "../../src/release/document";
 import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
-import { releaseFixture } from "./release-fixture";
+import { helpArticles, helpIndex, releaseFixture } from "./release-fixture";
 import { TestHistory } from "./test-history";
 
 const path = "/api/session/permissions";
@@ -15,33 +14,21 @@ const html = document.documentElement;
 const prefix = "/api/hassio_ingress/fixture";
 let close: (() => void) | undefined;
 let visits: TestHistory;
-let help: Awaited<ReturnType<typeof articles>>;
 
-/** This assembly has no articles, so the real Help would say that every article is gone. */
-async function articles() {
-  const runtime = await releaseRuntime();
-  const place = runtime.place.bind(runtime);
-  return spyOn(runtime, "place").mockImplementation((owner, tag) => {
-    if (owner !== "help") return place(owner, tag);
-    const article = document.createElement("article");
-    article.dataset["help"] = "";
-    return Promise.resolve(article);
-  });
-}
-
-beforeEach(async () => {
+beforeEach(() => {
   visits = new TestHistory();
-  help = await articles();
 });
 
 afterEach(() => {
   close?.();
   close = undefined;
   visits.remove();
-  help.mockRestore();
   delete html.dataset["filamentHost"];
   delete html.dataset["ingressPath"];
 });
+
+const helpApi = (routes: Parameters<typeof fakeApi>[0]) =>
+  fakeApi({ [`GET ${helpIndex}`]: { body: helpArticles }, ...routes });
 
 async function open(address: string, product: Product = "prism3d") {
   window.history.replaceState(null, "", (html.dataset["ingressPath"] ?? "") + address);
@@ -56,7 +43,7 @@ const tags = {
   Library: "projects-page",
   Workspace: "projects-page",
   Production: "production-page",
-  Help: "[data-help]",
+  Help: "help-page",
   Settings: "settings-page",
 };
 type Section = keyof typeof tags;
@@ -107,7 +94,7 @@ function missing(page: HTMLElement) {
 }
 
 test("a section opens again where the person left it, and its link keeps the start page", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/filament/places");
   await placed("filament-inventory");
   moveTo("/filament/places/K7Q?show=filaments");
@@ -118,7 +105,7 @@ test("a section opens again where the person left it, and its link keeps the sta
 });
 
 test("the open section's own link leads to its start page", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
   await placed(tags.Help);
   expect(await choose("Help")).toBe("/help");
@@ -127,7 +114,7 @@ test("the open section's own link leads to its start page", async () => {
 });
 
 test("Help returns to the last article, Settings opens at the top, and Library and Workspace are apart", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
   await placed(tags.Help);
   expect(await choose("Settings")).toBe("/settings");
@@ -144,7 +131,7 @@ test("Help returns to the last article, Settings opens at the top, and Library a
 });
 
 test("a link to a page of a section, and Back, open exactly that page", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
   await placed(tags.Help);
   await choose("Production");
@@ -160,7 +147,7 @@ test("a link to a page of a section, and Back, open exactly that page", async ()
 });
 
 test("Back within a section counts as the last page", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/filament/places");
   await placed("filament-inventory");
   moveTo("/filament/places/K7Q");
@@ -184,7 +171,7 @@ test.each([
   ["Printers", "/timelapses", "/plate-check/7", "/timelapses"],
   ["Printers", "/timelapses", "/?prusa=connected&prusa_id=1", "/"],
 ] as const)("%s at %s, then %s, returns to %s without a form or a one-time action", async (name, first, last, back) => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open(first);
   await waitFor(() => expect(destination(name)).toBeTruthy());
   moveTo(last);
@@ -204,7 +191,7 @@ test("a section returns to its scroll position, and starts at the top when it is
   Object.assign(globalThis, { ResizeObserver: Immediate });
   Object.defineProperty(html, "scrollHeight", { configurable: true, value: 5000 });
   try {
-    fakeApi({ [permissions]: { body: admin } });
+    helpApi({ [permissions]: { body: admin } });
     await open("/filament/spools");
     await placed("filament-inventory");
     scrollTo(700);
@@ -222,7 +209,7 @@ test("a section returns to its scroll position, and starts at the top when it is
 });
 
 test("the start page takes the place of a page that is gone", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/filament/places/K7Q");
   await placed("filament-inventory");
   await choose("Production");
@@ -239,7 +226,7 @@ test("the start page takes the place of a page that is gone", async () => {
 });
 
 test("a page that says it is gone stays when a link opened it, the person used it, or it has moved on", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
   const linked = await placed(tags.Help);
   missing(linked);
@@ -264,8 +251,28 @@ test("a page that says it is gone stays when a link opened it, the person used i
   expect(moved.isConnected).toBe(true);
 });
 
+test("a page found gone during an outage waits for access before its section starts over", async () => {
+  const api = helpApi({ [permissions]: { body: admin } });
+  await open("/filament/places/K7Q");
+  await placed(tags.Filament);
+  await choose("Production");
+  await choose("Filament");
+  const returned = await placed(tags.Filament);
+  api.route(permissions, { status: 503 });
+  fireEvent(window, new Event("focus"));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  missing(returned);
+  await settled();
+  expect(retry.isConnected).toBe(true);
+  expect(address()).toBe("/filament/places/K7Q");
+  api.route(permissions, { body: admin });
+  fireEvent.click(retry);
+  await waitFor(() => expect(address()).toBe("/filament/spools"));
+  expect(returned.isConnected).toBe(false);
+});
+
 test("losing access forgets every page, and an outage does not", async () => {
-  const api = fakeApi({ [permissions]: { body: admin } });
+  const api = helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
   await placed(tags.Help);
   await choose("Production");
@@ -285,7 +292,7 @@ test("losing access forgets every page, and an outage does not", async () => {
 });
 
 test("the prompt about unsaved changes comes first, and Leave returns to the last page from the phone menu too", async () => {
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
   await placed(tags.Help);
   const page = document.createElement("div");
@@ -309,7 +316,7 @@ test("the prompt about unsaved changes comes first, and Leave returns to the las
 
 test("without the Navigation API, a link still remembers the page it leaves", async () => {
   visits.remove();
-  fakeApi({ [permissions]: { body: admin } });
+  helpApi({ [permissions]: { body: admin } });
   await open("/filament/places");
   await placed("filament-inventory");
   moveTo("/filament/places/K7Q");
@@ -320,7 +327,7 @@ test("without the Navigation API, a link still remembers the page it leaves", as
 test("under Home Assistant, a section returns beneath the add-on's own prefix", async () => {
   html.dataset["filamentHost"] = "home-assistant";
   html.dataset["ingressPath"] = prefix;
-  fakeApi({ [`GET ${prefix}${path}`]: { body: admin } });
+  helpApi({ [`GET ${prefix}${path}`]: { body: admin } });
   await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
     await open("/help/filament/places", "filament");
     await placed(tags.Help);

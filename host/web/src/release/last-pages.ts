@@ -45,15 +45,18 @@ export class LastPages {
 
 const personActs = ["pointerdown", "keydown"] as const;
 
-/** Runs once if the page says its record is gone, before the person does anything with it. Returns what ends it. */
-export function whenMissing(content: HTMLElement, gone: () => void) {
+/**
+ * Runs `gone` once the page says its record is gone, before the person does anything with it. While access is not
+ * `verified` it waits: the page comes back into `content` once it is, which looks again. Returns what ends it.
+ */
+export function whenMissing(content: HTMLElement, verified: () => boolean, gone: () => void) {
   const watch = new AbortController();
   const { signal } = watch;
   const address = location.href;
   const page = content.ownerDocument;
   const changes = new MutationObserver(() => {
     if (location.href !== address) return watch.abort();
-    if (!content.querySelector("[data-missing]")) return;
+    if (!verified() || !content.querySelector("[data-missing]")) return;
     watch.abort();
     gone();
   });
