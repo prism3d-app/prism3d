@@ -3,6 +3,12 @@ use super::*;
 use prism3d_identity::cookie::{Session, Way};
 use test_support::HostDatabase;
 
+// Keep the signed cookie valid at ingress while testing the device margin
+// against a fixed instant, independent of the Core observation clock.
+fn admission_time() -> DateTime<Utc> {
+    conformance::at(4_102_444_800) // 2100-01-01 UTC
+}
+
 struct Local {
     db: HostDatabase,
     _machines: common::MachinesDatabase,
@@ -30,7 +36,7 @@ impl Local {
             http: reqwest::Client::new(),
             web_index: None,
         };
-        let identity = Arc::new(LocalIdentity::new(host));
+        let identity = Arc::new(LocalIdentity::new(host).with_device_clock(admission_time));
         sqlx::query("insert into profiles (id,name,workshop_role) values ($1,'Pat','admin')")
             .bind(Uuid::from_u128(10))
             .execute(sql)
@@ -69,7 +75,7 @@ impl Local {
             profile_id: Uuid::from_u128(10),
             way: Way::Passkey(Uuid::from_u128(11)),
             version: 0,
-            exp: (Utc::now() + TimeDelta::seconds(seconds))
+            exp: (admission_time() + TimeDelta::seconds(seconds))
                 .timestamp()
                 .try_into()
                 .unwrap(),
@@ -185,10 +191,10 @@ async fn an_open_guest_can_monitor_but_not_edit_or_switch_and_loses_access_when_
 #[tokio::test]
 async fn short_sessions_and_rotated_credentials_cannot_issue_a_command() {
     let local = Local::start(Capability::Switch).await;
-    let admin = local.caller(3600).await;
+    let admin = local.caller(61).await;
     let row = local.bind(&admin, Capability::Switch).await;
     let old = target(Capability::Switch);
-    let short = local.caller(30).await;
+    let short = local.caller(60).await;
     assert_eq!(
         local
             .power
