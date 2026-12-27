@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
-pub(super) struct RegisteredDevice {
-    id: String,
+pub(super) struct RegisteredDevice<Id = String> {
+    pub id: Id,
     name: Option<String>,
     name_by_user: Option<String>,
     area_id: Option<String>,
@@ -14,7 +14,7 @@ pub(super) struct RegisteredDevice {
 
 #[derive(Deserialize)]
 pub(super) struct RegisteredArea {
-    area_id: String,
+    pub area_id: String,
     name: String,
 }
 
@@ -183,17 +183,33 @@ impl DeviceReadings {
 }
 
 impl Entity {
+    /// Check the dimension independently of availability at this instant.
+    fn meter_unit(&self) -> Option<&'static str> {
+        match (self.kind, self.unit.as_deref()?) {
+            (Kind::Power, "W" | "kW" | "mW") => Some("W"),
+            (Kind::Energy, "kWh" | "Wh" | "MWh") => Some("kWh"),
+            _ => None,
+        }
+    }
+
+    pub fn supports_power(&self) -> bool {
+        self.kind == Kind::PlugState || self.meter_unit().is_some()
+    }
+
     pub fn measurement(&self) -> Option<(f64, String)> {
         let value = self.state.trim().parse::<f64>().ok()?;
         let (value, unit) = match (self.kind, self.unit.as_deref()?) {
             (Kind::Humidity, "%") if (0.0..=100.0).contains(&value) => (value, "%"),
             (Kind::Temperature, unit @ ("°C" | "°F" | "K")) => (value, unit),
-            (Kind::Power, "W") => (value, "W"),
-            (Kind::Power, "kW") => (value * 1000.0, "W"),
-            (Kind::Power, "mW") => (value / 1000.0, "W"),
-            (Kind::Energy, "kWh") => (value, "kWh"),
-            (Kind::Energy, "Wh") => (value / 1000.0, "kWh"),
-            (Kind::Energy, "MWh") => (value * 1000.0, "kWh"),
+            (Kind::Power | Kind::Energy, unit) => {
+                let scale = self.meter_unit()?;
+                let value = match unit {
+                    "kW" | "MWh" => value * 1000.0,
+                    "mW" | "Wh" => value / 1000.0,
+                    _ => value,
+                };
+                (value, scale)
+            }
             _ => return None,
         };
         value.is_finite().then(|| (value, unit.to_owned()))
@@ -234,7 +250,7 @@ impl Entities {
                 return None;
             }
             let device_id = entry.di?;
-            let entity = states.remove(&entry.ei)?.into_entity(entry.en)?;
+            let entity = states.remove(&entry.ei)?.into_entity(entry.en, None)?;
             Some((device_id, entity))
         })
     }
@@ -242,34 +258,43 @@ impl Entities {
 
 impl Registry {
     pub fn into_devices(self) -> Vec<Device> {
-        let areas: HashMap<_, _> = self
-            .areas
-            .into_iter()
-            .map(|a| (a.area_id, a.name))
-            .collect();
-        let mut grouped: HashMap<String, Vec<Entity>> = HashMap::new();
-        for (device_id, entity) in self.entities.with_states(self.states) {
-            grouped.entry(device_id).or_default().push(entity);
-        }
-        let mut devices: Vec<_> = self
-            .devices
-            .into_iter()
-            .filter_map(|device| {
-                let mut entities = grouped.remove(&device.id)?;
-                entities.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
-                Some(Device {
-                    name: nonblank(device.name_by_user)
-                        .or_else(|| nonblank(device.name))
-                        .unwrap_or_else(|| entities[0].name.clone()),
-                    area: device.area_id.and_then(|id| areas.get(&id).cloned()),
-                    id: device.id,
-                    entities,
-                })
-            })
-            .collect();
-        devices.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
-        devices
+        group_devices(
+            self.devices,
+            self.areas,
+            self.entities.with_states(self.states),
+        )
     }
+}
+
+/// Group only after the caller has resolved ownership in its own registry.
+pub(super) fn group_devices<Id: Eq + std::hash::Hash + ToString>(
+    devices: Vec<RegisteredDevice<Id>>,
+    areas: Vec<RegisteredArea>,
+    entities: impl Iterator<Item = (Id, Entity)>,
+) -> Vec<Device> {
+    let areas: HashMap<_, _> = areas.into_iter().map(|a| (a.area_id, a.name)).collect();
+    let mut grouped: HashMap<Id, Vec<Entity>> = HashMap::new();
+    for (device_id, entity) in entities {
+        grouped.entry(device_id).or_default().push(entity);
+    }
+    let mut devices: Vec<_> = devices
+        .into_iter()
+        .filter_map(|device| {
+            let mut entities = grouped.remove(&device.id)?;
+            entities.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+            let first = entities.first()?;
+            Some(Device {
+                name: nonblank(device.name_by_user)
+                    .or_else(|| nonblank(device.name))
+                    .unwrap_or_else(|| first.name.clone()),
+                area: device.area_id.and_then(|id| areas.get(&id).cloned()),
+                id: device.id.to_string(),
+                entities,
+            })
+        })
+        .collect();
+    devices.sort_unstable_by(|a, b| a.name.cmp(&b.name).then(a.id.cmp(&b.id)));
+    devices
 }
 
 impl State {
@@ -281,7 +306,7 @@ impl State {
                     && self.attributes.state_class.is_none()))
     }
 
-    pub fn into_entity(self, label: Option<String>) -> Option<Entity> {
+    pub fn into_entity(self, label: Option<String>, original: Option<String>) -> Option<Entity> {
         let (domain, _) = self.entity_id.split_once('.')?;
         let kind = match (
             domain,
@@ -298,6 +323,7 @@ impl State {
         Some(Entity {
             name: nonblank(label)
                 .or_else(|| nonblank(self.attributes.friendly_name))
+                .or_else(|| nonblank(original))
                 .unwrap_or_else(|| self.entity_id.clone()),
             id: self.entity_id,
             kind,

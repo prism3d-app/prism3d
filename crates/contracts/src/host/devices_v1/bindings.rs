@@ -1,6 +1,9 @@
 use chrono::{DateTime, Utc};
 
-use super::{Capability, DeviceError, Endpoint, PermissionHold, SourceHold, Target};
+use super::{
+    Capability, DeviceError, DeviceGrant, Devices, Endpoint, PermissionHold, SourceHold, Target,
+};
+use crate::host::identity_v1::Caller;
 use crate::observations::measurements_v1::{BindingRevision, BindingScope, Resource};
 
 /// Which revision of a domain-owned role the caller saw.
@@ -67,12 +70,98 @@ pub struct Transition {
 /// to skip local resource policy, exclusivity or compare-and-set.
 #[must_use = "retain through the domain commit or rollback, even on cancellation"]
 pub struct EditHold {
-    pub(super) edit: BindingEdit,
-    pub(super) _permission: PermissionHold,
-    pub(super) _source: Option<Box<dyn SourceHold>>,
+    edits: Vec<BindingEdit>,
+    _permission: PermissionHold,
+    _source: Option<Box<dyn SourceHold>>,
+}
+
+impl Devices {
+    /// Check Admin authority for listing or detaching dormant local links.
+    ///
+    /// # Errors
+    /// Refuses foreign registrations, guests and lost grants.
+    pub async fn hold_admin(
+        &self,
+        grant: &DeviceGrant,
+        caller: &Caller,
+    ) -> Result<PermissionHold, DeviceError> {
+        self.authorize(grant)?;
+        Ok(self.admin(caller).await?.into_permission())
+    }
+
+    /// Acquire the Admin and exact source fences before the local transaction.
+    ///
+    /// # Errors
+    /// Rejects unauthorized edits, incorrect roles and stale discovery.
+    pub async fn hold_edit(
+        &self,
+        grant: &DeviceGrant,
+        caller: &Caller,
+        edit: BindingEdit,
+    ) -> Result<EditHold, DeviceError> {
+        self.hold_edits(grant, caller, vec![edit]).await
+    }
+
+    /// Lock all roles of one reviewed selection once. A second independent
+    /// acquisition would wait on our own SQLite writer and registry lock.
+    ///
+    /// # Errors
+    /// Refuses mixed resources, duplicate roles, stale or mixed targets.
+    pub async fn hold_edits(
+        &self,
+        grant: &DeviceGrant,
+        caller: &Caller,
+        edits: Vec<BindingEdit>,
+    ) -> Result<EditHold, DeviceError> {
+        self.authorize(grant)?;
+        let first = edits.first().ok_or(DeviceError::Unsupported)?;
+        let mut seen = std::collections::HashSet::new();
+        for edit in &edits {
+            self.check_owner(edit.resource, edit.capability)?;
+            if edit.resource != first.resource || !seen.insert(edit.capability) {
+                return Err(DeviceError::Ambiguous);
+            }
+            if edit
+                .selection
+                .is_some_and(|t| t.endpoint.channel.capability != edit.capability)
+            {
+                return Err(DeviceError::Unsupported);
+            }
+        }
+        let mut permission = self.admin(caller).await?;
+        let source = if let Some(target) = edits.iter().find_map(|edit| edit.selection) {
+            let source = permission.guard.acquire(target.endpoint).await?;
+            for selection in edits.iter().filter_map(|edit| edit.selection) {
+                source.catalog().verify(selection)?;
+            }
+            if edits
+                .iter()
+                .filter_map(|edit| edit.selection)
+                .any(|selection| {
+                    selection.endpoint.channel.device != target.endpoint.channel.device
+                })
+            {
+                return Err(DeviceError::SourceChanged);
+            }
+            Some(source)
+        } else {
+            None
+        };
+        Ok(EditHold {
+            edits,
+            _permission: permission.into_permission(),
+            _source: source,
+        })
+    }
 }
 
 impl EditHold {
+    /// Roles covered by this hold, in the original request order.
+    #[must_use]
+    pub fn edits(&self) -> &[BindingEdit] {
+        &self.edits
+    }
+
     /// Compare the locked owner row and compute the interval change. Supply
     /// a never-reused owner revision for a new interval, none for a detach.
     ///
@@ -85,7 +174,28 @@ impl EditHold {
         at: DateTime<Utc>,
         revision: Option<BindingRevision>,
     ) -> Result<Transition, DeviceError> {
-        let edit = self.edit;
+        let [edit] = self.edits.as_slice() else {
+            return Err(DeviceError::Ambiguous);
+        };
+        self.transition_for(edit.capability, current, at, revision)
+    }
+
+    /// Apply one of the reviewed roles under the shared source fence.
+    ///
+    /// # Errors
+    /// Rejects an unreviewed role or any failed transition precondition.
+    pub fn transition_for(
+        &self,
+        capability: Capability,
+        current: Option<Assignment>,
+        at: DateTime<Utc>,
+        revision: Option<BindingRevision>,
+    ) -> Result<Transition, DeviceError> {
+        let edit = self
+            .edits
+            .iter()
+            .find(|e| e.capability == capability)
+            .ok_or(DeviceError::Unsupported)?;
         let expected = edit.expected.map(|revision| BindingKey {
             resource: edit.resource,
             capability: edit.capability,

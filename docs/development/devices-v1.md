@@ -2,10 +2,10 @@
 
 [`host::devices_v1`](../../crates/contracts/src/host/devices_v1.rs) implements
 the shared boundary in [ADR 0011](../adr/0011-settings.md#device-providers).
-The contract does not install a device server or event router. The
-[Home Assistant adapter](#home-assistant) is ready for owner integration;
-existing bindings stay on the current paths until their owners migrate and
-prove the same safeguards. Apply the [version and authority rules](module-contracts.md#version-and-authority).
+The contract does not install a device server or event router. The Workshop
+uses the [Home Assistant adapter](#home-assistant) for [Machines power](#machines-power).
+Filament still owns its separate place bindings and projection.
+Apply the [version and authority rules](module-contracts.md#version-and-authority).
 
 For the direct HTTP adapter, see [Tasmota setup and limits](tasmota.md).
 
@@ -139,10 +139,14 @@ returned by `stop_capture` and account for any gap. Do not silently drop them.
 On SQLite, the source reservation occupies the Host writer until the history
 submission returns. A separate Machines request must still obtain its own
 permission transaction and fails closed if it cannot do so within five seconds.
-Before activating capture, [#1098](https://github.com/prism3d-app/prism3d/issues/1098)
-must verify permission and reconfiguration latency with the selected writer
-under contention. Do not cancel a possibly committing submission or share
-caller authority to meet that bound. Never run alongside legacy monitoring.
+The [real writer contention test](../../crates/prism3d/tests/home_assistant/device_power/contention.rs)
+overlaps two submissions against a locked SQLite Observations database.
+The source reservation outlasts both the five-second Machines admission
+window and the Host Settings writer timeout. View, edit and reconfiguration
+fail closed. After release, the owner can commit both original inputs and
+all three operations recover. **Installed power capture stays off** until
+this bound can be met. Do not cancel a possibly committing submission or
+share caller authority to meet it. Never run alongside legacy monitoring.
 
 ### Recording and access
 
@@ -247,13 +251,40 @@ external power needs none of these ports. Never try a second provider on error.
   access and assignment again after the read. Capture is independent. The
   trusted publisher, not this consumer, submits each selected input once.
 
-**Cutover remains separate.** Legacy entity names cannot establish outlet
-identity. While any legacy assignment remains, no capability binding can
-open, and vice versa. Both stores participate in Host's reverse check.
-Detach before rediscovery; never translate saved names. The released
-workshop still uses the existing routes. At cutover, register one
-[power refresh owner](#power-refresh) per connection and use reviewed
-Settings and command targets.
+**Installed Workshop.** The [release](../../crates/prism3d/src/printer_power.rs)
+mounts the capability handlers instead of the entity-name handlers at the
+existing Settings and card paths. One refresh owner starts on the first
+reviewed link and stops on the last detach. Card requests read live slots;
+they do not poll Core. Reconcile saved assignments at startup and after
+missed change hints. The configuration writer waits for a drain **before**
+reserving the Host writer. Restart only after commit or rollback and only
+if there are no unresolved inputs. A failed drain refuses the change and
+stops the server with an error so deployment supervision can recover it.
+An ordinary provider outage does not stop the server.
+
+Before returning a fleet snapshot, `hold_snapshot` validates the displayed
+targets against one current catalog under the viewer's permission fence.
+Keep both guards through the final Machines link check. If a token rotates
+between reads, reject the response rather than mixing revisions. An empty
+or entirely unavailable snapshot needs only the permission fence.
+The initial generation derives from the
+persistent source UUID; never reuse it after uncertain restore.
+
+The Admin picker uses `GET /api/settings/home-assistant/power/devices`.
+The opaque `source_id` represents source, generation and configuration
+revision. Device and channel UUIDs come from the full registry. The display
+label stored by Machines migration 9 is not identity. `hold_edits` verifies
+all selected roles against one catalog under one Admin transaction. Compare
+every slot, including omitted roles, and commit all changes or none.
+The card's command revision combines the immutable switch assignment
+revision with the credential revision of the displayed report. Neither the
+Settings revision nor an old card can switch a newly linked outlet.
+
+Legacy links are visible only for removal. While any remains, no capability
+binding can open, and vice versa. Both stores participate in Host's reverse
+check. Never translate entity names. Other providers can register the same
+Machines port; direct-device enrollment belongs to
+[#600](https://github.com/prism3d-app/prism3d/issues/600).
 
 `LocalIdentity` locks the session's profile and exact credential, requiring
 more than one minute of validity for the bounded operation. An explicit Guest

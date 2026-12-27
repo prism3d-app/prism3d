@@ -84,7 +84,7 @@ test("the saved Home Assistant editor matches the Figma field and text action", 
 test("the sensor picker matches both Figma chip selections", async ({ page }) => {
   await page.route("**/api/settings/home-assistant", (route) => route.fulfill({ json: connection }));
   await page.route("**/api/settings/home-assistant/power", (route) => route.fulfill({ json: { bindings: [] } }));
-  await page.route("**/api/settings/home-assistant/devices", (route) =>
+  await page.route("**/api/settings/home-assistant/power/devices", (route) =>
     route.fulfill({ json: { source: connection.url, source_id: "fixture", devices: [] } }),
   );
   await openSettings(page, "admin", "climate");

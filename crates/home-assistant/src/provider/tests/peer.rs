@@ -26,6 +26,8 @@ pub(super) enum Fault {
     Disconnect,
     DuplicateRegistry,
     DuplicateState,
+    DuplicateDevice,
+    OversizedAreas,
     ChangeOwner,
     LoseReply,
     Reject,
@@ -33,6 +35,8 @@ pub(super) enum Fault {
 
 pub(super) struct Core {
     pub token: &'static str,
+    // Installed-process tests cannot inject the in-process fixture clock.
+    pub report_on_read: bool,
     pub registry: Vec<Value>,
     pub states: Vec<Value>,
     pub fault: Fault,
@@ -57,6 +61,7 @@ impl Core {
         };
         Self {
             token: "fixture",
+            report_on_read: false,
             registry: vec![json!({
                 "entity_id": entity, "device_id": Uuid::from_u128(4).simple().to_string(),
                 "id": Uuid::from_u128(5).simple().to_string(),
@@ -84,9 +89,36 @@ impl Core {
         }
     }
 
+    fn readings(&self) -> Value {
+        let mut states = self.states.clone();
+        if self.report_on_read {
+            let now = chrono::Utc::now();
+            for state in &mut states {
+                state["last_reported"] = json!(now);
+            }
+        }
+        if self.fault == Fault::DuplicateState {
+            states.push(states[0].clone());
+        }
+        json!(states)
+    }
+
     fn result(&mut self, request: Value) -> Option<Value> {
         let id = request["id"].clone();
         let result = match request["type"].as_str().unwrap() {
+            "ping" => return Some(json!({"type":"pong", "id":id})),
+            "config/device_registry/list" if self.fault == Fault::DuplicateDevice => json!([
+                {"id":Uuid::from_u128(4),"name":"First"},
+                {"id":Uuid::from_u128(4).simple().to_string(),"name":"Second"}
+            ]),
+            "config/device_registry/list" => json!([{
+                "id": Uuid::from_u128(4).simple().to_string(),
+                "name":"Plug", "name_by_user":"Bench plug", "area_id":"shop"
+            }]),
+            "config/area_registry/list" if self.fault == Fault::OversizedAreas => {
+                Value::Array(vec![json!({"area_id":"shop", "name":"Workshop"}); 16_385])
+            }
+            "config/area_registry/list" => json!([{"area_id":"shop", "name":"Workshop"}]),
             "config/entity_registry/list" => {
                 let mut registry = self.registry.clone();
                 if self.fault == Fault::DuplicateRegistry {
@@ -97,13 +129,7 @@ impl Core {
                 }
                 json!(registry)
             }
-            "get_states" => {
-                let mut states = self.states.clone();
-                if self.fault == Fault::DuplicateState {
-                    states.push(states[0].clone());
-                }
-                json!(states)
-            }
+            "get_states" => self.readings(),
             "call_service" => {
                 self.sent.push(request);
                 if self.fault == Fault::LoseReply {

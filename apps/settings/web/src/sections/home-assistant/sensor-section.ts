@@ -28,8 +28,7 @@ class SensorSection extends LitElement {
   private readonly modal = new ModalFocus();
   private readonly reported = new WeakSet<Error>();
   private types: SensorType[] = [];
-  private discoveryVisit: string | undefined;
-  private currentDiscovery: string | undefined;
+  private discoveryType: SensorType | undefined;
   private identity = "";
   private action: SensorAction | null = null;
   private draft = empty;
@@ -71,9 +70,11 @@ class SensorSection extends LitElement {
   }
 
   private syncDiscovery(runtime: BrowserRuntime | undefined) {
-    if (this.currentDiscovery === this.discoveryVisit) return;
-    this.currentDiscovery = this.discoveryVisit;
-    this.devices.use(runtime, this.discoveryVisit ? discoveryResource(this.discoveryVisit) : undefined);
+    const type = this.action && this.action.kind !== "remove" ? actionType(this.action) : undefined;
+    if (this.discoveryType === type) return;
+    this.discoveryType = type;
+    // Switching back must not expose a cached snapshot before the fresh read completes.
+    this.devices.use(runtime, type ? discoveryResource(type, uniqueId()) : undefined);
   }
 
   private resetSession(identity: string) {
@@ -110,7 +111,6 @@ class SensorSection extends LitElement {
   private open = (event: Event, action: SensorAction) => {
     this.modal.remember(event);
     this.action = action;
-    this.discoveryVisit = action.kind === "remove" ? undefined : uniqueId();
     this.problem = null;
     this.notice = null;
     this.actionError = null;
@@ -129,7 +129,6 @@ class SensorSection extends LitElement {
 
   private resetEditor() {
     this.action = null;
-    this.discoveryVisit = undefined;
     this.actionError = null;
     this.draft = empty;
   }
@@ -149,7 +148,7 @@ class SensorSection extends LitElement {
 
   private async write(type: SensorType, command: BindingAction) {
     const { action, settings } = this;
-    if (!action || !settings || !this.canWrite(settings, type)) return;
+    if (!action || !settings || !this.canWrite(settings, action, type)) return;
     this.busy = true;
     this.actionError = null;
     this.requestUpdate();
@@ -161,8 +160,9 @@ class SensorSection extends LitElement {
     this.requestUpdate();
   }
 
-  private canWrite(settings: SectionContext, type: SensorType) {
-    return !this.busy && settings.visible && settings.session.access.role === "admin" && this.types.includes(type);
+  private canWrite(settings: SectionContext, action: SensorAction, type: SensorType) {
+    const active = actionType(action) === type && this.types.includes(type);
+    return active && !this.busy && settings.visible && settings.session.access.role === "admin";
   }
 
   private writeRefused(settings: SectionContext, action: SensorAction, error: RequestFailure) {
@@ -178,7 +178,7 @@ class SensorSection extends LitElement {
     action.query = "";
     action.picked = null;
     this.draft = empty;
-    this.discoveryVisit = uniqueId();
+    this.discoveryType = undefined;
   }
 
   protected override render() {
@@ -215,8 +215,10 @@ class SensorSection extends LitElement {
   }
 
   private updateSearch = (action: Add, changes: SearchUpdate) => {
-    Object.assign(action, changes);
+    if (this.busy || action !== this.action) return;
+    this.action = { ...action, ...changes };
     if (changes.picked === null) {
+      this.action.sourceNotice = null;
       this.draft = empty;
       this.actionError = null;
     }

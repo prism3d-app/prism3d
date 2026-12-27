@@ -34,7 +34,7 @@ The release does not hand a new consumer another audience's `Caller`. Durable ID
   invokes the Filament projection port; Filament verifies and captures its
   local bindings, measurements and explicit unavailability. The packages do
   not yet register the separate [Observations owner](observations-measurements-v1.md).
-  The [Machines power path](../../apps/printers/service/src/home_assistant/power/control.rs)
+  The [Machines power path](../../apps/printers/service/src/power/http.rs)
   keeps authorization, source credentials and the local binding stable through
   switch acknowledgement. It is not a binding probe, generic service call or
   notification handler.

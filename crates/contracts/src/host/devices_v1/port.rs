@@ -3,9 +3,9 @@ use std::sync::Arc;
 use chrono::{DateTime, Utc};
 
 use super::{
-    Assignment, BindingEdit, BindingKey, BoundReading, Capability, Catalog, DeviceError,
-    DeviceHost, DeviceSession, EditHold, Endpoint, Freshness, Operation, Sample, SwitchState,
-    Target, session::Independent,
+    Assignment, BindingKey, BoundReading, Capability, Catalog, DeviceError, DeviceHost,
+    DeviceSession, Endpoint, Freshness, Operation, Sample, SwitchState, Target,
+    session::Independent,
 };
 use crate::{
     binding::Binding,
@@ -212,14 +212,18 @@ pub fn bind_device_host(
 }
 
 impl Devices {
-    fn authorize(&self, grant: &DeviceGrant) -> Result<(), DeviceError> {
+    pub(super) fn authorize(&self, grant: &DeviceGrant) -> Result<(), DeviceError> {
         if !self.registration.matches(&grant.0) {
             return Err(DeviceError::Forbidden);
         }
         Ok(())
     }
 
-    fn check_owner(&self, resource: Resource, capability: Capability) -> Result<(), DeviceError> {
+    pub(super) fn check_owner(
+        &self,
+        resource: Resource,
+        capability: Capability,
+    ) -> Result<(), DeviceError> {
         match (self.owner, resource) {
             (ResourceOwner::Machines, Resource::Machine(_)) => Ok(()),
             (ResourceOwner::Filament, Resource::Place(_)) => {
@@ -233,7 +237,7 @@ impl Devices {
         }
     }
 
-    async fn admin(&self, caller: &Caller) -> Result<DeviceSession, DeviceError> {
+    pub(super) async fn admin(&self, caller: &Caller) -> Result<DeviceSession, DeviceError> {
         let permission = self.host.begin(caller, Action::Administer).await?;
         if permission.admission == Admission::Guest {
             return Err(IdentityError::Forbidden.into());
@@ -251,9 +255,23 @@ impl Devices {
         grant: &DeviceGrant,
         caller: &Caller,
     ) -> Result<PermissionHold, DeviceError> {
+        self.hold_snapshot(grant, caller, &[]).await
+    }
+
+    /// Fence the caller and every displayed target through a final owner
+    /// check. The caller must still validate the original binding keys.
+    ///
+    /// # Errors
+    /// Refuses lost access, changed channels and mixed credential revisions.
+    pub async fn hold_snapshot(
+        &self,
+        grant: &DeviceGrant,
+        caller: &Caller,
+        targets: &[Target],
+    ) -> Result<PermissionHold, DeviceError> {
         self.authorize(grant)?;
         let session = self.host.begin(caller, Action::ViewWorkshop).await?;
-        Ok(session.into_permission())
+        session.hold_targets(targets).await
     }
 
     /// Admin-only discovery. Do not hold a permission lock across the probe.
@@ -270,36 +288,6 @@ impl Devices {
         let result = self.host.discover().await;
         let _permission = self.admin(caller).await?;
         result
-    }
-
-    /// Acquire the Admin and exact source fences before the local transaction.
-    ///
-    /// # Errors
-    /// Rejects unauthorized edits, incorrect roles and stale discovery.
-    pub async fn hold_edit(
-        &self,
-        grant: &DeviceGrant,
-        caller: &Caller,
-        edit: BindingEdit,
-    ) -> Result<EditHold, DeviceError> {
-        self.authorize(grant)?;
-        self.check_owner(edit.resource, edit.capability)?;
-        let mut permission = self.admin(caller).await?;
-        let source = if let Some(selection) = edit.selection {
-            if selection.endpoint.channel.capability != edit.capability {
-                return Err(DeviceError::Unsupported);
-            }
-            let source = permission.guard.acquire(selection.endpoint).await?;
-            source.catalog().verify(selection)?;
-            Some(source)
-        } else {
-            None
-        };
-        Ok(EditHold {
-            edit,
-            _permission: permission.into_permission(),
-            _source: source,
-        })
     }
 
     async fn bound(

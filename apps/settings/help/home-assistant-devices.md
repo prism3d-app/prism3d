@@ -30,7 +30,9 @@ Choose **Add sensor → Power meter / smart plug**, select the device and **Link
 > [!WARNING]
 > Selecting a switch for **Plug state** lets an Admin cut power at the outlet, even during a print or cooling. Use only a dedicated outlet and check what is plugged in. This is not a graceful shutdown or an emergency stop.
 
-Only an Admin can operate the switch. A switch linked to multiple printers is read-only. After a command, check the new reading rather than assuming the outlet changed.
+Only an Admin can operate the switch. One switch can belong to only one printer. After a command, check the new reading rather than assuming the outlet changed. If the command isn't confirmed, wait for a fresh reading before deciding whether to try again.
+
+**Upgrading an existing workshop?** Older printer links identified readings by name. They remain in **Sensors** but cannot monitor or control an outlet. Remove all old printer power links, then use **Add sensor** to select each device again. Check the physical outlet before linking its switch. A reading can stay unavailable until Home Assistant reports it again.
 
 ## Restore missing readings
 

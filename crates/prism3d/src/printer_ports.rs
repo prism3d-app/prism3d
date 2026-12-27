@@ -46,6 +46,19 @@ impl Authority for PrinterIdentity {
         Box::pin(self.0.verified_session(headers))
     }
 
+    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<Caller>> {
+        Box::pin(async move {
+            if anonymous(headers) {
+                return self.0.verified_guest().await;
+            }
+            Ok(self
+                .0
+                .verified_session(headers)
+                .await?
+                .map(|(caller, _)| caller))
+        })
+    }
+
     fn hold<'a>(
         &'a self,
         caller: &'a Caller,
@@ -73,6 +86,25 @@ impl Authority for PrinterIdentity {
                 .map(GrantHold::new))
         })
     }
+}
+
+// Only absence is anonymous. Unreadable, invalid or repeated credentials
+// must pass normal Host session verification; never downgrade to Guest.
+fn anonymous(headers: &HeaderMap) -> bool {
+    use prism3d_identity::cookie_headers::SESSION_COOKIE;
+    for header in headers.get_all(axum::http::header::COOKIE) {
+        let Ok(value) = header.to_str() else {
+            return false;
+        };
+        if value.split(';').any(|part| {
+            part.split('=')
+                .next()
+                .is_some_and(|name| name.trim() == SESSION_COOKIE)
+        }) {
+            return false;
+        }
+    }
+    true
 }
 
 fn access(value: HostAccess) -> Access {

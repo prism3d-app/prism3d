@@ -1,9 +1,11 @@
 //! Concurrent measurements and refreshes can share a still-held source
 //! transaction. They must never borrow an individual caller's permission.
 
+use tokio::sync::MutexGuard;
+
 use super::{
     Arc, DeviceError, Fence, HomeAssistantDevices, SavedConnection, SourceVersion, Transaction,
-    database, store, version,
+    bounded, database, store, version,
 };
 
 pub(super) struct Reservation {
@@ -21,6 +23,31 @@ impl Reservation {
 }
 
 impl HomeAssistantDevices {
+    pub(super) async fn saved(&self) -> Result<Option<SavedConnection>, DeviceError> {
+        let Some(ingress) = &self.supervisor else {
+            return store::load(&self.pool).await.map_err(database);
+        };
+        let (url, source_id, revision) = store::load_managed(&self.pool).await.map_err(database)?;
+        if url != "supervisor" {
+            return Err(DeviceError::SourceChanged);
+        }
+        Ok(Some(SavedConnection {
+            credentials: store::Connection {
+                url,
+                auth: store::Auth::Supervisor(ingress.clone()),
+            },
+            source_id,
+            revision,
+        }))
+    }
+
+    pub(super) async fn begin_probe(
+        &self,
+    ) -> Result<Option<(MutexGuard<'_, ()>, SavedConnection)>, DeviceError> {
+        let guard = bounded(async { Ok(self.probe.lock().await) }).await?;
+        Ok(bounded(self.saved()).await?.map(|saved| (guard, saved)))
+    }
+
     pub(super) async fn fence(&self, saved: &SavedConnection) -> Result<Fence, DeviceError> {
         let reservation = self.reserve(saved).await?;
         let live = self.live.clone().lock_owned().await;
