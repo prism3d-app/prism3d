@@ -2,7 +2,7 @@
 
 How a CAD design is saved, how it changes, and what the engine must provide, for [#1208](https://github.com/prism3d-app/prism3d/issues/1208). [ADR 0033](../adr/0033-browser-cad.md) holds the decisions behind it.
 
-Built so far, in `apps/cad/web/src/`: the design, formulas, commands and undo in `design/`, the `.cad` file in `package/`, and the engine in `engine/` for a rectangle, a circle, extruding, combining and rounding. Rebuilding a design's steps and the app are not.
+Built, in `apps/cad/web/src/`: the design, formulas, commands and undo in `design/`, the `.cad` file in `package/`, the engine in `engine/`, rebuilding in `build/` and the open design in `session/`. The app and the real step types are not. The tests use stand-in step types.
 
 Three parts stay separate:
 
@@ -92,7 +92,7 @@ Every size, angle and count is a formula, saved as text: `12 mm`, `wall * 2 + 0.
 
 Steps run in order. A step may use only what earlier steps made. Turning a step off skips it, so a later step cannot use what it made.
 
-`type` and `version` say how to read `input`. A built-in type is one word. A plugin's type is `<plugin>/<type>`. The feature that adds a type writes down its inputs here before building it, and gives it a new `version` when their meaning changes.
+`type` and `version` say how to read `input`. A built-in type is one word. A plugin's type is `<plugin>/<type>`. The feature that adds a type writes down its inputs here before building it, and gives it a new `version` when their meaning changes. In code, a type is its fields and a `run` function, made with `buildStep`. `run` gets the input with its formulas worked out.
 
 | Type | Feature |
 | --- | --- |
@@ -198,7 +198,7 @@ The session keeps earlier states of the design. Undo and redo move through one h
 
 ## The engine
 
-The session owns the design, applies commands, and turns each step into calls to the engine. The engine knows shapes, not steps or formulas. It:
+The [session](#the-session) turns each step into calls to the engine. The engine knows shapes, not steps or formulas. It:
 
 - extrudes an outline, joins, cuts or overlaps two bodies, and rounds edges. Each feature adds the calls its steps need
 - names every face, and carries the names through every later call. A face without a name is a fault in the engine, never a result
@@ -207,17 +207,37 @@ The session owns the design, applies commands, and turns each step into calls to
 - measures a body's volume and center. Other measuring, and exporting, come with their features
 - releases a body it is told is no longer needed
 
-A call returns new bodies and leaves the ones it was given as they were. When a shape cannot be made, it fails with `impossible` or `memory` and the items at fault, if the engine can tell. It checks its input and result first: an open outline, a length of 0 or a shape that is not a sound solid is a failure, not a body.
+A call returns new bodies and leaves the ones it was given as they were. It fails with `impossible`, and the items at fault if the engine can tell, or with `memory`. It checks its input and result first: an open outline, a length of 0 or a shape that is not a sound solid is a failure, not a body.
 
-Its own handles and numbers never leave the worker, and never enter the design, a command or a refusal. The session keeps each step's result and rebuilds from the first step that changed. A result for an older state is discarded.
+Its own handles and numbers never leave the worker, and never enter the design, a command or a refusal. The tests save the same design through the real engine and through a stand-in that gives every body, face, edge and corner another number in another order. Both files are the same.
 
-A stand-in engine with simple exact shapes implements the same interface. It is used to test the design, commands and session without the real engine.
+## The session
+
+The session holds one open design. It applies commands, keeps the undo history, and builds the newest state. It publishes a snapshot when something changes: the design and its number, the last good result, the steps that failed, and whether it is building.
+
+It keeps what each step left. The next design is built from the first step that differs, by its place in the list, its type, or its input once the formulas are worked out. A new name, or a formula that comes to the same size, builds nothing.
+
+A newer design replaces the one being built. The session looks for one between steps, about every 20 ms, and uses the steps already built that are the same in both. One engine call cannot be interrupted. A result for an older design is never shown.
+
+A step fails with one of these. It leaves what was there before it, and later steps that do not need it still run.
+
+| Reason | When |
+| --- | --- |
+| `source` | An earlier step it needs failed. It names that step |
+| `missing`, `ambiguous` | What a field points at is gone, or could be several things. It names the field |
+| `impossible` | The engine cannot make the shape. It lists the items at fault, when the engine can tell |
+
+While any step fails, the last good result stays in view.
+
+Running out of memory, or a fault in the engine or a step type, is not a failed step. The session stops building, says so and keeps the design. The next change, or a retry, starts a new engine.
+
+A step that makes a body names it after itself: `s_52de/1`. A body keeps its ID through later steps. What the pieces are called when a step leaves one body in several is settled by [#1215](https://github.com/prism3d-app/prism3d/issues/1215), whose cuts are the first that can do it. The pieces must not trade IDs when the design changes.
 
 ## Order of work
 
 1. The design, formulas, commands and undo, with the package reader and writer. No engine.
 2. The engine interface and the real engine for a rectangle, a circle, extruding, combining and rounding, with references proved on it.
-3. The stand-in engine, and the session that rebuilds a design's steps.
+3. The session that rebuilds a design's steps.
 4. The [CAD app](https://github.com/prism3d-app/prism3d/issues/34) opens a design. Each later feature adds its step types.
 
 ## Tests
@@ -227,6 +247,7 @@ A stand-in engine with simple exact shapes implements the same interface. It is 
 - A refused command, and a group with one bad command, leave the design as it was.
 - Damaged, oversized and hostile packages are refused, each with its reason.
 - A design with an unknown step opens to its last result and keeps the step's data unchanged.
-- The same commands with the stand-in engine and the real one give the same `design.json`.
+- The same commands and picks with the stand-in engine and the real one give the same `design.json`.
+- Building after a change gives the same as building from nothing.
 - After a resize, a split, a reorder or a removal, each reference finds the same item or fails. A test fails if it ever finds another.
 - Random sequences of valid commands never make a design that cannot be opened, and undoing them all returns the first one.

@@ -1,0 +1,58 @@
+import type { Field, Fields, Input } from "../design/fields";
+import type { PartReference, Reference } from "../design/references";
+import type { StepType } from "../design/step-types";
+import type { Body, Engine, Profile } from "../engine/engine";
+
+type ValueOf<F extends Field> = F extends { readonly kind: "formula" }
+  ? number
+  : F extends { readonly kind: "reference"; readonly to: readonly (infer K)[] }
+    ? Extract<Reference, { readonly kind: K }>
+    : F extends { readonly kind: "choice"; readonly from: readonly (infer C)[] }
+      ? C
+      : F extends { readonly kind: "flag" }
+        ? boolean
+        : F extends { readonly kind: "list"; readonly of: infer Item extends Field }
+          ? readonly ValueOf<Item>[]
+          : F extends { readonly kind: "group"; readonly fields: infer Inner extends Fields }
+            ? InputOf<Inner>
+            : never;
+
+/** An input with its formulas worked out, in millimetres and degrees. */
+export type InputOf<F extends Fields> = {
+  readonly [K in keyof F]: ValueOf<F[K]> | (F[K] extends { readonly optional: true } ? undefined : never);
+};
+
+/** The engine calls a step can make. What it makes on the way is let go for it. */
+export type Modeling = Pick<Engine, "extrude" | "combine" | "round" | "topology">;
+
+/** What a step can see: what the steps before it left. Asking for something that is gone fails the step. */
+export interface Site {
+  readonly step: string;
+  readonly engine: Modeling;
+  readonly bodies: ReadonlyMap<string, Body>;
+  body(reference: Extract<Reference, { readonly kind: "body" }>): Body;
+  sketch(reference: Extract<Reference, { readonly kind: "step" }>): Profile;
+  /** The body that a face, edge or corner is on, and its place in that body's topology. */
+  find(reference: PartReference): { readonly body: string; readonly index: number };
+}
+
+export interface Made {
+  /** Every body there is after this step. A new one is named after the step: `s_52de/1`. */
+  readonly bodies?: ReadonlyMap<string, Body>;
+  readonly sketch?: Profile;
+}
+
+/** A step type with how to build it. */
+export interface BuildStep extends StepType {
+  run(input: Input, site: Site): Made;
+}
+
+/** Ties what `run` is given to the fields it was checked with. */
+export function buildStep<const F extends Fields>(step: {
+  readonly type: string;
+  readonly version: number;
+  readonly fields: F;
+  run(input: InputOf<F>, site: Site): Made;
+}): BuildStep {
+  return { ...step, run: (input, site) => step.run(input as unknown as InputOf<F>, site) };
+}
