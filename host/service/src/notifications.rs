@@ -13,7 +13,9 @@ use std::time::Duration;
 use prism3d_contracts::host::notifications_v1::{
     Access, ActionId, Caller, Content, Destination, Error, Grant, Notifications, Operation, Receipt,
 };
-use prism3d_home_assistant::{Connect, Notification, Socket, load_manual_connection};
+use prism3d_home_assistant::{
+    Connect, Notification, NotificationResult, Socket, load_manual_connection,
+};
 use prism3d_host_db::{Pool, Transaction};
 use prism3d_identity::ingress::Ingress;
 use tokio::time::timeout;
@@ -163,7 +165,8 @@ impl Delivery {
             return Receipt::Failed;
         }
         match notification.send(socket, message).await {
-            Ok(()) => Receipt::Delivered,
+            Ok(NotificationResult::Accepted) => Receipt::Delivered,
+            Ok(NotificationResult::ServiceNotFound) => Receipt::Failed,
             Err(_) => Receipt::Uncertain,
         }
     }

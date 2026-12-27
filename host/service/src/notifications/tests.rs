@@ -293,6 +293,10 @@ async fn no_redirect_or_retry_on_bad_or_ambiguous_ntfy_replies() {
     let (host, grant) = fixture.register(Caller::Machines);
     for (response, expected) in [
         (StatusCode::UNAUTHORIZED.into_response(), Receipt::Failed),
+        (
+            StatusCode::TOO_MANY_REQUESTS.into_response(),
+            Receipt::Failed,
+        ),
         (Redirect::temporary("/").into_response(), Receipt::Uncertain),
         ("not JSON".into_response(), Receipt::Uncertain),
         (vec![0u8; 33000].into_response(), Receipt::Uncertain),

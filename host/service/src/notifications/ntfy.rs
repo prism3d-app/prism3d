@@ -105,7 +105,10 @@ impl Ntfy {
 
     async fn acknowledgement(&self, mut reply: reqwest::Response) -> Receipt {
         match reply.status() {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::BAD_REQUEST => {
+            StatusCode::UNAUTHORIZED
+            | StatusCode::FORBIDDEN
+            | StatusCode::BAD_REQUEST
+            | StatusCode::TOO_MANY_REQUESTS => {
                 return Receipt::Failed;
             }
             StatusCode::OK => (),

@@ -53,12 +53,21 @@ async fn socket(mut ws: WebSocket, core: Core) {
         }]}),
         Some("ping") => json!({"type":"pong","id":1}),
         Some("call_service") => {
-            let lost = command["service"] == "lost";
+            let service = command["service"].as_str().unwrap().to_owned();
             core.calls.send(command).await.unwrap();
-            if lost {
-                return;
+            match service.as_str() {
+                "lost" => return,
+                "missing" => {
+                    json!({"type":"result","id":1,"success":false,"error":{"code":"service_not_found"}})
+                }
+                "mismatched" => {
+                    json!({"type":"result","id":2,"success":false,"error":{"code":"service_not_found"}})
+                }
+                "ambiguous" => {
+                    json!({"type":"result","id":1,"success":false,"error":{"code":"unknown_error"}})
+                }
+                _ => json!({"type":"result","id":1,"success":true,"result":null}),
             }
-            json!({"type":"result","id":1,"success":true,"result":null})
         }
         _ => return,
     };
@@ -165,6 +174,40 @@ async fn manual_source_supports_only_the_saved_notification_and_reconciles_a_los
             Ok(receipt)
         );
         assert!(calls.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn only_a_correlated_service_refusal_proves_non_delivery() {
+    let db = database().await;
+    let server = settings(&db.pool, None).await;
+    promote(&db.pool).await;
+    let (core, mut calls) = core(None).await;
+    let revision = manual(&db.pool, &core).await;
+    let (grant, access) = bind(Caller::Storage);
+    let port = Delivery::new(db.pool.clone(), access, None, None);
+    for (service, expected) in [
+        ("missing", Receipt::Failed),
+        ("mismatched", Receipt::Uncertain),
+        ("ambiguous", Receipt::Uncertain),
+    ] {
+        let draft = add(revision, Some(&format!("notify.{service}")));
+        assert_eq!(edit(&server, draft).await, StatusCode::NO_CONTENT);
+        let row = &overview(&server).await["destinations"][0];
+        let destination = target(row);
+        let action = Uuid::new_v4().into();
+        assert_eq!(
+            port.deliver(&grant, action, destination, Content::LowSpace)
+                .await,
+            Ok(expected)
+        );
+        assert_eq!(
+            port.receipt(&grant, action, destination).await,
+            Ok(Some(expected))
+        );
+        assert_eq!(calls.try_recv().unwrap()["service"], service);
+        let remove = json!({"action":"remove","id":row["id"],"revision":row["revision"]});
+        assert_eq!(edit(&server, remove).await, StatusCode::NO_CONTENT);
     }
 }
 

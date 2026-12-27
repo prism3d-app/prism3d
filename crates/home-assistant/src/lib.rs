@@ -28,7 +28,9 @@ use error::{ApiError, ApiResult, internal};
 pub use monitor::HomeAssistantMonitor;
 #[cfg(test)]
 use observations::current_readings;
-pub use prism3d_home_assistant_protocol::client::notifications::Notification;
+pub use prism3d_home_assistant_protocol::client::notifications::{
+    Notification, NotificationResult,
+};
 pub use prism3d_home_assistant_protocol::client::{Connect, Error as ProviderError, Socket};
 pub use store::{SavedConnection, load as load_manual_connection};
 
