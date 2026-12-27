@@ -72,7 +72,7 @@ export class ManualImport {
         event.preventDefault();
         this.submit(options, listing);
       }}>
-      <p>Choose a completed 3MF and its listing.</p>
+      <p>Choose a completed 3MF and its listing. Anyone signed into this workspace can open and edit the saved project.</p>
       ${this.location.render(Boolean(this.save.pinned), this.save.pinned?.location)}
       <fieldset class=${intakeClass("content")} ?disabled=${Boolean(this.save.pinned) || changed}>
         ${this.file(library)}

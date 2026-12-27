@@ -59,13 +59,14 @@ async fn rules_inherit_by_kind_and_reject_stale_invalid_and_unauthorized_changes
     let mut unknown = stale.clone();
     unknown["kind"] = json!("unknown");
     case.put(POLICIES, unknown, 422).await;
-    let reader = lineage::add_reader(&case).await;
     let denied = case
-        .json_request(reader, Method::PUT, POLICIES, stale.clone())
+        .api
+        .project_request(Method::PUT, case.id, POLICIES)
+        .json(&stale)
         .send()
         .await
         .unwrap();
-    response_json(denied, 404).await;
+    response_json(denied, 401).await;
     for (key, value) in [
         ("amount", json!(0)),
         ("minutes", json!(1441)),
@@ -276,14 +277,13 @@ async fn retention_preview_respects_pins_and_inputs_and_never_drops_downloads() 
     assert_eq!(revisions[1]["retention"], "outside");
     assert_eq!(revisions[2]["retention"], "protected");
     let path = format!("revisions/{middle}/pin");
-    let reader = lineage::add_reader(&case).await;
-    let denied = case
+    let reader = Uuid::new_v4();
+    let saved = case
         .json_request(reader, Method::PUT, &path, json!({"pinned":true}))
         .send()
         .await
         .unwrap();
-    response_json(denied, 404).await;
-    case.put(&path, json!({"pinned":true}), 200).await;
+    assert_eq!(response_json(saved, 200).await, json!({"pinned":true}));
     let pinned = case.files(reader).await;
     let revision = &file(&pinned, &base["file_id"])["revisions"][1];
     assert_eq!(revision["pinned"], true);

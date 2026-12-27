@@ -4,6 +4,7 @@ import { restartWorkshopOwner } from "./owner-database";
 import { joinWorkshop } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
 import { expectProductionPlaceholder } from "./production-placeholder";
+import { clipFile, importClip } from "./projects-owner-files";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings";
 import { releaseManifest } from "./release-document";
@@ -68,6 +69,25 @@ test("one Host sign-in returns to a Library bookmark and opens the installed Wor
     await expect(link).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("main").getByRole("heading", { name: heading, exact: true })).toBeVisible();
   }
+});
+
+admitted("Workshop Help can link a Member to Settings without exposing Capture", async ({ page: admin, visitor }) => {
+  const probes: string[] = [];
+  visitor.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/settings/capture")) probes.push(path);
+  });
+  await joinWorkshop(admin, visitor, "Robin", "/help/settings/capture");
+  await expect(visitor.getByRole("article")).toBeVisible();
+  const open = visitor.getByRole("link", { name: "Open Settings →" });
+  await expect(open).toHaveAttribute("href", "/settings#capture");
+  await open.press("Enter");
+  await expect(visitor).toHaveURL("/settings#capture");
+  const categories = visitor.getByRole("navigation", { name: "Settings categories" });
+  await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  await expect(categories.getByRole("link", { name: "Capture" })).toHaveCount(0);
+  await expect(visitor.locator("settings-capture")).toHaveCount(0);
+  expect(probes).toEqual([]);
 });
 
 admitted("one failed Help publication leaves the other installed groups readable", async ({ page }) => {
@@ -183,6 +203,48 @@ admitted(
     expect(await readSettings(admin, path)).toMatchObject({
       communities: expect.not.arrayContaining([expect.objectContaining({ domain: community.domain })]),
     });
+  },
+);
+
+admitted(
+  "the bundled proxy requires a current profile for shared Library downloads and saves",
+  async ({ page: admin, visitor }) => {
+    const title = "Copperpetal clamp";
+    const source = await importClip(admin, "copperpetal.3mf", title);
+    const detail = new URL(admin.url()).pathname;
+    const href = await admin.getByRole("link", { name: "Download original", exact: true }).getAttribute("href");
+    if (!href) throw new Error("Missing the exact original link");
+    const revision = required(href.split("/").at(-2), "the original revision ID");
+    const read = () => visitor.request.get(href, { maxRedirects: 0 });
+    const upload = {
+      maxRedirects: 0,
+      headers: { "X-Prism3D-Upload": "1" },
+      multipart: {
+        save_id: "023880e2-487d-417f-b0d7-99ff049e8258",
+        parent_revision_id: revision,
+        file: clipFile("copperpetal-wide.3mf"),
+      },
+    };
+    const save = () => visitor.request.post(`/api/projects${detail}/files`, upload);
+    expect((await read()).status()).toBe(401);
+    expect((await save()).status()).toBe(401);
+
+    // This invites the person to the Workshop, not to this project.
+    const { profile, version } = await joinWorkshop(admin, visitor, "Aster Mallow", detail);
+    await expect(visitor.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    const original = await read();
+    expect(original.status()).toBe(200);
+    expect(await original.body()).toEqual(source.buffer);
+    expect((await save()).status()).toBe(201);
+    await visitor.goto("about:blank");
+
+    const suspended = await admin.request.put(`/api/people/${profile}/access`, {
+      data: { role: "suspended", version },
+    });
+    expect(suspended.status()).toBe(204);
+    // These are new calls through the same browser session, not requests already in flight.
+    expect((await read()).status()).toBe(401);
+    expect((await save()).status()).toBe(401);
   },
 );
 

@@ -71,14 +71,14 @@ impl Layers {
 
 async fn read(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Target,
 ) -> Result<Json<Snapshot>, ApiError> {
     let scope = scope(path)?;
-    // The permission check and policy layers must see the same snapshot.
+    // Project existence and policy layers must see the same snapshot.
     let mut tx = state.pool.read().await?;
     if let Scope::Project(id) = scope {
-        store::writer_location(&mut tx, profile.0, id, false).await?;
+        store::writer_location(&mut tx, id, false).await?;
     }
     Ok(Layers::load(&mut tx, scope).await?.snapshot())
 }
@@ -115,7 +115,7 @@ impl Rule {
 
 async fn write(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Target,
     body: Result<Json<Update>, JsonRejection>,
 ) -> Result<Json<Snapshot>, ApiError> {
@@ -124,7 +124,7 @@ async fn write(
         body.map_err(|_rejection| ApiError::invalid("Send a valid revision policy."))?;
     update.validate()?;
     let mut tx = match scope {
-        Scope::Project(id) => store::lock_writer(&state.pool, profile.0, id).await?,
+        Scope::Project(id) => store::lock_writer(&state.pool, id).await?,
         _ => state.pool.begin().await?,
     };
     settings::lock(&mut tx).await?;
@@ -232,14 +232,14 @@ async fn pin_artifact(
 
 async fn pin(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<Pin>, JsonRejection>,
 ) -> Result<Json<Pin>, ApiError> {
     let Path((id, revision)) = path.map_err(|_rejection| ApiError::not_found())?;
     let Json(pin) =
         body.map_err(|_rejection| ApiError::invalid("Choose whether to pin this revision."))?;
-    let mut tx = store::lock_writer(&state.pool, profile.0, id).await?;
+    let mut tx = store::lock_writer(&state.pool, id).await?;
     const REVISIONS: &str = "project_file_revisions";
     const FILES: &str = "project_files";
     let query = Query::update()

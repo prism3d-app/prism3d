@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { button, fits } from "./capture";
 import { openSettings, retentionOptions } from "./fixture";
 
 const device = {
@@ -72,14 +73,6 @@ async function start(page: Page, conflict = false) {
   const unexpected = await openSettings(page, "admin", "capture");
   await page.getByRole("link", { name: "Capture" }).press("Enter");
   return { saves, previews, unexpected };
-}
-
-function button(page: Page, name: string) {
-  return page.getByRole("button", { name, exact: true });
-}
-
-async function fits(page: Page) {
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 
 for (const width of [1280, 390]) {

@@ -50,18 +50,39 @@ async fn branch_keeps_the_fork_and_sibling_but_drops_a_repeated_payload_only_onc
         inspect(uuid(&case.imported["revision_id"])).await,
         Err(Error::NotFound)
     ));
-    assert_eq!(case.files(case.writer).await, before);
-    let reader = lineage::add_reader(&case).await;
+    let peer = Uuid::new_v4();
+    assert_eq!(
+        impact(preview(case.api.pool(), peer, branch(tip)).await.unwrap()),
+        (6, 4)
+    );
     assert!(matches!(
-        preview(case.api.pool(), reader, branch(tip)).await,
+        inspect(Uuid::new_v4()).await,
         Err(Error::NotFound)
     ));
-    blocked(
-        preview(case.api.pool(), case.writer, Removal::Project(case.id))
-            .await
-            .unwrap(),
-        &[Blocker::OtherMembers],
-    );
+    assert_eq!(case.files(case.writer).await, before);
+}
+
+#[tokio::test]
+async fn whole_project_removal_is_blocked_even_for_the_importing_profile() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    for profile in [case.writer, Uuid::new_v4()] {
+        blocked(
+            preview(case.api.pool(), profile, Removal::Project(case.id))
+                .await
+                .unwrap(),
+            &[Blocker::SharedProject],
+        );
+    }
+    assert!(matches!(
+        preview(
+            case.api.pool(),
+            case.writer,
+            Removal::Project(Uuid::new_v4())
+        )
+        .await,
+        Err(Error::NotFound)
+    ));
 }
 
 #[tokio::test]
@@ -132,7 +153,7 @@ async fn a_branch_is_blocked_by_protection_anywhere_in_its_tail_not_on_the_trunk
         preview(case.api.pool(), case.writer, Removal::Project(case.id))
             .await
             .unwrap(),
-        &[Blocker::Pinned, Blocker::Snapshot],
+        &[Blocker::SharedProject, Blocker::Pinned, Blocker::Snapshot],
     );
 }
 
@@ -170,29 +191,46 @@ async fn production_and_late_history_protect_the_whole_selection() {
         preview(pool, case.writer, Removal::Project(case.id))
             .await
             .unwrap(),
-        &[Blocker::RecordedPrint],
+        &[Blocker::SharedProject, Blocker::RecordedPrint],
     );
 }
 
 #[tokio::test]
-async fn whole_project_impact_tracks_current_locations_and_preserves_downloads() {
+async fn branch_removal_impact_tracks_current_locations_and_preserves_downloads() {
     let storage = Rustfs::start().await;
     let case = moves::LibraryMove::start(&storage, &storage.server.endpoint).await;
     let project = project_id(&case.project);
     let pool = case.api.pool();
-    let inspect = || preview(pool, case.writer, Removal::Project(project));
-    let other = Uuid::new_v4();
-    let copy = form(Uuid::new_v4(), "Private", SOURCE, fixture());
-    response_json(case.api.import(other, copy).await, 201).await;
-    let all = accounting_size(&case).await;
-    assert_eq!(impact(inspect().await.unwrap()), (all, 0));
-    assert!(matches!(
-        preview(pool, other, Removal::Project(project)).await,
-        Err(Error::NotFound)
-    ));
+    let root = response_json(case.save_step(Uuid::new_v4(), None, b"base").await, 201).await;
+    let tip = response_json(
+        case.save_step(Uuid::new_v4(), Some(&root), b"shared").await,
+        201,
+    )
+    .await;
+    let target = Removal::Branch {
+        project,
+        tip: uuid(&tip["revision_id"]),
+    };
+    let inspect = || preview(pool, case.writer, target);
+
+    let peer = Uuid::new_v4();
+    let form = form(Uuid::new_v4(), "Other project", SOURCE, fixture());
+    let other = response_json(case.api.import(peer, form).await, 201).await;
+    let response = case
+        .api
+        .project_request(reqwest::Method::POST, project_id(&other), "files")
+        .header("X-Prism3D-Profile", peer.to_string())
+        .header("X-Prism3D-Upload", "1")
+        .multipart(upload(Uuid::new_v4(), "copy.step", b"shared", None))
+        .send()
+        .await
+        .unwrap();
+    response_json(response, 201).await;
+    assert_eq!(impact(inspect().await.unwrap()), (6, 0));
+
     case.move_to(case.writer, &case.project, &case.archive, 200)
         .await;
-    assert_eq!(impact(inspect().await.unwrap()), (0, all));
+    assert_eq!(impact(inspect().await.unwrap()), (0, 6));
     originals::assert_bytes(&case.api, case.writer, &case.project, &fixture()).await;
     owner_sql!(
         pool,
@@ -203,11 +241,4 @@ async fn whole_project_impact_tracks_current_locations_and_preserves_downloads()
     )
     .unwrap();
     assert!(matches!(inspect().await, Err(Error::Invalid)));
-}
-
-async fn accounting_size(case: &moves::LibraryMove) -> u64 {
-    project_service::accounting::location(case.api.pool(), uuid(&case.project["location_id"]))
-        .await
-        .unwrap()
-        .payload_bytes
 }

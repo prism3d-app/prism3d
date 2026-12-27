@@ -26,12 +26,12 @@ fn unsupported() -> ApiError {
 
 pub(super) async fn preview(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
 ) -> Result<Response, ApiError> {
     let Path((project, revision)) = path.map_err(|_rejection| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
-    let saved = store::revision(&state.pool, profile.0, project, revision)
+    let saved = store::revision(&state.pool, project, revision)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let manifest = saved.manifest.ok_or_else(unsupported)?;

@@ -2,6 +2,7 @@
 
 mod evaluate;
 mod input;
+pub mod jobs;
 pub mod ports;
 pub mod readings;
 mod recovery;

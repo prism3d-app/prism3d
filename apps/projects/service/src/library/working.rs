@@ -78,11 +78,11 @@ struct DirectoryReceipt {
 
 pub(super) async fn status(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: ProjectPath,
 ) -> Result<Json<Status>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
-    let query = project_receipt(id, profile.0, JoinType::LeftJoin)
+    let query = project_receipt(id, JoinType::LeftJoin)
         .columns([
             ("p", "title"),
             ("p", "location_id"),
@@ -120,11 +120,11 @@ pub(super) async fn status(
 
 pub(super) async fn download(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: ProjectPath,
 ) -> Result<Response, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
-    let query = project_receipt(id, profile.0, JoinType::InnerJoin)
+    let query = project_receipt(id, JoinType::InnerJoin)
         .column(("w", "manifest"))
         .take();
     let bytes: Vec<u8> = query_pool!(&state.pool, query, query_scalar_with, fetch_optional)?
@@ -143,15 +143,9 @@ pub(super) async fn download(
         .into_response())
 }
 
-fn project_receipt(id: Uuid, profile: Uuid, directory_join: JoinType) -> SelectStatement {
+fn project_receipt(id: Uuid, directory_join: JoinType) -> SelectStatement {
     Query::select()
         .from_as("projects", "p")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_members",
-            "m",
-            Expr::col(("m", "project_id")).equals(("p", "id")),
-        )
         .join_as(
             directory_join,
             DIRECTORIES,
@@ -161,7 +155,6 @@ fn project_receipt(id: Uuid, profile: Uuid, directory_join: JoinType) -> SelectS
                 .and(Expr::col(("w", "location_revision")).equals(("p", "location_revision"))),
         )
         .and_where(Expr::col(("p", "id")).eq(id))
-        .and_where(Expr::col(("m", "profile_id")).eq(profile))
         .take()
 }
 
@@ -176,13 +169,13 @@ pub(super) async fn prepare(
     Json(_): Json<Prepare>,
 ) -> Result<Json<Status>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
-    store::writer_location(&state.pool, profile.0, id, false).await?;
-    refresh(&state, id, Some(profile.0), None, None).await?;
+    store::writer_location(&state.pool, id, false).await?;
+    refresh(&state, id, None, None).await?;
     status(State(state), profile, Ok(Path(id))).await
 }
 
 /// Mark the authoritative write and its publication obligation together.
-/// Never hold a project, membership or settings edit lock during a copy.
+/// Never hold a project or settings edit lock during a copy.
 pub(super) async fn commit(
     state: &Library,
     mut tx: Transaction<'_>,
@@ -214,7 +207,7 @@ pub(super) async fn refresh_committed(
     lease: Option<Lease>,
     incoming: Incoming,
 ) {
-    if let Err(error) = refresh(state, id, None, lease, incoming).await {
+    if let Err(error) = refresh(state, id, lease, incoming).await {
         tracing::warn!(
             status = error.0.as_u16(),
             "Working directory update pending"
@@ -225,7 +218,6 @@ pub(super) async fn refresh_committed(
 async fn refresh(
     state: &Library,
     id: Uuid,
-    writer: Option<Uuid>,
     lease: Option<Lease>,
     incoming: Incoming,
 ) -> Result<(), ApiError> {
@@ -234,7 +226,7 @@ async fn refresh(
         None => state.begin_transfer()?,
     };
     // Keep remote publication off every caller's request stack.
-    let work = Box::pin(publish(state, id, writer, lease, incoming));
+    let work = Box::pin(publish(state, id, lease, incoming));
     timeout(STORAGE_TIMEOUT, work)
         .await
         .map_err(ApiError::storage_cause(
@@ -264,7 +256,7 @@ impl Working {
 
     async fn load(tx: &mut Transaction<'_>, id: Uuid) -> Result<Self, ApiError> {
         let query = queries::working_record(tx.engine(), id);
-        Ok(query_tx!(tx, query, query_as_with, fetch_one)?)
+        query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)
     }
 
     async fn check_current(&self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
@@ -277,7 +269,8 @@ impl Working {
             .from("projects")
             .and_where(Expr::col("id").eq(self.id))
             .take();
-        let current: bool = query_tx!(tx, query, query_scalar_with, fetch_one)?;
+        let current: bool = query_tx!(tx, query, query_scalar_with, fetch_optional)?
+            .ok_or_else(ApiError::not_found)?;
         if !current {
             return Err(ApiError(
                 StatusCode::CONFLICT,
@@ -321,7 +314,6 @@ struct Publication<'a> {
 async fn publish(
     state: &Library,
     id: Uuid,
-    writer: Option<Uuid>,
     lease: Lease,
     incoming: Incoming,
 ) -> Result<(), ApiError> {
@@ -329,9 +321,6 @@ async fn publish(
     let mut tx = state.pool.begin().await?;
     lock_publisher(&mut tx, id).await?;
     let work = Working::load(&mut tx, id).await?;
-    if let Some(profile) = writer {
-        store::writer_location(&mut tx, profile, id, false).await?;
-    }
     if work.ready {
         return Ok(());
     }

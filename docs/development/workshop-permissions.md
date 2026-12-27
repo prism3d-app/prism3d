@@ -18,7 +18,7 @@ In **Settings → People**, Admins can invite Members and change access. `PUT /a
 | Guest | View Filament | Browse the catalog and actual workshop inventory, including counts, spools, remaining weights, locations, drying records and stock history. No inventory changes or imports. |
 | Member | Personal settings | Own fleet and camera preferences, passkeys, device enrollment, linked identities, AI model choices and personal connections. No access to another profile's settings. |
 | Member | View production | View shared Production Queue status in Workspace. No access to other people's private designs, notes or files. |
-| Member | Prepare | My Designs, Discover, Library, CAD, slicing, snapshots, pins and project policies. Projects still enforces ownership, membership, location and Inbox access. |
+| Member | Prepare | My Designs, Discover, Library, CAD, slicing, snapshots, pins and project policies. Projects are shared; Projects still enforces personal data, location and Inbox access. |
 | Member | Queue own work | Submit an exact authorized input, choose or change a compatible printer, edit quantities, hold, release or cancel one's own pending work before it is claimed. Manage one's own upload-only credentials. |
 | Member | Print | Confirm bed clearance and start one's own eligible plate. Use printer controls including pause, resume, stop, light, heaters, fans, air duct, jog and home on authorized printers. Respect other people's active jobs and existing device safety checks. |
 | Member | Maintain inventory | Update shared stock, tags, locations, drying records, weights, labels, purchases and imports. No equipment configuration or physical actuation. |
@@ -38,6 +38,34 @@ Only Admins can issue, list or revoke [streaming overlay links](README.md#stream
 Only Admins can open [plate checks](README.md#advisory-plate-checks), capture or inspect reference photos, edit a detection area, request a manual comparison, opt a printer into automatic checks or see its preparation advisory on the fleet. An authorized submitter's internal Production bed review can return a camera advisory when enabled, never the photos or calibration. No result confers clearance or start permission.
 
 Only Admins can configure [timelapses](README.md#timelapses), inspect recordings, review a Bambu file, play or download video, edit, cancel, retry and delete. These are saved workshop camera records, not live monitoring. An open workshop, a printer assignment or an overlay token grants no access to them.
+
+## Workspace Library access
+
+See [ADR 0023](../adr/0023-project-app.md#workspace-library-access-transition) for why this
+[alpha change](https://github.com/prism3d-app/prism3d/issues/1300) starts with a fresh
+Library instead of opening a previously restricted Library under the new rules.
+
+| Caller | Shared Library projects | Separate checks |
+| --- | --- | --- |
+| Active Member | List, read, download and edit every project, including files, revisions and snapshots. | Existing edit locks, storage rules and stale-write checks still apply. No shared storage administration. |
+| Active Admin | Same project access as a Member. | Can administer shared storage and workshop policies under the Admin grant, not impersonate another profile or read their private data. |
+| Guest, including in an open workshop | No project data or actions, including via direct requests. | Protected pages offer sign-in; protected APIs refuse the request. |
+| Signed out, suspended, removed or using a revoked session | No authenticated Library access. | A new session requires a currently active profile. A bookmark, open tab, cached result or old session does not confer access. |
+| Standalone Workspace | Same project access for a Member or Admin verified by its own host. | Keep the service listener private; the host authenticates each request and supplies a single verified profile and role. No printer or Production grant is implied. |
+
+For every request, the Host verifies admission before forwarding the request to Projects.
+No project membership or browser-supplied profile ID is an access grant. This is
+request-time admission: revocation denies the next request; it does not recall bytes
+already sent or cancel a request the Host already admitted. The private Production input
+contract still rechecks its own current grants. On sign-out or profile change, clear
+protected views and reject late results from the previous profile. Apply the same project
+rule to listings, direct links, file and snapshot downloads, and mutations.
+
+Sharing the Library does not share another profile's My Designs records, resume points,
+credentials or print uploads. Only that profile can open them. The redesigned notes flow
+will allow authors to share individual notes without sharing other personal data.
+Printer control and dispatch still require their own grants, even for a file everyone
+can edit.
 
 ## Printing without an approval step
 
@@ -89,7 +117,7 @@ Filament allows only designated monitoring reads for guests, omits purchase deta
 
 Mirror current capabilities in navigation, Settings and controls. Refresh them on sign-in, sign-out and account or grant changes. Clear private views and cached data when the profile changes. An open tab, a bookmarked settings URL and a forged request must all get the same decision.
 
-**Standalone Projects** uses its host's trusted identity and administrative boundary, not a printer-service dependency. The host must protect page and API requests and forward one verified profile. Shared storage settings and workshop/location policies also require exactly one `admin` role. This does not grant access to another profile's designs, projects or staged files. The standalone web build does not implement sign-in.
+**Standalone Projects** uses its host's trusted identity and administrative boundary, not a printer-service dependency. The host must protect page and API requests and forward one verified profile. Shared storage settings and workshop/location policies also require exactly one `admin` role. That role does not grant access to another profile's personal designs or staged files. The standalone web build does not implement sign-in.
 
 **[Standalone Filament](../../deploy/alpha/filament-standalone.md)** mounts the same sign-in host on its own [Host database](../../host/service/migrations/README.md). A fresh install starts with no profiles, credentials or Admin nomination. Only the setup code and a verified credential create the first Admin. Bundled Filament uses the Workshop Host.
 
@@ -162,3 +190,7 @@ Use disposable Postgres, simulated providers and printer fixtures. Test the real
 - Race setup, two last-admin changes, revocation during credential enrollment, and a role change during dispatch. Check stale sessions, forged headers, conflicting profile IDs, revoked tokens and replayed codes.
 - Upgrade empty, single-profile and multi-profile installations, including missing provider access, a changed nomination and interrupted startup. Verify recovery, rollback and restart without changing grants or exposing private data.
 - Check both directions of the file boundary: project write access cannot bypass printer restrictions, and an Admin cannot download a private submission by virtue of their role. Exercise bundled and standalone deployments and verify that integration credentials cannot become a human session.
+- For the shared Library, exercise fresh startup and refusal of a populated, previously
+  restricted Library on both Projects database engines. Verify that My Designs doesn't
+  become project data. Use two active profiles and a guest in each release; revoke an
+  active session and retry the same direct reads and writes.

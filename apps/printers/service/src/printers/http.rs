@@ -284,8 +284,8 @@ async fn apply_edit(
     connection: &store::Connection,
 ) -> ApiResult<()> {
     let restart_as = changes.restart_as;
-    let _history = if restart_as.is_some() {
-        Some(state.sessions.history_fence(id).await)
+    let _binding = if restart_as.is_some() {
+        Some(state.sessions.rebinding(id).await)
     } else {
         None
     };
@@ -357,7 +357,7 @@ async fn remove(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
-    let _history = state.sessions.history_fence(id).await;
+    let _binding = state.sessions.rebinding(id).await;
     let _gate = state.sessions.configuration().lock().await;
     let (tx, _grant) = state.admin_write(&headers).await?;
     let removed = store::remove(tx, id)

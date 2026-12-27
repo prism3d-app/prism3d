@@ -42,12 +42,47 @@ impl Identity for Editor {
     }
 }
 
-enum Storage {
+pub(super) enum Storage {
     Sqlite(tempfile::TempDir),
     Postgres(test_support::Postgres),
 }
 
 impl Storage {
+    pub async fn new(db: &common::Database) -> Self {
+        match db.pool.engine() {
+            Engine::Sqlite => Self::Sqlite(tempfile::tempdir().unwrap()),
+            Engine::Postgres => Self::Postgres(test_support::postgres().await),
+        }
+    }
+
+    /// Mount Settings on the actual poll recipient instead of using Editor.
+    pub async fn serve_with_capture(&self, db: &common::Database) -> common::App {
+        let owner = self.open().await;
+        let provider = common::test_provider();
+        let cookie = common::admin_cookie(&db.host_pool, provider.id).await;
+        let options = common::Options {
+            providers: vec![provider],
+            ..Default::default()
+        };
+        common::serve_with_bindings(
+            db,
+            options,
+            Some(cookie),
+            async |identity, sessions, routes| {
+                let (issuer, access) = bind_reader(ResourceOwner::Machines);
+                let port = owner
+                    .printer_history(access, identity, NonZeroU16::MIN, GraphPolicy::default())
+                    .await
+                    .unwrap();
+                *sessions = sessions.clone().with_history(issuer, port.clone());
+                *routes = Arc::new(move |state, _| {
+                    prism3d_host::capture::local_routes(state.identity.clone(), Some(port.clone()))
+                });
+            },
+        )
+        .await
+    }
+
     async fn open(&self) -> Arc<Observations> {
         let history = History {
             installation: Uuid::from_u128(1).into(),
@@ -103,10 +138,7 @@ impl Workshop {
 
     async fn start(schedule: Schedule, catalog: Option<Arc<dyn Catalog>>) -> Self {
         let db = common::database().await;
-        let storage = match db.pool.engine() {
-            Engine::Sqlite => Storage::Sqlite(tempfile::tempdir().unwrap()),
-            Engine::Postgres => Storage::Postgres(test_support::postgres().await),
-        };
+        let storage = Storage::new(&db).await;
         let mut owner = storage.open().await;
         if let Some(catalog) = catalog {
             owner = Arc::new(

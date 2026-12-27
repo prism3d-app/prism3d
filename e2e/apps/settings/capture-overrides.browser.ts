@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { button, fits } from "./capture";
 import { openSettings, retentionOptions } from "./fixture";
 
 const device = { device: "meter", source: "bench", generation: "new" };
@@ -74,16 +75,8 @@ const active = "Device meter · Source bench · Generation new";
 const retiredLabel = "Device meter · Source bench · Generation old";
 const firstLabel = "power · Channel 00533003-26f6-4f73-a73a-c12ed82bdadd";
 
-function button(page: Page, name: string) {
-  return page.getByRole("button", { name, exact: true });
-}
-
 function first(page: Page) {
   return page.getByRole("group", { name: firstLabel });
-}
-
-async function fits(page: Page) {
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 
 async function open(page: Page, width: number) {

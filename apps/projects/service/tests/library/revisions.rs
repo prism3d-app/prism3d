@@ -34,9 +34,13 @@ impl Library {
     }
 
     pub(super) async fn save(&self, form: Form, status: u16) -> Value {
+        self.save_as(self.writer, form, status).await
+    }
+
+    async fn save_as(&self, profile: Uuid, form: Form, status: u16) -> Value {
         let response = self
             .post(self.id, form)
-            .header("X-Prism3D-Profile", self.writer.to_string())
+            .header("X-Prism3D-Profile", profile.to_string())
             .header("X-Prism3D-Upload", "1")
             .send()
             .await
@@ -413,81 +417,67 @@ async fn invalid_or_unauthorized_saves_leave_the_history_unchanged() {
     ] {
         case.save(invalid, 422).await;
     }
-    assert_access(&case, parent, project_id(&other)).await;
+    let editor = Uuid::new_v4();
+    assert_shared_reads(&case, parent, project_id(&other), editor).await;
+    assert_rejected_writes(&case, parent, project_id(&other), editor).await;
     assert_eq!(case.files(case.writer).await, before);
     case.save(upload(save_id, "fixed.FCStd", CAD, Some(parent)), 201)
         .await;
+    let saved = case
+        .save_as(
+            editor,
+            upload(save_id, "part.FCStd", CAD, Some(parent)),
+            201,
+        )
+        .await;
+    assert_eq!(saved["file_id"], root["file_id"]);
+    let history = case.files(case.writer).await;
+    let revisions = file(&history, &root["file_id"])["revisions"]
+        .as_array()
+        .unwrap();
+    assert_eq!(revisions.len(), 3);
+    let edit = &revisions[2];
+    assert_eq!(edit["id"], saved["revision_id"]);
+    assert_eq!(edit["parent_revision_id"], root["revision_id"]);
+    assert_eq!(edit["saved_by"], json!(editor));
 }
 
-async fn assert_access(case: &Library, revision: Uuid, other: Uuid) {
-    let reader = Uuid::new_v4();
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query(
-            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
-        )
-        .bind(case.id)
-        .bind(reader),
-        execute
-    )
-    .unwrap();
+async fn assert_shared_reads(case: &Library, revision: Uuid, other: Uuid, reader: Uuid) {
     let detail = case.api.get(&format!("/{}", case.id), Some(reader)).await;
-    assert_eq!(response_json(detail, 200).await["can_move"], false);
+    let detail = response_json(detail, 200).await;
+    assert_eq!(project_id(&detail), case.id);
+    assert_eq!(detail["can_move"], true);
     assert_eq!(case.files(reader).await, case.files(case.writer).await);
-    let stranger = Uuid::new_v4();
     let unknown = Uuid::new_v4();
     let path = format!("/{}/files", case.id);
     response_json(case.api.get(&path, None).await, 401).await;
-    response_json(case.api.get(&path, Some(stranger)).await, 404).await;
     let missing = case
         .api
-        .get(&format!("/{unknown}/files"), Some(case.writer))
+        .get(&format!("/{unknown}/files"), Some(reader))
         .await;
     response_json(missing, 404).await;
-    assert_private_downloads(case, revision, other, reader, stranger).await;
-    assert_write_access(case, revision, reader, stranger, unknown).await;
-}
-
-async fn assert_private_downloads(
-    case: &Library,
-    revision: Uuid,
-    other: Uuid,
-    reader: Uuid,
-    stranger: Uuid,
-) {
     for route in ["download", "original"] {
         let path = format!("/{}/revisions/{revision}/{route}", case.id);
         response_json(case.api.get(&path, None).await, 401).await;
-        response_json(case.api.get(&path, Some(stranger)).await, 404).await;
         let wrong = format!("/{other}/revisions/{revision}/{route}");
-        response_json(case.api.get(&wrong, Some(case.writer)).await, 404).await;
+        response_json(case.api.get(&wrong, Some(reader)).await, 404).await;
         let response = case.api.get(&path, Some(reader)).await;
         assert_attachment(response, "part.FCStd", CAD).await;
     }
 }
 
-async fn assert_write_access(
-    case: &Library,
-    revision: Uuid,
-    reader: Uuid,
-    stranger: Uuid,
-    unknown: Uuid,
-) {
+async fn assert_rejected_writes(case: &Library, revision: Uuid, other: Uuid, editor: Uuid) {
     let save = || upload(Uuid::new_v4(), "part.FCStd", CAD, Some(revision));
     let anonymous = case.post(case.id, save()).header("X-Prism3D-Upload", "1");
     response_json(anonymous.send().await.unwrap(), 401).await;
     let unmarked = case
         .post(case.id, save())
-        .header("X-Prism3D-Profile", case.writer.to_string());
+        .header("X-Prism3D-Profile", editor.to_string());
     response_json(unmarked.send().await.unwrap(), 403).await;
-    for (id, profile) in [
-        (case.id, reader),
-        (case.id, stranger),
-        (unknown, case.writer),
-    ] {
+    for id in [other, Uuid::new_v4()] {
         let response = case
             .post(id, save())
-            .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Profile", editor.to_string())
             .header("X-Prism3D-Upload", "1")
             .send()
             .await

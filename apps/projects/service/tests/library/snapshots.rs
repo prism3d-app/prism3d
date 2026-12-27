@@ -195,7 +195,7 @@ async fn retries_name_one_generation_and_release_never_recaptures_the_files() {
 }
 
 #[tokio::test]
-async fn restored_history_omits_sibling_branches_and_rechecks_access_on_retry() {
+async fn restore_retries_keep_the_same_copy_without_sibling_branches() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let parent = Some(uuid(&case.imported["revision_id"]));
@@ -225,30 +225,7 @@ async fn restored_history_omits_sibling_branches_and_rechecks_access_on_retry() 
     let other = post(&case, "snapshots", &snapshot(&history, "Other"), 201).await;
     let other_path = format!("snapshots/{}/restore", uuid(&other["id"]));
     post(&case, &other_path, &request, 409).await;
-    for access in ["read", "write"] {
-        owner_sql!(
-            case.api.pool(),
-            sqlx::query("update project_members set access=$2 where project_id=$1")
-                .bind(case.id)
-                .bind(access),
-            execute
-        )
-        .unwrap();
-        post(
-            &case,
-            &path,
-            &request,
-            if access == "read" { 404 } else { 200 },
-        )
-        .await;
-    }
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query("delete from project_members where project_id=$1").bind(copy),
-        execute
-    )
-    .unwrap();
-    post(&case, &path, &request, 404).await;
+    assert_eq!(post(&case, &path, &request, 200).await, receipt);
 }
 
 #[tokio::test]
@@ -279,40 +256,54 @@ async fn invalid_snapshot_and_restore_requests_leave_no_extra_records() {
 }
 
 #[tokio::test]
-async fn readers_can_inspect_but_only_writers_can_create_release_or_restore() {
+async fn another_workspace_profile_can_inspect_capture_release_and_restore() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
-    let reader = lineage::add_reader(&case).await;
-    let history = case.files(reader).await;
-    let summary = post(&case, "snapshots", &snapshot(&history, "Draft"), 201).await;
-    let path = format!("snapshots/{}", uuid(&summary["id"]));
-    let detail = get(&case, &path).await;
-    let outsider = Uuid::new_v4();
+    let peer = Uuid::new_v4();
+    let history = case.files(peer).await;
+    let draft = post(&case, "snapshots", &snapshot(&history, "Draft"), 201).await;
+    let path = format!("snapshots/{}", uuid(&draft["id"]));
     for (route, expected) in [
-        ("snapshots", json!({"snapshots": [summary]})),
-        (&path, detail),
+        ("snapshots", json!({"snapshots": [draft]})),
+        (&path, get(&case, &path).await),
     ] {
         let url = format!("/{}/{route}", case.id);
         assert_eq!(
-            response_json(case.api.get(&url, Some(reader)).await, 200).await,
+            response_json(case.api.get(&url, Some(peer)).await, 200).await,
             expected
         );
-        response_json(case.api.get(&url, Some(outsider)).await, 404).await;
         response_json(case.api.get(&url, None).await, 401).await;
     }
-    let restore_path = format!("{path}/restore");
-    let fresh = case.files(case.writer).await;
-    for (method, route, body) in [
-        (Method::POST, "snapshots", snapshot(&fresh, "Denied")),
-        (Method::PUT, &format!("{path}/release"), json!({})),
-        (Method::POST, &restore_path, restore(&case.imported)),
-    ] {
-        for profile in [reader, outsider] {
-            let request = case.json_request(profile, method.clone(), route, body.clone());
-            response_json(request.send().await.unwrap(), 404).await;
-        }
-        let anonymous = case.api.project_request(method, case.id, route).json(&body);
+    let submit = async |method: Method, route: &str, body: Value, status| {
+        let anonymous = case
+            .api
+            .project_request(method.clone(), case.id, route)
+            .json(&body);
         response_json(anonymous.send().await.unwrap(), 401).await;
-    }
-    assert_eq!(get(&case, "snapshots").await["snapshots"], json!([summary]));
+        let request = case.json_request(peer, method, route, body);
+        response_json(request.send().await.unwrap(), status).await
+    };
+    let captured = submit(Method::POST, "snapshots", snapshot(&history, "Peer"), 201).await;
+    assert_eq!(captured["created_by"], json!(peer));
+    let mut released = draft;
+    released["release"] = json!(true);
+    assert_eq!(
+        submit(Method::PUT, &format!("{path}/release"), json!({}), 200).await,
+        released
+    );
+    let restored = submit(
+        Method::POST,
+        &format!("{path}/restore"),
+        restore(&case.imported),
+        201,
+    )
+    .await;
+    let copy = format!("/{}", uuid(&restored["project_id"]));
+    let project = response_json(case.api.get(&copy, Some(case.writer)).await, 200).await;
+    assert_eq!(project["title"], "Desk bracket copy");
+    let list = get(&case, "snapshots").await;
+    let snapshots = list["snapshots"].as_array().unwrap();
+    assert_eq!(snapshots.len(), 2);
+    assert!(snapshots.contains(&captured));
+    assert!(snapshots.contains(&released));
 }

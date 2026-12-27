@@ -19,9 +19,17 @@ Open **Library → Projects**. On a phone, open **Menu** first. Each project has
 
 If there are no matches, choose **Clear search**. If the list failed to load or refresh, choose **Try again** before importing a second copy.
 
-Library and Workspace need a signed-in profile even when the workshop allows guests. Sign in with the profile you used to save the project. A bookmark can take you back after sign-in, but it doesn't grant access.
+Library and Workspace need a signed-in profile even when the workshop allows guests. Anyone signed into this installation can open and edit a Library project, including its files, earlier saves and snapshots. A bookmark can take you back after sign-in, but isn't a way to share a project outside the workshop.
 
-**Project not found** can mean that you no longer have access. New projects are private. Even a workshop Admin can't open someone else's project just by being an Admin. If someone sent you the link, ask them to check the project and your access.
+If you see **Project not found**, check that the link points to the installation where the project was saved. Signing in to a different installation won't make that Library available.
+
+## Before moving to the shared Library
+
+This alpha change needs a fresh installation. Don't attach a previous Library or
+its file destinations, and don't expect My Designs items to carry over. If you want
+to retain data from an older evaluation, keep a [protected backup](help:help.backups).
+Import only files you intend to share. My Designs, private print uploads and
+connected accounts are not shared with the Library.
 
 ## Using Projects on its own
 

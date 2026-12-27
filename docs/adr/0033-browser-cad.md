@@ -72,7 +72,8 @@ The engine covers solid modeling, sketch constraints and cutting triangle meshes
 
 ### Working with an agent
 
-- **Together, in one history.** Edits apply one at a time. The agent sees the person's edits before its next step. The person can pause, resume or stop it.
+- **In turns, in one history.** While the agent has the turn, only it can change the design. The person can still look around, measure, select, read the steps and write to the agent. Between turns, only the person can. This keeps an agent from working to a size the person is changing.
+- **The person can take over at any step.** Pause and Stop both wait for the step the agent is on, keep its finished steps and let the person edit. Pause keeps the agent's plan. Resume gives it the turn again and first tells it what the person changed. Stop ends the turn.
 - **For the whole session.** The agent keeps working when the person changes browser tabs or opens another section of Prism3D. A browser may slow or suspend a hidden tab. Closing the design or the tab, or a reload, stops the agent. The draft is kept.
 - **Inside the person's session.** The agent uses that session's edit lock and access. It cannot slice, print, delete a project or change settings.
 - **Any model, at any time.** The agent panel lists the models from the person's own connections and shared local services. The person can change the model during a conversation. CAD has no preferred or backup model and never switches by itself. If a model fails, say why and let the person choose another.
@@ -108,7 +109,8 @@ Both keep the original's credit. Never present a mesh as if it held editable CAD
 
 - A test draws, dimensions, changes and saves a part with no AI provider, printer or filament inventory.
 - A test applies the same change from the screen and from the agent and gets the same design.
-- A test edits a design between two agent steps and shows that the agent's next request includes the edit.
+- A test shows that the person cannot change the design during the agent's turn, and can after Pause or Stop.
+- A test edits a paused design and shows that the agent's first request after Resume includes the edit.
 - A test moves to another section and back while a stand-in agent works, and finds the same session.
 - A test shows that another profile cannot read a private conversation, and that a shared one is continued with the reader's own connection.
 - A test starts a design without a project, reloads and finds it again, and shows that another profile in the same browser does not and that nothing was uploaded to Projects before Save.

@@ -1,10 +1,14 @@
+//! Project rows are shared after admission at the request boundary. Profile IDs
+//! still identify receipt owners and revision authors, not project access.
 mod creation;
 mod listing;
 
-pub(super) use creation::{anchor, create_private, initial_file};
+pub(super) use creation::{anchor, create_project, initial_file};
 pub(super) use listing::{get, list, receipt};
 
-use sea_query::{BinOper, Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Query};
+use sea_query::{
+    BinOper, Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Query, SelectStatement,
+};
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use sqlx::types::Json;
@@ -146,23 +150,14 @@ pub(super) fn verify_manifest(
 /// Serialize publication with a move only after the storage I/O finishes.
 pub(super) async fn writer_location<'a, 't: 'a>(
     db: impl Into<Read<'a, 't>>,
-    profile: Uuid,
     id: Uuid,
     lock: bool,
 ) -> Result<(Uuid, Uuid), super::ApiError> {
     let mut query = Query::select();
     query
-        .columns([("p", "location_id"), ("p", "location_revision")])
-        .from_as("projects", "p")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_members",
-            "member",
-            Expr::col(("member", "project_id")).equals(("p", "id")),
-        )
-        .and_where(Expr::col(("p", "id")).eq(id))
-        .and_where(Expr::col(("member", "profile_id")).eq(profile))
-        .and_where(Expr::col(("member", "access")).eq("write"));
+        .columns(["location_id", "location_revision"])
+        .from("projects")
+        .and_where(Expr::col("id").eq(id));
     if lock {
         query.lock(LockType::Update);
     }
@@ -170,26 +165,39 @@ pub(super) async fn writer_location<'a, 't: 'a>(
         .ok_or_else(super::ApiError::not_found)
 }
 
-/// Short metadata writes use the same project and membership locks as
+/// Short metadata writes use the same project lock as
 /// revision publication and location switches. Do not hold across storage I/O.
 pub(super) async fn lock_writer(
     pool: &Pool,
-    profile: Uuid,
     project: Uuid,
 ) -> Result<Transaction<'static>, super::ApiError> {
     let mut tx = pool.begin().await?;
-    writer_location(&mut tx, profile, project, true).await?;
+    writer_location(&mut tx, project, true).await?;
     Ok(tx)
+}
+
+/// An exact revision ID is not enough: it must belong to the selected project.
+pub(super) fn revision_selection(project: Uuid, revision: Uuid) -> SelectStatement {
+    Query::select()
+        .from_as("project_file_revisions", "r")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_files",
+            "f",
+            Expr::col(("f", "id")).equals(("r", "file_id")),
+        )
+        .and_where(Expr::col(("f", "project_id")).eq(project))
+        .and_where(Expr::col(("r", "id")).eq(revision))
+        .take()
 }
 
 pub(super) async fn revision<'a, 't: 'a>(
     db: impl Into<Read<'a, 't>>,
-    profile: Uuid,
-    id: Uuid,
+    project: Uuid,
     revision: Uuid,
 ) -> Result<Option<Revision>, sqlx::Error> {
     let db = db.into();
-    let query = Query::select()
+    let query = revision_selection(project, revision)
         .columns([
             ("p", "location_id"),
             ("r", "manifest"),
@@ -197,28 +205,12 @@ pub(super) async fn revision<'a, 't: 'a>(
             ("r", "original"),
         ])
         .expr_as(revision_file_name(db.engine(), "r", "f"), "file_name")
-        .from_as("projects", "p")
         .join_as(
             JoinType::InnerJoin,
-            "project_members",
-            "member",
-            Expr::col(("member", "project_id")).equals(("p", "id")),
+            "projects",
+            "p",
+            Expr::col(("p", "id")).equals(("f", "project_id")),
         )
-        .join_as(
-            JoinType::InnerJoin,
-            "project_files",
-            "f",
-            Expr::col(("f", "project_id")).equals(("p", "id")),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            "project_file_revisions",
-            "r",
-            Expr::col(("r", "file_id")).equals(("f", "id")),
-        )
-        .and_where(Expr::col(("member", "profile_id")).eq(profile))
-        .and_where(Expr::col(("p", "id")).eq(id))
-        .and_where(Expr::col(("r", "id")).eq(revision))
         .take();
     query_read!(db, query, query_as_with, fetch_optional)
 }
@@ -265,7 +257,7 @@ pub(super) async fn insert(
         .or_else(|| embedded.as_ref().and_then(|info| info.title.clone()))
         .or_else(|| discovery.as_ref().and_then(|result| result.title.clone()))
         .unwrap_or_else(|| filename_title(&file_name));
-    let (id, location_revision) = create_private(tx, profile, &title, location_id).await?;
+    let (id, location_revision) = create_project(tx, &title, location_id).await?;
     let (_, file) = initial_file(tx, id, "Model 1", &file_name).await?;
     let project = Project {
         id,

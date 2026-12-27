@@ -177,21 +177,62 @@ async fn a_failed_poll_breaks_the_line_without_ending_the_print_or_averaging_in_
     interrupted(&recovered, "outage");
 }
 
+async fn settings(request: reqwest::RequestBuilder) -> Value {
+    let reply = request.send().await.unwrap();
+    assert_eq!(reply.status(), StatusCode::OK);
+    reply.json().await.unwrap()
+}
+
 #[tokio::test]
-async fn a_pause_updates_the_live_card_but_does_not_backfill_disabled_capture() {
-    let w = Workshop::new().await;
-    let (id, printer) = printing(&w.app).await;
-    bed_when(&w.app, &id, |g| g["stats"]["now"] == 60.0).await;
+async fn disabling_paused_capture_keeps_live_updates_and_the_print_recording_threshold() {
+    let db = common::database().await;
+    let storage = workshop::Storage::new(&db).await;
+    let app = storage.serve_with_capture(&db).await;
+    let client = common::client();
+    let policy = format!("{}/api/printers/recording-policy", app.url);
+    let mut choice = settings(client.get(&policy)).await;
+    choice["threshold"] = json!("acceptance");
+    let saved = settings(client.put(&policy).json(&choice)).await;
+    assert_eq!(saved["threshold"], "acceptance");
+
+    let capture = format!("{}/api/settings/capture", app.url);
+    let mut draft = settings(client.get(&capture)).await["edit"].clone();
+    draft["workshop"] = json!([
+        {"phase":"print","purpose":"history","sampling":"on_change"},
+        {"phase":"pause","purpose":"history","sampling":"on_change"}
+    ]);
+    let initial = settings(client.put(&capture).json(&draft)).await;
+    draft["revision"] = initial["revision"].clone();
+    draft["workshop"][1]["sampling"] = json!("off");
+    let preview = settings(client.post(format!("{capture}/preview")).json(&draft)).await;
+    assert_eq!(preview["revision"], draft["revision"]);
+    let applied = settings(client.put(&capture).json(&draft)).await;
+    assert_ne!(applied["revision"], initial["revision"]);
+    assert_eq!(settings(client.get(&policy)).await, saved);
+
+    // This printer reports no flow. Only acceptance can qualify an open job.
+    let (id, printer) = printing(&app).await;
+    bed_when(&app, &id, |g| g["stats"]["now"] == 60.0).await;
+    let thresholds: Vec<String> = crate::machines_sql!(
+        &db.pool,
+        sqlx::query_scalar(
+            "select cast(recording_threshold as text) from recorded_prints where printer_id=$1"
+        )
+        .bind(Uuid::parse_str(&id).unwrap()),
+        fetch_all
+    )
+    .unwrap();
+    assert_eq!(thresholds, ["acceptance"]);
     // Moonraker reads job state and heaters separately. Enter Pause before
     // changing the heater, and leave the last paused value in place at resume.
     printer.send(Some(("paused", 60.0))).unwrap();
-    common::listed_when(&w.app, WAIT, |p| p["job_state"] == "paused").await;
+    common::listed_when(&app, WAIT, |p| p["job_state"] == "paused").await;
     for bed in [99.0, 64.0] {
         printer.send(Some(("paused", bed))).unwrap();
-        common::listed_when(&w.app, WAIT, |p| p["bed_temp"] == bed).await;
+        common::listed_when(&app, WAIT, |p| p["bed_temp"] == bed).await;
     }
     printer.send(Some(("printing", 64.0))).unwrap();
-    let resumed = bed_when(&w.app, &id, |g| g["stats"]["now"] == 64.0).await;
+    let resumed = bed_when(&app, &id, |g| g["stats"]["now"] == 64.0).await;
     interrupted(&resumed, "not_captured");
 }
 

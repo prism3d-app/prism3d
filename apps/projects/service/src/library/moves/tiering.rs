@@ -1,4 +1,4 @@
-//! Owner-approved movement of one complete project. A Storage assignment
+//! Workspace-approved movement of one complete project. A Storage assignment
 //! alone is never permission to enumerate a project or switch its binding.
 mod execution;
 mod journal;
@@ -51,7 +51,7 @@ pub enum ProjectTierOutcome {
     },
 }
 
-/// Writer-only journal status. `destination` is set once copying is admitted;
+/// Workspace journal status. `destination` is set once copying is admitted;
 /// only `switched` acknowledges the authoritative binding change.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectTierStatus {
@@ -61,6 +61,8 @@ pub struct ProjectTierStatus {
     pub blocked_step: Option<ProjectTierStep>,
 }
 
+/// Trusted Projects operations. Browser callers must pass admission and
+/// placement review at the Library HTTP boundary.
 #[derive(Clone)]
 pub struct ProjectTiering {
     state: Library,
@@ -89,13 +91,12 @@ impl ProjectTiering {
     /// failed after assigning or withdrawing. An orphan cannot drive a move.
     ///
     /// # Errors
-    /// Requires current project write access and a reachable catalog.
+    /// Requires an existing project and a reachable catalog.
     pub async fn assignment(
         &self,
-        profile: Uuid,
         project: Uuid,
     ) -> Result<Option<PolicyAssignment>, StorageError> {
-        store::writer_location(&self.state.pool, profile, project, false)
+        store::writer_location(&self.state.pool, project, false)
             .await
             .map_err(refusal)?;
         metadata(
@@ -105,11 +106,12 @@ impl ProjectTiering {
         .await
     }
 
-    /// Approve one exact selection. Subsequent membership, hold or content
+    /// Approve one exact selection for an admitted writer. Hold or content
     /// changes require renewed approval, not a wider background selection.
     ///
     /// # Errors
-    /// Rejects stale source or policy revisions and unauthorized selections.
+    /// Rejects missing projects, stale source or policy revisions, and
+    /// selections that cannot be verified.
     pub async fn approve(
         &self,
         profile: Uuid,
@@ -137,7 +139,7 @@ impl ProjectTiering {
         reviewed: Option<[u8; 32]>,
     ) -> Result<PolicyAssignment, StorageError> {
         let mut tx = self.state.pool.begin().await.map_err(database)?;
-        let (source, revision) = store::writer_location(&mut tx, profile, project, true)
+        let (source, revision) = store::writer_location(&mut tx, project, true)
             .await
             .map_err(refusal)?;
         if revision != location_revision {
@@ -162,15 +164,11 @@ impl ProjectTiering {
     /// Withdraw exactly the observed assignment, including a stale policy.
     ///
     /// # Errors
-    /// Rejects lost write access, a changed assignment or a completed switch.
-    pub async fn withdraw(
-        &self,
-        profile: Uuid,
-        assignment: PolicyAssignment,
-    ) -> Result<(), StorageError> {
+    /// Rejects a missing project, a changed assignment or a completed switch.
+    pub async fn withdraw(&self, assignment: PolicyAssignment) -> Result<(), StorageError> {
         let project = assignment.subject.0;
         let mut tx = self.state.pool.begin().await.map_err(database)?;
-        store::writer_location(&mut tx, profile, project, true)
+        store::writer_location(&mut tx, project, true)
             .await
             .map_err(refusal)?;
         let saved = journal::load(&mut tx, project).await?;
@@ -199,13 +197,9 @@ impl ProjectTiering {
         tx.commit().await.map_err(database)
     }
 
-    async fn authorized(
-        &self,
-        profile: Uuid,
-        project: Uuid,
-    ) -> Result<Option<Approval>, StorageError> {
+    async fn project_receipt(&self, project: Uuid) -> Result<Option<Approval>, StorageError> {
         let mut tx = self.state.pool.read().await.map_err(database)?;
-        store::writer_location(&mut tx, profile, project, false)
+        store::writer_location(&mut tx, project, false)
             .await
             .map_err(refusal)?;
         journal::load(&mut tx, project).await
@@ -214,14 +208,10 @@ impl ProjectTiering {
     /// Read the most recent local receipt, not a fresh readiness decision.
     ///
     /// # Errors
-    /// Refuses callers without project write access or unavailable history.
-    pub async fn status(
-        &self,
-        profile: Uuid,
-        project: Uuid,
-    ) -> Result<Option<ProjectTierStatus>, StorageError> {
+    /// Refuses a missing project or unavailable history.
+    pub async fn status(&self, project: Uuid) -> Result<Option<ProjectTierStatus>, StorageError> {
         Ok(self
-            .authorized(profile, project)
+            .project_receipt(project)
             .await?
             .map(|row| ProjectTierStatus {
                 assignment: row.assignment(),
@@ -235,15 +225,14 @@ impl ProjectTiering {
     /// deduplication or assuming that source bytes will be reclaimed.
     ///
     /// # Errors
-    /// Refuses unauthorized, stale or inconsistent selections.
+    /// Refuses missing projects or stale or inconsistent selections.
     pub async fn preview(
         &self,
-        profile: Uuid,
         project: Uuid,
         now: SystemTime,
     ) -> Result<TierPreview, StorageError> {
         let Some(row) = self
-            .authorized(profile, project)
+            .project_receipt(project)
             .await?
             .filter(|row| !row.switched)
         else {
@@ -264,7 +253,7 @@ impl ProjectTiering {
         row: &Approval,
         lock: bool,
     ) -> Result<Selection, StorageError> {
-        let location = store::writer_location(&mut *tx, row.profile_id, row.project_id, lock)
+        let location = store::writer_location(&mut *tx, row.project_id, lock)
             .await
             .map_err(refusal)?;
         if location != (row.source_id, row.location_revision) {

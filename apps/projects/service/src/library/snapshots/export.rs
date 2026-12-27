@@ -26,13 +26,13 @@ const MAX_BYTES: u64 = 512 * 1024 * 1024;
 
 pub(super) async fn download(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: super::SnapshotPath,
 ) -> Result<Response, ApiError> {
     let Path((project, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
-    let detail = super::detail(&state.pool, profile.0, project, snapshot).await?;
-    let build = build(&state, profile.0, &detail, &lease);
+    let detail = super::detail(&state.pool, project, snapshot).await?;
+    let build = build(&state, &detail, &lease);
     let (file, length) = tokio::time::timeout(STORAGE_TIMEOUT, build)
         .await
         .map_err(|_elapsed| ApiError::storage("time out exporting snapshot"))??;
@@ -94,26 +94,13 @@ fn moved() -> ApiError {
     )
 }
 
-async fn binding(state: &Library, profile: Uuid, project: Uuid) -> Result<(Uuid, Uuid), ApiError> {
-    let current = store::get(&state.pool, profile, project)
-        .await?
-        .ok_or_else(ApiError::not_found)?;
-    Ok((current.location_id, current.location_revision))
-}
-
-async fn build(
-    state: &Library,
-    profile: Uuid,
-    detail: &Detail,
-    lease: &Lease,
-) -> Result<(File, u64), ApiError> {
+async fn build(state: &Library, detail: &Detail, lease: &Lease) -> Result<(File, u64), ApiError> {
     let entries = detail.files.iter().chain(&detail.dependencies);
     preflight(entries.map(|entry| entry.size))?;
     let project = detail.project_id;
-    let location = binding(state, profile, project).await?;
+    let location = store::writer_location(&state.pool, project, false).await?;
     let source = Source {
         state,
-        profile,
         project,
         location: location.0,
         backend: settings::reader(state, location.0).await?,
@@ -148,9 +135,9 @@ async fn build(
         }
     }
     let result = with_codec(lease.clone(), move || zip.finish(manifest)).await?;
-    // Check membership and the binding revision after the last read. A move
+    // Check the binding revision after the last read. A move
     // away and back invalidates the spool even when the location ID matches.
-    if binding(state, profile, project).await? != location {
+    if store::writer_location(&state.pool, project, false).await? != location {
         return Err(moved());
     }
     Ok(result)
@@ -158,7 +145,6 @@ async fn build(
 
 struct Source<'a> {
     state: &'a Library,
-    profile: Uuid,
     project: Uuid,
     location: Uuid,
     backend: Backend,
@@ -167,14 +153,9 @@ struct Source<'a> {
 
 impl Source<'_> {
     async fn fetch(&self, entry: &Entry) -> Result<(File, u64), ApiError> {
-        let revision = store::revision(
-            &self.state.pool,
-            self.profile,
-            self.project,
-            entry.revision_id,
-        )
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+        let revision = store::revision(&self.state.pool, self.project, entry.revision_id)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
         if revision.location_id != self.location {
             return Err(moved());
         }

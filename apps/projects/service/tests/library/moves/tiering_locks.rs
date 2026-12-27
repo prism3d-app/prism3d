@@ -62,7 +62,7 @@ async fn withdrawal_during_a_slow_preview_invalidates_the_review() {
         () = &mut preview => panic!("expected a blocked preview"),
         () = waiting(catalog, "relation") => (),
     }
-    m.tiers().withdraw(m.case.writer, assigned).await.unwrap();
+    m.tiers().withdraw(assigned).await.unwrap();
     lock.rollback().await.unwrap();
     preview.await;
     assert_eq!(m.charges().await, (0, 0));
@@ -93,25 +93,16 @@ async fn stalled_approval_and_withdrawal_release_the_projects_writer() {
     .await;
     lock.rollback().await.unwrap();
     // The accepted policy may have committed even though the reply was lost.
-    let current = tiers
-        .assignment(writer, m.project())
-        .await
-        .unwrap()
-        .unwrap();
+    let current = tiers.assignment(m.project()).await.unwrap().unwrap();
     let mut lock = catalog.begin().await.unwrap();
     sqlx::query("lock table storage_policy_assignments in access exclusive mode")
         .execute(&mut *lock)
         .await
         .unwrap();
-    stalled(catalog, tiers.withdraw(writer, current)).await;
+    stalled(catalog, tiers.withdraw(current)).await;
     lock.rollback().await.unwrap();
     assert_eq!(
-        tiers
-            .status(writer, m.project())
-            .await
-            .unwrap()
-            .unwrap()
-            .assignment,
+        tiers.status(m.project()).await.unwrap().unwrap().assignment,
         assignment
     );
     assert_eq!(m.charges().await, (0, 0));
@@ -234,7 +225,7 @@ async fn cancellation_during_owner_commit_keeps_the_storage_policy_fenced() {
         .await
         .unwrap();
     assert_eq!(
-        m.tiers().withdraw(m.case.writer, assignment).await,
+        m.tiers().withdraw(assignment).await,
         Err(StorageError::Conflict)
     );
 }

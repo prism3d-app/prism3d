@@ -165,7 +165,8 @@ denotes a changed or absent assignment or dependency, `Revoked` a
 permission refusal, and only `Unavailable` permits automatic retry.
 
 Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test automation_readings`
-and repeat with `MACHINES_TEST_ENGINE=postgres`. The test release uses real
+and repeat with `MACHINES_TEST_ENGINE=postgres`. The
+[reading test](../../crates/prism3d/tests/automation_readings.rs) uses real
 local Host authorization, Filament assignments, Observations and Automations,
 with fixture edit exclusion, custody, synthetic readings and fake delivery.
 It does not register installed writers or enable a provider.
@@ -179,7 +180,8 @@ deadlines and a two-second periodic fallback all run the same sweep. A
 disconnected hint source does not prevent recovery. Stop and supervise a
 failed store, not a replacement database.
 
-- Machines supplies scoped, terminal job outcomes; Filament supplies recorded
+- [Machines](module-contracts.md#machines-terminal-jobs-v1) supplies scoped,
+  terminal job outcomes; Filament supplies recorded
   completed sessions. They supply contiguous commit order and one exact
   stream identity and generation, with revision one for the original fact.
   A later revision records a correction, not a new notification. Neither
@@ -288,10 +290,10 @@ The [#601](https://github.com/prism3d-app/prism3d/issues/601) owner tests
 use fixture grants, feeds and delivery receipts. The
 [release test](../../crates/prism3d/tests/workshop_permissions/automations.rs)
 connects the real local Host and rule owner with fake jobs and delivery.
-Still needed: scoped [Machines](https://github.com/prism3d-app/prism3d/issues/1273)
-and [Filament](https://github.com/prism3d-app/prism3d/issues/1274) feeds
-and [runtime composition](https://github.com/prism3d-app/prism3d/issues/1276)
-with the [reading adapter](#reading-assignments-and-capture).
+The [job test](../../crates/prism3d/tests/automation_jobs.rs) uses the
+Machines feed and fake delivery. Still needed: the scoped
+[Filament](https://github.com/prism3d-app/prism3d/issues/1274) feed
+and [runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
 delivery and the corresponding receipt adapter. The editor, deletion flow and any draft
 simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).

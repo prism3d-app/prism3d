@@ -92,56 +92,37 @@ async fn a_copy_in_another_history_blocks_removing_the_source() {
     let result = preview(case.api.pool(), case.writer, Removal::Project(case.id))
         .await
         .unwrap();
-    removal::blocked(result, &[Blocker::Dependency]);
+    removal::blocked(result, &[Blocker::SharedProject, Blocker::Dependency]);
 }
 
 #[tokio::test]
-async fn following_an_origin_needs_read_access_to_both_projects() {
+async fn another_profile_can_follow_a_copy_to_its_exact_source_revision() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let input = plan(&case, &case.imported["revision_id"], 1);
-    let receipt = submit(&case.api, case.writer, &input, 201).await;
+    let editor = Uuid::new_v4();
+    let receipt = submit(&case.api, editor, &input, 201).await;
     let target = listed_copy(&case, &receipt).await;
     let path = format!("/{target}/files");
-    let reader = lineage::add_reader(&case).await;
-    response_json(case.api.get(&path, Some(reader)).await, 404).await;
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query(
-            "insert into project_members (project_id,profile_id,access) values ($1,$2,'read')"
-        )
-        .bind(target)
-        .bind(reader),
-        execute
-    )
-    .unwrap();
-    let files = response_json(case.api.get(&path, Some(reader)).await, 200).await;
+    response_json(case.api.get(&path, None).await, 401).await;
+    let files = history(&case, target).await;
     let link = &files["files"][0]["revisions"][0]["source_revision"];
     assert_eq!(link["project_id"], json!(case.id));
-    let source = case.files(reader).await;
+    let source = case.files(editor).await;
     assert_eq!(
         link["revision_id"],
         source["files"][0]["revisions"][0]["id"]
     );
-    submit(&case.api, reader, &input, 404).await;
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
-            .bind(case.id)
-            .bind(reader),
-        execute
-    )
-    .unwrap();
-    let after = response_json(case.api.get(&path, Some(reader)).await, 200).await;
-    assert!(
-        after["files"][0]["revisions"][0]
-            .get("source_revision")
-            .is_none()
+    let receipt_path = format!("/receipts/{}", uuid(&input["import_id"]));
+    response_json(case.api.get(&receipt_path, Some(case.writer)).await, 404).await;
+    assert_eq!(
+        response_json(case.api.get(&receipt_path, Some(editor)).await, 200).await,
+        receipt
     );
 }
 
 #[tokio::test]
-async fn a_project_starts_with_the_exact_older_original_and_a_private_access_checked_origin() {
+async fn a_project_copies_the_exact_older_original_without_exporting_its_source_ids() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let source = &case.imported["revision_id"];
@@ -185,25 +166,21 @@ async fn a_project_starts_with_the_exact_older_original_and_a_private_access_che
     assert_eq!(case.files(case.writer).await, before);
     assert_eq!(case.api.queue(case.writer).await["items"], json!([]));
 
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query("delete from project_members where project_id=$1").bind(case.id),
-        execute
-    )
-    .unwrap();
-    let redacted = history(&case, project).await;
-    assert!(!redacted.to_string().contains(&case.id.to_string())); // allow-text-assert: the source project is private to its members
-    assert!(!redacted.to_string().contains(source.as_str().unwrap())); // allow-text-assert: the source revision is private to its members
-    assert_eq!(
-        redacted["files"][0]["revisions"][0]["attribution"],
-        first["attribution"]
-    );
-    originals::assert_bytes(&case.api, case.writer, &detail, &fixture()).await;
-    response_json(
-        originals::download(&case.api, case.writer, &case.imported).await,
-        404,
+    let editor = Uuid::new_v4();
+    let manifest = response_json(
+        case.api
+            .get(&format!("/{project}/project.json"), Some(editor))
+            .await,
+        200,
     )
     .await;
+    let exported = file(&manifest, &result["file_id"]);
+    assert_eq!(exported["revision_id"], result["revision_id"]);
+    assert_eq!(exported["attribution"], first["attribution"]);
+    let portable = manifest.to_string();
+    assert!(!portable.contains(&case.id.to_string())); // allow-text-assert: the portable manifest omits the source project ID
+    assert!(!portable.contains(source.as_str().unwrap())); // allow-text-assert: the portable manifest omits the source revision ID
+    originals::assert_bytes(&case.api, editor, &detail, &fixture()).await;
 }
 
 #[tokio::test]
@@ -252,7 +229,7 @@ async fn concurrent_model_starts_share_one_receipt_without_changing_the_original
 }
 
 #[tokio::test]
-async fn a_copy_still_requires_the_active_profile_and_a_private_source_with_write_access() {
+async fn a_copy_requires_the_current_profile_scope_and_exact_source() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let input = plan(&case, &case.imported["revision_id"], 1);
@@ -261,15 +238,34 @@ async fn a_copy_still_requires_the_active_profile_and_a_private_source_with_writ
         .await
         .unwrap();
     response_json(unscoped, 412).await;
-    submit(&case.api, Uuid::new_v4(), &input, 404).await;
+    let guest = case
+        .api
+        .client
+        .post(format!("{}/from-revision", case.api.endpoint))
+        .header("X-Prism3D-Upload", "1")
+        .header(SCOPE, case.writer.to_string())
+        .json(&input)
+        .send()
+        .await
+        .unwrap();
+    response_json(guest, 401).await;
+    let editor = Uuid::new_v4();
+    let switched = request(&case.api, editor, &input)
+        .header(SCOPE, case.writer.to_string())
+        .send()
+        .await
+        .unwrap();
+    response_json(switched, 412).await;
     let mut missing = input.clone();
     missing["source"]["revision_id"] = json!(Uuid::new_v4());
-    submit(&case.api, case.writer, &missing, 404).await;
-    let reader = lineage::add_reader(&case).await;
-    submit(&case.api, reader, &input, 404).await;
-    submit(&case.api, case.writer, &input, 409).await;
+    submit(&case.api, editor, &missing, 404).await;
+    missing = input.clone();
+    missing["source"]["project_id"] = json!(Uuid::new_v4());
+    submit(&case.api, editor, &missing, 404).await;
+    case.create_model("Alternative", 201).await;
+    submit(&case.api, editor, &input, 409).await;
     let path = format!("/receipts/{}", uuid(&input["import_id"]));
-    response_json(case.api.get(&path, Some(case.writer)).await, 404).await;
+    response_json(case.api.get(&path, Some(editor)).await, 404).await;
     let list = response_json(case.api.get("", Some(case.writer)).await, 200).await;
     assert_eq!(list["projects"].as_array().unwrap().len(), 1);
 }
@@ -523,7 +519,7 @@ async fn a_legacy_package_is_not_rebuilt_or_claimed_as_an_original() {
 }
 
 #[tokio::test]
-async fn a_changed_audience_while_reading_the_original_cannot_publish_a_copy() {
+async fn a_source_edit_while_reading_the_original_cannot_publish_a_stale_copy() {
     let storage = Rustfs::start().await;
     let key = blob_key(&fixture());
     let (relay, task, reading, resume) =
@@ -547,15 +543,22 @@ async fn a_changed_audience_while_reading_the_original_cannot_publish_a_copy() {
     };
     let source = &case.imported["revision_id"];
     let input = plan(&case, source, 1);
-    tokio::join!(submit(&case.api, writer, &input, 409), async {
+    let editor = Uuid::new_v4();
+    let before = case.files(writer).await;
+    let (_, model) = tokio::join!(submit(&case.api, editor, &input, 409), async {
         tokio::time::timeout(Duration::from_secs(10), reading.notified())
             .await
             .unwrap();
-        lineage::add_reader(&case).await;
+        let model = case.create_model("Alternative", 201).await;
         resume.notify_one();
+        model
     });
     let path = format!("/receipts/{}", uuid(&input["import_id"]));
-    response_json(case.api.get(&path, Some(writer)).await, 404).await;
+    response_json(case.api.get(&path, Some(editor)).await, 404).await;
+    let after = case.files(writer).await;
+    assert_eq!(after["generation"], 2);
+    assert_eq!(after["models"], json!([model, before["models"][0]]));
+    assert_eq!(after["files"], before["files"]);
     let list = response_json(case.api.get("", Some(writer)).await, 200).await;
     assert_eq!(list["projects"].as_array().unwrap().len(), 1);
     task.abort();

@@ -103,32 +103,25 @@ async fn branch_follows_edit_parents_not_save_order_input_links_or_equal_bytes()
 }
 
 #[tokio::test]
-async fn member_reports_do_not_disclose_other_projects_and_follow_membership() {
+async fn usage_is_shared_but_totals_and_revisions_are_scoped_to_the_selected_project() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
-    let reader = lineage::add_reader(&case).await;
-    let before = usage(&case.api, case.id, reader).await;
+    let before = usage(&case.api, case.id, case.writer).await;
     let other = Uuid::new_v4();
-    let import = form(Uuid::new_v4(), "Private", SOURCE, fixture());
-    let hidden = response_json(case.api.import(other, import).await, 201).await;
-    assert_eq!(usage(&case.api, case.id, reader).await, before);
+    let import = form(Uuid::new_v4(), "Second project", SOURCE, fixture());
+    let second = response_json(case.api.import(other, import).await, 201).await;
+    assert_eq!(usage(&case.api, case.id, other).await, before);
+    assert_eq!(
+        usage(&case.api, project_id(&second), case.writer).await,
+        before
+    );
     let path = format!("/{}/usage", case.id);
     response_json(case.api.get(&path, None).await, 401).await;
-    response_json(case.api.get(&path, Some(other)).await, 404).await;
-    let foreign = uuid(&hidden["revision_id"]);
+    let foreign = uuid(&second["revision_id"]);
     for id in [foreign.to_string(), "invalid".to_owned()] {
         let path = format!("/{}/revisions/{id}/usage", case.id);
-        response_json(case.api.get(&path, Some(reader)).await, 404).await;
+        response_json(case.api.get(&path, Some(other)).await, 404).await;
     }
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
-            .bind(case.id)
-            .bind(reader),
-        execute
-    )
-    .unwrap();
-    response_json(case.api.get(&path, Some(reader)).await, 404).await;
 }
 
 #[tokio::test]

@@ -10,7 +10,7 @@ use uuid::Uuid;
 use super::{
     ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, SavedEntry, StagedFile,
 };
-use super::{conflict, copy, intake, private_project, settings, store, working};
+use super::{copy, intake, reviewed_location, settings, store, working};
 use crate::database::{Engine, Transaction, expressions, query_tx};
 use crate::library::{artifacts::lifecycle, files, models, transfer};
 
@@ -36,18 +36,15 @@ impl Selection {
             .take()
     }
 
-    async fn check(&self, tx: &mut Transaction<'_>, profile: Uuid) -> Result<(), ApiError> {
-        let location = private_project(
+    async fn check_destination(&self, tx: &mut Transaction<'_>) -> Result<(), ApiError> {
+        reviewed_location(
             tx,
-            profile,
             self.project_id,
             self.location_revision,
             self.generation,
+            Some(self.location_id),
         )
         .await?;
-        if location != self.location_id {
-            return Err(conflict());
-        }
         if let Some(model) = self.model_id {
             models::require(tx, self.project_id, model).await?;
         }
@@ -59,7 +56,7 @@ impl Selection {
         tx: &mut Transaction<'_>,
         profile: Uuid,
     ) -> Result<store::Revision, ApiError> {
-        self.check(tx, profile).await?;
+        self.check_destination(tx).await?;
         let query = self
             .owned_source(profile)
             .columns(["location_id", "original", "manifest", "manifest_sha256"])
@@ -101,7 +98,7 @@ impl Selection {
         .await?;
         let staged = copy::stage(tx, state, lease, source, self.location_id).await?;
         let backend = transfer::within(STORAGE_TIMEOUT, "recheck attachment destination", async {
-            self.check(tx, profile).await?;
+            self.check_destination(tx).await?;
             settings::backend(tx, state, self.location_id).await
         })
         .await?;
@@ -116,7 +113,7 @@ impl Selection {
         staged: &StagedFile,
         intent: &[u8],
     ) -> Result<Receipt, ApiError> {
-        self.check(tx, profile).await?;
+        self.check_destination(tx).await?;
         let save = files::Save::artifact(
             self.project_id,
             profile,
@@ -154,7 +151,7 @@ pub(super) async fn attach(
         .map_err(ApiError::internal_cause("encode artifact attachment"))?;
     let intent = Sha256::digest(bytes);
     let mut tx = state.pool.begin().await?;
-    store::writer_location(&mut tx, profile.0, plan.project_id, false).await?;
+    store::writer_location(&mut tx, plan.project_id, false).await?;
     if let Some(saved) = Receipt::replay(&mut tx, profile.0, plan.import_id, &intent).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }
@@ -170,7 +167,7 @@ pub(super) async fn attach(
     }
     // A concurrent commit may have changed the generation. Check the receipt
     // again under the same locks as a grouped import, after all storage I/O.
-    store::writer_location(&mut tx, profile.0, plan.project_id, true).await?;
+    store::writer_location(&mut tx, plan.project_id, true).await?;
     settings::lock(&mut tx).await?;
     if let Some(saved) = Receipt::replay(&mut tx, profile.0, plan.import_id, &intent).await? {
         return Ok((StatusCode::OK, Json(saved)));

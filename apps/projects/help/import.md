@@ -20,9 +20,9 @@ For a print file such as `.gcode` that doesn't belong to a project, use [Print u
 1. For a new project, enter a **Project name** or leave it blank to use the initial file's title or name. With several files, choose the **Initial file** that should represent the project in Library.
 2. Check **Placement** for each other file. Choose **First model** to keep related files together or **Project files** for files that don't belong to one model.
 3. Use **Edit details** on each file to add or correct the creator, profile author, listing and license. These are optional. Use a public listing address, never a private download link.
-4. Check **Save to**, then choose **Save to Library**. The saved project opens. Your local copies stay on your device.
+4. Check **Save to**, then choose **Save to Library**. The saved project opens. Anyone signed into the workspace can open and edit the files saved there. Your local copies stay on your device.
 
-To add to a private project you can edit, select it under **Project** instead. It keeps its storage location. Choose a model or **Project files** for a separate file, even if the name matches. For an edit, choose **Update** with the [exact revision you changed](help:projects.revisions). Keep the same extension and update each file only once per import.
+To add to an existing workspace project, select it under **Project** instead. It keeps its storage location. Choose a model or **Project files** for a separate file, even if the name matches. For an edit, choose **Update** with the [exact revision you changed](help:projects.revisions). Keep the same extension and update each file only once per import.
 
 ## Bring in a community download
 
