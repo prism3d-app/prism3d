@@ -171,7 +171,12 @@ async fn publish(pool: &PgPool, at: Time, watts: f64) -> sqlx::Result<()> {
 
 async fn consume(pool: &PgPool, place: Uuid) -> sqlx::Result<Detector> {
     let mut tx = Pool::from(pool.clone()).begin().await?;
-    let state = worker::advance(&mut tx, place, Some(SOURCE.into())).await?;
+    let state = worker::advance(
+        &mut tx,
+        place,
+        crate::place_climate::MeterScope::Legacy(Some(SOURCE.into())),
+    )
+    .await?;
     tx.commit().await?;
     Ok(state)
 }

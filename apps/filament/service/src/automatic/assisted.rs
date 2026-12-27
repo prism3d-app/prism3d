@@ -64,7 +64,7 @@ pub(super) async fn start(
     pool: &Pool,
     code: &str,
     plan: Plan,
-    meter: MeterScope,
+    meter: MeterScope<'_>,
 ) -> Result<Uuid, Failure> {
     let duration = drying::duration_seconds(plan.target_temperature_celsius, plan.target_hours)?;
     let codes = plan.codes()?;
@@ -190,7 +190,7 @@ pub(super) async fn finish(
     code: &str,
     id: Uuid,
     finish: Finish,
-    meter: MeterScope,
+    meter: MeterScope<'_>,
 ) -> Result<(), Failure> {
     let mut tx = pool.begin().await?;
     let place = store::lock_dryer(&mut tx, code).await?;

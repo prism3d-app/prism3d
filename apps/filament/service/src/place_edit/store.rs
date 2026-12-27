@@ -199,7 +199,8 @@ fn dryer_records(table: &'static str, id: Uuid) -> SelectStatement {
 
 pub(super) async fn dryer_in_use(change: &mut Change<'_>, id: Uuid) -> sqlx::Result<bool> {
     let settings = dryer_records("dryer_settings", id)
-        .and_where(Expr::col("tracking"))
+        // A remote page may already be committed before local tracking starts.
+        .and_where(Expr::col("tracking").or(Expr::col("ordered_inputs")))
         .take();
     let used = Expr::exists(settings)
         .or(Expr::exists(dryer_records("dryer_sessions", id)))

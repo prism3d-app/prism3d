@@ -1,6 +1,8 @@
 //! Consume the durable inbox under the dryer's row lock. Restarting either
 //! host, or running two consumers, cannot project the same observation twice.
 
+mod ordered;
+
 use crate::database::{Pool, Transaction, query_pool, query_tx};
 use std::time::Duration;
 
@@ -36,7 +38,7 @@ async fn scan(pool: &Pool, sources: &Sources) -> sqlx::Result<()> {
             }
         };
         let mut tx = pool.begin().await?;
-        match advance(&mut tx, place, source.scope()).await {
+        match page(&mut tx, place, source.scope()).await {
             Ok(_) => tx.commit().await?,
             Err(error) => tracing::warn!(%error, "could not advance automatic dryer"),
         }
@@ -63,6 +65,8 @@ async fn pending_places(pool: &Pool) -> sqlx::Result<Vec<Uuid>> {
             .from_as("dryer_settings", "d")
             .and_where(
                 Expr::col(("d", "tracking"))
+                    .or(Expr::col(("d", "ordered_inputs"))
+                        .and(Expr::col(("d", "input_review")).not()))
                     .or(Expr::exists(pending))
                     .or(Expr::exists(departed)),
             ),
@@ -76,17 +80,42 @@ pub(super) struct Settings {
     #[sqlx(flatten)]
     pub config: Config,
     pub detector: Json<Detector>,
+    #[sqlx(flatten)]
+    inputs: ordered::State,
+    pub input_review: bool,
 }
 
 pub(super) async fn advance(
     db: &mut Transaction<'_>,
     place: Uuid,
-    meter: MeterScope,
+    meter: MeterScope<'_>,
 ) -> sqlx::Result<Detector> {
+    let (detector, more) = page(db, place, meter).await?;
+    if more {
+        // Only the worker may commit a partial drain. Manual actions and
+        // configuration changes must wait for the committed tail.
+        return Err(sqlx::Error::Protocol("dryer recovery in progress".into()));
+    }
+    Ok(detector)
+}
+
+async fn page(
+    db: &mut Transaction<'_>,
+    place: Uuid,
+    meter: MeterScope<'_>,
+) -> sqlx::Result<(Detector, bool)> {
     let settings = store::settings(db, place, Some(LockType::Update)).await?;
     let Some(settings) = settings else {
-        return Ok(Detector::default());
+        return Ok((Detector::default(), false));
     };
+    if settings.inputs.ordered_inputs != matches!(meter, MeterScope::Ordered(_)) {
+        return Err(sqlx::Error::Protocol(
+            "dryer input registration changed".into(),
+        ));
+    }
+    if let MeterScope::Ordered(inputs) = meter {
+        return ordered::apply(db, place, settings, inputs).await;
+    }
     let mut detector = settings.detector.0;
     let samples = drain_samples(db, place).await?;
     for sample in &samples {
@@ -108,7 +137,7 @@ pub(super) async fn advance(
         query_with,
         execute
     )?;
-    Ok(detector)
+    Ok((detector, false))
 }
 
 async fn drain_samples(db: &mut Transaction<'_>, place: Uuid) -> sqlx::Result<Vec<Sample>> {

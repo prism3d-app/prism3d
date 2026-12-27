@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 use super::super::{Time, Visit, assisted, store};
 use crate::database::Pool;
+use crate::place_climate::MeterScope;
 
 #[tokio::test]
 async fn finishing_a_sqlite_session_records_a_still_present_spools_time() {
@@ -59,7 +60,7 @@ async fn finishing_a_sqlite_session_records_a_still_present_spools_time() {
         "ABC",
         session,
         serde_json::from_value(payload).unwrap(),
-        None,
+        MeterScope::Legacy(None),
     )
     .await
     .unwrap();
@@ -74,8 +75,12 @@ async fn finishing_a_sqlite_session_records_a_still_present_spools_time() {
     .await
     .unwrap();
     assert_eq!((participant, elapsed), (spool, 1));
-    let dryer =
-        serde_json::to_value(store::load(&pool, "ABC", false, None).await.unwrap()).unwrap();
+    let dryer = serde_json::to_value(
+        store::load(&pool, "ABC", false, MeterScope::Legacy(None))
+            .await
+            .unwrap(),
+    )
+    .unwrap();
     assert_eq!(dryer["sessions"][0]["status"], "recorded");
     let visits: Vec<Visit> =
         serde_json::from_value(dryer["sessions"][0]["spools"].clone()).unwrap();

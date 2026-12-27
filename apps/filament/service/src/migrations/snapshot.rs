@@ -54,6 +54,7 @@ const TABLES: &[&str] = &[
     "filament_inventory_history",
     "filament_ledger_receipts",
     "place_climate_bindings",
+    "place_channels",
     "place_sensor_observations",
     "dryer_settings",
     "dryer_visits",
