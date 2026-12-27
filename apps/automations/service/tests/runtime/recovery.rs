@@ -1,0 +1,495 @@
+use super::*;
+use automations_service::{ReceiptPage, ports::Receipts};
+use prism3d_contracts::automations_v1::{Delivery, Revision, Run};
+use sqlx::ConnectOptions;
+
+struct Ledger(Vec<(ActionId, Destination, OutcomeOfDelivery)>);
+
+impl Receipts for Ledger {
+    fn receipt(
+        &self,
+        action: ActionId,
+        destination: Destination,
+    ) -> Operation<'_, Option<OutcomeOfDelivery>> {
+        Box::pin(async move {
+            Ok(self
+                .0
+                .iter()
+                .find(|(a, d, _)| (*a, *d) == (action, destination))
+                .map(|(_, _, result)| *result))
+        })
+    }
+}
+
+fn end(settled: usize, unresolved: usize) -> ReceiptPage {
+    ReceiptPage {
+        settled,
+        unresolved,
+        next: None,
+    }
+}
+
+#[tokio::test]
+async fn schema_one_pins_only_unresolved_attempts_to_their_original_revision() {
+    let revision = Revision(id(601));
+    let marker = Run {
+        revision,
+        rule: rule(JOB),
+        evaluated_at: at(2),
+        evaluation: Evaluation {
+            fact: event(12, Evidence::Job(Outcome::Finished)),
+            decision: Decision::Notify,
+            since: None,
+        },
+        delivery: None,
+    };
+    macro_rules! migrate {
+        ($conn:expr, $migrations:expr) => {{
+            let mut conn = $conn;
+            let migrations = $migrations;
+            sqlx::migrate::Migrator::with_migrations(migrations.iter().take(1).cloned().collect())
+                .run(&mut *conn)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO automation_rules VALUES ($1, $2, '{}')")
+                .bind(FIRST.0)
+                .bind(id(603))
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+            sqlx::query("INSERT INTO automation_revisions VALUES ($1, $2, NULL, '{}')")
+                .bind(revision.0)
+                .bind(FIRST.0)
+                .execute(&mut *conn)
+                .await
+                .unwrap();
+            for (action, outcome) in [
+                (ActionId(id(1)), OutcomeOfDelivery::Delivered),
+                (ActionId(id(2)), OutcomeOfDelivery::Uncertain),
+                (ActionId(id(3)), OutcomeOfDelivery::Failed),
+            ] {
+                let run = Run {
+                    delivery: Some(Delivery { action, outcome }),
+                    ..marker
+                };
+                sqlx::query("INSERT INTO automation_actions VALUES ($1, $2, $3)")
+                    .bind(action.0)
+                    .bind(FIRST.0)
+                    .bind(serde_json::to_string(&run).unwrap())
+                    .execute(&mut *conn)
+                    .await
+                    .unwrap();
+            }
+            migrations.run(&mut *conn).await.unwrap();
+            let rows: Vec<(Uuid, Option<Uuid>)> = sqlx::query_as(
+                "SELECT action, pending_revision FROM automation_actions ORDER BY action",
+            )
+            .fetch_all(&mut *conn)
+            .await
+            .unwrap();
+            assert_eq!(
+                rows,
+                [(id(1), None), (id(2), Some(revision.0)), (id(3), None)]
+            );
+        }};
+    }
+    let sqlite = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+    migrate!(
+        sqlite.acquire().await.unwrap(),
+        sqlx::migrate!("./migrations/sqlite")
+    );
+    let pg = test_support::postgres().await;
+    migrate!(
+        pg.pool.acquire().await.unwrap(),
+        sqlx::migrate!("./migrations/postgres")
+    );
+}
+
+impl Db {
+    async fn counts(&self) -> (i64, i64, i64, i64) {
+        let query = "SELECT
+            (SELECT COUNT(*) FROM automation_revisions),
+            (SELECT COUNT(*) FROM automation_receipts),
+            (SELECT COUNT(*) FROM automation_actions),
+            (SELECT COUNT(*) FROM automation_actions WHERE pending_revision IS NOT NULL)";
+        match self {
+            Self::Postgres(db) => sqlx::query_as(query).fetch_one(&db.pool).await.unwrap(),
+            Self::Sqlite(path) => {
+                let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(path)
+                    .connect()
+                    .await
+                    .unwrap();
+                sqlx::query_as(query).fetch_one(&mut conn).await.unwrap()
+            }
+        }
+    }
+}
+
+struct Offline;
+impl Receipts for Offline {
+    fn receipt(&self, _: ActionId, _: Destination) -> Operation<'_, Option<OutcomeOfDelivery>> {
+        Box::pin(async { Err(Problem::Unavailable.into()) })
+    }
+}
+
+struct SlowHost;
+impl Receipts for SlowHost {
+    fn receipt(&self, _: ActionId, _: Destination) -> Operation<'_, Option<OutcomeOfDelivery>> {
+        Box::pin(async {
+            tokio::time::advance(Duration::from_secs(6)).await;
+            tokio::task::yield_now().await;
+            Ok(Some(OutcomeOfDelivery::Delivered))
+        })
+    }
+}
+
+#[tokio::test]
+async fn timeout_or_a_mismatched_journal_cannot_settle_a_run() {
+    let site = Workshop::new(false).await;
+    let mut owner = site.open().await;
+    owner
+        .save(&site.admin, FIRST, None, rule(JOB))
+        .await
+        .unwrap();
+    site.data().policy.write().await.outcome = Reply::Uncertain;
+    site.job(event(90, Evidence::Job(Outcome::Finished)));
+    owner.reconcile().await.unwrap();
+    let original = owner.history(&site.admin, FIRST).await.unwrap();
+    let action = site.mails()[0].0;
+    tokio::time::pause();
+    let result = test_support::without_auto_advance(owner.reconcile_receipts(&SlowHost, None))
+        .await
+        .unwrap();
+    tokio::time::resume();
+    assert_eq!(result, Err(Problem::Unavailable.into()));
+    let Db::Sqlite(path) = &site.db else {
+        unreachable!()
+    };
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .connect()
+        .await
+        .unwrap();
+    sqlx::query("UPDATE automation_actions SET action = ?")
+        .bind(id(91))
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(
+        owner.reconcile_receipts(&Offline, None).await,
+        Err(Error::Store)
+    );
+    let mut different = original[0];
+    different.evaluated_at = at(42);
+    sqlx::query("UPDATE automation_actions SET action = ?, document = ?")
+        .bind(action.0)
+        .bind(serde_json::to_string(&different).unwrap())
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let ledger = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Delivered)]);
+    assert_eq!(
+        owner.reconcile_receipts(&ledger, None).await,
+        Err(Error::Store)
+    );
+    assert_eq!(owner.history(&site.admin, FIRST).await.unwrap(), original);
+    assert_eq!(site.db.counts().await, (1, 1, 1, 1));
+}
+
+#[tokio::test]
+async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revocation() {
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        let saved = owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        site.data().policy.write().await.outcome = Reply::Lost;
+        let job = event(100, Evidence::Job(Outcome::Finished));
+        site.job(job);
+        tokio::select! {
+            result = owner.reconcile() => panic!("unexpected reply {result:?}"),
+            () = site.data().sent.notified() => {}
+        }
+        let action = site.mails()[0].0;
+        let new = Destination {
+            revision: DestinationRevision(id(80)),
+            ..DESTINATION
+        };
+        let disabled = Rule {
+            mode: Mode::Disabled,
+            notify: new,
+            ..rule(DRYING)
+        };
+        let status = owner
+            .save(&site.admin, FIRST, Some(saved.revision), disabled)
+            .await
+            .unwrap();
+        let captured = images::image(&site, &owner, 81).await;
+        drop(owner);
+        site.data().policy.write().await.authority.grant = GrantRevision(id(82));
+        let restored = images::copy(&site, captured).await;
+        let mut reader = restored.open(&site.host, history()).await.unwrap();
+        assert_eq!(
+            reader.reconcile_receipts(&Offline, None).await,
+            Err(Problem::Unavailable.into())
+        );
+        let wrong = Ledger(vec![(action, new, OutcomeOfDelivery::Delivered)]);
+        assert_eq!(reader.reconcile_receipts(&wrong, None).await, Ok(end(0, 1)));
+        let pending = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Uncertain)]);
+        assert_eq!(
+            reader.reconcile_receipts(&pending, None).await,
+            Ok(end(0, 1))
+        );
+        let runs = reader.history(&site.admin, FIRST).await.unwrap();
+        assert_eq!(
+            runs[0].delivery.unwrap().outcome,
+            OutcomeOfDelivery::Uncertain
+        );
+        let confirmed = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Delivered)]);
+        assert_eq!(
+            reader.reconcile_receipts(&confirmed, None).await,
+            Ok(end(1, 0))
+        );
+        drop(reader);
+        let mut restarted = restored.open(&site.host, history()).await.unwrap();
+        assert_eq!(
+            restarted.reconcile_receipts(&Offline, None).await,
+            Ok(end(0, 0))
+        );
+        let mut expected = runs[0];
+        expected.delivery.as_mut().unwrap().outcome = OutcomeOfDelivery::Delivered;
+        assert_eq!(
+            restarted.history(&site.admin, FIRST).await.unwrap(),
+            [expected]
+        );
+        assert_eq!(restarted.list(&site.admin).await.unwrap(), [status]);
+        assert_eq!(site.mails(), [(action, job)]);
+        site.data().policy.write().await.hidden = Some(JOB);
+        assert_eq!(
+            restarted.history(&site.admin, FIRST).await,
+            Err(Error::Forbidden)
+        );
+    }
+}
+
+#[tokio::test]
+async fn history_rotation_neither_forgets_job_ids_nor_drops_outstanding_actions() {
+    for site in Workshop::both().await {
+        let mut owner = site.open().await;
+        let first = owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        site.data().policy.write().await.outcome = Reply::Uncertain;
+        let finished = Evidence::Job(Outcome::Finished);
+        site.job(event(100, finished));
+        owner.reconcile().await.unwrap();
+        let action = site.mails()[0].0;
+        site.data().policy.write().await.outcome = Reply::Accept;
+        for n in 101..=165 {
+            site.job(event(n, finished));
+            owner.reconcile().await.unwrap();
+        }
+        site.job(event(101, finished));
+        owner.reconcile().await.unwrap();
+        assert_eq!(site.mails().len(), 66);
+        assert_eq!(site.db.counts().await, (1, 66, 65, 1));
+        let next = owner
+            .save(
+                &site.admin,
+                FIRST,
+                Some(first.revision),
+                rule(readings::watts(0)),
+            )
+            .await
+            .unwrap();
+        assert_eq!(site.db.counts().await, (2, 0, 65, 1));
+        for second in 1..=65 {
+            site.sample(second, Some(1.0)).await;
+        }
+        owner.reconcile().await.unwrap();
+        owner.reconcile().await.unwrap();
+        let newest = owner.history(&site.admin, FIRST).await.unwrap();
+        assert_eq!(newest.len(), 64);
+        assert_eq!(newest[0].evaluation.fact.at, at(2));
+        assert_eq!(site.db.counts().await, (2, 64, 1, 1));
+        let saved = owner
+            .save(&site.admin, FIRST, Some(next.revision), rule(JOB))
+            .await
+            .unwrap();
+        assert_eq!(site.db.counts().await, (3, 0, 1, 1));
+        let ledger = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Failed)]);
+        assert_eq!(owner.reconcile_receipts(&ledger, None).await, Ok(end(1, 0)));
+        assert_eq!(owner.history(&site.admin, FIRST).await.unwrap(), newest);
+        owner
+            .save(&site.admin, FIRST, Some(saved.revision), rule(DRYING))
+            .await
+            .unwrap();
+        assert_eq!(site.db.counts().await, (2, 0, 0, 0));
+        assert_eq!(site.mails().len(), 66);
+    }
+}
+
+async fn settle_last_page(site: &Workshop, owner: &mut Automations) {
+    let mut ids: Vec<_> = site.mails()[..64].iter().map(|m| m.0).collect();
+    ids.sort_by_key(|a| a.0);
+    let ledger = Ledger(vec![(ids[63], DESTINATION, OutcomeOfDelivery::Failed)]);
+    let mut after = None;
+    for n in [15, 31, 47] {
+        let page = owner.reconcile_receipts(&ledger, after).await.unwrap();
+        assert_eq!(
+            page,
+            ReceiptPage {
+                settled: 0,
+                unresolved: 16,
+                next: Some(ids[n])
+            }
+        );
+        after = page.next;
+    }
+    assert_eq!(
+        owner.reconcile_receipts(&ledger, after).await,
+        Ok(end(1, 15))
+    );
+    let history = owner.history(&site.admin, FIRST).await.unwrap();
+    let delivery = history
+        .iter()
+        .find_map(|r| r.delivery.filter(|d| d.action == ids[63]))
+        .unwrap();
+    assert_eq!(delivery.outcome, OutcomeOfDelivery::Failed);
+}
+
+#[tokio::test]
+async fn a_full_uncertainty_journal_stops_only_its_rule_and_requires_review() {
+    for site in Workshop::both().await {
+        let mut owner = site.open().await;
+        let saved = owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        owner
+            .save(&site.admin, SECOND, None, rule(DRYING))
+            .await
+            .unwrap();
+        site.data().policy.write().await.outcome = Reply::Uncertain;
+        for n in 1..=64 {
+            site.job(event(n, Evidence::Job(Outcome::Finished)));
+            owner.reconcile().await.unwrap();
+        }
+        let session = event(99, Evidence::DryingCompleted);
+        site.data().policy.write().await.outcome = Reply::Accept;
+        site.data().sessions.lock().unwrap().push(session);
+        site.job(event(65, Evidence::Job(Outcome::Finished)));
+        owner.reconcile().await.unwrap();
+        assert_eq!(site.mails().len(), 65);
+        assert_eq!(site.mails()[64].1, session);
+        assert_eq!(site.db.counts().await, (2, 65, 65, 64));
+        assert_eq!(
+            owner.list(&site.admin).await.unwrap()[0].problem,
+            Some(Problem::JournalFull)
+        );
+        let off = Rule {
+            mode: Mode::Disabled,
+            ..rule(JOB)
+        };
+        let disabled = owner
+            .save(&site.admin, FIRST, Some(saved.revision), off)
+            .await
+            .unwrap();
+        assert_eq!(
+            owner
+                .save(&site.admin, FIRST, Some(disabled.revision), rule(JOB))
+                .await,
+            Err(Problem::JournalFull.into())
+        );
+        settle_last_page(&site, &mut owner).await;
+        owner
+            .save(&site.admin, FIRST, Some(disabled.revision), rule(JOB))
+            .await
+            .unwrap();
+        owner.reconcile().await.unwrap();
+        assert_eq!(site.mails().len(), 65);
+        assert_eq!(site.db.counts().await, (3, 1, 65, 63));
+    }
+}
+
+impl Db {
+    async fn fill_record_journal(&self, revision: Uuid) {
+        match self {
+            Self::Sqlite(path) => {
+                let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(path)
+                    .connect()
+                    .await
+                    .unwrap();
+                sqlx::query(
+                    "WITH RECURSIVE ids(n) AS (VALUES (1) UNION ALL
+                    SELECT n+1 FROM ids WHERE n < 32768)
+                    INSERT INTO automation_receipts(revision, fact, highest)
+                    SELECT ?, unhex(printf('%032x', n)), '1' FROM ids",
+                )
+                .bind(revision)
+                .execute(&mut conn)
+                .await
+                .unwrap();
+            }
+            Self::Postgres(db) => {
+                sqlx::query(
+                    "INSERT INTO automation_receipts(revision, fact, highest)
+                    SELECT $1, lpad(to_hex(n), 32, '0')::uuid, '1'
+                    FROM generate_series(1, 32768) AS n",
+                )
+                .bind(revision)
+                .execute(&db.pool)
+                .await
+                .unwrap();
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn record_capacity_allows_corrections_but_never_evicts_an_id_to_admit_another() {
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        let first = owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        site.db.fill_record_journal(first.revision.0).await;
+        let job = event(1, Evidence::Job(Outcome::Finished));
+        site.job(job);
+        site.job(Fact {
+            revision: NonZeroU64::new(2).unwrap(),
+            ..job
+        });
+        site.job(event(32769, job.evidence));
+        owner.reconcile().await.unwrap();
+        owner.reconcile().await.unwrap();
+        assert_eq!(
+            owner.preview(&site.admin, FIRST).await,
+            Err(Problem::JournalFull.into())
+        );
+        owner.reconcile().await.unwrap();
+        let runs = owner.history(&site.admin, FIRST).await.unwrap();
+        assert_eq!(runs.len(), 1);
+        assert_eq!(
+            runs[0].evaluation.decision,
+            Decision::Skip(Skip::Correction)
+        );
+        assert_eq!(site.db.counts().await, (1, 32768, 0, 0));
+        assert_eq!(site.mails(), []);
+        owner
+            .save(&site.admin, FIRST, Some(first.revision), rule(JOB))
+            .await
+            .unwrap();
+        assert_eq!(site.db.counts().await, (2, 0, 0, 0));
+        let fresh = event(32770, job.evidence);
+        site.job(fresh);
+        owner.reconcile().await.unwrap();
+        assert_eq!(site.mails().len(), 1);
+        assert_eq!(site.mails()[0].1, fresh);
+    }
+}

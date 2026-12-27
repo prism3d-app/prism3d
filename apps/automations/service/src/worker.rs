@@ -126,6 +126,9 @@ impl Automations {
         let now = self.access.now();
         let mut evaluations = Vec::new();
         for (index, fact) in page.facts.iter().enumerate() {
+            if matches!(input, Input::Records { .. }) && !known.contains_key(&fact.id.0) {
+                self.store.check_record_budget(status.revision).await?;
+            }
             if known
                 .get(&fact.id.0)
                 .is_some_and(|revision| *revision >= fact.revision)
@@ -134,6 +137,9 @@ impl Automations {
             }
             let tail = !page.more && index + 1 == page.facts.len();
             evaluations.push(row.state.evaluate(*fact, tail, now)?);
+        }
+        if evaluations.iter().any(|e| e.decision == Decision::Notify) {
+            self.store.check_attempt_budget(status.id).await?;
         }
         if !page.more {
             row.state.expire_silence(now);

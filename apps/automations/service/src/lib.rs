@@ -3,6 +3,7 @@
 mod evaluate;
 mod input;
 pub mod ports;
+mod recovery;
 mod store;
 mod worker;
 
@@ -24,6 +25,7 @@ use uuid::Uuid;
 
 use evaluate::State;
 use ports::{Access, Admin, Input};
+pub use recovery::ReceiptPage;
 pub use store::StartError;
 use store::{Journal, Row, Store};
 
@@ -138,6 +140,7 @@ impl Automations {
             Mode::Enabled => Some(admin.input(status).await?),
         };
         let checkpoint = if let Some(input) = &input {
+            self.store.check_attempt_budget(id).await?;
             let boundary = input.boundary(status)?;
             // Even an empty registration must verify its recovery grant
             // and checkpoint against the owner, not just a profile.

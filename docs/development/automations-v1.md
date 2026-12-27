@@ -73,8 +73,52 @@ failed store, not a replacement database.
   interruption before or during I/O leaves uncertainty, not permission to
   retry. Four checks can run concurrently. Read and send budgets are five
   seconds each. The rule limit is 64; the last 64 decisions per rule remain
-  visible. Revision records, deduplication receipts and action journals are
-  separate from this window. They are not yet reclaimed.
+  visible.
+
+## Journal limits
+
+Schema 2 pins each uncertain attempt to the revision that created it,
+including markers written before migration. Reclamation runs in the same
+transaction as the relevant change, under the same progress token.
+
+- Keep up to 64 unresolved attempts **per rule**, across edits. An attempt
+  needs a free slot before it can send. Keep settled actions while their
+  runs remain visible. On edit, retain the new revision and those needed
+  by visible runs or unresolved attempts. Cut links to discarded revisions;
+  this is not a permanent audit log.
+- Keep every distinct job or session ID and its highest revision for that
+  enablement, even outside the display window. Allow up to 32,768 IDs per
+  revision. A duplicate or correction to a known ID needs no new slot.
+  The next enabled revision starts at the then-current tail; replacing a
+  revision retires its deduplication receipts, not any unresolved attempt.
+- For [ordered readings](observations-measurements-v1.md#ordered-recovery),
+  the exact scoped checkpoint covers the committed prefix. Keep explicit
+  IDs for up to 64 recent decisions in the current revision. This relies
+  on Observations never assigning a second position to an observation in
+  that history. A feed that cannot guarantee this must not use this path.
+- `JournalFull` stops just the affected rule before committing the input or
+  sending. Review the gap before explicitly enabling another revision.
+  Disabling is still possible. Re-enabling does not bypass a full attempt
+  journal. Legacy excess is not permission to discard unresolved evidence.
+
+## Checking uncertain actions
+
+With workers stopped and exclusive custody, use the release handle's
+[`reconcile_receipts`](../../apps/automations/service/src/recovery.rs)
+with a read-only Host `Receipts` adapter. Start at `None`, follow `next`
+until absent and count unresolved attempts **across all pages**. Each page
+checks at most 16 attempts, with five seconds per lookup. Restart the scan
+from `None` on error or interruption. Each definitive result commits
+separately with its matching explanation if still visible. Neither a missing
+receipt nor `Uncertain` settles an attempt. No lookup sends a notification,
+advances an input checkpoint, clears a problem or arms a rule.
+
+Host must independently verify its history and the Automations audience
+and match the original action, destination ID and revision, even after a
+destination change or removal. Do not grant this operation to the editor.
+It cannot detect sends **after** an older snapshot whose markers are absent
+from the recovered database. Even a complete scan with no unresolved actions
+is not evidence of a safe restart.
 
 ## Snapshot participation and remaining work
 
@@ -97,11 +141,13 @@ detect rollback: after a restore, keep workers stopped until independent
 evidence establishes lineage and input coverage, and reconcile pending
 actions with current Host receipts. Preserve unresolved attempts for review.
 
-Remaining work for [#601](https://github.com/prism3d-app/prism3d/issues/601)
-includes the release's live grant and scoped owner-feed adapters, snapshot
-coordination successor, restore reconciliation and a retention budget for
-the journals before rollout. [#602](https://github.com/prism3d-app/prism3d/issues/602)
-connects Host notification delivery. The editor, deletion flow and any draft
+The [#601](https://github.com/prism3d-app/prism3d/issues/601) owner tests
+use fixture grants, feeds and delivery receipts. Still needed before release:
+live enabling-grant and resource fences, scoped Machines and Filament feeds,
+and owner-issued capture and replay access. A point-in-time Host permission
+check cannot fence revocation; a Host database writer cannot span delivery.
+[#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
+delivery and the corresponding receipt adapter. The editor, deletion flow and any draft
 simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).
-Installed combinations and external recovery still need
+Installed combinations, coordinated registration and external recovery still need
 [#478](https://github.com/prism3d-app/prism3d/issues/478).
