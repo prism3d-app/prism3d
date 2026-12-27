@@ -39,7 +39,7 @@ storage/        service/             managed files and objects
 shared/                              code more than one app uses
 ```
 
-- An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. `cad/` and `slicer/` arrive with [#34](https://github.com/prism3d-app/prism3d/issues/34) and [#1128](https://github.com/prism3d-app/prism3d/issues/1128).
+- An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. `cad/` holds only the [design format and commands](cad-design-v1.md) until its first screen arrives with [#34](https://github.com/prism3d-app/prism3d/issues/34). `slicer/` arrives with [#1128](https://github.com/prism3d-app/prism3d/issues/1128).
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
 - `storage/service/` owns [managed storage](../adr/0029-managed-storage.md). Extract the reusable adapters and registry, not Projects' revision, membership or retention rules.

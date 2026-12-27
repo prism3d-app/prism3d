@@ -178,8 +178,9 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
     """Return affected units, an empty set for a known non-input, or None for owner review."""
     if package := _package(path):
         return package
-    if path.startswith("apps/automations/service/"):
-        # The workspace needs its manifest but no shipped binary links this owner yet.
+    if path.startswith(("apps/automations/service/", "apps/cad/web/")):
+        # The workspace needs the Automations manifest, but no shipped binary links that owner yet.
+        # No product bundles CAD until its first screen (#34).
         return frozenset()
     owner = browser_apps.app_owner(path)
     if path.startswith("apps/") and owner is None:

@@ -71,6 +71,10 @@ flags:
     paths:
       - storage/service/
     carryforward: true
+  cad-web:
+    paths:
+      - apps/cad/web/src/
+    carryforward: true
   filament-web:
     paths:
       - apps/filament/web/src/
