@@ -57,6 +57,15 @@ const runtime = new BrowserRuntime({
     ...[filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
   fetch: async (path) => {
+    if (path === "/api/settings/capture") {
+      return Response.json({
+        edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [] },
+        phases: ["idle"],
+        purposes: ["history"],
+        presets: [],
+        channels: [],
+      });
+    }
     if (path === "/api/projects/storage/admin") {
       return Response.json({ roots: ["approved"], can_add_s3: false, locations: [], policies: [] });
     }
@@ -236,6 +245,39 @@ test("Storage bookmark selects its own pane without placing Library, including a
   await waitFor(() => expect(document.activeElement?.id).toBe("storage"));
   expect(within(region).getByRole("status").dataset["state"]).toBe("member");
   expect(placed).toEqual([]);
+});
+
+test("the Capture bookmark opens the installed Admin editor and its Help; losing the capability clears the draft", async () => {
+  const page = open("/settings#capture", [], { capture: true });
+  const button = await screen.findByRole("button", { name: "New profile" });
+  expect(tabs().getByRole("link", { name: "Capture", current: "page" }).getAttribute("href")).toBe(
+    "/settings?category=capture",
+  );
+  await waitFor(() => expect(document.activeElement?.id).toBe("capture"));
+  fireEvent.click(button);
+  const name = await screen.findByRole<HTMLInputElement>("textbox", { name: "Profile name" });
+  fireEvent.input(name, { target: { value: "Private" } });
+  const editor = screen.getByRole("region", { name: "New capture profile" });
+  fireEvent.click(within(editor).getByRole("button", { name: "Learn more" }));
+  await waitFor(() =>
+    expect(placed.find(({ tag }) => tag === "help-panel")?.element.getAttribute("entry")).toBe("settings.capture"),
+  );
+  if (!page.settingsContext) throw new Error("Expected a Settings context");
+  page.settingsContext = { ...page.settingsContext, capture: false };
+  await waitFor(() => expect(name.isConnected).toBe(false));
+  expect(tabs().queryByRole("link", { name: "Capture" })).toBeNull();
+  expect(tabs().getByRole("link", { current: "page" }).getAttribute("href")).toBe("/settings");
+});
+
+test.each([
+  { session: member, capture: true },
+  { session: admin, capture: false },
+])("a Capture deep link with capability $capture falls back to General without both grants", async (fields) => {
+  open("/settings?category=capture", [printers, filament], fields);
+  await screen.findByRole("heading", { name: "Release updates" });
+  expect(tabs().getByRole("link", { current: "page" }).getAttribute("href")).toBe("/settings");
+  expect(tabs().queryByRole("link", { name: "Capture" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "New profile" })).toBeNull();
 });
 
 test("standalone Projects retains a storage draft across category navigation but not a session replacement", async () => {
