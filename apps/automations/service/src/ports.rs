@@ -7,7 +7,8 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     automations_v1::{
-        ActionId, Evidence, Fact, Operation, OutcomeOfDelivery, Problem, Rule, Status, Trigger,
+        ActionId, Destination, Evidence, Fact, Operation, OutcomeOfDelivery, Problem, Rule, Status,
+        Trigger,
     },
     host::identity_v1::Caller,
     observations::{
@@ -117,6 +118,20 @@ pub trait Notification: Send + Sync {
         action: ActionId,
         fact: Fact,
     ) -> Pin<Box<dyn Future<Output = OutcomeOfDelivery> + Send + '_>>;
+}
+
+/// Read-only Host receipt lookup bound to the registered Automations audience.
+/// Check the original destination revision even if no longer enabled. Never
+/// infer non-delivery from absence, consult a provider or retry an action.
+pub trait Receipts: Send + Sync {
+    /// Look up this exact attempt under independently verified Host history.
+    /// # Errors
+    /// Refuse unverifiable scope, history or access rather than reporting absence.
+    fn receipt(
+        &self,
+        action: ActionId,
+        destination: Destination,
+    ) -> Operation<'_, Option<OutcomeOfDelivery>>;
 }
 
 /// Host administration hold for one verified request. Also retain resource

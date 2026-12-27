@@ -6,7 +6,13 @@ mod history;
 #[path = "../../../home-assistant/src/provider/tests/peer.rs"]
 mod peer;
 
-use std::{sync::Arc, time::Duration};
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicI64, Ordering},
+    },
+    time::Duration,
+};
 
 use axum::http::{HeaderMap, header::COOKIE};
 use chrono::{DateTime, TimeDelta, Utc};
@@ -90,18 +96,23 @@ struct Workshop {
     peer: Peer,
     machine: MachineId,
     power: PowerDevices,
+    second: Arc<AtomicI64>,
 }
 
 fn port(
     db: &common::Database,
     identity: Arc<LocalIdentity>,
     adapter: Arc<HomeAssistantDevices>,
+    second: Arc<AtomicI64>,
 ) -> PowerDevices {
     PowerDevices::new(
         db.pool.clone(),
         Arc::new(SessionFence(identity)),
         |authority, bindings| bind_devices(ResourceOwner::Machines, authority, adapter, bindings),
     )
+    .with_fixture_clock(Arc::new(move || {
+        conformance::at(second.load(Ordering::SeqCst))
+    }))
 }
 
 impl Workshop {
@@ -117,12 +128,16 @@ impl Workshop {
         sqlx::query("insert into home_assistant_connection (source_id, revision, url, access_token) values ($1, $2, $3, 'fixture')")
             .bind(Uuid::from_u128(1)).bind(Uuid::from_u128(2)).bind(&peer.address)
             .execute(&db.host_pool).await.unwrap();
-        let adapter = Arc::new(HomeAssistantDevices::manual(
-            db.host_store(),
-            Uuid::from_u128(3).into(),
-        ));
+        let second = Arc::new(AtomicI64::new(100));
+        let clock = second.clone();
+        let adapter = Arc::new(
+            HomeAssistantDevices::manual(db.host_store(), Uuid::from_u128(3).into())
+                .with_fixture_clock(Arc::new(move || {
+                    conformance::at(clock.load(Ordering::SeqCst))
+                })),
+        );
         let machine = printer(&db.pool).await.into();
-        let power = port(&db, identity.clone(), adapter.clone());
+        let power = port(&db, identity.clone(), adapter.clone(), second.clone());
         let choices = power.discover(&admin).await.unwrap().unwrap();
         assert_eq!(choices.targets().collect::<Vec<_>>(), [target(kind)]);
         Self {
@@ -133,6 +148,7 @@ impl Workshop {
             peer,
             machine,
             power,
+            second,
         }
     }
 
@@ -154,6 +170,7 @@ impl Workshop {
             .opened
             .unwrap();
         assert_eq!(self.power.current(&self.admin, row.key()).await, Ok(None));
+        self.second.store(110, Ordering::SeqCst);
         self.report(row.from).await;
         row
     }
@@ -191,7 +208,12 @@ impl Workshop {
 async fn meter_only_survives_restart_without_authorizing_a_switch() {
     let w = Workshop::new(Capability::Power).await;
     let row = w.bind(Capability::Power).await;
-    let restarted = port(&w.db, w.identity.clone(), w.adapter.clone());
+    let restarted = port(
+        &w.db,
+        w.identity.clone(),
+        w.adapter.clone(),
+        w.second.clone(),
+    );
     assert_eq!(
         restarted.key(&w.admin, w.machine, Capability::Power).await,
         Ok(Some(row.key()))
@@ -386,6 +408,7 @@ async fn lost_reply_requires_new_evidence_and_reconnect_never_sends() {
     let outage = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
     assert_eq!(outage.freshness, Freshness::Unavailable);
     w.peer.change(|core| core.recover(false));
+    w.second.store(120, Ordering::SeqCst);
     w.report(outage.sample.observed_at() + TimeDelta::nanoseconds(1))
         .await;
     let back = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
@@ -394,6 +417,18 @@ async fn lost_reply_requires_new_evidence_and_reconnect_never_sends() {
         Evidence::Switch(Some(SwitchState::On))
     );
     assert_eq!(w.sent(), [(target(Capability::Switch), SwitchState::On)]);
+}
+
+#[tokio::test]
+async fn the_freshness_deadline_is_exclusive_even_with_a_healthy_socket() {
+    let w = Workshop::new(Capability::Switch).await;
+    let row = w.bind(Capability::Switch).await;
+    assert_eq!(row.from, conformance::at(100));
+    w.second.store(190, Ordering::SeqCst);
+    let live = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
+    assert_eq!(live.freshness, Freshness::Stale);
+    assert_eq!(w.switch(row).await, Err(DeviceError::NotFresh));
+    assert_eq!(w.sent(), []);
 }
 
 #[tokio::test]
@@ -407,7 +442,8 @@ async fn changed_ownership_or_failed_authentication_cannot_operate_an_outlet() {
         assert_eq!(w.adapter.refresh().await, Err(DeviceError::Ambiguous));
     }
     w.peer.change(|core| core.fault = Fault::Healthy);
-    w.report(Utc::now()).await;
+    w.second.store(120, Ordering::SeqCst);
+    w.report(conformance::at(120)).await;
     w.peer.change(|core| core.fault = Fault::Reject);
     assert_eq!(w.switch(row).await, Err(DeviceError::Unavailable));
     assert_eq!(w.sent(), []);

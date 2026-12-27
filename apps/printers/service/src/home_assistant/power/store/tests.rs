@@ -98,9 +98,15 @@ async fn a_capability_binding_blocks_legacy_control_and_new_legacy_assignments()
         ])
         .take();
     query_pool!(&db.pool, insert, query_with, execute).unwrap();
+    let Err(error) = stage(&db.pool, source, &binding(OTHER_PRINTER), None).await else {
+        panic!("legacy assignment accepted during cutover")
+    };
     assert!(matches!(
-        stage(&db.pool, source, &binding(OTHER_PRINTER), None).await,
-        Err(SaveError::DeviceConflict),
+        super::super::binding_error(error),
+        crate::error::ApiError::CodedConflict {
+            code: "reviewed_power_assignments",
+            ..
+        }
     ));
     let mut tx = begin_guarded(&db.pool).await.unwrap();
     assert!(

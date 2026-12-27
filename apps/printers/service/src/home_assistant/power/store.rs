@@ -239,6 +239,7 @@ pub(super) async fn has_other_owner(
 pub(super) enum SaveError {
     PrinterMissing,
     DeviceConflict,
+    ReviewedAssignments,
     BindingChanged,
     Database(sqlx::Error),
 }
@@ -256,7 +257,7 @@ pub(super) async fn stage(
             .expr(Expr::exists(crate::power::store::open()))
             .take();
         if query_tx!(&mut tx, query, query_scalar_with, fetch_one).map_err(SaveError::Database)? {
-            return Err(SaveError::DeviceConflict);
+            return Err(SaveError::ReviewedAssignments);
         }
         if let Some(entity_id) = &binding.entities.plug_state {
             lock_outlet(&mut tx, source, entity_id)

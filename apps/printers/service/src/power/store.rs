@@ -205,6 +205,7 @@ pub(super) async fn stage(
     pool: &Pool,
     edit: BindingEdit,
     hold: EditHold,
+    clock: &(dyn Fn() -> DateTime<Utc> + Send + Sync),
 ) -> Result<Staged, DeviceError> {
     let id = machine(edit.resource)?;
     let mut tx = begin_guarded(pool).await.map_err(database)?;
@@ -224,7 +225,7 @@ pub(super) async fn stage(
         .take();
     let last: Option<i64> =
         query_tx!(&mut tx, query, query_scalar_with, fetch_one).map_err(database)?;
-    let now = Utc::now();
+    let now = clock();
     let at = now.timestamp_nanos_opt().ok_or(DeviceError::Unavailable)?;
     if last.is_some_and(|end| end > at) {
         return Err(DeviceError::BindingChanged);

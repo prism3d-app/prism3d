@@ -5,6 +5,7 @@ pub(crate) mod store;
 
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::{
         devices_v1::{
@@ -34,6 +35,7 @@ pub struct PowerDevices {
     grant: DeviceGrant,
     devices: Devices,
     history: Option<(HistoryIssuer, Arc<dyn HistoryReader>)>,
+    clock: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
 }
 
 impl PowerDevices {
@@ -52,7 +54,19 @@ impl PowerDevices {
             grant,
             devices,
             history: None,
+            clock: Arc::new(Utc::now),
         }
+    }
+
+    /// Use the loopback provider's observation clock for assignment boundaries.
+    #[cfg(feature = "power-fixture")]
+    #[must_use]
+    pub fn with_fixture_clock(
+        mut self,
+        clock: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+    ) -> Self {
+        self.clock = clock;
+        self
     }
 
     /// Attach only the registered Machines graph reader and issuer.
@@ -81,7 +95,7 @@ impl PowerDevices {
         edit: BindingEdit,
     ) -> Result<Transition, DeviceError> {
         let hold = self.devices.hold_edit(&self.grant, caller, edit).await?;
-        let staged = bounded(store::stage(&self.pool, edit, hold)).await?;
+        let staged = bounded(store::stage(&self.pool, edit, hold, &*self.clock)).await?;
         staged.commit().await
     }
 

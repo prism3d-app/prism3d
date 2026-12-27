@@ -194,6 +194,7 @@ async fn capture_off_keeps_live_measurements_and_only_explicit_verified_control(
 
 struct Delayed {
     reader: Arc<dyn HistoryReader>,
+    unavailable: std::sync::atomic::AtomicBool,
     ready: Notify,
     resume: Notify,
 }
@@ -213,7 +214,10 @@ impl HistoryReader for Delayed {
         budget: NonZeroU32,
     ) -> Pin<Box<dyn Future<Output = Result<HistorySlice, ReadError>> + Send + 'a>> {
         Box::pin(async move {
-            let answer = self.reader.range(grant, range, budget).await.unwrap();
+            if self.unavailable.load(Ordering::SeqCst) {
+                return Err(ReadError::Unavailable);
+            }
+            let answer = self.reader.range(grant, range, budget).await?;
             self.ready.notify_one();
             self.resume.notified().await;
             Ok(answer)
@@ -225,14 +229,44 @@ async fn delayed_history() -> (Workshop, Assignment, Arc<Delayed>, tempfile::Tem
     let mut w = Workshop::new(Capability::Energy).await;
     let row = w.bind(Capability::Energy).await;
     let (dir, store) = owner(row).await;
+    let (producer, writer) = bind_producer(row.endpoint.series().unwrap());
+    let live = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
+    assert_eq!(
+        publish(&*w.adapter, live.sample, &store.writer(writer), &producer).await,
+        Ok(WriteOutcome::Committed)
+    );
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
     let delayed = Arc::new(Delayed {
         reader: Arc::new(store.reader(access)),
+        unavailable: false.into(),
         ready: Notify::new(),
         resume: Notify::new(),
     });
     w.power = w.power.with_history(issuer, delayed.clone());
     (w, row, delayed, dir)
+}
+
+#[tokio::test]
+async fn unavailable_or_silent_history_is_not_an_empty_graph_and_recovers_in_place() {
+    let (w, row, delayed, _dir) = delayed_history().await;
+    let read = || w.power.history(&w.admin, row.key(), interval(row), BUDGET);
+    delayed.unavailable.store(true, Ordering::SeqCst);
+    assert_eq!(
+        read().await,
+        Err(HistoryError::Read(ReadError::Unavailable))
+    );
+    delayed.unavailable.store(false, Ordering::SeqCst);
+    let (result, ()) = tokio::join!(read(), async {
+        delayed.ready.notified().await;
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(9)).await;
+        tokio::time::resume();
+    });
+    assert_eq!(result, Err(HistoryError::Read(ReadError::Unavailable)));
+    delayed.resume.notify_one();
+    let recovered = read().await.unwrap();
+    assert_eq!(recovered.summary.unwrap().mean.get(), 1.5);
+    assert_eq!(w.sent(), []);
 }
 
 #[tokio::test]

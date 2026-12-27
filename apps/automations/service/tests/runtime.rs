@@ -44,6 +44,8 @@ mod events;
 mod images;
 #[path = "runtime/readings.rs"]
 mod readings;
+#[path = "runtime/recovery.rs"]
+mod recovery;
 
 const fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -92,6 +94,7 @@ enum Reply {
     Accept,
     Reject,
     Lost,
+    Uncertain,
 }
 
 struct Policy {
@@ -223,6 +226,8 @@ impl Notification for Held {
             self.0.0.sent.notify_one();
             if matches!(self.1.outcome, Reply::Lost) {
                 std::future::pending().await
+            } else if matches!(self.1.outcome, Reply::Uncertain) {
+                OutcomeOfDelivery::Uncertain
             } else {
                 OutcomeOfDelivery::Delivered
             }
