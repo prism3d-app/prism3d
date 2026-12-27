@@ -69,7 +69,7 @@ Slicer's own backend module runs the jobs and keeps their state in its own datab
 - **It has its own settings and behavior.** A compatibility layer reads the existing slicers' profiles and 3MF settings, and shows anything it cannot carry over. It is a translation over Prism3D's settings, not a second store, as with [Spoolman](0014-spoolman-compatible-api.md).
 - **Starting profiles are ours.** We create them by converting the existing slicers' defaults, then maintain them as Prism3D profiles. A slicer's update does not change them.
 - **It can split a project across printers.** Different plates can go to different printers in one session.
-- **A printer is offered only after we have checked the engine's output for it.** Until then, use server slicing.
+- **A printer is offered once automated tests compare our engine's output for it with its server slicer.** This needs no test print. Until then, use server slicing.
 
 A failed browser slice never moves to the server by itself. The person chooses, because that uploads the model.
 
