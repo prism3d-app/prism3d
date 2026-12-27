@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { SingleCommand } from "../commands";
+import type { SingleCommand } from "../apply";
 import { type Design, randomId } from "../design";
 import { readDesign, writeDesign } from "../document";
 import { DesignHistory } from "../history";

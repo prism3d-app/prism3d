@@ -1,4 +1,4 @@
-import type { Command } from "../commands";
+import type { Command } from "../apply";
 import { type Design, EMPTY_DESIGN, type NewId } from "../design";
 import { DesignHistory } from "../history";
 import { StepTypes } from "../step-types";

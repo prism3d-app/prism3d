@@ -1,6 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { apply, MAX_GROUP } from "../apply";
-import type { Command } from "../commands";
+import { apply, type Command, MAX_GROUP } from "../apply";
 import { type Design, MAX_PARAMETERS, MAX_STEPS } from "../design";
 import { readInput } from "../fields";
 import type { Refusal } from "../refusal";
