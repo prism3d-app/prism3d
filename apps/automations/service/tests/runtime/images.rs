@@ -21,18 +21,91 @@ async fn refuses_divergent_restart() {
     }
 }
 
-async fn image(site: &Workshop, owner: &Automations, n: u128) -> Vec<u8> {
+#[tokio::test]
+async fn never_migrates_a_peer_store_or_implicitly_selected_database() {
+    let site = Workshop::new(false).await;
+    let peer = Db::Sqlite(site.root.path().join("observations.db"));
+    assert!(matches!(
+        peer.open(&site.host, history()).await,
+        Err(StartError::NotDedicated)
+    ));
+    for url in [
+        "postgres://localhost",
+        "postgres://localhost/db?dbname=other",
+    ] {
+        assert!(matches!(
+            Automations::postgres(url, history(), Arc::new(site.host.clone())).await,
+            Err(StartError::PostgresUrl)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn timeline_change_fences_the_running_owner_and_invalidates_capture() {
+    let site = Workshop::new(false).await;
+    let owner = site.open().await;
+    owner
+        .save(&site.admin, FIRST, None, rule(JOB))
+        .await
+        .unwrap();
+    let Db::Sqlite(path) = &site.db else {
+        unreachable!()
+    };
+    use sqlx::ConnectOptions;
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .connect()
+        .await
+        .unwrap();
+    sqlx::query("UPDATE automation_owner SET timeline = ?")
+        .bind(id(100))
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    assert_eq!(owner.list(&site.admin).await, Err(Error::Store));
+    let directory = private_directory();
+    let participant = owner.snapshot(Config {
+        namespace: id(30).into(),
+        directory: directory.path().canonicalize().unwrap(),
+        requirements: vec![],
+    });
     let key = SnapshotKey {
-        id: id(n).into(),
+        id: id(101).into(),
         history: history(),
     };
+    let grant = |action| {
+        participant
+            .issuer
+            .issue(participant.owner.scope(key, action))
+    };
+    assert_eq!(
+        participant.port.capture(&grant(Action::Capture), key).await,
+        Err(SnapshotError::Diverged)
+    );
+    participant
+        .port
+        .release(&grant(Action::Release), key)
+        .await
+        .unwrap();
+    assert_eq!(directory.path().read_dir().unwrap().count(), 0);
+}
+
+fn private_directory() -> tempfile::TempDir {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         builder.permissions(std::fs::Permissions::from_mode(0o700));
     }
-    let directory = builder.tempdir().unwrap();
+    builder.tempdir().unwrap()
+}
+
+async fn image(site: &Workshop, owner: &Automations, n: u128) -> Vec<u8> {
+    let key = SnapshotKey {
+        id: id(n).into(),
+        history: history(),
+    };
+    let directory = private_directory();
     let participant = owner.snapshot(Config {
         namespace: id(30).into(),
         directory: directory.path().canonicalize().unwrap(),

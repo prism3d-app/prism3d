@@ -124,6 +124,16 @@ impl State {
                 Decision::Skip(Skip::Interrupted)
             });
         };
+        self.threshold(fact.at, value, condition, tail)
+    }
+
+    fn threshold(
+        &mut self,
+        at: DateTime<Utc>,
+        value: f64,
+        condition: Threshold,
+        tail: bool,
+    ) -> Result<Decision, Error> {
         if value <= condition.above {
             self.interrupt();
             return Ok(Decision::Skip(Skip::ConditionFalse));
@@ -131,12 +141,12 @@ impl State {
         if self.progress.notified {
             return Ok(Decision::Skip(Skip::AlreadyNotified));
         }
-        let start = *self.progress.since.get_or_insert(fact.at);
+        let start = *self.progress.since.get_or_insert(at);
         let Ok(duration) = TimeDelta::from_std(condition.sustained) else {
             return Err(Error::Invalid);
         };
         let deadline = start.checked_add_signed(duration).ok_or(Error::Invalid)?;
-        if !tail || fact.at < deadline {
+        if !tail || at < deadline {
             self.status.deadline = Some(deadline);
             return Ok(Decision::Skip(Skip::Waiting));
         }

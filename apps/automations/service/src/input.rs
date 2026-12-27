@@ -15,7 +15,7 @@ use prism3d_contracts::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::ports::{Feed, Input, Position};
+use crate::ports::{Feed, Input, Measurements, Position};
 
 // Bound one owner's CPU, receipt batch and page before yielding to other rules.
 const PAGE: NonZeroU32 = NonZeroU32::new(64).expect("page has space for at least one reading");
@@ -141,44 +141,48 @@ impl Input {
                     more: false,
                 })
             }
-            Self::Measurements(source) => {
-                let cursor = Cursor {
-                    position: after.position.0,
-                    ..source.tail
-                };
-                let page = source
-                    .reader
-                    .catch_up(&source.grant, Some(cursor), PAGE)
-                    .await
-                    .map_err(replay_problem)?;
-                let next = page.next();
-                if next
-                    != (Cursor {
-                        position: next.position,
-                        ..cursor
-                    })
-                    || page
-                        .inputs()
-                        .first()
-                        .is_some_and(|row| row.position.checked_sub(1) != Some(cursor.position))
-                    || (page.inputs().is_empty() && next != cursor)
-                    || (!page.more() && next.position < source.tail.position)
-                {
-                    return Err(Problem::Gap.into());
-                }
-                after.position = Position(next.position);
-                let facts = page
-                    .inputs()
-                    .iter()
-                    .map(|input| fact(input.observation))
-                    .collect();
-                Ok(Page {
-                    next: after,
-                    facts,
-                    more: page.more(),
-                })
-            }
+            Self::Measurements(source) => source.replay(after).await,
         }
+    }
+}
+
+impl Measurements {
+    async fn replay(&self, mut after: Checkpoint) -> Result<Page, Error> {
+        let cursor = Cursor {
+            position: after.position.0,
+            ..self.tail
+        };
+        let page = self
+            .reader
+            .catch_up(&self.grant, Some(cursor), PAGE)
+            .await
+            .map_err(replay_problem)?;
+        // ReplayPage already guarantees internal contiguity. Also verify
+        // that this page answers *our* cursor and covers the admitted tail.
+        let expected = cursor
+            .position
+            .checked_add(u64::try_from(page.inputs().len()).expect("bounded page fits u64"))
+            .ok_or(Problem::Gap)?;
+        if page.next()
+            != (Cursor {
+                position: expected,
+                ..cursor
+            })
+            || (!page.more() && expected < self.tail.position)
+        {
+            return Err(Problem::Gap.into());
+        }
+        after.position = Position(expected);
+        let facts = page
+            .inputs()
+            .iter()
+            .map(|input| fact(input.observation))
+            .collect();
+        Ok(Page {
+            next: after,
+            facts,
+            more: page.more(),
+        })
     }
 }
 
