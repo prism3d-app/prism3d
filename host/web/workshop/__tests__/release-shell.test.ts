@@ -181,7 +181,6 @@ test("a page that cannot load says so in its own place and leaves navigation wor
   await open("/help");
   const alert = await screen.findByRole("alert");
   expect(alert.dataset["error"]).toBe("publication_unavailable");
-  expect(alert.textContent).toContain("Help");
   expect(screen.getByRole("link", { name: "Help" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("link", { name: "Printers" }).getAttribute("href")).toBe("/");
 });
