@@ -22,6 +22,24 @@ struct Bounds {
     tail: Cursor,
 }
 
+impl Bounds {
+    // A saved checkpoint must precede the admitted tail, which in turn
+    // must still be a prefix of the same owner's committed history.
+    fn verify(&self, admitted: Cursor, after: Cursor) -> Result<(), Error> {
+        let prefix = |cursor: Cursor, tail: Cursor| {
+            (cursor.source, cursor.generation) == (tail.source, tail.generation)
+                && cursor.position <= tail.position
+        };
+        if !prefix(after, admitted) || !prefix(admitted, self.tail) {
+            return Err(Error::Divergent);
+        }
+        if after.position < self.floor {
+            return Err(Error::Expired);
+        }
+        Ok(())
+    }
+}
+
 #[derive(sqlx::FromRow)]
 struct Stream {
     source: Option<Uuid>,
@@ -87,19 +105,7 @@ pub(super) async fn next(
     after: Cursor,
 ) -> Result<Option<Completion>, Error> {
     let mut db = pool.begin().await.map_err(unavailable)?;
-    let current = bounds(&mut db, scope).await?;
-    if after.source != tail.source
-        || after.generation != tail.generation
-        || current.tail.source != tail.source
-        || current.tail.generation != tail.generation
-        || after.position > tail.position
-        || tail.position > current.tail.position
-    {
-        return Err(Error::Divergent);
-    }
-    if after.position < current.floor {
-        return Err(Error::Expired);
-    }
+    bounds(&mut db, scope).await?.verify(tail, after)?;
     let result = if after.position == tail.position {
         None
     } else {

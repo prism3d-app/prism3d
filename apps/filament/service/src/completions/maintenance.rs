@@ -11,7 +11,7 @@ use sea_query::{Expr, ExprTrait, LockType, Order, Query};
 use uuid::Uuid;
 
 use super::Feed;
-use crate::database::query_tx;
+use crate::database::{Transaction, query_tx};
 
 // Limit work under the same stream lock taken by publishers.
 const BATCH: u64 = 1024;
@@ -66,27 +66,32 @@ impl Feed {
             )?;
         }
         if next > floor {
-            query_tx!(
-                &mut db,
-                Query::delete()
-                    .from_table("dryer_completions")
-                    .and_where(scope.clone())
-                    .and_where(Expr::col("position").lte(next)),
-                query_with,
-                execute
-            )?;
-            query_tx!(
-                &mut db,
-                Query::update()
-                    .table("dryer_completion_streams")
-                    .value("floor", next)
-                    .and_where(scope),
-                query_with,
-                execute
-            )?;
+            prune(&mut db, scope, next).await?;
         }
         db.commit().await
     }
+}
+
+async fn prune(db: &mut Transaction<'_>, scope: Expr, next: i64) -> sqlx::Result<()> {
+    query_tx!(
+        &mut *db,
+        Query::delete()
+            .from_table("dryer_completions")
+            .and_where(scope.clone())
+            .and_where(Expr::col("position").lte(next)),
+        query_with,
+        execute
+    )?;
+    query_tx!(
+        db,
+        Query::update()
+            .table("dryer_completion_streams")
+            .value("floor", next)
+            .and_where(scope),
+        query_with,
+        execute
+    )?;
+    Ok(())
 }
 
 fn safe_floor(
