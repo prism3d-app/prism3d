@@ -127,21 +127,21 @@ async fn run() -> Result<(), RunError> {
         host.pool.sqlite().or_else(|| machines.sqlite()),
     )
     .await;
-    let (grant, access) = bind(Caller::Machines);
-    let alerts = Delivery::new(host.pool.clone(), access, host_key.clone(), None);
-    let printer = initialize_printers(&machines, &host, &identity, clips.as_ref())
-        .await?
-        .with_job_alerts(Box::new(alerts), grant);
+    let printer = initialize_printers(&machines, &host, &identity, clips.as_ref()).await?;
     let (filament_routes, home_assistant) =
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
             .await?;
-    let settings =
-        prism3d_host::settings_routes(&host, host_key, prism3d::AiReach::default(), home_assistant);
+    let settings = prism3d_host::settings_routes(
+        &host,
+        host_key.clone(),
+        prism3d::AiReach::default(),
+        home_assistant,
+    );
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let settings = settings.merge(storage);
     let state = AppState {
         pool: machines,
-        printer,
+        printer: with_job_alerts(printer, &host, host_key),
         identity,
         public_url: host.public_url.clone(),
         settings_key: machines_key.map(Arc::new),
@@ -184,6 +184,16 @@ async fn initialize_printers(
     Runtime::initialize_with_storage(ports, equipment, clips.map(|mount| mount.storage.clone()))
         .await
         .map_err(|error| format!("initializing Machines failed: {error}"))
+}
+
+fn with_job_alerts(
+    printer: Runtime,
+    host: &prism3d_host::Host,
+    key: Option<Arc<prism3d_host::SettingsKey>>,
+) -> Runtime {
+    let (grant, access) = bind(Caller::Machines);
+    let alerts = Delivery::new(host.pool.clone(), access, key, None);
+    printer.with_job_alerts(Box::new(alerts), grant)
 }
 
 fn host_diagnostic(error: StartupError) -> String {

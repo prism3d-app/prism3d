@@ -38,6 +38,7 @@ struct Provider {
     sent: Mutex<Vec<Delivery>>,
     offline: AtomicBool,
     lost: AtomicBool,
+    checking: Notify,
     arrived: Notify,
     release: Notify,
 }
@@ -114,6 +115,10 @@ impl Notifications for Port {
             assert_eq!(self.access.authorize(grant)?, Caller::Machines);
             if self.provider.offline.load(Ordering::SeqCst) {
                 return Err(Error::Unavailable);
+            }
+            if destination == target(5) {
+                self.provider.checking.notify_one();
+                self.provider.release.notified().await;
             }
             let sent = self.provider.sent.lock().unwrap();
             let found = sent
@@ -272,6 +277,29 @@ async fn an_interrupted_claim_does_not_regain_authority_from_a_missing_receipt()
             .await
             .unwrap()
     );
+    assert!(provider.sent.lock().unwrap().is_empty());
+    assert!(store::next(pool).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn withdrawing_permission_while_host_checks_receipts_cancels_dispatch() {
+    let db = Database::new().await;
+    let pool = &db.pool;
+    select(pool, &[5]).await;
+    let mut jobs = printer(pool).await;
+    jobs.observe(pool, &report("001", "printing"))
+        .await
+        .unwrap();
+    let provider = Arc::new(Provider::default());
+    let sender = registration(&provider);
+    let mut checking = std::pin::pin!(worker::drain_one(pool, &sender));
+    tokio::select! {
+        () = provider.checking.notified() => {}
+        result = &mut checking => panic!("unexpected dispatch: {result:?}"),
+    }
+    select(pool, &[]).await;
+    provider.release.notify_one();
+    assert!(checking.await.unwrap());
     assert!(provider.sent.lock().unwrap().is_empty());
     assert!(store::next(pool).await.unwrap().is_empty());
 }
