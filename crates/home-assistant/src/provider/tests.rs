@@ -1,3 +1,4 @@
+mod choices;
 #[path = "../../../contracts/tests/devices_v1/conformance.rs"]
 mod conformance;
 mod control;
@@ -195,6 +196,7 @@ async fn an_unconfigured_or_removed_manual_source_is_not_probed() {
     let db = HostDatabase::start().await;
     let provider = HomeAssistantDevices::manual(db.pool.clone(), Uuid::from_u128(3).into());
     assert_eq!(provider.discover().await, Ok(None));
+    assert!(provider.power_choices().await.unwrap().is_none());
     let endpoint = target(Capability::Power).endpoint;
     assert_eq!(
         provider.hold(endpoint).await.err(),
@@ -238,6 +240,10 @@ async fn the_app_uses_only_the_supervisor_proxy_and_does_not_persist_its_credent
         .take();
     query_pool!(pool, query, query_with, execute).unwrap();
     let catalog = adapter.discover().await.unwrap().unwrap();
+    assert_eq!(
+        adapter.power_choices().await.err(),
+        Some(DeviceError::Unsupported)
+    );
     assert_eq!(
         catalog.targets().collect::<Vec<_>>(),
         [target(Capability::Power)]
@@ -459,7 +465,7 @@ async fn an_interval_meter_and_unowned_or_disabled_channels_are_not_choices() {
                 "device_id": Uuid::from_u128(4), "disabled_by": null,
             }));
             core.states.push(
-                json!({"entity_id": entity, "state": "on", "attributes": {"device_class":"power"}}),
+                json!({"entity_id": entity, "state": "on", "attributes": {"device_class":"power","unit_of_measurement":"W"}}),
             );
         }
         core.registry[2]["disabled_by"] = json!("user");
@@ -469,6 +475,15 @@ async fn an_interval_meter_and_unowned_or_disabled_channels_are_not_choices() {
     });
     let catalog = fixture.discover().await.unwrap().unwrap();
     assert_eq!(catalog.targets().count(), 0);
+    let choices = fixture
+        .adapter
+        .read()
+        .await
+        .power_choices()
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(choices.devices.is_empty());
 }
 
 #[tokio::test]

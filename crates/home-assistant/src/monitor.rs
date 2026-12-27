@@ -6,7 +6,7 @@ use prism3d_contracts::host::source_bindings_v1::{SourceBindings, SourceBindings
 use prism3d_host_db::Pool;
 use serde::Serialize;
 use sqlx::types::chrono::{DateTime, Utc};
-use tokio::sync::{Mutex, MutexGuard, watch};
+use tokio::sync::{Mutex, MutexGuard, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use uuid::Uuid;
@@ -57,9 +57,52 @@ pub struct HomeAssistantMonitor {
     current: Arc<Mutex<Current>>,
     pub(crate) places: Places,
     pub(crate) power_bindings: Option<store::PowerBindings>,
+    power: Option<mpsc::Sender<PowerPause>>,
+}
+
+/// The release must stop and reconcile the power owner before acknowledging
+/// this request. Do not restart it until the configuration write finishes.
+pub struct PowerPause {
+    stopped: oneshot::Sender<()>,
+    resume: oneshot::Receiver<()>,
+}
+
+impl PowerPause {
+    /// Allow the writer to proceed, then wait through commit or rollback.
+    pub async fn until_commit(self) {
+        let _ = self.stopped.send(());
+        let _ = self.resume.await;
+    }
 }
 
 impl HomeAssistantMonitor {
+    /// Install before sharing the monitor. Without a power owner no pause
+    /// is required, including in standalone Filament.
+    #[must_use]
+    pub fn coordinate_power(mut self) -> (Self, mpsc::Receiver<PowerPause>) {
+        let (send, receive) = mpsc::channel(1);
+        self.power = Some(send);
+        (self, receive)
+    }
+
+    pub(super) async fn pause_power(&self) -> crate::error::ApiResult<Option<oneshot::Sender<()>>> {
+        let Some(power) = &self.power else {
+            return Ok(None);
+        };
+        let (stopped, ready) = oneshot::channel();
+        let (guard, resume) = oneshot::channel();
+        let unavailable =
+            crate::error::ApiError::Unavailable("Power monitoring could not be paused.");
+        power
+            .send(PowerPause { stopped, resume })
+            .await
+            .or(Err(unavailable))?;
+        ready
+            .await
+            .map_err(crate::error::internal("pause power monitoring"))?;
+        Ok(Some(guard))
+    }
+
     /// Load the Host's connection in a release that does not install Filament.
     ///
     /// # Errors
@@ -96,6 +139,7 @@ impl HomeAssistantMonitor {
             current: Arc::new(Mutex::new(current)),
             places,
             power_bindings: None,
+            power: None,
         })
     }
 
@@ -106,6 +150,7 @@ impl HomeAssistantMonitor {
             current: Arc::new(Mutex::new(current)),
             places,
             power_bindings: None,
+            power: None,
         }
     }
 

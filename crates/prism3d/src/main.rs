@@ -17,6 +17,7 @@ mod clip_storage;
 mod filament_mount;
 mod machines_database;
 mod owner_databases;
+mod printer_power;
 mod production_mount;
 mod server;
 
@@ -134,8 +135,11 @@ async fn run() -> Result<(), RunError> {
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
             .await?;
     let printer = with_job_alerts(printer, &host, host_key.clone());
+    let (printer, power, home_assistant) =
+        printer_power::install(printer, &machines, identity.clone(), home_assistant);
     let settings =
         prism3d_host::settings_routes(&host, host_key, prism3d::AiReach::default(), home_assistant);
+    let settings = settings.merge(power.settings());
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let settings = settings.merge(storage);
     let state = AppState {
@@ -146,23 +150,28 @@ async fn run() -> Result<(), RunError> {
         settings_key: machines_key.map(Arc::new),
         prusa: prism3d::prusa::Connector::default(),
     };
-    state
-        .printer
-        .resume()
-        .await
-        .map_err(|error| format!("printer sessions failed to resume: {error}"))?;
+    resume(&state.printer).await?;
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    let worker = state.printer.clone();
-    tokio::spawn(async move { worker.run_timelapses().await });
     let tier_pool = state.pool.clone();
     let production = production.map_or_else(axum::Router::new, |app| app.routes(host.clone()));
     let router = prism3d::router(host, &web_root, settings, state, workshop, production)
         .merge(filament_routes);
-    clip_storage::supervise(clips, tier_pool, server::serve(listener, proxy, router))
+    let serving = server::serve(listener, proxy, power.notify_changes(router));
+    clip_storage::supervise(clips, tier_pool, power.supervise(serving))
         .await
         .map_err(RunError::Other)
+}
+
+async fn resume(printer: &Runtime) -> Result<(), String> {
+    printer
+        .resume()
+        .await
+        .map_err(|error| format!("printer sessions failed to resume: {error}"))?;
+    let worker = printer.clone();
+    tokio::spawn(async move { worker.run_timelapses().await });
+    Ok(())
 }
 
 async fn initialize_printers(

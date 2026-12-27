@@ -2,7 +2,10 @@
 
 use std::sync::Arc;
 
-use super::{Authority, Catalog, Endpoint, Operation, PermissionHold, Provider, SourceHold};
+use super::{
+    Authority, Catalog, DeviceError, Endpoint, Operation, PermissionHold, Provider, SourceHold,
+    Target,
+};
 use crate::host::identity_v1::{Action, Admission, Caller};
 
 /// A single release-wired connection, not an operation exposed to an app.
@@ -41,6 +44,25 @@ impl DeviceSession {
 
     pub(super) fn into_permission(self) -> PermissionHold {
         PermissionHold::from_guard(self.admission, self.guard)
+    }
+
+    pub(super) async fn hold_targets(
+        mut self,
+        targets: &[Target],
+    ) -> Result<PermissionHold, DeviceError> {
+        let Some(first) = targets.first() else {
+            return Ok(self.into_permission());
+        };
+        // One registration has one catalog. In particular, do not reserve
+        // SQLite's Host writer again for every role in the response.
+        let source = self.guard.acquire(first.endpoint).await?;
+        for &target in targets {
+            source.catalog().verify(target)?;
+        }
+        Ok(PermissionHold::from_guard(
+            self.admission,
+            (source, self.guard),
+        ))
     }
 }
 

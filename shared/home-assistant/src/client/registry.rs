@@ -9,9 +9,11 @@ use uuid::Uuid;
 use super::{
     Connect, DEADLINE, Error, Socket, SwitchState, VerifiedSwitch, command, switch_entity, timeout,
 };
-use crate::devices::{Entity, Kind, State};
+use crate::devices::{
+    Device, Entity, Kind, RegisteredArea, RegisteredDevice, State, group_devices,
+};
 
-// In addition to the socket's message limit, cap both joins before building a
+// In addition to the socket's message limit, cap each join before building a
 // catalog. Never truncate a response: a discarded row could be a second owner.
 const MAX_ENTRIES: usize = 16_384;
 
@@ -28,12 +30,23 @@ impl From<Error> for Failure {
     }
 }
 
-#[derive(Deserialize, PartialEq, Eq)]
+#[derive(Deserialize)]
 struct Entry {
     id: Uuid,
     device_id: Option<Uuid>,
     entity_id: String,
     disabled_by: Option<String>,
+    name: Option<String>,
+    original_name: Option<String>,
+}
+
+impl Entry {
+    // Compare ownership under the same entity_id key, not display labels.
+    fn same_registration(&self, other: &Self) -> bool {
+        self.id == other.id
+            && self.device_id == other.device_id
+            && self.disabled_by == other.disabled_by
+    }
 }
 
 /// A state paired with its registry identity, not its display label.
@@ -48,7 +61,7 @@ impl Report {
     fn from_state(entry: Entry, mut state: State) -> Option<Self> {
         let device = entry.device_id?;
         let last_reported = state.last_reported.take();
-        let entity = state.into_entity(None)?;
+        let entity = state.into_entity(entry.name, entry.original_name)?;
         if device.is_nil()
             || entry.disabled_by.is_some()
             || (entity.kind == Kind::PlugState && !switch_entity(&entity.id))
@@ -95,28 +108,36 @@ impl Snapshot {
     /// # Errors
     /// Refuses an outage, duplicate identity or ownership change mid-read.
     pub async fn read(connection: &impl Connect) -> Result<Self, Failure> {
-        timeout(DEADLINE, async {
-            let mut socket = connection.socket().await?;
-            let before = registry(&mut socket, 1).await?;
-            let states: Vec<State> = command(&mut socket, 2, "get_states").await?;
-            let mut after = registry(&mut socket, 3).await?;
-            if before != after {
-                return Err(Failure::Changed);
-            }
-            let reports = join(&mut after, states)?;
-            let silent = after
-                .into_values()
-                .filter(|entry| entry.disabled_by.is_none())
-                .filter_map(|entry| Some((entry.device_id?, entry.id)))
-                .collect();
-            Ok(Self {
-                socket,
-                reports,
-                silent,
+        timeout(DEADLINE, Self::load(connection))
+            .await
+            .or(Err(Error::Unreachable))?
+    }
+
+    async fn load(connection: &impl Connect) -> Result<Self, Failure> {
+        let mut socket = connection.socket().await?;
+        let before = registry(&mut socket, 1).await?;
+        let states: Vec<State> = command(&mut socket, 2, "get_states").await?;
+        let mut after = registry(&mut socket, 3).await?;
+        if before.len() != after.len()
+            || !before.iter().all(|(key, entry)| {
+                after
+                    .get(key)
+                    .is_some_and(|current| entry.same_registration(current))
             })
+        {
+            return Err(Failure::Changed);
+        }
+        let reports = join(&mut after, states)?;
+        let silent = after
+            .into_values()
+            .filter(|entry| entry.disabled_by.is_none())
+            .filter_map(|entry| Some((entry.device_id?, entry.id)))
+            .collect();
+        Ok(Self {
+            socket,
+            reports,
+            silent,
         })
-        .await
-        .or(Err(Error::Unreachable))?
     }
 
     pub fn reports(&self) -> impl Iterator<Item = &Report> {
@@ -142,18 +163,52 @@ impl Snapshot {
     }
 }
 
-async fn registry(socket: &mut Socket, id: u32) -> Result<HashMap<String, Entry>, Failure> {
-    let entries: Vec<Entry> = command(socket, id, "config/entity_registry/list").await?;
-    if entries.len() > MAX_ENTRIES {
+/// Read the bracketed snapshot and label its power channels on the same socket.
+///
+/// # Errors
+/// Refuses an outage, changed registration or ambiguous registry metadata.
+pub async fn power_choices(connection: &impl Connect) -> Result<Vec<Device>, Failure> {
+    timeout(DEADLINE, async {
+        let mut snapshot = Snapshot::load(connection).await?;
+        let devices: Vec<RegisteredDevice<Uuid>> =
+            command(&mut snapshot.socket, 4, "config/device_registry/list").await?;
+        unique(devices.iter().map(|device| device.id))?;
+        let areas: Vec<RegisteredArea> =
+            command(&mut snapshot.socket, 5, "config/area_registry/list").await?;
+        unique(areas.iter().map(|area| &area.area_id))?;
+        let entities = snapshot
+            .reports
+            .into_values()
+            .filter(|report| report.entity.supports_power())
+            .map(|mut report| {
+                report.entity.id = report.channel.to_string();
+                (report.device, report.entity)
+            });
+        Ok(group_devices(devices, areas, entities))
+    })
+    .await
+    .or(Err(Error::Unreachable))?
+}
+
+fn unique<T: Eq + std::hash::Hash>(
+    mut ids: impl ExactSizeIterator<Item = T>,
+) -> Result<(), Failure> {
+    if ids.len() > MAX_ENTRIES {
         return Err(Error::UnexpectedReply.into());
     }
-    let mut ids = HashSet::new();
+    let mut seen = HashSet::new();
+    if ids.any(|id| !seen.insert(id)) {
+        return Err(Failure::Ambiguous);
+    }
+    Ok(())
+}
+
+async fn registry(socket: &mut Socket, id: u32) -> Result<HashMap<String, Entry>, Failure> {
+    let entries: Vec<Entry> = command(socket, id, "config/entity_registry/list").await?;
+    unique(entries.iter().map(|entry| entry.id))?;
     let mut registry = HashMap::new();
     for entry in entries {
-        if entry.id.is_nil()
-            || !ids.insert(entry.id)
-            || registry.insert(entry.entity_id.clone(), entry).is_some()
-        {
+        if entry.id.is_nil() || registry.insert(entry.entity_id.clone(), entry).is_some() {
             return Err(Failure::Ambiguous);
         }
     }
@@ -164,15 +219,9 @@ fn join(
     registry: &mut HashMap<String, Entry>,
     states: Vec<State>,
 ) -> Result<HashMap<Uuid, Report>, Failure> {
-    if states.len() > MAX_ENTRIES {
-        return Err(Error::UnexpectedReply.into());
-    }
+    unique(states.iter().map(|state| &state.entity_id))?;
     let mut reports = HashMap::new();
-    let mut seen = HashSet::new();
     for state in states {
-        if !seen.insert(state.entity_id.clone()) {
-            return Err(Failure::Ambiguous);
-        }
         // A missing class keeps a known registration silent. An explicit
         // incompatible class (e.g. interval energy) retires the old role.
         if state.missing_class() {

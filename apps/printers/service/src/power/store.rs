@@ -2,6 +2,9 @@
 //! printer. The printer row protects even an absent role and excludes
 //! replacement/deletion. SQLite reserves its writer instead.
 
+mod links;
+pub(super) use links::{Role, links};
+
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::devices_v1::{
@@ -20,6 +23,11 @@ use crate::{
 };
 
 const TABLE: &str = "printer_power_assignments";
+
+pub(super) async fn assigned(pool: &Pool) -> Result<bool, DeviceError> {
+    let query = Query::select().expr(Expr::exists(open())).take();
+    crate::query_pool!(pool, query, query_scalar_with, fetch_one).map_err(database)
+}
 
 pub(crate) fn open() -> SelectStatement {
     Query::select()
@@ -91,6 +99,15 @@ struct Saved {
 }
 
 impl Saved {
+    // A Settings edit changes roles on one reviewed device, never its owner
+    // or source. Remove a dormant link before selecting another device.
+    fn same_device(&self, connection: Uuid, endpoint: Endpoint) -> bool {
+        self.connection_revision == connection
+            && self.device_id == Uuid::from(endpoint.channel.device)
+            && self.source_id == Uuid::from(endpoint.source)
+            && self.generation == Uuid::from(endpoint.generation)
+    }
+
     fn assignment(&self, id: MachineId, capability: Capability) -> Assignment {
         Assignment {
             resource: Resource::Machine(id),
@@ -195,65 +212,113 @@ async fn exclusive(tx: &mut Transaction<'_>, assignment: Assignment) -> Result<(
 
 pub(super) struct Staged {
     tx: Transaction<'static>,
-    _hold: EditHold,
-    transition: Transition,
+    hold: EditHold,
+    transitions: Vec<Transition>,
+    label: Option<String>,
     connection: Uuid,
     at: i64,
 }
 
 pub(super) async fn stage(
     pool: &Pool,
-    edit: BindingEdit,
     hold: EditHold,
+    label: Option<String>,
     clock: &(dyn Fn() -> DateTime<Utc> + Send + Sync),
 ) -> Result<Staged, DeviceError> {
-    let id = machine(edit.resource)?;
+    let id = machine(
+        hold.edits()
+            .first()
+            .ok_or(DeviceError::Unsupported)?
+            .resource,
+    )?;
+    let selected = hold.edits().iter().find_map(|edit| edit.selection);
     let mut tx = begin_guarded(pool).await.map_err(database)?;
     lock_cutover(&mut tx).await.map_err(database)?;
-    if edit.selection.is_some() && legacy_present(&mut tx).await.map_err(database)? {
+    if selected.is_some() && legacy_present(&mut tx).await.map_err(database)? {
         return Err(DeviceError::Ambiguous);
     }
     let connection = lock_printer(&mut tx, id, LockType::Update).await?;
-    let current = saved(&mut tx, id, edit.capability)
-        .await?
-        .map(|row| row.assignment(id, edit.capability));
+    let now = clock();
+    let at = now.timestamp_nanos_opt().ok_or(DeviceError::Unavailable)?;
+    Staged {
+        tx,
+        hold,
+        transitions: Vec::new(),
+        label,
+        connection,
+        at,
+    }
+    .prepare(id, now)
+    .await
+}
+
+impl Staged {
+    async fn prepare(mut self, id: MachineId, now: DateTime<Utc>) -> Result<Self, DeviceError> {
+        let selected = self.hold.edits().iter().find_map(|edit| edit.selection);
+        for &edit in self.hold.edits() {
+            let current = saved(&mut self.tx, id, edit.capability).await?;
+            if let (Some(target), Some(old)) = (selected, &current)
+                && self.hold.edits().len() > 1
+                && !old.same_device(self.connection, target.endpoint)
+            {
+                return Err(DeviceError::BindingChanged);
+            }
+            // A full Settings edit compares even omitted slots: a concurrent
+            // assignment must not be overwritten or left behind on detach.
+            if matches!(
+                (&current, edit.expected, edit.selection),
+                (None, None, None)
+            ) {
+                continue;
+            }
+            check_boundary(&mut self.tx, id, edit, self.at).await?;
+            self.transitions.push(self.hold.transition_for(
+                edit.capability,
+                current.map(|row| row.assignment(id, edit.capability)),
+                now,
+                edit.selection.map(|_| Uuid::new_v4().into()),
+            )?);
+        }
+        if self.transitions.is_empty() {
+            return Err(DeviceError::BindingChanged);
+        }
+        Ok(self)
+    }
+}
+
+async fn check_boundary(
+    tx: &mut Transaction<'_>,
+    id: MachineId,
+    edit: BindingEdit,
+    at: i64,
+) -> Result<(), DeviceError> {
     // A backwards clock after detach cannot give a new grant predecessor data.
     let query = Query::select()
         .expr(Func::max(Expr::col("until_ns")))
         .from(TABLE)
         .and_where(slot(id, edit.capability)?)
         .take();
-    let last: Option<i64> =
-        query_tx!(&mut tx, query, query_scalar_with, fetch_one).map_err(database)?;
-    let now = clock();
-    let at = now.timestamp_nanos_opt().ok_or(DeviceError::Unavailable)?;
+    let last: Option<i64> = query_tx!(tx, query, query_scalar_with, fetch_one).map_err(database)?;
     if last.is_some_and(|end| end > at) {
         return Err(DeviceError::BindingChanged);
     }
-    let revision = edit.selection.map(|_| Uuid::new_v4().into());
-    let transition = hold.transition(current, now, revision)?;
-    Ok(Staged {
-        tx,
-        _hold: hold,
-        transition,
-        connection,
-        at,
-    })
+    Ok(())
 }
 
 impl Staged {
-    pub(super) async fn commit(mut self) -> Result<Transition, DeviceError> {
+    pub(super) async fn commit(mut self) -> Result<Vec<Transition>, DeviceError> {
         // Only the write survives cancellation. Do not release Host or
         // provider fences while a commit or rollback can still be in flight.
         tokio::spawn(async move {
-            let result = self.write().await;
+            let transitions = std::mem::take(&mut self.transitions);
+            let result = self.write(&transitions).await;
             if result.is_ok() {
                 self.tx.commit().await.map_err(database)?;
             } else {
                 self.tx.rollback().await.map_err(database)?;
             }
-            drop(self._hold);
-            result
+            drop(self.hold);
+            result.map(|()| transitions)
         })
         .await
         .map_err(|error| {
@@ -262,8 +327,8 @@ impl Staged {
         })?
     }
 
-    async fn write(&mut self) -> Result<Transition, DeviceError> {
-        if let Some(old) = self.transition.closed {
+    async fn write(&mut self, transitions: &[Transition]) -> Result<(), DeviceError> {
+        for old in transitions.iter().filter_map(|change| change.closed) {
             let query = Query::update()
                 .table(TABLE)
                 .value("until_ns", self.at)
@@ -275,7 +340,7 @@ impl Staged {
                 return Err(DeviceError::BindingChanged);
             }
         }
-        if let Some(new) = self.transition.opened {
+        for new in transitions.iter().filter_map(|change| change.opened) {
             let endpoint = new.endpoint;
             let query = Query::insert()
                 .into_table(TABLE)
@@ -289,6 +354,7 @@ impl Staged {
                     "device_id",
                     "channel_id",
                     "from_ns",
+                    "device_name",
                 ])
                 .values_panic([
                     Uuid::from(new.revision).into(),
@@ -300,10 +366,11 @@ impl Staged {
                     Uuid::from(endpoint.channel.device).into(),
                     Uuid::from(endpoint.channel.id).into(),
                     self.at.into(),
+                    self.label.as_deref().into(),
                 ])
                 .take();
             query_tx!(&mut self.tx, query, query_with, execute).map_err(assignment_error)?;
         }
-        Ok(self.transition)
+        Ok(())
     }
 }

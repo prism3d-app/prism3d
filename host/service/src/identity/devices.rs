@@ -35,6 +35,18 @@ pub struct LocalHomeAssistant {
 }
 
 impl LocalIdentity {
+    /// Use the initial namespace of the saved Host source. An address
+    /// replacement issues a new source, never a redirect of an assignment.
+    #[must_use]
+    pub fn installed_home_assistant(&self) -> LocalHomeAssistant {
+        LocalHomeAssistant {
+            identity: self.clone(),
+            provider: Arc::new(HomeAssistantDevices::installed(
+                self.inner.host.pool.clone(),
+            )),
+        }
+    }
+
     /// Control only the device lifetime margin in loopback tests. Cookie
     /// verification and credential revocation still use normal sign-in checks.
     #[cfg(feature = "power-fixture")]

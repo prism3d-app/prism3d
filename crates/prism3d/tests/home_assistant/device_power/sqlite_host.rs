@@ -1,4 +1,7 @@
 //! Real SQLite Host and independent Machines store, with a loopback Core.
+#[path = "contention.rs"]
+mod contention;
+
 use super::*;
 use prism3d_contracts::{
     host::devices_v1::Provider,
@@ -19,6 +22,7 @@ fn admission_time() -> DateTime<Utc> {
 struct Local {
     db: HostDatabase,
     _machines: common::MachinesDatabase,
+    host: prism3d_identity::Host,
     identity: Arc<LocalIdentity>,
     peer: Peer,
     power: PowerDevices,
@@ -44,7 +48,7 @@ impl Local {
             http: reqwest::Client::new(),
             web_index: None,
         };
-        let identity = Arc::new(LocalIdentity::new(host).with_device_clock(admission_time));
+        let identity = Arc::new(LocalIdentity::new(host.clone()).with_device_clock(admission_time));
         sqlx::query("insert into profiles (id,name,workshop_role) values ($1,'Pat','admin')")
             .bind(Uuid::from_u128(10))
             .execute(sql)
@@ -69,6 +73,7 @@ impl Local {
         Self {
             db,
             _machines: machines,
+            host,
             identity,
             peer,
             power,
@@ -79,7 +84,7 @@ impl Local {
         }
     }
 
-    async fn caller(&self, seconds: i64) -> Caller {
+    fn headers(seconds: i64) -> HeaderMap {
         let session = Session {
             profile_id: Uuid::from_u128(10),
             way: Way::Passkey(Uuid::from_u128(11)),
@@ -92,8 +97,12 @@ impl Local {
         let mut headers = HeaderMap::new();
         let cookie = session.sealed(common::session_key());
         headers.insert(COOKIE, format!("prism3d_session={cookie}").parse().unwrap());
+        headers
+    }
+
+    async fn caller(&self, seconds: i64) -> Caller {
         self.identity
-            .verified_session(&headers)
+            .verified_session(&Self::headers(seconds))
             .await
             .unwrap()
             .unwrap()

@@ -7,7 +7,8 @@ publish.workspace = true
 description = "Prism3D printer service library."
 
 [features]
-# Only the combined integration harness supplies a simulated observation clock.
+# Only the combined integration harness uses the old entity-name router
+# without a registered provider or supplies a simulated observation clock.
 power-fixture = []
 
 [dependencies]

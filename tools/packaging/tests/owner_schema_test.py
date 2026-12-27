@@ -35,12 +35,12 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_the_job_alerts_migration(self) -> None:
+    def test_machines_requires_the_power_labels_migration(self) -> None:
         checksum = "a" * 96
-        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 8))
+        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 9))
         self.assertEqual(check_history("machines", old), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", old + f"8|t|{checksum}\n"), [])
-        self.assertEqual(check_history("machines", old + f"8|f|{checksum}\n"), [Problem(Rule.HISTORY, "machines")])
+        self.assertEqual(check_history("machines", old + f"9|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", old + f"9|f|{checksum}\n"), [Problem(Rule.HISTORY, "machines")])
 
     def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
         for table in ("printer_history_bindings", "printer_power_assignments", "job_alert_policy", "job_alert_outbox"):
