@@ -51,8 +51,7 @@ impl BindingOwner for Fences {
     }
 }
 
-#[tokio::test]
-async fn cancelling_after_send_keeps_all_three_fences_until_the_reply() {
+async fn cancel_after_send() -> (Arc<Plug>, Arc<Fences>, oneshot::Sender<()>) {
     let plug = Arc::new(Plug::outlet().await);
     let fences = Arc::new(Fences::default());
     let (grant, devices) = bind_devices(
@@ -76,15 +75,47 @@ async fn cancelling_after_send_keeps_all_three_fences_until_the_reply() {
     assert!(plug.adapter.state.try_lock().is_err());
     assert!(fences.permission.try_lock().is_err());
     assert!(fences.binding.try_lock().is_err());
+    (plug, fences, reply)
+}
+
+async fn assert_released(plug: &Plug, fences: &Fences) {
+    let relay = target(Capability::Switch);
+    drop(fences.permission.lock().await);
+    drop(fences.binding.lock().await);
+    let held = plug.hold(relay.endpoint).await.unwrap();
+    assert_eq!(held.latest(), None);
+    assert_eq!(plug.sent(), [(relay, SwitchState::On)]);
+}
+
+#[tokio::test]
+async fn cancelling_after_send_keeps_all_three_fences_until_the_reply() {
+    let (plug, fences, reply) = cancel_after_send().await;
     reply.send(()).unwrap();
-    timeout(Duration::from_secs(5), async {
-        drop(fences.permission.lock().await);
-        drop(fences.binding.lock().await);
-        let held = plug.hold(relay.endpoint).await.unwrap();
-        assert_eq!(held.latest(), None);
-    })
+    timeout(Duration::from_secs(5), assert_released(&plug, &fences))
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn a_silent_peer_releases_all_three_fences_at_timeout_and_polling_recovers() {
+    let (plug, fences, _withheld_reply) = cancel_after_send().await;
+    // Pause only after loopback I/O. Tokio advances to the three-second
+    // request deadline while we wait for the detached handoff to finish.
+    tokio::time::pause();
+    timeout(
+        Duration::from_millis(3_100),
+        assert_released(&plug, &fences),
+    )
     .await
     .unwrap();
+    tokio::time::resume();
+
+    plug.event(Event::Reconnect).await;
+    let relay = target(Capability::Switch);
+    let held = plug.hold(relay.endpoint).await.unwrap();
+    let sample = held.latest().unwrap();
+    assert_eq!(sample.observed_at(), at(40));
+    assert_eq!(sample.evidence(), Evidence::Switch(Some(SwitchState::On)));
     assert_eq!(plug.sent(), [(relay, SwitchState::On)]);
 }
 
