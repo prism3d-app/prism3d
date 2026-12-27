@@ -3,6 +3,7 @@
 mod assisted;
 mod fixture;
 mod recovery;
+mod trial;
 
 use std::time::Duration;
 

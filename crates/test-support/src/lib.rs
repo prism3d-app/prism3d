@@ -3,6 +3,7 @@
 
 mod bambu_tls;
 mod catalog;
+pub mod dryer_trace;
 mod host;
 mod retired;
 mod rustfs;

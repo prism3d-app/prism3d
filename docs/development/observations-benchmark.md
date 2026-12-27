@@ -5,6 +5,16 @@ and [ADR 0013](../adr/0013-sampled-readings.md). It does not install a backend,
 run a workshop, read credentials, or connect to a printer or Home Assistant.
 The workloads are **generated approximations**, not captures from equipment.
 
+## Recovery and capacity
+
+The [ordered dryer trial](observations-detector-trial.md) exercises the
+actual Observations and Filament owners independently with the same trace.
+It supersedes the small SQLite replay below for detector sizing. The
+[bounded archive trial](#bounded-selective-reads-and-unfinished-chunks)
+tests a different failure boundary: file publication, not detector replay.
+Neither a graph bucket nor a partially written archive can replace pending
+detector inputs.
+
 ## Printer recorder and retirement trial
 
 Run the [opt-in owner trial](../../observations/service/tests/capture/workload.rs)
@@ -422,6 +432,12 @@ published. The first two frames matched the fixture exactly: 4,800 or
 the benchmark knows the intended prefix. This does not establish automatic
 salvage, power-loss safety, a managed Storage commit or a complete archive.
 
+An offline release run of the same crate in a local Linux arm64 VM
+(OrbStack 7.2.12 kernel, Rust 1.99.1) also verified all eight cases using
+`fadvise-dontneed`, with matching byte and row counts. This exercises the
+Linux path; the VM shares the Mac's hardware and is **not** the small ARM
+installation test.
+
 For [#620](https://github.com/prism3d-app/prism3d/issues/620), start with
 independent frames capped by **both** elapsed time and decoded bytes.
 Compare ten minutes for dense print streams with an hour for sparse
@@ -440,12 +456,10 @@ format or setting defaults.
   samples. Retest dense-only compaction outside the ingest transaction before
   enabling it by default. Measure paced writes, late arrivals, sustained churn,
   multi-reader latency and byte limits with headroom for WAL and pruning.
-- Budget ordered recovery inputs separately as required in ADR 0013. For a
-  15-second power input, **24 h is 5,760 values per meter** at uninterrupted
-  cadence before outage, reconnect or retry events. Test at least 24 h of cursor
-  lag and an expired-cursor case, size time *and* bytes at the expected meter
-  count, and exercise Filament's committed cursor/session flow. A graph average
-  must never substitute for missing input.
+- Budget ordered recovery by age and bytes. [One meter with a reconnect
+  burst](observations-detector-trial.md) needed 6,169 pending pairs in the
+  last 24 hours, more than a 5,760-row steady-cadence allowance. Repeat
+  with the expected meter count and the eventual cross-owner adapter.
 - Repeat the [bounded reads](#bounded-selective-reads-and-unfinished-chunks)
   with approved or calibrated traces and cold deployed storage. Test the
   managed publication and recovery boundary separately from gzip decoding.

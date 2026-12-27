@@ -86,6 +86,10 @@ impl Dryer {
     }
 
     pub async fn enable(&self) {
+        self.enable_at(-300).await;
+    }
+
+    pub async fn enable_at(&self, seconds: i64) {
         self.bind(json!({"power":"sensor.watts", "energy":"sensor.energy"}))
             .await;
         let (status, body) = self
@@ -100,7 +104,7 @@ impl Dryer {
         ] {
             crate::owner_sql!(
                 &self.service.pool,
-                |time| sqlx::query(sqlx::AssertSqlSafe(query)).bind(time(self.at(-300))),
+                |time| sqlx::query(sqlx::AssertSqlSafe(query)).bind(time(self.at(seconds))),
                 execute
             )
             .unwrap();
