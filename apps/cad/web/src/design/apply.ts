@@ -2,7 +2,7 @@ import { type Change, type Context, changed, command, type Run } from "./change"
 import { badFormula } from "./checks";
 import type { Design, Json, QuantityKind, Units } from "./design";
 import { parameterCommands } from "./parameter-commands";
-import { accept, invalid, type Outcome, type Refusal, refuse } from "./refusal";
+import { accept, invalid, type Outcome, refuse } from "./refusal";
 import { isList, isRecord, oneOf } from "./shape";
 import { stepCommands } from "./step-commands";
 
@@ -82,7 +82,8 @@ function formulaRefusal(command: Readonly<Record<string, unknown>>, change: Chan
     const elsewhere = own.includes(place.step) ? {} : { step: place.step };
     return refuse({ code: "formula", field, ...problem, ...elsewhere });
   }
-  const elsewhere = own.includes(place.parameter) ? {} : { parameter: place.parameter };
+  // The design had no circle before, so a new one goes through what this command changed.
+  const elsewhere = problem.reason === "cycle" || own.includes(place.parameter) ? {} : { parameter: place.parameter };
   return refuse({ code: "formula", field, ...problem, ...elsewhere });
 }
 
@@ -95,18 +96,12 @@ function runOne(design: Design, given: unknown, context: Context): Outcome<Chang
   return outcome.ok ? (formulaRefusal(given, outcome.value, context) ?? outcome) : outcome;
 }
 
-/** Say which command of the group was wrong. */
-function inGroup(refusal: Refusal, index: number): Refusal {
-  if (!("field" in refusal)) return refusal;
-  return { ...refusal, field: ["commands", index, refusal.field].filter((part) => part !== "").join(".") };
-}
-
 const group = command({ type: oneOf("group"), commands: isList }, (design, { commands }, context) => {
   if (!commands.length || commands.length > MAX_GROUP) return invalid("commands");
   let change: Change = { design, added: [] };
   for (const [index, given] of commands.entries()) {
     const outcome = runOne(change.design, given, context);
-    if (!outcome.ok) return refuse(inGroup(outcome.refusal, index));
+    if (!outcome.ok) return refuse({ ...outcome.refusal, command: index });
     change = { design: outcome.value.design, added: [...change.added, ...outcome.value.added] };
   }
   return accept(change);

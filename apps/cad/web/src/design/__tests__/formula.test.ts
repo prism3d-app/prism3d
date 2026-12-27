@@ -86,8 +86,21 @@ test("renaming changes only that whole word and keeps the rest as typed", () => 
 });
 
 test("a parameter's name is one word that is not a unit or a function", () => {
-  const names = ["wall", "wall_2", "_x", "Höhe", "2wall", "wall thickness", "mm", "sqrt", "", "a".repeat(61), 5];
-  expect(names.filter(isParameterName)).toEqual(["wall", "wall_2", "_x", "Höhe"]);
+  const names = [
+    "wall",
+    "wall_2",
+    "_x",
+    "Höhe",
+    "चौड़ाई",
+    "2wall",
+    "wall thickness",
+    "mm",
+    "sqrt",
+    "",
+    "a".repeat(61),
+    5,
+  ];
+  expect(names.filter(isParameterName)).toEqual(["wall", "wall_2", "_x", "Höhe", "चौड़ाई"]);
 });
 
 describe("parameters", () => {
@@ -112,6 +125,11 @@ describe("parameters", () => {
     const cycle = { ok: false, parameter: "p_a", problem: { reason: "cycle", at: 0 } } as const;
     expect(parameterValues([parameter("a", "a")])).toEqual(cycle);
     expect(parameterValues([parameter("a", "b"), parameter("b", "a")])).toEqual(cycle);
+  });
+
+  test("that only use a circle are not blamed for it", () => {
+    const listed = [parameter("x", "y"), parameter("y", "a"), parameter("a", "b"), parameter("b", "a")];
+    expect(parameterValues(listed)).toEqual({ ok: false, parameter: "p_a", problem: { reason: "cycle", at: 0 } });
   });
 
   test("are named when their own formula is wrong", () => {

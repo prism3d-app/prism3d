@@ -1,7 +1,6 @@
 import type { FormulaReason } from "./formula/evaluate";
 
-/** Why a command changed nothing. Screens choose their own words for it. */
-export type Refusal =
+type Reason =
   /** The design has moved on since the sender looked. */
   | { readonly code: "changed"; readonly state: number }
   /** `field` is where the command is wrong. Empty means the command as a whole. */
@@ -21,6 +20,12 @@ export type Refusal =
   | { readonly code: "in-use"; readonly steps: readonly string[]; readonly parameters: readonly string[] }
   | { readonly code: "too-large" }
   | { readonly code: "unavailable"; readonly steps: readonly string[] };
+
+/** Why a command changed nothing. Screens choose their own words for it. */
+export type Refusal = Reason & {
+  /** Which command of a group was refused, counted from 0. */
+  readonly command?: number;
+};
 
 export type Outcome<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly refusal: Refusal };
 

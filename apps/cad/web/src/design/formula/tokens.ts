@@ -7,7 +7,7 @@ export type Token = { readonly at: number; readonly end: number } & (
 /** Longer than a person would write. It also bounds how deep brackets can nest. */
 export const MAX_FORMULA_LENGTH = 500;
 
-const word = "[\\p{L}_][\\p{L}\\p{N}_]*";
+const word = "[\\p{L}_][\\p{L}\\p{M}\\p{N}_]*";
 const spaces = /\s*/uy;
 const token = new RegExp(`(?<number>\\d+(?:\\.\\d*)?|\\.\\d+)|(?<word>${word})|(?<sign>[-+*/(),])`, "uy");
 const wholeWord = new RegExp(`^${word}$`, "u");

@@ -31,7 +31,7 @@ export function badFormula({ parameters, steps }: Design, types: StepTypes): Bad
 }
 
 /**
- * Steps that point at something no earlier step makes. They stay in the design and fail until someone repairs them.
+ * Steps that point at something no earlier step makes, and the steps that need those. They stay in the design and fail until someone repairs them.
  * A step that is turned off makes nothing and needs nothing.
  */
 export function brokenSteps(steps: readonly Step[], types: StepTypes): ReadonlySet<string> {
@@ -44,7 +44,7 @@ export function brokenSteps(steps: readonly Step[], types: StepTypes): ReadonlyS
   for (const step of steps) {
     if (!step.enabled) continue;
     if (types.leaves(step).some((leaf) => leaf.kind === "reference" && missing(leaf.reference))) broken.add(step.id);
-    made.add(step.id);
+    else made.add(step.id);
   }
   return broken;
 }

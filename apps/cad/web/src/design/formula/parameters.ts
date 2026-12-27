@@ -25,6 +25,19 @@ function worthOf({ kind, value }: Parameter, values: Values): Quantity | Formula
   return "reason" in quantity || isKind(quantity, kind) ? quantity : { reason: "kind", at: 0 };
 }
 
+/** Follow what a parameter waits for until one comes round again. The first may only use the circle, not be in it. */
+function inCircle(first: Parameter, waiting: ReadonlyMap<Parameter, ReadonlySet<string>>) {
+  const named = new Map([...waiting.keys()].map((parameter) => [parameter.name, parameter]));
+  const seen = new Set<Parameter>();
+  let at = first;
+  while (!seen.has(at)) {
+    seen.add(at);
+    const [name = at.name] = waiting.get(at) ?? [];
+    at = named.get(name) ?? at;
+  }
+  return at;
+}
+
 /**
  * Work out every parameter, each after the ones it uses. Goes around rather than calling itself, so that a long chain
  * in a hostile file cannot exhaust the stack.
@@ -54,5 +67,6 @@ export function parameterValues(parameters: readonly Parameter[]): ParameterValu
     }
   }
   const stuck = parameters.find(({ name }) => !values.has(name));
-  return stuck ? { ok: false, parameter: stuck.id, problem: { reason: "cycle", at: 0 } } : { ok: true, values };
+  if (!stuck) return { ok: true, values };
+  return { ok: false, parameter: inCircle(stuck, waiting).id, problem: { reason: "cycle", at: 0 } };
 }

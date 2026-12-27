@@ -131,7 +131,7 @@ A command takes a design and returns a new one, or a refusal. It never changes t
 
 Each command carries the number of the design state it was made from. If the design has changed since, the command is refused as `changed`, and the sender looks again. This is how the agent sees a person's edit before its next step.
 
-A refusal has a code, the field it concerns, and any steps involved. Screens choose their own words for it. In a group, the field starts with the command's place, such as `commands.2.input.height`.
+A refusal has a code, the field it concerns, and any steps involved. Screens choose their own words for it. In a group, `command` says which one was refused, counted from 0.
 
 | Code | When |
 | --- | --- |
@@ -140,7 +140,7 @@ A refusal has a code, the field it concerns, and any steps involved. Screens cho
 | `formula` | A formula cannot be read, has the wrong kind, or refers to itself |
 | `not-found` | It names something the design does not have |
 | `order` | A step would use something made by itself, a later step or a step that is turned off |
-| `in-use` | Removing, moving or turning this off would break the listed steps or parameters |
+| `in-use` | Removing, moving or turning this off would break the listed steps or parameters, including steps that need a step that breaks |
 | `unavailable` | The design has a step this version cannot run |
 | `too-large` | The design or group would pass a limit |
 

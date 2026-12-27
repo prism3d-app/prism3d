@@ -116,8 +116,10 @@ describe("parameters", () => {
   test.each(cases)("refuse %s", (_name, command, expected) => {
     expect(refusal(command)).toEqual(expected);
   });
+});
 
-  test("say which other parameter a change would break", () => {
+describe("a change to a parameter", () => {
+  test("says which other parameter it would break", () => {
     const ratio = after({ type: "parameter.add", id: "p_ratio", name: "ratio", kind: "number", value: "4 mm / wall" });
     expect(refusal({ type: "parameter.change", parameter: wall, value: "0 mm" }, ratio)).toEqual({
       code: "formula",
@@ -125,6 +127,16 @@ describe("parameters", () => {
       reason: "not-finite",
       at: 0,
       parameter: "p_ratio",
+    });
+  });
+
+  test("is blamed for a circle it makes, not the parameters already there", () => {
+    const thin = { type: "parameter.add", name: "thin", kind: "length", value: "wall / 2", before: wall } as const;
+    expect(refusal({ type: "parameter.change", parameter: wall, value: "thin * 2" }, after(thin))).toEqual({
+      code: "formula",
+      field: "value",
+      reason: "cycle",
+      at: 0,
     });
   });
 
@@ -291,6 +303,12 @@ describe("steps that depend on each other", () => {
     expect(refusal({ ...command, allowBroken: true })).toBeUndefined();
   });
 
+  test("are all listed, even when they only need a step that breaks", () => {
+    const next = after({ ...raise, id: "s_next", input: { ...input, from: { kind: "body", body: `${block}/1` } } });
+    const remove = { type: "step.remove", step: outline } as const;
+    expect(refusal(remove, next)).toEqual({ code: "in-use", steps: [block, "s_next"], parameters: [] });
+  });
+
   test("move and leave when nothing breaks", () => {
     const other = after({ type: "step.add", id: "s_other", step: "outline", name: "Other", input: { size: "1 mm" } });
     expect(stepIds(after({ type: "step.move", step: "s_other", before: outline }, other))).toEqual([
@@ -382,9 +400,21 @@ describe("a group", () => {
     const bad = { type: "step.change", step: outline, input: { size: "5" } } as const;
     expect(send(history, { ...outer, commands: [...outer.commands, bad] })).toEqual({
       ok: false,
-      refusal: { code: "formula", field: "commands.3.input.size", reason: "kind", at: 0 },
+      refusal: { code: "formula", field: "input.size", reason: "kind", at: 0, command: 3 },
     });
     expect(history.state).toEqual({ number: 1, design: plate });
+  });
+
+  test("says where a formula elsewhere broke, and which command broke it", () => {
+    const turned = { type: "parameter.change", parameter: wall, kind: "angle", value: "2 deg" } as const;
+    expect(refusal({ type: "group", commands: [turned] })).toEqual({
+      code: "formula",
+      field: "input.size",
+      reason: "kind",
+      at: 0,
+      step: outline,
+      command: 0,
+    });
   });
 
   test("is refused when empty, too long or nested", () => {
@@ -394,13 +424,15 @@ describe("a group", () => {
     expect(refusal({ type: "group", commands: many })).toEqual({ code: "invalid", field: "commands" });
     expect(refusal({ type: "group", commands: [units, { type: "group", commands: [units] }] })).toEqual({
       code: "invalid",
-      field: "commands.1.type",
+      field: "type",
+      command: 1,
     });
-    expect(refusal({ type: "group", commands: [units, null] })).toEqual({ code: "invalid", field: "commands.1" });
+    expect(refusal({ type: "group", commands: [units, null] })).toEqual({ code: "invalid", field: "", command: 1 });
     expect(refusal({ type: "group", commands: [{ type: "step.remove", step: outline }] })).toEqual({
       code: "in-use",
       steps: [block],
       parameters: [],
+      command: 0,
     });
   });
 });
