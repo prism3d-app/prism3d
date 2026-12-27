@@ -4,7 +4,8 @@ use std::collections::HashSet;
 
 use prism3d_contracts::observations::{
     capture_v1::{
-        Channel, Configuration, Device, PHASES, PURPOSES, Phase, Purpose, Sampling, Schedule,
+        Channel, Configuration, Device, Impact, PHASES, PURPOSES, Phase, Purpose, Sampling,
+        Schedule,
         archives::{Edit, Overview, Target},
         retention,
     },
@@ -127,21 +128,27 @@ impl Offer {
         // Reassignment can also change a setting indirectly, without editing
         // a single schedule cell. Never hide such a change in a preview.
         self.verify_registrations(current, after)?;
-        for impact in &current.capture.impacts {
-            if impact
-                .changes
-                .iter()
-                .any(|change| !self.cell(change.phase, change.purpose))
-                || !self.purpose(Purpose::PreEvent)
-                    && impact
-                        .retention
-                        .as_ref()
-                        .is_some_and(|r| r.before.pre_event != r.after.pre_event)
-            {
-                return Err(Failure::Invalid);
-            }
+        if !current
+            .capture
+            .impacts
+            .iter()
+            .all(|row| self.can_preview(row))
+        {
+            return Err(Failure::Invalid);
         }
         Ok(())
+    }
+
+    fn can_preview(self, impact: &Impact) -> bool {
+        let buffer_changes = impact
+            .retention
+            .as_ref()
+            .is_some_and(|r| r.before.pre_event != r.after.pre_event);
+        (!buffer_changes || self.purpose(Purpose::PreEvent))
+            && impact
+                .changes
+                .iter()
+                .all(|change| self.cell(change.phase, change.purpose))
     }
 
     // An assignment to an empty profile or an override masked by a more
@@ -162,11 +169,10 @@ impl Offer {
             .map(|c| c.series)
             .collect();
         let devices: HashSet<_> = visible.iter().copied().map(Device::from).collect();
-        for channel in channels {
+        for channel in channels.iter().filter(|c| !visible.contains(&c.series)) {
             let series = channel.series;
             let device = Device::from(series);
-            if !visible.contains(&series) && before.series.get(&series) != after.series.get(&series)
-            {
+            if before.series.get(&series) != after.series.get(&series) {
                 return Err(Failure::Invalid);
             }
             let changed = before.assignments.get(&device) != after.assignments.get(&device)
