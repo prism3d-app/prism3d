@@ -9,6 +9,8 @@ mod limits;
 mod policies;
 #[path = "admin/settings.rs"]
 mod settings;
+#[path = "admin/warnings.rs"]
+mod warnings;
 
 use std::future::{Future, ready};
 use std::pin::Pin;
