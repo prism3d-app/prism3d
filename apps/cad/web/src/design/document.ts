@@ -125,25 +125,29 @@ function parse(text: string): unknown {
   }
 }
 
+/** Every part on its own. Whether the parts agree is checked after. */
+function readParts(file: unknown, types: StepTypes): Read<Design> {
+  const shape = readShape(file, fileShape);
+  if (!shape.ok) return shape;
+  const { units, ...lists } = shape.value;
+  const parameters = readItems<Parameter>("parameters", lists.parameters, MAX_PARAMETERS, (item) =>
+    readShape(item, parameterShape),
+  );
+  if (!parameters.ok) return parameters;
+  const steps = readItems("steps", lists.steps, MAX_STEPS, (item) => readStep(item, types));
+  if (!steps.ok) return steps;
+  const bodies = readItems<BodyName>("bodies", lists.bodies, MAX_BODY_NAMES, (item) => readShape(item, bodyShape));
+  if (!bodies.ok) return bodies;
+  return { ok: true, value: { units, parameters: parameters.value, steps: steps.value, bodies: bodies.value } };
+}
+
 /** Read `design.json`. Nothing in it is trusted. */
 export function readDesign(text: string, types: StepTypes): ReadDesign {
   const file = parse(text);
   if (!isRecord(file) || file["format"] !== FORMAT) return { status: "not-a-design" };
   if (isVersion(file["version"]) && file["version"] > VERSION) return { status: "newer", version: file["version"] };
-  const shape = readShape(file, fileShape);
-  if (!shape.ok) return { status: "damaged", field: shape.field };
-  const { units } = shape.value;
-  const parameters = readItems<Parameter>("parameters", shape.value.parameters, MAX_PARAMETERS, (item) =>
-    readShape(item, parameterShape),
-  );
-  if (!parameters.ok) return { status: "damaged", field: parameters.field };
-  const steps = readItems("steps", shape.value.steps, MAX_STEPS, (item) => readStep(item, types));
-  if (!steps.ok) return { status: "damaged", field: steps.field };
-  const bodies = readItems<BodyName>("bodies", shape.value.bodies, MAX_BODY_NAMES, (item) =>
-    readShape(item, bodyShape),
-  );
-  if (!bodies.ok) return { status: "damaged", field: bodies.field };
-  return checked({ units, parameters: parameters.value, steps: steps.value, bodies: bodies.value }, types);
+  const parts = readParts(file, types);
+  return parts.ok ? checked(parts.value, types) : { status: "damaged", field: parts.field };
 }
 
 /** The same design always gives the same text. */
