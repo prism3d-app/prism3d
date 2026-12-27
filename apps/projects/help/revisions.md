@@ -29,10 +29,10 @@ The arrow points from the version someone edited to the version they saved. **Ti
 
 ## Keep an edit or a separate copy
 
-If you have read access, you can inspect and download saves. To change the project you need write access.
+Anyone signed into the workspace can inspect and download saves or make changes in Library.
 
 - Choose **Save revision** on the version you edited, select your file with the same extension and confirm. Choosing an earlier revision can start a branch. Use **Add file** for a separate history, such as another print profile.
-- To start independent work, use **Library → Projects → Add to Library → From a saved revision**. Choose a private project you can edit and the exact save. Choose **New project** or **New model**, name it, check the destination and choose **Save to Library**. This needs a retained original and doesn't follow later edits.
+- To start independent work, use **Library → Projects → Add to Library → From a saved revision**. Choose a workspace project and the exact save. Choose **New project** or **New model**, name it, check the destination and choose **Save to Library**. This needs a retained original and doesn't follow later edits.
 - To remember the latest saved revision of every file together, open **Snapshots**, name the selection and choose **Create snapshot**. Filters don't limit the snapshot. Save any outside edits first.
 
 To return to a particular save without making a copy, [link it to My Designs](help:projects.my-designs).

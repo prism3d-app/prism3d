@@ -351,3 +351,31 @@ An unused standalone upload stays available for 30 days, and one its owner disca
 Projects checks project `read` or `write` membership and private artifact ownership. Prism3D independently checks [workshop permissions](0004-oidc-sign-in.md#separate-admission-identity-and-workshop-permissions). Neither check substitutes for the other. `write` permits editing, branching, slicing and offering that project's exact revision for production; submitting it also requires the workshop's submission capability. A standalone upload requires the submitting profile's own artifact instead. A project invitation never changes workshop privileges.
 
 A Member can submit and [confirm dispatch](0009-sliced-file-event.md#dispatch-requires-confirmation) for their own eligible plate. No second person approves it. An Admin can coordinate shared work without joining the project. The service resolves the exact authorized input for that job, not a general download for the person starting it. If the submitter loses access before dispatch, hold the work until access is restored or a new authorized input is submitted. Do not release a live or uncertain job's storage protection. Neither an Admin role nor a shared queue entry grants access to source files, personal designs or private downloads. Standalone Projects retains its own access boundary without a workshop dependency.
+
+### Workspace Library access transition
+
+[#1244](https://github.com/prism3d-app/prism3d/issues/1244) replaces per-project membership
+with one Library for the workspace. This supersedes project membership for Library
+reads, writes, downloads and use of an exact project revision as a production input.
+
+In the new Library, active Members and Admins have the same project read and write access.
+Projects belong to the workspace, not to the profile that added them. This covers project
+metadata, files, revision history, snapshots and the shared Priority, Stage and Status.
+There is no per-project owner, invitation or visibility setting. The
+[Workshop access matrix](../development/workshop-permissions.md#workspace-library-access)
+defines admission and the separate checks that it does not replace.
+
+**Fresh installation in alpha.** Earlier project records are not adopted. Startup refuses
+to change the access rules of a populated legacy Library. There is no opt-in conversion,
+project membership compatibility mode, or migration of private project history. Use a fresh
+database and file destination; import only files intended for the workspace. The service
+does not delete or rewrite files from the earlier installation.
+
+**My Designs is not carried over in alpha.** Do not turn its ideas, links or experiments
+into projects, copy its notes or resume points, or use its personal Priority, Stage or
+Status to populate shared fields. It is not a source of Library data or access grants.
+While My Designs is still available its records stay profile-scoped. Under the redesign,
+new notes are author-only unless their author shares that note, and resume points stay
+personal. Private print uploads and credentials are never shared by Library access.
+A revision explicitly saved to a shared project does not grant access to any private
+upload it came from.

@@ -248,7 +248,7 @@ async fn legacy_reviews_do_not_block_edits_exports_or_restores_or_leak_private_e
     );
     let id = snapshot_export::snapshot(&case.api, case.id, writer).await;
     let path = format!("/{}/snapshots/{id}", case.id);
-    let reader = lineage::add_reader(&case).await;
+    let reader = Uuid::new_v4();
     let snapshot = response_json(case.api.get(&path, Some(reader)).await, 200).await;
     assert_eq!(snapshot["dependencies"][0]["attribution"], *credit);
     assert!(snapshot.get("zip_export").is_none() && snapshot.get("restore").is_none());
@@ -386,7 +386,7 @@ async fn a_legacy_listing_and_a_later_3mf_keep_their_own_claims() {
         None,
     );
     let saved = case.save(next, 201).await;
-    let reader = lineage::add_reader(&case).await;
+    let reader = Uuid::new_v4();
     let history = case.files(reader).await;
     let original = &history["files"][0]["revisions"][0];
     assert_eq!(original["attribution"]["user"]["creator"], "First artist");

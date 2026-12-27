@@ -86,12 +86,12 @@ fn model_error(engine: Engine, error: sqlx::Error) -> ApiError {
 
 pub(super) async fn create(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<Name>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Model>), ApiError> {
     let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
-    let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
+    let mut tx = store::lock_writer(&state.pool, project).await?;
     let model = insert(&mut tx, project, &name(body)?).await?;
     super::working::commit(&state, tx, project, None, None).await?;
     Ok((StatusCode::CREATED, Json(model)))
@@ -118,12 +118,12 @@ pub(super) async fn insert(
 
 pub(super) async fn rename(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<Name>, JsonRejection>,
 ) -> Result<Json<Model>, ApiError> {
     let Path((project, id)) = path.map_err(|_rejection| ApiError::not_found())?;
-    let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
+    let mut tx = store::lock_writer(&state.pool, project).await?;
     let engine = tx.engine();
     let query = Query::update()
         .table("project_models")
@@ -149,12 +149,12 @@ pub(super) async fn rename(
 
 pub(super) async fn assign(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Result<Path<(Uuid, Uuid)>, PathRejection>,
     body: Result<Json<Assignment>, JsonRejection>,
 ) -> Result<Json<Assigned>, ApiError> {
     let Path((project, file)) = path.map_err(|_rejection| ApiError::not_found())?;
-    let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
+    let mut tx = store::lock_writer(&state.pool, project).await?;
     let Json(request) =
         body.map_err(|_rejection| ApiError::invalid("Choose a model or project files."))?;
     if let Some(model) = request.model_id {

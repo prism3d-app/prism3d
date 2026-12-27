@@ -302,57 +302,56 @@ async fn invalid_and_cross_project_references_leave_both_projects_unchanged() {
     assert_eq!(response_json(read_other().await, 200).await, foreign);
 }
 
-pub(super) async fn add_reader(case: &Library) -> Uuid {
-    let reader = Uuid::new_v4();
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query(
-            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
-        )
-        .bind(case.id)
-        .bind(reader),
-        execute
-    )
-    .unwrap();
-    reader
-}
-
 #[tokio::test]
-async fn readers_see_models_and_inputs_but_cannot_change_them() {
+async fn another_workspace_profile_can_read_and_edit_models_and_inputs() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
-    let reader = add_reader(&case).await;
+    let peer = Uuid::new_v4();
     let plate = uuid(&case.imported["revision_id"]);
     let source = upload(Uuid::new_v4(), "part.step", b"source", None);
     let source = uuid(&case.save(source, 201).await["revision_id"]);
-    let export = || {
-        upload(Uuid::new_v4(), "part.stl", b"mesh", None)
-            .text("derivation", inputs(&[source]).to_string())
-    };
-    let mesh = case.save(export(), 201).await;
+    let export = upload(Uuid::new_v4(), "part.stl", b"mesh", None)
+        .text("derivation", inputs(&[source]).to_string());
+    let mesh = case.save(export, 201).await;
     let before = case.files(case.writer).await;
-    assert_eq!(case.files(reader).await, before);
-    let model = uuid(&before["models"][0]["id"]);
+    assert_eq!(case.files(peer).await, before);
+    let created = case
+        .write_json(peer, Method::POST, "models", json!({"name": "Part"}), 201)
+        .await;
+    let model = uuid(&created["id"]);
     let rename = format!("models/{model}");
     let group = format!("files/{}/model", uuid(&mesh["file_id"]));
     let derive = format!("revisions/{plate}/inputs");
-    for profile in [reader, Uuid::new_v4()] {
-        for (method, path, body) in [
-            (Method::POST, "models", json!({"name": "New"})),
-            (Method::PUT, &rename, json!({"name": "Other"})),
-            (Method::PUT, &group, json!({"model_id": model})),
-            (Method::PUT, &derive, inputs(&[source])),
-        ] {
-            case.write_json(profile, method, path, body, 404).await;
-        }
-        let response = case
-            .post(case.id, export())
-            .header("X-Prism3D-Profile", profile.to_string())
-            .header("X-Prism3D-Upload", "1")
-            .send()
-            .await
-            .unwrap();
-        response_json(response, 404).await;
+    for (path, body) in [
+        (&rename, json!({"name": "Finished part"})),
+        (&group, json!({"model_id": model})),
+        (&derive, inputs(&[source])),
+    ] {
+        case.write_json(peer, Method::PUT, path, body, 200).await;
     }
-    assert_eq!(case.files(case.writer).await, before);
+    let response = case
+        .post(case.id, upload(Uuid::new_v4(), "notes.txt", b"notes", None))
+        .header("X-Prism3D-Profile", peer.to_string())
+        .header("X-Prism3D-Upload", "1")
+        .send()
+        .await
+        .unwrap();
+    let notes = response_json(response, 201).await;
+    let after = case.files(case.writer).await;
+    assert!(after["models"].as_array().unwrap().contains(&json!({
+        "id": model, "name": "Finished part"
+    })));
+    assert_eq!(file(&after, &mesh["file_id"])["model_id"], json!(model));
+    let plate = after["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|file| &file["revisions"][0])
+        .find(|revision| uuid(&revision["id"]) == plate)
+        .unwrap();
+    assert_eq!(plate["derivation"], inputs(&[source]));
+    assert_eq!(
+        file(&after, &notes["file_id"])["revisions"][0]["file_name"],
+        "notes.txt"
+    );
 }

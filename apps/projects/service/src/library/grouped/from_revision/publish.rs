@@ -28,7 +28,8 @@ pub(super) struct Credit {
 impl Request {
     pub(super) async fn credit(&self, tx: &mut Transaction<'_>) -> Result<Credit, ApiError> {
         let engine = tx.engine();
-        let query = credit_query(engine, self.selection.source.revision_id);
+        let source = &self.selection.source;
+        let query = credit_query(engine, source.project_id, source.revision_id);
         let mut credit: Credit = query_tx!(tx, query, query_as_with, fetch_one)?;
         let sources = credit.sources.as_mut().ok_or_else(ApiError::size_limit)?;
         if engine == Engine::Sqlite {
@@ -40,9 +41,7 @@ impl Request {
     async fn destination(&self, tx: &mut Transaction<'_>) -> Result<(Uuid, &str), ApiError> {
         Ok(match &self.selection.destination {
             Destination::New { title } => {
-                let (id, _) =
-                    store::create_private(tx, self.profile, title, self.selection.location_id)
-                        .await?;
+                let (id, _) = store::create_project(tx, title, self.selection.location_id).await?;
                 (id, "Model 1")
             }
             Destination::NewModel {
@@ -104,23 +103,27 @@ impl Request {
             .map_err(ApiError::internal_cause("encode copied original"))?;
         let engine = tx.engine();
         let claims = Expr::val(supplied.clone());
-        let source = Query::select()
+        let selected = &self.selection.source;
+        let source = store::revision_selection(selected.project_id, selected.revision_id)
             .exprs([
                 Expr::val(entry.revision_id),
                 Expr::val(entry.file_id),
                 Expr::val(self.profile),
                 Expr::val("revision"),
             ])
-            .columns(["id", "original", "manifest", "manifest_sha256"])
+            .columns([
+                ("r", "id"),
+                ("r", "original"),
+                ("r", "manifest"),
+                ("r", "manifest_sha256"),
+            ])
             .exprs(
                 ["source_url", "creator", "license"]
                     .map(|key| expressions::json_text(engine, claims.clone(), key)),
             )
-            .from(REVISIONS)
-            .and_where(Expr::col("id").eq(self.selection.source.revision_id))
             .and_where(expressions::same_json(
                 engine,
-                Expr::col("original"),
+                Expr::col(("r", "original")),
                 Expr::val(original),
             ))
             .take();
@@ -190,7 +193,7 @@ impl Credit {
 
 // Freeze only public claims. The source pointer stays on the revision, not
 // in the JSON also used in working folders and downloadable archives.
-fn credit_query(engine: Engine, revision: Uuid) -> SelectStatement {
+fn credit_query(engine: Engine, project: Uuid, revision: Uuid) -> SelectStatement {
     let ancestors = Query::select()
         .column(("e", "source"))
         .from("required")
@@ -201,12 +204,8 @@ fn credit_query(engine: Engine, revision: Uuid) -> SelectStatement {
             Expr::col(("e", "child")).equals(("required", "id")),
         )
         .take();
-    let start = match engine {
-        Engine::Postgres => Expr::val(revision).cast_as("uuid"),
-        Engine::Sqlite => Expr::val(revision),
-    };
-    let required = Query::select()
-        .expr(start)
+    let required = store::revision_selection(project, revision)
+        .column(("r", "id"))
         .union(UnionType::Distinct, ancestors)
         .take();
     let credits = Query::select()

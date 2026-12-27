@@ -28,7 +28,7 @@ async fn history_rows(
     let Transaction::Postgres(conn) = tx else {
         return sqlite::history_rows(tx, profile, project).await;
     };
-    // PostgreSQL assembles the ordered JSON with membership-gated provenance and UTC fields.
+    // PostgreSQL assembles the ordered JSON with owner-only artifact IDs and UTC fields.
     // ast-grep-ignore: owner-handwritten-query
     sqlx::query_as(include_str!("history.sql"))
         .bind(profile)
@@ -159,17 +159,8 @@ impl Save<'_> {
                     .equals(("r", "id"))
                     .and(Expr::col(("lineage", "on_save"))),
             )
-            .join_as(
-                JoinType::InnerJoin,
-                "project_members",
-                "m",
-                Expr::col(("m", "project_id"))
-                    .equals(("f", "project_id"))
-                    .and(Expr::col(("m", "profile_id")).equals(("r", "saved_by"))),
-            )
             .and_where(Expr::col(("r", "saved_by")).eq(self.profile))
             .and_where(Expr::col(("r", "save_id")).eq(save_id))
-            .and_where(Expr::col(("m", "access")).eq("write"))
             .take();
         let existing: Option<(Uuid, Uuid, bool)> =
             query_tx!(tx, query, query_as_with, fetch_optional)?;
@@ -187,18 +178,9 @@ impl Save<'_> {
         let Some(parent) = self.parent else {
             return Ok(None);
         };
-        let query = Query::select()
+        let query = store::revision_selection(self.project, parent)
             .column(("f", "id"))
             .expr(store::revision_file_name(tx.engine(), "r", "f"))
-            .from_as("project_files", "f")
-            .join_as(
-                JoinType::InnerJoin,
-                "project_file_revisions",
-                "r",
-                Expr::col(("r", "file_id")).equals(("f", "id")),
-            )
-            .and_where(Expr::col(("f", "project_id")).eq(self.project))
-            .and_where(Expr::col(("r", "id")).eq(parent))
             .take();
         let (id, name): (Uuid, String) =
             query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;

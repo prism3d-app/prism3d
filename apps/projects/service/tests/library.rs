@@ -314,11 +314,11 @@ async fn response_json(response: Response, status: u16) -> Value {
 }
 
 #[tokio::test]
-async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
+async fn an_import_is_shared_and_rebuilds_verified_parts_from_rustfs() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
-    let stranger = Uuid::new_v4();
+    let colleague = Uuid::new_v4();
     let import_id = Uuid::new_v4();
     let request = form(import_id, "  Desk bracket  ", SOURCE, fixture())
         .text("creator", "  Maker & Co.  ")
@@ -350,21 +350,19 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
         mine,
         json!({ "storage_configured": true, "projects": [&project] })
     );
+    let theirs = response_json(api.get("", Some(colleague)).await, 200).await;
+    assert_eq!(theirs, mine);
     assert_eq!(
-        response_json(api.get(&detail, Some(profile)).await, 200).await,
+        response_json(api.get(&detail, Some(colleague)).await, 200).await,
         project
     );
-    let others = response_json(api.get("", Some(stranger)).await, 200).await;
-    assert_eq!(others["projects"], json!([]));
     for path in [&detail, &download] {
         response_json(api.get(path, None).await, 401).await;
-        response_json(api.get(path, Some(stranger)).await, 404).await;
-        assert_hidden_from_admin(&api, stranger, &format!("/api/projects/library{path}")).await;
     }
     let wrong_revision = format!("{detail}/revisions/{}/download", Uuid::new_v4());
     response_json(api.get(&wrong_revision, Some(profile)).await, 404).await;
 
-    assert_roundtrip(api.get(&download, Some(profile)).await).await;
+    assert_roundtrip(api.get(&download, Some(colleague)).await).await;
     let part_key = assert_blob_storage(&storage).await;
     let retry = form(import_id, "Changed title must not win", SOURCE, fixture());
     assert_eq!(
@@ -377,14 +375,15 @@ async fn an_import_is_private_and_rebuilds_verified_parts_from_rustfs() {
         SOURCE,
         fixture(),
     );
-    let second = response_json(api.import(stranger, second).await, 201).await;
+    let second = response_json(api.import(colleague, second).await, 201).await;
     assert_ne!(second["id"], project["id"]);
     assert!(second["creator"].is_null());
     assert!(second["license"].is_null());
-    assert_eq!(
-        response_json(api.get("", Some(profile)).await, 200).await,
-        mine
-    );
+    let list = response_json(api.get("", Some(profile)).await, 200).await;
+    let projects = list["projects"].as_array().unwrap();
+    assert_eq!(projects.len(), 2);
+    assert!(projects.contains(&project));
+    assert!(projects.contains(&second));
     assert_blob_not_overwritten(&storage, &part_key).await;
 
     overwrite_blob(

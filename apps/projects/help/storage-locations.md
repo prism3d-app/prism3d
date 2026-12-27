@@ -3,7 +3,7 @@ id: projects.storage-locations
 title: Set up Library storage
 ---
 
-If **Add to Library** is missing or an import offers **Set up Library**, ask a workshop Admin to open **Settings → Library → Storage locations**. Only Admins can manage destinations. This does not give them access to someone else’s private projects.
+If **Add to Library** is missing or an import offers **Set up Library**, ask a workshop Admin to open **Settings → Library → Storage locations**. Only Admins can manage destinations. A project can be shared with the workspace without sharing storage administration.
 
 A fresh installation normally has **Workshop Library** on the server’s local disk. If it is **Connected** and marked **Default**, you can [add files](help:projects.import) without setting up a bucket or another folder.
 

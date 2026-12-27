@@ -96,7 +96,7 @@ pub(super) async fn receipt(
     let mut tx = store::snapshot(&state.pool).await?;
     let Some(record) = lookup(&mut tx, profile.0, id).await? else {
         // Only a confirmed miss for this profile allows a pinned legacy
-        // retry. A revoked membership or an unknown route is also a 404.
+        // retry. An unknown route is also a 404, but has no scope header.
         return Ok(([(SCOPE, profile.0.to_string())], ApiError::not_found()).into_response());
     };
     if let Some(entries) = record.entries {
@@ -117,7 +117,6 @@ pub(super) struct Record {
     pub project_id: Uuid,
     pub entries: Option<sqlx::types::Json<Vec<grouped::SavedEntry>>>,
     pub intent_sha256: Option<Vec<u8>>,
-    accessible: bool,
 }
 
 // Resolve the import namespace in one snapshot: a grouped creation has both
@@ -128,6 +127,7 @@ pub(super) async fn lookup<'a, 't: 'a>(
     profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Record>, ApiError> {
+    let db = db.into();
     let legacy = Query::select()
         .column(("f", "project_id"))
         .expr(Expr::null())
@@ -164,24 +164,11 @@ pub(super) async fn lookup<'a, 't: 'a>(
                 .to_owned(),
         )
         .columns(columns.map(|column| ("receipts", column)))
-        .expr_as(Expr::col(("m", "profile_id")).is_not_null(), "accessible")
         .from("receipts")
-        .join_as(
-            JoinType::LeftJoin,
-            "project_members",
-            "m",
-            Expr::col(("m", "project_id"))
-                .equals(("receipts", "project_id"))
-                .and(Expr::col(("m", "profile_id")).eq(profile)),
-        )
         .order_by_expr(Expr::col(("receipts", "entries")).is_null(), Order::Asc)
         .limit(1)
         .take();
-    let row: Option<Record> = query_read!(db.into(), query, query_as_with, fetch_optional)?;
-    if row.as_ref().is_some_and(|r| !r.accessible) {
-        return Err(ApiError::not_found());
-    }
-    Ok(row)
+    Ok(query_read!(db, query, query_as_with, fetch_optional)?)
 }
 
 // Legacy receipts replay by ID, even after the Inbox source disappears.

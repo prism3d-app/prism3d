@@ -99,23 +99,22 @@ struct Entry {
 
 async fn list(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: ProjectPath,
 ) -> Result<Json<Listing>, ApiError> {
     let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
-    listing(&state.pool, profile.0, project).await.map(Json)
+    listing(&state.pool, project).await.map(Json)
 }
 
-async fn listing(pool: &Pool, profile: Uuid, project: Uuid) -> Result<Listing, ApiError> {
+async fn listing(pool: &Pool, project: Uuid) -> Result<Listing, ApiError> {
     let mut tx = store::snapshot(pool).await?;
     let query = Query::select()
         .expr(1_i32)
-        .from("project_members")
-        .and_where(Expr::col("project_id").eq(project))
-        .and_where(Expr::col("profile_id").eq(profile))
+        .from("projects")
+        .and_where(Expr::col("id").eq(project))
         .take();
     query_tx!(&mut tx, query, query_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;
-    let query = visible_summaries(profile, project)
+    let query = summaries(project)
         .order_by(("s", "created_at"), Order::Desc)
         .order_by(("s", "id"), Order::Asc)
         .take();
@@ -124,41 +123,27 @@ async fn listing(pool: &Pool, profile: Uuid, project: Uuid) -> Result<Listing, A
     Ok(Listing { snapshots })
 }
 
-fn visible_summaries(profile: Uuid, project: Uuid) -> SelectStatement {
+fn summaries(project: Uuid) -> SelectStatement {
     Query::select()
         .column(("s", Asterisk))
         .from_as(SUMMARIES, "s")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_members",
-            "m",
-            Expr::col(("m", "project_id")).equals(("s", "project_id")),
-        )
         .and_where(Expr::col(("s", "project_id")).eq(project))
-        .and_where(Expr::col(("m", "profile_id")).eq(profile))
         .take()
 }
 
 async fn show(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: SnapshotPath,
 ) -> Result<Json<Detail>, ApiError> {
     let Path((project, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
-    detail(&state.pool, profile.0, project, snapshot)
-        .await
-        .map(Json)
+    detail(&state.pool, project, snapshot).await.map(Json)
 }
 
-async fn detail(
-    pool: &Pool,
-    profile: Uuid,
-    project: Uuid,
-    snapshot: Uuid,
-) -> Result<Detail, ApiError> {
+async fn detail(pool: &Pool, project: Uuid, snapshot: Uuid) -> Result<Detail, ApiError> {
     let mut tx = store::snapshot(pool).await?;
     let engine = tx.engine();
-    let query = visible_summaries(profile, project)
+    let query = summaries(project)
         .columns([
             ("p", "title"),
             ("p", "source_url"),
@@ -258,7 +243,7 @@ async fn release(
     body: Result<Json<Release>, JsonRejection>,
 ) -> Result<Json<Summary>, ApiError> {
     let Path((project, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
-    let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
+    let mut tx = store::lock_writer(&state.pool, project).await?;
     let Json(Release {}) =
         body.map_err(|_rejection| ApiError::invalid("Send an empty release request."))?;
     let result = mark_release(&mut tx, project, snapshot, profile.0).await?;
@@ -288,11 +273,8 @@ async fn summary(
     project: Uuid,
     snapshot: Uuid,
 ) -> Result<Summary, ApiError> {
-    let query = Query::select()
-        .column(Asterisk)
-        .from(SUMMARIES)
-        .and_where(Expr::col("project_id").eq(project))
-        .and_where(Expr::col("id").eq(snapshot))
+    let query = summaries(project)
+        .and_where(Expr::col(("s", "id")).eq(snapshot))
         .take();
     query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)
 }

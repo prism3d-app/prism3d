@@ -220,7 +220,7 @@ async fn check_project_copy(case: &Library, entry: &Value, bytes: &[u8], source:
     let path = file(&manifest, &entry["file_id"])["path"].as_str().unwrap();
     assert_eq!(folder_and_extension(path).0, "Sliced");
     assert!(!manifest.to_string().contains(&source.to_string())); // allow-text-assert: the source artifact id is private
-    let reader = lineage::add_reader(case).await;
+    let reader = Uuid::new_v4();
     assert!(
         !case
             .files(reader)
@@ -229,6 +229,29 @@ async fn check_project_copy(case: &Library, entry: &Value, bytes: &[u8], source:
             .contains(&source.to_string())
     );
     response_json(get(api, reader, source, "/original").await, 404).await;
+}
+
+#[tokio::test]
+async fn a_project_writer_can_download_the_attached_revision_but_not_the_private_upload() {
+    let storage = Rustfs::start().await;
+    let case = Library::start(&storage).await;
+    let api = &case.api;
+    let source = stage(api, case.writer, &case.imported, NAME, TOOLPATH).await;
+    let plan = intent(&case.imported, &source);
+    let receipt = response_json(attach(api, case.writer, &plan).await, 201).await;
+
+    let other = Uuid::new_v4();
+    let revision = uuid(&receipt["entries"][0]["revision_id"]);
+    let attached = format!("/{}/revisions/{revision}/original", case.id);
+    let response = api.get(&attached, Some(other)).await;
+    assert_eq!(response.status(), 200);
+    assert_eq!(response.bytes().await.unwrap(), TOOLPATH);
+
+    let id = uuid(&source["id"]);
+    assert_eq!(get(api, other, id, "/original").await.status(), 404);
+    let own_upload = get(api, case.writer, id, "/original").await;
+    assert_eq!(own_upload.status(), 200);
+    assert_eq!(own_upload.bytes().await.unwrap(), TOOLPATH);
 }
 
 #[tokio::test]
@@ -242,8 +265,8 @@ async fn intent_and_access_are_not_inferred_from_identical_bytes() {
     let theirs = stage(api, other, &case.imported, NAME, TOOLPATH).await;
     let foreign = intent(&case.imported, &theirs);
     response_json(attach(api, writer, &foreign).await, 404).await;
-    response_json(attach(api, other, &foreign).await, 404).await;
     let plan = intent(&case.imported, &mine);
+    response_json(attach(api, other, &plan).await, 404).await;
     let spare = stage(api, writer, &case.imported, NAME, TOOLPATH).await;
     lifecycle::discard(api, writer, uuid(&spare["id"]), true, 200).await;
     let refused = intent(&case.imported, &spare);
@@ -270,13 +293,7 @@ async fn intent_and_access_are_not_inferred_from_identical_bytes() {
     let mut changed = plan.clone();
     changed["artifact_id"] = another["id"].clone();
     response_json(attach(api, writer, &changed).await, 409).await;
-    owner_sql!(
-        api.pool(),
-        sqlx::query("update project_members set access='read' where project_id=$1").bind(case.id),
-        execute
-    )
-    .unwrap();
-    response_json(attach(api, writer, &plan).await, 404).await;
+    response_json(attach(api, other, &plan).await, 404).await;
 }
 
 #[tokio::test]
@@ -438,7 +455,7 @@ async fn check_restored_source(
 }
 
 #[tokio::test]
-async fn sharing_the_project_during_download_cancels_the_copy() {
+async fn editing_the_project_during_download_cancels_the_copy() {
     let storage = Rustfs::start().await;
     let key = blob_key(TOOLPATH);
     let (relay, task, reading, resume) =
@@ -451,17 +468,21 @@ async fn sharing_the_project_during_download_cancels_the_copy() {
     let writer = case.writer;
     let source = stage(api, writer, &case.project, NAME, TOOLPATH).await;
     let plan = intent(&case.project, &source);
-    let (response, ()) =
-        tokio::join!(attach(api, writer, &plan), async {
-            tokio::time::timeout(Duration::from_secs(10), reading.notified())
-                .await
-                .unwrap();
-            owner_sql!(api.pool(), sqlx::query(
-            "insert into project_members(project_id,profile_id,access) values ($1,$2,'read')",
-        ).bind(project_id(&case.project)).bind(Uuid::new_v4()), execute)
+    let (response, ()) = tokio::join!(attach(api, writer, &plan), async {
+        tokio::time::timeout(Duration::from_secs(10), reading.notified())
+            .await
             .unwrap();
-            resume.notify_one();
-        });
+        let project = project_id(&case.project);
+        let response = api
+            .project_request(reqwest::Method::POST, project, "models")
+            .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .json(&json!({"name": "Alternate placement"}))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 201);
+        resume.notify_one();
+    });
     response_json(response, 409).await;
     let path = format!("/receipts/{}", uuid(&plan["import_id"]));
     response_json(api.get(&path, Some(writer)).await, 404).await;

@@ -24,7 +24,8 @@ pub enum Removal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, sqlx::Type)]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub enum Blocker {
-    OtherMembers,
+    /// Project write access does not authorize erasing shared workspace data.
+    SharedProject,
     Pinned,
     Snapshot,
     Dependency,
@@ -48,7 +49,6 @@ struct Selection {
     location: Uuid,
     revisions: Option<SelectStatement>,
     artifact: Option<Uuid>,
-    other_members: bool,
 }
 
 impl Removal {
@@ -68,56 +68,38 @@ impl Removal {
                     location,
                     revisions: None,
                     artifact: Some(id),
-                    other_members: false,
                 })
             }
-            Self::Project(project) => project_selection(tx, profile, project, None).await,
-            Self::Branch { project, tip } => {
-                project_selection(tx, profile, project, Some(tip)).await
-            }
+            Self::Project(project) => project_selection(tx, project, None).await,
+            Self::Branch { project, tip } => project_selection(tx, project, Some(tip)).await,
         }
     }
 }
 
 async fn project_selection(
     tx: &mut Transaction<'_>,
-    profile: Uuid,
     project: Uuid,
     tip: Option<Uuid>,
 ) -> Result<Selection, Error> {
-    let other_members = Query::select()
-        .expr(Expr::val(1))
-        .from("project_members")
-        .and_where(Expr::col("project_id").equals(("p", "id")))
-        .and_where(Expr::col("profile_id").ne(profile))
-        .take();
     let query = Query::select()
-        .column(("p", "location_id"))
-        .expr(Expr::exists(other_members))
-        .from_as("projects", "p")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_members",
-            "m",
-            Expr::col(("m", "project_id")).equals(("p", "id")),
-        )
-        .and_where(Expr::col(("p", "id")).eq(project))
-        .and_where(Expr::col(("m", "profile_id")).eq(profile))
-        .and_where(Expr::col(("m", "access")).eq("write"))
+        .column("location_id")
+        .from("projects")
+        .and_where(Expr::col("id").eq(project))
         .take();
-    let (location, other_members): (Uuid, bool) =
-        query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or(Error::NotFound)?;
+    let location =
+        query_tx!(tx, query, query_scalar_with, fetch_optional)?.ok_or(Error::NotFound)?;
     let revisions = selected_revisions(project, tip);
-    let exists = Query::select().expr(Expr::exists(revisions.clone())).take();
-    let has_revisions: bool = query_tx!(tx, exists, query_scalar_with, fetch_one)?;
-    if !has_revisions {
-        return Err(Error::NotFound);
+    if tip.is_some() {
+        let exists = Query::select().expr(Expr::exists(revisions.clone())).take();
+        let has_revisions: bool = query_tx!(tx, exists, query_scalar_with, fetch_one)?;
+        if !has_revisions {
+            return Err(Error::NotFound);
+        }
     }
     Ok(Selection {
         location,
         revisions: Some(revisions),
         artifact: None,
-        other_members: other_members && tip.is_none(),
     })
 }
 
@@ -292,8 +274,8 @@ pub async fn preview(pool: &Pool, profile: Uuid, target: Removal) -> Result<Prev
     let mut tx = pool.read().await?;
     let selection = target.select(&mut tx, profile).await?;
     let mut blockers = blockers(&mut tx, &selection).await?;
-    if selection.other_members {
-        blockers.insert(Blocker::OtherMembers);
+    if matches!(target, Removal::Project(_)) {
+        blockers.insert(Blocker::SharedProject);
     }
     if !blockers.is_empty() {
         return Ok(Preview::Blocked(blockers));

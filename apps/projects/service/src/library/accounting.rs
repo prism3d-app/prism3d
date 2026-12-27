@@ -139,7 +139,7 @@ impl Inventory {
 }
 
 /// Counts referenced payloads at a location, including all private artifacts
-/// and projects. Never expose this trusted calculation to a project member.
+/// and projects. Keep this installation-wide calculation out of Library responses.
 ///
 /// # Errors
 /// Returns an error if the location is missing, stored payload metadata is
@@ -243,12 +243,12 @@ impl From<Error> for ApiError {
 
 pub(super) async fn usage(
     State(state): State<Library>,
-    profile: Profile,
+    _: Profile,
     path: Result<Path<Selection>, PathRejection>,
 ) -> Result<Json<Report>, ApiError> {
     let Path(selection) = path.map_err(|_rejection| ApiError::not_found())?;
     let mut tx = state.pool.read().await?;
-    let (location_id, generation) = usage_selection(&mut tx, profile.0, &selection).await?;
+    let (location_id, generation) = usage_selection(&mut tx, &selection).await?;
     let inventory = branch_inventory(&mut tx, &selection).await?;
     tx.commit().await?;
     Ok(Json(Report {
@@ -268,21 +268,13 @@ pub(super) async fn usage(
 
 async fn usage_selection(
     tx: &mut Transaction<'_>,
-    profile: Uuid,
     selection: &Selection,
 ) -> Result<(Uuid, i64), Error> {
     let mut query = Query::select();
     query
         .columns([("p", "location_id"), ("p", "working_generation")])
         .from_as("projects", "p")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_members",
-            "m",
-            Expr::col(("m", "project_id")).equals(("p", "id")),
-        )
-        .and_where(Expr::col(("p", "id")).eq(selection.id))
-        .and_where(Expr::col(("m", "profile_id")).eq(profile));
+        .and_where(Expr::col(("p", "id")).eq(selection.id));
     if let Some(revision) = selection.revision {
         let selected = Query::select()
             .expr(Expr::val(1))

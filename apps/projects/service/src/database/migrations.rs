@@ -1,6 +1,8 @@
 //! Admit only the Projects owner schema before applying its SQLx history.
 
-use sqlx::{PgPool, SqlitePool, migrate::Migrator, types::Json};
+use sqlx::error::ErrorKind;
+use sqlx::migrate::{MigrateError, Migrator};
+use sqlx::{PgPool, SqlitePool, types::Json};
 
 use crate::StartError;
 
@@ -8,7 +10,9 @@ pub(super) static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
 pub(super) static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 
 // The first relation is a counter table on SQLite and a sequence on Postgres.
-// Admission and snapshot export must agree on the owner's relations.
+// Snapshot exports describe the current schema. Admission additionally
+// recognizes the old membership table and attribution view so SQLx can check
+// the previous schema and safely refuse a populated Library at version 0004.
 pub(super) const SQLITE_TABLES: &[&str] = &[
     "discover_check_attempt",
     "_sqlx_migrations",
@@ -29,7 +33,6 @@ pub(super) const SQLITE_TABLES: &[&str] = &[
     "project_managed_objects",
     "project_managed_releases",
     "project_managed_storage",
-    "project_members",
     "project_models",
     "project_production_references",
     "project_revision_credits",
@@ -65,7 +68,7 @@ pub(super) async fn postgres(pool: &PgPool) -> Result<(), StartError> {
               and not starts_with(n.nspname, 'pg_temp_')
               and not (
                   n.nspname = 'public' and (
-                      (c.relkind = 'r' and c.relname::text = any($1::text[]))
+                      (c.relkind = 'r' and (c.relname::text = any($1::text[]) or c.relname = 'project_members'))
                       or (c.relkind = 'v' and c.relname in (
                           'project_artifact_retention', 'project_design_list', 'project_library',
                           'project_location_references', 'project_revision_attribution',
@@ -88,7 +91,7 @@ pub(super) async fn postgres(pool: &PgPool) -> Result<(), StartError> {
     POSTGRES
         .run(&mut *connection)
         .await
-        .map_err(StartError::Migrate)
+        .map_err(migration_error)
 }
 
 pub(super) async fn sqlite(pool: &SqlitePool) -> Result<(), StartError> {
@@ -102,7 +105,7 @@ pub(super) async fn sqlite(pool: &SqlitePool) -> Result<(), StartError> {
             where type in ('table', 'view', 'trigger')
               and name not like 'sqlite\\_%' escape '\\'
               and not (
-                (type = 'table' and name in (select value from json_each(?)))
+                (type = 'table' and (name in (select value from json_each(?)) or name = 'project_members'))
                 or (type = 'view' and name in (
                     'project_artifact_retention', 'project_design_list', 'project_library',
                     'project_location_references', 'project_revision_attribution',
@@ -129,8 +132,21 @@ pub(super) async fn sqlite(pool: &SqlitePool) -> Result<(), StartError> {
     if journal != "wal" {
         return Err(StartError::JournalMode);
     }
-    SQLITE
-        .run(&mut *connection)
-        .await
-        .map_err(StartError::Migrate)
+    SQLITE.run(&mut *connection).await.map_err(migration_error)
+}
+
+fn migration_error(error: MigrateError) -> StartError {
+    const SHARED_LIBRARY_VERSION: i64 = 4;
+    if let MigrateError::ExecuteMigration(source, SHARED_LIBRARY_VERSION) = &error
+        && let Some(database) = source.as_database_error()
+        // SQLite reports a named CHECK constraint in the message, not in
+        // DatabaseError::constraint() as PostgreSQL does.
+        && (database.code().as_deref() == Some("P1301")
+            || (database.kind() == ErrorKind::CheckViolation
+                && database.message()
+                    == "CHECK constraint failed: shared_library_requires_empty_projects"))
+    {
+        return StartError::LegacyLibraryNotEmpty(error);
+    }
+    StartError::Migrate(error)
 }
