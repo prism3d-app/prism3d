@@ -10,7 +10,11 @@ fn deadline() -> DateTime<Utc> {
     DateTime::from_timestamp(250, 123_456_789).unwrap()
 }
 
-async fn publish_at(archives: &Archives<'_>, id: Uuid, due: Option<DateTime<Utc>>) -> Published {
+pub(super) async fn publish_at(
+    archives: &Archives<'_>,
+    id: Uuid,
+    due: Option<DateTime<Utc>>,
+) -> Published {
     let selection = scheduled(id, due);
     archives.prepare(&selection).await.unwrap();
     for ordinal in 0..2 {
@@ -71,7 +75,7 @@ async fn interrupt(owner: &Observations, objects: &Objects) -> Published {
     archive
 }
 
-fn requests(archive: &Published) -> Vec<storage::ReleaseRequest> {
+pub(super) fn requests(archive: &Published) -> Vec<storage::ReleaseRequest> {
     archive
         .objects
         .iter()

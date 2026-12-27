@@ -246,6 +246,27 @@ impl Store {
         self.archive(id).await?.publication()
     }
 
+    // A cancelled unlink may already have dispatched COMMIT. Order admission
+    // after that transaction even if its process-local hold has dropped.
+    // SQLite takes BEGIN IMMEDIATE; PostgreSQL waits on the exact row.
+    pub(crate) async fn transfer_publication(&self, id: Uuid) -> Result<Published, ArchiveError> {
+        let mut tx = self.begin(Mode::Write).await?;
+        let mut query = rows().and_where(Expr::col("id").eq(id)).take();
+        if matches!(tx, Transaction::Postgres(_)) {
+            query.lock_shared();
+        }
+        let row: Option<Row> = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, query, fetch_optional)
+        });
+        let row = row.ok_or(ArchiveError::Conflict)?;
+        if row.expired {
+            return Err(ArchiveError::Expired);
+        }
+        let published = row.publication()?;
+        tx.commit().await?;
+        Ok(published)
+    }
+
     // Do not disclose pending or expired state by archive ID alone. Check
     // the exact session and channel even when the live link is already gone.
     pub(crate) async fn scoped_publication(

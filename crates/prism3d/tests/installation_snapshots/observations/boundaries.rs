@@ -31,11 +31,9 @@ async fn read_pin(client: &Client, key: SnapshotKey, pin: ObjectPin) -> Vec<u8> 
 
 async fn move_archive(w: &Workshop) -> ObjectPin {
     let (request, destination) = retirement::prepare_transfer(w).await;
-    let (grant, access) = bind_owner(w.archive.pin.version.owner);
     let storage = w.installation.storage();
-    let port = storage.objects(access);
-    port.copy_transfer(&grant, request).await.unwrap();
-    port.switch_transfer(&grant, request).await.unwrap();
+    w.archive.copy_transfer(storage, request).await.unwrap();
+    w.archive.switch_transfer(storage, request).await.unwrap();
     w.archive.check_live(storage).await;
     ObjectPin {
         location: destination,
@@ -130,21 +128,14 @@ fn interrupted_pair(location: objects::LocationId) -> (Plan, [Chunk; 2]) {
     (plan, chunks)
 }
 
-async fn interrupt_finalization(
+async fn refuse_second_frame(
     w: &Workshop,
-    plan: &Plan,
-    chunks: &[Chunk; 2],
-) -> objects::ObjectRef {
-    let _writer = w.installation.writer(point().history).await.unwrap();
-    let storage = w.installation.storage();
-    let (grant, access) = bind_owner(w.archive.pin.version.owner);
-    let port = storage.objects(access);
-    let archives = w.archive.owner.archives(&port, &grant);
-    archives.prepare(plan).await.unwrap();
-    archives.stage(&chunks[0]).await.unwrap();
+    archives: &Archives<'_>,
+    location: objects::LocationId,
+    chunk: &Chunk,
+) {
     let (identity, caller) = admin();
-    let settings = storage.admin(&identity);
-    let location = plan.location;
+    let settings = w.installation.storage().admin(&identity);
     let revision = settings
         .capacity_settings(&caller, location)
         .await
@@ -156,9 +147,27 @@ async fn interrupt_finalization(
         .await
         .unwrap();
     assert!(matches!(
-        archives.stage(&chunks[1]).await,
+        archives.stage(chunk).await,
         Err(ArchiveError::Storage(StorageError::Capacity))
     ));
+    settings
+        .edit_capacity(&caller, location, revision, CapacityEdit::QuotaBytes(None))
+        .await
+        .unwrap();
+}
+
+async fn interrupt_finalization(
+    w: &Workshop,
+    plan: &Plan,
+    chunks: &[Chunk; 2],
+) -> objects::ObjectRef {
+    let _writer = w.installation.writer(point().history).await.unwrap();
+    let (grant, access) = bind_owner(w.archive.pin.version.owner);
+    let port = w.installation.storage().objects(access);
+    let archives = w.archive.owner.archives(&port, &grant);
+    archives.prepare(plan).await.unwrap();
+    archives.stage(&chunks[0]).await.unwrap();
+    refuse_second_frame(w, &archives, plan.location, &chunks[1]).await;
     // The first object can be published even though no second reservation
     // exists. This is the exact restart boundary, not a fabricated owner row.
     assert!(matches!(
@@ -174,10 +183,10 @@ async fn interrupt_finalization(
         panic!("expected one published Storage frame")
     };
     assert_eq!(first.content, chunks[0].content());
-    settings
-        .edit_capacity(&caller, location, revision, CapacityEdit::QuotaBytes(None))
-        .await
-        .unwrap();
+    assert!(matches!(
+        w.archive.owner.authorize_transfer(ID, 0, first).await,
+        Err(ArchiveError::Pending)
+    ));
     first
 }
 

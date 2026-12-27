@@ -127,6 +127,35 @@ The [release maintenance runner](observations-archive-maintenance.md) is
 separate from the recorder, owner events and user-facing routes. It does
 not start in an installed package.
 
+### Placement of finalized frames
+
+Each linked frame is an independent Storage version. A verified candidate,
+a published prefix of an unfinished selection and a snapshot pin are **not**
+live archive membership. Select the ordinal and logical reference from the
+complete owner publication, never a Storage listing. A finalized session may
+have recorded gaps. Moving its bytes does not change its plan or deadline.
+
+The trusted release holds installation writer custody and uses the same
+Observations instance for expiry and placement:
+
+1. Under an explicit owner-approved policy, obtain
+   [`authorize_transfer(archive, ordinal, reference)`](../../observations/service/src/archive/placement.rs)
+   before reservation or copying. Match the exact object, length and digest.
+   Keep the permit until the operation has drained, including late I/O.
+   No owner database transaction stays open during Storage work.
+2. Drop the copy permit. Reacquire for that exact frame immediately before
+   switching and hold through the switch. If expiry won, do not switch.
+   Reconcile interrupted work with the original Storage request, not a new
+   logical object or a new policy. Storage still checks the grant, policy
+   revisions, source and destination. The permit grants no access to bytes.
+3. An explicit expiry racing a held frame conflicts. Scheduled expiry and
+   release retry each read up to 258 ordered IDs, then claim the first free
+   archive under the placement lock. Transfers cannot use the last two slots,
+   so even 256 stalled transfers leave room for both queues. The process-local guard
+   is not a deployment fence: drain workers before replacement and reacquire
+   fresh authority on restart. Physical retirement is a separate decision
+   that must still respect every pin and admitted reader.
+
 ### Scheduled expiry
 
 `ArchivePolicy::retention` is a positive duration from the confirmed

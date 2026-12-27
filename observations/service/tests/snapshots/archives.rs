@@ -14,6 +14,8 @@ use std::{collections::HashMap, io::Read, sync::Mutex};
 
 #[path = "archives/expiry.rs"]
 mod expiry;
+#[path = "archives/placement.rs"]
+mod placement;
 #[path = "archives/reads.rs"]
 mod reads;
 

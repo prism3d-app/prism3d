@@ -41,9 +41,13 @@ async fn rotate(tx: &mut Transaction, id: Uuid) -> Result<(), ArchiveError> {
 }
 
 impl Store {
-    pub(crate) async fn next_expiry(&self, work: Expiry) -> Result<Option<Uuid>, ArchiveError> {
+    pub(crate) async fn expiry_candidates(
+        &self,
+        work: Expiry,
+        limit: usize,
+    ) -> Result<Vec<Uuid>, ArchiveError> {
         let mut query = match work {
-            Expiry::Explicit(id) => return Ok(Some(id)),
+            Expiry::Explicit(id) => return Ok(vec![id]),
             Expiry::Due(now) => {
                 let due = Expr::tuple([Expr::col("expires_seconds"), Expr::col("expires_nanos")]);
                 outstanding(false)
@@ -56,13 +60,16 @@ impl Store {
                 .order_by("release_turn", Order::Asc)
                 .take(),
         };
-        query.column("id").order_by("id", Order::Asc).limit(1);
+        query
+            .column("id")
+            .order_by("id", Order::Asc)
+            .limit(u64::try_from(limit)?);
         let mut tx = self.begin(Mode::Read).await?;
-        let row: Option<(Uuid,)> = with_backend!(&mut tx, |conn, builder| {
-            fetch!(*conn, builder, query, fetch_optional)
+        let rows: Vec<(Uuid,)> = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, query, fetch_all)
         });
         tx.commit().await?;
-        Ok(row.map(|(id,)| id))
+        Ok(rows.into_iter().map(|(id,)| id).collect())
     }
 
     pub(crate) async fn unlink_archive(
