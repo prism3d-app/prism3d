@@ -13,6 +13,7 @@ function reviewResource(id: string, review: string): Resource<BoundProject> {
     owner: projectsOwner,
     key: ["intake-review", id, review],
     staleTime: Infinity,
+    oneVisit: true,
     async read(context) {
       const [project, history] = await Promise.all([
         projectResource(id).read(context),

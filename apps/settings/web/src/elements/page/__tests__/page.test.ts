@@ -547,3 +547,13 @@ test("wide Settings pack visible cards; a phone and a removed card restore norma
   }
   expect(observer?.observing.size).toBe(0);
 });
+
+test("a move to another app's address neither changes the category nor tidies that address", async () => {
+  open("/settings?category=filament", [filament]);
+  await screen.findByRole("textbox", { name: "Example owner draft" });
+  const other = "/library?community=returned";
+  window.history.pushState(null, "", other);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  expect(location.pathname + location.search).toBe(other);
+  expect(tabs().getByRole("link", { name: "Filament" }).getAttribute("aria-current")).toBe("page");
+});

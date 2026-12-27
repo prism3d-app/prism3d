@@ -57,7 +57,8 @@ function applyEffects(client: QueryClient, owner: string, apply: (effects: Write
       if (resource.owner.id !== owner) throw new TypeError("A mutation can only replace its owner's data");
       const queryKey = ownerKey(owner, resource.key);
       void client.cancelQueries({ queryKey, exact: true });
-      client.setQueryData<T>(queryKey, data);
+      // Once its visit is over, a late save must not bring the answer back.
+      if (!resource.oneVisit || client.getQueryState(queryKey)) client.setQueryData<T>(queryKey, data);
       replaced.push(resource.key);
     },
   });

@@ -82,6 +82,7 @@ export function scanResource(project: Project, check: number, attempt: number): 
     owner: projectsOwner,
     key: [...scanKey(project.id), project.location_id, project.location_revision, check, attempt],
     staleTime: 0,
+    oneVisit: true,
     async read(context) {
       const reply = await projectWrite(context, `${projectApi(project.id)}/external-changes/scan`, "POST", {});
       if (reply.status === 404) return null;

@@ -7,11 +7,16 @@ import { publication } from "../../publication";
 import { routeAt, scannedSpool } from "../../routes";
 import "./inventory.css";
 
+type Place = ReturnType<typeof currentPlace>;
+
+const inFilament = (path: string) => path === "/filament" || path.startsWith("/filament/");
+
 /** Layout only: match the address and place its owner element with route inputs. */
 class Inventory extends LitElement {
   static override properties = { active: { attribute: false } };
   declare active: boolean;
-  #path: string | undefined;
+  /** The last Filament address. It stays while the address belongs to another app. */
+  #place: Place | undefined;
 
   constructor() {
     super();
@@ -20,19 +25,26 @@ class Inventory extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
-    window.addEventListener("popstate", this.#arrive);
-    window.addEventListener(navigationEvent, this.#arrive);
-    this.#arrive();
+    window.addEventListener("popstate", this.#move);
+    window.addEventListener(navigationEvent, this.#move);
+    // A release opens this page at its root too.
+    this.#arrive(currentPlace());
   }
 
   override disconnectedCallback() {
-    window.removeEventListener("popstate", this.#arrive);
-    window.removeEventListener(navigationEvent, this.#arrive);
+    window.removeEventListener("popstate", this.#move);
+    window.removeEventListener(navigationEvent, this.#move);
     super.disconnectedCallback();
   }
 
-  #arrive = () => {
-    const { path, search } = currentPlace();
+  #move = () => {
+    const place = currentPlace();
+    if (inFilament(place.path)) this.#arrive(place);
+  };
+
+  #arrive(place: Place) {
+    const { path, search } = place;
+    const before = this.#place?.path;
     if (path === "/filament" || !path) {
       navigate(search ? MY_SPOOLS + search : mySpoolsAddress(), true);
       return;
@@ -42,23 +54,23 @@ class Inventory extends LitElement {
       navigate(`/filament/spools/${scan}${search}`, true);
       return;
     }
-    if (this.#path !== undefined && this.#path !== path) this.setAttribute("data-filament-arrival", "");
-    if (this.#path !== path && !routeAt(path)?.keepScroll) window.scrollTo(0, 0);
-    this.#path = path;
+    if (before !== undefined && before !== path) this.setAttribute("data-filament-arrival", "");
+    if (before !== path && !routeAt(path)?.keepScroll) window.scrollTo(0, 0);
+    this.#place = place;
     this.requestUpdate();
-  };
+  }
 
   protected override createRenderRoot() {
     return this;
   }
 
   protected override updated() {
-    if (!routeAt(this.#path ?? "")) focusArrival(this.querySelector("h1"));
+    if (!routeAt(this.#place?.path ?? "")) focusArrival(this.querySelector("h1"));
   }
 
   protected override render() {
-    if (this.#path === undefined) return nothing;
-    const { path, search } = currentPlace();
+    if (!this.#place) return nothing;
+    const { path, search } = this.#place;
     const route = routeAt(path);
     if (!route) {
       return html`<div class="empty">

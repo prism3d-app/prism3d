@@ -218,7 +218,8 @@ export class SettingsVisit extends LitElement {
 
   private onHistory = () => {
     const view = this.ownerDocument.defaultView;
-    if (!view) return;
+    // Another app's address is not this page's to read or tidy.
+    if (!view || view.location.pathname.replace(/\/$/, "") !== `${this.context.ingressPath}/settings`) return;
     const next = readSettingsAddress(new URL(view.location.href), settingsRuntime(this).installed);
     this.restoreLink =
       !next.target && (next.category !== this.address.category || next.overlays !== this.address.overlays);

@@ -159,8 +159,8 @@ export class BrowserRuntime {
     const observed = observe(
       lifetime.client,
       updates ? { ...resource, read: updates.read } : resource,
-      (signal) => this.#context(lifetime, base, signal),
-      () => !lifetime.streams.isOpen(owner.id),
+      this.#contexts(lifetime, base),
+      disconnected(lifetime.streams, owner.id),
       publish,
     );
     return {
@@ -171,6 +171,11 @@ export class BrowserRuntime {
         release?.();
       },
     };
+  }
+
+  /** Cached answers keep this, so it is made where no reader is in scope. */
+  #contexts(lifetime: Lifetime, base: string) {
+    return (signal: AbortSignal) => this.#context(lifetime, base, signal);
   }
 
   #context(lifetime: Lifetime, base: string, signal: AbortSignal): RequestContext {
@@ -185,6 +190,10 @@ export class BrowserRuntime {
       },
     };
   }
+}
+
+function disconnected(streams: OwnerStreams, owner: string) {
+  return () => !streams.isOpen(owner);
 }
 
 const runtimes = new WeakMap<Document, BrowserRuntime>();
