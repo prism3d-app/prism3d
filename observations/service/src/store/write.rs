@@ -202,6 +202,10 @@ pub(super) async fn retry(
         fetch!(*conn, builder, prior, fetch_optional)
     });
     let Some(saved) = saved else { return Ok(None) };
+    // Numeric equality alone would acknowledge a different signed zero.
+    if !saved.agrees_with_signs(input) {
+        return Err(WriteError::Conflict.into());
+    }
     let committed = saved
         .decode(input.series)
         .ok_or(WriteError::IdentityUnverifiable)?;

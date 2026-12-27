@@ -44,10 +44,10 @@ pub(super) async fn closed_without_registration(
     Ok(registration(tx, binding).await? == Some((false, None, None)))
 }
 
-async fn registration(
+pub(super) async fn registration(
     tx: &mut Transaction,
     binding: GraphBinding,
-) -> Result<Option<(bool, Option<i64>, Option<i32>)>, Error> {
+) -> Result<Option<(bool, Option<i64>, Option<i32>)>, sqlx::Error> {
     let mut query = Query::select();
     query.column("registered").columns(BOUNDARY).from(RETENTION);
     for (name, value) in key(binding) {

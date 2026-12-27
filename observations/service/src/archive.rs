@@ -9,7 +9,8 @@ mod wire;
 
 pub use publication::{ArchiveError, Archives, Published};
 pub(crate) use recovery::Prepared;
-pub use session::{Frame, Gap, GapReason, Outcome, Plan, Session};
+pub(crate) use session::MAX_ENTRIES;
+pub use session::{Attempt, Frame, Gap, GapReason, Outcome, Plan, Session};
 
 use std::collections::HashSet;
 use std::io::{Read, Write};

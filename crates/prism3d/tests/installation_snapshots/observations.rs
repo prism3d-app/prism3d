@@ -8,8 +8,12 @@ use prism3d_contracts::machines::{
     dispatch_v1::MachineBinding,
     print_records_v1::{RecordedPrint, RecordingThreshold},
 };
-use prism3d_contracts::observations::measurements_v1::{
-    Capability, Finite, Observation, Quality, Reading, Resource, Series, TimeRange,
+use prism3d_contracts::observations::{
+    capture_v1::{Consumer, Phase, Purpose, Sampling},
+    measurements_v1::{
+        BindingScope, Capability, Finite, Observation, Quality, Reading, Resource, Series,
+        TimeRange,
+    },
 };
 use prism3d_contracts::snapshots_v1::{
     Grant, ManagedVersion, ObjectPin, Operation, OwnerCapture, OwnerImage, OwnerScope,
@@ -19,13 +23,14 @@ use prism3d_contracts::storage::objects_v1::{self as objects, bind_owner};
 use prism3d_host::snapshots::{HostImage, Participant};
 use prism3d_observations::{
     GraphBinding, GraphExpiry, Observations,
-    archive::{Chunk, ChunkKey, Outcome, Plan, Session},
+    archive::{Attempt, Chunk, ChunkKey, Outcome, Session},
+    capture::{ArchivePolicy, Sealed},
 };
 use prism3d_storage::registry::LocalRegistry;
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-use super::workshop::point;
+use super::{retirement::admin, workshop::point};
 
 #[path = "observations/interrupted.rs"]
 mod interrupted;
@@ -63,6 +68,81 @@ fn capture() -> (ChunkKey, [Observation; 3]) {
         }
     });
     (key, rows)
+}
+
+async fn select(owner: &Observations, location: objects::LocationId) -> Sealed {
+    let (key, rows) = capture();
+    let s = key.binding.series;
+    let start = key.range.start();
+    owner.activate(s.source, None, s.generation).await.unwrap();
+    let (identity, caller) = admin();
+    let mut recorder = owner
+        .recorder(Arc::new(identity), 2.try_into().unwrap())
+        .await
+        .unwrap();
+    let mut edit = recorder.policy().settings(&caller).await.unwrap();
+    for phase in [Phase::Preparation, Phase::Print] {
+        for purpose in [Purpose::History, Purpose::Archive] {
+            edit.configuration
+                .workshop
+                .insert((phase, purpose), Sampling::Full);
+        }
+    }
+    recorder.apply(&caller, edit, start).await.unwrap();
+    let scope = BindingScope {
+        resource: key.binding.resource,
+        revision: key.binding.revision,
+        series: s,
+        from: start,
+        until: None,
+    };
+    let consumer = Consumer {
+        scope,
+        requirements: vec![],
+    };
+    let producer = recorder
+        .register(s, vec![consumer], Phase::Preparation, start)
+        .await
+        .unwrap();
+    let record = RecordedPrint {
+        print: Uuid::from_u128(17).into(),
+        target: MachineBinding {
+            machine: Uuid::from_u128(15).into(),
+            revision: Uuid::from_u128(18).into(),
+        },
+        threshold: RecordingThreshold::FirstFlow,
+        recorded_at: rows[2].observed_at,
+    };
+    let policy = ArchivePolicy {
+        location,
+        outcomes: [Outcome::Failed].into(),
+        pre_event: None,
+        max_records: 3.try_into().unwrap(),
+    };
+    let attempt = Attempt::Print {
+        job: record.print,
+        target: record.target,
+    };
+    let token = recorder
+        .provision(key.archive, attempt, start, &[scope], policy)
+        .unwrap();
+    recorder.submit(&producer, rows[0]).await.unwrap();
+    recorder
+        .transition(&producer, s, Phase::Print, rows[1].observed_at)
+        .await
+        .unwrap();
+    recorder.submit(&producer, rows[1]).await.unwrap();
+    recorder.submit(&producer, rows[2]).await.unwrap();
+    recorder
+        .seal(
+            &token,
+            Some(Session::print(record)),
+            Outcome::Failed,
+            key.range.end(),
+        )
+        .await
+        .unwrap()
+        .unwrap()
 }
 
 pub(super) struct Archive {
@@ -117,7 +197,6 @@ impl Archive {
         let (grant, access) = bind_owner(owner);
         let port = storage.objects(access);
         let (key, rows) = capture();
-        let chunk = Chunk::encode(key, &rows).unwrap();
         let path = root.join("observations.sqlite");
         let open = || async {
             match server {
@@ -127,21 +206,13 @@ impl Archive {
         };
         let observations = open().await;
         let archives = observations.archives(&port, &grant);
-        let plan = Plan {
-            session: Session::print(RecordedPrint {
-                print: Uuid::from_u128(17).into(),
-                target: MachineBinding {
-                    machine: Uuid::from_u128(15).into(),
-                    revision: Uuid::from_u128(18).into(),
-                },
-                threshold: RecordingThreshold::FirstFlow,
-                recorded_at: rows[2].observed_at,
-            }),
-            outcome: Outcome::Failed,
-            location,
-            frames: vec![chunk.frame()],
-            gaps: vec![],
-        };
+        let sealed = select(&observations, location).await;
+        let (plan, chunks) = sealed.into_parts();
+        assert!(plan.gaps.is_empty());
+        let [chunk] = chunks
+            .try_into()
+            .unwrap_or_else(|_| panic!("expected one selected chunk"));
+        assert_eq!(chunk.frame().key, key);
         archives.prepare(&plan).await.unwrap();
         archives.stage(&chunk).await.unwrap();
         let linked = archives.finalize(key.archive).await.unwrap();

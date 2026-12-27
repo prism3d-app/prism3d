@@ -4,7 +4,7 @@ use super::*;
 use crate::common::machines::selected_engine;
 use objects::{ByteStream, Operation, StorageError, WriteRequest, WriteStatus};
 use printer_service::database::Engine;
-use prism3d_observations::archive::ArchiveError;
+use prism3d_observations::archive::{ArchiveError, Plan};
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
 struct Prefix<'a> {
