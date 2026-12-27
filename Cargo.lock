@@ -5322,6 +5322,7 @@ name = "prism3d-observations"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "flate2",
  "prism3d-contracts",
  "prism3d-snapshots",
  "rusqlite",
@@ -5329,6 +5330,7 @@ dependencies = [
  "sea-query-sqlx",
  "serde",
  "serde_json",
+ "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "test-support",

@@ -52,7 +52,7 @@ async fn a_mixed_workshop_reopens_one_cut_after_queue_inventory_and_archive_writ
         client.port.request(&retry, point()).await,
         Ok(Status::Ready(manifest.clone()))
     );
-    check_manifest(&manifest, workshop.archive.pin);
+    check_manifest(&manifest, &workshop.archive);
     let pin = manifest.objects().next().unwrap();
     check_images(&client, &manifest, workshop.machines.pool.engine(), pin).await;
 
@@ -60,7 +60,7 @@ async fn a_mixed_workshop_reopens_one_cut_after_queue_inventory_and_archive_writ
     let reader = client.open(artifact).await.unwrap();
     let release = client.grant(HandoffAction::Release);
     client.port.release(&release, point()).await.unwrap();
-    assert_eq!(copy(reader).await, observations::ARCHIVE);
+    workshop.archive.check(&copy(reader).await);
     assert_eq!(
         client.open(artifact).await.err(),
         Some(SnapshotError::Released)
@@ -108,7 +108,8 @@ async fn capture_during_writes(workshop: &Workshop, client: &Client) -> Box<Mani
     manifest
 }
 
-fn check_manifest(manifest: &Manifest, pin: ObjectPin) {
+fn check_manifest(manifest: &Manifest, archive: &observations::Archive) {
+    let pin = archive.pin;
     assert_eq!(manifest.version(), 1);
     assert_eq!(
         manifest.header(),
@@ -120,7 +121,7 @@ fn check_manifest(manifest: &Manifest, pin: ObjectPin) {
     assert_eq!(manifest.objects().collect::<Vec<_>>(), [pin]);
     assert_eq!(
         pin.version.reference.content,
-        content(observations::ARCHIVE)
+        content(archive.chunk.bytes())
     );
     assert_eq!(
         manifest.requirements().collect::<HashSet<_>>(),
