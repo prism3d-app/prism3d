@@ -95,7 +95,9 @@ async fn a_meter_counter_and_off_command_use_normalized_units_and_an_absolute_wi
         }}));
     });
     let link = w.save(&w.selection().await).await;
-    let card = w.card("plug_state", "on").await;
+    let card = w
+        .card_with(&[("plug_state", "on"), ("energy", "1.5")])
+        .await;
     assert_eq!(card["energy"], json!({"state":"1.5","unit":"kWh"}));
     let url = format!("{}/api/home-assistant/power/{}/switch", w.base, w.printer);
     let command = |state| {
