@@ -49,7 +49,7 @@ alone gives no read, sliced-file retrieval or equipment control.
 
 ## Software proof
 
-Run [the loopback test](../../crates/prism3d/tests/history/observations/archives.rs)
+Run both loopback tests
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`:
 
 ```sh
@@ -57,9 +57,19 @@ python3 -B -m tools.ci.rust_postgres cargo test --locked -p prism3d --test histo
 ```
 
 Machines, Observations and Storage use separate disposable databases on the
-selected engine. Host uses its disposable PostgreSQL fixture. The test
-reprovisions after recorder restart and expects interrupted coverage even
-when the original readings survive. It checks the published data after graph
-pruning and reopening Storage, Host revocation and loss of the original
-binding. Expiry must refuse the archive read without changing the recorded
-job. The test does not activate live sealing, an installed release or a UI.
+selected engine. Host uses its disposable PostgreSQL fixture.
+
+- The [live test](../../crates/prism3d/tests/history/observations/archives/live.rs)
+  keeps one recorder running across two external attempts with the same
+  filename. Only the attempt with confirmed flow qualifies. It compares the
+  stored opening and warm-up readings with the original polls and reopens
+  the authorized job interval after graph pruning. A pre-event sample
+  outside that interval does not expand the caller's access.
+- The [restart test](../../crates/prism3d/tests/history/observations/archives.rs)
+  reprovisions after recorder restart and expects interrupted coverage even
+  when the original readings survive. It checks the published data after
+  graph pruning and reopening Storage, Host revocation and loss of the
+  original binding. Expiry must refuse the archive read without changing
+  the recorded job.
+
+Neither test activates an installed release or a UI.
