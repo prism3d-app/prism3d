@@ -145,6 +145,12 @@ impl Sessions {
 mod tests {
     use super::*;
 
+    async fn wait_for_exit(task: tokio::task::AbortHandle) {
+        while !task.is_finished() {
+            tokio::task::yield_now().await;
+        }
+    }
+
     #[tokio::test]
     async fn reaping_cancelled_and_finished_writers_keeps_an_admitted_commit_alive() {
         let mut registry = Registry::default();
@@ -156,9 +162,8 @@ mod tests {
         stopped.abort();
         let finished = registry.writers.spawn(async {});
         tokio::time::timeout(std::time::Duration::from_secs(2), async {
-            while !stopped.is_finished() || !finished.is_finished() {
-                tokio::task::yield_now().await;
-            }
+            wait_for_exit(stopped).await;
+            wait_for_exit(finished).await;
         })
         .await
         .unwrap();
