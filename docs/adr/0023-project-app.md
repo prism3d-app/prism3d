@@ -30,10 +30,10 @@
 Chosen option: "A Projects module with immutable file revisions, each with an origin", because attribution and the relation between representations are stored data, not a naming convention.
 
 **The module and the products:**
-- The `project-service` is the Projects app's service ([ADR 0010](0010-running-services.md)). Projects is files bundled into projects across their life, from CAD source to sliced file, with discovery and import. Plate preparation, the slicer and CAD belong to Production, not to this service ([#568](https://github.com/prism3d-app/prism3d/issues/568)).
+- The `project-service` is the Projects app's service ([ADR 0010](0010-running-services.md)). Projects is files bundled into projects across their life, from CAD source to sliced file, with discovery and import. Plate preparation and slicing belong to the Slicer app and design editing to the [CAD app](0033-browser-cad.md), not to this service ([#568](https://github.com/prism3d-app/prism3d/issues/568)).
 - A `project-service` crate owns projects, models, file revisions, locks and the connectors. It is the only writer of their tables, and it is the service that accepts an upload and stores the object (#15). It is the file service: there is no second one. It does what a person needs to acquire and keep a model and its files, which overlaps with what a self-hosted model library such as Manyfold offers, so a person has no reason to run both.
 - Like [Filament](0015-filament-service-process.md), Projects builds independently and owns its migrations. Register it in the standalone Projects executable and the full bundle. Preserve the profile check on `/library`, `/workspace`, existing `/projects` links, `/projects/assets/` and `/api/projects/` when the host serves the [shell document](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). The host supplies trusted sign-in in every release.
-- **Projects by Prism3D** is the release with the host, the Projects app and the Settings app. It includes file storage and access checks, not a printer service, Filament or Production. Plate preparation, slicing, CAD and printing appear with Production, which only the full Prism3D includes. The [distribution](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) supplies the trusted host, including [ingress identity](0004-oidc-sign-in.md#home-assistant-apps) in a Home Assistant App. An installation Admin still has no implicit right to another person's files.
+- **Projects by Prism3D** is the release with the host and the Projects, CAD, Slicer, Settings and Help apps. It includes file storage and access checks, not a printer service, Filament or Production. Printing from Prism3D and the queue appear with Production, which only the full Prism3D includes. The [distribution](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) supplies the trusted host, including [ingress identity](0004-oidc-sign-in.md#home-assistant-apps) in a Home Assistant App. An installation Admin still has no implicit right to another person's files.
 
 **The shape of the data:**
 - A **project** belongs to its **members** and holds models. It holds nothing else. There is no owner and no manager role. Each member has `read` or `write`. Write covers importing, editing, branching, slicing and offering that project's exact revision for production. It does not authorise operating a printer: submitting and dispatch also need workshop permissions ([Workshop permissions and project access](#workshop-permissions-and-project-access)).
@@ -76,7 +76,7 @@ Decided:
 - Desktop slicers and CAD programs get native access to Projects' files: they open a file the way they open any other, including through their own Open dialog.
 - Projects offers **Open in slicer** and **Open in CAD** links ([#570](https://github.com/prism3d-app/prism3d/issues/570)).
 - An optional folder that desktop programs open comes first, on a local path or a NAS share ([#571](https://github.com/prism3d-app/prism3d/issues/571)). Cloud storage as a target comes later.
-- Plate preparation, the slicer and CAD in the browser belong to Production. They take files from Projects and return results to it in the same way.
+- The Slicer and CAD apps take files from Projects and return results to it in the same way.
 
 Not decided, and not to be built on until it is:
 - Whether, when and how a save made outside Projects is noticed and accepted, and so which outside saves become revisions.
@@ -294,7 +294,7 @@ Restore into a new writer-private project at the current location rather than re
 
 > A **project** belongs to its **members** and holds models. It holds nothing else.
 
-Keep personal work outside the shared project. The `project-service` owns **My Designs** for each signed-in profile in both [bundled and standalone Projects](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). Whether the list stays with Projects or moves to Production is not decided: the slicer, CAD and the queue were assigned to Production, and the private list was not. Until it is decided, its placement and access rules stay as written here. The list is not derived from Library membership, project recency or the workshop's production schedule.
+Keep personal work outside the shared project. The `project-service` owns **My Designs** for each signed-in profile in both [bundled and standalone Projects](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). Whether the list stays with Projects or moves to Production is not decided. Until it is decided, its placement and access rules stay as written here. The list is not derived from Library membership, project recency or the workshop's production schedule.
 
 Each work item has its own identity. It can start without a project or reference an accessible project, model, revision or snapshot by ID. Two experiments may refer to the same project, even to the same revision. Distinguish an intentional second item from a retry of the first save. Never copy files into the list or silently advance an exact reference to a newer save.
 

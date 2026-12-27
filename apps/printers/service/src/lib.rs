@@ -32,6 +32,7 @@ pub use home_assistant::{
     SourceConfiguration, power_source_bindings,
 };
 pub use printers::print_records::RecordedPrints;
+pub use printers::print_records::archives as print_archives;
 pub use printers::usage::UsageFeed;
 pub use printers::{
     BambuTrust, BuddyTargets, Cameras, Changes, ClipStorage, ClipStorageError, MaterialsPort,

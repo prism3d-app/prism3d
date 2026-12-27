@@ -11,7 +11,7 @@ use prism3d_contracts::machines::print_records_v1::{
     PrintRevision, ProjectsPrintGrant, ReadError, RecordedPrint, RecordingThreshold, ReplayWindow,
     VERSION,
 };
-use sea_query::{Expr, ExprTrait, Func, Order, Query};
+use sea_query::{Expr, ExprTrait, Func, Order, Query, SelectStatement};
 use sqlx::types::chrono::{DateTime, Utc};
 use uuid::Uuid;
 
@@ -19,6 +19,8 @@ use crate::database::{Pool, Transaction, query_tx};
 
 use super::recording::Threshold;
 use super::replay;
+
+pub mod archives;
 
 #[cfg(test)]
 mod tests;
@@ -93,19 +95,7 @@ impl RecordedPrints {
         };
         let start = i64::try_from(window.resume_after(after)?)
             .map_err(replay::invalid("print position"))?;
-        let statement = Query::select()
-            .columns([
-                "print_position",
-                "id",
-                "observed_printer_id",
-                "observed_binding",
-                "recorded_at",
-            ])
-            .expr_as(
-                Func::cast_as(Expr::col("recording_threshold"), "text"),
-                "recording_threshold",
-            )
-            .from("jobs")
+        let statement = print_facts()
             .and_where(Expr::col("print_position").gt(start))
             .and_where(Expr::col("print_position").lte(tail))
             .order_by("print_position", Order::Asc)
@@ -137,32 +127,68 @@ impl PrintRecordsReader for RecordedPrints {
     }
 }
 
+fn print_facts() -> SelectStatement {
+    Query::select()
+        .columns([
+            "print_position",
+            "id",
+            "observed_printer_id",
+            "observed_binding",
+            "recorded_at",
+        ])
+        .expr_as(
+            Func::cast_as(Expr::col("recording_threshold"), "text"),
+            "recording_threshold",
+        )
+        .from("jobs")
+        .take()
+}
+
 #[derive(sqlx::FromRow)]
-struct QualifiedJob {
-    print_position: i64,
+struct Opening {
     id: Uuid,
     observed_printer_id: Uuid,
     observed_binding: Uuid,
     recording_threshold: String,
+}
+
+impl Opening {
+    fn target(&self) -> MachineBinding {
+        MachineBinding {
+            machine: self.observed_printer_id.into(),
+            revision: self.observed_binding.into(),
+        }
+    }
+
+    fn threshold(&self) -> sqlx::Result<RecordingThreshold> {
+        Ok(match Threshold::decode(&self.recording_threshold)? {
+            Threshold::Acceptance => RecordingThreshold::Acceptance,
+            Threshold::FirstFlow => RecordingThreshold::FirstFlow,
+            Threshold::Completion => RecordingThreshold::Completion,
+        })
+    }
+
+    fn record(&self, recorded_at: DateTime<Utc>) -> sqlx::Result<RecordedPrint> {
+        Ok(RecordedPrint {
+            print: self.id.into(),
+            target: self.target(),
+            threshold: self.threshold()?,
+            recorded_at,
+        })
+    }
+}
+
+#[derive(sqlx::FromRow)]
+struct QualifiedJob {
+    #[sqlx(flatten)]
+    opening: Opening,
+    print_position: i64,
     recorded_at: DateTime<Utc>,
 }
 
 impl QualifiedJob {
     fn decode(self) -> Result<CommittedChange, ReadError> {
-        let threshold = match Threshold::decode(&self.recording_threshold).map_err(unavailable)? {
-            Threshold::Acceptance => RecordingThreshold::Acceptance,
-            Threshold::FirstFlow => RecordingThreshold::FirstFlow,
-            Threshold::Completion => RecordingThreshold::Completion,
-        };
-        let print = RecordedPrint {
-            print: self.id.into(),
-            target: MachineBinding {
-                machine: self.observed_printer_id.into(),
-                revision: self.observed_binding.into(),
-            },
-            threshold,
-            recorded_at: self.recorded_at,
-        };
+        let print = self.opening.record(self.recorded_at).map_err(unavailable)?;
         Ok(CommittedChange {
             position: self
                 .print_position

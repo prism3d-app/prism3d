@@ -51,6 +51,8 @@ apps/
   printers/     service/   web/
   filament/     service/   web/
   projects/     service/   web/
+  cad/                     web/
+  slicer/       service/   web/
   production/   service/   web/
   automations/  service/   web/
   settings/                web/

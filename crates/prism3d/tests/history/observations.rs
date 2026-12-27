@@ -15,6 +15,8 @@ use uuid::Uuid;
 use super::{add, common, has, history, moonraker_reporting, sample_from, samples};
 use common::{App, sse::Stream};
 
+#[path = "observations/archives.rs"]
+mod archives;
 #[path = "observations/workshop.rs"]
 mod workshop;
 use workshop::Workshop;
