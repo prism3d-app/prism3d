@@ -70,6 +70,25 @@ test("one Host sign-in returns to a Library bookmark and opens the installed Wor
   }
 });
 
+admitted("Workshop Help can link a Member to Settings without exposing Capture", async ({ page: admin, visitor }) => {
+  const probes: string[] = [];
+  visitor.on("request", (request) => {
+    const path = new URL(request.url()).pathname;
+    if (path.startsWith("/api/settings/capture")) probes.push(path);
+  });
+  await joinWorkshop(admin, visitor, "Robin", "/help/settings/capture");
+  await expect(visitor.getByRole("article")).toBeVisible();
+  const open = visitor.getByRole("link", { name: "Open Settings →" });
+  await expect(open).toHaveAttribute("href", "/settings#capture");
+  await open.press("Enter");
+  await expect(visitor).toHaveURL("/settings#capture");
+  const categories = visitor.getByRole("navigation", { name: "Settings categories" });
+  await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
+  await expect(categories.getByRole("link", { name: "Capture" })).toHaveCount(0);
+  await expect(visitor.locator("settings-capture")).toHaveCount(0);
+  expect(probes).toEqual([]);
+});
+
 admitted("one failed Help publication leaves the other installed groups readable", async ({ page }) => {
   await page.route("**/filament/assets/apps/filament/help/index.json", (route) => route.fulfill({ status: 503 }), {
     times: 1,

@@ -166,6 +166,17 @@ pub async fn serve_with(db: &Database, options: Options) -> App {
 }
 
 pub async fn serve_with_cookie(db: &Database, options: Options, cookie: Option<String>) -> App {
+    serve_with_bindings(db, options, cookie, async |_, _, _| {}).await
+}
+
+/// Bind peers that need the same Host identity for their routes and the
+/// printer sessions, before Machines starts any workers.
+pub async fn serve_with_bindings(
+    db: &Database,
+    mut options: Options,
+    cookie: Option<String>,
+    bind: impl AsyncFnOnce(Arc<LocalIdentity>, &mut Sessions, &mut AppRoutes),
+) -> App {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind app");
@@ -188,6 +199,12 @@ pub async fn serve_with_cookie(db: &Database, options: Options, cookie: Option<S
         web_index: options.workshop_index.map(Into::into),
     };
     let identity = Arc::new(LocalIdentity::new(host.clone()));
+    bind(
+        identity.clone(),
+        &mut options.sessions,
+        &mut options.app_routes,
+    )
+    .await;
     let ports = prism3d::printer_ports(
         db.pool.clone(),
         host.pool.clone(),

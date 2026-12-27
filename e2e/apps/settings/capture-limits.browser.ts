@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { button, fits } from "./capture";
 import { openSettings, retentionOptions } from "./fixture";
 
 const profile = "975308d2-f259-44c7-9dd1-b3985b7c5663";
@@ -77,13 +78,65 @@ async function open(page: Page, width: number, archive = false) {
   return { saves, reviews, unexpected };
 }
 
-function button(page: Page, name: string) {
-  return page.getByRole("button", { name, exact: true });
-}
-
-async function fits(page: Page) {
-  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-}
+test("a withdrawn Storage approval cannot be silently replaced on a phone, even for the same policy", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const fresh = { ...policy, approval: "renewed" };
+  const current = { ...edit, archives: [rule] };
+  const proposals: unknown[] = [];
+  await page.route("**/api/settings/capture", (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const policies = [{ name: "Workshop archive", policy: proposals.length ? fresh : policy }];
+    return route.fulfill({ json: { ...data, edit: current, archive_options: { ...data.archive_options, policies } } });
+  });
+  await page.route("**/api/settings/capture/preview", async (route) => {
+    proposals.push(route.request().postDataJSON());
+    if (proposals.length === 1) return route.fulfill({ status: 409, json: { code: "archive_policy_unavailable" } });
+    return route.fulfill({
+      json: {
+        revision: edit.revision,
+        impacts: [],
+        preserved: [],
+        archives: { before: [rule], after: [{ ...rule, policy: fresh }], assigned_before: [], assigned_after: [] },
+      },
+    });
+  });
+  const unexpected = await openSettings(page, "admin", "capture");
+  await page.getByRole("link", { name: "Capture" }).press("Enter");
+  const openArchive = async () => {
+    await button(page, "Standard").press("Enter");
+    await button(page, "Session archives").press("Enter");
+  };
+  await openArchive();
+  const maximum = page.getByLabel("Maximum readings per session");
+  await maximum.fill("20");
+  const review = button(page, "Review limits");
+  await review.press("Enter");
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveAttribute("data-code", "policy");
+  await expect(alert).toBeFocused();
+  await expect(button(page, "Apply change")).toHaveCount(0);
+  await button(page, "Reload").press("Enter");
+  await openArchive();
+  await expect(alert).toHaveAttribute("data-code", "policy");
+  await expect(maximum).toHaveValue("55");
+  await review.press("Enter");
+  await expect(alert).toBeFocused();
+  expect(proposals).toHaveLength(1);
+  await button(page, "Storage policy").press("Enter");
+  await button(page, "Workshop archive").press("Enter");
+  await expect(button(page, "Storage policy")).toBeFocused();
+  await review.press("Enter");
+  await expect(button(page, "Apply change")).toBeVisible();
+  await expect(page.getByRole("group", { name: "New archive rule" })).toHaveAttribute("data-records", "55");
+  await fits(page);
+  expect(proposals).toEqual([
+    { ...edit, archives: [{ ...rule, max_records: 20 }] },
+    { ...edit, archives: [{ ...rule, policy: fresh }] },
+  ]);
+  expect(unexpected).toEqual([]);
+});
 
 for (const width of [1280, 390]) {
   test(`drying archive at ${width}px: keyboard selection, owner limits and cancel before saving`, async ({ page }) => {

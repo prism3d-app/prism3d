@@ -6,6 +6,11 @@ import { filament, ownerRows } from "./owner-database";
 import { test } from "./owner-session";
 import { required } from "./required";
 import { remainingWeight } from "./spool-reading";
+import { unmountedCapture } from "./standalone-capture";
+
+test("Filament-only Settings handles a Capture bookmark without probing an uninstalled recorder", async ({ page }) => {
+  await unmountedCapture(page, "Filament");
+});
 
 const api = "/api/filament";
 const spools = `${api}/spools`;
