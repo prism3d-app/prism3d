@@ -25,10 +25,17 @@ struct Producer {
     grant: ProducerGrant,
 }
 
+#[derive(Clone, Copy)]
+enum Delivery {
+    Idle,
+    Active,
+    Blocked(DeviceError),
+}
+
 pub(super) struct Destination {
     producer: Arc<Producer>,
     accepted: Option<Sample>,
-    active: bool,
+    delivery: Delivery,
     backlog: VecDeque<Sample>,
 }
 
@@ -40,9 +47,13 @@ impl Destination {
                 grant,
             }),
             accepted: None,
-            active: false,
+            delivery: Delivery::Idle,
             backlog: VecDeque::new(),
         }
+    }
+
+    pub(super) fn unresolved(&self) -> impl Iterator<Item = Sample> + '_ {
+        self.backlog.iter().copied()
     }
 
     fn record(&mut self, sample: Sample) {
@@ -79,7 +90,7 @@ impl Destination {
         let Some(&sample) = self.backlog.front() else {
             return;
         };
-        if self.active {
+        if !matches!(self.delivery, Delivery::Idle) {
             return;
         }
         let producer = self.producer.clone();
@@ -96,49 +107,87 @@ impl Destination {
             .await;
             (sample.target().endpoint, result)
         });
-        self.active = true;
+        self.delivery = Delivery::Active;
     }
 
-    fn finish(&mut self, result: Receipt, source: &Source, tasks: &mut Writes) {
-        self.active = false;
-        if matches!(
-            result,
-            Err(DeviceError::Unavailable | DeviceError::Submission(WriteError::Unavailable))
-        ) {
-            // Try again at the next poll, not in a tight retry loop.
-            return;
+    fn finish(&mut self, result: Receipt) {
+        self.delivery = match result {
+            Ok(_) => {
+                self.accepted = self.backlog.pop_front();
+                Delivery::Idle
+            }
+            // Retry a transient refusal on the next poll, not in a tight loop.
+            Err(DeviceError::Unavailable | DeviceError::Submission(WriteError::Unavailable)) => {
+                Delivery::Idle
+            }
+            // A credential change can retire the target without retiring
+            // the series. Never let a recovery overtake the refused outage.
+            Err(error) => Delivery::Blocked(error),
+        };
+    }
+
+    fn report(&self, endpoint: Endpoint, report: &mut Refresh) {
+        match self.delivery {
+            Delivery::Active => {
+                report.pending.insert(endpoint);
+            }
+            Delivery::Blocked(error) => {
+                report.pending.remove(&endpoint);
+                report.writes.insert(endpoint, Err(error));
+            }
+            Delivery::Idle => {
+                report.pending.remove(&endpoint);
+            }
         }
-        let finished = self.backlog.pop_front();
-        if result.is_ok() {
-            self.accepted = finished;
-        }
-        self.dispatch(source, tasks);
     }
 }
 
 impl PowerRefresh {
-    async fn poll(&mut self, tasks: &mut Writes) -> Refresh {
+    async fn poll(&mut self, tasks: &mut Writes) -> Result<Refresh, JoinError> {
         let Batch { status, samples } = self.source.poll().await.unwrap_or_else(|error| Batch {
             status: Err(error),
             samples: Vec::new(),
         });
-        for sample in samples {
-            if let Some(channel) = self.selected.get_mut(&sample.target().endpoint) {
-                channel.record(sample);
-            }
-        }
         let mut report = Refresh {
             status,
             pending: Default::default(),
             writes: Default::default(),
         };
-        for (&endpoint, channel) in &mut self.selected {
-            channel.dispatch(&self.source, tasks);
-            if channel.active {
-                report.pending.insert(endpoint);
+        // An earlier write may have completed while the provider was answering.
+        // Settle it before deduplication and dispatch, retaining its receipt
+        // in this report rather than overwriting it with the new poll.
+        while let Some(result) = tasks.try_join_next() {
+            let (endpoint, receipt) = self.settle(result, tasks).await?;
+            report.writes.insert(endpoint, receipt);
+        }
+        for sample in samples {
+            if let Some(channel) = self.selected.get_mut(&sample.target().endpoint) {
+                channel.record(sample);
             }
         }
-        report
+        for (&endpoint, channel) in &mut self.selected {
+            channel.dispatch(&self.source, tasks);
+            channel.report(endpoint, &mut report);
+        }
+        Ok(report)
+    }
+
+    async fn settle(
+        &mut self,
+        result: Result<(Endpoint, Receipt), JoinError>,
+        tasks: &mut Writes,
+    ) -> Result<(Endpoint, Receipt), JoinError> {
+        // An interrupted task is not a writer refusal. Stop scheduling, but
+        // do not let dropping the JoinSet abort other outstanding commits.
+        if result.is_err() {
+            while tasks.join_next().await.is_some() {}
+        }
+        let (endpoint, receipt) = result?;
+        self.selected
+            .get_mut(&endpoint)
+            .expect("selection is fixed while running")
+            .finish(receipt);
+        Ok((endpoint, receipt))
     }
 
     async fn complete(
@@ -147,23 +196,18 @@ impl PowerRefresh {
         tasks: &mut Writes,
         reports: &watch::Sender<Option<Refresh>>,
     ) -> Result<(), JoinError> {
-        // An interrupted task is not a writer refusal. Stop scheduling, but
-        // do not let dropping the JoinSet abort other outstanding commits.
-        if result.is_err() {
-            while tasks.join_next().await.is_some() {}
-        }
-        let (endpoint, receipt) = result?;
+        let (endpoint, receipt) = self.settle(result, tasks).await?;
         let channel = self
             .selected
             .get_mut(&endpoint)
             .expect("selection is fixed while running");
-        channel.finish(receipt, &self.source, tasks);
+        if receipt.is_ok() {
+            channel.dispatch(&self.source, tasks);
+        }
         reports.send_modify(|value| {
             let report = value.as_mut().expect("a poll precedes every publication");
             report.writes.insert(endpoint, receipt);
-            if !channel.active {
-                report.pending.remove(&endpoint);
-            }
+            channel.report(endpoint, report);
         });
         Ok(())
     }
@@ -186,7 +230,7 @@ impl PowerRefresh {
             }
             changes.borrow_and_update();
             next = Instant::now() + self.source.cadence();
-            reports.send_replace(Some(self.poll(&mut tasks).await));
+            reports.send_replace(Some(self.poll(&mut tasks).await?));
         }
         // Do not abort a possibly committing write or release its source
         // reservation just because the release is changing configuration.

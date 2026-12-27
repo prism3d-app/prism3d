@@ -153,10 +153,21 @@ impl PowerRefresh {
         Ok(())
     }
 
-    /// Stop publication for a channel when its last consumer leaves.
-    /// This does not retire the live slot or release a switch binding.
-    pub fn stop_capture(&mut self, endpoint: Endpoint) {
-        self.selected.remove(&endpoint);
+    /// Inspect after shutdown, before changing credentials or retiring a
+    /// selection. Entries retain their original targets and per-series order.
+    /// Resume with the original version to retry transiently refused inputs.
+    pub fn unresolved(&self) -> impl Iterator<Item = Sample> + '_ {
+        self.selected.values().flat_map(Destination::unresolved)
+    }
+
+    /// Stop publication without retiring live slots or releasing a switch.
+    /// Account for any returned gap before selecting the same series again.
+    #[must_use = "unpublished observations must be reconciled before resuming capture"]
+    pub fn stop_capture(&mut self, endpoint: Endpoint) -> Vec<Sample> {
+        self.selected
+            .remove(&endpoint)
+            .map(|channel| channel.unresolved().collect())
+            .unwrap_or_default()
     }
 
     /// Start immediately. Changes and reconnect hints coalesce during a poll.
@@ -201,6 +212,8 @@ impl PowerMonitor {
     }
 
     /// Drain any in-flight publish without releasing its source fence early.
+    /// Inspect `PowerRefresh::unresolved` on the returned owner: a completed
+    /// submission may have been refused rather than committed.
     ///
     /// # Errors
     /// Reports an interrupted worker rather than claiming a clean shutdown.

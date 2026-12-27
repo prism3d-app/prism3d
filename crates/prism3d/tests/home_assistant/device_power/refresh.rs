@@ -7,6 +7,14 @@ use super::*;
 struct FirstRefusal<W> {
     writer: W,
     attempts: Arc<std::sync::Mutex<Vec<Observation>>>,
+    gate: Option<Arc<WriteGate>>,
+}
+
+#[derive(Default)]
+struct WriteGate {
+    started: Notify,
+    release: Notify,
+    refused: Notify,
 }
 
 impl<W: MeasurementWriter> MeasurementWriter for FirstRefusal<W> {
@@ -21,6 +29,13 @@ impl<W: MeasurementWriter> MeasurementWriter for FirstRefusal<W> {
                 attempts.push(input);
                 attempts.len() == 1
             };
+            if let Some(gate) = &self.gate {
+                gate.started.notify_one();
+                gate.release.notified().await;
+            }
+            if first && let Some(gate) = &self.gate {
+                gate.refused.notify_one();
+            }
             if first {
                 return Err(WriteError::Unavailable);
             }
@@ -41,6 +56,7 @@ async fn a_refused_core_report_retries_unchanged_and_stops_after_commit() {
         .capture(row.endpoint, |access| FirstRefusal {
             writer: store.writer(access),
             attempts: attempts.clone(),
+            gate: None,
         })
         .unwrap();
     let monitor = w.refresh.start();
@@ -66,6 +82,57 @@ async fn a_refused_core_report_retries_unchanged_and_stops_after_commit() {
         .await
         .unwrap();
     assert_eq!(graph.points, [HistoryPoint::Sample(original)]);
+}
+
+#[tokio::test]
+async fn a_write_finishing_during_a_poll_is_in_the_new_report_before_retry() {
+    let mut w = Workshop::new(Capability::Power).await;
+    let row = w.bind(Capability::Power).await;
+    let (_dir, store) = owner(row).await;
+    let gate = Arc::new(WriteGate::default());
+    w.refresh
+        .capture(row.endpoint, |access| FirstRefusal {
+            writer: store.writer(access),
+            attempts: Arc::default(),
+            gate: Some(gate.clone()),
+        })
+        .unwrap();
+    let monitor = w.refresh.start();
+    let mut reports = monitor.reports();
+    timeout(Duration::from_secs(5), gate.started.notified())
+        .await
+        .unwrap();
+    reports.borrow_and_update();
+
+    // Finish the first write while the next Core response is still held.
+    let pause = w.peer.pause("get_states");
+    monitor.changed();
+    timeout(Duration::from_secs(5), pause.waiting.notified())
+        .await
+        .unwrap();
+    gate.release.notify_one();
+    timeout(Duration::from_secs(5), gate.refused.notified())
+        .await
+        .unwrap();
+    w.peer.change(|core| core.wait_at = None);
+    pause.resume.notify_one();
+    timeout(Duration::from_secs(5), reports.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let report = reports.borrow_and_update().clone().unwrap();
+    assert_eq!(
+        report.writes.get(&row.endpoint),
+        Some(&Err(DeviceError::Submission(WriteError::Unavailable)))
+    );
+    assert!(report.pending.contains(&row.endpoint));
+    timeout(Duration::from_secs(5), gate.started.notified())
+        .await
+        .unwrap();
+    gate.release.notify_one();
+    let retry = next_report(&mut reports).await;
+    assert_eq!(retry.writes[&row.endpoint], Ok(WriteOutcome::Committed));
+    monitor.shutdown().await.unwrap();
 }
 
 #[tokio::test]
@@ -158,7 +225,7 @@ async fn one_meter_publishes_once_per_report_and_preserves_outages_on_reconnect(
     assert_eq!(online.sample.observed_at(), conformance::at(129));
 
     let mut refresh = monitor.shutdown().await.unwrap();
-    refresh.stop_capture(row.endpoint);
+    assert!(refresh.stop_capture(row.endpoint).is_empty());
     w.peer
         .change(|core| core.states[0]["last_reported"] = json!(conformance::at(130)));
     let monitor = refresh.start();

@@ -209,8 +209,84 @@ async fn refused_outage_precedes_recovery_with_its_original_identity() {
     assert_eq!(inputs.len(), 2);
     assert_eq!(inputs[0], original);
     assert_eq!(inputs[1].observed_at, at(26));
+    assert_eq!(
+        inputs[1].reading,
+        Reading::Available {
+            value: Finite::new(17.0).unwrap(),
+            target: None,
+            quality: Quality::Measured,
+        }
+    );
     assert_ne!(inputs[1].id, original.id);
     assert!(plug.peer.lock().unwrap().sent.is_empty());
+}
+
+#[tokio::test]
+async fn a_rotation_cannot_silently_drop_a_refused_outage_from_the_same_series() {
+    let plug = Plug::meter().await;
+    plug.peer.lock().unwrap().status = Value::Null;
+    let (mut refresh, adapter) =
+        PowerRefresh::tasmota(plug.adapter, Arc::new(handoff::Fences::default()));
+    let meter = target(Capability::Power).endpoint;
+    let journal = Arc::new(Journal::default());
+    refresh
+        .capture(meter, |access| Writer {
+            access,
+            journal: journal.clone(),
+            behavior: Behavior::RefuseFirst,
+        })
+        .unwrap();
+    let monitor = refresh.start();
+    let first = next(&mut monitor.reports()).await;
+    assert_eq!(
+        first.writes[&meter],
+        Err(DeviceError::Submission(WriteError::Unavailable))
+    );
+    let refresh = monitor.shutdown().await.unwrap();
+    let backlog = refresh.unresolved().collect::<Vec<_>>();
+    assert_eq!(backlog.len(), 1);
+    let outage = backlog[0];
+    assert_eq!(outage.target(), target(Capability::Power));
+    assert_eq!(outage.id(), journal.refused.lock().unwrap().unwrap().id);
+    assert_eq!(outage.freshness(at(21)), Freshness::Unavailable);
+
+    // Rotate credentials but preserve the series. Retrying under a new
+    // credential must not rewrite the old target or skip ahead to recovery.
+    let mut rotated = adapter.registration().await.unwrap();
+    rotated.version.revision = Uuid::from_u128(90).into();
+    adapter
+        .replace(
+            source(),
+            rotated,
+            Connection::loopback(plug.port, MAC, Some("rotated".into())),
+        )
+        .await
+        .unwrap();
+    plug.peer.lock().unwrap().password = Some("rotated");
+    plug.peer.lock().unwrap().status = report(17.0);
+    plug.time.store(26, Ordering::SeqCst);
+    let monitor = refresh.start();
+    let mut reports = monitor.reports();
+    for second in [26, 31] {
+        if second == 31 {
+            plug.time.store(second, Ordering::SeqCst);
+            monitor.changed();
+        }
+        let status = next(&mut reports).await;
+        assert_eq!(status.status, Ok(Health::Connected));
+        assert_eq!(status.writes[&meter], Err(DeviceError::SourceChanged));
+        let live = adapter.hold(meter).await.unwrap().latest().unwrap();
+        assert_eq!(live.observed_at(), at(second));
+        assert_eq!(live.evidence(), watts(17.0));
+    }
+    let mut refresh = monitor.shutdown().await.unwrap();
+    assert!(journal.inputs.lock().unwrap().is_empty());
+    let unresolved = refresh.unresolved().collect::<Vec<_>>();
+    assert_eq!(unresolved.len(), 3);
+    assert_eq!(unresolved[0], outage);
+    assert_eq!(unresolved[1].target().revision, rotated.version.revision);
+    assert_eq!(refresh.stop_capture(meter), unresolved);
+    assert!(refresh.unresolved().next().is_none());
 }
 
 #[tokio::test]

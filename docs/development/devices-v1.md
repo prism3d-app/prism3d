@@ -107,8 +107,10 @@ to read history, and a switch cannot be selected for publication.
 seconds for Core or five seconds for a direct plug. Notify `changed` after
 a configuration commit or reconnect. Hints coalesce, and polls never overlap.
 The latest `reports()` value distinguishes an unconfigured source from a
-failed probe. It reports health immediately, then updates `pending` and
-`writes` as channels finish independently. A pending write retains its source
+failed probe. A poll collects writes that finished during provider I/O before
+dispatching queued inputs. Its report can show both a receipt in `writes`
+and the next attempt in `pending` for the same channel. Health does not wait
+for those writes to finish. A pending write retains its source
 revision, not the live slot lock. Core polls and publishers can share an
 active configuration transaction for the exact same version, never a caller’s
 permission transaction. Tasmota holds a shared lock against replacement.
@@ -125,11 +127,22 @@ At capacity, retain the head, the earliest intervening outage and the newest
 report rather than claiming continuous availability. This can lose intermediate
 readings; it is not a durable journal across process restarts.
 
-Always await `shutdown` before replacing the worker. It drains publication
-under the source fence and returns the owner for reconfiguration. Call
-`stop_capture` only when the last consumer of that channel leaves. Do not
-start the worker alongside legacy monitoring. Installed activation belongs
-to [#1098](https://github.com/prism3d-app/prism3d/issues/1098).
+Before rotating credentials, removing capture or replacing the worker, await
+`shutdown` and inspect `PowerRefresh::unresolved()` on the returned owner.
+Shutdown waits for commits but cannot turn a refusal into acceptance. Where
+safe, restart the same owner under the original revision to retry transient
+failures. Never relabel queued observations with a new revision. A non-retryable
+refusal (including a retired target) blocks that channel’s history, not live
+polling. Before resuming capture, reconcile the unpublished observations
+returned by `stop_capture` and account for any gap. Do not silently drop them.
+
+On SQLite, the source reservation occupies the Host writer until the history
+submission returns. A separate Machines request must still obtain its own
+permission transaction and fails closed if it cannot do so within five seconds.
+Before activating capture, [#1098](https://github.com/prism3d-app/prism3d/issues/1098)
+must verify permission and reconfiguration latency with the selected writer
+under contention. Do not cancel a possibly committing submission or share
+caller authority to meet that bound. Never run alongside legacy monitoring.
 
 ### Recording and access
 

@@ -174,8 +174,16 @@ async fn sqlite_poll_can_refresh_during_publication_but_rotation_stays_locked() 
         .unwrap();
     assert_eq!(slot.observed_at(), conformance::at(125));
     assert_eq!(slot.freshness(conformance::at(125)), Freshness::Unavailable);
+    assert_separate_admission_times_out(&local.power, &admin, row).await;
     pause.resume.notify_one();
     monitor.shutdown().await.unwrap();
+    let live = local
+        .power
+        .current(&admin, row.key())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(live.sample, slot);
     sqlx::query("pragma busy_timeout=5000")
         .execute(&mut *writer)
         .await
@@ -188,6 +196,22 @@ async fn sqlite_poll_can_refresh_during_publication_but_rotation_stays_locked() 
             .rows_affected(),
         1
     );
+}
+
+async fn assert_separate_admission_times_out(
+    power: &PowerDevices,
+    admin: &Caller,
+    row: Assignment,
+) {
+    // A human request cannot borrow the publisher's SQLite reservation.
+    // Advance the admission deadline while the writer is paused.
+    tokio::time::pause();
+    let check = power.current(admin, row.key());
+    tokio::pin!(check);
+    assert!(futures::poll!(&mut check).is_pending());
+    tokio::time::advance(Duration::from_secs(6)).await;
+    assert_eq!(check.await, Err(DeviceError::Unavailable));
+    tokio::time::resume();
 }
 
 #[derive(Default)]
