@@ -26,11 +26,12 @@
   cursor: pointer;
 }
 
-/* A superscript is a small target. This keeps a 24px one without moving the label. */
+/* A superscript is a small target. This keeps a 24px one without moving the label:
+ * the inset is measured from the 12px padding box, inside the 1px border. */
 .help-question-button::after {
   content: "";
   position: absolute;
-  inset: -0.3125rem;
+  inset: -0.375rem;
 }
 
 .help-question-button:hover,

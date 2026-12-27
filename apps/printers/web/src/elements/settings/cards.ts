@@ -110,8 +110,7 @@ export function card(
   css = "printer-settings",
 ) {
   return html`<section class=${`settings-card settings-page-card ${css}`} aria-labelledby=${id} id=${bookmark} tabindex="-1">
-    ${settingsHeading(cardTitles[bookmark], scope, id)}
-    ${learnMore(settingsHelp[bookmark])}
+    ${settingsHeading(cardTitles[bookmark], scope, id, undefined, learnMore(settingsHelp[bookmark]))}
     ${content}
   </section>`;
 }
@@ -184,8 +183,13 @@ export function policyControls(id: string, current: Policy, busy: boolean, chang
 
 export function overlayShortcut(href: string, navigate: (href: string) => void) {
   return html`<section class="settings-card settings-page-card" aria-label="Streaming overlays" id="streaming-overlays" tabindex="-1">
-    ${settingsHeading("Streaming overlays", "Workshop", undefined, "Share one printer’s camera and selected details with OBS.")}
-    ${learnMore(settingsHelp["streaming-overlays"])}
+    ${settingsHeading(
+      "Streaming overlays",
+      "Workshop",
+      undefined,
+      "Share one printer’s camera and selected details with OBS.",
+      learnMore(settingsHelp["streaming-overlays"]),
+    )}
     <a class="link-chip" href=${href} @click=${(e: MouseEvent) => {
       if (e.button || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
       e.preventDefault();

@@ -70,9 +70,15 @@ test("a setting's ? is a superscript after its label and its description opens u
       expect(mark.x + mark.width).toBeLessThanOrEqual(line.x + line.width);
       expect(mark.x - line.x).toBeLessThan(140);
     }).toPass();
-    await question.click();
     const mark = await question.boundingBox();
     if (!mark) throw new Error("The Require sign-in row was not laid out");
+    // The target reaches 5px past the 14px circle on every side: 24px in all.
+    const reached = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute("aria-label"), [
+      mark.x - 4.5,
+      mark.y - 4.5,
+    ] as const);
+    expect(reached).toBe("Help for Require sign-in");
+    await question.click();
     const tip = page.getByRole("tooltip");
     await expect(tip).toBeInViewport({ ratio: 1 });
     const popover = await tip.locator("xpath=..").boundingBox();
