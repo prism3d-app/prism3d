@@ -358,7 +358,8 @@ async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revo
         drop(owner);
         site.data().policy.write().await.authority.grant = GrantRevision(id(82));
         let restored = images::copy(&site, captured).await;
-        let mut reader = restored.open(&site.host, history()).await.unwrap();
+        *site.data().deployment.write().await = (recovered(), Admission::Recovery);
+        let mut reader = restored.open(&site.host, recovered()).await.unwrap();
         assert_eq!(
             reader.reconcile_receipts(&Offline, None).await,
             Ok(ReceiptPage {
@@ -384,7 +385,7 @@ async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revo
             Ok(end(1, 0))
         );
         drop(reader);
-        let mut restarted = restored.open(&site.host, history()).await.unwrap();
+        let mut restarted = restored.open(&site.host, recovered()).await.unwrap();
         assert_eq!(
             restarted.reconcile_receipts(&Offline, None).await,
             Ok(end(0, 0))

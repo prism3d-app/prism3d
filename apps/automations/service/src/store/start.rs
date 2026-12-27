@@ -43,6 +43,8 @@ pub enum StartError {
     NotDedicated,
     #[error("automation history differs from deployment evidence")]
     Diverged,
+    #[error("cannot establish deployment custody")]
+    Custody(#[source] prism3d_contracts::automations_v1::Error),
 }
 
 pub(super) fn lineage() -> SelectStatement {

@@ -185,6 +185,7 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
         () = site.data().sent.notified() => {}
     }
     assert!(site.data().policy.try_write().is_err());
+    assert!(site.data().deployment.try_write().is_err());
     let mut edit = owner.save(&site.admin, FIRST, Some(first.revision), rule(DRYING));
     assert!(futures_util::poll!(&mut edit).is_pending());
     // Cancel the competing request before advancing the send clock. Its
@@ -209,6 +210,10 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
 struct SlowAdmission(Host);
 
 impl Access for SlowAdmission {
+    fn custody(&self) -> Result<Custody, Error> {
+        self.0.custody()
+    }
+
     fn admin<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Box<dyn Admin>> {
         Box::pin(async move {
             tokio::time::advance(Duration::from_secs(3)).await;
@@ -235,7 +240,7 @@ async fn save_budget_is_shared_across_admission_and_revalidation() {
     let Db::Sqlite(path) = &site.db else {
         unreachable!()
     };
-    let slow = Automations::sqlite(path, history(), Arc::new(SlowAdmission(site.host.clone())))
+    let slow = Automations::sqlite(path, original(), Arc::new(SlowAdmission(site.host.clone())))
         .await
         .unwrap();
     tokio::time::pause();

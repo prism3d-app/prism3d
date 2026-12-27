@@ -39,6 +39,7 @@ impl Automations {
         receipts: &dyn Receipts,
         after: Option<ActionId>,
     ) -> Result<ReceiptPage, Error> {
+        let _custody = self.custody()?;
         let attempts = self.store.pending(after, u64::from(PAGE) + 1).await?;
         let more = attempts.len() > usize::from(PAGE);
         let mut page = ReceiptPage {

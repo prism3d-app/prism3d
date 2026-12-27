@@ -14,7 +14,6 @@ use prism3d_contracts::{
         Error, Evaluation, Mode, Operation, Problem, Revision, Rule, RuleId, Rules, Run, Status,
     },
     host::identity_v1::Caller,
-    snapshots_v1::History,
 };
 use prism3d_snapshots::{Config, owner_v2::Participant};
 use tokio::{
@@ -24,7 +23,7 @@ use tokio::{
 use uuid::Uuid;
 
 use evaluate::State;
-use ports::{Access, Admin, Input};
+use ports::{Access, Admin, Admission, Custody, Input, Mount};
 pub use recovery::ReceiptPage;
 pub use store::StartError;
 use store::{Journal, Row, Store};
@@ -39,6 +38,7 @@ struct Prepared {
     _input: Option<Input>,
     _admin: Box<dyn Admin>,
     _rule: Option<OwnedMutexGuard<()>>,
+    _custody: Custody,
 }
 
 /// Trusted release handle. Expose only `dyn Rules` to the API adapter.
@@ -46,6 +46,7 @@ struct Prepared {
 /// history. Never bind an unreconciled restore as an ordinary restart.
 pub struct Automations {
     store: Store,
+    mount: Mount,
     access: Arc<dyn Access>,
     fences: Mutex<HashMap<Uuid, Arc<Mutex<()>>>>,
     sweep: Mutex<()>,
@@ -54,32 +55,61 @@ pub struct Automations {
 impl Automations {
     /// Migrate a dedicated SQLite file before serving requests.
     /// # Errors
-    /// Rejects another owner or unverified history.
+    /// Rejects another owner, unavailable custody or an unverified mount.
     pub async fn sqlite(
         path: &Path,
-        history: History,
+        mount: Mount,
         access: Arc<dyn Access>,
     ) -> Result<Self, StartError> {
-        Ok(Self::new(Store::sqlite(path, history).await?, access))
+        let _custody = Self::admit(mount, access.as_ref())?;
+        let store = Store::sqlite(path, mount.history).await?;
+        Ok(Self::new(store, mount, access))
     }
 
     /// Use a dedicated PostgreSQL database instead.
     /// # Errors
-    /// Rejects invalid configuration, another owner or unverified history.
+    /// Rejects invalid configuration, another owner or unverified custody.
     pub async fn postgres(
         url: &str,
-        history: History,
+        mount: Mount,
         access: Arc<dyn Access>,
     ) -> Result<Self, StartError> {
-        Ok(Self::new(Store::postgres(url, history).await?, access))
+        let _custody = Self::admit(mount, access.as_ref())?;
+        let store = Store::postgres(url, mount.history).await?;
+        Ok(Self::new(store, mount, access))
     }
 
-    fn new(store: Store, access: Arc<dyn Access>) -> Self {
+    fn admit(mount: Mount, access: &dyn Access) -> Result<Custody, StartError> {
+        let hold = access.custody().map_err(StartError::Custody)?;
+        if !hold.covers(mount) {
+            return Err(StartError::Diverged);
+        }
+        Ok(hold)
+    }
+
+    fn new(store: Store, mount: Mount, access: Arc<dyn Access>) -> Self {
         Self {
             store,
+            mount,
             access,
             fences: Mutex::default(),
             sweep: Mutex::default(),
+        }
+    }
+
+    fn custody(&self) -> Result<Custody, Error> {
+        let hold = self.access.custody()?;
+        if !hold.covers(self.mount) {
+            return Err(Problem::Gap.into());
+        }
+        Ok(hold)
+    }
+
+    fn live_custody(&self) -> Result<Custody, Error> {
+        let hold = self.custody()?;
+        match hold.admission {
+            Admission::Live => Ok(hold),
+            Admission::Recovery => Err(Problem::Gap.into()),
         }
     }
 
@@ -112,12 +142,16 @@ impl Automations {
         // rule first, then Host and the resource owner.
         let guard = if expected.is_some() {
             drop(self.access.admin(caller).await?);
-            self.load(id).await?;
+            {
+                let _custody = self.live_custody()?;
+                self.load(id).await?;
+            }
             Some(self.fence(id).await)
         } else {
             None
         };
         let admin = self.access.admin(caller).await?;
+        let custody = self.live_custody()?;
         evaluate::validate(rule.trigger)?;
         let old = self.store.get(id).await?;
         if old.as_ref().map(|row| row.state.status.revision) != expected {
@@ -165,6 +199,7 @@ impl Automations {
             _input: input,
             _admin: admin,
             _rule: guard,
+            _custody: custody,
         })
     }
 }
@@ -185,6 +220,7 @@ impl Rules for Automations {
     fn list<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Vec<Status>> {
         Box::pin(bounded(async move {
             let admin = self.access.admin(caller).await?;
+            let _custody = self.custody()?;
             let mut statuses = Vec::new();
             for row in self.store.list().await? {
                 let status = row.state.status;
@@ -214,6 +250,7 @@ impl Rules for Automations {
     fn preview<'a>(&'a self, caller: &'a Caller, id: RuleId) -> Operation<'a, Vec<Evaluation>> {
         Box::pin(bounded(async move {
             let admin = self.access.admin(caller).await?;
+            let _custody = self.custody()?;
             let mut row = self.load(id).await?;
             let status = row.state.status;
             admin.visible(status.rule).await?;
@@ -225,6 +262,7 @@ impl Rules for Automations {
     fn history<'a>(&'a self, caller: &'a Caller, id: RuleId) -> Operation<'a, Vec<Run>> {
         Box::pin(bounded(async move {
             let admin = self.access.admin(caller).await?;
+            let _custody = self.custody()?;
             let state = self.load(id).await?.state;
             admin.visible(state.status.rule).await?;
             for run in &state.history {
