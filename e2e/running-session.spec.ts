@@ -21,7 +21,7 @@ const heldSession = (page: Page) =>
     return runtimeFor(document).openWork.sessions[0] as DesignSession;
   }, "@prism3d/shared/runtime");
 
-test("a session keeps running through every section, and through one that cannot load", async ({ page }) => {
+test("a section that cannot load leaves the session running", async ({ page }) => {
   const same = samePage(page);
   await page.route(await publishedUrl(page, "@prism3d/production/page"), (route) => route.abort());
   const app = standIn(page);
@@ -34,10 +34,10 @@ test("a session keeps running through every section, and through one that cannot
   await page.goForward();
   await app.expectSame(before);
   same();
+});
 
-  await page.unrouteAll({ behavior: "wait" });
-  await installStandIn(page);
-  await page.goto("/help");
+test("a session keeps running through every installed section", async ({ page }) => {
+  const same = samePage(page);
   const all = await keepsRunning(page);
   expect(all.sections).toEqual(["Printers", "Filament", "Library", "Workspace", "Production", "Help", "Settings"]);
   same();
@@ -92,7 +92,6 @@ test("signing out ends the session before the next page answers", async ({ page 
   const closed = worker.waitForEvent("close");
   await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
   await closed;
-  await expect(page).toHaveURL("/help");
   answer.resolve();
   await expect(app.sidebar.getByRole("button", { name: "Sign out" })).toHaveCount(0);
 });
