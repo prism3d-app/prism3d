@@ -7,6 +7,17 @@ The workloads are **generated approximations**, not captures from equipment.
 
 ## Recovery and capacity
 
+The [SQLite churn trial](observations-sqlite-churn.md) compares a rolling
+week of indexed samples with background compaction, delayed first delivery,
+two readers and pruning. It also interrupts a writer with a 72 MB WAL.
+Use `sqlite-churn` for this test, not the original inline `sqlite` replay.
+
+The [PostgreSQL trial](observations-postgres-trial.md) compares the indexed
+and age-tiered layouts under concurrent chart queries and verifies the
+retained inventory after interrupting the server. It uses a dedicated,
+network-disabled container per layout. The [earlier PostgreSQL
+replay](#separate-disposable-postgresql-replay) does not exercise those paths.
+
 The [ordered dryer trial](observations-detector-trial.md) exercises the
 actual Observations and Filament owners independently with the same trace.
 It supersedes the small SQLite replay below for detector sizing. The
@@ -158,7 +169,7 @@ only on a private Unix socket inside the container and `--rm` discards its data.
 target/release/observations-bench postgres-sql > target/observations-evidence/postgres.sql
 docker --host unix:///var/run/docker.sock run --pull=never --rm -i --network none \
     --user postgres --entrypoint sh \
-    postgres@sha256:69bacad2d537e24ac7f3e54cf875c3f0c2e8a985a40db3f63d27ab777748cd67 -ec '
+    postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325 -ec '
         scratch=$(mktemp -d /var/lib/postgresql/data/observations.XXXXXX)
         initdb -D "$scratch/db" --no-locale -A trust >&2
         pg_ctl -D "$scratch/db" -l "$scratch/server.log" -w start \
@@ -493,12 +504,14 @@ they are **not** a lossless encoding of arbitrary production timestamps,
 values, targets and quality. Test the full record shape before choosing a
 format or setting defaults.
 
-## Direction for the next slice
+## Recommendations and remaining evidence
 
-- Start [#613](https://github.com/prism3d-app/prism3d/issues/613) with indexed
-  samples. Retest dense-only compaction outside the ingest transaction before
-  enabling it by default. Measure paced writes, late arrivals, sustained churn,
-  multi-reader latency and byte limits with headroom for WAL and pruning.
+- Keep indexed samples as the default. In the [SQLite fleet trial](observations-sqlite-churn.md#implications)
+  background compaction saved 40% of the checkpointed database and lowered
+  weekly read p95 during ingestion, but increased foreground write time.
+  Test a bounded maintenance queue on paced input before enabling it. Keep
+  late arrivals separate from sealed summaries and do not infer order or
+  sub-minute gap boundaries from counts.
 - Budget ordered recovery by age and bytes. [One meter with a reconnect
   burst](observations-detector-trial.md) needed 6,169 pending pairs in the
   last 24 hours, more than a 5,760-row steady-cadence allowance. Repeat
@@ -507,11 +520,10 @@ format or setting defaults.
   with approved or calibrated traces and cold deployed storage. Test the
   managed publication and recovery boundary separately from gzip decoding.
 
-Before closing [#612](https://github.com/prism3d-app/prism3d/issues/612), repeat
-on representative small ARM hardware and deployed storage, use approved traces
-or calibrate the generator, and measure large-WAL recovery, true cold/selective
-reads and managed archive recovery. The PostgreSQL replay still needs a tier
-comparison, concurrent reads, server memory and recovery evidence. Representative hardware
-is not a prerequisite for starting #613. These results inform [#96](https://github.com/prism3d-app/prism3d/issues/96)
-and [#543](https://github.com/prism3d-app/prism3d/issues/543); they do not select
-production limits or a different engine.
+Before closing [#612](https://github.com/prism3d-app/prism3d/issues/612),
+complete the [representative hardware handoff](#representative-hardware-handoff)
+including cold selective reads and large-WAL recovery. Verify managed
+archive recovery with [#620](https://github.com/prism3d-app/prism3d/issues/620).
+These results inform [#96](https://github.com/prism3d-app/prism3d/issues/96)
+and [#543](https://github.com/prism3d-app/prism3d/issues/543); they do not
+select production limits or a different engine.

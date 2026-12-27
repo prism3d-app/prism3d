@@ -1,10 +1,14 @@
 //! Emit a psql replay for an empty, disposable, network-disabled Postgres.
 //! The emitter makes no connection and accepts no database URL.
 
+mod churn;
+
 use std::io::{self, Write};
 
+pub(crate) use churn::churn;
+
 use crate::layout::{Layout, Window, buckets};
-use crate::workload::{DAY, END, HOUR, Workload};
+use crate::workload::{DAY, END, HOUR, Sample, Workload};
 
 pub(crate) fn emit(out: &mut impl Write, cases: &[Workload]) -> io::Result<()> {
     writeln!(
@@ -93,12 +97,7 @@ fn copy_hours(
         let samples = workload.samples(start..start + HOUR);
         writeln!(out, "COPY graph FROM STDIN;")?;
         let count = match layout {
-            Layout::Samples => {
-                for row in &samples {
-                    writeln!(out, "{}\t{}\t{}", row.series, row.second, field(row.value))?;
-                }
-                samples.len()
-            }
+            Layout::Samples => sample_rows(out, &samples)?,
             Layout::Buckets => {
                 let rows = buckets(&samples);
                 for (&(second, series), summary) in &rows {
@@ -122,6 +121,13 @@ fn copy_hours(
         }
     }
     Ok((stored, expired))
+}
+
+fn sample_rows(out: &mut impl Write, samples: &[Sample]) -> io::Result<usize> {
+    for row in samples {
+        writeln!(out, "{}\t{}\t{}", row.series, row.second, field(row.value))?;
+    }
+    Ok(samples.len())
 }
 
 fn field(value: Option<i32>) -> String {
@@ -191,6 +197,8 @@ mod tests {
     fn closing_the_output_before_replay_is_an_io_error() {
         let error = emit(&mut OutputLimit(0), &[Workload::Idle]).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
+        let error = churn(&mut OutputLimit(0), &[Workload::Idle]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::BrokenPipe);
     }
 
     #[test]
@@ -208,6 +216,12 @@ mod tests {
     #[test]
     fn the_replay_is_not_complete_if_the_output_cannot_be_flushed() {
         let error = emit(&mut OutputLimit(usize::MAX), &[Workload::Dryer]).unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+        let error = churn(
+            &mut OutputLimit(usize::MAX),
+            &[Workload::Idle, Workload::Dryer],
+        )
+        .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::StorageFull);
     }
 }

@@ -94,17 +94,22 @@ pub(crate) fn read_chart(
                 Ok(Point {
                     series: row.get(0)?,
                     bin: row.get(1)?,
-                    summary: Summary {
-                        received: row.get(2)?,
-                        valid: row.get(3)?,
-                        sum: row.get(4)?,
-                        min: row.get(5)?,
-                        max: row.get(6)?,
-                    },
+                    summary: summary(row)?,
                 })
             },
         )?
         .collect()
+}
+
+/// Read the five statistics following the two chart or minute keys.
+pub(crate) fn summary(row: &rusqlite::Row<'_>) -> rusqlite::Result<Summary> {
+    Ok(Summary {
+        received: row.get(2)?,
+        valid: row.get(3)?,
+        sum: row.get(4)?,
+        min: row.get(5)?,
+        max: row.get(6)?,
+    })
 }
 
 #[cfg(test)]

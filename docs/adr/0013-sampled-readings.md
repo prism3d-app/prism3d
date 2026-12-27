@@ -52,6 +52,8 @@ Configure resolution and retention by age for each series. Recent readings can s
 
 Start with indexed samples for captured graph readings. In the [SQLite tier comparison](../development/observations-benchmark.md#sqlite-tier-comparison-2026-12-26), retaining 24 hours raw and compacting older dense minutes reduced the fleet database by 41% but more than doubled write time. It saved no rows on the idle and dryer workloads. Keep compaction off the default ingest path. The trial's 24-hour boundary is not a retention default. Budget separately for the WAL, maintenance and ordered recovery inputs.
 
+Moving compaction to a separate SQLite connection still competes for the writer. In the [rolling fleet trial](../development/observations-sqlite-churn.md#implications), it saved 40% of the final database but increased foreground write time in both runs. Bound maintenance work and retain late readings alongside sealed summaries. Do not claim exact statistics across partial buckets, or discard retry evidence when compacting.
+
 The printer history API stays with Machines. It checks access and requests the relevant series and time range from Observations. Preserve the card's heater keys (toolhead label, `nozzle`, `bed`, `chamber`) and fan keys (`fan:` plus label). The current value is the newest sample, with its age. Compute average, minimum and maximum from all valid samples in the range before reducing points for display.
 
 A job keeps its events, not a second copy of the series. Machines uses the job's start and end to query history. Removing a printer clears its own graph samples without deleting its jobs or another resource's history from a shared meter.
