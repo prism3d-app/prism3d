@@ -1,5 +1,6 @@
 import { html, nothing } from "lit";
 import { type Phase, type Profile, type Purpose, phases, purposes, type Schedule } from "./api";
+import { assignmentActions } from "./assignment";
 import { action, card, field, problem, row, type View } from "./controls";
 import {
   type Choice,
@@ -73,9 +74,9 @@ function profiles(view: View, first: boolean) {
     ${first ? nothing : row(view, "defaults", "Workshop defaults", "Off unless set for a state and purpose", defaults)}
     ${edit.profiles.map((profile) => {
       const count = edit.assignments.filter((item) => item.profile === profile.id).length;
-      return row(view, profile.id, profile.name, `${count} ${count === 1 ? "assignment" : "assignments"}`, () =>
+      return html`${row(view, profile.id, profile.name, `${count} ${count === 1 ? "assignment" : "assignments"}`, () =>
         start(view, profile.id, profile),
-      );
+      )}${assignmentActions(view, profile, count)}`;
     })}
     <div class="settings-page-capture-actions">
       ${action("New profile", "create", create, true)}

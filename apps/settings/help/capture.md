@@ -20,6 +20,27 @@ archival** selects every archive input; both inherit the other purposes.
 Creating a profile doesn’t assign it to any devices. Editing an existing
 profile can affect every device using it.
 
+## Assign or remove a profile
+
+Choose **Assign** beside a profile. Check the device, source and generation:
+replacing a device doesn’t transfer its assignment. Select individual devices
+or use **Select all**. The list shows the previous profile and available
+readings. A device can use only one profile at a time.
+
+Choose **Unassign** to remove the profile from selected devices, including
+devices that no longer report readings. They return to workshop defaults
+where there isn’t a device or reading override. Explicit **Off** stays off.
+
+Review the selected devices. Check the values and sources for every affected
+reading, including states the device isn’t in now. A rule can lose required
+detail without being disabled. An archive rule becomes dormant if any of
+its devices no longer uses the required profile. Assignment alone doesn’t
+guarantee a recording.
+
+Choose **Apply together** to save the selection in one change, or **Cancel**
+to go back without saving. If devices or bindings changed, reload the list,
+select again and check a fresh review. No past gaps are filled.
+
 ## Sampling by state
 
 Choose a state, then a purpose. Graph history, the buffer before an event,

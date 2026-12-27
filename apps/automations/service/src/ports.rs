@@ -7,17 +7,64 @@ use std::{future::Future, pin::Pin, sync::Arc};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     automations_v1::{
-        ActionId, Destination, Evidence, Fact, Operation, OutcomeOfDelivery, Problem, Rule, Status,
-        Trigger,
+        ActionId, Destination, Error, Evidence, Fact, Operation, OutcomeOfDelivery, Problem, Rule,
+        Status, Trigger,
     },
     host::identity_v1::Caller,
     observations::{
         capture_v1::RuleInput,
         measurements_v1::{Cursor, HistoryGrant, ReplayReader},
     },
+    snapshots_v1::History,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+/// External identity of one physical installation of the Automations store.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MountGeneration(pub Uuid);
+
+/// One deployment-observed Automations database. The generation identifies
+/// the actual mount, not the database UUID, schema, or a value in its backup.
+/// Preserve it on ordinary restart and change it on restore or replacement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Mount {
+    pub history: History,
+    pub generation: MountGeneration,
+}
+
+/// Deployment's independent decision about the mounted history.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admission {
+    /// Inspect and reconcile receipts, never edit rules or execute them.
+    Recovery,
+    /// The release has verified lineage, input coverage and receipt recovery.
+    Live,
+}
+
+/// Independent approval and writer permit for the exact owner mount.
+#[must_use = "keep the deployment fence through commit and any delivery"]
+pub struct Custody {
+    expected: Mount,
+    pub(crate) admission: Admission,
+    _guard: Box<dyn Send>,
+}
+
+impl Custody {
+    pub(crate) fn covers(&self, mounted: Mount) -> bool {
+        !mounted.generation.0.is_nil() && self.expected == mounted
+    }
+
+    /// Retain actual exclusion of restore, overlapping writers and changes
+    /// to the deployment decision. Do not reconstruct approval from SQL.
+    pub fn from_guard(expected: Mount, admission: Admission, guard: impl Send + 'static) -> Self {
+        Self {
+            expected,
+            admission,
+            _guard: Box::new(guard),
+        }
+    }
+}
 
 /// Durable reference only. Neither identifier can authorize an operation.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -153,6 +200,13 @@ pub trait Admin: Send + Sync {
 
 /// Trusted Host and owner adapter, held only by release composition.
 pub trait Access: Send + Sync {
+    /// Obtain the current deployment decision without waiting. The witness
+    /// must survive rollback of all owner stores and durably quarantine an
+    /// uncertain restore. Never infer approval from a successful receipt scan.
+    /// # Errors
+    /// Refuse unavailable or unverified custody; there is no default grant.
+    fn custody(&self) -> Result<Custody, Error>;
+
     /// Verify this audience and current Admin permission, retaining the fence.
     /// # Errors
     /// Deny stale callers; never fall back to an open workshop.

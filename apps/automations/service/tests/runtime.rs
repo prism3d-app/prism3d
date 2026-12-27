@@ -15,8 +15,9 @@ use std::{
 use automations_service::{
     Automations, StartError,
     ports::{
-        Access, Admin, Authority, Execution, Feed, FeedId, Generation, GrantRevision, Input,
-        Measurements, Notification, Position, Profile, Records,
+        Access, Admin, Admission, Authority, Custody, Execution, Feed, FeedId, Generation,
+        GrantRevision, Input, Measurements, Mount, MountGeneration, Notification, Position,
+        Profile, Records,
     },
 };
 use chrono::{DateTime, Utc};
@@ -46,6 +47,7 @@ mod images;
 mod readings;
 #[path = "runtime/recovery.rs"]
 mod recovery;
+use recovery::PendingReply;
 
 const fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -73,6 +75,18 @@ fn history() -> History {
         timeline: id(8).into(),
     }
 }
+fn original() -> Mount {
+    Mount {
+        history: history(),
+        generation: MountGeneration(id(41)),
+    }
+}
+fn recovered() -> Mount {
+    Mount {
+        generation: MountGeneration(id(44)),
+        ..original()
+    }
+}
 fn rule(trigger: Trigger) -> Rule {
     Rule {
         trigger,
@@ -92,6 +106,7 @@ fn event(n: u128, evidence: Evidence) -> Fact {
 #[derive(Clone, Copy)]
 enum Reply {
     Accept,
+    Paused,
     Reject,
     Lost,
     Uncertain,
@@ -112,11 +127,14 @@ struct Policy {
 struct Data {
     audience: CallerAudience,
     policy: Arc<RwLock<Policy>>,
+    // Deployment evidence is not part of either owner's restorable image.
+    deployment: Arc<RwLock<(Mount, Admission)>>,
     clock: AtomicI64,
     jobs: Mutex<Vec<Fact>>,
     sessions: Mutex<Vec<Fact>>,
     mailbox: Mutex<Vec<(ActionId, Fact)>>,
     sent: Notify,
+    reply: PendingReply,
     observations: Observations,
     position: Mutex<u64>,
 }
@@ -127,6 +145,16 @@ struct Host(Arc<Data>);
 struct Held(Host, OwnedRwLockReadGuard<Policy>);
 
 impl Access for Host {
+    fn custody(&self) -> Result<Custody, Error> {
+        let hold = self
+            .0
+            .deployment
+            .clone()
+            .try_read_owned()
+            .or(Err(Problem::Unavailable))?;
+        Ok(Custody::from_guard(hold.0, hold.1, hold))
+    }
+
     fn admin<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Box<dyn Admin>> {
         Box::pin(async move {
             if self.0.audience.evidence::<bool>(caller) != Ok(&true) {
@@ -224,6 +252,9 @@ impl Notification for Held {
             }
             self.0.0.mailbox.lock().unwrap().push((action, fact));
             self.0.0.sent.notify_one();
+            if matches!(self.1.outcome, Reply::Paused) {
+                self.0.0.reply.wait().await;
+            }
             if matches!(self.1.outcome, Reply::Lost) {
                 std::future::pending().await
             } else if matches!(self.1.outcome, Reply::Uncertain) {
@@ -286,11 +317,11 @@ enum Db {
 }
 
 impl Db {
-    async fn open(&self, host: &Host, history: History) -> Result<Automations, StartError> {
+    async fn open(&self, host: &Host, mount: Mount) -> Result<Automations, StartError> {
         let access = Arc::new(host.clone());
         match self {
-            Self::Sqlite(path) => Automations::sqlite(path, history, access).await,
-            Self::Postgres(db) => Automations::postgres(&db.url, history, access).await,
+            Self::Sqlite(path) => Automations::sqlite(path, mount, access).await,
+            Self::Postgres(db) => Automations::postgres(&db.url, mount, access).await,
         }
     }
 }
@@ -342,11 +373,13 @@ impl Workshop {
             audience,
             observations,
             policy: Arc::new(RwLock::new(policy)),
+            deployment: Arc::new(RwLock::new((original(), Admission::Live))),
             clock: AtomicI64::new(0),
             jobs: Mutex::default(),
             sessions: Mutex::default(),
             mailbox: Mutex::default(),
             sent: Notify::new(),
+            reply: PendingReply::default(),
             position: Mutex::default(),
         }));
         Self {
@@ -359,7 +392,7 @@ impl Workshop {
     }
 
     async fn open(&self) -> Automations {
-        self.db.open(&self.host, history()).await.unwrap()
+        self.db.open(&self.host, original()).await.unwrap()
     }
     fn data(&self) -> &Data {
         &self.host.0

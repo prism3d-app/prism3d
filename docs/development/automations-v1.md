@@ -9,11 +9,31 @@ files, real Observations replay, and stand-ins for trusted release ports.
 
 ## Admission
 
-Open one owner with independently verified installation and timeline IDs.
+Open one owner under [deployment custody](snapshots-v1.md#release-custody-and-deferred-cleanup).
+Supply a `Mount` with the installation and timeline IDs and a non-nil
+generation for the **actual mounted database**. Observe it under deployment
+exclusion before opening. A restart retains that generation; a restore,
+replacement or rollback must change it, even when the database bytes are
+identical. Never derive it from the owner database, its path or the backup.
 Do not make the release handle available to the web adapter. Give it only
 `dyn Rules` and a request-scoped `Caller` admitted by Host. The release
 implements [Access](../../apps/automations/service/src/ports.rs):
 
+- `custody` supplies the **independently approved** mount and a nonblocking
+  guard excluding restore, overlapping deployments and approval changes.
+  The approval must survive rollback of every database. Recheck it on
+  each call, not just on startup. Do not issue a permit when independent
+  evidence is unavailable. Keep a divergent installation quarantined
+  outside the restored stores. A provider that cannot detect rollback must
+  not run Automations. The fixture supplies this boundary; no release
+  witness or installed worker is implied.
+- An unapproved mount is rejected before migrations. For an identified
+  restore under investigation, authorize only `Admission::Recovery`.
+  This permits authorized inspection, read-only preview and receipt
+  reconciliation. It cannot save edits, run a worker or send. Only the
+  deployment can issue `Live` after reconciling lineage, input coverage and
+  action receipts. Neither an empty journal nor a completed scan upgrades
+  admission. A stale handle cannot switch to a newly approved mount.
 - Verify the original caller audience and current Admin permission. The
   returned hold must protect permission through commit or disclosure.
   Check every historical resource before returning a history page; checking
@@ -26,7 +46,10 @@ implements [Access](../../apps/automations/service/src/ports.rs):
   Disabling needs no working input or notification provider. An edit does not
   migrate an outstanding timer.
 - On each worker pass, acquire the per-rule fence before the scoped execution
-  lease. The release must verify the original enabling grant and retain
+  lease. Recheck custody under the rule fence and keep it through the
+  decision, delivery and result commit. Losing custody stops the sweep
+  without writing a rule problem into an unverified database.
+  The release must verify the original enabling grant and retain
   revocation, binding, capture and destination fences through the send. A
   replacement never inherits authority. No Automations SQL transaction spans
   a peer call. The trusted adapter must not reenter Automations under a hold.

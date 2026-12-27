@@ -6,32 +6,11 @@ import { action, card, type View } from "./controls";
 import { bindings } from "./device";
 import { modes } from "./draft";
 import { effectiveLabel, type OverrideDraft, readings } from "./overrides";
-import { bindingMatches, type Change, type Impact, type Preview } from "./preview";
+import type { Change, Impact, Preview } from "./preview";
 
-function sameInputs(channel: Channel, change: Change) {
-  if (change.purpose !== "detector") return !change.rules.length;
-  const before = change.before.sampling;
-  const after = change.after.sampling;
-  // A change of source alone doesn't affect a detector.
-  if (
-    typeof before === "object" && typeof after === "object"
-      ? before.interval_seconds === after.interval_seconds
-      : before === after
-  )
-    return !change.rules.length;
-  return (
-    channel.rules.length === change.rules.length &&
-    channel.rules.every((input) =>
-      change.rules.some((impact) => impact.rule === input.rule && bindingMatches(impact.binding, input.binding)),
-    )
-  );
-}
-
-function matchesImpact(current: Channel, impact: Impact, { choice }: OverrideDraft) {
+function matchesImpact(impact: Impact, { choice }: OverrideDraft) {
   const [change] = impact.changes;
-  if (!change || impact.changes.length !== 1 || change.phase !== choice.phase || change.purpose !== choice.purpose)
-    return false;
-  return sameInputs(current, change);
+  return change && impact.changes.length === 1 && change.phase === choice.phase && change.purpose === choice.purpose;
 }
 
 function maskedReadings({ scope, choice }: OverrideDraft, preview: Preview) {
@@ -53,7 +32,7 @@ export function matchesOverride(data: Capture, draft: OverrideDraft, preview: Pr
     const key = seriesKey(current.series);
     if (masked.has(key)) continue;
     const impact = affected.get(key);
-    if (!impact || !matchesImpact(current, impact, draft)) return false;
+    if (!impact || !matchesImpact(impact, draft)) return false;
     affected.delete(key);
   }
   return affected.size === 0;
@@ -72,7 +51,7 @@ function result(view: View, channel: Channel, next: Effective, change?: Change) 
       ${change ? nothing : html`<p>This reading still overrides the device.</p>`}
       ${bindings(channel)}
     </div>
-    ${change && affectedInputs(view, channel, change.rules)}`;
+    ${change && affectedInputs(view, channel, change.rules, change.phase)}`;
 }
 
 function outcomes(view: View, draft: OverrideDraft, preview: Preview) {
