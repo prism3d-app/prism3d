@@ -2,6 +2,9 @@ import { afterEach } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { stylesheetReplies } from "./asset-api";
 
+// The fake browser's streams do not work with the real compression, which CAD packages use.
+const { ReadableStream, WritableStream, TransformStream } = globalThis;
+
 GlobalRegistrator.register({
   url: "http://localhost/",
   settings: {
@@ -17,6 +20,8 @@ GlobalRegistrator.register({
     },
   },
 });
+
+Object.assign(globalThis, { ReadableStream, WritableStream, TransformStream });
 
 afterEach(() => {
   document.body.replaceChildren();
