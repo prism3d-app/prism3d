@@ -179,6 +179,22 @@ impl SeriesState {
     }
 }
 
+// Machines may retire a mapping that never reached activation, even after
+// another revision has started. Only acknowledge an explicitly closed,
+// unregistered binding without a journal. This authorizes no deletion.
+async fn never_activated(
+    tx: &mut Transaction,
+    decision: PrinterRelease<'_>,
+    state: Option<&SeriesState>,
+) -> Result<u64, Error> {
+    if let (None, [binding]) = (state, decision.all_consumers)
+        && retention::closed_without_registration(tx, *binding).await?
+    {
+        return Ok(0);
+    }
+    Err(WriteError::StaleSource.into())
+}
+
 impl Store {
     pub(crate) async fn reclaim_printer(&self, decision: PrinterRelease<'_>) -> Result<u64, Error> {
         let expected = inventory(decision)?;
@@ -190,18 +206,10 @@ impl Store {
         let state: Option<SeriesState> = with_backend!(&mut tx, |conn, builder| {
             fetch!(*conn, builder, query, fetch_optional)
         });
-        // Machines can retire a mapping that never reached activation,
-        // even after a different revision has started. Acknowledge only
-        // an empty, unregistered, explicitly closed binding. Never delete
-        // or advance a floor on the strength of a missing generation.
-        if generation.is_none()
-            && state.is_none()
-            && let [binding] = decision.all_consumers
-            && retention::closed_without_registration(&mut tx, *binding).await?
-        {
-            return Ok(0);
-        }
-        if !generation.is_some_and(|source| !source.active && source.tracks_bindings) {
+        let Some(source) = generation else {
+            return never_activated(&mut tx, decision, state.as_ref()).await;
+        };
+        if source.active || !source.tracks_bindings {
             return Err(WriteError::StaleSource.into());
         }
         // All-off policy or interrupted registration may leave no journal.
