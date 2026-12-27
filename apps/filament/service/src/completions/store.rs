@@ -110,7 +110,17 @@ pub(super) async fn next(
         None
     } else {
         // Strictly below the verified i64 tail.
-        Some(completion(&mut db, scope.place, after.position + 1).await?)
+        match completion(&mut db, scope.place, after.position + 1).await {
+            Ok(event) => Some(event),
+            Err(Error::Gap) => {
+                // PostgreSQL READ COMMITTED can observe pruning between
+                // statements. Classify a newly expired cursor before
+                // declaring the retained evidence incomplete.
+                bounds(&mut db, scope).await?.verify(tail, after)?;
+                return Err(Error::Gap);
+            }
+            Err(error) => return Err(error),
+        }
     };
     db.commit().await.map_err(unavailable)?;
     Ok(result)

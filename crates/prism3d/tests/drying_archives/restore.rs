@@ -162,7 +162,8 @@ async fn restore(pool: &sqlx::PgPool, bytes: &[u8]) {
     restore!("dryer_completion_versions");
     restore!("dryer_completions");
     sqlx::raw_sql(
-        "alter table dryer_sessions enable trigger record_dryer_completion;
+        "set constraints all immediate;
+         alter table dryer_sessions enable trigger record_dryer_completion;
          alter table places enable trigger create_dryer_stream;",
     )
     .execute(&mut *tx)

@@ -81,6 +81,7 @@ fn expected(id: Uuid) -> Fact {
 struct Mail {
     notifications: Mutex<Vec<(RuleId, Fact)>>,
     sent: Notify,
+    settled: Notify,
     lose_reply: Mutex<Option<FactId>>,
 }
 
@@ -157,6 +158,11 @@ impl Access for Release {
     }
 
     fn now(&self) -> DateTime<Utc> {
+        // The worker samples the clock again after settlement, just before
+        // arming its fallback. Do not advance while the commit is pending.
+        if !self.mail.notifications.lock().unwrap().is_empty() {
+            self.mail.settled.notify_one();
+        }
         "2026-01-02T00:00:00Z".parse().unwrap()
     }
 }
@@ -365,17 +371,27 @@ async fn a_lost_hint_is_recovered_periodically_and_a_cancelled_send_is_not_retri
         .unwrap();
     let (_silent, hints) = tokio::sync::watch::channel(());
     *site.mail.lose_reply.lock().unwrap() = Some(FactId(SECOND));
-    let mut worker = Box::pin(owner.run(hints));
-    for id in [SESSION, SECOND] {
-        site.start(id).await;
-        site.finish(id).await;
+    site.start(SESSION).await;
+    site.finish(SESSION).await;
+    tokio::time::pause();
+    test_support::without_auto_advance(async {
+        let mut worker = Box::pin(owner.run(hints));
+        tokio::select! {
+            outcome = &mut worker => panic!("worker exited: {outcome:?}"),
+            () = site.mail.settled.notified() => {},
+        }
+        site.mail.sent.notified().await;
+        site.start(SECOND).await;
+        site.finish(SECOND).await;
+        tokio::time::advance(Duration::from_secs(2)).await;
         tokio::select! {
             outcome = &mut worker => panic!("worker exited: {outcome:?}"),
             () = site.mail.sent.notified() => {},
-            () = tokio::time::sleep(Duration::from_secs(15)) => panic!("lost completion"),
         }
-    }
-    drop(worker);
+    })
+    .await
+    .unwrap();
+    tokio::time::resume();
     let history = owner.history(&site.admin, ACTIVE).await.unwrap();
     assert_eq!(
         history[1].delivery.unwrap().outcome,

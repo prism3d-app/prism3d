@@ -344,6 +344,53 @@ async fn maintenance_requires_both_bounds_and_preserves_the_session_revision_bas
 }
 
 #[tokio::test]
+async fn postgres_pruning_between_the_bounds_and_record_reads_reports_expiry() {
+    let (db, place) = setup().await;
+    let Database::Postgres(pool) = &db.pool else {
+        // SQLite's BEGIN IMMEDIATE excludes this interleaving.
+        return;
+    };
+    let (feed, grant) = bind(&db.pool);
+    let hold = run(status(place));
+    let start = open(&feed, &grant, &hold).await.tail();
+    complete(&db.pool, place, FIRST).await;
+    complete(&db.pool, place, SECOND).await;
+    let lease = open(&feed, &grant, &hold).await;
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::query("lock table dryer_completions in access exclusive mode")
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let mut pending = lease.next(start);
+    let pruning = async {
+        // Wait for the record query, after READ COMMITTED observed floor 0.
+        while !sqlx::query_scalar::<_, bool>(
+            "select exists(select 1 from pg_locks where not granted and
+             relation='dryer_completions'::regclass and pg_backend_pid() = any(pg_blocking_pids(pid)))"
+        ).fetch_one(&mut *tx).await.unwrap() {
+            tokio::task::yield_now().await;
+        }
+        sqlx::raw_sql(
+            "delete from dryer_completions where position=1;
+             update dryer_completion_streams set floor=1;",
+        )
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    };
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::select! {
+            () = pruning => {},
+            result = &mut pending => panic!("read overtook the journal lock: {result:?}"),
+        }
+        assert_eq!(pending.await, Err(Error::Expired));
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
 async fn maintenance_rejects_missing_and_noncontiguous_streams_without_advancing_the_floor() {
     let (db, place) = setup().await;
     let (feed, _) = bind(&db.pool);
