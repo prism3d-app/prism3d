@@ -1,6 +1,7 @@
 //! Use the Home Assistant WebSocket API. Keep credentials and protocol errors off the wire
 //! back to the browser.
 
+pub mod registry;
 pub mod subscription;
 
 use std::future::Future;
@@ -145,18 +146,22 @@ pub struct SwitchCommand(Socket);
 
 const SWITCH_COMMAND_ID: u32 = 4;
 
+fn switch_entity(id: &str) -> bool {
+    id.strip_prefix("switch.").is_some_and(|name| {
+        !name.is_empty()
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
+    })
+}
+
 impl VerifiedSwitch {
     pub async fn find(
         connection: &impl Connect,
         device_id: &str,
         entity_id: String,
     ) -> Result<Option<Self>, Error> {
-        if !entity_id.strip_prefix("switch.").is_some_and(|name| {
-            !name.is_empty()
-                && name
-                    .bytes()
-                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_')
-        }) {
+        if !switch_entity(&entity_id) {
             return Ok(None);
         }
         timeout(DEADLINE, async {
