@@ -69,19 +69,30 @@ def verify_run(pr: Target, result: dict[str, Any]) -> None:
         raise ValueError
 
 
-def target(pr: MergeHead) -> Target | None:
+def run_result(run_id: str) -> github.Document:
+    result = json.loads(rwx("results", run_id, "--json"))
+    if not isinstance(result, dict):
+        raise ValueError
+    return result
+
+
+def latest_run(pr: MergeHead) -> tuple[Target, github.Document] | None:
     """Choose the newest run for this PR, not the newest run for a shared SHA."""
     for candidate, terminal in github.candidates(pr):
         try:
-            result = json.loads(rwx("results", candidate.run_id, "--json"))
+            result = run_result(candidate.run_id)
             verify_identity(candidate, result)
             if result["Init"]["pr-number"] != str(pr.number):
                 continue
             verify_run(candidate, result)
         except INVALID:
             return None  # Unverifiable does not mean unrelated.
-        return candidate if terminal else None
+        return (candidate, result) if terminal else None
     return None
+
+
+def target(pr: MergeHead) -> Target | None:
+    return selected[0] if (selected := latest_run(pr)) else None
 
 
 def require_task(result: dict[str, Any], key: str) -> None:
@@ -93,7 +104,7 @@ def require_task(result: dict[str, Any], key: str) -> None:
 def verified_run(pr: Target) -> dict[str, Any]:
     if not pr.run_id:
         raise ValueError
-    result: dict[str, Any] = json.loads(rwx("results", pr.run_id, "--json"))
+    result = run_result(pr.run_id)
     verify_run(pr, result)
     require_task(result, "selection")
     return result

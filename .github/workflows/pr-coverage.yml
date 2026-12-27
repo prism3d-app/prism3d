@@ -1,10 +1,7 @@
 name: Publish PR coverage
 
 on:
-  workflow_run:
-    # Keep the existing signal name so main can still run required reviews during rollout.
-    workflows: [Visual review request]
-    types: [completed]
+  status:
   workflow_dispatch:
     inputs:
       pr_number:
@@ -15,42 +12,29 @@ on:
 permissions: {}
 
 jobs:
-  discover:
+  collect:
+    # GitHub's status trigger does not support filtering at the event level.
     if: >-
       github.repository == 'prism3d-app/prism3d' &&
-      github.ref == 'refs/heads/main'
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'status' &&
+      github.event.state == 'success' &&
+      github.event.context == 'RWX: Prism3D' &&
+      github.event.sender.login == 'rwx-integration[bot]'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    permissions:
-      contents: read
-      pull-requests: read
-    outputs:
-      number: ${{ steps.lookup.outputs.number }}
-      head: ${{ steps.lookup.outputs.head }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - id: lookup
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B -m tools.ci.coverage.pr_publish discover
-
-  collect:
-    needs: discover
-    if: needs.discover.outputs.number != ''
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     environment: main-coverage
     permissions:
       contents: read
       pull-requests: read
       statuses: read
     concurrency:
-      group: pr-coverage-collect-${{ needs.discover.outputs.number }}
-      cancel-in-progress: true
+      group: pr-coverage-collect-${{ github.event.target_url || inputs.pr_number }}
+      cancel-in-progress: false
     outputs:
+      number: ${{ steps.reports.outputs.number }}
+      head: ${{ steps.reports.outputs.head }}
       merge: ${{ steps.reports.outputs.merge }}
       base: ${{ steps.reports.outputs.base }}
       owners: ${{ steps.reports.outputs.owners }}
@@ -69,8 +53,6 @@ jobs:
         id: reports
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ needs.discover.outputs.number }}
-          PR_HEAD: ${{ needs.discover.outputs.head }}
           RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
         run: python3 -B -m tools.ci.coverage.pr_publish collect
       - name: Transfer validated LCOV to the publish job
@@ -84,7 +66,7 @@ jobs:
           overwrite: true
 
   publish:
-    needs: [discover, collect]
+    needs: collect
     if: needs.collect.outputs.merge != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -93,7 +75,7 @@ jobs:
       pull-requests: read
       id-token: write
     concurrency:
-      group: pr-coverage-publish-${{ needs.discover.outputs.number }}
+      group: pr-coverage-publish-${{ needs.collect.outputs.number }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -104,8 +86,8 @@ jobs:
         id: fresh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ needs.discover.outputs.number }}
-          PR_HEAD: ${{ needs.discover.outputs.head }}
+          PR_NUMBER: ${{ needs.collect.outputs.number }}
+          PR_HEAD: ${{ needs.collect.outputs.head }}
           PR_MERGE: ${{ needs.collect.outputs.merge }}
           PR_BASE: ${{ needs.collect.outputs.base }}
         run: python3 -B -m tools.ci.coverage.pr_publish prepare

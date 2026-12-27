@@ -18,6 +18,8 @@ MAX_RESPONSE = 8 * 1024 * 1024
 CHECK = "Visual review"
 PUBLISHED = "Visual review published"
 MARKER = "<!-- prism3d-visual-review -->"
+RWX_CHECK = "RWX: Prism3D"
+RWX_BOT = "rwx-integration[bot]"
 
 
 def send(path: str, method: str = "GET", payload: Document | None = None) -> Document | list[Document]:
@@ -163,15 +165,18 @@ def statuses(head: str) -> Iterator[Document]:
     raise ToolError("Visual review: too many commit statuses to identify the RWX run safely")
 
 
+def rwx_run_id(url: str | None) -> str | None:
+    match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", url or "")
+    return match[1] if match else None
+
+
 def candidates(pr: MergeHead) -> Iterator[tuple[Target, bool]]:
     seen: set[str] = set()
     for status in statuses(pr.head):
-        if (status["context"], status["creator"]["login"]) != ("RWX: Prism3D", "rwx-integration[bot]"):
+        if (status["context"], status["creator"]["login"]) != (RWX_CHECK, RWX_BOT):
             continue
-        match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", status["target_url"] or "")
-        if match is None:
+        if not (run_id := rwx_run_id(status["target_url"])):
             return  # Cannot tell whether this status supersedes an older run for this PR.
-        run_id = match[1]
         if run_id in seen:
             continue
         seen.add(run_id)
