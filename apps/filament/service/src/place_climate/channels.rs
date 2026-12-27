@@ -67,6 +67,9 @@ impl PlaceChannels {
         let revision = edit.selection.map(|_| Uuid::new_v4().into());
         let change = held.transition(current, at, revision)?;
         save(&mut db, place, change).await.map_err(unavailable)?;
+        crate::changes::queue_places(&mut db, None)
+            .await
+            .map_err(unavailable)?;
         db.commit().await.map_err(unavailable)?;
         Ok(change)
     }

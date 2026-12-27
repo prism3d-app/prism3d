@@ -98,15 +98,13 @@ pub(super) async fn apply(
     settings: Settings,
     inputs: &Inputs,
 ) -> sqlx::Result<(Detector, bool)> {
-    let state = settings.inputs;
-    let mut detector = settings.detector.0;
     if settings.input_review {
-        return Ok((detector, false));
+        return Ok((settings.detector.0, false));
     }
-    let scope = dryer_scope(db, place, state.enabled_at)
+    let scope = dryer_scope(db, place, settings.inputs.enabled_at)
         .await?
         .ok_or(sqlx::Error::RowNotFound)?;
-    let checkpoint = state.input_cursor.as_deref();
+    let checkpoint = settings.inputs.input_cursor.as_deref();
     let page = match replay(inputs, scope, checkpoint).await {
         Ok(page) => page,
         Err(error @ (DryerReplayError::Unavailable | DryerReplayError::Forbidden)) => {
@@ -114,7 +112,7 @@ pub(super) async fn apply(
         }
         Err(error) => {
             tracing::warn!(%place, %error, "dryer input history needs review");
-            return review(db, place, detector).await;
+            return review(db, place, settings.detector.0).await;
         }
     };
     let now = query_tx!(
@@ -126,19 +124,32 @@ pub(super) async fn apply(
     // The owner guarantees one position per identity. The cursor consumes
     // exactly that prefix, including retries after a lost commit response.
     // Never sort late commits into an already established session.
-    if ambiguous(&page, checkpoint, detector.last_observed(), now) {
-        return review(db, place, detector).await;
+    if page.next().scope != scope
+        || ambiguous(&page, checkpoint, settings.detector.last_observed(), now)
+    {
+        return review(db, place, settings.detector.0).await;
     }
     if checkpoint.is_none() || !page.inputs().is_empty() {
         acknowledge(db, place, &page).await?;
     }
+    project(db, place, settings, &page, now).await
+}
+
+async fn project(
+    db: &mut Transaction<'_>,
+    place: Uuid,
+    settings: Settings,
+    page: &DryerInputPage,
+    now: Time,
+) -> sqlx::Result<(Detector, bool)> {
+    let mut detector = settings.detector.0;
     for row in page.inputs() {
         if let Some(run) = detector.observe(&settings.config, &sample(row.input)) {
             record(db, place, run).await?;
         }
     }
     if !page.more() {
-        let revision = scope.binding().power().revision;
+        let revision = page.next().scope.binding().power().revision;
         if let Some(run) = detector.expire(now, Some(revision.into())) {
             record(db, place, run).await?;
         }
@@ -228,5 +239,6 @@ async fn review(
         query_with,
         execute
     )?;
+    crate::changes::queue_places(db, None).await?;
     Ok((detector, false))
 }
