@@ -66,6 +66,48 @@ pub(super) struct Rows {
     pub unavailable: usize,
 }
 
+type Minutes = BTreeMap<(i64, u32), Summary>;
+
+fn expected_minutes(plan: Plan, start: i64, end: i64, source: &[Sample]) -> Minutes {
+    if !matches!(plan, Plan::Tiered) || start + DAY >= end {
+        return Minutes::new();
+    }
+    // The delayed tick wasn't present when this hour was sealed.
+    let split = source.partition_point(|row| row.second == start);
+    let mut folded = buckets(&source[split..]);
+    folded.retain(|_, s| s.received > 1 && s.received == s.valid);
+    folded
+}
+
+/// Only late ticks may coexist with a folded minute. The newest delayed
+/// ticks have not arrived yet and must not appear in either tier.
+fn expected_raw(second: i64, start: i64, end: i64, sealed: bool) -> bool {
+    if second == start {
+        start + DELAY < end
+    } else {
+        !sealed
+    }
+}
+
+fn check_minutes(
+    minutes: &mut Option<rusqlite::Rows<'_>>,
+    expected: &Minutes,
+    workload: Workload,
+) -> Result<(), Error> {
+    let mismatch = || Error::WrongRetention(workload.name());
+    for (&(second, series), &summary) in expected {
+        let row = minutes
+            .as_mut()
+            .ok_or_else(mismatch)?
+            .next()?
+            .ok_or_else(mismatch)?;
+        if (row.get(0)?, row.get(1)?, sqlite::summary(row)?) != (series, second, summary) {
+            return Err(mismatch());
+        }
+    }
+    Ok(())
+}
+
 /// Stream all series in time order. An unbounded SELECT also catches expired
 /// rows, a leaked future batch or an extra summary outside the chart windows.
 pub(super) fn retained(db: &Connection, trial: Trial, range: Range<i64>) -> Result<Rows, Error> {
@@ -83,28 +125,12 @@ pub(super) fn retained(db: &Connection, trial: Trial, range: Range<i64>) -> Resu
     let end = range.end;
     for start in hours(range) {
         let source = generated(trial.workload, start..start + HOUR);
-        let split = source.partition_point(|row| row.second == start);
-        let mut folded = BTreeMap::new();
-        if matches!(trial.plan, Plan::Tiered) && start + DAY < end {
-            // The delayed tick wasn't present when this hour was sealed.
-            folded = buckets(&source[split..]);
-            folded.retain(|_, s| s.received > 1 && s.received == s.valid);
-        }
-        for (&(second, series), &summary) in &folded {
-            let row = minutes
-                .as_mut()
-                .ok_or_else(mismatch)?
-                .next()?
-                .ok_or_else(mismatch)?;
-            if (row.get(0)?, row.get(1)?, sqlite::summary(row)?) != (series, second, summary) {
-                return Err(mismatch());
-            }
-            rows.minutes += 1;
-        }
+        let folded = expected_minutes(trial.plan, start, end, &source);
+        check_minutes(&mut minutes, &folded, trial.workload)?;
+        rows.minutes += folded.len();
         for sample in source {
             let sealed = folded.contains_key(&(sample.second / MINUTE * MINUTE, sample.series));
-            let delayed = sample.second == start;
-            if (delayed && start + DELAY >= end) || (!delayed && sealed) {
+            if !expected_raw(sample.second, start, end, sealed) {
                 continue;
             }
             rows.overlay += usize::from(sealed);
