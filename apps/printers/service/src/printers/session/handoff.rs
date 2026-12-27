@@ -56,6 +56,16 @@ impl Queue {
 }
 
 impl Registry {
+    // Retain only live workers across repeated disconnects, including
+    // workers that exited with a cancellation or panic.
+    fn reap(&mut self) {
+        while let Some(result) = self.writers.try_join_next() {
+            if let Err(error) = result {
+                tracing::warn!(%error, "printer history worker failed");
+            }
+        }
+    }
+
     // A stop/restart or two concurrent edits must all use the same fence,
     // even when there is temporarily no registered task for this printer.
     fn fence(&mut self, id: Uuid) -> Arc<Mutex<()>> {
@@ -72,11 +82,7 @@ impl Registry {
 impl Workers {
     pub(super) fn start(&self, session: &Session, owner: Arc<Observed>) -> Queue {
         let mut registry = self.0.lock().expect("history workers");
-        while let Some(result) = registry.writers.try_join_next() {
-            if let Err(error) = result {
-                tracing::warn!(%error, "printer history worker failed");
-            }
-        }
+        registry.reap();
         let writer = Writer {
             owner,
             fence: registry.fence(session.id),
@@ -132,5 +138,34 @@ impl Sessions {
         while let Some(result) = writers.join_next().await {
             result.unwrap();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn reaping_cancelled_and_finished_writers_keeps_an_admitted_commit_alive() {
+        let mut registry = Registry::default();
+        let (commit, pending) = oneshot::channel();
+        registry
+            .writers
+            .spawn(async move { pending.await.unwrap() });
+        let stopped = registry.writers.spawn(std::future::pending());
+        stopped.abort();
+        let finished = registry.writers.spawn(async {});
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            while !stopped.is_finished() || !finished.is_finished() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+        registry.reap();
+        assert_eq!(registry.writers.len(), 1);
+        commit.send(()).unwrap();
+        registry.writers.join_next().await.unwrap().unwrap();
+        assert!(registry.writers.is_empty());
     }
 }
