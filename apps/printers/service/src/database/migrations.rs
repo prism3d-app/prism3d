@@ -45,6 +45,7 @@ common_tables! {
     "printer_change_outbox",
     "printer_history_bindings",
     "printer_positions",
+    "printer_power_assignments",
     "printer_power_bindings",
     "printers",
     "prusa_accounts",
