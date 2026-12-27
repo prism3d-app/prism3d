@@ -1,3 +1,5 @@
+#[path = "host_routes/capture.rs"]
+mod capture;
 #[path = "host_routes/notifications.rs"]
 mod notifications;
 #[cfg(any(target_os = "linux", target_os = "macos"))]

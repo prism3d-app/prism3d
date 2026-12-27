@@ -1,10 +1,12 @@
 //! Owner-side capture policy. The release serializes edits, binding changes
 //! and new inputs here, before dispatch to any optional recording sink.
 
+pub(crate) mod admin;
 mod recorder;
 mod sessions;
 mod stream;
 
+pub use admin::administration;
 pub(crate) use recorder::Recovered;
 pub use recorder::{CaptureError, Receipt, Recorder};
 pub use sessions::{ArchivePolicy, Provisional, Sealed};
@@ -104,6 +106,10 @@ impl Capture {
         at: DateTime<Utc>,
     ) -> Result<Revision, PolicyError> {
         self.validate(caller, &edit).await?;
+        self.install(edit, at)
+    }
+
+    fn install(&mut self, edit: Settings, at: DateTime<Utc>) -> Result<Revision, PolicyError> {
         if self.applied_at.is_some_and(|last| at < last)
             || self.streams.values().any(|stream| at < stream.watermark)
         {

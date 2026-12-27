@@ -33,6 +33,10 @@ the current caller. A preview is not a permission to save.
    A missing profile, invalid name, stale revision or failed authorization
    changes nothing.
 
+For the browser-facing read, preview and save shapes, see the
+[Capture settings API](capture-settings-api.md). The release gives that
+adapter only the administration port on its existing recorder.
+
 ## One capture window
 
 The release supplies one trusted, serialized policy per installation. Start

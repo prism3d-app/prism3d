@@ -1,6 +1,7 @@
 //! Installation-side adapter for dedicated printer sensors. The release
 //! retains the concrete handle and gives Machines only `PrinterGraphs`.
 
+mod admin;
 mod prints;
 pub use prints::{LivePrint, PrintStart};
 

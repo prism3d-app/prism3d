@@ -3,10 +3,14 @@
 use std::{
     collections::{BTreeMap, HashMap},
     num::NonZeroU32,
+    pin::Pin,
 };
 
 use super::measurements_v1::{BindingScope, DeviceId, Series, SourceGeneration, SourceId};
-use crate::{host::identity_v1::IdentityError, ids::uuid_id};
+use crate::{
+    host::identity_v1::{Caller, IdentityError},
+    ids::uuid_id,
+};
 
 /// Version of the in-process capture policy.
 pub const VERSION: u16 = 1;
@@ -279,6 +283,44 @@ pub struct Impact {
     pub changes: Vec<Change>,
 }
 
+/// Registration metadata only. No producer authority, samples or buffered evidence.
+pub struct Channel {
+    pub series: Series,
+    pub phase: Phase,
+    pub bindings: Vec<BindingScope>,
+    pub rules: Vec<RuleInput>,
+}
+
+/// Current policy and registrations from one revision. For a preview, impacts
+/// compare that policy to the supplied edit, never to a later read.
+pub struct Overview {
+    pub settings: Settings,
+    pub channels: Vec<Channel>,
+    pub impacts: Vec<Impact>,
+}
+
+/// A capture administration operation bound to the current Host caller.
+pub type Decision<'a, T> = Pin<Box<dyn Future<Output = Result<T, PolicyError>> + Send + 'a>>;
+
+/// The Settings adapter receives only this port on the active installation recorder.
+pub trait Administration: Send + Sync {
+    /// Read the current policy, optionally validating and previewing a full replacement.
+    ///
+    /// # Errors
+    /// Refuse missing authority, unavailable evidence, or a stale or invalid edit.
+    fn inspect<'a>(
+        &'a self,
+        caller: &'a Caller,
+        edit: Option<&'a Settings>,
+    ) -> Decision<'a, Overview>;
+
+    /// Reauthorize and persist a complete edit at the owner's effective time.
+    ///
+    /// # Errors
+    /// A preview is not permission to save. Refuse a changed revision or invalid edit.
+    fn save<'a>(&'a self, caller: &'a Caller, edit: Settings) -> Decision<'a, Revision>;
+}
+
 /// A settings refusal leaves the active policy and sampler unchanged.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
 pub enum PolicyError {
@@ -290,4 +332,8 @@ pub enum PolicyError {
     MissingProfile,
     #[error("a capture profile needs a valid name")]
     InvalidName,
+    #[error("the selected device or reading is not registered")]
+    UnknownTarget,
+    #[error("capture settings could not be verified")]
+    Unavailable,
 }

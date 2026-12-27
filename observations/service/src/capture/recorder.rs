@@ -185,8 +185,19 @@ impl Recorder {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, CaptureError> {
+        self.capture.validate(caller, &edit).await?;
+        self.commit_edit(edit, at).await
+    }
+
+    // Both the trusted installation and Settings validate under exclusive
+    // access before staging. Only Settings requires live assignment targets.
+    pub(super) async fn commit_edit(
+        &mut self,
+        edit: Settings,
+        at: DateTime<Utc>,
+    ) -> Result<Revision, CaptureError> {
         let mut proposed = self.capture.staged();
-        let revision = proposed.apply(caller, edit, at).await?;
+        let revision = proposed.install(edit, at)?;
         let windows: Vec<_> = proposed
             .streams
             .iter()

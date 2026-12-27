@@ -1,0 +1,238 @@
+//! Private Settings routes. The release supplies the administration port of
+//! its existing recorder; no registration means the capability is absent.
+
+mod edit;
+mod ingress;
+mod view;
+
+use std::sync::Arc;
+
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, FromRequestParts, rejection::JsonRejection},
+    http::{StatusCode, header, request::Parts},
+    response::{IntoResponse, Response},
+    routing::{get, post},
+};
+use prism3d_contracts::{
+    host::identity_v1::{Action, Caller, Identity, IdentityError},
+    observations::capture_v1::{Administration, PolicyError, Settings},
+};
+use prism3d_identity::{error::ApiError, ingress::VerifiedUser};
+use serde::Serialize;
+use tower_http::set_header::SetResponseHeaderLayer;
+use uuid::Uuid;
+
+use crate::LocalIdentity;
+use edit::Edit;
+pub use ingress::Supervisor;
+use view::{Preview, View};
+
+// One full sparse configuration, including fleet assignments; never samples or files.
+const EDIT_BYTES: usize = 1024 * 1024;
+
+#[derive(Clone)]
+enum Gate {
+    Local(Arc<LocalIdentity>),
+    Ingress(Arc<Supervisor>),
+}
+
+#[derive(Clone)]
+struct Capture {
+    gate: Gate,
+    owner: Option<Arc<dyn Administration>>,
+}
+
+/// Merge into the local settings router only in a capture-capable release.
+/// Pass `None` for a configured but unavailable owner, never a new recorder.
+pub fn local_routes(
+    identity: Arc<LocalIdentity>,
+    owner: Option<Arc<dyn Administration>>,
+) -> Router {
+    routes(Gate::Local(identity), owner)
+}
+
+/// Mount behind verified Supervisor ingress, with the recorder's own audience.
+pub fn ingress_routes(identity: Arc<Supervisor>, owner: Option<Arc<dyn Administration>>) -> Router {
+    routes(Gate::Ingress(identity), owner)
+}
+
+fn routes(gate: Gate, owner: Option<Arc<dyn Administration>>) -> Router {
+    Router::new()
+        .route("/api/settings/capture", get(read).put(save))
+        .route("/api/settings/capture/preview", post(preview))
+        .layer(DefaultBodyLimit::max(EDIT_BYTES))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CACHE_CONTROL,
+            header::HeaderValue::from_static("private, no-store"),
+        ))
+        .with_state(Capture { gate, owner })
+}
+
+struct Admin {
+    caller: Caller,
+    gate: Gate,
+    owner: Arc<dyn Administration>,
+}
+
+impl Gate {
+    async fn check(&self, caller: &Caller) -> Result<(), Failure> {
+        let identity: &dyn Identity = match self {
+            Self::Local(local) => local.as_ref(),
+            Self::Ingress(ingress) => ingress.as_ref(),
+        };
+        identity
+            .authorize(caller, Action::Administer)
+            .await
+            .map_err(|error| self.denied(error))?;
+        Ok(())
+    }
+
+    fn denied(&self, error: IdentityError) -> Failure {
+        let status = match error {
+            IdentityError::NotAdmitted => StatusCode::UNAUTHORIZED,
+            IdentityError::Forbidden => StatusCode::FORBIDDEN,
+            IdentityError::Unavailable => StatusCode::SERVICE_UNAVAILABLE,
+        };
+        match self {
+            Self::Local(_) => Failure::Denied(status),
+            Self::Ingress(_) => Failure::Ingress(status),
+        }
+    }
+
+    fn failure(&self, error: PolicyError) -> Failure {
+        match error {
+            PolicyError::Access(error) => self.denied(error),
+            PolicyError::Conflict => Failure::Changed,
+            PolicyError::InvalidName | PolicyError::MissingProfile | PolicyError::UnknownTarget => {
+                Failure::Invalid
+            }
+            PolicyError::Unavailable => Failure::Unavailable,
+        }
+    }
+}
+
+// Check admission before consuming the body or revealing owner availability.
+impl FromRequestParts<Capture> for Admin {
+    type Rejection = Failure;
+
+    async fn from_request_parts(parts: &mut Parts, state: &Capture) -> Result<Self, Failure> {
+        let (caller, profile) = match &state.gate {
+            Gate::Local(identity) => identity
+                .verified_session(&parts.headers)
+                .await
+                .map_err(Failure::Host)?
+                .ok_or(Failure::Denied(StatusCode::UNAUTHORIZED))?,
+            Gate::Ingress(identity) => {
+                let user = parts
+                    .extensions
+                    .remove::<VerifiedUser>()
+                    .ok_or(Failure::Ingress(StatusCode::UNAUTHORIZED))?;
+                let profile = user.profile();
+                (identity.issue(user), profile.into())
+            }
+        };
+        if !prism3d_identity::matches_profile(&parts.headers, profile.into()) {
+            return Err(state.gate.denied(IdentityError::NotAdmitted));
+        }
+        state.gate.check(&caller).await?;
+        Ok(Self {
+            caller,
+            gate: state.gate.clone(),
+            owner: state.owner.clone().ok_or(Failure::Unavailable)?,
+        })
+    }
+}
+
+type Body = Result<Json<Edit>, JsonRejection>;
+
+fn parse(body: Body) -> Result<Settings, Failure> {
+    let Json(edit) = body.map_err(|error| Failure::Body(error.status()))?;
+    edit.try_into()
+}
+
+async fn read(admin: Admin) -> Result<Json<View>, Failure> {
+    let snapshot = admin
+        .owner
+        .inspect(&admin.caller, None)
+        .await
+        .map_err(|error| admin.gate.failure(error))?;
+    let view = View::from(snapshot);
+    admin.gate.check(&admin.caller).await?;
+    Ok(Json(view))
+}
+
+async fn preview(admin: Admin, body: Body) -> Result<Json<Preview>, Failure> {
+    let edit = parse(body)?;
+    let snapshot = admin
+        .owner
+        .inspect(&admin.caller, Some(&edit))
+        .await
+        .map_err(|error| admin.gate.failure(error))?;
+    let preview = Preview::new(snapshot, &edit);
+    admin.gate.check(&admin.caller).await?;
+    Ok(Json(preview))
+}
+
+#[derive(Serialize)]
+struct Saved {
+    revision: Uuid,
+}
+
+async fn save(admin: Admin, body: Body) -> Result<Json<Saved>, Failure> {
+    let edit = parse(body)?;
+    // Hold the original Host credential and grant through the owner commit.
+    // Supervisor has no local grant; the recorder rechecks its verified user.
+    let caller = match &admin.gate {
+        Gate::Local(identity) => identity
+            .held_admin(&admin.caller)
+            .await
+            .map_err(Failure::Host)?
+            .ok_or(Failure::Denied(StatusCode::FORBIDDEN))?,
+        Gate::Ingress(_) => admin.caller,
+    };
+    let revision = admin
+        .owner
+        .save(&caller, edit)
+        .await
+        .map_err(|error| admin.gate.failure(error))?;
+    Ok(Json(Saved {
+        revision: revision.into(),
+    }))
+}
+
+#[derive(Debug, thiserror::Error)]
+enum Failure {
+    #[error("capture access denied")]
+    Denied(StatusCode),
+    #[error("ingress access lost")]
+    Ingress(StatusCode),
+    #[error("host access unavailable")]
+    Host(#[source] sqlx::Error),
+    #[error("invalid capture request")]
+    Body(StatusCode),
+    #[error("invalid capture settings")]
+    Invalid,
+    #[error("capture settings changed")]
+    Changed,
+    #[error("capture owner unavailable")]
+    Unavailable,
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let (status, code) = match self {
+            Self::Denied(status) => return ApiError::Status(status).into_response(),
+            Self::Ingress(status) => return ApiError::Ingress(status).into_response(),
+            Self::Body(status) => (status, "invalid_capture_settings"),
+            Self::Invalid => (StatusCode::UNPROCESSABLE_ENTITY, "invalid_capture_settings"),
+            Self::Changed => (StatusCode::CONFLICT, "capture_changed"),
+            Self::Unavailable => (StatusCode::SERVICE_UNAVAILABLE, "capture_unavailable"),
+            Self::Host(cause) => {
+                tracing::warn!(%cause, "capture settings access check failed");
+                (StatusCode::SERVICE_UNAVAILABLE, "capture_unavailable")
+            }
+        };
+        (status, Json(serde_json::json!({"code":code}))).into_response()
+    }
+}

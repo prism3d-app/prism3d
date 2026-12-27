@@ -40,6 +40,32 @@ enum Evidence {
     Guest,
 }
 
+// Only a borrowed Caller reaches the owner. Dropping it releases both Host
+// locks. An owner recheck must not try to acquire a second pool connection
+// while this request holds one (in particular, the only SQLite writer).
+struct HeldAdmin {
+    session: AuthenticatedSession,
+    transaction: tokio::sync::Mutex<Transaction<'static>>,
+}
+
+impl HeldAdmin {
+    async fn recheck(&self, action: Action) -> Result<Admission, IdentityError> {
+        if action != Action::Administer {
+            return Err(IdentityError::Forbidden);
+        }
+        let mut tx = self.transaction.lock().await;
+        let valid = permissions::hold(&mut tx, &self.session, permissions::Action::Administer)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "could not recheck held Host grant");
+                IdentityError::Unavailable
+            })?;
+        valid
+            .then(|| Admission::Profile(self.session.profile_id.into()))
+            .ok_or(IdentityError::NotAdmitted)
+    }
+}
+
 impl LocalIdentity {
     /// Bind a new audience to the local sign-in Host.
     #[must_use]
@@ -131,6 +157,21 @@ impl LocalIdentity {
             return Ok(None);
         }
         Ok(Some((access, guard)))
+    }
+
+    /// Exchange a local request for an Admin-only caller after reading the
+    /// body. Keep the original credential and grant stable through the write.
+    pub(crate) async fn held_admin(&self, caller: &Caller) -> Result<Option<Caller>, sqlx::Error> {
+        let Ok(Evidence::Session(session)) = self.inner.audience.evidence(caller) else {
+            return Ok(None);
+        };
+        let Some((_, transaction)) = self.hold_actions(caller, &[Action::Administer]).await? else {
+            return Ok(None);
+        };
+        Ok(Some(self.inner.issuer.issue(HeldAdmin {
+            session: session.clone(),
+            transaction: tokio::sync::Mutex::new(transaction),
+        })))
     }
 
     /// Recheck a request and keep its grant stable through another owner's
@@ -270,6 +311,9 @@ impl Identity for LocalIdentity {
         caller: &'a Caller,
         action: Action,
     ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+        if let Ok(held) = self.inner.audience.evidence::<HeldAdmin>(caller) {
+            return Box::pin(held.recheck(action));
+        }
         Box::pin(async move {
             let access = self.read_access(caller).await?;
             if !access.allows(legacy_action(action)) {
