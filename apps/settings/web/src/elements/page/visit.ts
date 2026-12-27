@@ -1,10 +1,5 @@
 import { html, LitElement, nothing } from "lit";
-import type {
-  SectionContext,
-  SettingsContext,
-  SettingsSession,
-  SignInPolicy,
-} from "../../../../../../shared/web/src/settings";
+import type { SectionContext, SettingsContext, SignInPolicy } from "../../../../../../shared/web/src/settings";
 import { settingsRuntime } from "../../settings-runtime";
 import {
   atSettings,
@@ -26,7 +21,7 @@ import { VisitHelp } from "./help";
 import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
 import "../../sections/storage/section";
 
-export type VisitContext = SettingsContext & { readonly session: SettingsSession };
+export type VisitContext = SettingsContext & Pick<SectionContext, "session">;
 
 /** Each verified session gets its own visit, history observer, and editor lifetimes. */
 export class SettingsVisit extends LitElement {
