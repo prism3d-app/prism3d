@@ -56,3 +56,40 @@ test("an incomplete impact never authorizes saving a draft", async () => {
   }
   expect(saves()).toEqual([]);
 });
+
+const extra = { ...binding, resource: { machine: "dryer" }, revision: "b" };
+const registered = { ...shared, channels: [{ ...channel, bindings: [binding, extra] }] };
+const difference = {
+  phase: "print",
+  purpose: "history",
+  rules: [],
+  before: { sampling: "off", origin: "workshop" },
+  after: { sampling: "full", origin: { profile: "bench" } },
+};
+
+test.each([
+  [extra, extra],
+  [binding],
+  [binding, { ...extra, revision: "new" }],
+  [binding, { ...extra, resource: { place: "dryer" } }],
+  [binding, { ...extra, until: "2026-02-01T00:00:00Z" }],
+])("a mismatched binding set invalidates the draft, even with matching settings revision", async (...bindings) => {
+  const { api, saves } = open(registered);
+  api.route(post, { body: { ...preview, impacts: [{ series, bindings, changes: [difference] }] } });
+  await select("Bench", "Printing", "Graph history", "Every received reading", "Keep change", "Back", "Review changes");
+  await alert("conflict");
+  expect(screen.queryByRole("button", { name: "Apply change" })).toBeNull();
+  expect(saves()).toEqual([]);
+});
+
+test("a sparse preview with reordered bindings is safe to review", async () => {
+  const { api, saves } = open({
+    ...registered,
+    channels: [...registered.channels, { ...channel, series: { ...series, channel: "other" } }],
+  });
+  api.route(post, { body: { ...preview, impacts: [{ series, bindings: [extra, binding], changes: [difference] }] } });
+  await select("Bench", "Printing", "Graph history", "Every received reading", "Keep change", "Back", "Review changes");
+  await screen.findByRole("button", { name: "Apply change" });
+  expect(screen.getByRole("status").dataset["channels"]).toBe("1");
+  expect(saves()).toEqual([]);
+});

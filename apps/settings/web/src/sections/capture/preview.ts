@@ -1,4 +1,5 @@
 import { listOf, record } from "../sign-in/session";
+import type { Capture } from "./api";
 import {
   type Binding,
   binding,
@@ -8,6 +9,7 @@ import {
   eligibility,
   type Series,
   series,
+  seriesKey,
   type Target,
   target,
 } from "./channels";
@@ -87,4 +89,43 @@ export function isPreview(v: unknown): v is Preview {
     listOf(v["preserved"], preserved) &&
     (v["archives"] === undefined || archives(v["archives"]))
   );
+}
+
+export function targetKey(target: Target) {
+  return "machine" in target ? `machine:${target.machine}` : `place:${target.place}`;
+}
+
+export function bindingMatches(a: Binding, b: Binding) {
+  return (
+    a.revision === b.revision &&
+    a.from === b.from &&
+    a.until === b.until &&
+    targetKey(a.resource) === targetKey(b.resource)
+  );
+}
+
+function sameBindings(current: readonly Binding[], returned: readonly Binding[]) {
+  if (current.length !== returned.length) return false;
+  const remaining = [...current];
+  for (const binding of returned) {
+    const index = remaining.findIndex((item) => bindingMatches(item, binding));
+    if (index < 0) return false;
+    remaining.splice(index, 1);
+  }
+  return true;
+}
+
+// The revision covers all registrations. The owner returns only impacted readings,
+// but each must carry the complete set of bindings for that exact generation.
+export function currentPreview(data: Capture, preview: Preview) {
+  const registered = new Map(data.channels.map((channel) => [seriesKey(channel.series), channel]));
+  if (preview.preserved.some(({ series }) => !registered.has(seriesKey(series)))) return false;
+  return preview.impacts.every(({ series, bindings, changes }) => {
+    const key = seriesKey(series);
+    const channel = registered.get(key);
+    if (!channel || !sameBindings(channel.bindings, bindings)) return false;
+    registered.delete(key);
+    const known = (rule: RuleImpact) => bindings.some((item) => bindingMatches(item, rule.binding));
+    return changes.every(({ rules }) => rules.every(known));
+  });
 }
