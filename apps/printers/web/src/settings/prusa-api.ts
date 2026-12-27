@@ -49,7 +49,7 @@ async function readAccounts({ request }: RequestContext): Promise<Accounts> {
 // Account names and status are private. A new visible visit must verify them before displaying any answer.
 let visit = 0;
 export function prusaAccounts(): Resource<Accounts> {
-  return { owner: host, key: [path, ++visit], staleTime: Infinity, read: readAccounts };
+  return { owner: host, key: [path, ++visit], staleTime: Infinity, oneVisit: true, read: readAccounts };
 }
 
 async function post(context: RequestContext, action: string, body: object) {

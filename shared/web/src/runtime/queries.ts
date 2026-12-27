@@ -38,18 +38,20 @@ export function sameValue<T>(previous: ReadValue<T> | undefined, next: ReadValue
   return true;
 }
 
-/** Query Core retains equal data by reference. Refreshing is reported only when requested. */
-export function observe<T>(
-  client: QueryClient,
+/**
+ * A cached answer keeps its options after its last reader leaves. Build them where no reader is in scope,
+ * so they cannot keep the page that read it in memory.
+ */
+function queryOptions<T>(
   resource: Resource<T>,
   context: (signal: AbortSignal) => RequestContext,
   disconnected: () => boolean,
-  publish: (value: ReadValue<T>) => void,
 ) {
   const reconcile = resource.reconcile;
-  const observer = new QueryObserver(client, {
+  return {
     queryKey: ownerKey(resource.owner.id, resource.key),
-    queryFn: ({ signal }) => resource.read(context(signal)),
+    queryFn: ({ signal }: { signal: AbortSignal }) => resource.read(context(signal)),
+    ...(resource.oneVisit ? { gcTime: 0 } : {}),
     staleTime: () => (resource.owner.changes && disconnected() ? 0 : (resource.staleTime ?? 5 * 60_000)),
     refetchInterval: () => (disconnected() ? (resource.pollWhileDisconnected ?? false) : false),
     ...(reconcile
@@ -58,6 +60,29 @@ export function observe<T>(
             replaceEqualDeep(previous, reconcile(previous as T | undefined, incoming as T)),
         }
       : {}),
+  };
+}
+
+/** Without notices, nothing said whether an answer changed while no one was reading it. */
+function changedUnseen<T>(client: QueryClient, { owner, key, staleTime }: Resource<T>) {
+  if (owner.changes || staleTime !== undefined) return false;
+  return !client
+    .getQueryCache()
+    .find({ queryKey: ownerKey(owner.id, key), exact: true })
+    ?.isActive();
+}
+
+/** Query Core retains equal data by reference. Refreshing is reported only when requested. */
+export function observe<T>(
+  client: QueryClient,
+  resource: Resource<T>,
+  context: (signal: AbortSignal) => RequestContext,
+  disconnected: () => boolean,
+  publish: (value: ReadValue<T>) => void,
+) {
+  const observer = new QueryObserver(client, {
+    ...queryOptions(resource, context, disconnected),
+    refetchOnMount: changedUnseen(client, resource) ? "always" : true,
   });
   function update() {
     const { error, data, isFetching } = observer.getCurrentResult();

@@ -89,7 +89,7 @@ async function read(context: RequestContext): Promise<DesignQueue> {
 }
 
 export function designsResource(visit: string, check: number): Resource<DesignQueue> {
-  return { owner: projectsOwner, key: [path, visit, check], staleTime: 0, read };
+  return { owner: projectsOwner, key: [path, visit, check], staleTime: 0, oneVisit: true, read };
 }
 
 interface WriteInput {

@@ -152,6 +152,7 @@ export function discoveryResource(visit: string): Resource<Discovery> {
     owner: host,
     key: ["home-assistant", "discovery", visit],
     staleTime: 0,
+    oneVisit: true,
     read: (context) =>
       answer(context, `${connectionPath}/devices`, "Could not read devices from Home Assistant.", discoveryFrom),
   };

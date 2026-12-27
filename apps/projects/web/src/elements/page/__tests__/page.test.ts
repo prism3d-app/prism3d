@@ -93,6 +93,35 @@ test("a publication failure leaves navigation available without probing its API"
   expect(api.requests).toEqual([]);
 });
 
+test.each([
+  ["/filament/spools", false, "projects-workspace"],
+  ["/", false, "projects-workspace"],
+  ["/", true, "projects-library"],
+])("a move to %s with standalone %s shows %s", async (path, standalone, shown) => {
+  const placed: string[] = [];
+  const api = projectsFixture(
+    {},
+    {
+      path: "/workspace",
+      placeElement: async (_, tag) => {
+        placed.push(tag);
+        return fakeModule(tag);
+      },
+    },
+  );
+  api.mount("projects-page", element, { standalone });
+  await screen.findByRole("heading", { name: "projects-my-designs" });
+  const title = document.title;
+  window.history.pushState(null, "", path);
+  window.dispatchEvent(new PopStateEvent("popstate"));
+  if (shown === "projects-library") {
+    await screen.findByRole("heading", { name: shown });
+    return;
+  }
+  expect(placed).toEqual(["projects-my-designs"]);
+  expect(document.title).toBe(title);
+});
+
 test("a detached page resumes its screen at the same address and follows an address that changed meanwhile", async () => {
   const placements: string[] = [];
   const api = projectsFixture(

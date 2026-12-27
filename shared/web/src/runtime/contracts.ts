@@ -33,8 +33,13 @@ export interface ResourceUpdate<T> {
 export interface Resource<T> {
   readonly owner: DataOwner;
   readonly key: ResourceKey;
-  /** Defaults to five minutes. With a configured stream, it is zero while not connected. */
+  /**
+   * Defaults to five minutes while someone is reading. The first reader after a gap always asks again.
+   * With a configured stream, it is zero while not connected.
+   */
   readonly staleTime?: number;
+  /** Drop the answer with its last reader: the key is new for each visit, or a later visit must read again. */
+  readonly oneVisit?: boolean;
   /** Opt in for controls whose actions must wait for a background read to finish. */
   readonly reportRefreshing?: boolean;
   /** Resolve out-of-order owner snapshots before comparing them structurally. */

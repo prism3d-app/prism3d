@@ -80,12 +80,13 @@ export interface CalibrationAnswer {
 
 const answerFor = (data: Calibration): CalibrationAnswer => ({ data, receipt: Symbol() });
 
-// Calibration has no change notice. Pin its revision until an explicit reload or an acknowledged write.
+// Calibration has no change notice. Pin its revision until an explicit reload, an acknowledged write or the next visit.
 export function calibrationFor(id: PrinterId): Resource<CalibrationAnswer> {
   return {
     owner,
     key: key(id),
     staleTime: Number.POSITIVE_INFINITY,
+    oneVisit: true,
     async read({ request, session }) {
       if (session.access.role !== "admin") throw new ReadFailure(forbidden);
       const response = await request(path(id));

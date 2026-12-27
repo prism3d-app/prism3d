@@ -3,6 +3,7 @@ import { startAppearance } from "../../shared/web/src/appearance";
 import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
 import type { SectionContext, SettingsRoute } from "../../shared/web/src/settings";
+import type {} from "./visits";
 import "@fontsource-variable/figtree";
 import "../../shared/web/appearance-canvas.css";
 import "../../shared/web/tokens.css";
@@ -48,9 +49,17 @@ if (route.tag !== "printers-overlay") {
 // Mount the owner's contribution directly, without bringing in the Settings app.
 const contribution =
   route.owner === "printers" && new URLSearchParams(location.search).get("element") === "printers-settings";
-const screen = await runtime.place(route.owner, contribution ? "printers-settings" : route.tag);
-prepareScreen(screen, runtime.session);
-mount.append(screen);
+const tag = contribution ? "printers-settings" : route.tag;
+// Leave and open the page again without reloading the document, as a release's shell does.
+window.isolatedVisit = {
+  async open() {
+    const screen = await runtime.place(route.owner, tag);
+    prepareScreen(screen, runtime.session);
+    mount.replaceChildren(screen);
+  },
+  leave: () => mount.replaceChildren(),
+};
+await window.isolatedVisit.open();
 
 function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
   const query = new URLSearchParams(location.search);

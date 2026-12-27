@@ -9,6 +9,7 @@ export async function noProviders(runtime: BrowserRuntime, signal: AbortSignal, 
     owner: providers.owner,
     key: [...providers.key, "invoice-recovery", visit],
     staleTime: 0,
+    oneVisit: true,
     read: async (context) => (await providers.read(context)).providers.length === 0,
   };
   try {

@@ -28,7 +28,7 @@ class FreshCheck<T> extends ResourceController<T> {
 }
 
 function fresh<T>(resource: Resource<T>, verification: string): Resource<T> {
-  return { ...resource, staleTime: 0, key: [...resource.key, "design-check", verification] };
+  return { ...resource, staleTime: 0, oneVisit: true, key: [...resource.key, "design-check", verification] };
 }
 
 type Library = Awaited<ReturnType<ReturnType<typeof libraryResource>["read"]>>;

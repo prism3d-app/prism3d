@@ -53,6 +53,7 @@ export async function probe<T>(
       owner: { id: owner.id },
       key: ["editor-probe", ++probeId],
       staleTime: Infinity,
+      oneVisit: true,
       async read(context) {
         const request = run;
         run = undefined;
