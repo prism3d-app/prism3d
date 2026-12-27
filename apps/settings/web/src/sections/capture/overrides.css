@@ -1,0 +1,18 @@
+settings-page .settings-page-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+}
+
+settings-page .settings-page-input {
+  display: grid;
+  gap: var(--space-6);
+  padding: var(--space-12);
+  background: var(--bg);
+  border-radius: var(--radius-lg);
+}
+
+settings-page .settings-page-input[role="alert"] {
+  background: var(--danger-bg);
+  color: var(--danger);
+}

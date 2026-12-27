@@ -2,7 +2,10 @@ import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 import { type Capture, captureResource, type Edit, type Outcome, send } from "./api";
+import { deviceKey } from "./channels";
 import type { Editor, Problem, Screen, View } from "./controls";
+import { captureLinks, returnToDevice } from "./device";
+import { matchesOverride } from "./override-review";
 import { currentPreview } from "./preview";
 import { denied, readFailure, screen } from "./view";
 import "./capture.css";
@@ -88,6 +91,11 @@ export class SettingsCapture extends LocalSettingsSection {
 
   private back = () => {
     const page = this.page;
+    if (page.kind === "device") this.show({ kind: "home" }, deviceKey(page.draft.device));
+    if (page.kind === "override") {
+      const { draft, focus } = returnToDevice(page.draft);
+      this.show({ kind: "device", draft }, focus);
+    }
     if (page.kind === "create") this.show({ kind: "home" }, "create");
     if (page.kind === "edit") this.show({ kind: "home" }, page.draft.trigger);
     if (page.kind === "review") this.show(page.editor, "review");
@@ -143,6 +151,8 @@ export class SettingsCapture extends LocalSettingsSection {
       const value = this.reader.value;
       if (value?.status !== "ready" || !currentPreview(value.data, result.preview))
         return this.show({ kind: "conflict" }, "alert");
+      if (editor.kind === "override" && !matchesOverride(value.data, editor.draft, result.preview))
+        return this.show({ kind: "conflict" }, "alert");
       return this.show({ kind: "review", editor, edit, preview: result.preview }, "heading");
     }
     if (result.kind === "saved") {
@@ -195,6 +205,7 @@ export class SettingsCapture extends LocalSettingsSection {
     const view: View = {
       data: value.data,
       prefix: this.fieldPrefix,
+      links: captureLinks(this.settings),
       problem: this.problem,
       show: this.show,
       fail: this.fail,

@@ -1,8 +1,11 @@
 import { html, nothing } from "lit";
 import { phases, purposes } from "./api";
 import { action, card, type Screen, type View } from "./controls";
+import { deviceList, deviceView } from "./device";
 import { type Draft, describe, differences, original } from "./draft";
 import { byPurpose, cellEditor, create, editor, home } from "./editor";
+import { overrideEditor } from "./override-editor";
+import { overrideReview } from "./override-review";
 import type { Preview } from "./preview";
 
 function review(view: View, draft: Draft, preview: Preview) {
@@ -83,9 +86,13 @@ function reloadRequired(view: View, code: "conflict" | "unconfirmed") {
 
 export function screen(view: View, page: Screen) {
   switch (page.kind) {
+    case "device":
+      return deviceView(view, page.draft);
+    case "override":
+      return overrideEditor(view, page.draft);
     case "home":
     case "saved":
-      return home(view);
+      return html`${home(view)}${deviceList(view)}`;
     case "create":
       return create(view, page.name);
     case "edit":
@@ -99,6 +106,7 @@ export function screen(view: View, page: Screen) {
     case "saving":
       return html`<p role="status" data-state="saving">Saving changes…</p>`;
     case "review":
+      if (page.editor.kind === "override") return overrideReview(view, page.editor.draft, page.preview);
       return review(view, page.editor.draft, page.preview);
     case "conflict":
     case "unconfirmed":
