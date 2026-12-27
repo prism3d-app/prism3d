@@ -47,6 +47,7 @@ mod images;
 mod readings;
 #[path = "runtime/recovery.rs"]
 mod recovery;
+use recovery::PendingReply;
 
 const fn id(n: u128) -> Uuid {
     Uuid::from_u128(n)
@@ -105,6 +106,7 @@ fn event(n: u128, evidence: Evidence) -> Fact {
 #[derive(Clone, Copy)]
 enum Reply {
     Accept,
+    Paused,
     Reject,
     Lost,
     Uncertain,
@@ -132,6 +134,7 @@ struct Data {
     sessions: Mutex<Vec<Fact>>,
     mailbox: Mutex<Vec<(ActionId, Fact)>>,
     sent: Notify,
+    reply: PendingReply,
     observations: Observations,
     position: Mutex<u64>,
 }
@@ -249,6 +252,9 @@ impl Notification for Held {
             }
             self.0.0.mailbox.lock().unwrap().push((action, fact));
             self.0.0.sent.notify_one();
+            if matches!(self.1.outcome, Reply::Paused) {
+                self.0.0.reply.wait().await;
+            }
             if matches!(self.1.outcome, Reply::Lost) {
                 std::future::pending().await
             } else if matches!(self.1.outcome, Reply::Uncertain) {
@@ -373,6 +379,7 @@ impl Workshop {
             sessions: Mutex::default(),
             mailbox: Mutex::default(),
             sent: Notify::new(),
+            reply: PendingReply::default(),
             position: Mutex::default(),
         }));
         Self {

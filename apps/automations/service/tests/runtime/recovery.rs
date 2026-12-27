@@ -3,6 +3,98 @@ use automations_service::{ReceiptPage, ports::Receipts};
 use prism3d_contracts::automations_v1::{Delivery, Revision, Run};
 use sqlx::ConnectOptions;
 
+#[derive(Default)]
+pub(super) struct PendingReply {
+    started: Notify,
+    resume: Notify,
+    returned: Notify,
+}
+
+impl PendingReply {
+    pub(super) async fn wait(&self) {
+        self.started.notify_one();
+        self.resume.notified().await;
+        self.returned.notify_one();
+    }
+}
+
+impl Receipts for PendingReply {
+    fn receipt(&self, _: ActionId, _: Destination) -> Operation<'_, Option<OutcomeOfDelivery>> {
+        Box::pin(async {
+            self.wait().await;
+            Ok(Some(OutcomeOfDelivery::Delivered))
+        })
+    }
+}
+
+// Stop the real database writer after the attempt marker is durable.
+// The reply future signals and returns within one poll, so observing
+// `returned` means the owner has moved on to the blocked settlement.
+pub(super) async fn with_pending_settlement<T: std::fmt::Debug>(
+    site: &Workshop,
+    operation: impl Future<Output = T>,
+) -> T {
+    use sqlx::Connection;
+    let reply = &site.data().reply;
+    let deployment = &site.data().deployment;
+    tokio::pin!(operation);
+    tokio::select! {
+        result = &mut operation => panic!("missing request: {result:?}"),
+        () = reply.started.notified() => {}
+    }
+    assert!(deployment.try_write().is_err());
+    let Db::Sqlite(path) = &site.db else {
+        unreachable!()
+    };
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(path)
+        .connect()
+        .await
+        .unwrap();
+    let tx = conn.begin_with("BEGIN IMMEDIATE").await.unwrap();
+    reply.resume.notify_one();
+    tokio::select! {
+        result = &mut operation => panic!("settled despite writer: {result:?}"),
+        () = reply.returned.notified() => {}
+    }
+    assert!(deployment.try_write().is_err());
+    tx.rollback().await.unwrap();
+    // Settlement can yield again while loading the row or committing it.
+    let result = std::future::poll_fn(|cx| {
+        let result = operation.as_mut().poll(cx);
+        if result.is_pending() {
+            assert!(deployment.try_write().is_err());
+        }
+        result
+    })
+    .await;
+    assert!(deployment.try_write().is_ok());
+    result
+}
+
+#[tokio::test]
+async fn receipt_lookup_and_settlement_exclude_restore_until_the_outcome_is_durable() {
+    let site = Workshop::new(false).await;
+    let mut owner = site.open().await;
+    owner
+        .save(&site.admin, FIRST, None, rule(JOB))
+        .await
+        .unwrap();
+    site.data().policy.write().await.outcome = Reply::Uncertain;
+    site.job(event(91, Evidence::Job(Outcome::Finished)));
+    owner.reconcile().await.unwrap();
+    let delivered = site.mails();
+    assert_eq!(delivered.len(), 1);
+    site.data().deployment.write().await.1 = Admission::Recovery;
+    let lookup = owner.reconcile_receipts(&site.data().reply, None);
+    assert_eq!(with_pending_settlement(&site, lookup).await, Ok(end(1, 0)));
+    drop(owner);
+    let restarted = site.open().await;
+    let run = restarted.history(&site.admin, FIRST).await.unwrap()[0];
+    assert_eq!(run.delivery.unwrap().outcome, OutcomeOfDelivery::Delivered);
+    assert_eq!(site.mails(), delivered);
+}
+
 struct Ledger(Vec<(ActionId, Destination, OutcomeOfDelivery)>);
 
 impl Receipts for Ledger {

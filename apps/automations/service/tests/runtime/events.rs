@@ -170,6 +170,30 @@ async fn cancellation_after_the_external_effect_leaves_an_uncertain_receipt_not_
 }
 
 #[tokio::test]
+async fn deployment_cannot_change_between_a_successful_send_and_its_final_commit() {
+    let site = Workshop::new(false).await;
+    let owner = site.open().await;
+    owner
+        .save(&site.admin, FIRST, None, rule(JOB))
+        .await
+        .unwrap();
+    site.data().policy.write().await.outcome = Reply::Paused;
+    let finished = event(27, Evidence::Job(Outcome::Finished));
+    site.job(finished);
+    assert_eq!(
+        recovery::with_pending_settlement(&site, owner.reconcile()).await,
+        Ok(None)
+    );
+    drop(owner);
+    let restarted = site.open().await;
+    let delivery = restarted.history(&site.admin, FIRST).await.unwrap()[0]
+        .delivery
+        .unwrap();
+    assert_eq!(delivery.outcome, OutcomeOfDelivery::Delivered);
+    assert_eq!(site.mails(), [(delivery.action, finished)]);
+}
+
+#[tokio::test]
 async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
     let site = Workshop::new(false).await;
     let owner = site.open().await;

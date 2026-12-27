@@ -386,25 +386,23 @@ async fn empty_owner_participates_and_restored_timer_cannot_use_a_revoked_grant(
         drop(owner);
         site.data().policy.write().await.authority.grant = GrantRevision(id(35));
         let restored = copy(&site, captured).await;
-        let diverged = History {
-            timeline: id(36).into(),
-            ..history()
+        // Deployment approves this mount. Only the restored database can
+        // tell us that its own timeline does not match the proposed one.
+        let diverged = Mount {
+            history: History {
+                timeline: id(36).into(),
+                ..history()
+            },
+            ..recovered()
         };
-        *site.data().deployment.write().await = (recovered(), Admission::Recovery);
+        *site.data().deployment.write().await = (diverged, Admission::Recovery);
         assert!(matches!(
-            restored
-                .open(
-                    &site.host,
-                    Mount {
-                        history: diverged,
-                        ..recovered()
-                    }
-                )
-                .await,
+            restored.open(&site.host, diverged).await,
             Err(StartError::Diverged)
         ));
         // Inspect only under the fixture's original history, with the current
         // Host grant. The image is not an installation recovery decision.
+        *site.data().deployment.write().await = (recovered(), Admission::Recovery);
         let reader = restored.open(&site.host, recovered()).await.unwrap();
         assert_eq!(
             reader.list(&site.admin).await.unwrap()[0].deadline,
