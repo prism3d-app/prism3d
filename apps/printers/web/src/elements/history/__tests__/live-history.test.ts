@@ -21,7 +21,7 @@ test.each([
   expect(view.screen.queryByRole("img")).toBeNull();
 });
 
-test("a sampled event updates only the named printer's open graphs on the shared stream", async () => {
+test("sampled refreshes only the named printer's graphs, while reset refreshes all open graphs", async () => {
   let sampled = 60;
   const host = fixture(() => historyReply({ stats: tally(sampled) }));
   const bed = host.mount();
@@ -36,6 +36,14 @@ test("a sampled event updates only the named printer's open graphs on the shared
   expect(bed.stats()[0]).toBe("70°");
   expect(fan.stats()[0]).toBe("70%");
   expect(other.stats()[0]).toBe("60°");
+
+  sampled = 80;
+  stream.dispatchEvent(new MessageEvent("reset", { data: "{}" }));
+  await settle();
+  expect(bed.stats()[0]).toBe("80°");
+  expect(fan.stats()[0]).toBe("80%");
+  expect(other.stats()[0]).toBe("80°");
+
   bed.panel.remove();
   fan.panel.remove();
   expect(stream.closed).toBe(false);

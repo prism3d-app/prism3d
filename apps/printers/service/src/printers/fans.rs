@@ -76,11 +76,13 @@ mod tests {
     fn fans() -> Vec<Fan> {
         vec![
             Fan {
+                channel: None,
                 label: "Part".to_string(),
                 percent: 0.0,
                 id: Some("fan".to_string()),
             },
             Fan {
+                channel: None,
                 label: "Hotend".to_string(),
                 percent: 100.0,
                 id: None,

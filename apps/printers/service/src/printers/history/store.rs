@@ -1,13 +1,12 @@
 //! Persist a sampling batch for the current printer connection only.
 
 use chrono::{DateTime, Utc};
-use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
+use sea_query::{Expr, ExprTrait, JoinType, OnConflict, Order, Query};
 use uuid::Uuid;
 
-use super::{KEPT, Point, Sample};
+use super::{ActiveJob, KEPT, Point, Sample};
 use crate::database::{Pool, Transaction, query_pool, query_tx};
-use crate::postgres::is_not_distinct_from;
-use crate::printers::store::Connection;
+use crate::printers::store::{Connection, lock_binding};
 
 /// Deletes a printer's samples, as when it is pointed at what may be another machine: in the same
 /// transaction as that edit, after it. Its old session keeps nothing after, as `keep` waits on the
@@ -26,93 +25,20 @@ pub async fn keep(pool: &Pool, printer: &Connection, sample: Option<Sample>) {
     let Some(sample) = sample else {
         return;
     };
-    let id = printer.id;
-    let at = sample.at;
-    let kept = keep_samples(pool, printer, sample).await;
-    let pruned = prune(pool, id, at).await;
-    if let Err(error) = kept.and(pruned) {
-        tracing::warn!(printer = %id, %error, "readings were not kept");
+    if let Err(error) = keep_samples(pool, printer, sample).await {
+        tracing::warn!(printer = %printer.id, %error, "readings were not kept");
     }
-}
-
-async fn prune(pool: &Pool, id: Uuid, at: i64) -> sqlx::Result<()> {
-    let statement = Query::delete()
-        .from_table("readings")
-        .and_where(Expr::col("printer_id").eq(id))
-        .and_where(Expr::col("at").lt(timestamp(at - KEPT)?))
-        .take();
-    query_pool!(pool, statement, query_with, execute).map(|_| ())
 }
 
 async fn keep_samples(pool: &Pool, printer: &Connection, sample: Sample) -> sqlx::Result<()> {
-    if sample.readings.is_empty() {
-        return Ok(());
-    }
-    match pool {
-        Pool::Postgres(pool) => keep_postgres(pool, printer, sample).await,
-        Pool::Sqlite(_) => keep_sqlite(pool, printer, sample).await,
-    }
-}
-
-async fn keep_postgres(
-    pool: &sqlx::PgPool,
-    printer: &Connection,
-    sample: Sample,
-) -> sqlx::Result<()> {
-    let (series, rest): (Vec<String>, Vec<(f64, Option<f64>)>) = sample
-        .readings
-        .into_iter()
-        .map(|(key, value, target)| (key, (value, target)))
-        .unzip();
-    let (values, targets): (Vec<f64>, Vec<Option<f64>>) = rest.into_iter().unzip();
-    // PostgreSQL's multi-array unnest zips names, values and nullable targets into one batch.
-    // Keep its connection check and row lock in that statement: an edit's `clear` either
-    // removes this write, or this write waits and sees the new connection.
-    // ast-grep-ignore: owner-handwritten-query
-    sqlx::query(
-        "insert into readings (printer_id, at, series, value, target)
-         select $1, to_timestamp($2::int8), series, value, target
-         from unnest($3::text[], $4::float8[], $5::float8[]) as sample (series, value, target)
-         where exists (select 1 from printers where id = $1 and address = $6
-                       and access_token is not distinct from $7 and serial is not distinct from $8
-                       for share)
-         on conflict do nothing",
-    )
-    .bind(printer.id)
-    .bind(sample.at)
-    .bind(&series)
-    .bind(&values)
-    .bind(&targets)
-    .bind(&printer.address)
-    .bind(&printer.token)
-    .bind(&printer.serial)
-    .execute(pool)
-    .await?;
-    Ok(())
-}
-
-async fn keep_sqlite(pool: &Pool, printer: &Connection, sample: Sample) -> sqlx::Result<()> {
-    let at = timestamp(sample.at)?;
-    // The writer reservation precedes the connection check. A concurrent
-    // edit either clears this batch or finishes before we check the binding.
+    // Reserve the SQLite writer or hold the PostgreSQL binding through
+    // both operations. Even an expiry-only poll can arrive after replacement.
     let mut tx = pool.begin().await?;
-    let current = Query::select()
-        .expr(1)
-        .from("printers")
-        .and_where(Expr::col("id").eq(printer.id))
-        .and_where(Expr::col("address").eq(&printer.address))
-        .and_where(is_not_distinct_from(
-            Expr::col("access_token"),
-            printer.token.as_deref(),
-        ))
-        .and_where(is_not_distinct_from(
-            Expr::col("serial"),
-            printer.serial.as_deref(),
-        ))
-        .take();
-    let matches = Query::select().expr(Expr::exists(current)).take();
-    let current: bool = query_tx!(&mut tx, matches, query_scalar_with, fetch_one)?;
-    if current {
+    if !lock_binding(&mut tx, printer).await? {
+        return tx.rollback().await;
+    }
+    let at = timestamp(sample.at)?;
+    if !sample.readings.is_empty() {
         let mut insert = Query::insert();
         insert
             .into_table("readings")
@@ -131,6 +57,12 @@ async fn keep_sqlite(pool: &Pool, printer: &Connection, sample: Sample) -> sqlx:
         }
         query_tx!(&mut tx, insert, query_with, execute)?;
     }
+    let prune = Query::delete()
+        .from_table("readings")
+        .and_where(Expr::col("printer_id").eq(printer.id))
+        .and_where(Expr::col("at").lt(timestamp(sample.at - KEPT)?))
+        .take();
+    query_tx!(&mut tx, prune, query_with, execute)?;
     tx.commit().await
 }
 
@@ -147,16 +79,35 @@ fn epoch_seconds(at: DateTime<Utc>) -> i64 {
 }
 
 /// When the printer's open job was first seen, which outlasts a restart of the service.
-pub(super) async fn open_job_start(pool: &Pool, id: Uuid) -> sqlx::Result<Option<i64>> {
+pub(super) async fn open_job_start(
+    pool: &Pool,
+    id: Uuid,
+    job: &ActiveJob,
+) -> sqlx::Result<Option<i64>> {
     let statement = Query::select()
-        .column("started_at")
+        .columns([
+            ("jobs", "started_at"),
+            ("jobs", "printer_job_id"),
+            ("jobs", "name"),
+        ])
         .from("jobs")
-        .and_where(Expr::col("printer_id").eq(id))
-        .and_where(Expr::col("ended_at").is_null())
+        .join(
+            JoinType::InnerJoin,
+            "printers",
+            Expr::col(("jobs", "printer_id")).equals(("printers", "id")),
+        )
+        .and_where(Expr::col(("jobs", "printer_id")).eq(id))
+        .and_where(
+            Expr::col(("jobs", "observed_binding")).equals(("printers", "connection_revision")),
+        )
+        .and_where(Expr::col(("jobs", "ended_at")).is_null())
         .take();
-    let at: Option<DateTime<Utc>> =
-        query_pool!(pool, statement, query_scalar_with, fetch_optional)?;
-    Ok(at.map(epoch_seconds))
+    let row: Option<(DateTime<Utc>, Option<String>, Option<String>)> =
+        query_pool!(pool, statement, query_as_with, fetch_optional)?;
+    Ok(row.and_then(|(at, native, name)| {
+        job.matches(native.as_deref(), name.as_deref())
+            .then(|| epoch_seconds(at))
+    }))
 }
 
 pub(super) async fn samples(

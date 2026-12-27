@@ -4,6 +4,9 @@
 mod digest;
 mod readings;
 
+#[cfg(test)]
+pub(super) use readings::parse_status;
+
 /// Prusa printers show the password for this Digest user as the API key.
 pub(super) const DIGEST_USER: &str = "maker";
 

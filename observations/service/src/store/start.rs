@@ -9,7 +9,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{ConnectOptions, Connection, migrate::Migrator};
 use uuid::Uuid;
 
-use super::{INPUTS, Pool, RETENTION, SAMPLES, SERIES, SOURCES, STREAMS, Store};
+use super::{INPUTS, POLICY, Pool, RETENTION, SAMPLES, SERIES, SOURCES, STREAMS, Store, WINDOWS};
 
 const OWNER: &str = "observation_owner";
 const TABLES: &[&str] = &[
@@ -21,6 +21,8 @@ const TABLES: &[&str] = &[
     STREAMS,
     INPUTS,
     RETENTION,
+    POLICY,
+    WINDOWS,
 ];
 static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
@@ -66,8 +68,9 @@ fn layout(names: Vec<(String,)>) -> Result<Layout, StartError> {
         .filter(|table| !names.iter().any(|(name,)| name == table))
         .collect();
     match missing.as_slice() {
-        [STREAMS, INPUTS, RETENTION] => Ok(Layout::Upgrade(1)),
-        [RETENTION] => Ok(Layout::Upgrade(2)),
+        [STREAMS, INPUTS, RETENTION, POLICY, WINDOWS] => Ok(Layout::Upgrade(1)),
+        [RETENTION, POLICY, WINDOWS] => Ok(Layout::Upgrade(2)),
+        [POLICY, WINDOWS] => Ok(Layout::Upgrade(3)),
         _ => Err(StartError::DifferentHistory),
     }
 }

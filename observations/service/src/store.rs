@@ -21,6 +21,15 @@ type Pool = Backend<sqlx::SqlitePool, sqlx::PgPool>;
 type Transaction =
     Backend<sqlx::Transaction<'static, sqlx::Sqlite>, sqlx::Transaction<'static, sqlx::Postgres>>;
 
+impl Transaction {
+    async fn commit(self) -> Result<(), sqlx::Error> {
+        match self {
+            Self::Sqlite(tx) => tx.commit().await,
+            Self::Postgres(tx) => tx.commit().await,
+        }
+    }
+}
+
 macro_rules! with_backend {
     ($backend:expr, |$handle:pat_param, $builder:ident| $body:block) => {
         match $backend {
@@ -112,8 +121,11 @@ impl Store {
     }
 }
 
+mod coverage;
 mod dryer;
+pub(crate) mod policy;
 mod read;
+mod reclaim;
 mod record;
 mod retention;
 mod start;
@@ -127,6 +139,8 @@ const SAMPLES: &str = "observations";
 const STREAMS: &str = "dryer_streams";
 const INPUTS: &str = "dryer_inputs";
 const RETENTION: &str = "graph_retention";
+const POLICY: &str = "capture_policy";
+const WINDOWS: &str = "capture_windows";
 
 fn capability(kind: Capability) -> &'static str {
     match kind {
@@ -139,8 +153,12 @@ fn capability(kind: Capability) -> &'static str {
 }
 
 fn series_row(series: Series) -> SelectStatement {
+    series_rows(SERIES, series)
+}
+
+fn series_rows(table: &'static str, series: Series) -> SelectStatement {
     Query::select()
-        .from(SERIES)
+        .from(table)
         .and_where(Expr::col("source").eq(Uuid::from(series.source)))
         .and_where(Expr::col("generation").eq(Uuid::from(series.generation)))
         .and_where(Expr::col("device").eq(Uuid::from(series.device)))
@@ -155,18 +173,31 @@ struct Journal {
     floor: i64,
     retained: i64,
     last: i64,
+    // Paired dryer journals never release receipts.
+    #[sqlx(default)]
+    reclaimed: i64,
 }
 
 impl Journal {
     // Positions are positive and unique within a series. Count and maximum
     // together prove that no receipt in the expected prefix is missing.
     fn complete_through(&self, expected: i64) -> bool {
-        self.retained == expected && self.last == expected
+        if self.reclaimed == 0 {
+            return self.retained == expected && self.last == expected;
+        }
+        // Only replay can discount exact, committed graph-only deletions.
+        // An append checks tail - 1 and must still prove an intact prefix.
+        expected == self.tail
+            && self.last <= expected
+            && self.retained.checked_add(self.reclaimed) == Some(expected)
     }
 }
 
 fn totals(series: Series) -> SelectStatement {
-    journal_totals(series_row(series), SAMPLES, "series_id")
+    let counts = series_row(series).column("reclaimed").take();
+    journal_totals(counts, SAMPLES, "series_id")
+        .expr_as(Expr::col("reclaimed").max().if_null(0_i64), "reclaimed")
+        .take()
 }
 
 fn journal_totals(

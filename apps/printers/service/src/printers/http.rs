@@ -6,11 +6,13 @@
 
 mod bambu_setup;
 mod creation;
+mod graphs;
+#[cfg(test)]
+mod handoff_tests;
 
 use axum::Json;
 use axum::Router;
 use axum::extract::Path;
-use axum::extract::Query;
 use axum::extract::State;
 use axum::http::header;
 use axum::http::{HeaderMap, StatusCode};
@@ -58,39 +60,13 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/api/printers/{id}/controls", post(controls::send))
         .merge(recovery::routes())
-        .route("/api/printers/{id}/history", get(history))
+        .route("/api/printers/{id}/history", get(graphs::history))
         .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
         .merge(super::plate_check::routes())
         .route("/api/printer-models", get(printer_models))
         .merge(camera::routes())
         .merge(plate_image::routes())
         .merge(finish_photo::routes())
-}
-
-#[derive(Deserialize)]
-struct HistoryQuery {
-    /// A toolhead's label, `nozzle`, `bed`, `chamber`, or `fan:` and a fan's label.
-    series: String,
-    range: history::Range,
-}
-
-/// One series' sampled readings, for a panel's graph.
-async fn history(
-    State(state): State<AppState>,
-    Path(id): Path<Uuid>,
-    Query(query): Query<HistoryQuery>,
-) -> ApiResult<Json<history::View>> {
-    if !state.sessions.is_watching(id) {
-        return Err(ApiError::Status(StatusCode::NOT_FOUND));
-    }
-    let now = super::history::unix_now();
-    let view = state
-        .sessions
-        .history()
-        .series(&state.pool, id, &query.series, query.range, now)
-        .await
-        .map_err(internal("printer history"))?;
-    Ok(Json(view))
 }
 
 type PrinterList = (
@@ -307,11 +283,17 @@ async fn apply_edit(
     changes: store::Changes<'_>,
     connection: &store::Connection,
 ) -> ApiResult<()> {
-    let _gate = state.sessions.configuration().lock().await;
     let restart_as = changes.restart_as;
+    let _history = if restart_as.is_some() {
+        Some(state.sessions.history_fence(id).await)
+    } else {
+        None
+    };
+    let _gate = state.sessions.configuration().lock().await;
     let reconnect = changes.reconnect;
     let (tx, _grant) = state.admin_write(headers).await?;
-    if !save(tx, id, changes).await? {
+    let history = state.sessions.history();
+    if !save(tx, id, changes, history).await? {
         let exists = store::connection(&state.pool, id)
             .await
             .map_err(internal("printer lookup"))?
@@ -332,6 +314,7 @@ async fn apply_edit(
     };
     let (http, pool) = (state.http.clone(), state.pool.clone());
     state.sessions.restart(http, pool, connection, reconnect);
+    history.binding_changed(id, revision);
     Ok(())
 }
 
@@ -341,6 +324,7 @@ async fn save(
     mut tx: crate::database::Transaction<'_>,
     id: Uuid,
     mut changes: store::Changes<'_>,
+    history: &history::History,
 ) -> ApiResult<bool> {
     let reconnect = changes.reconnect;
     let camera = changes.camera.take();
@@ -357,9 +341,11 @@ async fn save(
         super::materials::retire(&mut tx, id)
             .await
             .map_err(internal("printer material history"))?;
-        history::clear(&mut tx, id)
-            .await
-            .map_err(internal("printer history"))?;
+        if history.observed().is_none() {
+            history::clear(&mut tx, id)
+                .await
+                .map_err(internal("printer history"))?;
+        }
     }
     tx.commit().await.map_err(internal("printer update"))?;
     Ok(saved)
@@ -371,6 +357,7 @@ async fn remove(
     Path(id): Path<Uuid>,
     headers: HeaderMap,
 ) -> ApiResult<StatusCode> {
+    let _history = state.sessions.history_fence(id).await;
     let _gate = state.sessions.configuration().lock().await;
     let (tx, _grant) = state.admin_write(&headers).await?;
     let removed = store::remove(tx, id)
@@ -379,6 +366,7 @@ async fn remove(
     match removed {
         store::Removed::Yes => {
             state.sessions.stop(id);
+            state.sessions.history().removed();
             state.sessions.material_changed();
             Ok(StatusCode::NO_CONTENT)
         }

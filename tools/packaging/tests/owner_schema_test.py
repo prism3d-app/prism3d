@@ -35,11 +35,19 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_the_clip_tiering_migration(self) -> None:
+    def test_machines_requires_the_history_bindings_migration(self) -> None:
         checksum = "a" * 96
-        old = f"1|t|{checksum}\n2|t|{checksum}\n3|t|{checksum}\n4|t|{checksum}\n"
+        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 6))
         self.assertEqual(check_history("machines", old), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", old + f"5|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", old + f"6|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", old + f"6|f|{checksum}\n"), [Problem(Rule.HISTORY, "machines")])
+
+    def test_machines_requires_the_history_bindings_table(self) -> None:
+        before = OWNER_TABLES["machines"] - {"printer_history_bindings"}
+        self.assertEqual(
+            check_schema("machines", "\n".join(before | {HISTORY})),
+            [Problem(Rule.SCHEMA, "machines: missing ['printer_history_bindings'], unexpected []")],
+        )
 
     def test_host_requires_the_snapshot_journal(self) -> None:
         checksum = "a" * 96

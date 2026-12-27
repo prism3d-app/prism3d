@@ -89,12 +89,24 @@ impl Changes {
         let nudges = sessions.nudges();
         let mut changes = Self::default();
         let source = Source {
-            pool,
+            pool: pool.clone(),
             filaments,
             sessions,
         };
         let cursor = journal::last_position(&source.pool).await?;
-        let watch = tokio::spawn(journal::watch(source, changes.clone(), cursor, nudges));
+        let history = source.sessions.history().clone();
+        let samples = history.observed().map(|owner| owner.subscribe());
+        let relay = journal::watch(source, changes.clone(), cursor, nudges, samples);
+        let watch = tokio::spawn(async move {
+            if let Some(owner) = history.observed() {
+                tokio::select! {
+                    () = owner.maintain(&pool) => (),
+                    () = relay => (),
+                }
+            } else {
+                relay.await;
+            }
+        });
         changes.task = Some(Arc::new(RelayTask(watch)));
         Ok(changes)
     }
