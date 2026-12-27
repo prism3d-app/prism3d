@@ -1,4 +1,5 @@
 import type { InstalledApp } from "@prism3d/shared/runtime";
+import { followedLink } from "../../../../../../shared/web/src/links";
 import { settingsHref } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
 
@@ -87,21 +88,8 @@ export function localSettingsAddress(view: Window, ingressPath: string, href: st
 }
 
 export function followSettingsLink(event: MouseEvent, navigate: (href: string) => boolean) {
-  if (!plainActivation(event)) return;
-  const anchor = ownWindowAnchor(event.target);
+  const anchor = followedLink(event);
   if (anchor && navigate(anchor.href)) event.preventDefault();
-}
-
-function plainActivation(event: MouseEvent) {
-  const modified = [event.metaKey, event.ctrlKey, event.shiftKey, event.altKey].some(Boolean);
-  return !event.defaultPrevented && event.button === 0 && !modified;
-}
-
-function ownWindowAnchor(target: EventTarget | null) {
-  const anchor = target instanceof Element ? target.closest("a[href]") : null;
-  if (!(anchor instanceof HTMLAnchorElement) || anchor.hasAttribute("download")) return undefined;
-  if (anchor.target && anchor.target !== "_self") return;
-  return anchor;
 }
 
 export function categoryOfFocus(root: HTMLElement) {

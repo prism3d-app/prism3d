@@ -67,7 +67,7 @@ CAD and Slicer are two apps, in every release that includes Projects. [CAD](0033
 
 ### One worker per open model session
 
-**Moving between apps does not load a new document.** The shell changes the page layout and keeps the address, history and deep links correct. Today the sidebar links load a new document; [#1117](https://github.com/prism3d-app/prism3d/issues/1117) changes that. Leaving a page releases its subscriptions, feeds and timers.
+**Moving between apps does not load a new document.** The shell changes the page layout and keeps the address, history and deep links correct. It opens a plain click on any link to an installed page, and Back or Forward between sections. Every other address goes to the server, including one that needs sign-in. A page handles moves within its own section. Leaving a page releases its subscriptions, feeds and timers.
 
 The app that opens a model owns its session. The shell holds the session while the person is in another section, so an open design and its [agent](0033-browser-cad.md#working-with-an-agent) keep running, and it shows that work is in progress. It opens a dedicated module worker on demand and lends the same session handle to the viewport, object list, toolbar and other elements that need that model. Their rich input is a handle, not the worker, a copy of the scene, or an engine implementation. The worker owns the model and serializes commands that change it. The session closes when the model closes, not when its page is left. Signing out, switching profile or losing access also closes it. The app then terminates the worker and discards any pending results. Route layouts place elements; they don't fetch geometry or keep the model in sync.
 

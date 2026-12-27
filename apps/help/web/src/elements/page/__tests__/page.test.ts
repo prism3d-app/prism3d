@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime, type InstalledApp } from "@prism3d/shared/runtime";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { fakeApi, resetFakeApi } from "../../../../../../../shared/web/__tests__/fake-api";
+import { openedLinks } from "../../../../../../../shared/web/__tests__/opened-links";
 import { convertHelpPage } from "../../../../../../../shared/web/src/help/convert";
 import { element } from "../page";
 
@@ -72,6 +73,7 @@ test("General appears first and page titles follow the manifest, not alphabetica
 });
 
 test("body search is local, independent of failed groups and opens a result by keyboard", async () => {
+  using links = openedLinks();
   const api = fakeApi({ [generalIndex]: { status: 503 }, [filamentIndex]: { body: [spools, places] } });
   const { view } = await open([general, filament]);
   await view.findByRole("alert");
@@ -80,12 +82,12 @@ test("body search is local, independent of failed groups and opens a result by k
   const match = await view.findByRole("link", { name: "Places · Filament" });
   expect(match.getAttribute("href")).toBe("/help/filament/places");
   fireEvent.keyDown(box, { key: "Enter" });
-  expect(api.navigations()).toEqual(["/help/filament/places"]);
+  expect(links.hrefs).toEqual(["/help/filament/places"]);
   api.route(generalIndex, { body: [{ ...start, title: "Shelf" }] });
   fireEvent.click(view.getByRole("button"));
   await view.findByRole("link", { name: "Shelf · General" });
   fireEvent.keyDown(box, { key: "Enter" });
-  expect(api.navigations()).toEqual(["/help/filament/places", "/help/help/start"]);
+  expect(links.hrefs).toEqual(["/help/filament/places", "/help/help/start"]);
   fireEvent.input(box, { target: { value: "" } });
   await view.findByRole("region", { name: "Filament" });
 });

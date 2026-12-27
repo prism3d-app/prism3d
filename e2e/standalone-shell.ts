@@ -2,6 +2,7 @@ import { expect, type Page } from "@playwright/test";
 import { bambuOrderEmail } from "./invoice-files";
 import { absentSensorRoute, assistant } from "./place-sensors";
 import { releaseManifest } from "./release-document";
+import { samePage } from "./same-page";
 import { checkSettingsGuides } from "./settings-guides";
 
 const desktop = { width: 1280, height: 900 };
@@ -119,8 +120,10 @@ export async function adminSettings(page: Page) {
   await page.getByRole("link", { name: "Places", exact: true }).click();
   await expect(page.getByRole("region", { name: "Holding" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Printers" })).toHaveCount(0);
+  const same = samePage(page);
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
+  same();
   await checkSettingsGuides(page);
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace)$/ })).toHaveCount(0);
