@@ -323,6 +323,14 @@ async fn verify(w: &Workshop, archives: &Archives<'_>, run: &Run, other: Termina
         Err(ReadError::Access(IdentityError::NotAdmitted))
     );
     let (fresh, _) = member(w).await;
+    // Check both sides before changing the binding: a stale connection alone
+    // would deny access, and could hide a missing tombstone or lost job.
+    archives.expire(archive.into()).await.unwrap();
+    assert_eq!(reader.read(&fresh, request).await, Err(ReadError::Expired));
+    assert_eq!(
+        owner.confirm(terminal.attempt, "bed").await.unwrap(),
+        Some(terminal)
+    );
     binding_loss(w, &access, &fresh, request).await;
 }
 

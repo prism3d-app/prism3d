@@ -61,4 +61,5 @@ selected engine. Host uses its disposable PostgreSQL fixture. The test
 reprovisions after recorder restart and expects interrupted coverage even
 when the original readings survive. It checks the published data after graph
 pruning and reopening Storage, Host revocation and loss of the original
-binding. It does not activate live sealing, an installed release or a UI.
+binding. Expiry must refuse the archive read without changing the recorded
+job. The test does not activate live sealing, an installed release or a UI.
