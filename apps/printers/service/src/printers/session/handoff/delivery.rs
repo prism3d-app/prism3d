@@ -2,6 +2,7 @@
 //! without the fence, then verify it under the same fence as binding edits.
 
 use std::sync::{Arc, Mutex, Weak};
+use std::time::Duration;
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
@@ -19,7 +20,7 @@ use crate::{database::Pool, printers::store};
 
 pub(super) struct Delivery {
     session: PollSession,
-    owner: Arc<Observed>,
+    pub(super) owner: Arc<Observed>,
     pool: Pool,
     offered: Mutex<Offered>,
     // Only the writer holds the sender. Its exit also wakes blocked readers.
@@ -43,11 +44,17 @@ impl Delivery {
         pool: Pool,
         completed: watch::Receiver<u64>,
     ) -> Arc<Self> {
+        // Reject overlap with any earlier writer even if this host's clock
+        // moved backward. Include rejected and still-queued polls.
+        let offered = Offered {
+            last_loss: owner.offered_through(),
+            ..Offered::default()
+        };
         Arc::new(Self {
             session: Uuid::new_v4().into(),
             owner,
             pool,
-            offered: Mutex::default(),
+            offered: Mutex::new(offered),
             completed,
         })
     }
@@ -150,6 +157,13 @@ impl PollDelivery for Sessions {
         destination: Arc<dyn PrinterGraphs>,
         from: DateTime<Utc>,
     ) -> Reply<'_, PollReceipt, WriteError> {
-        Box::pin(self.settled(target, destination, from))
+        // Bound the release's wait, including the fence and saved-binding
+        // read. A timeout must never cancel the independently owned commit.
+        const SETTLEMENT: Duration = Duration::from_secs(30);
+        Box::pin(async move {
+            tokio::time::timeout(SETTLEMENT, self.settled(target, destination, from))
+                .await
+                .map_err(|_elapsed| WriteError::Unavailable)?
+        })
     }
 }

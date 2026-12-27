@@ -100,6 +100,11 @@ including its requested prefix. A later window may proceed. A recorded
 outage is not a delivery failure. The current task can attest only from
 its first poll. A replacement cannot finish the original selection or
 attest a prefix reaching into its predecessor, even at the same revision.
+To cover a host clock rollback, new tasks also refuse windows starting
+at or before the latest poll time already seen by this Machines history
+owner. This conservative cutoff includes other printers on the same clock.
+Each settlement waits at most 30 seconds; a timeout refuses the selection
+without cancelling the writer or its admitted commit.
 
 If a poll crosses provisioning, retry `provision_print` with the original
 `PrintStart` facts; there is no handle yet. If it crosses sealing, retry

@@ -22,6 +22,9 @@ use crate::{database::Pool, printers::store::Connection};
 pub(in crate::printers) struct Observed {
     pub(super) issuer: HistoryIssuer,
     pub(super) port: Arc<dyn PrinterGraphs>,
+    // All pollers timestamp on this host. Keep one high-water mark across
+    // stop/resume, without retaining a directory of retired machines.
+    clock: std::sync::Mutex<Option<DateTime<Utc>>>,
     samples: broadcast::Sender<(Uuid, Uuid)>,
     cleanup: Notify,
 }
@@ -58,6 +61,7 @@ impl History {
             observed: Some(Arc::new(Observed {
                 issuer,
                 port,
+                clock: std::sync::Mutex::default(),
                 // Match the fleet relay's bounded capacity. Lag means reset.
                 samples: broadcast::channel(64).0,
                 cleanup: Notify::new(),
@@ -81,6 +85,15 @@ impl History {
 }
 
 impl Observed {
+    pub(in crate::printers) fn offered_through(&self) -> Option<DateTime<Utc>> {
+        *self.clock.lock().expect("printer poll clock")
+    }
+
+    pub(in crate::printers) fn note_offer(&self, at: DateTime<Utc>) {
+        let mut high = self.clock.lock().expect("printer poll clock");
+        *high = (*high).max(Some(at));
+    }
+
     pub(in crate::printers) fn delivers_to(&self, port: &Arc<dyn PrinterGraphs>) -> bool {
         Arc::ptr_eq(&self.port, port)
     }

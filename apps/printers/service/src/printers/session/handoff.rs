@@ -43,6 +43,7 @@ struct Writer {
 pub(super) struct Queue {
     sender: mpsc::Sender<Poll>,
     delivery: Arc<Delivery>,
+    tasks: Tasks,
     // Wake even a writer waiting behind an earlier session of the same printer.
     _stop: oneshot::Sender<()>,
 }
@@ -51,6 +52,15 @@ impl Queue {
     /// Refuse the newest whole poll on overflow. Never wait, reorder the
     /// accepted polls or manufacture an outage to stand in for a lost poll.
     pub(super) fn offer(&self, id: Uuid, poll: Poll) {
+        // Order this timestamp with replacement even if the task was
+        // stopped during normalization, before the queue could accept it.
+        {
+            let tasks = self.tasks.lock().expect("printer sessions");
+            if !Session::is_current(&tasks, id) {
+                return;
+            }
+            self.delivery.owner.note_offer(poll.at);
+        }
         if let Err(error) = self.delivery.offer(&self.sender, poll) {
             tracing::warn!(printer = %id, %error, "printer history poll dropped");
         }
@@ -105,6 +115,7 @@ impl Workers {
         Queue {
             sender,
             delivery,
+            tasks: session.tasks.clone(),
             _stop: stop,
         }
     }

@@ -363,6 +363,54 @@ async fn a_resumed_writer_cannot_vouch_for_a_prefix_that_reaches_a_previous_loss
 }
 
 #[tokio::test]
+async fn a_settlement_deadline_does_not_cancel_the_admitted_poll() {
+    let mut f = Fixture::new().await;
+    let first = f.next(f.connection.revision, 40.0).await;
+    let from = first.input.at;
+    let sessions = f.state.sessions.clone();
+    tokio::time::pause();
+    let mut receipt = sessions.settle(f.target(), f.port.clone(), from);
+    assert!(futures::poll!(&mut receipt).is_pending());
+    tokio::time::advance(Duration::from_secs(31)).await;
+    assert_eq!(
+        futures::poll!(&mut receipt),
+        std::task::Poll::Ready(Err(WriteError::Unavailable))
+    );
+    tokio::time::resume();
+    first.visible();
+    assert_eq!(f.delivered(from).await.unwrap().delivered, 1);
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn a_clock_rollback_cannot_hide_a_predecessors_uncertain_delivery() {
+    let mut f = Fixture::new().await;
+    let revision = f.connection.revision;
+    let lost = f.next(revision, 40.0).await;
+    let previous = lost.input.at + chrono::TimeDelta::days(1);
+    // Simulate the last offer just before the host clock stepped back.
+    let sessions = f.state.sessions.clone();
+    let owner = sessions.history().observed().unwrap();
+    assert_eq!(owner.offered_through(), Some(lost.input.at));
+    owner.note_offer(previous);
+    drop(lost.commit);
+    f.stop().await;
+    sessions.watch(
+        reqwest::Client::new(),
+        f.state.pool.clone(),
+        f.connection.clone(),
+        None,
+    );
+    let resumed = f.next(revision, 40.0).await;
+    let current = resumed.input.at;
+    resumed.visible();
+    assert_eq!(owner.offered_through(), Some(previous));
+    assert_eq!(f.delivered(current).await, Err(WriteError::Conflict));
+    assert_eq!(f.delivered(previous).await, Err(WriteError::Conflict));
+    f.stop().await;
+}
+
+#[tokio::test]
 async fn a_nonempty_poll_can_settle_without_a_graph_change() {
     let mut f = Fixture::new().await;
     let revision = f.connection.revision;
