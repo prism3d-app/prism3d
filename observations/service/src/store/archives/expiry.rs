@@ -2,36 +2,62 @@
 //! later, including on a new process with a fresh grant.
 
 use chrono::{DateTime, Utc};
-use sea_query::{Expr, ExprTrait, Order, Query};
+use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{ARCHIVES, ArchiveError, Mode, Published, Store, find};
-use crate::store::read;
+use crate::store::{Transaction, read};
+
+fn outstanding(expired: bool) -> SelectStatement {
+    Query::select()
+        .from(ARCHIVES)
+        .and_where(Expr::col("objects").is_not_null())
+        .and_where(Expr::col("release_confirmed").eq(false))
+        .and_where(Expr::col("expired").eq(expired))
+        .take()
+}
+
+// Move this obligation behind the other outstanding releases before I/O.
+// A lost reply, cancellation or restart must not reset the retry order.
+// Concurrent turns may tie; the archive ID breaks ties, not wall time.
+async fn rotate(tx: &mut Transaction, id: Uuid) -> Result<(), ArchiveError> {
+    let tail = outstanding(true)
+        .expr(Expr::col("release_turn").max().if_null(0_i64))
+        .take();
+    let (last,): (i64,) = with_backend!(tx, |conn, builder| {
+        fetch!(*conn, builder, tail, fetch_one)
+    });
+    let turn = last.checked_add(1).ok_or(ArchiveError::Invalid)?;
+    let advance = Query::update()
+        .table(ARCHIVES)
+        .value("release_turn", turn)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("release_confirmed").eq(false))
+        .take();
+    with_backend!(tx, |conn, builder| { execute!(*conn, builder, advance) });
+    Ok(())
+}
 
 impl Store {
     // Prefer new due links so that a failed release cannot keep other
-    // archives readable. Each lookup uses the same partial index.
+    // archives readable. Retry in queue order, not deadline order.
     pub(crate) async fn next_expiry(
         &self,
         now: DateTime<Utc>,
     ) -> Result<Option<Uuid>, ArchiveError> {
         let mut tx = self.begin(Mode::Read).await?;
         for expired in [false, true] {
-            let mut query = Query::select();
-            query
-                .column("id")
-                .from(ARCHIVES)
-                .and_where(Expr::col("objects").is_not_null())
-                .and_where(Expr::col("release_confirmed").eq(false))
-                .and_where(Expr::col("expired").eq(expired))
-                .order_by("expires_seconds", Order::Asc)
-                .order_by("expires_nanos", Order::Asc)
-                .order_by("id", Order::Asc)
-                .limit(1);
-            if !expired {
+            let mut query = outstanding(expired);
+            if expired {
+                query.order_by("release_turn", Order::Asc);
+            } else {
                 let due = Expr::tuple([Expr::col("expires_seconds"), Expr::col("expires_nanos")]);
-                query.and_where(due.lte(read::at(now)));
+                query
+                    .and_where(due.lte(read::at(now)))
+                    .order_by("expires_seconds", Order::Asc)
+                    .order_by("expires_nanos", Order::Asc);
             }
+            query.column("id").order_by("id", Order::Asc).limit(1);
             let row: Option<(Uuid,)> = with_backend!(&mut tx, |conn, builder| {
                 fetch!(*conn, builder, query, fetch_optional)
             });
@@ -73,6 +99,9 @@ impl Store {
             && published.plan.expires_at.is_none_or(|at| at > now)
         {
             return Err(ArchiveError::Conflict);
+        }
+        if !saved.release_confirmed {
+            rotate(&mut tx, id).await?;
         }
         tx.commit().await?;
         Ok((!saved.release_confirmed).then_some(published))

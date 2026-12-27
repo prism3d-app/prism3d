@@ -154,8 +154,10 @@ There is no background task inside the owner library.
   exact releases succeed. A failure after unlink cannot restore access.
 - With no newly due link, a step retries one unconfirmed tombstone, even
   after restart or a backward clock correction. Explicit expiry uses the
-  same receipts. Retry failures with backoff; investigate a persistent
-  refusal rather than inferring release from missing bytes. Storage still
+  same receipts. Before contacting Storage, move that obligation to the
+  back of the durable retry queue. A persistent failure cannot monopolize
+  retries after restart. Concurrent turns may tie; archive ID breaks ties.
+  Back off on failure; never infer release from missing bytes. Storage still
   owns physical reclamation and snapshot pins. No job, drying record,
   pending measurement or graph is removed.
 

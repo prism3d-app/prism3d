@@ -213,7 +213,24 @@ async fn check_legacy(owner: &Observations) {
     assert_eq!(port.expire_due(now).await.unwrap(), None);
     let live = port.published(Uuid::from_u128(10)).await.unwrap();
     assert_eq!(live.plan.expires_at, None);
-    assert_eq!(Uuid::from(live.objects[0].object), Uuid::from_u128(11));
+    let retired = archives::scheduled(Uuid::from_u128(20), None);
+    let expected: Vec<_> = [21, 22]
+        .into_iter()
+        .zip(retired.frames)
+        .map(|(n, frame)| {
+            let id = Uuid::from_u128(n);
+            prism3d_contracts::storage::objects_v1::ReleaseRequest {
+                id: id.into(),
+                reference: prism3d_contracts::storage::objects_v1::ObjectRef {
+                    object: id.into(),
+                    content: frame.content,
+                },
+            }
+        })
+        .collect();
+    assert_eq!(objects.releases(), expected);
+    let ids: Vec<_> = live.objects.iter().map(|r| Uuid::from(r.object)).collect();
+    assert_eq!(ids, [Uuid::from_u128(11), Uuid::from_u128(12)]);
 }
 
 #[tokio::test]

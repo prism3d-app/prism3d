@@ -57,7 +57,7 @@ async fn interrupt(owner: &Observations, objects: &Objects) -> Published {
         None
     );
     assert_eq!(inventory(owner).await.len(), 6);
-    objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
+    objects.0.lock().unwrap().fault = Some(Fault::LostReplyFor(archive.objects[1]));
     assert!(matches!(
         archives.expire_due(due).await,
         Err(ArchiveError::Storage(StorageError::Uncertain))
@@ -67,10 +67,19 @@ async fn interrupt(owner: &Observations, objects: &Objects) -> Published {
         Err(ArchiveError::Expired)
     ));
     assert_eq!(inventory(owner).await.len(), 4);
-    let state = objects.0.lock().unwrap();
-    assert_eq!(state.released.len(), 1);
-    assert_eq!(state.released.values().next(), Some(&archive.objects[0]));
+    assert_eq!(objects.releases(), requests(&archive));
     archive
+}
+
+fn requests(archive: &Published) -> Vec<storage::ReleaseRequest> {
+    archive
+        .objects
+        .iter()
+        .map(|&reference| storage::ReleaseRequest {
+            id: Uuid::from(reference.object).into(),
+            reference,
+        })
+        .collect()
 }
 
 async fn retry_release(archives: &Archives<'_>, objects: &Objects, original: Published) {
@@ -78,13 +87,7 @@ async fn retry_release(archives: &Archives<'_>, objects: &Objects, original: Pub
     // A clock correction cannot revoke a committed unlink or prevent its retry.
     assert_eq!(archives.expire_due(at(1)).await.unwrap(), Some(DUE));
     assert_eq!(archives.expire_due(deadline()).await.unwrap(), None);
-    {
-        let state = objects.0.lock().unwrap();
-        assert_eq!(state.released.len(), 2);
-        for reference in original.objects {
-            assert!(state.released.values().any(|r| *r == reference));
-        }
-    }
+    assert_eq!(objects.releases(), requests(&original).repeat(2));
     // No new Storage call after confirmation, even for an explicit retry.
     objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
     archives.expire(DUE).await.unwrap();
@@ -129,6 +132,64 @@ async fn postgres_restarts_between_unlink_and_storage_acknowledgement() {
     let objects = Objects::default();
     let original = interrupt(&open().await.unwrap(), &objects).await;
     resume(&open().await.unwrap(), &objects, original).await;
+}
+
+async fn failed_retry_rotates(open: impl AsyncFn() -> Observations) {
+    let owner = open().await;
+    let objects = Objects::default();
+    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
+    let archives = owner.archives(&objects, &grant);
+    let blocked = Uuid::from_u128(40);
+    let healthy = Uuid::from_u128(41);
+    let first = publish_at(&archives, blocked, None).await;
+    let second = publish_at(&archives, healthy, None).await;
+    objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
+    for id in [blocked, healthy] {
+        assert!(matches!(
+            archives.expire(id).await,
+            Err(ArchiveError::Storage(StorageError::Uncertain))
+        ));
+    }
+    objects.0.lock().unwrap().fault = Some(Fault::LostReplyFor(first.objects[0]));
+    assert!(matches!(
+        archives.expire_due(deadline()).await,
+        Err(ArchiveError::Storage(StorageError::Uncertain))
+    ));
+    drop(owner);
+    let owner = open().await;
+    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
+    let archives = owner.archives(&objects, &grant);
+    assert_eq!(
+        archives.expire_due(deadline()).await.unwrap(),
+        Some(healthy)
+    );
+    assert!(objects.releases().ends_with(&requests(&second)));
+    objects.0.lock().unwrap().fault = None;
+    assert_eq!(
+        archives.expire_due(deadline()).await.unwrap(),
+        Some(blocked)
+    );
+    assert!(objects.releases().ends_with(&requests(&first)));
+    assert_eq!(archives.expire_due(deadline()).await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn sqlite_retries_other_tombstones_after_restart() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("owner.db");
+    failed_retry_rotates(async || Observations::sqlite(&path, point().history).await.unwrap())
+        .await;
+}
+
+#[tokio::test]
+async fn postgres_retries_other_tombstones_after_restart() {
+    let root = test_support::postgres().await;
+    failed_retry_rotates(async || {
+        Observations::postgres(&root.url, point().history)
+            .await
+            .unwrap()
+    })
+    .await;
 }
 
 #[tokio::test]

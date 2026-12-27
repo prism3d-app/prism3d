@@ -262,11 +262,18 @@ async fn invalid_frames(archives: &Archives<'_>, mut selected: Plan) {
 #[derive(Default)]
 pub(super) struct Objects(Mutex<State>);
 
+impl Objects {
+    pub(super) fn releases(&self) -> Vec<storage::ReleaseRequest> {
+        self.0.lock().unwrap().releases.clone()
+    }
+}
+
 #[derive(Default)]
 struct State {
     writes: HashMap<WriteId, (WriteRequest, WriteStatus)>,
     data: HashMap<WriteId, Vec<u8>>,
     released: HashMap<storage::ReleaseId, ObjectRef>,
+    releases: Vec<storage::ReleaseRequest>,
     fault: Option<Fault>,
     opens: Vec<ObjectRef>,
     pause: Option<std::sync::Arc<reads::Pause>>,
@@ -285,6 +292,7 @@ enum Fault {
     Short,
     Extra,
     ReleaseReply,
+    LostReplyFor(ObjectRef),
 }
 
 struct Bytes(std::io::Cursor<Vec<u8>>);
@@ -448,9 +456,12 @@ impl ManagedObjects for Objects {
     ) -> Operation<'a, ()> {
         Box::pin(async move {
             let mut db = self.0.lock().unwrap();
+            db.releases.push(request);
             let saved = db.released.entry(request.id).or_insert(request.reference);
             assert_eq!(*saved, request.reference);
-            if db.fault == Some(Fault::ReleaseReply) {
+            if db.fault == Some(Fault::ReleaseReply)
+                || db.fault == Some(Fault::LostReplyFor(request.reference))
+            {
                 return Err(StorageError::Uncertain);
             }
             Ok(())
