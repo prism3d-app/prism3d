@@ -1,7 +1,7 @@
 import { afterEach, expect, mock, spyOn, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fakeApi, resetFakeApi } from "../../../../shared/web/__tests__/fake-api";
-import { leaveWithoutAsking } from "../../../../shared/web/src/unsaved";
+import { leaveSignedOut, leaveWithoutAsking } from "../../../../shared/web/src/unsaved";
 import { trackAccess } from "../release-access";
 
 const member = { role: "member", profile: "ada", version: 0, printer_ids: null } as const;
@@ -71,9 +71,16 @@ test("another profile ends open work before the page reloads", async () => {
   expect(held()).toEqual([]);
 });
 
+test("skipping the question about unsaved changes, as Back within an app does, leaves open work running", async () => {
+  const { design, held } = await visit("");
+  leaveWithoutAsking();
+  expect(held()).toEqual([design]);
+  expect(design.close).not.toHaveBeenCalled();
+});
+
 test("signing out, or closing the document, ends open work", async () => {
   const signedOut = await visit("");
-  leaveWithoutAsking();
+  leaveSignedOut();
   expect(signedOut.held()).toEqual([]);
   expect(signedOut.design.close).toHaveBeenCalledTimes(1);
   dispose?.();

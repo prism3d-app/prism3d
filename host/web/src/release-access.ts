@@ -1,5 +1,5 @@
 import { type Access, type BrowserRuntime, readAccess } from "@prism3d/shared/runtime";
-import { leaveFor, leaving } from "../../../shared/web/src/unsaved";
+import { accessEnding, leaveFor } from "../../../shared/web/src/unsaved";
 import { appHref, appPath, isIngress, loginPath } from "./app-path";
 import { displayProfile } from "./release/requests";
 
@@ -77,7 +77,7 @@ export function trackAccess(
   if (ingress) window.addEventListener("prism3d:ingress-denied", denied);
   // Signing out, or going to sign-in, does not wait for the next document.
   const left = () => runtime.openWork.end();
-  window.addEventListener(leaving, left);
+  window.addEventListener(accessEnding, left);
   const timer = window.setInterval(refresh, 30_000);
   function dispose() {
     active?.abort();
@@ -85,7 +85,7 @@ export function trackAccess(
     window.clearInterval(timer);
     for (const event of refreshEvents) window.removeEventListener(event, refresh);
     window.removeEventListener("prism3d:ingress-denied", denied);
-    window.removeEventListener(leaving, left);
+    window.removeEventListener(accessEnding, left);
     window.removeEventListener("pagehide", close);
   }
   function close(event: PageTransitionEvent) {
