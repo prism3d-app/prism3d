@@ -85,14 +85,17 @@ export const element = class FilamentPlaceDetail extends LitElement {
       ${value && !hidden ? keyed(value.place.code, this.content(value, !!error)) : this.emptyRead(!!hidden, !!error)}`;
   }
 
+  private notFound(hidden: boolean) {
+    const gone = hidden || !this.recordId || isGone(this.place.value);
+    return html`<p class="banner filament-inventory-banner" role="alert" data-error="place_not_found"
+      ?data-missing=${gone}>Place not found.</p>`;
+  }
+
   private emptyRead(hidden: boolean, failed: boolean) {
     const read = this.place.value;
-    const gone = hidden || !this.recordId || (read?.status === "ready" && read.data === null);
-    if (gone)
-      return html`<p class="banner filament-inventory-banner" role="alert" data-error="place_not_found"
-        ?data-missing=${hidden || !this.recordId || isGone(read)}>Place not found.</p>`;
+    if (hidden || !this.recordId || read?.status === "ready") return this.notFound(hidden);
     if (failed) return banner("Your spools could not be read. Reload the page to try again.", "place_unread");
-    const status = this.place.value?.status;
+    const status = read?.status;
     const text =
       status === "signed-out"
         ? "Sign in to see this place."
