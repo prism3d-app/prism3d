@@ -249,6 +249,8 @@ For Helm, keep `projects.connectorsSecret` pointing to the existing Kubernetes S
 
 Stop older Projects instances and back up the database, private volume and original secrets before upgrading. If you used environment variables for credentials, move the original values to the [connector files](#connector-files) before restarting. Use the existing base64 values unchanged. Never share keys between search and community accounts. Upgrade Projects and Settings together.
 
-Projects reads a mounted recovery key only when saved credentials exist and the corresponding private key file is absent. Even a damaged private file takes precedence. With Projects stopped, restore the original private file or move the damaged entry aside before mounting the original secret. Keep the mount in place for subsequent starts. Before allowing new saves, test a known saved connection. An enabled **Add** button does not prove the key matches. Do not create replacement keys to recover old connections.
+Projects uses a mounted recovery key to unlock credentials only when saved credentials exist and the corresponding private key file is absent. Even a damaged private file takes precedence. With Projects stopped, restore the original private file or move the damaged entry aside before mounting the original secret. Keep the mount in place for subsequent starts.
+
+If the workshop has saved connections, test a known working connection before allowing new saves. An enabled **Add** button does not prove the key matches. Do not create replacement keys to recover old connections. If no connections exist, choose **Add** to set up the first one.
 
 For older installations applying migration 19, the migration keeps existing Brave credentials, connection health and custom communities and discards the retired Mojeek key. It does not revoke that key at its issuer. Do not downgrade against the upgraded database; restore the matching backup if you need to roll back.

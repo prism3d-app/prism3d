@@ -109,10 +109,14 @@ async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profi
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn community_consent_uses_the_registered_origin_even_when_search_key_is_damaged() {
+    use std::os::unix::fs::PermissionsExt;
+
     let db = OwnerDatabase::fresh().await;
     let dir = tempfile::tempdir().unwrap();
     let mount = tempfile::tempdir().unwrap();
-    tokio::fs::write(dir.path().join("discover.key"), "broken")
+    let key = dir.path().join("discover.key");
+    tokio::fs::write(&key, "broken").await.unwrap();
+    tokio::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))
         .await
         .unwrap();
     tokio::fs::write(mount.path().join("client-id"), "example-client\n")

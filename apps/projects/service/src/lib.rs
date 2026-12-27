@@ -61,6 +61,8 @@ pub enum StartError {
     Register(#[source] sqlx::Error),
     #[error("could not bind managed Projects storage: {0}")]
     ManagedStorage(#[from] ManagedStorageBindError),
+    #[error("could not read a stable generation of connector secrets")]
+    ConnectorMount(#[source] std::io::Error),
     #[error("could not create web search client: {0}")]
     WebSearch(#[source] reqwest::Error),
     #[error("bind failed: {0}")]

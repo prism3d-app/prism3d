@@ -2,7 +2,7 @@
 //! keys outside the Library, web root and database, including with PostgreSQL.
 use std::fs::File;
 use std::io::{self, Read};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::PathBuf;
 
 use base64::{Engine, engine::general_purpose::STANDARD};
@@ -20,27 +20,33 @@ pub(crate) struct Mount {
 }
 
 struct Files {
-    private: File,
+    mount: Mount,
     secrets: Option<File>,
-    origin: Option<String>,
 }
 
 impl Mount {
     fn pin(self) -> Files {
-        let secrets = match secret_directory(&self.secrets) {
+        Files {
+            secrets: self.generation(),
+            mount: self,
+        }
+    }
+
+    fn generation(&self) -> Option<File> {
+        match secret_directory(&self.secrets) {
             Ok(dir) => Some(dir),
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => {
                 tracing::warn!(%error, "Could not open the optional connector mount");
                 None
             }
-        };
-        Files {
-            private: self.private,
-            secrets,
-            origin: self.origin,
         }
     }
+}
+
+fn identity(directory: Option<&File>) -> io::Result<Option<(u64, u64)>> {
+    let metadata = directory.map(File::metadata).transpose()?;
+    Ok(metadata.map(|entry| (entry.dev(), entry.ino())))
 }
 
 const SEARCH: &str = "discover.key";
@@ -62,32 +68,14 @@ pub(crate) async fn initialize(
         community::has_credentials(pool)
     )
     .map_err(StartError::VerifyDatabase)?;
-    let loaded = tokio::task::spawn_blocking(move || {
-        let files = mount.pin();
-        let vault = match files.key(SEARCH, search) {
-            Ok(vault) => Some(vault),
-            Err(error) => {
-                tracing::warn!(%error, "Hosted search unavailable: check discover.key");
-                None
-            }
-        };
-        let registration = files.registration(grants, vault.as_ref()).unwrap_or_else(|error| {
-            tracing::warn!(%error, "MyMiniFactory unavailable: check registration and community.key");
-            None
-        });
-        (vault, registration)
-    })
-    .await;
-    match loaded {
-        Ok((vault, registration)) => {
-            config.vault = vault;
-            Ok((config, registration))
-        }
-        Err(error) => {
-            tracing::error!(%error, "Could not initialize Projects connectors");
-            Ok((config, None))
-        }
-    }
+    let (vault, registration) =
+        tokio::task::spawn_blocking(move || mount.pin().load(search, grants))
+            .await
+            .map_err(io::Error::other)
+            .flatten()
+            .map_err(StartError::ConnectorMount)?;
+    config.vault = vault;
+    Ok((config, registration))
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -105,8 +93,38 @@ enum Error {
 }
 
 impl Files {
+    fn load(
+        mut self,
+        search: bool,
+        grants: bool,
+    ) -> io::Result<(Option<Vault>, Option<Registration>)> {
+        // Kubernetes can unlink a pinned generation's children during a refresh.
+        // Retry the entire set, including a missed initial pin, never a single file.
+        const MAX_READS: usize = 3;
+        for _ in 0..MAX_READS {
+            let vault = self.key(SEARCH, search);
+            let registration = self.registration(grants, vault.as_ref().ok());
+            let current = self.mount.generation();
+            if identity(self.secrets.as_ref())? != identity(current.as_ref())? {
+                self.secrets = current;
+                continue;
+            }
+            let vault = vault
+                .inspect_err(|error| {
+                    tracing::warn!(%error, "Hosted search unavailable: check discover.key");
+                })
+                .ok();
+            let registration = registration.unwrap_or_else(|error| {
+                tracing::warn!(%error, "MyMiniFactory unavailable: check registration and community.key");
+                None
+            });
+            return Ok((vault, registration));
+        }
+        Err(io::ErrorKind::Interrupted.into())
+    }
+
     fn key(&self, name: &str, saved: bool) -> Result<Vault, Error> {
-        let encoded = match regular_file(&self.private, name.as_ref()) {
+        let encoded = match regular_file(&self.mount.private, name.as_ref()) {
             Ok(file) => {
                 if file.metadata()?.permissions().mode() & 0o077 != 0 {
                     return Err(Error::Invalid);
@@ -119,7 +137,8 @@ impl Files {
             Err(_) => {
                 let mut bytes = [0; 32];
                 getrandom::fill(&mut bytes)?;
-                if !publish_new_file(&self.private, name, STANDARD.encode(bytes).as_bytes())? {
+                if !publish_new_file(&self.mount.private, name, STANDARD.encode(bytes).as_bytes())?
+                {
                     return Err(io::Error::from(io::ErrorKind::AlreadyExists).into());
                 }
                 return Ok(Vault(bytes));
@@ -140,9 +159,21 @@ impl Files {
         }
         let id = id.ok_or(Error::Registration)?;
         let secret = secret.ok_or(Error::Registration)?;
-        let origin = self.origin.as_deref().ok_or(Error::Registration)?;
+        let origin = self.mount.origin.as_deref().ok_or(Error::Registration)?;
         let vault = self.key(COMMUNITY, grants)?;
-        Registration::configure(id, secret, origin, vault, search)
+        // A damaged private search key can hide a valid recovery key. Compare
+        // against it without ever enabling search from the shadowed mount.
+        let recovery = match search {
+            None => self
+                .secret(SEARCH, KEY_LENGTH)
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "Could not compare the mounted search recovery key");
+                    None
+                })
+                .and_then(|s| Vault::from_base64(&s)),
+            Some(_) => None,
+        };
+        Registration::configure(id, secret, origin, vault, search.or(recovery.as_ref()))
             .map(Some)
             .ok_or(Error::Registration)
     }
@@ -174,6 +205,9 @@ fn read_line(file: File, limit: u16) -> io::Result<String> {
     }
     Ok(text)
 }
+
+#[cfg(test)]
+mod recovery_tests;
 
 #[cfg(test)]
 mod tests {
@@ -268,11 +302,12 @@ mod tests {
     #[test]
     fn untrusted_files_never_create_or_replace_a_key() {
         let dir = tempfile::tempdir().unwrap();
-        let files = Files {
+        let files = Mount {
             private: File::open(dir.path()).unwrap(),
-            secrets: None,
+            secrets: dir.path().join("absent"),
             origin: None,
-        };
+        }
+        .pin();
         let key = dir.path().join(SEARCH);
         symlink("absent", &key).unwrap();
         assert!(matches!(files.key(SEARCH, false), Err(Error::Files(_))));

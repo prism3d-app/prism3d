@@ -54,6 +54,9 @@ async fn personal_keys_survive_restart_and_a_missing_key_requires_the_original()
         .unwrap();
     // An explicitly present but damaged private key must not silently switch sources.
     tokio::fs::write(&key, b"broken").await.unwrap();
+    tokio::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600))
+        .await
+        .unwrap();
     let damaged = restart().await;
     assert_eq!(
         damaged.settings(PROFILE).await["credentials_available"],

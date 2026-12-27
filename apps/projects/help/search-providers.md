@@ -28,6 +28,7 @@ Open **Manage → Test connection**. If you’ve reached a request limit, wait b
 
 Projects creates its encryption key automatically. You don’t need to supply one to start searching. The encryption key is never sent to a search provider.
 
-1. As the workshop operator, check that Projects can read and write its private storage. On a fresh installation, correct the permissions and restart Projects.
-2. After a move or upgrade, stop Projects and restore the original `discover.key` from your [protected backup](help:help.backups#protect-the-keys). Projects only uses a mounted recovery secret when the private file is absent. If the private file is damaged, preserve it separately before remounting the original secret. Never enter this key in Settings.
-3. Restart Projects and reload **Settings → Library → Search providers**. Before adding or replacing keys, use **Manage → Test connection** on a known saved connection. An enabled **Add** button alone does not prove the original encryption key was restored.
+1. As the workshop operator, check that Projects can read and write its private storage. Correct the permissions if needed.
+2. If you moved or upgraded a workshop with saved connections, stop Projects and restore the original `discover.key` from your [protected backup](help:help.backups#protect-the-keys). Projects only unlocks connections with a mounted recovery secret when the private file is absent. If the private file is damaged, preserve it separately before remounting the original secret. Never enter this key in Settings.
+3. Restart Projects and reload **Settings → Library → Search providers**. If the workshop has no saved connections, choose **Add** to set up the first one.
+4. If the workshop has saved connections, have someone use **Manage → Test connection** on a known working connection before anyone adds or replaces keys. An enabled **Add** button alone does not prove the original encryption key was restored.
