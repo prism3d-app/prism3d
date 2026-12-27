@@ -27,6 +27,8 @@ mod archives;
 mod dryer;
 #[path = "capture/host.rs"]
 mod host;
+#[path = "snapshots/upgrade.rs"]
+mod upgrade;
 
 fn point() -> SnapshotKey {
     SnapshotKey {
@@ -442,14 +444,23 @@ async fn sqlite_private_backup_keeps_only_the_reading_and_dryer_input_at_capture
     }
 }
 
+fn exported_rows(bytes: &[u8]) -> std::collections::HashMap<String, Vec<serde_json::Value>> {
+    let mut tables = std::collections::HashMap::<String, Vec<serde_json::Value>>::new();
+    for line in std::str::from_utf8(bytes).unwrap().lines() {
+        let (table, row) = serde_json::from_str(line).unwrap();
+        tables.entry(table).or_default().push(row);
+    }
+    tables
+}
+
 // Load the fixture's known relations in dependency order, not line order.
 // Only literal table names enter SQL; PostgreSQL decodes its own row types.
-async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
+async fn restore_export(
+    bytes: &[u8],
+    migrations: &sqlx::migrate::Migrator,
+) -> test_support::Postgres {
     let db = test_support::postgres().await;
-    sqlx::migrate!("./migrations/postgres")
-        .run(&db.pool)
-        .await
-        .unwrap();
+    migrations.run(&db.pool).await.unwrap();
     let mut tx = db.pool.begin().await.unwrap();
     sqlx::query("delete from _sqlx_migrations")
         .execute(&mut *tx)
@@ -459,11 +470,7 @@ async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
         .execute(&mut *tx)
         .await
         .unwrap();
-    let mut tables = std::collections::HashMap::<String, Vec<serde_json::Value>>::new();
-    for line in std::str::from_utf8(bytes).unwrap().lines() {
-        let (table, row) = serde_json::from_str(line).unwrap();
-        tables.entry(table).or_default().push(row);
-    }
+    let mut tables = exported_rows(bytes);
     macro_rules! restore {
         ($table:literal) => {{
             let rows = tables.remove($table).unwrap();
@@ -483,14 +490,17 @@ async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
     restore!("_sqlx_migrations");
     restore!("observation_owner");
     restore!("observation_sources");
-    restore!("observation_series");
-    restore!("observations");
-    restore!("dryer_streams");
-    restore!("dryer_inputs");
-    restore!("graph_retention");
     restore!("capture_policy");
-    restore!("capture_windows");
-    restore!("observation_archives");
+    // Only the schema-six fixture populates the remaining relations.
+    if migrations.version_exists(6) {
+        restore!("observation_series");
+        restore!("observations");
+        restore!("dryer_streams");
+        restore!("dryer_inputs");
+        restore!("graph_retention");
+        restore!("capture_windows");
+        restore!("observation_archives");
+    }
     assert!(tables.is_empty());
     tx.commit().await.unwrap();
     db
@@ -503,7 +513,7 @@ async fn postgres_private_export_keeps_only_the_reading_and_dryer_input_at_captu
         .await
         .unwrap();
     let (bytes, archive) = captured_readings(&owner, DatabaseFormat::PostgresExport).await;
-    let copy = restore_export(&bytes).await;
+    let copy = restore_export(&bytes, &sqlx::migrate!("./migrations/postgres")).await;
     assert!(matches!(
         Observations::postgres(&copy.url, rotated()).await,
         Err(StartError::DifferentHistory)

@@ -1,7 +1,9 @@
 //! Interrupt real Storage after it has claimed a write and consumed a prefix.
 
 use super::*;
+use crate::common::machines::selected_engine;
 use objects::{ByteStream, Operation, StorageError, WriteRequest, WriteStatus};
+use printer_service::database::Engine;
 use prism3d_observations::archive::ArchiveError;
 use sqlx::{SqlitePool, sqlite::SqliteConnectOptions};
 
@@ -23,25 +25,45 @@ impl ByteStream for Prefix<'_> {
     }
 }
 
-async fn registry(root: &Path) -> LocalRegistry {
-    let pool = SqlitePool::connect_with(
-        SqliteConnectOptions::new()
-            .filename(root.join("registry.db"))
-            .create_if_missing(true),
-    )
-    .await
-    .unwrap();
-    LocalRegistry::sqlite(pool, [("local".into(), root.join("objects"))].into())
-        .await
-        .unwrap()
+struct Stores {
+    root: std::path::PathBuf,
+    postgres: Option<(test_support::Postgres, test_support::Postgres)>,
 }
 
-async fn interrupt(root: &Path, chunk: &Chunk) -> WriteRequest {
-    let registry = registry(root).await;
-    let location = registry.register("local", "Archives").await.unwrap().id;
-    let owner = Observations::sqlite(&root.join("owner.db"), point().history)
+impl Stores {
+    async fn observations(&self) -> Observations {
+        match &self.postgres {
+            Some((owner, _)) => Observations::postgres(&owner.url, point().history)
+                .await
+                .unwrap(),
+            None => Observations::sqlite(&self.root.join("owner.db"), point().history)
+                .await
+                .unwrap(),
+        }
+    }
+
+    async fn registry(&self) -> LocalRegistry {
+        let roots = [("local".into(), self.root.join("objects"))].into();
+        if let Some((_, registry)) = &self.postgres {
+            return LocalRegistry::postgres(registry.pool.clone(), roots)
+                .await
+                .unwrap();
+        }
+        let pool = SqlitePool::connect_with(
+            SqliteConnectOptions::new()
+                .filename(self.root.join("registry.db"))
+                .create_if_missing(true),
+        )
         .await
         .unwrap();
+        LocalRegistry::sqlite(pool, roots).await.unwrap()
+    }
+}
+
+async fn interrupt(stores: &Stores, chunk: &Chunk) -> WriteRequest {
+    let registry = stores.registry().await;
+    let location = registry.register("local", "Archives").await.unwrap().id;
+    let owner = stores.observations().await;
     let (grant, access) = bind_owner(Uuid::from_u128(3).into());
     let port = registry.objects(access);
     let (_, rows) = capture();
@@ -87,15 +109,22 @@ async fn restarted_archive_fences_the_interrupted_write_before_resuming() {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     tokio::fs::create_dir(root.join("objects")).await.unwrap();
+    let postgres = match selected_engine() {
+        Engine::Sqlite => None,
+        Engine::Postgres => Some((
+            test_support::postgres().await,
+            test_support::postgres().await,
+        )),
+    };
+    let stores = Stores { root, postgres };
     let (key, rows) = capture();
     let chunk = Chunk::encode(key, &rows).unwrap();
-    let original = interrupt(&root, &chunk).await;
+    let original = interrupt(&stores, &chunk).await;
 
-    let registry = registry(&root).await;
+    let registry = stores.registry().await;
     let (grant, access) = bind_owner(Uuid::from_u128(3).into());
     let port = registry.objects(access);
-    let path = root.join("owner.db");
-    let mut db = Observations::sqlite(&path, point().history).await.unwrap();
+    let mut db = stores.observations().await;
     assert!(matches!(
         db.archives(&port, &grant).stage(&chunk).await,
         Err(ArchiveError::Storage(StorageError::Uncertain))
@@ -113,7 +142,7 @@ async fn restarted_archive_fences_the_interrupted_write_before_resuming() {
     );
     drop(db);
 
-    let db = Observations::sqlite(&path, point().history).await.unwrap();
+    let db = stores.observations().await;
     let archives = db.archives(&port, &grant);
     let published = archives.finalize(key.archive).await.unwrap();
     assert_eq!(published.plan.frames, [chunk.frame()]);

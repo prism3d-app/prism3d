@@ -85,6 +85,40 @@ abandon outstanding candidates and skip never-reserved or already abandoned
 writes. Resume a partial cleanup by repeating the same discard. Storage
 retains its own proofs and is solely responsible for physical reclamation.
 
+## Schema 6 recovery
+
+**Do not roll back just the executable.** On both engines, opening the
+Observations store migrates it, even with capture disabled. Once migration
+6 commits, the previous owner rejects the extra table even if it is empty.
+An interrupted admission before commit rolls back the transaction; a
+failure in another component after commit does not.
+
+1. Before upgrade, drain writers and verify a coordinated, compatible
+   [recovery point](snapshots-v1.md#copy-release-and-recovery) for the
+   whole release. Keep its build, all owner images, exact managed bytes,
+   prerequisites and independent installation history evidence. If rollback
+   is required and that point is unavailable, do not start the upgrade.
+2. Prefer forward recovery. Keep writers, replay, publication, transfer
+   and reclamation fenced. Preserve the failed installation unchanged.
+   Use a schema-6-compatible build, check migrations and independent
+   lineage, and reconcile each intent, publication, release and pin against
+   Storage. Check a fresh owner image and its inventory before resuming.
+   Never drop the archive table or edit migration receipts to force startup.
+3. If forward recovery is impossible, restore the verified pre-upgrade
+   point **separately** with its matching build. Do not pair an old owner
+   with a newer Storage catalog. Preserve the newer databases, staged files
+   and objects. Account for all post-cut writes, including new readings,
+   session links and pending releases. Reconcile differences and record
+   explicit operator decisions about any unrecoverable gaps before cutover.
+   Rotate divergent history, invalidate old grants and keys, and keep
+   cleanup and replay blocked while any reference or hold is unresolved.
+
+The [owner rehearsal](../../observations/service/tests/snapshots/upgrade.rs)
+uses the first five migrations, checks rejection of schema 6 by that
+migration set, restores a separate pre-upgrade image, then reopens the
+newer store and verifies its post-upgrade references. It does not simulate
+a full installation rollback or authorize a release cutover.
+
 ## Format and bounds
 
 One logical [Storage object](storage-objects-v1.md) contains exactly one
@@ -159,8 +193,10 @@ The mixed-engine [snapshot tests](../../crates/prism3d/tests/installation_snapsh
 stage, verify and publish a real chunk through Storage. They compare
 its pinned bytes and reopened observations after a live-reference release
 and verify a live read from the original reference after tier transfer
-and source retirement. Both engines use the Observations owner and its
-real inventory. The owner tests also interrupt verification, publication
+and source retirement. The interrupted-stage test uses the selected engine
+for both the Observations and Storage databases and a local object root.
+The mixed Workshop tests use the opposite engine to Machines for these
+two owners. The owner tests also interrupt verification, publication
 and release, reopen a two-frame session after restart and compare its gaps
 and live object IDs in a restored image after the original link expired.
 These are disposable software tests, not installed release activation.
