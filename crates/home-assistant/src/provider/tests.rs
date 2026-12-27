@@ -318,6 +318,24 @@ async fn a_still_registered_meter_without_a_class_is_unavailable_not_removed() {
 }
 
 #[tokio::test]
+async fn a_backward_clock_step_between_rotations_cannot_restore_a_retired_sample() {
+    let w = Workshop::new(meter().await, assignment(Capability::Power));
+    let revision = w.fixture.rotate().await;
+    w.fixture.time(15);
+    w.fixture.discover().await.unwrap();
+    assert_eq!(w.read().await, Ok(None));
+    w.fixture.replace(&w.fixture.peer.address, revision).await;
+    w.fixture.time(25);
+    w.fixture.discover().await.unwrap();
+    assert_eq!(w.read().await, Ok(None));
+    w.fixture.event(Event::Reconnect).await;
+    assert_eq!(
+        w.read().await.unwrap().unwrap().sample.observed_at(),
+        at(40)
+    );
+}
+
+#[tokio::test]
 async fn a_silent_registered_meter_survives_rotation_without_its_previous_sample() {
     let w = Workshop::new(meter().await, assignment(Capability::Power));
     let state = w.fixture.peer.core.lock().unwrap().states.pop().unwrap();

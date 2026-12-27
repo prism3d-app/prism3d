@@ -26,7 +26,7 @@ const FRESH_FOR: TimeDelta = TimeDelta::seconds(90);
 pub(super) struct Live {
     version: Option<SourceVersion>,
     // Do not relabel a previously observed state with a rotated credential.
-    last_refresh: Option<DateTime<Utc>>,
+    high_water: Option<DateTime<Utc>>,
     retired_through: Option<DateTime<Utc>>,
     slots: HashMap<Channel, Current>,
     invalid: Option<DeviceError>,
@@ -38,7 +38,7 @@ impl Live {
             return;
         }
         if self.version.is_some_and(|old| old.source == version.source) {
-            self.retired_through = self.last_refresh;
+            self.retired_through = self.high_water;
             // Preserve identity, never old samples. Until the new credential
             // verifies the registry these keys cannot authorize an edit.
             for (&channel, slot) in &mut self.slots {
@@ -59,7 +59,8 @@ impl Live {
         now: DateTime<Utc>,
     ) -> Result<Catalog, DeviceError> {
         self.select(version, generation);
-        self.last_refresh = Some(now);
+        // UTC can move backwards. Never retire less on the next rotation.
+        self.high_water = self.high_water.max(Some(now));
         let snapshot = result.inspect_err(|&error| self.failed(error, now))?;
         let mut next = HashMap::new();
         for report in snapshot.reports() {
@@ -91,6 +92,7 @@ impl Live {
     }
 
     pub(super) fn failed(&mut self, error: DeviceError, now: DateTime<Utc>) {
+        self.high_water = self.high_water.max(Some(now));
         if error != DeviceError::Unavailable {
             self.invalid = Some(error);
         }
@@ -106,6 +108,7 @@ impl Live {
     }
 
     pub(super) fn switch_unavailable(&mut self, channel: Channel, now: DateTime<Utc>) {
+        self.high_water = self.high_water.max(Some(now));
         if let Some(slot) = self.slots.get_mut(&channel)
             && let Err(error) = disconnect(slot, now)
         {
