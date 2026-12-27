@@ -144,7 +144,9 @@ impl Matter {
             return Err(DeviceError::Unsupported);
         }
         let mut guard = self.writer(expected).await?;
-        if let Some(old) = guard.as_ref() {
+        let _registry = if let Some(old) = guard.as_ref() {
+            // A revision rotation must never clear a known identity conflict.
+            // The exclusive writer has already drained every source hold.
             let mut rotated = old.registration;
             rotated.version.revision = next.version.revision;
             if old.registration.version.revision == next.version.revision
@@ -153,7 +155,10 @@ impl Matter {
             {
                 return Err(DeviceError::SourceChanged);
             }
-        }
+            Some(old.snapshot().await?)
+        } else {
+            None
+        };
         let cutoff = expected.map(|_| self.clock.now());
         let live = Arc::new(Mutex::new(Live::new(cutoff)));
         let enrollment = Arc::new(enrollment);

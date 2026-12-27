@@ -138,8 +138,17 @@ after 20 seconds. Read time is the Host request start, not the time a
 viewer asks. A sample expires after 45 seconds. Only fresh roles appear
 in discovery. Missing, null, malformed or invalid measurements and lost
 subscriptions produce explicit outages, never zero or off. The worker
-resubscribes after two seconds on transport failure. Identity conflicts
-quarantine the registration. Review before replacing it.
+resubscribes after two seconds on transport failure.
+
+**Quarantine is local to the running registration.** Host must monitor the
+adapter's `Provider::discover` result (a local snapshot). `Ambiguous`,
+`SourceChanged` or `Unsupported` there means the source is blocked; a
+transport outage is `Unavailable`. The same block stops `hold` and revision
+rotation. Persist the block alongside, not inside, the serialized `Enrollment`.
+Never restore a blocked registration or clear a block on a new report.
+Retire and review under a new generation. The adapter has no durable store:
+if shutdown was unclean or the last status could not be persisted, treat
+custody as uncertain and reconcile before calling `configure` again.
 
 Only an explicit authorized Machines action can send an absolute On or
 Off. Host retains permission, source and exclusive binding guards; rechecks

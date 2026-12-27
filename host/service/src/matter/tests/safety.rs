@@ -238,9 +238,18 @@ async fn restored_enrollment_requires_unique_membership_and_matching_fabric() {
             peer.duplicate = duplicate;
             peer.fabric = fabric;
         }
-        d.adapter.configure(None, ids(), record).await.unwrap();
+        d.adapter
+            .configure(None, ids(), record.clone())
+            .await
+            .unwrap();
         d.wait(|live| live.blocked == Some(error)).await;
         assert_eq!(d.discover().await, Err(error));
+        let mut rotated = ids();
+        rotated.version.revision = Uuid::new_v4().into();
+        assert_eq!(
+            d.adapter.configure(Some(source()), rotated, record).await,
+            Err(error)
+        );
         assert_eq!(
             d.hold(target(Capability::Power).endpoint).await.err(),
             Some(error)
