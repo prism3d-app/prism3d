@@ -60,13 +60,9 @@ impl Drop for Flight {
 
 /// Older revisions have no display projection. Opening one can add it without
 /// altering the revision or downloading the complete archive.
-pub(crate) async fn hydrate(
-    state: &Library,
-    profile: Uuid,
-    mut project: store::Project,
-) -> store::Project {
+pub(crate) async fn hydrate(state: &Library, mut project: store::Project) -> store::Project {
     if project.kind == "print" && project.embedded.is_none() {
-        let result = backfill(state, profile, project.id, project.revision_id).await;
+        let result = backfill(state, project.id, project.revision_id).await;
         project.embedded = result.embedded.map(Json);
         project.details_pending = result.pending;
     }
@@ -88,7 +84,7 @@ impl BackfillResult {
     }
 }
 
-async fn backfill(state: &Library, profile: Uuid, project: Uuid, revision: Uuid) -> BackfillResult {
+async fn backfill(state: &Library, project: Uuid, revision: Uuid) -> BackfillResult {
     let flight = match state.backfills.start(revision) {
         Start::Started(flight) => flight,
         Start::Running => return BackfillResult::pending(),
@@ -98,7 +94,7 @@ async fn backfill(state: &Library, profile: Uuid, project: Uuid, revision: Uuid)
     // The page may stop waiting, but the job can still populate Library. It has
     // its own deadline and slots, so it never consumes upload or download capacity.
     let job = tokio::spawn(async move {
-        let reading = read_saved_details(&state, profile, project, &flight);
+        let reading = read_saved_details(&state, project, &flight);
         tokio::time::timeout(BACKFILL_TIMEOUT, reading)
             .await
             .ok()?
@@ -120,12 +116,11 @@ async fn wait_for_backfill(job: tokio::task::JoinHandle<Option<Embedded>>) -> Ba
 
 async fn read_saved_details(
     state: &Library,
-    profile: Uuid,
     project: Uuid,
     flight: &Arc<Flight>,
 ) -> Result<Embedded, ApiError> {
     let revision = flight.revision;
-    let revision_row = store::revision(&state.pool, profile, project, revision)
+    let revision_row = store::revision(&state.pool, project, revision)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let manifest = revision_row.manifest.ok_or_else(ApiError::not_found)?.0;

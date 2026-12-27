@@ -100,7 +100,7 @@ async fn approved_tiering_retries_a_wrong_rustfs_destination_and_switches_the_wh
     let now = SystemTime::UNIX_EPOCH + Duration::from_secs(4_102_444_800); // 2100-01-01
     // Two originals, four distinct shared parts and the edit unique to the child.
     assert_eq!(
-        tiers.preview(case.writer, case.id, now).await.unwrap(),
+        tiers.preview(case.id, now).await.unwrap(),
         TierPreview::WouldMove {
             destination: f.location.into(),
             versions: 7,

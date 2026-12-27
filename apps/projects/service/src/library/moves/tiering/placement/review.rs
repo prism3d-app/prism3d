@@ -135,8 +135,7 @@ impl Placement {
                 SystemTime::now(),
             )
             .await
-            // Failure to establish the collection's live source is not
-            // loss of project membership. Report it without leaking object IDs.
+            // Report storage failures as blocked without exposing object IDs.
             .unwrap_or_else(|reason| TierPreview::Blocked {
                 location: saved.placement.initial,
                 reason,

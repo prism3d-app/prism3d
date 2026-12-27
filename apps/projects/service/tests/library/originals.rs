@@ -35,7 +35,7 @@ pub(super) async fn assert_bytes(api: &Api, profile: Uuid, project: &Value, byte
 }
 
 #[tokio::test]
-async fn archives_with_identical_parts_keep_their_own_private_originals() {
+async fn shared_projects_with_identical_parts_keep_their_own_originals() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
@@ -57,7 +57,7 @@ async fn archives_with_identical_parts_keep_their_own_private_originals() {
     assert_bytes(&api, profile, &second, &fixture()).await;
     let original = path(&first);
     response_json(api.get(&original, None).await, 401).await;
-    response_json(api.get(&original, Some(Uuid::new_v4())).await, 404).await;
+    assert_bytes(&api, Uuid::new_v4(), &first, &bytes).await;
     response_json(
         api.get("/bad/revisions/id/original", Some(profile)).await,
         404,

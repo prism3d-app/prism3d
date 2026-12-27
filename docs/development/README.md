@@ -237,15 +237,15 @@ New code that writes content must call `settings::reserve` first and keep that t
 }
 ```
 
-Use the destination project's location and binding revision and its current `/files` generation. Optionally include `model_id` from that project. Only the artifact's submitting profile can attach it, and the destination must be private to that writer. The service verifies the original bytes and any 3MF manifest and copies them into the project's managed location. It never moves the private file or substitutes a rebuilt archive.
+Use the destination project's location and binding revision and its current `/files` generation. Optionally include `model_id` from that project. Only the artifact's submitting profile can attach it. This explicitly saves a copy to the shared Library; the original upload remains private. The service verifies the original bytes and any 3MF manifest and copies them into the project's managed location. It never moves the private file or substitutes a rebuilt archive.
 
-Success returns `201` with a [grouped receipt](#import-a-reviewed-group-of-local-designs) containing one entry whose `id` is `import_id`. Replaying the same decision returns `200` without another copy. A changed decision, stale project or shared destination returns `409`; missing source access, write access or model returns `404`. A storage failure returns `503` without publishing the attachment. Recover a lost response through `/api/projects/library/receipts/{import_id}` before choosing a different import ID.
+Success returns `201` with a [grouped receipt](#import-a-reviewed-group-of-local-designs) containing one entry whose `id` is `import_id`. Replaying the same decision returns `200` without another copy. A changed decision or stale project returns `409`; a missing project, inaccessible source or unknown model returns `404`. A storage failure returns `503` without publishing the attachment. Recover a lost response through `/api/projects/library/receipts/{import_id}` before choosing a different import ID.
 
 Each attachment starts a separate `sliced` file with `local_upload` origin, no edit parent, and the original acquisition time, device method and `attribution.slice` (`kind` and `plates`). Only the original submitter sees `source_artifact_id` in `/files`. A snapshot restore preserves the link. Working manifests and exports contain the project copy and its credit, never the private artifact ID. Nothing is queued or dispatched.
 
 ### Start a project with a local design
 
-`POST /api/projects/library/local` starts one writer-private project from a local file, including a completed download. The person chooses the file and destination. Saving doesn't submit work for printing. **Add to Library** and Discover results use the grouped route even for one file. The manual **Import 3MF** form retains its single-3MF listing contract.
+`POST /api/projects/library/local` starts one workspace project from a local file, including a completed download. The person chooses the file and destination. Saving doesn't submit work for printing. **Add to Library** and Discover results use the grouped route even for one file. The manual **Import 3MF** form retains its single-3MF listing contract.
 
 Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection. Send it unchanged with `X-Prism3D-Upload: 1` and these multipart fields:
 
@@ -258,13 +258,13 @@ Read `X-Prism3D-Import-Scope` from `GET /api/projects/library` before selection.
 
 The session identifies the writer, not the designer. A missing, repeated or mismatched scope returns 412. A successful save returns 201 and a Library project. Local receipts include the project `id`, logical `file_id` and initial `revision_id`, not the latest save. The `kind` field is `source`, `exchange` or `mesh` for opaque files; omitted means `print` for compatibility with existing 3MF projects. A missing `source_url` is JSON null, including in working manifests and snapshots. New imports use `attributed_import` even when credit is unknown. Older clients explicitly sending `storage_basis=own_design` retain that origin and retry identity.
 
-After a lost response, `GET /api/projects/library/receipts/{import_id}` returns the current project with the original revision ID, without another upload or Inbox read. This works for both import routes. Only the importing profile with current membership can read the receipt. Retrying the same local selection returns 200 after commit; changing the bytes, filename, attribution, title or destination under the same ID returns 409. Legacy listing retries still replay by ID. Never switch routes on retry.
+After a lost response, `GET /api/projects/library/receipts/{import_id}` returns the current project with the original revision ID, without another upload or Inbox read. This works for both import routes. Only the importing profile can read the receipt, even though the project is shared. Retrying the same local selection returns 200 after commit; changing the bytes, filename, attribution, title or destination under the same ID returns 409. Legacy listing retries still replay by ID. Never switch routes on retry.
 
 **Retry import** checks the receipt first. Pin `X-Prism3D-Import-Scope` from the Library read to the original attempt. The legacy listing POST and receipt GET accept this header and reject a mismatch with 412. Only a missing receipt echoes the scope on 404. A plain 404 may mean lost access or an older server. Only an explicit retry of the existing listing workflow can resend the unchanged request after a matching scoped miss. Keep the original attempt locked on any other lookup failure or a rejected replay. A moved project's receipt can legitimately show a different location.
 
 ### Import a reviewed group of local designs
 
-`POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Choose one private project and one location. Each entry can have its own [credit](#per-revision-credit). A writer cannot use this route for a shared project. It does not download from a community or interpret license text.
+`POST /api/projects/library/grouped` accepts the same upload and profile headers as `/local`. Choose one workspace project and one location. Each entry can have its own [credit](#per-revision-credit). It does not download from a community or interpret license text.
 
 Review names, grouping and destination **on the device**. The [browser chooser](https://prism3d.app/docs/projects/import/) uses `previewIntake` in `apps/projects/web/src/intake/placements.ts` with loose files, listed Inbox selections and locally enumerated ZIP paths. Matching stems can suggest placement within a new project, never a revision update. For an existing project supply its ID, location revision and loaded history. The check rejects stale generations, unknown models or sources, incompatible extensions and multiple updates to one logical file, even across branches. It neither authorizes nor starts a transfer.
 
@@ -323,13 +323,13 @@ The [browser review plan](../../apps/projects/web/src/intake/review-plan.ts) val
 
 Each supplied field is nonempty and at most 4,096 UTF-8 bytes, within the 64 KiB plan. URLs must be credential-free HTTP(S) addresses and are never fetched. `/files` and snapshot entries expose `attribution` with `method`, `acquired_at` (Library save time), `user` and `embedded` claims. Edits keep their own credit; exact parent and input IDs trace earlier contributions. Snapshot downloads include credit and restoration remaps the revision IDs.
 
-License text is informational. Only authenticated access, project membership and the operation's storage and file checks govern Library actions. New clients omit `storage_basis` and `permission`. Older grouped and revision-start payloads retain their v1 retry fingerprints; declarations are not stored or enforced. The revision `/permission` endpoint is retired. Responses no longer expose `permissions`, `zip_export` or `restore` decisions. Existing private records remain in the database, not in copies, working manifests or exports.
+License text is informational. Current workspace admission and the operation's storage and file checks govern Library actions. New clients omit `storage_basis` and `permission`. Older grouped and revision-start payloads retain their v1 retry fingerprints; declarations are not stored or enforced. The revision `/permission` endpoint is retired. Responses no longer expose `permissions`, `zip_export` or `restore` decisions.
 
 If inline credit alone would take an editable `project.json` over 4 MiB, the compact manifest sets `attribution_source` to `revision_id` and omits **all** inline revision credit. Resolve each ID in `/files`. This does not truncate history, remove ZIP attribution or relax the size limit on the underlying working manifest.
 
 ### Start from a saved revision
 
-`POST /api/projects/library/from-revision` starts an independent history from one exact save, even on an older branch. Send the upload and import-scope headers from `/local` and JSON (64 KiB maximum), not a file. Both projects must be private to the same writer. Use the project detail's `location_revision` and the `/files` generation for each existing project.
+`POST /api/projects/library/from-revision` starts an independent history from one exact save, even on an older branch. Send the upload and import-scope headers from `/local` and JSON (64 KiB maximum), not a file. Use the project detail's `location_revision` and the `/files` generation for each existing project.
 
 ```json
 {
@@ -346,12 +346,12 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 ```
 
 - **New model:** replace `destination` with `{"type":"new_model","project_id":"…","location_revision":"…","generation":4,"name":"Variant"}`. This can be the source project. Use the destination's current `location_id`. Adding a model leaves the project's original presentation intact.
-- **History:** the service verifies the retained original and stores it at the destination. It never substitutes a rebuilt package. The new first revision has `origin: "revision"`, no edit parent and no input links. `/files` includes `source_revision` with `project_id` and `revision_id` only for current source members. Public `attribution.source_credits` survives loss of source access. Snapshot exports omit source IDs and private evidence.
-- **Recovery:** a 201 returns a [grouped receipt](#import-a-reviewed-group-of-local-designs) with one entry (`id` equals `import_id`, plus `model_id`, `file_id` and `revision_id`). Look up the receipt after a lost response. An identical retry returns 200. Changed intent, stale generation, changed binding or a newly shared project returns 409.
+- **History:** the service verifies the retained original and stores it at the destination. It never substitutes a rebuilt package. The new first revision has `origin: "revision"`, no edit parent and no input links. `/files` includes `source_revision` with `project_id` and `revision_id` for an existing source save. Snapshot exports keep attribution, not source IDs or private evidence.
+- **Recovery:** a 201 returns a [grouped receipt](#import-a-reviewed-group-of-local-designs) with one entry (`id` equals `import_id`, plus `model_id`, `file_id` and `revision_id`). Look up the receipt after a lost response. An identical retry returns 200. Changed intent, stale generation or changed binding returns 409.
 
 ### Files in a saved project
 
-`GET /api/projects/library/{id}/files` lists a member's project files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
+`GET /api/projects/library/{id}/files` lists a workspace project's files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
 
 `POST` to the same URL requires write access, `X-Prism3D-Upload: 1` and multipart `save_id` (UUID), `file` (one non-empty file) and optional `parent_revision_id`. Omitting the parent adds a file. A parent must belong to this project; the extension must match ignoring case. A successful save returns 201 with `file_id` and `revision_id`. Retrying the same save returns 200 with the same IDs. Reusing the ID for different input or moving the project during storage returns 409. Publication rechecks the project binding and writer before committing.
 
@@ -365,7 +365,7 @@ For non-3MF files, both revision download routes return the verified bytes as `a
 
 `GET /files` includes the project's `generation` from the same repeatable-read snapshot. Working-directory status includes `location_revision`, `generation` and `files` (`id`, `revision_id`, relative `path`), taken from the current publication receipt only. Pending status returns an empty list. Match the project binding, generation and latest revision IDs before displaying any paths. A model rename can change paths without changing file or revision IDs. Never build a storage request from these display paths.
 
-`GET /api/projects/library/{id}/revisions/{revision}/mesh` requires project membership. It returns a nonempty `application/octet-stream` sequence of triangles (three XYZ vertices each, little-endian float32 in millimeters, 36 bytes per triangle). Only the verified package relationships and model parts are read. Unsupported, unsafe or over-budget geometry returns 422, not a partial mesh. Preview limits are independent of upload/download limits.
+`GET /api/projects/library/{id}/revisions/{revision}/mesh` requires workspace admission and the exact project and revision. It returns a nonempty `application/octet-stream` sequence of triangles (three XYZ vertices each, little-endian float32 in millimeters, 36 bytes per triangle). Only the verified package relationships and model parts are read. Unsupported, unsafe or over-budget geometry returns 422, not a partial mesh. Preview limits are independent of upload/download limits.
 
 The Projects client loads the viewer on demand; non-package previews read the existing verified original download. [Supported types and limits](../../deploy/alpha/projects-library.md#preview-a-revision) are deliberately narrower than storage support. Keep source text inert, bound raster dimensions before decoding, and never follow references to external resources.
 
@@ -411,10 +411,10 @@ History adds `automatic`, `pinned`, `session` (first revision number or null) an
 
 `Staging::tiering()` is a private Projects port on the release's managed
 registry. It is not an HTTP route. The Settings integration
-([#625](https://github.com/prism3d-app/prism3d/issues/625)) must supply the
-authenticated profile; administering Storage alone does not grant project
-access. Do not expose filenames, member identities, object IDs or other
-projects' usage in a workshop-wide report.
+([#625](https://github.com/prism3d-app/prism3d/issues/625)) must supply an
+authenticated profile for approval. Storage administration and project approval
+are separate capabilities. Do not expose filenames, profile identities, object IDs
+or individual projects' usage in a workshop-wide report.
 
 - A writer calls `approve` with the observed project binding revision, prior
   assignment (or `None`) and exact saved Storage policy version. After a lost
@@ -484,7 +484,7 @@ Both calculations read a consistent database snapshot and verify package manifes
 `project_service::accounting::preview(pool, profile, target)` answers a hypothetical question inside Projects: which selected payloads would lose their last committed reference? It is **not a browser API**. Never return these counts to members: a change could reveal that another profile saved identical bytes. Use [referenced storage usage](#referenced-storage-usage) for member reports.
 
 - `Removal::Branch` requires a writer and a current non-root tip in the specified project. Unlike branch usage, this selects only edits back to, but **not including**, the nearest fork or original. A sibling keeps its full ancestry. With no fork, the original still remains.
-- `Removal::Project` considers all saved revisions. It requires write access and reports a blocker if another member remains.
+- `Removal::Project` considers all saved revisions. It reports the shared-project blocker; project editing does not authorize removing the entire workspace project.
 - `Removal::Artifact` requires the submitting profile and selects the entire standalone file, not one plate.
 
 `Preview::Blocked` lists reasons, not identities. Pins, snapshot entries, surviving dependents (including copied origins), artifact attachments, outstanding production references and recorded prints block the selection as a whole. Links between two selected revisions do not by themselves block removing both.

@@ -55,6 +55,10 @@ pub enum StartError {
     SharedDatabase,
     #[error("Projects requires a local SQLite database with WAL enabled")]
     JournalMode,
+    #[error(
+        "Shared Library requires an empty Projects Library; keep the previous release and its database or configure a fresh Projects database"
+    )]
+    LegacyLibraryNotEmpty(#[source] sqlx::migrate::MigrateError),
     #[error("database migration failed: {0}")]
     Migrate(#[source] sqlx::migrate::MigrateError),
     #[error("could not register Projects storage locations: {0}")]

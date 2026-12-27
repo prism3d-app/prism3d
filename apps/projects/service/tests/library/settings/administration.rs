@@ -209,10 +209,7 @@ async fn policy_and_capacity_edits_do_not_expose_private_files_or_grant_a_move()
     assert!(!public.contains(&writer.to_string()));
     assert!(!public.contains(&project_id(&project).to_string()));
     let port = w.api.staging.tiering().unwrap();
-    assert_eq!(
-        port.assignment(writer, project_id(&project)).await.unwrap(),
-        None
-    );
+    assert_eq!(port.assignment(project_id(&project)).await.unwrap(), None);
     w.edit(action("remove", &report, 0), 409).await;
 }
 

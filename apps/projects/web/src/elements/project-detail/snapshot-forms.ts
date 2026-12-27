@@ -154,7 +154,7 @@ export class SnapshotActions {
       event.preventDefault();
       if (!disabled) void this.restore(project, snapshot, context, title);
     }}>
-      <p>Restore ${snapshot.name} and its dependencies into a new private project at <strong>${project.location_name}</strong>.
+      <p>Restore ${snapshot.name} and its dependencies into a new workspace project at <strong>${project.location_name}</strong>.
         This keeps edit history and never overwrites the source.</p>
       <label class="text-field">New project title<input class="projects-project-detail-snapshot-name" required .value=${submitted?.title ?? this.title} aria-invalid=${long} ?disabled=${this.attempt.pinned}
         @input=${(event: Event) => {

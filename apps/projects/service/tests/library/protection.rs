@@ -67,7 +67,7 @@ async fn release_is_per_claim_and_uncertain_starts_need_reconciliation() {
 }
 
 #[tokio::test]
-async fn a_late_print_record_wins_over_release_even_after_revocation_without_exposing_its_id() {
+async fn a_late_print_record_wins_over_release_without_exposing_its_id_to_other_profiles() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let pool = case.api.pool();
@@ -75,16 +75,27 @@ async fn a_late_print_record_wins_over_release_even_after_revocation_without_exp
     let second = revision(&case, Some(uuid(&first["revision_id"]))).await;
     let middle = uuid(&second["revision_id"]);
     let pending = hold(&case, middle);
-    let reader = lineage::add_reader(&case).await;
-    let denied = Reference {
+    let reader = Uuid::new_v4();
+    let another = Reference {
+        id: Uuid::new_v4(),
         profile: reader,
         ..pending
     };
+    assert_eq!(another.acquire(pool).await.unwrap(), State::Pending);
+    assert_eq!(
+        another.apply(pool, Change::Cancel).await.unwrap(),
+        State::Released
+    );
+    assert_eq!(pending.acquire(pool).await.unwrap(), State::Pending);
+    let denied = Reference {
+        id: pending.id,
+        ..another
+    };
+    assert!(matches!(denied.acquire(pool).await, Err(Error::Conflict)));
     assert!(matches!(
-        denied.acquire(pool).await,
+        denied.apply(pool, Change::Start).await,
         Err(Error::Unavailable)
     ));
-    pending.acquire(pool).await.unwrap();
     let other = Reference {
         id: pending.id,
         ..hold(&case, uuid(&first["revision_id"]))
@@ -94,23 +105,14 @@ async fn a_late_print_record_wins_over_release_even_after_revocation_without_exp
         other.apply(pool, Change::Cancel).await,
         Err(Error::Unavailable)
     ));
-    pending.apply(pool, Change::Start).await.unwrap();
-    owner_sql!(
-        pool,
-        sqlx::query("delete from project_members where project_id=$1 and profile_id=$2")
-            .bind(case.id)
-            .bind(case.writer),
-        execute
-    )
-    .unwrap();
     assert!(matches!(
-        pending.acquire(pool).await,
+        denied.apply(pool, Change::Reconciled).await,
         Err(Error::Unavailable)
     ));
-    assert!(matches!(
-        pending.apply(pool, Change::Start).await,
-        Err(Error::Unavailable)
-    ));
+    assert_eq!(
+        pending.apply(pool, Change::Start).await.unwrap(),
+        State::Live
+    );
     let (record, release) = tokio::join!(
         pending.apply(pool, Change::PrintRecorded),
         pending.apply(pool, Change::Reconciled)

@@ -76,7 +76,7 @@ async fn a_missing_approval_receipt_cannot_be_recreated_by_a_late_copy() {
             reason: StorageError::Conflict,
         })
     );
-    assert_eq!(tiers.status(m.case.writer, m.project()).await, Ok(None));
+    assert_eq!(tiers.status(m.project()).await, Ok(None));
     assert_eq!(
         tiers.run_once(m.project(), UNIX_EPOCH).await,
         Ok(Outcome::Stay)
@@ -101,7 +101,7 @@ async fn a_broken_source_inventory_cannot_be_approved_or_moved() {
     )
     .unwrap();
     assert_eq!(
-        tiers.preview(m.case.writer, id, UNIX_EPOCH).await,
+        tiers.preview(id, UNIX_EPOCH).await,
         Err(StorageError::Unverified)
     );
     owner_sql!(
@@ -136,24 +136,6 @@ async fn a_broken_source_inventory_cannot_be_approved_or_moved() {
         Err(StorageError::Uncertain)
     );
     assert_eq!(m.charges().await, (0, 0));
-}
-
-#[tokio::test]
-async fn losing_the_approving_writer_during_copy_prevents_the_switch() {
-    let m = ManagedMove::start().await;
-    m.approve(PRESSURE).await;
-    during_copy!(m, "update project_members set access='read'");
-    assert_eq!(
-        m.tiers().run_once(m.project(), UNIX_EPOCH).await,
-        Ok(Outcome::Blocked {
-            step: Step::Switch,
-            reason: StorageError::Missing
-        })
-    );
-    let visible = m.case.detail(m.case.writer).await;
-    assert_eq!(visible["can_move"], false);
-    assert_eq!(visible["location_id"], m.case.project["location_id"]);
-    originals::assert_bytes(&m.case.api, m.case.writer, &visible, &fixture()).await;
 }
 
 #[tokio::test]
@@ -192,10 +174,7 @@ async fn changed_pin_needs_a_fresh_approval_and_stale_work_cannot_retarget_it() 
         .await
         .unwrap();
     assert_ne!(next.revision, approved.revision);
-    assert_eq!(
-        tiers.withdraw(m.case.writer, approved).await,
-        Err(StorageError::Conflict)
-    );
+    assert_eq!(tiers.withdraw(approved).await, Err(StorageError::Conflict));
     assert_eq!(tiers.run_once(id, UNIX_EPOCH).await, Ok(Outcome::Switched));
     assert_eq!(m.charges().await, (5 * 4096, 0));
 }
@@ -242,7 +221,7 @@ async fn a_withdrawal_interrupted_after_storage_releases_only_its_own_holds() {
     let mut m = interrupted().await;
     let writer = m.case.writer;
     let id = m.project();
-    let approved = m.tiers().assignment(writer, id).await.unwrap().unwrap();
+    let approved = m.tiers().assignment(id).await.unwrap().unwrap();
     // Storage completed the first leg; the owner transaction never committed.
     let (grant, access) = bind_owner(project_service::PROJECTS_OWNER.into());
     m.registry
@@ -252,15 +231,12 @@ async fn a_withdrawal_interrupted_after_storage_releases_only_its_own_holds() {
         .unwrap();
     m.restart().await;
     let tiers = m.tiers();
-    assert_eq!(tiers.assignment(writer, id).await, Ok(None));
+    assert_eq!(tiers.assignment(id).await, Ok(None));
     let other = PolicyAssignment {
         revision: Uuid::new_v4(),
         ..approved
     };
-    assert_eq!(
-        tiers.withdraw(writer, other).await,
-        Err(StorageError::Conflict)
-    );
+    assert_eq!(tiers.withdraw(other).await, Err(StorageError::Conflict));
     let holds = async || -> i64 {
         owner_sql!(
             m.case.api.pool(),
@@ -270,18 +246,15 @@ async fn a_withdrawal_interrupted_after_storage_releases_only_its_own_holds() {
         .unwrap()
     };
     assert_eq!(holds().await, 5);
-    tiers.withdraw(writer, approved).await.unwrap();
+    tiers.withdraw(approved).await.unwrap();
     assert_eq!(holds().await, 0);
-    assert_eq!(tiers.status(writer, id).await, Ok(None));
+    assert_eq!(tiers.status(id).await, Ok(None));
     let next = tiers
         .approve(writer, id, m.revision(), None, approved.policy)
         .await
         .unwrap();
-    assert_eq!(
-        tiers.withdraw(writer, approved).await,
-        Err(StorageError::Conflict)
-    );
-    assert_eq!(tiers.assignment(writer, id).await, Ok(Some(next)));
+    assert_eq!(tiers.withdraw(approved).await, Err(StorageError::Conflict));
+    assert_eq!(tiers.assignment(id).await, Ok(Some(next)));
 }
 
 #[tokio::test]
@@ -328,7 +301,7 @@ async fn a_stalled_policy_lookup_records_the_deadline_and_can_retry() {
         })
     );
     lock.rollback().await.unwrap();
-    let status = tiers.status(m.case.writer, id).await.unwrap().unwrap();
+    let status = tiers.status(id).await.unwrap().unwrap();
     assert_eq!(status.blocked_step, Some(Step::Preview));
     assert_eq!(status.destination, None);
     assert_eq!(m.charges().await, (0, 0));
@@ -336,45 +309,41 @@ async fn a_stalled_policy_lookup_records_the_deadline_and_can_retry() {
 }
 
 #[tokio::test]
-async fn restored_writer_access_clears_the_blocked_step_without_bypassing_age() {
+async fn recovering_the_approved_selection_clears_the_block_without_bypassing_age() {
     let m = ManagedMove::start().await;
     let id = m.project();
     let tiers = m.tiers();
-    let writer = m.case.writer;
     let approved = m.approve(TierTrigger::Age(Duration::from_hours(24))).await;
-    let access = async |role: &'static str| {
-        owner_sql!(
-            m.case.api.pool(),
-            sqlx::query(
-                "update project_members set access=$1 where project_id=$2 and profile_id=$3"
-            )
-            .bind(role)
-            .bind(id)
-            .bind(writer),
-            execute
-        )
-        .unwrap()
+    let path = format!("revisions/{}/pin", uuid(&m.case.project["revision_id"]));
+    let peer = Uuid::new_v4();
+    let pin = async |pinned| {
+        let body = json!({"pinned": pinned});
+        let response = m
+            .case
+            .api
+            .project_request(reqwest::Method::PUT, id, &path)
+            .header("X-Prism3D-Profile", peer.to_string())
+            .json(&body)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response_json(response, 200).await, body);
     };
-    assert_eq!(access("read").await, 1);
+    pin(true).await;
     assert_eq!(
         tiers.run_once(id, UNIX_EPOCH).await,
         Ok(Outcome::Blocked {
             step: Step::Selection,
-            reason: StorageError::Missing,
+            reason: StorageError::Conflict,
         })
     );
-    assert_eq!(access("write").await, 1);
+    pin(false).await;
     assert_eq!(
-        tiers
-            .status(writer, id)
-            .await
-            .unwrap()
-            .unwrap()
-            .blocked_step,
+        tiers.status(id).await.unwrap().unwrap().blocked_step,
         Some(Step::Selection)
     );
     assert_eq!(tiers.run_once(id, UNIX_EPOCH).await, Ok(Outcome::Stay));
-    let status = tiers.status(writer, id).await.unwrap().unwrap();
+    let status = tiers.status(id).await.unwrap().unwrap();
     assert_eq!(status.assignment, approved);
     assert_eq!(status.blocked_step, None);
     assert_eq!(status.destination, None);
@@ -415,7 +384,7 @@ async fn restart_reuses_verified_publications_even_when_they_filled_the_destinat
     let mut m = interrupted().await;
     let id = m.project();
     let writer = m.case.writer;
-    let before = m.tiers().status(writer, id).await.unwrap().unwrap();
+    let before = m.tiers().status(id).await.unwrap().unwrap();
     assert_eq!(before.blocked_step, Some(Step::Switch));
     m.restart().await;
     // A long outage can outlast the normal grace period for abandoned
@@ -431,7 +400,7 @@ async fn restart_reuses_verified_publications_even_when_they_filled_the_destinat
         m.tiers().run_once(id, UNIX_EPOCH).await,
         Ok(Outcome::Switched)
     );
-    let after = m.tiers().status(writer, id).await.unwrap().unwrap();
+    let after = m.tiers().status(id).await.unwrap().unwrap();
     assert_eq!(after.assignment, before.assignment);
     assert!(after.switched);
     assert_eq!(after.blocked_step, None);

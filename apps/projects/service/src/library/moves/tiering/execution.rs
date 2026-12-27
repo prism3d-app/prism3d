@@ -13,8 +13,8 @@ use super::{
 use crate::library::working;
 
 impl ProjectTiering {
-    /// Trusted worker entry, not a member API. Never take the approving
-    /// identity, destination or list of files from the scheduling caller.
+    /// Trusted worker entry, not a browser API. Run only what the workshop
+    /// approved, without acting as the profile that recorded the approval.
     ///
     /// # Errors
     /// Unconfirmed journal operations must be reconciled on the next pass.
@@ -134,7 +134,6 @@ impl ProjectTiering {
         let prepared = Box::pin(request.copy(
             &mut tx,
             state,
-            row.profile_id,
             records::History {
                 project: row.project_id,
                 approved: Some(revisions),

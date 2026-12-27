@@ -10,6 +10,7 @@ listening and fail if a migration fails.
 | `0001` Projects baseline | [SQL](postgres/0001_projects.sql) | [SQL](sqlite/0001_projects.sql) |
 | `0002` Managed object and destination references | [SQL](postgres/0002_managed_library_objects.sql) | [SQL](sqlite/0002_managed_library_objects.sql) |
 | `0003` Whole-project tier approvals and move receipts | [SQL](postgres/0003_project_tiering.sql) | [SQL](sqlite/0003_project_tiering.sql) |
+| `0004` Shared Library | [SQL](postgres/0004_shared_library.sql) | [SQL](sqlite/0004_shared_library.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty
@@ -22,6 +23,19 @@ default root. `0003` starts with no approved moves. Each `project_tier_moves`
 row binds a writer's selection to a Storage assignment revision. Its
 `project_tier_inputs` protect resumable copies until switch, replacement or
 withdrawal. Migrations do not read, move or write file bytes.
+
+Shared Library is fresh-only in alpha. `0004` takes a write lock before
+checking for legacy project rows. If any exist, startup refuses activation
+before listening; that migration does not change the schema, its SQLx history,
+or the data. Keep the previous release with its original database and files,
+or configure the new release with a fresh Projects database. There is no
+opt-in to share an existing Library.
+
+If there are no project rows, `0004` removes per-project membership and
+rebuilds the Library and Designs list views. Existing My Designs entries and
+receipts stay private and unchanged; nothing is copied to the Library.
+The unused revision-attribution view is removed, while credit records and
+private usage-review evidence stay in their original tables.
 
 SQLite connections must enable foreign keys and register the `projects_fold`
 collation used by the case-insensitive location, model and snapshot name
@@ -42,7 +56,9 @@ consistent SQLite backup that includes committed WAL changes. Keep deployment
 and encryption keys separate from database backups.
 
 Add a numbered migration to both histories instead of editing an applied file.
-When adding or removing a relation, update the owner check in
-[`database.rs`](../src/database.rs) with it. The check runs before migrations,
-so allow names used by both clean and supported previously migrated databases.
+When adding or removing a relation, update the snapshot table list and the
+owner check in [`database/migrations.rs`](../src/database/migrations.rs).
+Snapshots enumerate only current tables. The owner check runs before
+migrations, so also admit legacy names needed to apply or safely refuse a
+pending migration.
 See [ADR 0007](../../../../docs/adr/0007-schema-migrations.md).

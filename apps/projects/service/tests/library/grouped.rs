@@ -388,6 +388,7 @@ async fn a_malformed_plan_never_falls_back_to_single_file_intake() {
 async fn existing_project_checks_generation_model_and_parent_then_publishes_once() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
+    let editor = Uuid::new_v4();
     let history = case.files(case.writer).await;
     let mut plan = plan(uuid(&case.imported["location_id"]));
     plan["destination"] = json!({
@@ -397,14 +398,14 @@ async fn existing_project_checks_generation_model_and_parent_then_publishes_once
     let parent = &case.imported["revision_id"];
     plan["entries"][1]["target"] = json!({"type":"model", "model_id":history["models"][0]["id"]});
     plan["entries"][2]["target"] = json!({"type":"revision", "parent_revision_id":parent});
-    let submit = |p: &Value| send(&case.api, case.writer, updates(p));
+    let submit = |p: &Value| send(&case.api, editor, updates(p));
     let mut wrong = plan.clone();
     wrong["entries"][1]["target"]["model_id"] = json!(Uuid::new_v4());
     response_json(submit(&wrong).await, 404).await;
     wrong = plan.clone();
     wrong["destination"]["location_revision"] = json!(Uuid::new_v4());
     response_json(submit(&wrong).await, 409).await;
-    response_json(send(&case.api, case.writer, loose(&plan)).await, 422).await;
+    response_json(send(&case.api, editor, loose(&plan)).await, 422).await;
     assert_eq!(
         case.files(case.writer).await["generation"],
         history["generation"]
@@ -470,7 +471,11 @@ async fn grouped_receipts_are_private_and_cannot_be_reused_for_another_selection
     invalid["entries"][1]["target"] = json!({"type":"project"});
     response_json(send(&api, writer, loose(&invalid)).await, 422).await;
     let saved = response_json(send(&api, writer, loose(&plan)).await, 201).await;
-    response_json(api.get(&path, Some(Uuid::new_v4())).await, 404).await;
+    let other = Uuid::new_v4();
+    let project = uuid(&saved["project_id"]);
+    let shared = api.get(&format!("/{project}"), Some(other)).await;
+    assert_eq!(project_id(&response_json(shared, 200).await), project);
+    response_json(api.get(&path, Some(other)).await, 404).await;
     let mut changed = plan.clone();
     changed["entries"][0]["target"] = json!({"type":"initial_model"});
     response_json(send(&api, writer, loose(&changed)).await, 409).await;
@@ -482,19 +487,18 @@ async fn grouped_receipts_are_private_and_cannot_be_reused_for_another_selection
         409,
     )
     .await;
-    owner_sql!(
-        api.pool(),
-        sqlx::query("delete from project_members where project_id=$1")
-            .bind(uuid(&saved["project_id"])),
-        execute
-    )
-    .unwrap();
-    response_json(api.get(&path, Some(writer)).await, 404).await;
-    response_json(send(&api, writer, loose(&plan)).await, 404).await;
+    assert_eq!(
+        response_json(api.get(&path, Some(writer)).await, 200).await,
+        saved
+    );
+    assert_eq!(
+        response_json(send(&api, writer, loose(&plan)).await, 200).await,
+        saved
+    );
 }
 
 #[tokio::test]
-async fn losing_private_access_during_storage_rejects_the_entire_update() {
+async fn a_concurrent_project_edit_during_storage_rejects_the_entire_group() {
     let storage = Rustfs::start().await;
     let initial = hex::encode(Sha256::digest(b"initial"));
     let (relay, task, putting, resume) =
@@ -508,32 +512,32 @@ async fn losing_private_access_during_storage_rejects_the_entire_update() {
     let writer = Uuid::new_v4();
     let location = local::location(&api, writer).await;
     let single = local::upload(Uuid::new_v4(), location, "start.step", b"initial");
-    let item = response_json(local::send(&api, writer, single).await, 201).await;
-    let project = project_id(&item);
-    let plan = additions(&item);
-    let reader = Uuid::new_v4();
-    let (rejected, ()) =
-        tokio::join!(send(&api, writer, updates(&plan)), async {
-            tokio::time::timeout(Duration::from_secs(10), putting.notified())
-                .await
-                .unwrap();
-            owner_sql!(api.pool(), sqlx::query(
-            "insert into project_members(project_id,profile_id,access) values ($1,$2,'read')",
-        ).bind(project).bind(reader), execute)
+    let imported = response_json(local::send(&api, writer, single).await, 201).await;
+    let case = Library {
+        id: project_id(&imported),
+        api,
+        writer,
+        imported,
+    };
+    let plan = additions(&case.imported);
+    let editor = Uuid::new_v4();
+    let before = case.files(writer).await;
+    let (rejected, model) = tokio::join!(send(&case.api, editor, updates(&plan)), async {
+        tokio::time::timeout(Duration::from_secs(10), putting.notified())
+            .await
             .unwrap();
-            resume.notify_one();
-        });
+        let model = case.create_model("Alternative", 201).await;
+        resume.notify_one();
+        model
+    });
     response_json(rejected, 409).await;
-    response_json(send(&api, reader, updates(&plan)).await, 404).await;
+    response_json(send(&case.api, writer, updates(&plan)).await, 409).await;
     let path = format!("/receipts/{}", uuid(&plan["import_id"]));
-    response_json(api.get(&path, Some(writer)).await, 404).await;
-    let history = response_json(
-        api.get(&format!("/{project}/files"), Some(writer)).await,
-        200,
-    )
-    .await;
-    assert_eq!(history["generation"], 1);
-    assert_eq!(history["files"].as_array().unwrap().len(), 1);
+    response_json(case.api.get(&path, Some(editor)).await, 404).await;
+    let history = case.files(writer).await;
+    assert_eq!(history["generation"], 2);
+    assert_eq!(history["models"], json!([model, before["models"][0]]));
+    assert_eq!(history["files"], before["files"]);
     task.abort();
 }
 

@@ -37,7 +37,7 @@ pub(super) async fn send(api: &Api, profile: Uuid, form: Form) -> Response {
 }
 
 #[tokio::test]
-async fn a_step_file_starts_a_private_project_without_a_listing_or_a_3mf() {
+async fn a_step_file_starts_a_shared_project_without_a_listing_or_a_3mf() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let writer = Uuid::new_v4();
@@ -59,25 +59,24 @@ async fn a_step_file_starts_a_private_project_without_a_listing_or_a_3mf() {
         })
     );
     let detail = format!("/{id}");
-    assert_eq!(
-        response_json(api.get(&detail, Some(writer)).await, 200).await,
-        project
-    );
-    let list = response_json(api.get("", Some(writer)).await, 200).await;
-    assert_eq!(list["projects"], json!([project]));
+    let reader = Uuid::new_v4();
     response_json(api.get(&format!("/{id}/cover"), Some(writer)).await, 404).await;
-    let original = originals::download(&api, writer, &project).await;
-    assert_eq!(
-        original.headers()["content-type"],
-        "application/octet-stream"
-    );
-    assert_eq!(original.headers()["x-content-type-options"], "nosniff");
-    assert_eq!(original.bytes().await.unwrap(), STEP);
-    response_json(
-        originals::download(&api, Uuid::new_v4(), &project).await,
-        404,
-    )
-    .await;
+    for profile in [writer, reader] {
+        assert_eq!(
+            response_json(api.get(&detail, Some(profile)).await, 200).await,
+            project
+        );
+        let list = response_json(api.get("", Some(profile)).await, 200).await;
+        assert_eq!(list["projects"], json!([project]));
+        let original = originals::download(&api, profile, &project).await;
+        assert_eq!(original.status(), 200);
+        assert_eq!(
+            original.headers()["content-type"],
+            "application/octet-stream"
+        );
+        assert_eq!(original.headers()["x-content-type-options"], "nosniff");
+        assert_eq!(original.bytes().await.unwrap(), STEP);
+    }
     let case = Library {
         api,
         writer,
@@ -214,14 +213,6 @@ async fn local_retries_bind_to_the_reviewed_selection_and_recover_without_an_upl
         409,
     )
     .await;
-    owner_sql!(
-        api.pool(),
-        sqlx::query("delete from project_members where project_id=$1").bind(project_id(&saved)),
-        execute
-    )
-    .unwrap();
-    response_json(api.get(&path, Some(profile)).await, 404).await;
-    response_json(send(&api, profile, selection()).await, 404).await;
 }
 
 #[tokio::test]
@@ -284,23 +275,23 @@ async fn a_corrupt_reused_part_blocks_publication_and_receipt_creation() {
 }
 
 #[tokio::test]
-async fn retry_scope_distinguishes_a_missing_receipt_from_revoked_access_and_a_changed_session() {
+async fn retry_scope_distinguishes_a_missing_receipt_from_a_changed_profile() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
     let other = Uuid::new_v4();
     let id = Uuid::new_v4();
-    let lookup = |user: Uuid| {
+    let lookup = |user: Uuid, scope: Uuid| {
         api.client
             .get(format!("{}/receipts/{id}", api.endpoint))
             .header("X-Prism3D-Profile", user.to_string())
-            .header(SCOPE, profile.to_string())
+            .header(SCOPE, scope.to_string())
             .send()
     };
-    let missing = lookup(profile).await.unwrap();
+    let missing = lookup(profile, profile).await.unwrap();
     assert_eq!(missing.headers()[SCOPE], profile.to_string());
     response_json(missing, 404).await;
-    response_json(lookup(other).await.unwrap(), 412).await;
+    response_json(lookup(other, profile).await.unwrap(), 412).await;
     let import = |user: Uuid| {
         api.client
             .post(&api.endpoint)
@@ -313,17 +304,12 @@ async fn retry_scope_distinguishes_a_missing_receipt_from_revoked_access_and_a_c
     response_json(import(other).await.unwrap(), 412).await;
     let saved = response_json(import(profile).await.unwrap(), 201).await;
     assert_eq!(
-        response_json(lookup(profile).await.unwrap(), 200).await,
+        response_json(lookup(profile, profile).await.unwrap(), 200).await,
         saved
     );
-    owner_sql!(
-        api.pool(),
-        sqlx::query("delete from project_members where project_id=$1").bind(project_id(&saved)),
-        execute
-    )
-    .unwrap();
-    let hidden = lookup(profile).await.unwrap();
-    assert!(!hidden.headers().contains_key(SCOPE));
+    response_json(lookup(other, profile).await.unwrap(), 412).await;
+    let hidden = lookup(other, other).await.unwrap();
+    assert_eq!(hidden.headers()[SCOPE], other.to_string());
     response_json(hidden, 404).await;
 }
 

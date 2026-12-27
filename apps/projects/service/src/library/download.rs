@@ -19,29 +19,24 @@ type RevisionPath = Result<Path<(Uuid, Uuid)>, PathRejection>;
 
 pub(super) async fn original(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: RevisionPath,
 ) -> Result<Response, ApiError> {
-    serve(state, profile, path, true).await
+    serve(state, path, true).await
 }
 
 pub(super) async fn revision(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: RevisionPath,
 ) -> Result<Response, ApiError> {
-    serve(state, profile, path, false).await
+    serve(state, path, false).await
 }
 
-async fn serve(
-    state: Library,
-    profile: Profile,
-    path: RevisionPath,
-    exact: bool,
-) -> Result<Response, ApiError> {
+async fn serve(state: Library, path: RevisionPath, exact: bool) -> Result<Response, ApiError> {
     let Path((id, revision_id)) = path.map_err(|_rejection| ApiError::not_found())?;
     let lease = state.begin_transfer()?;
-    let revision = store::revision(&state.pool, profile.0, id, revision_id)
+    let revision = store::revision(&state.pool, id, revision_id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let package = revision.manifest.is_some();

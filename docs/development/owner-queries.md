@@ -73,7 +73,7 @@ the transaction gap or drop a predicate to fit the portable API.
 | Projects `database::transaction::Pool::read` | Set PostgreSQL's read-only repeatable-read isolation level before reading a snapshot. |
 | Projects `library::settings::store::{projection::project_batch, try_exclusive}` | Keep the PostgreSQL parallel-array upsert that changes only differing rows, and the non-waiting table lock that fences new aliases during cleanup. SQLite uses the same changed-only rule and checks all relevant location pins under its writer reservation. |
 | Projects `library::credit::record` | Construct attribution from saved rows, stripping JSON nulls and retaining artifact slice metadata. |
-| Projects `library::files::records::{history_rows, history}` | Preserve ordered JSON history, membership visibility, UTC fields, and the recursive closure of every retained root. |
+| Projects `library::files::records::{history_rows, history}` | Preserve ordered JSON history, private upload provenance, UTC fields, and the recursive closure of every retained root. |
 | Projects `library::snapshots::restore::{copy_snapshot_records, sqlite::maps_sql}` | Materialize the restore ID mappings once, then copy the whole graph atomically. PostgreSQL uses writable CTEs; SQLite uses transaction-local temporary mappings and foreign-key-ordered copies. |
 | Projects `library::working::lock_publisher` | The advisory lock serializes publishers without holding the project row locked across storage I/O. |
 | Machines `home_assistant::power::store::{limit_wait, lock_outlet}` | Keep the transaction-local timeout and the exact PostgreSQL advisory key used to fence a possibly absent row. |

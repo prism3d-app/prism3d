@@ -144,23 +144,17 @@ async fn restore_once(case: &Library, path: &str, moved: &Value) -> Uuid {
     copy
 }
 
-async fn assert_private_copy(case: &Library, copy: Uuid, owner: Uuid, reader: Uuid, moved: &Value) {
+async fn assert_shared_copy(case: &Library, copy: Uuid, peer: Uuid, moved: &Value) {
     let path = format!("/{copy}");
-    for profile in [owner, reader] {
-        response_json(case.api.get(&path, Some(profile)).await, 404).await;
-    }
-    let project = response_json(case.api.get(&path, Some(case.writer)).await, 200).await;
+    let project = response_json(case.api.get(&path, Some(peer)).await, 200).await;
     assert_eq!(project["title"], "Desk bracket copy");
     assert_eq!(project["location_id"], moved["location_id"]);
     assert_eq!(project["can_move"], true);
     assert_eq!(project["file_count"], 3);
     assert_eq!(project["source_url"], SOURCE);
     assert_ne!(project["revision_id"], moved["revision_id"]);
-    originals::assert_bytes(&case.api, case.writer, &project, &fixture()).await;
-    let listing = case
-        .api
-        .get(&format!("{path}/snapshots"), Some(case.writer))
-        .await;
+    originals::assert_bytes(&case.api, peer, &project, &fixture()).await;
+    let listing = case.api.get(&format!("{path}/snapshots"), Some(peer)).await;
     assert_eq!(response_json(listing, 200).await["snapshots"], json!([]));
 }
 
@@ -279,18 +273,7 @@ async fn restore_at_the_current_location_copies_only_frozen_files_and_their_inpu
         "location_revision": case.imported["location_revision"]
     });
     let moved = post(&case, "move", &destination, 200).await;
-    let reader = lineage::add_reader(&case).await;
     case.writer = Uuid::new_v4();
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query(
-            "insert into project_members (project_id, profile_id, access) values ($1,$2,'write')",
-        )
-        .bind(case.id)
-        .bind(case.writer),
-        execute
-    )
-    .unwrap();
     let source = working::status(&case.api, case.id, case.writer).await;
     let root = setup.root.path();
     let directory = root.join(working::ready_directory(&source, &setup.archive));
@@ -300,7 +283,7 @@ async fn restore_at_the_current_location_copies_only_frozen_files_and_their_inpu
     fs::write(&edited, b"unsaved work").await.unwrap();
 
     let copy = restore_once(&case, &path, &moved).await;
-    assert_private_copy(&case, copy, setup.writer, reader, &moved).await;
+    assert_shared_copy(&case, copy, setup.writer, &moved).await;
     assert_restored_files(&case, copy, &history).await;
     let status = working::status(&case.api, copy, case.writer).await;
     let restored = root.join(working::ready_directory(&status, &setup.archive));
@@ -310,7 +293,7 @@ async fn restore_at_the_current_location_copies_only_frozen_files_and_their_inpu
     assert_eq!(working::disk_manifest(&directory).await, manifest);
     assert_eq!(get(&case, &path).await, captured);
 
-    // A writer on both projects still has to address the right snapshot.
+    // Shared access to both projects doesn't relax snapshot identity.
     let wrong = format!("/{copy}/{path}");
     response_json(case.api.get(&wrong, Some(case.writer)).await, 404).await;
     case.id = copy;

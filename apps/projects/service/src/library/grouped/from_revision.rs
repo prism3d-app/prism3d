@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::{ApiError, Lease, Library, Profile, Receipt, Reply, STORAGE_TIMEOUT, StagedFile};
-use super::{conflict, copy, intake, plan, private_project, settings, store, working};
+use super::{conflict, copy, intake, plan, reviewed_location, settings, store, working};
 use crate::library::{models, transfer};
 
 #[derive(Deserialize, Serialize)]
@@ -75,12 +75,12 @@ impl Request {
 
     async fn check(&self, tx: &mut Transaction<'_>) -> Result<Uuid, ApiError> {
         let source = &self.selection.source;
-        let location = private_project(
+        let location = reviewed_location(
             tx,
-            self.profile,
             source.project_id,
             source.location_revision,
             source.generation,
+            None,
         )
         .await?;
         if let Destination::NewModel {
@@ -90,12 +90,14 @@ impl Request {
             ..
         } = self.selection.destination
         {
-            let destination =
-                private_project(tx, self.profile, project_id, location_revision, generation)
-                    .await?;
-            if destination != self.selection.location_id {
-                return Err(conflict());
-            }
+            reviewed_location(
+                tx,
+                project_id,
+                location_revision,
+                generation,
+                Some(self.selection.location_id),
+            )
+            .await?;
         }
         Ok(location)
     }
@@ -109,7 +111,7 @@ impl Request {
         projects.sort_unstable();
         projects.dedup();
         for project in projects {
-            store::writer_location(&mut *tx, self.profile, project, true).await?;
+            store::writer_location(&mut *tx, project, true).await?;
         }
         Ok(())
     }
@@ -117,14 +119,9 @@ impl Request {
     async fn source(&self, tx: &mut Transaction<'_>) -> Result<store::Revision, ApiError> {
         let source = &self.selection.source;
         let location = self.check(tx).await?;
-        let revision = store::revision(
-            &mut *tx,
-            self.profile,
-            source.project_id,
-            source.revision_id,
-        )
-        .await?
-        .ok_or_else(ApiError::not_found)?;
+        let revision = store::revision(&mut *tx, source.project_id, source.revision_id)
+            .await?
+            .ok_or_else(ApiError::not_found)?;
         if revision.location_id != location {
             return Err(conflict());
         }

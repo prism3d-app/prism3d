@@ -9,8 +9,8 @@ pub(super) async fn history_rows(
     profile: Uuid,
     project: Uuid,
 ) -> Result<Vec<FileHistory>, sqlx::Error> {
-    // Match the snapshot, visibility and save ordering of history.sql. UUIDs
-    // are BLOBs, and nested attribution and lineage must not become JSON strings.
+    // Match the private artifact visibility and save ordering of history.sql.
+    // UUIDs are BLOBs; nested attribution and lineage must stay JSON objects.
     let query = Query::select()
         .columns([
             ("f", "id"),
@@ -19,13 +19,7 @@ pub(super) async fn history_rows(
             ("f", "kind"),
         ])
         .expr_as(revisions(tx.now(), profile), "revisions")
-        .from_as("project_members", "member")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_files",
-            "f",
-            Expr::col(("f", "project_id")).equals(("member", "project_id")),
-        )
+        .from_as("project_files", "f")
         .join_as(
             JoinType::InnerJoin,
             "project_file_revisions",
@@ -56,16 +50,7 @@ pub(super) async fn history_rows(
             "source_file",
             Expr::col(("source_file", "id")).equals(("source", "file_id")),
         )
-        .join_as(
-            JoinType::LeftJoin,
-            "project_members",
-            "source_member",
-            Expr::col(("source_member", "project_id"))
-                .equals(("source_file", "project_id"))
-                .and(Expr::col(("source_member", "profile_id")).eq(profile)),
-        )
-        .and_where(Expr::col(("member", "profile_id")).eq(profile))
-        .and_where(Expr::col(("member", "project_id")).eq(project))
+        .and_where(Expr::col(("f", "project_id")).eq(project))
         .group_by_col(("f", "id"))
         .order_by_expr(Expr::col(("r", "saved_at")).min(), Order::Asc)
         .order_by(("f", "id"), Order::Asc)
@@ -103,14 +88,14 @@ fn revisions(now: Expr, profile: Uuid) -> Expr {
         "json_group_array(json_patch(?, case
             when r.saved_by=? and r.source_artifact_id is not null then
                 json_object('source_artifact_id', ?)
-            when source_member.profile_id is not null then
+            when source_file.project_id is not null then
                 json_object('source_revision', json_object('project_id', ?, 'revision_id', ?))
             else '{}' end) order by r.revision_number)",
         [
             facts,
             Expr::val(profile),
             uuid("r", "source_artifact_id"),
-            uuid("source_member", "project_id"),
+            uuid("source_file", "project_id"),
             uuid("r", "source_revision_id"),
         ],
     )

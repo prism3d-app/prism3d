@@ -16,12 +16,11 @@ to an absolute private (`0700`) directory on local disk, owned by the service
 user, with a dedicated empty `library` subdirectory for the first start.
 The release keeps the catalog outside that subdirectory.
 
-**Existing Libraries:** This managed Storage release is fresh-only. It does
-not move or adopt data from an older Projects filesystem, S3/RustFS bucket, or
-database. Keep the original database, files, settings, keys and compatible
-release intact. See [Upgrade and restore](deployment.md#upgrade-and-restore)
-before changing URLs or volumes. Don't point a fresh Projects database at a
-legacy Library to try to attach it.
+**Existing Libraries:** This alpha release requires a fresh installation. It
+does not adopt data from an older Projects database or file destination.
+Keep the original database, files, settings and keys if you need to retain
+them. See [Upgrade and restore](deployment.md#upgrade-and-restore) before
+changing URLs or volumes.
 
 ## Databases and recovery
 
@@ -38,6 +37,10 @@ unavailable, not a replacement for the original.
 
 Choose **Library → Projects** (`/library`) to browse saved projects or **Library → Discover** (`/library/discover`) to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Older Library, import, individual project and Workspace links still work.
 
+Anyone signed into the workspace can open and edit Library projects, including
+their files, earlier revisions and snapshots. This does not give guests access
+or change who can operate a printer or open a private print upload.
+
 **Search projects** matches the title, creator, source and initial file license. If the initial save has no license text, Library shows its supplied license URL instead. You can search for part of that address without opening it. Other files can have different terms; expand [Attribution](#check-attribution) on the relevant save to see them.
 
 **Workspace → My Designs** (`/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
@@ -50,7 +53,7 @@ Library (including Discover) and Workspace require your Prism3D profile even whe
 
 1. Open **Library → Projects → Add to Library**. Drop files or use **Choose files**. A CAD original, its STEP and mesh exports, and two 3MF print profiles can share a project without sharing a revision history. No listing or community account is required. For a bookmark without files, choose **Save a link only** instead.
 2. Review the selection on your device. To start a project, choose the **Initial file** that represents it in Library. Files with matching names but different extensions can start in the same model. Check **Placement** on each other file: keep it in the first model or under **Project files**. Duplicate names stay separate.
-3. To add to an existing private project, choose it under **Project**. Pick a model, leave a file at project level or choose **Update** with the exact earlier revision. Only a matching extension is eligible. Two selected files cannot update the same history. To keep an alternate print profile, add it as a new file instead.
+3. To add to an existing workspace project, choose it under **Project**. Pick a model, leave a file at project level or choose **Update** with the exact earlier revision. Only a matching extension is eligible. Two selected files cannot update the same history. To keep an alternate print profile, add it as a new file instead.
 4. Use **Edit details** on any file to add its creator, profile author, listing or license. All are optional. Check the storage location, then choose **Save to Library**. Only this step transfers files. An existing project keeps its storage location.
 
 You can add up to 32 designs to one project at a time, including the contents of one ZIP. Review includes every design in the ZIP. To omit a member, remove the ZIP and add the files separately or make a new archive. Library saves each member's original bytes, not the enclosing ZIP. The server validates the entire selection before committing it.
@@ -59,10 +62,10 @@ If confirmation is interrupted, check the original receipt before sending the sa
 
 ### Start from a saved revision
 
-In **Add to Library**, choose **From a saved revision**. Select a private project you can edit and the exact save you want, including an older revision. If the original was never retained, Library won't substitute a rebuilt file.
+In **Add to Library**, choose **From a saved revision**. Select a workspace project and the exact save you want, including an older revision. If the original was never retained, Library won't substitute a rebuilt file.
 
 - **New project:** give the project a name and check **Save to**.
-- **New model:** choose an existing private project (including the source project) and give the model a name. It uses that project's storage.
+- **New model:** choose an existing workspace project (including the source project) and give the model a name. It uses that project's storage.
 
 **Save to Library** copies the original on the server and starts an independent history. It neither changes the old file nor follows its later edits. Use **View source revision** to return to the original while you still have access. **Attribution → Source credits** keeps the public credit with the copy even if the link is no longer available.
 
@@ -221,7 +224,7 @@ Save or review external changes first. A snapshot does not read the working fold
 
 - **Compare with** the current project or another snapshot. Changes run from the open snapshot to the comparison target. A file added later shows as removed when comparing back to the older snapshot.
 - **Mark as release** identifies a checkpoint for others in the project. This is a permanent label, not a public upload, proof of a successful print or a command to a printer.
-- **Restore as new project** gives the restoring writer a separate Library entry and working directory at the project's current storage location. Choose a title and confirm. The original project and unsaved edits stay where they are. The new project starts with just you as a member. It keeps the selected files and their dependencies, not unrelated branches, other snapshots, pins or project-specific policy overrides. Revision numbers can change when branches are omitted. If publication is pending, retry the working directory in the new project rather than restoring again.
+- **Restore as new project** makes a separate workspace project and working directory at the current storage location. Choose a title and confirm. The original project and unsaved edits stay where they are. The new project keeps the selected files and their dependencies, not unrelated branches, other snapshots, pins or project-specific policy overrides. Revision numbers can change when branches are omitted. If publication is pending, retry the working directory in the new project rather than restoring again.
 - **Download ZIP** includes a `project.json` manifest, the selected native files and older dependencies. Check the older files, source links, notes, settings and license before sharing. Filenames may be made portable; the manifest maps paths to saved names and exact revisions. Legacy 3MFs with no original are identified as rebuilt. For more than 1,000 files including dependencies or a ZIP over 512 MiB, use individual downloads.
 
 Snapshots protect their revisions in the retention preview but share the underlying storage. They do not replace an independent backup.
@@ -274,7 +277,7 @@ To rename the three supporting folders for **new imports only**, set `PROJECT_SU
 
 Open **Settings → Library → Project configuration → Revision policies**. The category is **Library**, even though the address is `/settings?category=projects`. The [standalone Projects build](../../docs/development/README.md#projects-service) expects the host to provide `/settings`; it doesn't ship a separate settings screen.
 
-1. In **Policy scope**, choose **Workshop**, a storage location by name, or **Project**. Any signed-in workshop member can set workshop or storage-location rules. For **Project**, explicitly select a project you can write to; you don't need to change the workshop defaults.
+1. In **Policy scope**, choose **Workshop**, a storage location by name, or **Project**. Only Admins can set workshop or storage-location rules. Members and Admins can set policies for a project without changing the workshop defaults.
 2. Choose a **File kind**: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every settled edit to CAD sources on your NAS but keep STEP exports manual.
 3. Before choosing **Save policy**, check the target and where the effective rule comes from. **Save policy** sets the entire rule for that file kind at the selected scope. **Reset policy** removes the override so the file kind inherits again, or returns to the built-in defaults at workshop scope. If the settings changed while you were editing, reload the policies and review the latest values before saving.
 

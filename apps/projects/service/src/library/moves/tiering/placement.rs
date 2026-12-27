@@ -61,9 +61,9 @@ struct Placement {
 
 impl Placement {
     async fn load(state: Library, writer: Writer) -> Result<Self, StorageError> {
-        let Writer { profile, project } = writer;
+        let project = writer.project;
         let mut tx = state.pool.read().await.map_err(database)?;
-        let (source, revision) = store::writer_location(&mut tx, profile, project, false)
+        let (source, revision) = store::writer_location(&mut tx, project, false)
             .await
             .map_err(refusal)?;
         let receipt = journal::load(&mut tx, project).await?;
@@ -90,10 +90,10 @@ impl Placement {
             .await
     }
 
-    // Do not disclose a slow preview or status after a writer lost access.
+    // Do not return a slow preview or status for a superseded binding.
     async fn confirm(&self) -> Result<(), StorageError> {
-        let Writer { profile, project } = self.writer;
-        let current = store::writer_location(&self.tiers.state.pool, profile, project, false)
+        let project = self.writer.project;
+        let current = store::writer_location(&self.tiers.state.pool, project, false)
             .await
             .map_err(refusal)?;
         if current != (self.source, self.revision)
@@ -139,7 +139,7 @@ impl Placement {
                     .or_else(|| self.receipt.as_ref().map(Approval::assignment))
                     .filter(|a| a.revision == operation)
                     .ok_or(StorageError::Conflict)?;
-                self.tiers.withdraw(self.writer.profile, observed).await?;
+                self.tiers.withdraw(observed).await?;
             }
         }
         Ok(StatusCode::NO_CONTENT.into_response())

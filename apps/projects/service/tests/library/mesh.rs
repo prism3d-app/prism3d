@@ -41,25 +41,14 @@ async fn save(case: &Library, name: &str, file: &[u8]) -> String {
 }
 
 #[tokio::test]
-async fn only_members_can_preview_the_named_revision_as_little_endian_triangles() {
+async fn verified_profiles_can_preview_the_named_revision_as_little_endian_triangles() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let path = save(&case, "clip.3mf", &package(LINKS, CLIP, &[])).await;
     let reader = Uuid::new_v4();
     response_json(case.api.get(&path, None).await, 401).await;
-    response_json(case.api.get(&path, Some(reader)).await, 404).await;
     let wrong = path.replace(&case.id.to_string(), &Uuid::new_v4().to_string());
-    response_json(case.api.get(&wrong, Some(case.writer)).await, 404).await;
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query(
-            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
-        )
-        .bind(case.id)
-        .bind(reader),
-        execute
-    )
-    .unwrap();
+    response_json(case.api.get(&wrong, Some(reader)).await, 404).await;
 
     let a = [20_f32, 30., 0.];
     let b = [30., 30., 0.];
@@ -70,8 +59,8 @@ async fn only_members_can_preview_the_named_revision_as_little_endian_triangles(
         .flatten()
         .flat_map(f32::to_le_bytes)
         .collect();
-    for member in [case.writer, reader] {
-        let response = case.api.get(&path, Some(member)).await;
+    for profile in [case.writer, reader] {
+        let response = case.api.get(&path, Some(profile)).await;
         assert_eq!(response.status(), 200);
         assert_eq!(response.headers()["cache-control"], "private, no-store");
         assert_eq!(

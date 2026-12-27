@@ -37,7 +37,7 @@ async fn start() -> (Library, tempfile::TempDir, PathBuf) {
 }
 
 #[tokio::test]
-async fn a_fresh_managed_root_publishes_native_copies_and_only_a_writer_can_accept_edits() {
+async fn a_fresh_managed_root_publishes_copies_and_another_profile_can_accept_edits() {
     let (case, _temp, directory) = start().await;
     let manifest = disk_manifest(&directory).await;
     assert_eq!(manifest["project_id"], case.imported["id"]);
@@ -46,12 +46,10 @@ async fn a_fresh_managed_root_publishes_native_copies_and_only_a_writer_can_acce
     let path = "Models/bracket.step";
     fs::create_dir_all(directory.join("Models")).await.unwrap();
     write_settled(&directory.join(path), b"draft").await;
-    let add = approval(&case.settled_scan().await, "new", path);
-    let reader = lineage::add_reader(&case).await;
-    response_json(case.external(reader, SCAN, &json!({})).await, 404).await;
-    response_json(case.external(reader, APPLY, &add).await, 404).await;
+    let editor = Uuid::new_v4();
+    let add = approval(&case.settled_scan_as(editor).await, "new", path);
     assert_eq!(disk_manifest(&directory).await, manifest);
-    let first = case.apply(&add).await;
+    let first = response_json(case.external(editor, APPLY, &add).await, 200).await;
 
     write_settled(&directory.join(path), b"edited").await;
     let edit = approval(&case.settled_scan().await, "modified", path);
