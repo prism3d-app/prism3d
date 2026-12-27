@@ -313,3 +313,37 @@ async fn power_only_silence_requires_review_and_an_enabled_dryer_cannot_drop_pen
     assert_eq!(sessions[0]["energy_kwh"], Value::Null);
     assert_eq!(sessions[0]["peak_watts"], 68.);
 }
+
+#[tokio::test]
+async fn a_detected_run_and_assisted_plan_finish_as_one_session_on_the_same_meter() {
+    let rig = Rig::new(false).await;
+    rig.enable().await;
+    visits(&rig).await;
+    rig.submit(&[(-65, Some(50.), 10.), (-55, Some(55.), 10.)])
+        .await;
+    *rig.server.fault.lock().unwrap() = None;
+    rig.wait(2, false).await;
+    let detected = rig.sessions().await;
+    let plan = json!({
+        "spools":["A2222"], "detected_id":detected[0]["id"],
+        "target_temperature_celsius":55, "target_hours":3
+    });
+    let path = rig
+        .server
+        .url
+        .replace("automatic-drying", "assisted-drying");
+    expect(workshop_client("guest").post(&path).json(&plan), 403).await;
+    let attached = expect(workshop_client("member").post(&path).json(&plan), 201).await;
+    assert_eq!(attached["id"], detected[0]["id"]);
+    rig.submit(&[(-35, Some(0.), 10.125), (-15, Some(0.), 10.25)])
+        .await;
+    rig.wait(4, false).await;
+    let sessions = rig.sessions().await;
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    assert_eq!(sessions[0]["id"], detected[0]["id"]);
+    assert_eq!(sessions[0]["target_seconds"], 10800);
+    assert_eq!(sessions[0]["target_temperature_celsius"], 55);
+    assert_eq!(sessions[0]["peak_temperature_celsius"], Value::Null);
+    assert_eq!(sessions[0]["ended_at"], json!(rig.at(-35)));
+    assert_eq!(sessions[0]["energy_kwh"], 0.125);
+}

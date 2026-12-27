@@ -498,6 +498,10 @@ async fn assert_history(rig: &Rig, meter: Assignment) {
         entries,
         [(meter.revision.into(), 20), (meter.revision.into(), 25)]
     );
+    correct_visits(rig, recorded).await;
+}
+
+async fn correct_visits(rig: &Rig, recorded: &Value) {
     let edit = json!({"revision":recorded["revision"],"started_at":rig.at(-380),"ended_at":rig.at(-325),
         "spools":[{"code":"A2222","started_at":rig.at(-370),"ended_at":rig.at(-330)}]});
     let url = format!("{}/{}", rig.server.url, recorded["id"].as_str().unwrap());
