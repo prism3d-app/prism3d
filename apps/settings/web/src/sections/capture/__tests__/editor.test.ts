@@ -4,6 +4,7 @@ import { record } from "../../sign-in/session";
 import {
   alert,
   binding,
+  channel,
   cleanup,
   click,
   empty,
@@ -21,7 +22,8 @@ import {
 afterEach(cleanup);
 
 test("editing one profile preserves opaque fields, overrides, assignments and unrelated cells through review and save", async () => {
-  const { api, previews, saves } = open(shared);
+  const rules = ["one", "two"].map((rule) => ({ ...channel.rules[0], rule }));
+  const { api, previews, saves } = open({ ...shared, channels: [{ ...channel, rules }] });
   const change = {
     phase: "print",
     purpose: "detector",
@@ -46,6 +48,9 @@ test("editing one profile preserves opaque fields, overrides, assignments and un
   expect(status.dataset["channels"]).toBe("1");
   expect(status.dataset["preserved"]).toBe("3");
   expect(screen.getByRole("alert").dataset["rules"]).toBe("2");
+  const inputs = screen.getAllByRole("group", { name: "one" });
+  expect(inputs).toHaveLength(2);
+  expect(new Set(inputs.map((input) => input.getAttribute("aria-describedby"))).size).toBe(2);
   const edit = {
     ...shared.edit,
     profiles: [

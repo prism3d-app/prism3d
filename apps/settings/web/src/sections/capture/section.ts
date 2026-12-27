@@ -2,9 +2,11 @@ import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 import { type Capture, captureResource, type Edit, type Outcome, send } from "./api";
+import { receipt } from "./assignment";
 import { deviceKey } from "./channels";
 import type { Editor, Problem, Screen, View } from "./controls";
 import { captureLinks, returnToDevice } from "./device";
+import { matchesScope } from "./impact";
 import { matchesOverride } from "./override-review";
 import { currentPreview, type Preview } from "./preview";
 import { denied, readFailure, screen } from "./view";
@@ -102,6 +104,8 @@ export class SettingsCapture extends LocalSettingsSection {
     if (page.kind === "phase") this.show({ kind: "edit", draft: page.draft }, page.phase);
     if (page.kind === "cell")
       this.show({ kind: "phase", draft: page.draft, phase: page.choice.phase }, page.choice.purpose);
+    if (page.kind === "assign") this.show({ kind: "home" }, page.draft.trigger);
+    if (page.kind === "applied") this.show({ kind: "home" }, page.receipt.trigger);
   };
 
   private reload = () => {
@@ -148,7 +152,9 @@ export class SettingsCapture extends LocalSettingsSection {
   private reviewable(editor: Editor, preview: Preview) {
     const value = this.reader.value;
     if (value?.status !== "ready" || !currentPreview(value.data, preview)) return false;
-    return editor.kind !== "override" || matchesOverride(value.data, editor.draft, preview);
+    return editor.kind === "override"
+      ? matchesOverride(value.data, editor.draft, preview)
+      : matchesScope(editor, preview);
   }
 
   private complete(result: Outcome, editor: Editor, edit: Edit) {
@@ -158,7 +164,10 @@ export class SettingsCapture extends LocalSettingsSection {
       return this.show({ kind: "review", editor, edit, preview: result.preview }, "heading");
     }
     if (result.kind === "saved") {
-      this.show({ kind: "saved" }, "heading");
+      this.show(
+        editor.kind === "assign" ? { kind: "applied", receipt: receipt(editor.draft) } : { kind: "saved" },
+        "heading",
+      );
       this.reader.retry();
     } else if (result.kind === "invalid" || result.kind === "failed") {
       this.show(editor);
@@ -200,7 +209,8 @@ export class SettingsCapture extends LocalSettingsSection {
     if (this.page.kind === "denied") {
       return denied(Boolean(this.settings?.ingressPath), () => this.settings?.navigate("/settings"));
     }
-    if (value?.status === "failed") return readFailure(this.reload, this.page.kind === "saved");
+    if (value?.status === "failed")
+      return readFailure(this.reload, this.page.kind === "saved" || this.page.kind === "applied");
     if (value?.status !== "ready" || value.refreshing) {
       return html`<p role="status" data-state="loading">Loading capture settings…</p>`;
     }

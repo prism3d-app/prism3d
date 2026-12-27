@@ -2,6 +2,7 @@ import { html, nothing, type TemplateResult } from "lit";
 import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import { settingsHelp } from "../../../manifest.json";
 import type { Capture, Edit, Phase } from "./api";
+import type { AssignmentDraft, Receipt } from "./assignment";
 import type { Effective } from "./channels";
 import type { captureLinks } from "./device";
 import type { Choice, Draft } from "./draft";
@@ -9,11 +10,13 @@ import type { DeviceDraft, OverrideDraft } from "./overrides";
 import type { Preview } from "./preview";
 
 export type Problem = "name" | "interval" | "invalid" | "failed";
-export type Editor = { kind: "override"; draft: OverrideDraft } | { kind: "edit"; draft: Draft };
+export type ProfileEditor = { kind: "edit"; draft: Draft } | { kind: "assign"; draft: AssignmentDraft };
+export type Editor = { kind: "override"; draft: OverrideDraft } | ProfileEditor;
 export type Screen =
   | { kind: "device"; draft: DeviceDraft }
   | { kind: "home" | "saved" | "conflict" | "unconfirmed" }
   | { kind: "create"; name: string }
+  | { kind: "applied"; receipt: Receipt }
   | Editor
   | { kind: "phase"; draft: Draft; phase: Phase }
   | { kind: "cell"; draft: Draft; choice: Choice }
@@ -81,7 +84,7 @@ export function field(
 const errors = {
   name: "Enter a profile name without control characters.",
   interval: "Enter a whole number of seconds from 1 to 4,294,967,295.",
-  invalid: "Capture refused this edit. Check the name and schedule, then review again.",
+  invalid: "Capture refused this edit. Check your choices, then review again.",
   failed: "Couldn’t preview this edit. Your draft is still here. Try reviewing again.",
 };
 

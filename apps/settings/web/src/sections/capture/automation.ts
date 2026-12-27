@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import { phases } from "./api";
+import { type Phase, phases } from "./api";
 import { bindingLabel, type Channel, type Eligibility, type RuleInput, seriesKey } from "./channels";
 import type { View } from "./controls";
 import { bindingMatches, type RuleImpact } from "./preview";
@@ -27,7 +27,7 @@ function inputStatus(id: string, input: RuleInput, impact?: RuleImpact) {
   const warning = status !== "sufficient";
   return html`
     <div class="settings-page-input" role=${warning ? "alert" : "group"} aria-label=${input.rule}
-      aria-describedby=${id} data-eligibility=${status} data-interrupted=${input.interrupted}>
+      aria-describedby=${id} data-before=${impact?.before ?? nothing} data-eligibility=${status} data-interrupted=${input.interrupted}>
       <strong>Rule ${input.rule}</strong>
       <p>${bindingLabel(input.binding)}</p>
       <p>Needs ${requirement(input.required)}.</p>
@@ -48,13 +48,13 @@ export function currentInputs(view: View, channel: Channel) {
     ${link ? html`<div><a class="link-chip" href=${link}>Automations</a></div>` : nothing}`;
 }
 
-export function affectedInputs(view: View, channel: Channel, rules: readonly RuleImpact[]) {
+export function affectedInputs(view: View, channel: Channel, rules: readonly RuleImpact[], phase: Phase) {
   return rules.map((impact, index) => {
     const input = channel.rules.find(
       (item) => item.rule === impact.rule && bindingMatches(item.binding, impact.binding),
     );
     if (!input) return nothing;
-    const id = `${view.prefix}-rule-${encodeURIComponent(seriesKey(channel.series))}-${index}`;
+    const id = `${view.prefix}-rule-${encodeURIComponent(seriesKey(channel.series))}-${phase}-${index}`;
     return inputStatus(id, input, impact);
   });
 }

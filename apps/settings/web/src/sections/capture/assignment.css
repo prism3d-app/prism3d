@@ -1,0 +1,21 @@
+settings-page .settings-page-capture-group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-12);
+  font: var(--type-body);
+}
+
+settings-page .settings-page-capture-values {
+  display: grid;
+  gap: var(--space-4);
+  margin-block: var(--space-8);
+}
+
+settings-page .settings-page-capture-value {
+  margin: 0;
+}
+
+settings-page .settings-page-capture-identity {
+  font: var(--type-secondary);
+  color: var(--muted);
+}
