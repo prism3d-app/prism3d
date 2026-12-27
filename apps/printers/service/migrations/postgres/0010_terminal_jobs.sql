@@ -28,17 +28,18 @@ declare
     previous_revision bigint;
     next_position bigint;
 begin
-    select observed_printer_id, observed_binding into strict observed from jobs where id = new.job_id;
-    if observed.observed_printer_id is null or observed.observed_binding is null then
+    select observed_printer_id as machine, observed_binding as binding
+        into strict observed from jobs where id = new.job_id;
+    if observed.machine is null or observed.binding is null then
         return null;
     end if;
     -- The shared transactional tail, not a sequence, orders concurrent
     -- commits. Take it before resolving a duplicate or correction.
     insert into machine_job_streams (machine, binding)
-        values (observed.observed_printer_id, observed.observed_binding)
+        values (observed.machine, observed.binding)
         on conflict do nothing;
     perform 1 from machine_job_streams
-        where machine = observed.observed_printer_id and binding = observed.observed_binding
+        where (machine, binding) = (observed.machine, observed.binding)
         for update;
     select e.kind, c.revision into previous_kind, previous_revision
         from machine_job_changes c join job_events e on e.id = c.event_id
@@ -46,19 +47,17 @@ begin
     if previous_kind = new.kind then
         return null;
     end if;
+    update machine_job_streams set tail = tail + 1
+        where (machine, binding) = (observed.machine, observed.binding)
+        returning tail into strict next_position;
     -- A later correction of a pre-cutover job is never an original.
     -- An AFTER trigger can also see other rows in the same batch.
-    if previous_revision is null then
-        select count(*) into previous_revision from job_events
-            where job_id = new.job_id and id not in (select id from batch)
-              and kind in ('finished', 'failed', 'stopped');
-    end if;
-    update machine_job_streams set tail = tail + 1
-        where machine = observed.observed_printer_id and binding = observed.observed_binding
-        returning tail into strict next_position;
     insert into machine_job_changes (machine, binding, position, event_id, job_id, revision)
-        values (observed.observed_printer_id, observed.observed_binding, next_position,
-                new.id, new.job_id, previous_revision + 1);
+        values (observed.machine, observed.binding, next_position, new.id, new.job_id,
+                1 + coalesce(previous_revision, (
+                    select count(*) from job_events
+                    where job_id = new.job_id and id not in (select id from batch)
+                      and kind in ('finished', 'failed', 'stopped'))));
     return null;
 end
 $$;

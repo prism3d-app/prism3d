@@ -214,14 +214,14 @@ impl Feed for Lease {
 
     fn next(&self, after: Cursor) -> Read<'_, Option<Terminal>> {
         Box::pin(async move {
+            self.scope.check_binding(&self.pool).await?;
             let mut tx = self.pool.read().await.map_err(store::unavailable)?;
-            let mut window = self.scope.window(&mut tx).await?;
-            if window.tail < self.tail.position {
+            let window = self.scope.window(&mut tx).await?;
+            let start = window.resume_after(Some(after))?;
+            if window.tail < self.tail.position || start > self.tail.position {
                 return Err(ReadError::InvalidHistory);
             }
-            window.tail = self.tail.position;
-            let start = window.resume_after(Some(after))?;
-            if start == window.tail {
+            if start == self.tail.position {
                 return Ok(None);
             }
             self.scope.terminal(&mut tx, start + 1).await.map(Some)

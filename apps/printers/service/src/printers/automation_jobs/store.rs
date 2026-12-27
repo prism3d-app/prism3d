@@ -10,7 +10,7 @@ use prism3d_contracts::{
 use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
-use crate::database::{Transaction, query_tx};
+use crate::database::{Pool, Transaction, query_tx};
 use crate::printers::replay;
 
 pub(super) struct Scope {
@@ -46,6 +46,16 @@ impl Scope {
                 ..verified
             },
         })
+    }
+
+    pub(super) async fn check_binding(&self, pool: &Pool) -> Result<(), ReadError> {
+        if !crate::printers::store::session_is_current(pool, self.machine.0, self.binding)
+            .await
+            .map_err(unavailable)?
+        {
+            return Err(ReadError::DifferentHistory);
+        }
+        Ok(())
     }
 
     pub(super) async fn window(&self, tx: &mut Transaction<'_>) -> Result<ReplayWindow, ReadError> {

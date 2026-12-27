@@ -249,6 +249,30 @@ async fn a_queued_replacement_excludes_new_rules_without_blocking_another_reader
 }
 
 #[tokio::test]
+async fn a_live_page_cannot_follow_an_out_of_band_replacement_or_outgrow_its_tail() {
+    let f = Fixture::new().await;
+    let feed = f.feed().await;
+    let origin = feed.tail();
+    f.record(JOB).await;
+    assert_eq!(feed.next(origin).await, Ok(None));
+    assert_eq!(
+        feed.next(Cursor {
+            position: 1,
+            ..origin
+        })
+        .await,
+        Err(ReadError::InvalidHistory)
+    );
+    let replace = Query::update()
+        .table("printers")
+        .value("connection_revision", Uuid::new_v4())
+        .take();
+    query_pool!(&f.db.pool, replace, query_with, execute).unwrap();
+    assert_eq!(feed.next(origin).await, Err(ReadError::DifferentHistory));
+    assert_ne!(f.feed().await.tail().history, origin.history);
+}
+
+#[tokio::test]
 async fn batched_events_keep_one_original_and_append_corrections_instead_of_editing_it() {
     let f = Fixture::new().await;
     let pool = &f.db.pool;
