@@ -657,7 +657,7 @@ async fn seed_measurements(db: &Fixture, version: i64) {
                 .execute(&mut *$conn)
                 .await
                 .unwrap();
-            sqlx::query("insert into observation_sources values ($1, $2, true)")
+            sqlx::query("insert into observation_sources (source, generation, active) values ($1, $2, true)")
                 .bind(Uuid::from(s.source))
                 .bind(Uuid::from(s.generation))
                 .execute(&mut *$conn)
@@ -723,6 +723,48 @@ async fn upgrade(db: &Fixture) {
         db.open(history()).await,
         Err(StartError::DifferentHistory)
     ));
+}
+
+async fn upgrade_archives(db: &Fixture) {
+    seed_measurements(db, 5).await;
+    let upgraded = db.open(history()).await.unwrap();
+    assert_eq!(
+        upgraded.active_generation(series().source).await,
+        Ok(Some(series().generation))
+    );
+    drop(upgraded);
+    // Identical missing tables, different migration evidence: never replace
+    // lost live references with an empty inventory on restart.
+    db.change("drop table observation_archives").await;
+    assert!(matches!(
+        db.open(history()).await,
+        Err(StartError::DifferentHistory)
+    ));
+}
+
+async fn upgrade_signs(db: &Fixture) {
+    seed_measurements(db, 6).await;
+    let owner = db.open(history()).await.unwrap();
+    assert_eq!(
+        owner.active_generation(series().source).await,
+        Ok(Some(series().generation))
+    );
+    let (grant, access) = bind_producer(series());
+    let writer = owner.writer(access);
+    let sample = reading(902, 16, -0.0);
+    assert_eq!(
+        writer.submit(&grant, sample).await,
+        Ok(WriteOutcome::Committed)
+    );
+    drop(owner);
+    let fresh = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let grant = issuer.issue(place(), ReadPurpose::History).unwrap();
+    let latest = fresh.reader(access).latest(&grant).await.unwrap();
+    let Reading::Available { value, .. } = latest.observation.unwrap().reading else {
+        panic!("missing value after upgrade")
+    };
+    assert_eq!(value.get().to_bits(), (-0.0_f64).to_bits());
 }
 
 async fn upgrade_retention(db: &Fixture) {
@@ -933,6 +975,16 @@ mod retention;
 mod tiers;
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
+both!(
+    upgrade_archives,
+    sqlite_upgrades_archives,
+    postgres_upgrades_archives
+);
+both!(
+    upgrade_signs,
+    sqlite_upgrades_signs,
+    postgres_upgrades_signs
+);
 both!(
     upgrade_retention,
     sqlite_upgrades_retention,

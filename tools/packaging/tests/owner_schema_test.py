@@ -35,19 +35,20 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_the_history_bindings_migration(self) -> None:
+    def test_machines_requires_the_job_alerts_migration(self) -> None:
         checksum = "a" * 96
-        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 6))
+        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 8))
         self.assertEqual(check_history("machines", old), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", old + f"6|t|{checksum}\n"), [])
-        self.assertEqual(check_history("machines", old + f"6|f|{checksum}\n"), [Problem(Rule.HISTORY, "machines")])
+        self.assertEqual(check_history("machines", old + f"8|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", old + f"8|f|{checksum}\n"), [Problem(Rule.HISTORY, "machines")])
 
-    def test_machines_requires_the_history_bindings_table(self) -> None:
-        before = OWNER_TABLES["machines"] - {"printer_history_bindings"}
-        self.assertEqual(
-            check_schema("machines", "\n".join(before | {HISTORY})),
-            [Problem(Rule.SCHEMA, "machines: missing ['printer_history_bindings'], unexpected []")],
-        )
+    def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
+        for table in ("printer_history_bindings", "printer_power_assignments", "job_alert_policy", "job_alert_outbox"):
+            before = OWNER_TABLES["machines"] - {table}
+            self.assertEqual(
+                check_schema("machines", "\n".join(before | {HISTORY})),
+                [Problem(Rule.SCHEMA, f"machines: missing ['{table}'], unexpected []")],
+            )
 
     def test_host_requires_the_snapshot_journal_and_notifications(self) -> None:
         checksum = "a" * 96
@@ -80,7 +81,7 @@ class Schema(unittest.TestCase):
 
     def test_storage_requires_its_own_complete_history(self) -> None:
         checksum = "a" * 96
-        versions = [f"{version}|t|{checksum}\n" for version in range(1, 17)]
+        versions = [f"{version}|t|{checksum}\n" for version in range(1, 18)]
         self.assertEqual(check_history("storage", "".join(versions)), [])
         self.assertEqual(check_history("storage", "".join(versions[:-1])), [Problem(Rule.HISTORY, "storage")])
         self.assertEqual(

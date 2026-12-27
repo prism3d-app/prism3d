@@ -106,7 +106,7 @@ async fn claim(
     Ok(Epoch(next))
 }
 
-async fn load(tx: &mut Transaction, lock: bool) -> Result<Saved, Failure> {
+pub(super) async fn load(tx: &mut Transaction, lock: bool) -> Result<Saved, Failure> {
     let mut query = Query::select()
         .columns(["epoch", "configuration", "applied_seconds", "applied_nanos"])
         .from(POLICY)

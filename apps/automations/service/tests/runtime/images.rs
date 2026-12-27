@@ -100,7 +100,7 @@ fn private_directory() -> tempfile::TempDir {
     builder.tempdir().unwrap()
 }
 
-async fn image(site: &Workshop, owner: &Automations, n: u128) -> Vec<u8> {
+pub(super) async fn image(site: &Workshop, owner: &Automations, n: u128) -> Vec<u8> {
     let key = SnapshotKey {
         id: id(n).into(),
         history: history(),
@@ -127,7 +127,7 @@ async fn image(site: &Workshop, owner: &Automations, n: u128) -> Vec<u8> {
     assert_eq!(report.owner.module, Module::Automations);
     assert_eq!(report.owner.namespace, id(30).into());
     assert_eq!(report.image.owner_version, OwnerVersion(1));
-    assert_eq!(report.image.schema_version, SchemaVersion(1));
+    assert_eq!(report.image.schema_version, SchemaVersion(2));
     assert_eq!(
         report.image.format,
         match site.db {
@@ -167,7 +167,7 @@ async fn read_verified(
     result
 }
 
-async fn copy(site: &Workshop, bytes: Vec<u8>) -> Db {
+pub(super) async fn copy(site: &Workshop, bytes: Vec<u8>) -> Db {
     if matches!(site.db, Db::Sqlite(_)) {
         let path = site.root.path().join("restored.db");
         tokio::fs::write(&path, bytes).await.unwrap();
@@ -198,7 +198,9 @@ async fn copy(site: &Workshop, bytes: Vec<u8>) -> Db {
                 $table,
                 ", $1::json)"
             ))
-            .bind(serde_json::to_string(&tables.remove($table).unwrap()).unwrap())
+            // Empty tables contribute no rows to the export (for example,
+            // receipts after disabling the only active revision).
+            .bind(serde_json::to_string(&tables.remove($table).unwrap_or_default()).unwrap())
             .execute(&mut *tx)
             .await
             .unwrap();

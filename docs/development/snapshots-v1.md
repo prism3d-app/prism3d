@@ -139,7 +139,7 @@ guard, original cut and release journal.
 | [Projects](../../apps/projects/service/src/library/accounting/snapshot.rs) | Every committed revision and retained private upload, including originals and decoded package parts. Pending tier inputs also protect already published copies at the admitted destination. Report each publication once and verify the recorded size. Exclude unfinished writes, abandoned copies without other references and pending releases. |
 | [Filament](../../apps/filament/service/src/migrations/snapshot.rs) | Inventory, integration state, pending notices, history and identity counters. Identify the separate versioned catalog through recovery configuration. |
 | [Production](../../apps/production/service/src/store/snapshot.rs) | Queue, reservations, ordering and input preparation. Projects owns the bytes and reports them once; a queue reference does not authorize another copy. |
-| [Observations](../../observations/service/src/store/start.rs) | Installation history, source generations, series, ordered measurements, exact dryer assignments and paired inputs, graph expiry, capture policy, coverage boundaries, selected purposes and reclamation evidence. The captured view must match the admitted history. #620 adds committed managed archive references. |
+| [Observations](../../observations/service/src/store/start.rs) | Installation history, source generations, series, ordered measurements, exact dryer assignments and paired inputs, graph expiry, capture policy, coverage boundaries, selected purposes, reclamation evidence and [session archives](observations-archive-chunks.md#session-publication). Check the admitted history and enumerate each linked frame once from the image. Pending intents and expired tombstones are not live references. |
 
 Use `Config` (also exposed as `HostImage`) to declare the private staging
 directory, namespace and non-secret prerequisites. Machines and Projects use
@@ -184,7 +184,8 @@ the coordinator's independent deployment guard.
 `cargo test --locked -p prism3d-observations --test snapshots` exercises this
 participant on both engines. It reopens the SQLite backup and loads the
 PostgreSQL records into an isolated matching schema, verifies measurement
-and paired dryer replay at the same cut, refuses both copies under a rotated
+and paired dryer replay plus the archived session and gaps at the same cut,
+refuses both copies under a rotated
 timeline and tests cleanup after an interrupted handoff. This is not a
 deployed restore tool or a replacement for the installed archive and
 recovery drill.
@@ -192,8 +193,8 @@ recovery drill.
 Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots`
 and repeat with `MACHINES_TEST_ENGINE=postgres`. The [Workshop test](../../crates/prism3d/tests/installation_snapshots.rs)
 swaps the two groups of real owners, commits later writes, rebinds the ports
-and checks every copied image and the archived bytes. Only Observations uses
-a test schema. The test supervisor models independent generations, authority
+and checks all seven real owner images and the archived bytes. The test
+supervisor models independent generations, authority
 and recovery decisions. Tests also remove the original pin records and
 interrupt quota credit in disposable catalogs on both engines.
 `cargo test --locked -p prism3d-snapshots` also changes the live

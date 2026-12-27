@@ -1,6 +1,6 @@
 # Observations measurement scope and recovery
 
-This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-readings.md), part of [#535](https://github.com/prism3d-app/prism3d/issues/535). It defines no SQL, REST routes, capture policy, archive format, notice transport, equipment command, or provider discovery. The [#612 measurements](observations-benchmark.md) support starting with indexed samples. Representative ARM and deployed storage evidence is still outstanding.
+This is the versioned in-process boundary from [ADR 0013](../adr/0013-sampled-readings.md), part of [#535](https://github.com/prism3d-app/prism3d/issues/535). It defines no SQL, REST routes, capture policy, archive format, notice transport, equipment command, or provider discovery. The [#612 software measurements](observations-benchmark.md#software-only-acceptance) support starting with indexed samples.
 
 ## Owner implementation
 
@@ -32,7 +32,8 @@ Filament remain the only installed writers of their respective readings.
 - The indexed journal stores each input once. UTC seconds and fractional
   nanoseconds are ordered as a pair on both engines so retry checks do not
   lose precision in a PostgreSQL timestamp. The capability determines the
-  unit. Each accepted input advances a transactional series counter; a retry
+  unit. Schema 7 records [zero signs](observations-archive-chunks.md#schema-7-recovery)
+  before database conversion. Each accepted input advances a transactional series counter; a retry
   rolls back the provisional position. Only committed inputs send hints to
   the release router. A lagged receiver must catch up from its own cursor.
 - Graph reads use the indexed samples in one snapshot. An earlier outage

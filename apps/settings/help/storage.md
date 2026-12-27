@@ -32,6 +32,12 @@ To change keys, open the bucket and choose **Replace credentials**. Enter the ne
 
 For example, at a limit of 100 GiB, 20% and 20 GiB warn at the same point. The budget can run low earlier if the disk is shared. A bucket can have a known budget without reporting physical free space. **Unavailable** means the destination could not be checked, not that it is full. Warnings work without a notification provider and don’t move anything.
 
+### Which warnings are sent?
+
+Standalone Filament and Printers without Projects send a short text alert to each enabled notification destination when space is low or a storage destination is unavailable. **Off** stops low-space alerts, not alerts about an unavailable destination. The alerts never include names, paths, photos or credentials. Open **Settings → Storage** to see which destination needs attention.
+
+Prism3D checks in the background, even with the browser closed. It doesn’t keep sending reminders for the same condition. A new alert can follow recovery. If delivery fails or the reply is lost, check Storage directly. When Projects manages storage, warnings are available in Settings only.
+
 ## Decide where files go
 
 **Default for new content** suggests a starting destination for new policies. It doesn’t override an app’s own choice. With Library installed, **New projects** changes the Library default only for future projects. Existing projects stay where they are.

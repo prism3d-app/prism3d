@@ -50,8 +50,10 @@ means a send never happened. Reconcile with the calling owners before
 resuming dispatch. `notification_ledger` counts distinct claims and is
 captured with the receipts. Its 32,768-claim ceiling bounds the fixed-size
 ledger's contribution to the Host image (about 8 MiB at 256 bytes per
-exported receipt), not the size of other settings. At capacity Host refuses
-new actions instead of forgetting old evidence. Do not reset the counter.
+exported receipt), not the size of other settings. Host also limits each
+caller to 16,384 identities, counting all outcomes including uncertain and
+failed claims. At capacity Host refuses new actions instead of forgetting
+old evidence. Do not reset the counter or delete receipts.
 
 ## Recovery handoff
 

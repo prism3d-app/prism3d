@@ -155,6 +155,8 @@ pub enum Problem {
     Insufficient,
     #[error("input continuity or restore history cannot be verified")]
     Gap,
+    #[error("automation journal is full; review before enabling a new revision")]
+    JournalFull,
     #[error("a required owner is unavailable")]
     Unavailable,
 }

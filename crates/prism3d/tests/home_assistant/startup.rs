@@ -1,5 +1,7 @@
 //! Exercise the production binary, not the in-process app fixture.
 
+mod job_alerts;
+
 use std::net::SocketAddr;
 use std::process::Stdio;
 

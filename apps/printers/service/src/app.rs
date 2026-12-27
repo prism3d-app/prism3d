@@ -51,6 +51,7 @@ pub struct Runtime(pub(crate) AppState);
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) pool: Pool,
+    pub(crate) job_alerts: Option<Arc<printers::job_alerts::Alerts>>,
     pub(crate) clips: Option<Arc<crate::ClipStorage>>,
     pub(crate) http: reqwest::Client,
     pub(crate) identity: Arc<dyn Authority>,
@@ -84,6 +85,7 @@ impl Runtime {
         .await?;
         Ok(Self(AppState {
             pool: ports.pool,
+            job_alerts: None,
             clips,
             http: ports.http,
             identity: ports.identity,
@@ -122,6 +124,7 @@ impl Runtime {
 
     pub fn routes(&self) -> Router {
         printers::routes()
+            .merge(printers::job_alerts::routes())
             .merge(crate::home_assistant::routes())
             .route_layer(middleware::from_fn_with_state(
                 self.0.clone(),

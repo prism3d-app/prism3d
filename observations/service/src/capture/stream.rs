@@ -9,7 +9,9 @@ use prism3d_contracts::observations::{
     capture_v1::{
         Configuration, Consumer, Eligibility, PURPOSES, Phase, Purpose, RuleInput, Sampling,
     },
-    measurements_v1::{Observation, ProducerAccess, ProducerGrant, Reading, Series, WriteError},
+    measurements_v1::{
+        Observation, ProducerAccess, ProducerGrant, Reading, Series, TimeRange, WriteError,
+    },
 };
 
 /// Destinations selected for this input. Empty means no recording, not
@@ -21,10 +23,13 @@ pub(super) struct Stream {
     pub access: Arc<ProducerAccess>,
     pub consumers: Arc<[Consumer]>,
     pub phase: Phase,
+    pub registered_at: DateTime<Utc>,
     // Earliest effective time for the next control change. Not a lower
     // bound on observation times: late inputs still use each slot's window.
     pub watermark: DateTime<Utc>,
     pub buffer: Arc<VecDeque<Observation>>,
+    // A full ring can still cover the requested prefix.
+    pub evictions: Omissions,
     pub rules: Vec<RuleInput>,
     slots: BTreeMap<Purpose, Slot>,
 }
@@ -51,8 +56,10 @@ impl Stream {
             access: Arc::new(access),
             consumers: consumers.into(),
             phase,
+            registered_at: at,
             watermark: at,
             buffer: Arc::default(),
+            evictions: Omissions::default(),
             rules,
             slots: BTreeMap::new(),
         }
@@ -114,6 +121,17 @@ impl Stream {
         self.slots.get(&purpose).map(|slot| slot.interrupted)
     }
 
+    pub(super) fn skipped(
+        &self,
+        purpose: Purpose,
+        over: TimeRange,
+    ) -> Option<crate::archive::GapReason> {
+        self.slots
+            .get(&purpose)?
+            .skips
+            .loss(over, crate::archive::GapReason::Sampled)
+    }
+
     pub fn select(&mut self, input: Observation, limit: NonZeroU16) -> Selection {
         let selected = self.decide(input);
         self.buffer_selected(input, &selected, limit);
@@ -124,14 +142,12 @@ impl Stream {
         let mut selected = Selection::new();
         for (&purpose, slot) in &mut self.slots {
             let decision = slot.decide(input);
+            slot.interrupted |=
+                decision.lost.is_some() || (!decision.keep && purpose == Purpose::Archive);
             if decision.keep {
                 selected.insert(purpose);
                 self.watermark = self.watermark.max(input.observed_at);
-            } else if purpose == Purpose::Archive {
-                // A selectively sampled archive cannot claim received fidelity.
-                slot.interrupted = true;
             }
-            slot.interrupted |= decision.lost.is_some();
             if purpose == Purpose::Detector
                 && let Some(lost) = decision.lost
             {
@@ -141,14 +157,61 @@ impl Stream {
         selected
     }
 
+    fn record_skips(&mut self, at: DateTime<Utc>, selected: &Selection) {
+        // Update the bounded omission history only after admission, never
+        // for a duplicate, failed write or speculative sampler clone.
+        for purpose in [Purpose::PreEvent, Purpose::Archive] {
+            if let Some(slot) = self.slots.get_mut(&purpose)
+                && !selected.contains(&purpose)
+                && (slot.mode != Sampling::Off || at < slot.since)
+            {
+                slot.skips.record(at);
+            }
+        }
+    }
+
     pub fn buffer_selected(&mut self, input: Observation, selected: &Selection, limit: NonZeroU16) {
+        self.record_skips(input.observed_at, selected);
         if selected.contains(&Purpose::PreEvent) {
             let buffer = Arc::make_mut(&mut self.buffer);
-            if buffer.len() == usize::from(limit.get()) {
-                buffer.pop_front();
+            if buffer.len() == usize::from(limit.get())
+                && let Some(row) = buffer.pop_front()
+            {
+                self.evictions.record(row.observed_at);
             }
             buffer.push_back(input);
         }
+    }
+}
+
+/// Track actual event times, not just the newest skip. Retain at most a
+/// replay page per purpose; older intervals become uncertain, not complete.
+#[derive(Clone, Default)]
+pub(super) struct Omissions {
+    times: Arc<BTreeSet<DateTime<Utc>>>,
+    forgotten: Option<DateTime<Utc>>,
+}
+
+impl Omissions {
+    fn record(&mut self, at: DateTime<Utc>) {
+        let times = Arc::make_mut(&mut self.times);
+        times.insert(at);
+        if times.len() > crate::archive::MAX_RECORDS {
+            self.forgotten = self.forgotten.max(times.pop_first());
+        }
+    }
+
+    pub(super) fn loss(
+        &self,
+        over: TimeRange,
+        reason: crate::archive::GapReason,
+    ) -> Option<crate::archive::GapReason> {
+        if self.times.range(over.start()..over.end()).next().is_some() {
+            return Some(reason);
+        }
+        self.forgotten
+            .filter(|at| *at >= over.start())
+            .map(|_| crate::archive::GapReason::Interrupted)
     }
 }
 
@@ -164,6 +227,7 @@ struct Slot {
     since: DateTime<Utc>,
     baseline: Baseline,
     interrupted: bool,
+    skips: Omissions,
 }
 
 struct Decision {
@@ -178,6 +242,7 @@ impl Slot {
             since,
             baseline: Baseline::default(),
             interrupted: false,
+            skips: Omissions::default(),
         }
     }
 

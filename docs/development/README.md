@@ -58,6 +58,48 @@ The `recorded_prints` view reports physical print history from the Machines-owne
 
 Run `cargo test -p prism3d --test jobs recording::` with disposable PostgreSQL and the loopback printer.
 
+### Printer job alerts
+
+The Workshop registers Machines with [Host text delivery](module-contracts.md#host-notification-delivery-v1).
+Admins can `GET /api/printers/job-alerts` and `PUT` the replacement workshop policy
+with the returned `revision`. The default is no destinations and all three
+templates `null` (off). For example, using the policy revision and an enabled
+destination from `GET /api/settings/notifications`:
+
+```json
+{
+  "revision": "22222222-2222-4222-8222-222222222222",
+  "destinations": [{
+    "id": "33333333-3333-4333-8333-333333333333",
+    "revision": "44444444-4444-4444-8444-444444444444"
+  }],
+  "started": "Started on {printer}",
+  "failed": "Print failed on {printer}",
+  "finished": null
+}
+```
+
+Choose up to 16 distinct enabled destinations. A `409` means reload the
+policy or destination list, not retry the edit. Templates are nonblank
+single-line text up to 512 UTF-8 bytes, without control characters. The
+only substitution is one optional `{printer}` for the printer label saved at
+job opening (up to 128 characters). No filenames, printer errors, images,
+credentials or service names are interpolated.
+
+The job journal queues each selected start, failure and successful finish in
+the observation transaction, regardless of the history threshold. No backfill,
+pause, cancellation or inferred end. Saving a replacement withdraws unclaimed
+alerts, never retargets them. A worker uses the event UUID as the action ID
+and checks Host receipts before claiming each destination. The claim commits
+before delivery; neither owner holds a writer across provider I/O. A crash
+between claim and dispatch can lose an alert: after a claim, even a missing
+receipt is uncertain, not permission to resend. Host retains receipts after
+Machines retires pending rows. Do not replay a restored outbox against a
+rolled-back Host ledger; v1 has no external restore reconciliation.
+
+Run `cargo test --locked -p printer-service -p prism3d --lib --test home_assistant -- job_alerts`
+with the [disposable database runner](ci.md#disposable-postgresql-for-rust-tests).
+
 ## Production Queue
 
 Prism3D owns [plate requests](https://github.com/prism3d-app/prism3d/issues/366). One submission groups one or more selected plates. Each request asks for successful **copies of that plate**; a plate containing six objects requested four times needs four accepted jobs, not 24. A production job reserves one copy on one printer. It is neither a second machine history record nor a [dispatch instruction](../adr/0009-sliced-file-event.md#dispatch-requires-confirmation).

@@ -6,13 +6,232 @@ It has no database, filesystem, network or equipment access. The input is
 normalized `Observation` evidence, not graph points, protocol payloads,
 G-code or a sliced file.
 
-This is **not** an archive publication or authorization API. The owner must
+The codec alone does not publish or authorize an archive. The owner must
 resolve the session, binding revision, permitted interval and effective
 [capture policy](observations-capture-v1.md) before selecting evidence.
 An archive ID, chunk key, checksum or successful decode grants no access.
 Only a separate owner record can say whether all required chunks, purpose
 selections and gaps are accounted for. A captured outage is valid evidence;
 missing capture is not an outage.
+
+## Selecting a session
+
+The [recorder](../../observations/service/src/capture/sessions.rs) keeps
+the decision about **which** inputs belong to an attempt separate from
+the decision to **publish** it. Only the trusted release may supply
+verified bindings, attempt identity, policy, time bounds and a terminal
+owner record. Neither an archive ID nor a recording threshold is a grant.
+
+1. Call `Recorder::provision` at the start of preparation with the stable
+   Machines job and machine configuration revision, or the Filament drying
+   session and place. There is no filename or dispatch association. Supply
+   one effective `ArchivePolicy` with the eligible outcomes, destination,
+   optional pre-event duration and shared record limit. This does not open
+   a Storage write or make an attempt appear in print history.
+2. Provisioning freezes **only** already selected pre-event readings in
+   the requested half-open prefix. Later turnover of the live ring cannot
+   change the prefix. Clip each prefix to its binding and registration;
+   mark the unavailable portion interrupted. The session itself must fit
+   every binding. Supplying the same series twice is ambiguous. Rebinding, even
+   with the same visible IDs, invalidates the provisional handle.
+3. Continue normal `submit`, `transition` and policy edits, including
+   changes without a reading. After delivery settles, call `seal` with the
+   exclusive end and terminal outcome. Supply `None` when Machines did not
+   record the attempt. A qualifying `RecordedPrint` must match the original
+   job and machine configuration even for an externally started print.
+   Filament confirms its own exact session and place. Never use a buffered
+   reading, first target or heater ramp to decide whether a print qualifies.
+4. Sealing checks the recorder epoch, source generation, journal continuity
+   and control boundaries in one owner read snapshot. Only committed
+   `archive` rows in the session interval are selected, in delivery order.
+   Graph expiry, resolution and detector retention do not select inputs.
+   Without an eligible record, selected outcome and at least one archival
+   receipt there is no plan. Do not publish the pre-event buffer alone.
+5. A sealed selection carries the plan and the exact chunks for publication.
+   Frames use ten-minute windows for prints and one hour for drying. A late
+   input can reopen an earlier window at a new ordinal. The per-frame byte
+   and row limits still apply. Never reconstruct a missing sample from
+   silence or count a gap as sensor unavailability.
+
+One call accepts at most 64 distinct channels and 524,288 records including
+the prefix (the measured long print has 431,048 rows). This is a work
+limit, not a default or a Storage reservation. Leave at least one record
+for the session itself. The pre-event window cannot exceed one hour.
+If the record budget runs out, retain the admitted prefix in channel order
+and flag the affected session interval as capacity-limited: late arrivals
+make a precise time cutoff unsafe. A policy-off interval is reported even
+in silence. Only skips inside the half-open session or requested prefix
+count as sampled gaps. Each live stream keeps up to 4,096 distinct event
+times per omission history, not the skipped readings. If an older interval
+can no longer be proved, report interrupted coverage rather than guessing.
+
+After a recorder restart, re-establish the verified scope and original
+attempt settings before provisioning the original interval again. Retained
+archive rows are recoverable. The old pre-event ring and sampler are not:
+report interrupted coverage before the new registration, not a policy-off
+decision. After retirement and generation replacement, supply a new
+provisional selection with the independently verified **closed** historical
+scope. The old handle remains invalid. Sealing requires the exact registered
+resource, binding revision and series in the owner inventory and the
+inactive generation. It retains selected rows but marks the interval
+interrupted because the old sampling history is no longer live. Do not
+reactivate a retired source to recover an attempt. For a previously
+prepared plan, use its saved expectations; a different selection cannot
+replace it.
+
+## Session publication
+
+The [archive port](../../observations/service/src/archive/publication.rs)
+is for the trusted release, not a user or a producer. Bind the Observations
+Storage namespace on each start and hold the installation writer guard
+through mutations. Do not save the grant. Schema 6 keeps the
+[session journal](../../observations/service/src/store/archives.rs) in the
+same installation history as the recorder.
+
+1. Pass `prepare` a sealed selection from the capture adapter. It must
+   account for all requested series, binding intervals, configured outcomes
+   and any gaps. Supply Machines' `RecordedPrint` (also for an external job)
+   or Filament's session ID and place. The Machines configuration revision
+   and the measurement binding revision are independent. Neither a filename
+   nor an attempt qualifies. A completion-only record cannot have a failed
+   or interrupted outcome.
+2. The intent fixes the session, archive ID, destination, ordered frame
+   headers and compressed contents by length and digest, not a second copy
+   of the samples. At most 4,096 frame descriptors and 4,096 gap intervals
+   fit a plan. Never trim a plan to fit. `selection` recovers it by the
+   original session evidence. Reusing either identity for a different plan
+   conflicts, including after expiry.
+3. Call `stage` with each exact chunk. Its first v1 write ID is UUIDv5 with the
+   archive UUID as namespace and the four big-endian ordinal bytes as name.
+   Retry the same reservation after a lost response. Reuse an existing
+   stage or verified candidate; never restage different bytes. Keep the
+   source available until verification. A refusal such as insufficient
+   quota leaves the intent pending, not a smaller successful archive.
+4. `finalize` reconciles each write, publishes verified candidates and
+   reopens every live reference through Storage. It checks the exact length,
+   digest, header and decoded records one frame at a time. Only then does
+   one transaction link the full ordered object set. After interruption,
+   repeat with the same ID. A readable prefix never appears in `published`
+   or in snapshot inventory. A finalized archive can still have gaps:
+   disabled, interrupted, sampled or capacity-limited capture is distinct
+   from an explicit outage and from the job's outcome.
+5. Read one ordinal through its original logical reference, not the original
+   location. Only linked objects are eligible for tiering. `expire` first
+   commits a tombstone retaining the exact references. Each publication
+   has a single release request keyed by its object UUID in the release
+   namespace. Retry the entire release list after a lost reply. Expiry does
+   not delete the session, expire measurements or release a snapshot pin.
+
+Publication cannot infer an omitted series or gap from compressed bytes.
+Wiring owner events, expiry scheduling and user-facing routes into the
+release remain separate from the recorder and Storage operations.
+
+### Interrupted and discarded writes
+
+Do not retry I/O on a Storage write that still reports `Uncertain`. Under
+exclusive deployment custody, after draining the old writer, the trusted
+adapter can call `recover_archive_stage` with the original chunk. A known
+reservation, stage or publication keeps its ID. For an unresolved stage,
+Storage must **irrevocably abandon** the original write before the owner
+can advance its attempt counter. A lost abandonment reply does not advance
+it. The replacement uses UUIDv5 with the original write ID as namespace
+and the journaled, positive, big-endian u32 attempt number as name. The
+frame, archive, ordinal and destination do not change. The old candidate
+cannot publish, but its bytes can still count against quota. No reset,
+overwrite or capacity refund is assumed.
+
+If the selection cannot be completed, `discard_archive` under the same
+exclusion closes the pending plan first. This and finalization compete for
+the same unlinked row. If finalization won, use ordinary expiry. Otherwise
+reconcile the original write receipts: release each exact published object,
+abandon outstanding candidates and skip never-reserved or already abandoned
+writes. Resume a partial cleanup by repeating the same discard. Storage
+retains its own proofs and is solely responsible for physical reclamation.
+
+## Authorized session reads
+
+Give a consumer only the [v1 reader](../../crates/contracts/src/observations/archives_v1.rs)
+returned by [`Archives::reader`](../../observations/service/src/archive/reader.rs).
+At composition bind one domain, its `ArchiveAccess` verifier, the corresponding
+Host caller audience and work limits. Never accept a verifier, role, binding
+revision or Storage reference from the request.
+
+- Host must allow `ViewWorkshop`. Machines or Filament must independently
+  authorize the caller for the exact recorded session, historical channel,
+  interval and session-wide gap metadata. This includes any warm-up or
+  pre-event time requested. A graph grant or current device assignment
+  cannot establish this history. The release still needs real domain
+  adapters; the tests supply controlled decisions.
+- Observations matches the archive ID, complete recorded print or drying
+  identity and exact binding against the owner journal before returning
+  `Pending` or `Expired`. A different association is `Missing`. Only live
+  references for intersecting frames are opened. Neither graph pruning nor
+  moving the bytes changes the lookup. Recheck permission before each open
+  and before returning data or archive errors.
+- A slice is a **point-in-time copy**, not a live delivery guarantee or a
+  snapshot pin. After all Storage reads, Observations checks that the same
+  publication is live in a fresh owner view. Expiry visible in that view
+  refuses the read even if Storage let it finish. Expiry after that view,
+  including while the final permission checks run, blocks new reads but
+  does not recall the copy. Permission changes detected by those checks
+  still suppress the result. A handler must enforce caller access through
+  delivery and must not cache the result for another request. A consumer
+  requiring a live link through delivery needs a different contract.
+- A single deadline covers authorization, lookup, transfers and decoding.
+  Charge complete decoded frames, including headers and out-of-range rows,
+  against one byte allowance. A timeout, exhausted allowance or failed
+  verification returns no prefix. A bounded decoder already running at
+  timeout may finish, but its result is discarded.
+- Return rows in delivery order within the half-open request, plus clipped
+  **session-wide** gaps. A gap is not proof that this channel was unavailable.
+  An explicit outage remains a row. The port cannot retrieve a sliced file,
+  move bytes, expire a link or issue a command.
+
+## Schema 7 recovery
+
+Schema 7 adds `observations.zero_signs` on both engines. SQLite can store
+`-0.0` as integer zero, and numeric exports can normalize signs. Bit 0
+preserves negative zero for a value, bit 1 for a target. The original
+columns still hold the readings. A retry with the opposite recorded sign
+is a conflict. A legacy row with no sign evidence and a zero can serve
+graphs and replay but cannot safely be sealed as lossless. Omit those rows,
+mark the interval from the first to the last affected instant on that
+channel interrupted, and keep the other provable observations.
+If none remain, there is no archive to publish. Existing published chunks
+are unchanged.
+
+**Do not roll back just the executable.** On both engines, opening the
+Observations store migrates it, even with capture disabled. Once migration
+6 commits, the schema 5 owner rejects the extra table even if it is empty.
+The schema 6 migration set also refuses an applied migration 7.
+An interrupted admission before commit rolls back the transaction; a
+failure in another component after commit does not.
+
+1. Before upgrade, drain writers and verify a coordinated, compatible
+   [recovery point](snapshots-v1.md#copy-release-and-recovery) for the
+   whole release. Keep its build, all owner images, exact managed bytes,
+   prerequisites and independent installation history evidence. If rollback
+   is required and that point is unavailable, do not start the upgrade.
+2. Prefer forward recovery. Keep writers, replay, publication, transfer
+   and reclamation fenced. Preserve the failed installation unchanged.
+   Use a schema-7-compatible build, check migrations and independent
+   lineage, and reconcile each intent, publication, release and pin against
+   Storage. Check a fresh owner image and its inventory before resuming.
+   Never drop the archive table or edit migration receipts to force startup.
+3. If forward recovery is impossible, restore the verified pre-upgrade
+   point **separately** with its matching build. Do not pair an old owner
+   with a newer Storage catalog. Preserve the newer databases, staged files
+   and objects. Account for all post-cut writes, including new readings,
+   session links and pending releases. Reconcile differences and record
+   explicit operator decisions about any unrecoverable gaps before cutover.
+   Rotate divergent history, invalidate old grants and keys, and keep
+   cleanup and replay blocked while any reference or hold is unresolved.
+
+The [owner rehearsal](../../observations/service/tests/snapshots/upgrade.rs)
+uses the first five migrations, checks rejection of later schemas by that
+migration set, restores a separate pre-upgrade image, then reopens the
+newer store and verifies its post-upgrade references. It does not simulate
+a full installation rollback or authorize a release cutover.
 
 ## Format and bounds
 
@@ -79,6 +298,8 @@ of a workshop, database, controller cache or managed allocation.
 
 ```sh
 cargo test --locked --release -p prism3d-observations --test archive -- --nocapture
+cargo test --locked -p prism3d-observations --test capture sessions::
+cargo test --locked -p prism3d-observations --test snapshots
 MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots
 MACHINES_TEST_ENGINE=postgres cargo test --locked -p prism3d --test installation_snapshots
 ```
@@ -86,7 +307,11 @@ MACHINES_TEST_ENGINE=postgres cargo test --locked -p prism3d --test installation
 The mixed-engine [snapshot tests](../../crates/prism3d/tests/installation_snapshots.rs)
 stage, verify and publish a real chunk through Storage. They compare
 its pinned bytes and reopened observations after a live-reference release
-and verify a live read from the original reference after tier transfer
-and source retirement. The Observations session inventory in this suite
-is still a fixture. These tests do not prove durable finalization, expiry,
-reconciliation across owner commits or installed snapshot participation.
+and read through the same authorized archive ID after graph pruning and
+again after tier transfer and source retirement. The interrupted-stage test uses the selected engine
+for both the Observations and Storage databases and a local object root.
+The mixed Workshop tests use the opposite engine to Machines for these
+two owners. The owner tests also interrupt verification, publication
+and release, reopen a two-frame session after restart and compare its gaps
+and live object IDs in a restored image after the original link expired.
+These are disposable software tests, not installed release activation.

@@ -47,10 +47,10 @@ pub enum CaptureError {
 /// Installation-local policy and producer grants. Never distribute this
 /// handle to an individual producer or an untrusted settings client.
 pub struct Recorder {
-    capture: Capture,
-    store: Store,
-    epoch: Epoch,
-    pending: Option<Pending>,
+    pub(super) capture: Capture,
+    pub(super) store: Store,
+    pub(super) epoch: Epoch,
+    pub(super) pending: Option<Pending>,
     notices: broadcast::Sender<Series>,
 }
 

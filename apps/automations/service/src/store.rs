@@ -91,6 +91,7 @@ macro_rules! execute {
     }};
 }
 
+mod retention;
 mod start;
 pub use start::StartError;
 
@@ -145,10 +146,14 @@ impl Store {
         row: &Row,
         facts: &[Fact],
     ) -> Result<HashMap<Uuid, NonZeroU64>, Failure> {
+        if facts.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let status = row.state.status;
         let query = Query::select()
             .columns(["fact", "highest"])
             .from(RECEIPTS)
-            .and_where(Expr::col("revision").eq(row.state.status.revision.0))
+            .and_where(Expr::col("revision").eq(status.revision.0))
             .and_where(Expr::col("fact").is_in(facts.iter().map(|fact| fact.id.0)))
             .take();
         let records: Vec<(Uuid, String)> = backend!(&self.pool, |db, dialect| {
@@ -178,9 +183,7 @@ impl Store {
         let status = row.state.status;
         let document = serde_json::to_string(&row.state)?;
         let (begin, lineage) = self.pool.writer();
-        let journal = receipts(status.revision.0, facts)
-            .into_iter()
-            .chain(journal_entry(&row.state, entry)?);
+        let journal = retention::writes(&row.state, facts, entry)?;
         backend!(&self.pool, |db, dialect| {
             let mut tx = db.begin_with(begin).await?;
             let history: (Uuid, Uuid) = fetch!(tx, dialect, lineage, fetch_one);
@@ -211,7 +214,8 @@ impl Store {
                 ensure_updated(execute!(tx, dialect, insert))?;
             }
             for record in journal {
-                execute!(tx, dialect, record);
+                let count = execute!(tx, dialect, record);
+                record.check(count)?;
             }
             tx.commit().await?;
         });
@@ -269,55 +273,6 @@ fn receipts(revision: Uuid, facts: &[Fact]) -> Option<sea_query::InsertStatement
         ]);
     }
     Some(insert)
-}
-
-fn journal_entry(
-    state: &State,
-    entry: Journal,
-) -> Result<Option<sea_query::InsertStatement>, Failure> {
-    let id = state.status.id;
-    let run = match entry {
-        Journal::None => return Ok(None),
-        Journal::Revision(previous) => {
-            let body = serde_json::to_string(&(
-                state.status.rule,
-                state.authority,
-                state.enabled_at,
-                state.checkpoint,
-            ))?;
-            return Ok(Some(
-                Query::insert()
-                    .into_table(REVISIONS)
-                    .columns(["revision", "rule", "previous", "document"])
-                    .values_panic([
-                        state.status.revision.0.into(),
-                        id.0.into(),
-                        previous.map(|rev| rev.0).into(),
-                        body.into(),
-                    ])
-                    .take(),
-            ));
-        }
-        Journal::Start(run) | Journal::Finish(run) => run,
-    };
-    let action = run.delivery.ok_or(Error::Store)?.action;
-    let mut insert = Query::insert();
-    insert
-        .into_table(ACTIONS)
-        .columns(["action", "rule", "document"])
-        .values_panic([
-            action.0.into(),
-            id.0.into(),
-            serde_json::to_string(&run)?.into(),
-        ]);
-    if matches!(entry, Journal::Finish(_)) {
-        insert.on_conflict(
-            OnConflict::column("action")
-                .update_column("document")
-                .to_owned(),
-        );
-    }
-    Ok(Some(insert))
 }
 
 fn decode(id: RuleId, token: Uuid, json: &str) -> Result<Row, Failure> {
