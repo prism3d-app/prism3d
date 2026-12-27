@@ -92,7 +92,7 @@ async fn a_copy_in_another_history_blocks_removing_the_source() {
     let result = preview(case.api.pool(), case.writer, Removal::Project(case.id))
         .await
         .unwrap();
-    removal::blocked(result, &[Blocker::Dependency]);
+    removal::blocked(result, &[Blocker::SharedProject, Blocker::Dependency]);
 }
 
 #[tokio::test]
