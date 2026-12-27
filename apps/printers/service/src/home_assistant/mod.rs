@@ -1,6 +1,6 @@
 //! Printer power bindings and their scoped read of Host source configuration.
 
-mod power;
+pub(crate) mod power;
 
 use std::{future::Future, pin::Pin, sync::Arc};
 

@@ -52,6 +52,14 @@ pub struct HomeAssistantDevices {
 }
 
 impl HomeAssistantDevices {
+    /// Drive observation age in the loopback fixture, not wire deadlines.
+    #[cfg(feature = "power-fixture")]
+    #[must_use]
+    pub fn with_fixture_clock(mut self, clock: Clock) -> Self {
+        self.clock = clock;
+        self
+    }
+
     /// Optional local configuration. Construction does not open a socket.
     #[must_use]
     pub fn manual(pool: Pool, generation: SourceGeneration) -> Self {
