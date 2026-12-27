@@ -152,7 +152,7 @@ Optionally set `PROJECT_DISCOVER_COMMUNITIES` to a JSON array of `{ "name": "...
 
 Library accepts a local 3MF, its listing URL and the selected `location_id` to create a project's first file revision. Older clients omitting the location use the workshop default. The `project-service` 3MF codec stages package parts as gzip blobs keyed by the SHA-256 of their uncompressed bytes. Projects writes the blobs to a [private S3 bucket or managed server folder](../../deploy/alpha/projects-library.md#storage-locations) and records the part paths, hashes, and sizes in the revision manifest in its own database. Rebuilding verifies the size and hash of each part; it doesn't rewrite slicer settings or geometry. ZIP container metadata can change. See [3MF round-trip testing](3mf-round-trip.md) for the comparison on real downloads.
 
-The planned [CAD design format and commands](cad-design-v1.md) say how a CAD design is saved and changed. The CAD app is not built yet.
+The [CAD design format and commands](cad-design-v1.md) say how a CAD design is saved and changed. The CAD app is not built yet.
 
 New imports also store the incoming 3MF as a separate gzip-wrapped blob under the same content-addressed keys. The Library response includes `original: {file_name, size, sha256}` for those revisions. `GET /api/projects/library/{id}/revisions/{revision_id}/original` checks membership, size and the hash of the exact ZIP bytes before serving the attachment. It returns 404 for an inaccessible revision or a legacy import with no original, and 503 for a missing or corrupt blob. The existing `/download` route still rebuilds the revision from its parts. Neither route needs to contact the listing site or read an Inbox again.
 

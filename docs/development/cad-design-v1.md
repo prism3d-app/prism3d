@@ -1,6 +1,8 @@
 # CAD design format and commands v1
 
-How a CAD design is saved, how it changes, and what the engine must provide, for [#1208](https://github.com/prism3d-app/prism3d/issues/1208). [ADR 0033](../adr/0033-browser-cad.md) holds the decisions behind it. Nothing here is built yet.
+How a CAD design is saved, how it changes, and what the engine must provide, for [#1208](https://github.com/prism3d-app/prism3d/issues/1208). [ADR 0033](../adr/0033-browser-cad.md) holds the decisions behind it.
+
+The design, formulas, commands and undo are built, in `apps/cad/web/src/design/`. The package, the engine and the app are not.
 
 Three parts stay separate:
 
@@ -42,6 +44,7 @@ Treat every file as untrusted. Check the package, each path, each digest and the
 
 - `units` is `mm` or `in`. It sets what the screen shows and assumes when a person types a bare number. Changing it never changes a size.
 - An ID is random, never reused and never shown. A name is for people, and can change.
+- A design holds at most 500 parameters, 2,000 steps and 10,000 body names. A name has at most 100 characters and a note 1,000.
 - `madeBy` is `person` or `agent`. The revision records who saved it.
 - What is hidden or selected, and the camera, are not part of a design.
 - Undo history is not saved.
@@ -53,14 +56,15 @@ A file with a newer `version` opens to its last result and cannot be changed. An
 Every size, angle and count is a formula, saved as text: `12 mm`, `wall * 2 + 0.2 mm`, `45 deg`, `6`.
 
 - A value has a kind: `length`, `angle` or `number`. A formula must produce the kind its field needs. `wall + 45 deg` is refused, and so is `5` for a length. The screen adds the unit a person leaves out. The agent must send it.
-- Formulas have numbers, units, parameter names, `+ - * /`, brackets and a fixed list of functions: `min`, `max`, `abs`, `round`, `floor`, `ceil`, `sqrt`, `sin`, `cos` and `tan`. There is nothing else to call.
+- The units are `mm`, `cm`, `in` and `deg`. A formula has at most 500 characters.
+- Formulas have numbers, units, parameter names, `+ - * /`, brackets and a fixed list of functions: `min`, `max`, `abs`, `round`, `floor`, `ceil`, `sqrt`, `sin`, `cos` and `tan`. There is nothing else to call. `round`, `floor` and `ceil` take a plain number, because rounding a length depends on its unit: write `round(wall / 1 mm) * 1 mm`.
 - A formula that refers to itself, directly or through another parameter, is refused.
-- Parameter names are unique. Renaming one rewrites every formula that uses it, in the same change.
+- Parameter names are unique, whatever their capitals. Renaming one rewrites every formula that uses it, in the same change.
 - Results are kept in millimetres and degrees. A result that is not a finite number is refused.
 
 ## Steps
 
-Steps run in order. A step may use only what earlier steps made. Turning a step off skips it.
+Steps run in order. A step may use only what earlier steps made. Turning a step off skips it, so a later step cannot use what it made.
 
 `type` and `version` say how to read `input`. A built-in type is one word. A plugin's type is `<plugin>/<type>`. The feature that adds a type writes down its inputs here before building it, and gives it a new `version` when their meaning changes.
 
@@ -83,6 +87,8 @@ Cutting and joining are not types. A step that makes a solid says what to do wit
 **A step that fails** stays in the design with its reason. The steps that need it fail too, and the last good result stays in view. A design with a failed step can still be saved.
 
 ## Pointing at faces, edges and points
+
+Origins, sketch items, bodies and whole steps can be pointed at today. Faces, edges, corners and items of an imported model wait for the proof below.
 
 An engine numbers faces and edges afresh on each rebuild, so its numbers are never saved. A reference says where the item came from:
 
@@ -116,14 +122,16 @@ A command takes a design and returns a new one, or a refusal. It never changes t
 | Command | What it does |
 | --- | --- |
 | `parameter.add`, `.change`, `.move`, `.remove` | Edit the named parameters. `.change` also renames |
-| `step.add`, `.change`, `.move`, `.remove` | Edit the steps. `.add` takes a position. `.change` also renames, and turns a step on or off |
+| `step.add`, `.change`, `.move`, `.remove` | Edit the steps. `.change` also renames, and turns a step on or off |
 | `body.rename` | Name a body |
 | `design.units` | Change the units shown |
-| `group` | Apply several commands together, or none of them. One undo reverses all of it |
+| `group` | Apply several commands together, or none of them. One undo reverses all of it. It holds at most 200, and no other group |
+
+`.add` and `.move` take `before`, the ID of the item to go in front of. Without it, the item goes last. `.add` also accepts an `id`, so that later commands in the same group can use what it adds. An ID that is in use, or that a broken step still points at, is refused.
 
 Each command carries the number of the design state it was made from. If the design has changed since, the command is refused as `changed`, and the sender looks again. This is how the agent sees a person's edit before its next step.
 
-A refusal has a code, the field it concerns, and any steps involved. Screens choose their own words for it.
+A refusal has a code, the field it concerns, and any steps involved. Screens choose their own words for it. In a group, the field starts with the command's place, such as `commands.2.input.height`.
 
 | Code | When |
 | --- | --- |
@@ -131,9 +139,10 @@ A refusal has a code, the field it concerns, and any steps involved. Screens cho
 | `invalid` | An unknown command or field, a wrong type, or a value out of range |
 | `formula` | A formula cannot be read, has the wrong kind, or refers to itself |
 | `not-found` | It names something the design does not have |
-| `order` | A step would use something a later step makes |
-| `in-use` | Removing or moving this would break the listed steps or parameters |
+| `order` | A step would use something made by itself, a later step or a step that is turned off |
+| `in-use` | Removing, moving or turning this off would break the listed steps or parameters |
 | `unavailable` | The design has a step this version cannot run |
+| `too-large` | The design or group would pass a limit |
 
 `in-use` lets the screen show what would break before it happens. Sending the command again with `allowBroken` accepts that. The listed steps then fail visibly until they are repaired. A parameter in use can never be removed this way.
 

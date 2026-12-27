@@ -41,7 +41,7 @@ class WebLint(unittest.TestCase):
             self.assertEqual(main(["owner", "printers"]), 1)
             run.assert_not_called()
         self.assertIn(
-            "Unknown Biome owners: owner. Choose from filament, help, host, printers, production, projects, "
+            "Unknown Biome owners: owner. Choose from cad, filament, help, host, printers, production, projects, "
             "settings, shared",
             stderr.getvalue(),
         )

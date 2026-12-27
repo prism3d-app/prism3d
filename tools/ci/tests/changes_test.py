@@ -146,6 +146,11 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.composed, ENGINES)
                 self.assertEqual(result.coverage, [f"{app}-web"])
 
+    def test_cad_has_tests_and_coverage_but_no_screen_to_open_yet(self) -> None:
+        result = self.plan("apps/cad/web/src/design/apply.ts")
+        self.assertEqual(result, Selection(web=frozenset({"cad"}), checks=frozenset({"source"})))
+        self.assertEqual(result.coverage, ["cad-web"])
+
     def test_browser_cases_do_not_request_application_coverage(self) -> None:
         result = self.plan("e2e/apps/projects/library.browser.ts")
         self.assertEqual(result.browser, {"projects"})

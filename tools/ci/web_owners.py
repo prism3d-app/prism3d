@@ -36,6 +36,8 @@ def app_suite(name: str, *, allow_empty: bool = False) -> Suite:
 
 
 OWNERS = {
+    # Nothing to build until the CAD app publishes its first screen (#34).
+    "cad": Suite("cad", ("apps/cad/web",), ELEMENT_PRELOAD),
     "filament": app_suite("filament"),
     "help": app_suite("help"),
     "printers": app_suite("printers"),

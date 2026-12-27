@@ -8,7 +8,12 @@ from collections.abc import Sequence
 from tools.ci.browser_apps import APP_PATHS
 from tools.process import ToolError, exit_status, run
 
-PATHS = {**{app: f"apps/{app}/web" for app in APP_PATHS}, "host": "host/web", "shared": "shared/web"}
+PATHS = {
+    **{app: f"apps/{app}/web" for app in APP_PATHS},
+    "cad": "apps/cad/web",
+    "host": "host/web",
+    "shared": "shared/web",
+}
 
 
 def lint_paths(owners: Sequence[str], checks: Sequence[str]) -> tuple[str, ...]:

@@ -1,0 +1,152 @@
+import { badFormula } from "./checks";
+import {
+  type BodyName,
+  bodyStep,
+  type Design,
+  isBodyId,
+  isParameterId,
+  isStepId,
+  MAX_BODY_NAMES,
+  MAX_PARAMETERS,
+  MAX_STEPS,
+  type Parameter,
+  type Step,
+} from "./design";
+import { type Input, readInput } from "./fields";
+import { isParameterName } from "./formula/parameters";
+import { type Check, isFlag, isLabel, isList, isNote, isRecord, isText, isVersion, oneOf, readShape } from "./shape";
+import type { StepTypes } from "./step-types";
+
+const FORMAT = "prism3d.design";
+const VERSION = 1;
+
+/** What `design.json` turned out to be. */
+export type ReadDesign =
+  | {
+      readonly status: "ready";
+      readonly design: Design;
+      /** Steps this page cannot run. With any of these the design can be viewed but not changed. */
+      readonly unavailable: readonly string[];
+    }
+  /** Made by a newer Prism3D. Only its last result can be shown. */
+  | { readonly status: "newer"; readonly version: number }
+  | { readonly status: "not-a-design" }
+  /** `field` is the first thing wrong with it. */
+  | { readonly status: "damaged"; readonly field: string };
+
+type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly field: string };
+
+const fileShape = {
+  format: oneOf(FORMAT),
+  version: isVersion,
+  units: oneOf("mm", "in"),
+  parameters: isList,
+  steps: isList,
+  bodies: isList,
+};
+
+const parameterShape = {
+  id: isParameterId,
+  name: isParameterName,
+  kind: oneOf("length", "angle", "number"),
+  value: isText,
+  note: isNote,
+};
+
+// The text was parsed as JSON, so whatever it holds is JSON.
+const isInput: Check<Input> = (value): value is Input => isRecord(value);
+
+const stepShape = {
+  id: isStepId,
+  type: isLabel,
+  version: isVersion,
+  name: isLabel,
+  enabled: isFlag,
+  madeBy: oneOf("person", "agent"),
+  input: isInput,
+};
+
+const bodyShape = { id: isBodyId, name: isLabel };
+
+function readItems<T>(
+  list: string,
+  items: readonly unknown[],
+  max: number,
+  read: (item: unknown) => Read<T>,
+): Read<T[]> {
+  if (items.length > max) return { ok: false, field: list };
+  const values: T[] = [];
+  for (const [index, item] of items.entries()) {
+    const value = read(item);
+    if (!value.ok) return { ok: false, field: `${list}.${index}${value.field && `.${value.field}`}` };
+    values.push(value.value);
+  }
+  return { ok: true, value: values };
+}
+
+/** A step this page can run has its input checked. Any other keeps it exactly as it is. */
+function readStep(value: unknown, types: StepTypes): Read<Step> {
+  const step = readShape(value, stepShape);
+  if (!step.ok) return step;
+  const type = types.find(step.value);
+  if (!type) return step;
+  const input = readInput(type.fields, step.value.input);
+  return input.ok ? { ok: true, value: { ...step.value, input: input.value } } : input;
+}
+
+const repeats = (values: readonly string[]) => new Set(values).size < values.length;
+
+function disagreement({ parameters, steps, bodies }: Design) {
+  if (repeats(parameters.map(({ id }) => id)) || repeats(parameters.map(({ name }) => name.toLowerCase()))) {
+    return "parameters";
+  }
+  const ids = steps.map(({ id }) => id);
+  if (repeats(ids)) return "steps";
+  const known = new Set(ids);
+  return repeats(bodies.map(({ id }) => id)) || bodies.some(({ id }) => !known.has(bodyStep(id)))
+    ? "bodies"
+    : undefined;
+}
+
+function checked(design: Design, types: StepTypes): ReadDesign {
+  const field = disagreement(design);
+  if (field) return { status: "damaged", field };
+  const bad = badFormula(design, types);
+  if (bad) return { status: "damaged", field: "parameter" in bad ? bad.parameter : `${bad.step}.${bad.field}` };
+  return { status: "ready", design, unavailable: types.unavailable(design.steps) };
+}
+
+function parse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    // Not JSON, so not a design. The caller says so.
+    return undefined;
+  }
+}
+
+/** Read `design.json`. Nothing in it is trusted. */
+export function readDesign(text: string, types: StepTypes): ReadDesign {
+  const file = parse(text);
+  if (!isRecord(file) || file["format"] !== FORMAT) return { status: "not-a-design" };
+  if (isVersion(file["version"]) && file["version"] > VERSION) return { status: "newer", version: file["version"] };
+  const shape = readShape(file, fileShape);
+  if (!shape.ok) return { status: "damaged", field: shape.field };
+  const { units } = shape.value;
+  const parameters = readItems<Parameter>("parameters", shape.value.parameters, MAX_PARAMETERS, (item) =>
+    readShape(item, parameterShape),
+  );
+  if (!parameters.ok) return { status: "damaged", field: parameters.field };
+  const steps = readItems("steps", shape.value.steps, MAX_STEPS, (item) => readStep(item, types));
+  if (!steps.ok) return { status: "damaged", field: steps.field };
+  const bodies = readItems<BodyName>("bodies", shape.value.bodies, MAX_BODY_NAMES, (item) =>
+    readShape(item, bodyShape),
+  );
+  if (!bodies.ok) return { status: "damaged", field: bodies.field };
+  return checked({ units, parameters: parameters.value, steps: steps.value, bodies: bodies.value }, types);
+}
+
+/** The same design always gives the same text. */
+export function writeDesign({ units, parameters, steps, bodies }: Design) {
+  return `${JSON.stringify({ format: FORMAT, version: VERSION, units, parameters, steps, bodies }, null, 2)}\n`;
+}
