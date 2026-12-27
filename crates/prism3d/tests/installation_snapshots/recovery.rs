@@ -32,7 +32,7 @@ async fn a_draining_reader_excludes_replacement_but_cannot_keep_writers_authoriz
         w.installation.writer(point().history).await.err(),
         Some(SnapshotError::Unavailable)
     );
-    assert_eq!(copy(reader).await, observations::ARCHIVE);
+    w.archive.check(&copy(reader).await);
     let _restarted = w.connect();
 }
 
@@ -323,7 +323,7 @@ async fn release_cannot_remove_a_pinned_or_open_version_even_after_rebinding() {
     assert_eq!(remove().await, Err(StorageError::Unavailable));
     let mut first = [0; 1];
     assert_eq!(reader.read(&mut first).await, Ok(1));
-    assert_eq!(first, [observations::ARCHIVE[0]]);
+    assert_eq!(first, [w.archive.chunk.bytes()[0]]);
     drop(reader);
     // The caller lost the successful reply. Retry the original release on
     // a fresh port, not with the original grant or a new request ID.

@@ -31,6 +31,7 @@ SHARED_INPUTS = {
     "tools/release/products.py",
     "crates/contracts/Cargo.toml",
     "shared/contracts/Cargo.toml",
+    "apps/automations/service/Cargo.toml",
     "observations/service/Cargo.toml",  # Only the manifest enters the Docker build until a product links it.
 }
 SHARED_TREES = (
@@ -126,12 +127,14 @@ def _contract(path: str, owners: set[str]) -> frozenset[str] | None:
         "host/configuration_v1.rs",
         "host/filament_access_v1.rs",
         "host/identity_v1.rs",
+        "automations_v1.rs",
         "host/source_bindings_v1.rs",
         "lib.rs",
         "ids.rs",
         "machines.rs",
         "recovery_v1.rs",
         "snapshots_v1.rs",
+        "snapshot_owner_v2.rs",
     }:
         return BOTH
     return None
@@ -178,6 +181,9 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
     """Return affected units, an empty set for a known non-input, or None for owner review."""
     if package := _package(path):
         return package
+    if path.startswith("apps/automations/service/"):
+        # The workspace needs its manifest but no shipped binary links this owner yet.
+        return frozenset()
     owner = browser_apps.app_owner(path)
     if path.startswith("apps/") and owner is None:
         return None

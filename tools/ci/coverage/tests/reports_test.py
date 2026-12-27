@@ -153,6 +153,7 @@ class CoverageOwners(unittest.TestCase):
             "crates/prism3d/src/server.rs": "host-service",
             "crates/observations-bench/src/main.rs": "shared-service",
             "observations/service/src/store/mod.rs": "shared-service",
+            "apps/automations/service/src/store.rs": "shared-service",
             "storage/service/src/lib.rs": "storage-service",
             "apps/help/web/src/elements/page/page.ts": "help-web",
             "apps/production/service/src/lib.rs": "production-service",

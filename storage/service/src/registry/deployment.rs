@@ -111,12 +111,20 @@ fn read_mount(path: &Path) -> Result<(Vec<u8>, Vec<u8>), Error> {
     {
         return Err(Error::Directory);
     }
-    let mount = crate::directory(path)?;
-    let mount = projected_generation(mount)?;
+    let mount = secret_directory(path)?;
     Ok((
         read(&mount, SLOTS, MAX_SLOT_FILE_BYTES)?,
         read(&mount, KEY, MAX_KEY_FILE_BYTES)?,
     ))
+}
+
+/// Pin a Compose mount or one generation of a projected Kubernetes Secret.
+/// Read its children with [`crate::regular_file`], not the per-file aliases.
+///
+/// # Errors
+/// Rejects unsafe directory paths and invalid or unreadable projections.
+pub fn secret_directory(path: &Path) -> io::Result<File> {
+    projected_generation(crate::directory(path)?)
 }
 
 // Kubernetes rotates the ..data link between timestamped direct children of

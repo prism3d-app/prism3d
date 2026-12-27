@@ -11,11 +11,13 @@ type ButtonOptions = {
   disabled?: boolean;
   type?: "button" | "submit";
   label?: string;
+  describedBy?: string | undefined;
 };
 
 export function button(label: string, action?: (event: MouseEvent) => void, options: ButtonOptions = {}) {
   return html`<button type=${options.type ?? "button"} class="projects-settings-button ${options.variant ?? "primary"}"
-    aria-label=${options.label ?? nothing} ?disabled=${options.disabled} @click=${action}>${label}</button>`;
+    aria-label=${options.label ?? nothing} aria-describedby=${options.describedBy ?? nothing}
+    ?disabled=${options.disabled} @click=${action}>${label}</button>`;
 }
 
 export function banner(code: string, message: string) {

@@ -1,12 +1,14 @@
-//! Owner-local implementation of the v1 database image port. Only the
+//! Owner-local implementation of the database image ports. Only the
 //! registered owner supplies its pool, migrations and inventory query. The
 //! coordinator receives a capability, never a database handle.
 mod files;
+pub mod owner_v2;
 mod store;
 
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use prism3d_contracts::snapshot_owner_v2 as v2;
 use prism3d_contracts::snapshots_v1::*;
 use prism3d_contracts::storage::objects_v1::{ObjectRef, OwnerId};
 use tokio::sync::Mutex;
@@ -19,8 +21,8 @@ pub use store::{Database, View};
 pub type Inventory = Box<dyn for<'a> Fn(View<'a>) -> Operation<'a, Vec<ObjectRef>> + Send + Sync>;
 
 /// Static owner declarations, not names supplied by the backup caller.
-pub struct Schema {
-    pub module: Module,
+pub struct Schema<M = Module> {
+    pub module: M,
     pub tables: &'static [&'static str],
     pub sequences: &'static [&'static str],
     pub inventory: Option<Inventory>,
@@ -80,14 +82,21 @@ impl Database {
             namespace: config.namespace,
             module: schema.module,
         };
-        let port = Arc::new(Images {
-            database: self,
-            config,
-            schema,
+        let port = Arc::new(Legacy {
             owner,
-            history,
             access,
-            io: Arc::default(),
+            history,
+            images: Images {
+                database: self,
+                config,
+                schema: Schema {
+                    module: v2::Module::Original(schema.module),
+                    tables: schema.tables,
+                    sequences: schema.sequences,
+                    inventory: schema.inventory,
+                },
+                io: Arc::default(),
+            },
         });
         Participant {
             owner,
@@ -97,17 +106,39 @@ impl Database {
     }
 }
 
+struct Legacy {
+    owner: RegisteredOwner,
+    access: ScopeAccess<OwnerScope>,
+    history: Option<History>,
+    images: Images,
+}
+
 struct Images {
     database: Database,
-    owner: RegisteredOwner,
-    history: Option<History>,
-    access: ScopeAccess<OwnerScope>,
     config: Config,
-    schema: Schema,
+    schema: Schema<v2::Module>,
     io: Arc<Mutex<()>>,
 }
 
 impl Images {
+    async fn capture(&self, key: SnapshotKey) -> Result<(Image, Vec<ObjectRef>), SnapshotError> {
+        let files = self.files(key).await;
+        let (format, schema_version, objects) =
+            self.database.export(&self.schema, files.clone()).await?;
+        let id = Uuid::new_v4();
+        let content = files.seal(id).await?;
+        let image = Image {
+            id: id.into(),
+            owner_version: OwnerVersion(1),
+            schema_version,
+            format,
+            content,
+        };
+        Ok((image, objects))
+    }
+}
+
+impl Legacy {
     fn admit(
         &self,
         grant: &Grant<OwnerScope>,
@@ -129,7 +160,7 @@ impl Images {
     }
 }
 
-impl SnapshotOwner for Images {
+impl SnapshotOwner for Legacy {
     fn capture<'a>(
         &'a self,
         grant: &'a Grant<OwnerScope>,
@@ -137,18 +168,7 @@ impl SnapshotOwner for Images {
     ) -> Operation<'a, OwnerCapture> {
         Box::pin(async move {
             self.admit(grant, key, OwnerAction::Capture)?;
-            let files = self.files(key).await;
-            let (format, schema_version, objects) =
-                self.database.export(&self.schema, files.clone()).await?;
-            let id = Uuid::new_v4();
-            let content = files.seal(id).await?;
-            let image = Image {
-                id: id.into(),
-                owner_version: OwnerVersion(1),
-                schema_version,
-                format,
-                content,
-            };
+            let (image, objects) = self.images.capture(key).await?;
             Ok(OwnerCapture {
                 key,
                 image: OwnerImage {
@@ -156,7 +176,7 @@ impl SnapshotOwner for Images {
                     image,
                 },
                 objects,
-                requirements: self.config.requirements.clone(),
+                requirements: self.images.config.requirements.clone(),
             })
         })
     }
@@ -172,14 +192,14 @@ impl SnapshotOwner for Images {
             if image.owner != self.owner {
                 return Err(SnapshotError::Missing);
             }
-            self.files(key).await.open(image.image).await
+            self.images.files(key).await.open(image.image).await
         })
     }
 
     fn release<'a>(&'a self, grant: &'a Grant<OwnerScope>, key: SnapshotKey) -> Operation<'a, ()> {
         Box::pin(async move {
             self.admit(grant, key, OwnerAction::Release)?;
-            self.files(key).await.release().await
+            self.images.files(key).await.release().await
         })
     }
 }

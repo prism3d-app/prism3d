@@ -26,6 +26,13 @@ S3_FILES = {"project_s3_key": "key", "project_s3_slots": "slots.json"}
 VOLUME = "projects_storage"
 CLAIM = "project-storage"
 S3_VOLUME = "project-storage-s3"
+CONNECTORS = "project-connectors"
+CONNECTOR_FILES = {
+    "PROJECT_MYMINIFACTORY_CLIENT_ID": "client-id",
+    "PROJECT_MYMINIFACTORY_CLIENT_SECRET": "client-secret",
+    "PROJECT_DISCOVER_KEY": "discover.key",
+    "PROJECT_COMMUNITY_KEY": "community.key",
+}
 SETUP = "project-storage-directory"
 PROJECT = "project-storage-check"
 POD_GID = 10001
@@ -45,6 +52,7 @@ class Rule(Enum):
     BASE_NO_S3 = "Projects must not depend on an S3 runtime or ambient credentials"
     LOCAL_DISK = "the Storage catalog and Library must have private persistent local disk"
     S3_SECRET = "only opt-in Projects may mount a read-only S3 slot configuration"
+    CONNECTOR_FILES = "Projects connector secrets belong in private files, not the environment"
 
 
 def check_compose(config: object, *, optional_s3: bool = False) -> list[Problem]:
@@ -65,6 +73,7 @@ def check_compose(config: object, *, optional_s3: bool = False) -> list[Problem]
         and not at(projects, "ports"),
     )
     found.expect(Rule.LOCAL_DISK, _compose_disk(config, env, storage))
+    found.expect(Rule.CONNECTOR_FILES, not CONNECTOR_FILES.keys() & env.keys())
     found.expect(Rule.S3_SECRET, _compose_s3(config, env, s3_mounts, optional_s3=optional_s3))
     return found.problems
 
@@ -111,7 +120,9 @@ def _compose_s3(
     )
 
 
-def check_helm(rendered: list[object], *, optional_s3: bool = False, enabled: bool = True) -> list[Problem]:
+def check_helm(
+    rendered: list[object], *, optional_s3: bool = False, connectors: bool = False, enabled: bool = True
+) -> list[Problem]:
     found = Findings()
     spec = at(by_kind(rendered), "StatefulSet", "spec")
     pod = at(spec, "template", "spec")
@@ -122,8 +133,28 @@ def check_helm(rendered: list[object], *, optional_s3: bool = False, enabled: bo
     found.expect(Rule.SINGLE_OWNER, at(spec, "replicas") == 1 and ("projects" in apps) == enabled)
     found.expect(Rule.BASE_NO_S3, not RETIRED_ENV.intersection(env))
     found.expect(Rule.LOCAL_DISK, _helm_local(spec, containers, env, enabled=enabled))
+    found.expect(
+        Rule.CONNECTOR_FILES,
+        not CONNECTOR_FILES.keys() & env.keys() and _helm_connectors(pod, containers, enabled and connectors),
+    )
     found.expect(Rule.S3_SECRET, _helm_s3(pod, containers, env, enabled=enabled and optional_s3))
     return found.problems
+
+
+def _helm_connectors(pod: object, containers: dict[str, object], enabled: bool) -> bool:
+    mounts = {
+        name: mount
+        for name, container in containers.items()
+        if (mount := index(at(container, "volumeMounts")).get(CONNECTORS))
+    }
+    volume = index(at(pod, "volumes")).get(CONNECTORS)
+    if not enabled:
+        return not mounts and not volume
+    return (
+        mounts == {"projects": {"name": CONNECTORS, "mountPath": "/run/project-connectors", "readOnly": True}}
+        and at(volume, "secret", "secretName") == "connectors"
+        and {at(item, "key"): at(item, "path") for item in sequence(at(volume, "secret", "items"))} == CONNECTOR_FILES
+    )
 
 
 def _helm_local(spec: object, containers: dict[str, object], env: dict[str, object], *, enabled: bool) -> bool:
@@ -192,7 +223,9 @@ def check() -> None:
     require("Helm local Storage", check_helm(helm_template(PROJECT, chart, values)))
     with_s3_values = f"{values},projects.storageS3Secret=s3"
     require("Helm opt-in S3", check_helm(helm_template(PROJECT, chart, with_s3_values), optional_s3=True))
-    disabled = f"{with_s3_values},projects.enabled=false,workflow=false"
+    with_connectors = f"{values},projects.connectorsSecret=connectors"
+    require("Helm connector files", check_helm(helm_template(PROJECT, chart, with_connectors), connectors=True))
+    disabled = f"{with_s3_values},projects.connectorsSecret=connectors,projects.enabled=false,workflow=false"
     require("Helm without Projects", check_helm(helm_template(PROJECT, chart, disabled), enabled=False))
 
 

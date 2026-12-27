@@ -245,6 +245,18 @@ spec:
           secret:
             secretName: {{ .Values.providersSecret | quote }}
         {{- end }}
+        {{- if and .Values.projects.enabled .Values.projects.connectorsSecret }}
+        - name: project-connectors
+          secret:
+            secretName: {{ .Values.projects.connectorsSecret | quote }}
+            optional: true
+            defaultMode: 0440
+            items:
+              - {key: PROJECT_MYMINIFACTORY_CLIENT_ID, path: client-id}
+              - {key: PROJECT_MYMINIFACTORY_CLIENT_SECRET, path: client-secret}
+              - {key: PROJECT_DISCOVER_KEY, path: discover.key}
+              - {key: PROJECT_COMMUNITY_KEY, path: community.key}
+        {{- end }}
         {{- if and .Values.projects.enabled .Values.projects.storageS3Secret }}
         - name: project-storage-s3
           secret:

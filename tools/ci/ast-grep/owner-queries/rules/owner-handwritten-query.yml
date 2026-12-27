@@ -4,6 +4,7 @@ language: Rust
 severity: error
 message: Build data-owner statements with SeaQuery. Keep backend-only SQL in a named, documented store operation.
 files:
+  - apps/automations/service/src/**/*.rs
   - apps/printers/service/src/**/*.rs
   - apps/production/service/src/**/*.rs
   - apps/projects/service/src/**/*.rs

@@ -25,7 +25,10 @@ const settings: DiscoverSettings = {
   providers: [searxng, brave],
   default_provider: "searxng",
   credentials_available: true,
-  communities: [{ domain, name: "Printables", custom: false }],
+  communities: [
+    { domain, name: "Printables", custom: false },
+    { domain: "myminifactory.com", name: "MyMiniFactory", custom: false },
+  ],
 };
 
 function result(title: string, id: number, preview?: string, snippet: string | null = null): SearchResult {
@@ -54,6 +57,27 @@ async function search(page: Page, path = "/library/discover") {
   await page.getByRole("button", { name: "Search", exact: true }).click();
   return page.getByRole("region", { name: "Search results" }).getByRole("article");
 }
+
+test("Search in keeps checkboxes compact and community names on one line on desktop and phone", async ({ page }) => {
+  await serveSearch(page, []);
+  await page.goto("/library/discover");
+  await page.getByText("Search in").click();
+  const sites = page.getByRole("group", { name: "Communities" });
+  const choice = sites.getByRole("checkbox", { name: "MyMiniFactory" });
+  await expect(choice).toBeChecked();
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await expect(sites).toBeInViewport({ ratio: 1 });
+    const box = await choice.boundingBox();
+    if (!box) throw new Error("Community checkbox is not visible");
+    expect(box.width).toBe(box.height);
+    const label = sites.getByText("MyMiniFactory");
+    expect(await label.evaluate((node) => node.clientHeight)).toBeLessThanOrEqual(box.height);
+  }
+  await sites.getByText("MyMiniFactory").click();
+  await expect(choice).not.toBeChecked();
+  await expect(sites.getByRole("checkbox", { name: "Printables" })).toBeChecked();
+});
 
 test("Discover keeps the original listing when its thumbnail fails and copies the original address", async ({
   page,
