@@ -57,8 +57,7 @@ test("a failed access check keeps the sidebar, hides the workshop, and Retry ret
   await page.goto("/settings");
   const main = page.getByRole("main");
   const sidebar = page.getByRole("complementary");
-  const checking = main.getByRole("status");
-  await expect(checking).toHaveText("Checking workshop access…");
+  const checking = main.getByRole("status").filter({ hasText: "Checking workshop access…" });
   const checkingRow = await bounds(checking);
   release();
   const failure = main.getByRole("alert");
