@@ -88,7 +88,10 @@ impl Mount {
         }
         self.warnings.get_or_init(|| {
             let (grant, access) = bind(Caller::Storage);
-            let host = Arc::new(Delivery::new(pool, access, key, supervisor));
+            let host = Arc::new(
+                Delivery::new(pool, access, key, supervisor)
+                    .for_warnings(self.registry.warning_claims()),
+            );
             let worker = WarningWorker::new(self.registry.clone(), host, grant);
             let mut tasks = JoinSet::new();
             tasks.spawn(worker.run());

@@ -12,6 +12,36 @@ pub(in crate::registry) struct Episodes {
 }
 
 impl Store {
+    // Hold only through Host's receipt commit. Like hold_assignment, SQLite
+    // reserves the writer; PostgreSQL locks just the selected location.
+    pub(in crate::registry) async fn hold_warning(
+        &self,
+        action: Uuid,
+    ) -> Result<Box<dyn Send>, RegistryError> {
+        let begin = match self {
+            Self::Sqlite(_) => "BEGIN IMMEDIATE",
+            Self::Postgres(_) => "BEGIN",
+        };
+        let query = Query::select()
+            .column("id")
+            .from(LOCATIONS)
+            .and_where(
+                Expr::col("low_space_action")
+                    .eq(action)
+                    .or(Expr::col("unavailable_action").eq(action)),
+            )
+            .lock(sea_query::LockType::Share)
+            .take();
+        with_pool!(self, query, |pool, sql, args| {
+            let mut tx = pool.begin_with(begin).await?;
+            sqlx::query_with(sql, args)
+                .fetch_optional(&mut *tx)
+                .await?
+                .ok_or(RegistryError::Conflict)?;
+            Ok(Box::new(tx))
+        })
+    }
+
     pub(in crate::registry) async fn episodes(
         &self,
         location: LocationId,

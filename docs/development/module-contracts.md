@@ -304,9 +304,13 @@ enabled Host destination, including a newly enabled one. It reuses the
 same action ID until recovery and consults Host receipts before dispatch.
 A failed, pending, uncertain or completed attempt, a changed revision, or a
 failed receipt read is not permission to send again. Storage rechecks the
-episode and location revision after that read; Host checks the destination
-at claim. Neither owner holds a database writer while waiting on the other
-or on external delivery. Do not start these workers on a divergent restore
+episode and location revision after that read. Host provisionally claims
+the exact destination, then waits up to two seconds for Storage to hold
+the active action through the receipt commit. Off, removal, or recovery
+before this hold rolls the claim back; a later edit cannot recall the
+committed attempt. Cancellation never releases the hold during commit.
+Both owners release their writers before provider I/O. Never call Host
+from inside a Storage transaction. Do not start these workers on a divergent restore
 until the deployment has reconciled both owners' histories.
 
 ## Host consumer configuration v1

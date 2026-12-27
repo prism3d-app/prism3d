@@ -144,14 +144,46 @@ async fn a_mounted_storage_outage_uses_the_shared_sender_without_exposing_the_ro
     let (sender, grant) = fixture.register(Caller::Storage);
     let worker = prism3d_storage::registry::WarningWorker::new(
         mount.registry.clone(),
-        Arc::new(sender),
+        Arc::new(sender.for_warnings(mount.registry.warning_claims())),
         grant,
     );
     timeout(Duration::from_secs(5), worker.sweep())
         .await
         .unwrap();
     assert!(fixture.calls.is_empty());
+    // A recovery can commit even though ntfy has not yet acknowledged.
+    tokio::fs::rename(private.join("disconnected"), private.join("local"))
+        .await
+        .unwrap();
+    timeout(Duration::from_secs(5), worker.sweep())
+        .await
+        .unwrap();
     call.reply.send(ack()).unwrap();
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn a_closed_storage_action_cannot_commit_a_new_host_receipt() {
+    let fixture = Fixture::start().await;
+    let destination = fixture.target(None).await;
+    let disk = tempfile::tempdir().unwrap();
+    let private = disk.path().canonicalize().unwrap().join("storage");
+    let mount = crate::storage::Mount::settings_only(None, |name| {
+        (name == "PRISM3D_STORAGE_DIR").then(|| private.clone())
+    })
+    .await
+    .unwrap();
+    let (sender, grant) = fixture.register(Caller::Storage);
+    let sender = sender.for_warnings(mount.registry.warning_claims());
+    let missing = Uuid::new_v4().into();
+    assert_eq!(
+        sender
+            .deliver(&grant, missing, destination, Content::LowSpace)
+            .await,
+        Err(Error::Changed)
+    );
+    assert_eq!(sender.receipt(&grant, missing, destination).await, Ok(None));
+    assert!(fixture.calls.is_empty());
 }
 
 #[tokio::test]

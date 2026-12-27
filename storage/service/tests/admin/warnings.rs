@@ -34,6 +34,8 @@ struct Sender {
     pause_lookup: AtomicBool,
     resume: Notify,
     offline: AtomicBool,
+    list_failed: AtomicBool,
+    pause_list: AtomicBool,
 }
 
 impl Sender {
@@ -63,7 +65,16 @@ impl Sender {
 
 impl Notifications for Sender {
     fn destinations<'a>(&'a self, _: &'a Grant) -> Operation<'a, Vec<Destination>> {
-        Box::pin(ready(Ok(self.enabled.lock().unwrap().clone())))
+        if self.list_failed.load(Ordering::SeqCst) {
+            return Box::pin(ready(Err(delivery::Error::Unavailable)));
+        }
+        Box::pin(async {
+            if self.pause_list.swap(false, Ordering::SeqCst) {
+                self.started.notify_one();
+                self.resume.notified().await;
+            }
+            Ok(self.enabled.lock().unwrap().clone())
+        })
     }
 
     fn receipt<'a>(
@@ -227,6 +238,10 @@ async fn a_missing_limit_is_not_recovery_and_disabling_ends_the_low_episode() {
         worker.sweep().await;
         assert!(sender.messages().is_empty());
         sender.enable();
+        sender.list_failed.store(true, Ordering::SeqCst);
+        worker.sweep().await;
+        assert!(sender.messages().is_empty());
+        sender.list_failed.store(false, Ordering::SeqCst);
         sender.offline.store(true, Ordering::SeqCst);
         worker.sweep().await;
         assert!(sender.messages().is_empty());
@@ -249,6 +264,118 @@ async fn a_missing_limit_is_not_recovery_and_disabling_ends_the_low_episode() {
             .unwrap();
         worker.sweep().await;
         assert_eq!(sender.messages(), [Message::Low, Message::Low]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_removed_location_does_not_stop_checks_for_other_destinations() {
+    on_both_engines(async |fixture| {
+        let (issuer, host) = bind_host();
+        let caller = host.sign_in(&issuer);
+        let registry = Arc::new(fixture.connect().await);
+        let first = registry.register(ROOT, "First").await.unwrap();
+        registry.register(OTHER, "Second").await.unwrap();
+        let mount = fixture.path(OTHER);
+        fs::rename(mount, mount.with_extension("offline"))
+            .await
+            .unwrap();
+        let sender = Arc::new(Sender::default());
+        sender.enable();
+        sender.pause_list.store(true, Ordering::SeqCst);
+        let worker = sender.worker(&registry);
+        let mut sweep = Box::pin(worker.sweep());
+        tokio::select! {
+            () = &mut sweep => panic!("expected a destination lookup"),
+            () = sender.started.notified() => (),
+        }
+        registry
+            .admin(&host)
+            .remove_empty(&caller, first)
+            .await
+            .unwrap();
+        sender.resume.notify_one();
+        sweep.await;
+        assert_eq!(sender.messages(), [Message::Offline]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_stuck_recipient_list_cannot_hide_recovery_or_replay_a_warning() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().canonicalize().unwrap().join("private");
+    fs::create_dir(&root).await.unwrap();
+    let pool = sqlx::SqlitePool::connect("sqlite::memory:").await.unwrap();
+    let registry = Arc::new(
+        LocalRegistry::sqlite(pool.clone(), [(ROOT.into(), root.clone())].into())
+            .await
+            .unwrap(),
+    );
+    registry.register(ROOT, "Local").await.unwrap();
+    let sender = Arc::new(Sender::default());
+    sender.enable();
+    let worker = sender.worker(&registry);
+    let offline = root.with_extension("offline");
+    fs::rename(&root, &offline).await.unwrap();
+    worker.sweep().await;
+    fs::rename(&offline, &root).await.unwrap();
+    sender.pause_list.store(true, Ordering::SeqCst);
+    let mut sweep = Box::pin(worker.sweep());
+    tokio::select! {
+        () = &mut sweep => panic!("expected a destination lookup"),
+        () = sender.started.notified() => (),
+    }
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(21)).await;
+    tokio::time::resume();
+    sweep.await;
+    fs::rename(&root, &offline).await.unwrap();
+    worker.sweep().await;
+    assert_eq!(sender.messages(), [Message::Offline, Message::Offline]);
+    pool.close().await;
+    worker.sweep().await;
+    assert_eq!(sender.messages(), [Message::Offline, Message::Offline]);
+}
+
+#[tokio::test]
+async fn a_new_claim_must_precede_off_or_be_refused_after_it() {
+    on_both_engines(async |fixture| {
+        let (issuer, host) = bind_host();
+        let caller = host.sign_in(&issuer);
+        let registry = Arc::new(
+            fixture
+                .connect()
+                .await
+                .with_local_quota(ROOT, 4096)
+                .unwrap(),
+        );
+        let location = registry.register(ROOT, "Local").await.unwrap();
+        let admin = registry.admin(&host);
+        let low = CapacityEdit::Warning(Threshold::RemainingBytes(4096));
+        let revision = admin
+            .edit_capacity(&caller, location.id, location.revision, low)
+            .await
+            .unwrap();
+        let sender = Arc::new(Sender::default());
+        sender.enable();
+        sender.worker(&registry).sweep().await;
+        let action = sender.attempts.lock().unwrap()[0].action;
+        let claims = registry.warning_claims();
+        let claim = claims.hold(action).await.unwrap();
+        let off = CapacityEdit::Warning(Threshold::Off);
+        let mut change = Box::pin(admin.edit_capacity(&caller, location.id, revision, off));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(100), &mut change)
+                .await
+                .is_err()
+        );
+        drop(claim);
+        change.await.unwrap();
+        assert!(matches!(
+            claims.hold(action).await,
+            Err(RegistryError::Conflict)
+        ));
     })
     .await;
 }
