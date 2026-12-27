@@ -221,11 +221,10 @@ impl HistoryReader for Delayed {
     }
 }
 
-#[tokio::test]
-async fn revocation_while_observations_answers_discards_the_response() {
+async fn delayed_history() -> (Workshop, Assignment, Arc<Delayed>, tempfile::TempDir) {
     let mut w = Workshop::new(Capability::Energy).await;
     let row = w.bind(Capability::Energy).await;
-    let (_dir, store) = owner(row).await;
+    let (dir, store) = owner(row).await;
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
     let delayed = Arc::new(Delayed {
         reader: Arc::new(store.reader(access)),
@@ -233,6 +232,12 @@ async fn revocation_while_observations_answers_discards_the_response() {
         resume: Notify::new(),
     });
     w.power = w.power.with_history(issuer, delayed.clone());
+    (w, row, delayed, dir)
+}
+
+#[tokio::test]
+async fn revocation_while_observations_answers_discards_the_response() {
+    let (w, row, delayed, _dir) = delayed_history().await;
     let read = w.power.history(&w.admin, row.key(), interval(row), BUDGET);
     let (result, ()) = tokio::join!(read, async {
         delayed.ready.notified().await;
@@ -240,4 +245,24 @@ async fn revocation_while_observations_answers_discards_the_response() {
         delayed.resume.notify_one();
     });
     assert_eq!(result, Err(HistoryError::Device(DeviceError::Forbidden)));
+}
+
+#[tokio::test]
+async fn rebinding_during_a_read_discards_the_old_graph() {
+    let (w, row, delayed, _dir) = delayed_history().await;
+    let read = w.power.history(&w.admin, row.key(), interval(row), BUDGET);
+    let (result, ()) = tokio::join!(read, async {
+        delayed.ready.notified().await;
+        let edit = BindingEdit {
+            expected: Some(row.revision),
+            ..w.edit(Capability::Energy)
+        };
+        let changed = w.power.edit(&w.admin, edit).await.unwrap();
+        assert_ne!(changed.opened.unwrap().revision, row.revision);
+        delayed.resume.notify_one();
+    });
+    assert_eq!(
+        result,
+        Err(HistoryError::Device(DeviceError::BindingChanged))
+    );
 }

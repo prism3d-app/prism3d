@@ -446,6 +446,27 @@ async fn a_replaced_machine_keeps_a_dormant_binding_until_explicit_detach() {
 }
 
 #[tokio::test]
+async fn cancellation_during_registry_verification_prevents_the_send() {
+    let w = Workshop::new(Capability::Switch).await;
+    let row = w.bind(Capability::Switch).await;
+    let pause = w.peer.pause("get_states");
+    tokio::select! {
+        () = pause.waiting.notified() => (),
+        done = w.switch(row) => panic!("premature completion: {done:?}"),
+    }
+    w.peer.change(|core| core.wait_at = None);
+    pause.resume.notify_one();
+    let edit = BindingEdit {
+        expected: Some(row.revision),
+        selection: None,
+        ..w.edit(Capability::Switch)
+    };
+    let change = w.power.edit(&w.admin, edit).await.unwrap();
+    assert_eq!(change.closed.unwrap().key(), row.key());
+    assert_eq!(w.sent(), []);
+}
+
+#[tokio::test]
 async fn a_cancelled_command_keeps_permission_source_and_machine_locked_until_receipt() {
     let w = Workshop::new(Capability::Switch).await;
     let row = w.bind(Capability::Switch).await;

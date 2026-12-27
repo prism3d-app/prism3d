@@ -34,6 +34,17 @@ fn database(error: sqlx::Error) -> DeviceError {
     DeviceError::Unavailable
 }
 
+fn assignment_error(error: sqlx::Error) -> DeviceError {
+    if error
+        .as_database_error()
+        .is_some_and(sqlx::error::DatabaseError::is_unique_violation)
+    {
+        DeviceError::Ambiguous
+    } else {
+        database(error)
+    }
+}
+
 fn machine(resource: Resource) -> Result<MachineId, DeviceError> {
     match resource {
         Resource::Machine(id) => Ok(id),
@@ -290,16 +301,7 @@ impl Staged {
                     self.at.into(),
                 ])
                 .take();
-            query_tx!(&mut self.tx, query, query_with, execute).map_err(|error| {
-                if error
-                    .as_database_error()
-                    .is_some_and(sqlx::error::DatabaseError::is_unique_violation)
-                {
-                    DeviceError::Ambiguous
-                } else {
-                    database(error)
-                }
-            })?;
+            query_tx!(&mut self.tx, query, query_with, execute).map_err(assignment_error)?;
         }
         Ok(self.transition)
     }
