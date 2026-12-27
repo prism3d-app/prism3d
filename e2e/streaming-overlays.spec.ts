@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { signIn } from "./sign-in";
+import { expectLearnMoreEndsTitleRow } from "./title-row";
 
 const printer = printerFixture({
   id: "studio",
@@ -23,6 +24,17 @@ async function builder(page: Page) {
   await page.getByRole("link", { name: "Open streaming overlays" }).click();
   await expect(page.getByRole("heading", { name: "Streaming overlays" })).toBeVisible();
 }
+
+test("Learn more ends each builder card's title row, after any action", async ({ page }) => {
+  await builder(page);
+  for (const [name, action] of [
+    ["Source", undefined],
+    ["Shared details", "Reset"],
+    ["Appearance", undefined],
+  ] as const) {
+    await expectLearnMoreEndsTitleRow(page.getByRole("region", { name, exact: true }), name, action);
+  }
+});
 
 async function artworkPositions(page: Page) {
   const artwork = page.locator(".overlay-graphics");

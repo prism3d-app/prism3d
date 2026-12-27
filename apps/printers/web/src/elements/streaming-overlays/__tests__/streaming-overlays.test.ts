@@ -57,7 +57,11 @@ test("overlay card Help uses article IDs, never the one-time browser URL", async
   await view.screen.findByRole("textbox", { name: "OBS URL" });
   for (const name of ["Source", "Shared details", "Appearance", "Preview", "Browser source"]) {
     const card = within(view.screen.getByRole("region", { name }));
-    fireEvent.click(card.getByRole("button", { name: "Learn more" }));
+    const more = card.getByRole("button", { name: "Learn more" });
+    // In the title row, beside the heading and any action, not on a row of its own.
+    expect(more.parentElement?.matches("header.settings-page-heading-row")).toBe(true);
+    expect(more.parentElement?.querySelector("h2")?.textContent).toBe(name);
+    fireEvent.click(more);
   }
   fireEvent.click(view.screen.getByRole("tab", { name: "Overlay tokens" }));
   const tokens = within(await view.screen.findByRole("region", { name: "Overlay tokens" }));

@@ -123,8 +123,8 @@ export function builderPreview(
           ? html`<button type="button" class="link" @click=${() => playback.toggle()}>${playback.enabled ? "Hide preview" : "Show preview"}</button>`
           : nothing
       }
+      ${learnMore(settingsHelp["overlay-preview"])}
     </header>
-    ${learnMore(settingsHelp["overlay-preview"])}
     ${links.output(frame)}
     <p class="quiet">${outputSize(options)}</p>
     <div class="overlay-choices printers-streaming-overlays-choices">

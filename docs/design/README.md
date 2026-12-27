@@ -22,7 +22,8 @@ labels wrap. Keep navigation rows, tabs, menus and existing actions intact. **Le
 similar contextual Help actions remain buttons and use the compact
 [Chip / Learn more](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1359-889)
 (`help-learn`): Secondary type with 2 px by 8 px padding. On a Settings card it ends the title row,
-after the scope, and takes no row of its own.
+after the scope and any action such as **Reset**, and takes no row of its own. A card whose
+title is a bare heading gets a title row for it.
 
 Only external text links (`external-link`) are underlined and marked ↗. Use accent, muted after
 a visit and ink on hover or focus. Let long addresses break. Give both links and chips a 2 px
