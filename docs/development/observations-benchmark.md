@@ -15,6 +15,49 @@ tests a different failure boundary: file publication, not detector replay.
 Neither a graph bucket nor a partially written archive can replace pending
 detector inputs.
 
+### Representative hardware handoff
+
+For [#1061](https://github.com/prism3d-app/prism3d/issues/1061) and
+[#478](https://github.com/prism3d-app/prism3d/issues/478), repeat the
+measurements on the intended small ARM board and storage medium. Use a
+disposable directory on that medium, never an installation's database or a
+live data feed. An arm64 developer machine or VM does not substitute for
+the board. Record the following alongside the raw output:
+
+1. Commit, board and RAM, OS/kernel, architecture, Rust and database
+   versions, filesystem, storage medium, free space, power mode and
+   concurrent load. Identify the filesystem behind Docker's database volume
+   separately from `TMPDIR`.
+2. Fixture approval or calibration evidence: device and series counts,
+   cadence, burst duration, outage frequency and session length. Compare
+   them with the [generator](#generated-workloads-and-semantics). Label
+   unmatched workloads as proxies; don't include private readings.
+3. Repeat each layout in a fresh process, keeping the time and memory
+   output together with its CSV. Preserve failures, peak DB and WAL sizes,
+   and the read/write overlap count. Record the cache treatment. Report
+   cold-media results separately from a fresh process or OS cache hint.
+4. Run the owner trials separately. Report any skipped engine, missing
+   managed Storage recovery proof, or untested installation limit. Do not
+   infer those results from a file benchmark.
+
+The standalone benchmark can be prepared for offline use without copying
+the whole workspace. From a clean revision, on a connected build machine:
+
+```sh
+cargo package --locked --no-verify -p observations-bench
+bundle=$(mktemp -d)
+tar -xf target/package/observations-bench-0.1.0.crate -C "$bundle" --strip-components=1
+cd "$bundle"
+mkdir .cargo
+cargo vendor --locked vendor > .cargo/config.toml
+```
+
+Copy that directory, including `.cargo`, to a fresh location outside any
+Cargo workspace on the target. With the Rust toolchain, a C compiler and
+build tools installed, run `cargo test --locked --offline --release` there.
+Use the resulting `target/release/observations-bench` for the commands
+below. The owner integration tests still require the repository checkout.
+
 ## Printer recorder and retirement trial
 
 Run the [opt-in owner trial](../../observations/service/tests/capture/workload.rs)
