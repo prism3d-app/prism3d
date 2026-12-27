@@ -293,7 +293,9 @@ async fn intent_and_access_are_not_inferred_from_identical_bytes() {
     let mut changed = plan.clone();
     changed["artifact_id"] = another["id"].clone();
     response_json(attach(api, writer, &changed).await, 409).await;
-    response_json(attach(api, other, &plan).await, 404).await;
+    let mut other_profile_plan = plan;
+    other_profile_plan["generation"] = json!(2);
+    response_json(attach(api, other, &other_profile_plan).await, 404).await;
 }
 
 #[tokio::test]
