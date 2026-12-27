@@ -344,6 +344,79 @@ async fn maintenance_requires_both_bounds_and_preserves_the_session_revision_bas
 }
 
 #[tokio::test]
+async fn maintenance_rejects_missing_and_noncontiguous_streams_without_advancing_the_floor() {
+    let (db, place) = setup().await;
+    let (feed, _) = bind(&db.pool);
+    let policy = RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap();
+    assert!(matches!(
+        feed.maintain_history(SECOND.into(), policy).await,
+        Err(sqlx::Error::RowNotFound)
+    ));
+    feed.maintain_history(place.into(), policy).await.unwrap();
+    complete(&db.pool, place, FIRST).await;
+    owner_sql!(
+        &db.pool,
+        sqlx::query("update dryer_completions set position=2 where position=1"),
+        execute
+    )
+    .unwrap();
+    assert!(matches!(
+        feed.maintain_history(place.into(), policy).await,
+        Err(sqlx::Error::Protocol(_))
+    ));
+    owner_sql!(
+        &db.pool,
+        sqlx::query("alter table dryer_completions rename to unavailable"),
+        execute
+    )
+    .unwrap();
+    assert!(matches!(
+        feed.maintain_history(place.into(), policy).await,
+        Err(sqlx::Error::Database(_))
+    ));
+    let bounds: (i64, i64) = owner_sql!(
+        &db.pool,
+        sqlx::query_as("select floor,tail from dryer_completion_streams"),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(bounds, (0, 1));
+}
+
+#[tokio::test]
+async fn a_failed_floor_commit_cannot_lose_the_retained_prefix() {
+    let (db, place) = setup().await;
+    let (feed, grant) = bind(&db.pool);
+    let hold = run(status(place));
+    let start = open(&feed, &grant, &hold).await.tail();
+    complete(&db.pool, place, FIRST).await;
+    complete(&db.pool, place, SECOND).await;
+    owner_sql!(
+        &db.pool,
+        sqlx::query("update dryer_completions set first_visible_at='2001-01-01T00:00:00.000000Z'"),
+        execute
+    )
+    .unwrap();
+    // Force failure after deleting eligible rows but before committing the floor.
+    owner_sql!(
+        &db.pool,
+        sqlx::query("alter table dryer_completion_streams add column frozen integer default 0 check (floor=frozen)"),
+        execute
+    )
+    .unwrap();
+    let policy = RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap();
+    assert!(matches!(
+        feed.maintain_history(place.into(), policy).await,
+        Err(sqlx::Error::Database(_))
+    ));
+    let lease = open(&feed, &grant, &hold).await;
+    assert_eq!(
+        lease.next(start).await,
+        Ok(event(FIRST, 1, 1, "2026-01-01T00:30:00Z"))
+    );
+}
+
+#[tokio::test]
 async fn missing_or_unknown_records_and_a_rotated_or_unavailable_owner_are_not_empty() {
     let (db, place) = setup().await;
     let (feed, grant) = bind(&db.pool);
