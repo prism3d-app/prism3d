@@ -182,16 +182,18 @@ async fn a_refused_historical_lookup_does_not_block_a_different_rule() {
                 ..end(1, 1)
             })
         );
-        for id in [FIRST, SECOND] {
-            let run = owner.history(&site.admin, id).await.unwrap()[0];
-            let delivery = run.delivery.unwrap();
-            let expected = if delivery.action == refused {
-                OutcomeOfDelivery::Uncertain
-            } else {
-                OutcomeOfDelivery::Delivered
-            };
-            assert_eq!(delivery.outcome, expected);
-        }
+        let mut outcomes = [
+            owner.history(&site.admin, FIRST).await.unwrap()[0]
+                .delivery
+                .unwrap(),
+            owner.history(&site.admin, SECOND).await.unwrap()[0]
+                .delivery
+                .unwrap(),
+        ];
+        outcomes.sort_by_key(|d| d.action.0);
+        assert_eq!(outcomes[0].action, refused);
+        assert_eq!(outcomes[0].outcome, OutcomeOfDelivery::Uncertain);
+        assert_eq!(outcomes[1].outcome, OutcomeOfDelivery::Delivered);
         let ledger = Ledger(vec![(refused, DESTINATION, OutcomeOfDelivery::Failed)]);
         assert_eq!(owner.reconcile_receipts(&ledger, None).await, Ok(end(1, 0)));
         assert_eq!(site.mails(), before);
