@@ -163,42 +163,62 @@ async fn a_cancelled_receipt_requires_a_new_observation_before_retry() {
 }
 
 #[tokio::test]
-async fn the_source_fence_excludes_rotation_until_the_switch_acknowledgement() {
-    let w = Workshop::new(outlet().await, assignment(Capability::Switch));
+async fn a_cancelled_request_cannot_release_the_owned_command_fence_before_acknowledgement() {
+    let w = Arc::new(Workshop::new(
+        outlet().await,
+        assignment(Capability::Switch),
+    ));
     let switch = target(Capability::Switch);
     let pause = w.fixture.peer.pause("call_service");
-    let (result, ()) = tokio::join!(w.switch(&w.admin, switch), async {
-        pause.waiting.notified().await;
-        let pool = &w.fixture.db.pool;
-        match pool {
-            Pool::Postgres(pg) => {
-                let error =
-                    sqlx::query("select revision from home_assistant_connection for update nowait")
-                        .fetch_one(pg)
-                        .await
-                        .unwrap_err();
-                assert_eq!(error.as_database_error().unwrap().code().unwrap(), "55P03");
-            }
-            Pool::Sqlite(sqlite) => {
-                let mut connection = sqlite.acquire().await.unwrap();
-                sqlx::query("pragma busy_timeout=0")
-                    .execute(&mut *connection)
-                    .await
-                    .unwrap();
-                let error = sqlx::query("begin immediate")
-                    .execute(&mut *connection)
-                    .await
-                    .unwrap_err();
-                assert_eq!(error.as_database_error().unwrap().code().unwrap(), "5");
-            }
-        }
-        pause.resume.notify_one();
+    // The current port borrows both non-source holds. Model the release
+    // retaining the entire operation, not just the socket's reply future.
+    let mut operations = tokio::task::JoinSet::new();
+    let (reply, request) = tokio::sync::oneshot::channel();
+    let owner = w.clone();
+    operations.spawn(async move {
+        let result = owner.switch(&owner.admin, switch).await;
+        reply.send(result).unwrap_err()
     });
-    assert_eq!(result, Ok(SwitchOutcome::Acknowledged));
+    tokio::select! {
+        () = pause.waiting.notified() => (),
+        done = operations.join_next() => panic!("early completion: {done:?}"),
+    }
+    drop(request);
+    assert_locked(&w.fixture.db.pool).await;
+    pause.resume.notify_one();
+    assert_eq!(
+        operations.join_next().await.unwrap().unwrap(),
+        Ok(SwitchOutcome::Acknowledged)
+    );
     w.fixture.rotate().await;
     assert_eq!(
         w.switch(&w.admin, switch).await,
         Err(DeviceError::SourceChanged)
     );
     assert_eq!(w.fixture.sent(), [(switch, SwitchState::On)]);
+}
+
+async fn assert_locked(pool: &Pool) {
+    match pool {
+        Pool::Postgres(pg) => {
+            let error =
+                sqlx::query("select revision from home_assistant_connection for update nowait")
+                    .fetch_one(pg)
+                    .await
+                    .unwrap_err();
+            assert_eq!(error.as_database_error().unwrap().code().unwrap(), "55P03");
+        }
+        Pool::Sqlite(sqlite) => {
+            let mut connection = sqlite.acquire().await.unwrap();
+            sqlx::query("pragma busy_timeout=0")
+                .execute(&mut *connection)
+                .await
+                .unwrap();
+            let error = sqlx::query("begin immediate")
+                .execute(&mut *connection)
+                .await
+                .unwrap_err();
+            assert_eq!(error.as_database_error().unwrap().code().unwrap(), "5");
+        }
+    }
 }

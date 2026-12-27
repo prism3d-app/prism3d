@@ -134,9 +134,12 @@ mutable `entity_id` or the display-only registry. A state must join exactly
 one enabled registration on both sides of the read. Switch verification
 repeats this on the authenticated command socket. Core offers no conditional
 registry-and-send primitive: the last registry read narrows but cannot
-eliminate a simultaneous external edit. Keep the bounded command future
-owned through completion. After an uncertain handoff require a newer report,
-not a replay.
+eliminate a simultaneous external edit. Because `SwitchCommand` borrows the
+permission and assignment guards, the release must own **the whole**
+`Devices::set_switch` task through completion, even if the HTTP request drops
+its reply receiver. Do not detach just the socket operation. If the command
+itself is interrupted after a possible send, require a newer report, not a
+replay.
 
 **Binding transition.** [Filament #592](https://github.com/prism3d-app/prism3d/issues/592)
 and [Machines #593](https://github.com/prism3d-app/prism3d/issues/593) own

@@ -45,6 +45,24 @@ pub struct Report {
 }
 
 impl Report {
+    fn from_state(entry: Entry, mut state: State) -> Option<Self> {
+        let device = entry.device_id?;
+        let last_reported = state.last_reported.take();
+        let entity = state.into_entity(None)?;
+        if device.is_nil()
+            || entry.disabled_by.is_some()
+            || (entity.kind == Kind::PlugState && !switch_entity(&entity.id))
+        {
+            return None;
+        }
+        Some(Self {
+            device,
+            channel: entry.id,
+            last_reported,
+            entity,
+        })
+    }
+
     #[must_use]
     pub fn kind(&self) -> Kind {
         self.entity.kind
@@ -151,7 +169,7 @@ fn join(
     }
     let mut reports = HashMap::new();
     let mut seen = HashSet::new();
-    for mut state in states {
+    for state in states {
         if !seen.insert(state.entity_id.clone()) {
             return Err(Failure::Ambiguous);
         }
@@ -160,31 +178,11 @@ fn join(
         if state.missing_class() {
             continue;
         }
-        let Some(entry) = registry.remove(&state.entity_id) else {
-            continue;
-        };
-        let Some(device) = entry.device_id else {
-            continue;
-        };
-        let last_reported = state.last_reported.take();
-        let Some(entity) = state.into_entity(None) else {
-            continue;
-        };
-        if device.is_nil()
-            || entry.disabled_by.is_some()
-            || (entity.kind == Kind::PlugState && !switch_entity(&entity.id))
+        if let Some(entry) = registry.remove(&state.entity_id)
+            && let Some(report) = Report::from_state(entry, state)
         {
-            continue;
+            reports.insert(report.channel, report);
         }
-        reports.insert(
-            entry.id,
-            Report {
-                device,
-                channel: entry.id,
-                last_reported,
-                entity,
-            },
-        );
     }
     Ok(reports)
 }
