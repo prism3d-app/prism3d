@@ -198,7 +198,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "clip retirement",
             "clip tiering",
             "history bindings",
-            "power assignments"
+            "power assignments",
+            "job alerts"
         ]
     );
     let tables: Vec<String> = match &db.pool {
