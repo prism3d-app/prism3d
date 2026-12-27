@@ -23,6 +23,7 @@ Keep secrets in protected storage separate from the data. Treat backups like cre
 
 - Preserve the session key (`PRISM3D_SESSION_KEY`, or `FILAMENT_STANDALONE_SESSION_KEY` in standalone Compose). Don't rely on a temporary key generated at startup.
 - Keep the workshop settings encryption key from the `prism3d_settings` volume or Helm `settingsKeySecret`, and the standalone settings key if used. Record `PRISM3D_HOST_GRANT_HISTORY` if the workflow is enabled.
+- With Projects, protect `discover.key` and, if present, `community.key` in `/var/lib/project-storage`. Save the original mounted secrets for upgraded installations. Keep a secure copy of these keys separate from database backups. Restore each key with its original permissions.
 - Save provider files and secrets, database connection details, and storage and connector keys. For managed S3 locations, keep both `slots.json` and its matching key. Protect any `tailscale_state` volume as a machine identity.
 
 ## Take one backup

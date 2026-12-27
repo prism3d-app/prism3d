@@ -12,31 +12,21 @@ pub(crate) struct Registration {
 }
 
 impl Registration {
-    pub(crate) fn from_lookup(lookup: &impl Fn(&str) -> Option<String>) -> Option<Self> {
-        let id = lookup("PROJECT_MYMINIFACTORY_CLIENT_ID").unwrap_or_default();
-        let secret = lookup("PROJECT_MYMINIFACTORY_CLIENT_SECRET").unwrap_or_default();
-        if id.is_empty() && secret.is_empty() {
-            return None;
-        }
-        let app = Self::configure(id, secret, lookup);
-        if app.is_none() {
-            tracing::warn!(
-                "MyMiniFactory is disabled: check the app registration, public URL and community key"
-            );
-        }
-        app
-    }
-
-    fn configure(
+    pub(crate) fn configure(
         client_id: String,
         secret: String,
-        lookup: &impl Fn(&str) -> Option<String>,
+        origin: &str,
+        vault: Vault,
+        search: Option<&Vault>,
     ) -> Option<Self> {
-        if !valid(&client_id, 256) || client_id.contains(':') || !valid(&secret, 4096) {
+        if !valid(&client_id, 256)
+            || client_id.contains(':')
+            || !valid(&secret, 4096)
+            || search.is_some_and(|key| key.0 == vault.0)
+        {
             return None;
         }
-        let origin = public_origin(&lookup("PRISM3D_PUBLIC_URL")?)?;
-        let vault = community_vault(lookup)?;
+        let origin = public_origin(origin)?;
         let client =
             myminifactory::Client::new(client_id.clone(), secret, format!("{origin}{CALLBACK}"))
                 .ok()?;
@@ -61,14 +51,6 @@ impl Registration {
     }
 }
 
-fn community_vault(lookup: &impl Fn(&str) -> Option<String>) -> Option<Vault> {
-    let raw = lookup("PROJECT_COMMUNITY_KEY")?;
-    if lookup("PROJECT_DISCOVER_KEY").as_deref() == Some(&raw) {
-        return None;
-    }
-    Vault::from_base64(&raw)
-}
-
 fn valid(value: &str, max: usize) -> bool {
     !value.is_empty() && value.len() <= max && value.bytes().all(|b| b.is_ascii_graphic())
 }
@@ -85,8 +67,6 @@ fn public_origin(raw: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use base64::{Engine, engine::general_purpose::STANDARD};
-
     use super::*;
 
     #[test]
@@ -111,20 +91,18 @@ mod tests {
     fn a_partial_registration_or_reused_search_key_cannot_enable_consent() {
         let mut bytes = [0; 32];
         getrandom::fill(&mut bytes).unwrap();
-        let key = STANDARD.encode(bytes);
-        let registration = |id: &str, secret: &str, vault: &str| {
-            Registration::from_lookup(&|name| match name {
-                "PRISM3D_PUBLIC_URL" => Some("https://workshop.example".to_string()),
-                "PROJECT_MYMINIFACTORY_CLIENT_ID" => Some(id.to_string()),
-                "PROJECT_MYMINIFACTORY_CLIENT_SECRET" => Some(secret.to_string()),
-                "PROJECT_COMMUNITY_KEY" => Some(vault.to_string()),
-                "PROJECT_DISCOVER_KEY" => Some(key.clone()),
-                _ => None,
-            })
+        let registration = |id: &str, secret: &str, search| {
+            Registration::configure(
+                id.into(),
+                secret.into(),
+                "https://workshop.example",
+                Vault(bytes),
+                search,
+            )
         };
-        assert!(registration("app", "fixture", &key).is_none());
-        assert!(registration("app", "fixture", "malformed").is_none());
-        assert!(registration("app:another", "fixture", &key).is_none());
-        assert!(registration("app", "", &key).is_none());
+        let search = Vault(bytes);
+        assert!(registration("app", "fixture", Some(&search)).is_none());
+        assert!(registration("app:another", "fixture", None).is_none());
+        assert!(registration("app", "", None).is_none());
     }
 }

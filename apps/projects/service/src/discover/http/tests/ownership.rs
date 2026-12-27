@@ -3,6 +3,59 @@ use tokio::sync::Notify;
 use super::*;
 use crate::test_database::sql;
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn personal_keys_survive_restart_and_a_missing_key_requires_the_original() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let db = database().await;
+    let dir = tempfile::tempdir().unwrap();
+    let mount = tempfile::tempdir().unwrap();
+    let restart = || async {
+        let config = Config::default().with_connector_files(
+            std::fs::File::open(dir.path()).unwrap(),
+            mount.path().into(),
+            None,
+        );
+        let (config, _) = crate::connectors::initialize(config, &db.pool).await;
+        ApiClient::start(&db.pool, config.vault.map(Arc::new)).await
+    };
+    let first = restart().await;
+    assert_eq!(
+        first.save("brave", SEARCH_KEY).await,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        first.save("tavily", TAVILY_KEY).await,
+        StatusCode::NO_CONTENT
+    );
+    let key = dir.path().join("discover.key");
+    assert_eq!(key.metadata().unwrap().permissions().mode() & 0o777, 0o600);
+    let original = first.settings(PROFILE).await;
+    let restarted = restart().await;
+    assert_eq!(restarted.settings(PROFILE).await, original);
+    assert_unconfigured(&restarted.settings(OTHER).await);
+    assert_eq!(restarted.test("brave").await, StatusCode::NO_CONTENT);
+    assert_eq!(restarted.test("tavily").await, StatusCode::NO_CONTENT);
+
+    let backup = mount.path().join("backup");
+    tokio::fs::rename(&key, &backup).await.unwrap();
+    let missing = restart().await;
+    assert_eq!(
+        missing.settings(PROFILE).await["credentials_available"],
+        false
+    );
+    assert!(!key.exists());
+    assert_eq!(missing.test("brave").await, StatusCode::SERVICE_UNAVAILABLE);
+    tokio::fs::rename(backup, mount.path().join("discover.key"))
+        .await
+        .unwrap();
+    let restored = restart().await;
+    assert_eq!(restored.test("brave").await, StatusCode::NO_CONTENT);
+    assert_eq!(restored.test("tavily").await, StatusCode::NO_CONTENT);
+    assert!(!key.exists());
+}
+
 #[tokio::test]
 async fn settings_keys_and_checks_are_private_to_a_profile() {
     let db = database().await;

@@ -73,7 +73,7 @@ function communitiesPicker({ communities, domains, onToggle }: SearchControls) {
     <fieldset class="projects-discover-view-sites">
       <legend class="projects-discover-view-sites-legend">Communities</legend>
       ${communities.map(
-        ({ domain, name }) => html`<label class="projects-discover-view-site">
+        ({ domain, name }) => html`<label class="checkbox">
           <input type="checkbox" .checked=${domains.includes(domain)} @change=${(event: Event) => {
             if (event.currentTarget instanceof HTMLInputElement) onToggle(domain, event.currentTarget.checked);
           }}>

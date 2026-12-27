@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::community::Registration;
 use crate::discover::communities;
 use crate::library::{Inboxes, ManagedStorage, Storage, StorageKey, SupportFolders};
 use crate::vault::Vault;
 
 pub struct Config {
-    pub(crate) community: Option<Registration>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) connectors: Option<crate::connectors::Files>,
     pub(crate) builtin: Vec<communities::Entry>,
     pub(crate) vault: Option<Vault>,
     pub(crate) searxng: bool,
@@ -24,7 +24,8 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            community: None,
+            #[cfg(any(target_os = "linux", target_os = "macos"))]
+            connectors: None,
             builtin: communities::defaults(),
             vault: None,
             searxng: false,
@@ -41,6 +42,23 @@ impl Default for Config {
 }
 
 impl Config {
+    /// Attach the release's locked private directory and optional read-only connector mount.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[must_use]
+    pub fn with_connector_files(
+        mut self,
+        private: std::fs::File,
+        secrets: PathBuf,
+        origin: Option<String>,
+    ) -> Self {
+        self.connectors = Some(crate::connectors::Files {
+            private,
+            secrets,
+            origin,
+        });
+        self
+    }
+
     /// Supply the single release-owned Storage capability, not a destination
     /// credential or an end-user's authority.
     #[must_use]
@@ -79,17 +97,10 @@ impl Config {
     ) -> Result<Self, String> {
         let managed_release = default_root.is_some();
         let mut config = Self {
-            community: Registration::from_lookup(&lookup),
             searxng: lookup("PROJECT_SEARXNG_ENABLED").as_deref() == Some("true"),
             serper: lookup("PROJECT_SERPER_ENABLED").as_deref() == Some("true"),
             ..Self::default()
         };
-        if let Some(raw) = lookup("PROJECT_DISCOVER_KEY").filter(|s| !s.is_empty()) {
-            config.vault = Some(
-                Vault::from_base64(&raw)
-                    .ok_or("PROJECT_DISCOVER_KEY must be 32 bytes in base64")?,
-            );
-        }
         if let Some(raw) = lookup("PROJECT_DISCOVER_COMMUNITIES").filter(|s| !s.is_empty()) {
             config.builtin = serde_json::from_str(&raw)
                 .ok()
@@ -348,14 +359,12 @@ mod tests {
         .unwrap();
         assert_eq!(config.builtin.len(), 1);
         assert_eq!(config.builtin[0].domain, "models.example");
-        for (name, value) in [
-            ("PROJECT_DISCOVER_KEY", "not-a-base64-key"),
-            (
-                "PROJECT_DISCOVER_COMMUNITIES",
-                r#"[{"name":"Invalid","domain":"a.local"}]"#,
-            ),
-        ] {
-            assert!(Config::from_lookup(|key| (key == name).then(|| value.into())).is_err());
-        }
+        assert!(
+            Config::from_lookup(|key| {
+                (key == "PROJECT_DISCOVER_COMMUNITIES")
+                    .then(|| r#"[{"name":"Invalid","domain":"a.local"}]"#.into())
+            })
+            .is_err()
+        );
     }
 }

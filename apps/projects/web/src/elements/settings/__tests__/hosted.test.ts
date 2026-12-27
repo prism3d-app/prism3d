@@ -201,6 +201,19 @@ test("canceling a replacement returns focus to Manage without writing the draft"
   expect(await reopened.findByLabelText("API key")).toHaveProperty("value", "");
 });
 
+test("missing encryption explains disabled Add and links to hosted search recovery", async () => {
+  const view = place();
+  view.route("GET", settingsPath, braveSettings({ ...brave, has_api_key: false, checked_at: null }, false));
+  await screen.findByRole("group", { name: "Brave Search" });
+  for (const name of ["Brave Search", "Tavily"]) {
+    const add = row(name).getByRole("button", { name: "Add", description: /.+/ });
+    expect(add).toHaveProperty("disabled", true);
+  }
+  expect(row("SearXNG").getByRole("button", { name: "Manage" })).toHaveProperty("disabled", false);
+  const guide = screen.getByRole("button", { name: "Restore hosted search" });
+  expect(openSetupGuide(view.tagged, guide)).toEqual(["projects.search-providers#restore-hosted-search"]);
+});
+
 test("vault unavailability blocks use of hosted keys but still allows explicit removal", async () => {
   const view = place();
   view.route("GET", settingsPath, braveSettings(brave, false));
@@ -209,8 +222,6 @@ test("vault unavailability blocks use of hosted keys but still allows explicit r
   expect(manage.getByRole("button", { name: "Test connection" })).toHaveProperty("disabled", true);
   expect(manage.getByRole("button", { name: "Edit connection" })).toHaveProperty("disabled", true);
   expect(row("Tavily").getByRole("button", { name: "Add" })).toHaveProperty("disabled", true);
-  const guide = screen.getByRole("button", { name: "Set up Discover" });
-  expect(openSetupGuide(view.tagged, guide)).toEqual(["projects.model-communities#enable-search-as-an-operator"]);
 
   click("Remove key", manage);
   const removal = within(await screen.findByRole("dialog", { name: "Remove Brave Search" }));

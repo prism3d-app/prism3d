@@ -190,12 +190,6 @@ projects-discover .projects-discover-view-sites-legend {
   font: var(--type-body-strong);
 }
 
-projects-discover .projects-discover-view-site {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-}
-
 projects-discover .projects-discover-view-gallery {
   --discover-columns: 3;
   display: grid;

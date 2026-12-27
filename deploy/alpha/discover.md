@@ -51,34 +51,11 @@ Without SearXNG, each person needs **one** working hosted connection for Discove
 
 ## Connect hosted search providers
 
-The workshop operator sets `PROJECT_DISCOVER_KEY` to protect saved API keys. It is never sent to the search provider. Without it you cannot save or use personal API keys; built-in search still works.
-
-If your workshop already has a `PROJECT_DISCOVER_KEY`, keep using that secret. Otherwise, create one once and save it outside the repository:
-
-```sh
-(
-  set -euC
-  umask 077
-  key_dir="$HOME/.config/prism3d"
-  mkdir -p "$key_dir"
-  if [ ! -e "$key_dir/discover.key" ]; then
-    openssl rand -base64 32 > "$key_dir/discover.key"
-  fi
-)
-```
-
-Keep a secure copy separate from the database backup. Changing the encryption key makes saved API keys unreadable until each person enters their key again. In a new shell, load the same secret before running Compose:
-
-```sh
-export PROJECT_DISCOVER_KEY="$(cat "$HOME/.config/prism3d/discover.key")"
-docker compose up --build -d
-```
-
-If Projects is already running and all you changed is the encryption key, load it as above, then run `docker compose up -d --no-deps --wait projects` instead. It applies the new configuration without restarting Prism3D.
+On a fresh installation, Projects automatically creates `/var/lib/project-storage/discover.key` on its private volume. It encrypts personal API keys and is never sent to a provider. No operator setup is required. Preserve the file across restarts, including with PostgreSQL. Keep a protected copy separate from database backups. For an existing installation with saved connections, see [Upgrading](#upgrading).
 
 If `/library/discover` returns **404 after an upgrade**, check that `docker compose ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
 
-In **Settings → Library → Search providers**, add a connection with your own [Brave Search](https://api-dashboard.search.brave.com/documentation/quickstart) or [Tavily](https://app.tavily.com/) API key, **not** `PROJECT_DISCOVER_KEY`. **Test and save** checks it before replacing anything. Each provider can be tested, changed and removed separately. Tests, searches and additional pages can consume credits. Check your provider's plan and terms.
+In **Settings → Library → Search providers**, choose **Add** and enter your own [Brave Search](https://api-dashboard.search.brave.com/documentation/quickstart) or [Tavily](https://app.tavily.com/) API key. **Test and save** checks it before replacing anything. Each provider can be tested, changed and removed separately. Tests, searches and additional pages can consume credits. Check your provider's plan and terms.
 
 **Manage** shows the saved connection without revealing its key. Tests and searches update that provider’s status. Hitting a request limit doesn’t mark the connection as broken. Use **Edit connection → Replace key** to enter a new key. A failed replacement leaves your previous connection in place. If another session changes the connection during a removal, review the new connection before confirming again.
 
@@ -242,12 +219,36 @@ This first integration verifies the grant only. MyMiniFactory describes its `bas
 
 ### Enable MyMiniFactory as an operator
 
-1. [Register a web application](https://www.myminifactory.com/pages/for-developers) for your workshop. Set its exact callback to `<PRISM3D_PUBLIC_URL>/api/projects/community-accounts/myminifactory/callback`. Use your HTTPS workshop origin, or `http://localhost:8080` for local use if accepted by the provider. Use this same origin to open Settings. The callback is a browser redirect, not a reason to expose Projects publicly.
-2. Supply `PROJECT_MYMINIFACTORY_CLIENT_ID` and `PROJECT_MYMINIFACTORY_CLIENT_SECRET` through the Projects server's deployment environment. Generate a **separate** `PROJECT_COMMUNITY_KEY` once (32 random bytes in standard base64, e.g. `openssl rand -base64 32` sent directly to your secret manager). Keep it stable, back it up securely outside the repository and do not reuse `PROJECT_DISCOVER_KEY`. Losing it requires reconnecting.
-3. Recreate Projects with those variables and the same Compose files you normally use. Projects reads `PRISM3D_PUBLIC_URL` (default `http://localhost:8080`). For Tailscale or another HTTPS reverse proxy, set it to the exact public origin used for workshop sign-in. Keep request bodies, authorization headers and OAuth callback query strings out of proxy logs. Don't publish rendered Compose configuration containing secrets.
+1. [Register a web application](https://www.myminifactory.com/pages/for-developers) for your workshop. Set its exact callback to the workshop’s HTTPS origin followed by `/api/projects/community-accounts/myminifactory/callback`. Use this same origin to open Settings. The callback is a browser redirect, not a reason to expose Projects publicly.
+2. Supply the issued ID and secret as `client-id` and `client-secret` in the [read-only connector mount](#connector-files). Projects generates a separate `/var/lib/project-storage/community.key` to protect grants. Back it up securely.
+3. Recreate Projects with the mount and your existing deployment settings. Check that **Connect** is available in **Connected accounts**. Keep request bodies, authorization headers and OAuth callback query strings out of proxy logs.
 
 An incomplete registration disables connection attempts without disabling search. If a workshop removes the integration, people can still disconnect stored grants. For the other communities, sign in on the original site. See the [permission decisions](../../docs/development/community-accounts.md).
 
+### Connector files
+
+Only MyMiniFactory registration and recovery of older keys need a secret mount. Use a private directory outside the checkout with a single value per file, readable by Projects (UID 10001). For Compose, add this to your deployment override, replacing the example host path:
+
+```yaml
+services:
+  projects:
+    volumes:
+      - /etc/prism3d/project-connectors:/run/project-connectors:ro
+```
+
+For Helm, keep `projects.connectorsSecret` pointing to the existing Kubernetes Secret. The chart mounts its entries as files instead of environment variables:
+
+| Secret entry | File in `/run/project-connectors` |
+| --- | --- |
+| `PROJECT_MYMINIFACTORY_CLIENT_ID` | `client-id` |
+| `PROJECT_MYMINIFACTORY_CLIENT_SECRET` | `client-secret` |
+| `PROJECT_DISCOVER_KEY` | `discover.key` |
+| `PROJECT_COMMUNITY_KEY` | `community.key` |
+
 ## Upgrading
 
-Back up Postgres and the existing `PROJECT_DISCOVER_KEY` separately and stop older Projects instances before applying migration 19. Upgrade Projects and the Settings web app together. The migration keeps existing Brave credentials, connection health and custom communities and discards the retired Mojeek key. It does not revoke that key at its issuer. Do not downgrade against the upgraded database; restore the matching backup if you need to roll back.
+Stop older Projects instances and back up the database, private volume and original secrets before upgrading. If you used environment variables for credentials, move the original values to the [connector files](#connector-files) before restarting. Use the existing base64 values unchanged. Never share keys between search and community accounts. Upgrade Projects and Settings together.
+
+Projects reads a mounted recovery key only when saved credentials exist and the corresponding private key file is absent. Keep the mount in place for subsequent starts. Missing or damaged keys leave the affected integration unavailable; restore the original and restart Projects. Do not create replacement keys to recover old connections.
+
+For older installations applying migration 19, the migration keeps existing Brave credentials, connection health and custom communities and discards the retired Mojeek key. It does not revoke that key at its issuer. Do not downgrade against the upgraded database; restore the matching backup if you need to roll back.

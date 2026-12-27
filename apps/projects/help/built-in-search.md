@@ -16,4 +16,8 @@ If SearXNG is installed, Members and Admins can choose their own engines in **Se
 
 **Partly available** means some engines did not answer. Retry later or change your selection. If an engine is no longer offered, choose one that is available and save to remove the retired choice.
 
-If the engine list could not load, retry before editing. If SearXNG is not installed, use a [hosted provider](help:projects.search-providers) or ask the operator to [restore built-in search](help:projects.model-communities#enable-search-as-an-operator).
+If the engine list could not load, retry before editing. If SearXNG is not installed, use a [hosted provider](help:projects.search-providers) or ask the operator to restore built-in search.
+
+## Restore built-in search
+
+The workshop's standard Compose setup includes SearXNG. To restore it after opting out, remove the `no-searxng.yaml` override from the installation's Compose file list and reapply the stack with your other overrides intact. Check that SearXNG is running and Projects can access its private search socket. Don't expose the search service publicly. Have the user select engines and test again.

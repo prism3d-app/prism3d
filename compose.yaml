@@ -50,13 +50,9 @@ services:
       context: .
       target: projects
     environment:
-      PROJECT_DISCOVER_KEY: ${PROJECT_DISCOVER_KEY:-}
       PROJECT_DISCOVER_COMMUNITIES: ${PROJECT_DISCOVER_COMMUNITIES:-}
       # Optional per-profile account verification, independent of search credentials.
       PRISM3D_PUBLIC_URL: &origin ${PRISM3D_PUBLIC_URL:-http://localhost:8080}
-      PROJECT_COMMUNITY_KEY: ${PROJECT_COMMUNITY_KEY:-}
-      PROJECT_MYMINIFACTORY_CLIENT_ID: ${PROJECT_MYMINIFACTORY_CLIENT_ID:-}
-      PROJECT_MYMINIFACTORY_CLIENT_SECRET: ${PROJECT_MYMINIFACTORY_CLIENT_SECRET:-}
       PROJECT_SEARXNG_ENABLED: "true"
       PROJECT_SERPER_ENABLED: ${PROJECT_SERPER_ENABLED:-false}
       PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage

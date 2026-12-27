@@ -2,6 +2,8 @@
 
 mod community;
 mod config;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod connectors;
 mod database;
 mod description;
 mod designs;
@@ -210,7 +212,10 @@ pub async fn start_database(
             .merge(documents)
             .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
     }
-    let mut config = config;
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    let (config, registration) = connectors::initialize(config, &pool).await;
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    let registration = None;
     let local = library::Library::new(pool.clone(), &config);
     let (library, private, cleanup) = library::routes(local.clone());
     let staging = Staging {
@@ -221,7 +226,7 @@ pub async fn start_database(
     let router = router
         .merge(designs::routes(pool.clone()))
         .merge(library)
-        .merge(community::routes(pool.clone(), config.community.take()))
+        .merge(community::routes(pool.clone(), registration))
         .merge(discover::routes(pool, config).map_err(StartError::WebSearch)?);
     let listener = TcpListener::bind(bind).await.map_err(StartError::Bind)?;
     Ok((listener, router, staging))

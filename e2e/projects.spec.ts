@@ -80,8 +80,11 @@ test("Discover and its settings use the existing Prism3D sign-in", async ({ page
   await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
   await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   await openDiscoverSettings(page);
-  await expect(page.getByText("Brave Search", { exact: true })).toBeVisible();
-  await expect(page.getByText("Tavily", { exact: true })).toBeVisible();
+  for (const name of ["Brave Search", "Tavily"]) {
+    const provider = page.getByRole("group", { name });
+    await expect(provider.getByText(name, { exact: true })).toBeVisible();
+    await expect(provider.getByRole("button", { name: "Add" })).toBeEnabled();
+  }
 
   const remove = await addDiscoverCommunity(page, "Model club", "models.example");
   await remove.click();

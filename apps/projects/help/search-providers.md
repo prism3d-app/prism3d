@@ -8,9 +8,9 @@ In **Settings → Library → Search providers**, Members and Admins can set up 
 ## Set up a provider
 
 - For **SearXNG**, choose **Manage** and [select your search engines](help:projects.built-in-search). You don’t need a personal key.
-- For a hosted provider, choose **Add**, enter your own API key and choose **Test and save**. The key is not shown again. Searches go to the selected provider and may incur charges.
+- For **Brave Search** or **Tavily**, choose **Add**, enter your own API key and choose **Test and save**. Projects automatically encrypts the key for your profile. The key is not shown again. Tests and searches go to the selected provider and may incur charges.
 
-If hosted setup is unavailable, ask the operator to [enable search](help:projects.model-communities#enable-search-as-an-operator) or use SearXNG if installed. You can still [import a file from your device](help:projects.import) without search.
+If **Add** is disabled and you see **Encryption key unavailable**, ask the operator to restore hosted search below. You can still use SearXNG if installed or [import a file from your device](help:projects.import) without search.
 
 ## Set your default
 
@@ -23,3 +23,11 @@ Saving doesn’t submit a search. On your next visit to **Library → Discover**
 Open **Manage → Test connection**. If you’ve reached a request limit, wait before retrying. To change a refused key, choose **Edit connection → Replace key**, then **Test and save**. A failed replacement leaves the saved key in place.
 
 **Remove key** disconnects only that provider for your profile. If your default is unavailable, choose another or clear the default.
+
+## Restore hosted search
+
+Projects creates its encryption key automatically. You don’t need to supply one to start searching. The encryption key is never sent to a search provider.
+
+1. As the workshop operator, check that Projects can read and write its private storage. On a fresh installation, correct the permissions and restart Projects.
+2. After a move or upgrade, restore the original `discover.key` from your [protected backup](help:help.backups#protect-the-keys) or remount the original search secret. A different key cannot unlock saved connections. Never enter this key in Settings.
+3. Restart Projects, reload **Settings → Library → Search providers** and check that **Add** is available. For an existing connection, use **Manage → Test connection**.

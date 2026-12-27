@@ -36,16 +36,14 @@ Choose **Open on site** to review the listing and license. To [bring a community
 
 - **Partly available** means some engines didn't answer. Keep useful results, or retry later. For a request limit, wait before testing again. There is no automatic switch to another provider.
 - For a refused hosted key, [replace it and test again](help:projects.search-providers#if-a-hosted-connection-stops-working). Revoke retired keys at the provider.
-- If SearXNG isn't installed, choose hosted search or ask the operator to restore built-in search. If hosted keys can't be saved, the operator needs to check the separate search key below. Manual downloads and imports don't depend on search.
+- If SearXNG isn't installed, choose hosted search or ask the operator to restore built-in search. Manual downloads and imports don't depend on search.
 
 ## Enable search as an operator
 
-The workshop's standard Compose setup includes SearXNG. To restore it after opting out, remove the `no-searxng.yaml` override from the installation's Compose file list and reapply the stack with your other overrides intact. Check that SearXNG is running and Projects can access its private search socket. Don't expose the search service publicly. Have the user select engines and test again.
-
-For hosted providers, supply `PROJECT_DISCOVER_KEY` to Projects through the deployment's secret settings. Use 32 random bytes encoded as base64. Keep it stable and back it up separately from the database. Restore the original key if saved credentials stop working after a move. This protects users' keys; it isn't the API key to enter in Settings.
+[Restore built-in search](help:projects.built-in-search#restore-built-in-search) for SearXNG or [restore hosted search](help:projects.search-providers#restore-hosted-search) for personal API keys. Neither requires a community account.
 
 ## Enable MyMiniFactory as an operator
 
-1. [Register a web application with MyMiniFactory](https://www.myminifactory.com/pages/for-developers). Set `PRISM3D_PUBLIC_URL` to the workshop's HTTPS origin. Register that exact origin followed by `/api/projects/community-accounts/myminifactory/callback`. For example, `https://workshop.example/api/projects/community-accounts/myminifactory/callback`. The browser returns through the workshop; don't publish the Projects service separately.
-2. Supply `PROJECT_MYMINIFACTORY_CLIENT_ID` and `PROJECT_MYMINIFACTORY_CLIENT_SECRET` to Projects. For `PROJECT_COMMUNITY_KEY`, use another 32 random bytes in standard base64, not the search key. Back it up securely. Keep secrets, callback queries and authorization headers out of shared logs.
-3. Recreate Projects with the updated settings. Open **Connected accounts** at the registered workshop address and check that **Connect** is available. If not, check that all three values reached Projects. For a failed return, verify the origin and callback, then start a fresh attempt.
+1. [Register a web application with MyMiniFactory](https://www.myminifactory.com/pages/for-developers). Register the workshop’s exact HTTPS origin followed by `/api/projects/community-accounts/myminifactory/callback`. For example, `https://workshop.example/api/projects/community-accounts/myminifactory/callback`. The browser returns through the workshop; don't publish the Projects service separately.
+2. Mount the issued client ID and secret as read-only files named `client-id` and `client-secret` in `/run/project-connectors` for Projects. Projects automatically protects grants with a separate `community.key`. Back it up securely. Keep secrets, callback queries and authorization headers out of shared logs.
+3. Recreate Projects with the mount. Open **Connected accounts** at the registered workshop address and check that **Connect** is available. If not, check the file permissions and workshop address. For a failed return, verify the origin and callback, then start a fresh attempt.
