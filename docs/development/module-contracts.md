@@ -68,7 +68,10 @@ schedule, reporting failed reads without discarding the checkpoint.
   For [paired dryer inputs](observations-dryer-inputs-v1.md#reader-authority-and-replay),
   use `subscribe_dryer()`, `bind_dryer_reader` and `dryer` instead. The latter
   matches the place and both meter assignments, not just the power channel.
-  Neither subscription returns a key or reading. Drop it when its scope ends.
+  Neither subscription returns a key or reading. Registration checks grant
+  provenance, not ongoing authority. Keep the subscription in the trusted
+  binding owner, not in a client or rule. Cancel its pending wake and drop
+  it on revocation, expiry or rebinding before notifying the consumer.
 - A subscription does not replace the separate owner read grant.
   Revalidate the binding, authority and capture policy before using the
   result. Never derive authorized times, zeros or continuity from a hint.
@@ -77,7 +80,8 @@ schedule, reporting failed reads without discarding the checkpoint.
   **read**, not a start, switch or user notification.
 
 **Scenario for [#604](https://github.com/prism3d-app/prism3d/issues/604).**
-Run `cargo test --locked -p prism3d-host --test events` and
+Run `cargo test --locked -p prism3d-host --test events`,
+`cargo test --locked -p prism3d --test observation_events` and
 `cargo test --locked -p filament-service --test owner_boundary`. After the
 first reading, withhold wake-ups for an outage followed by a late zero-watt
 sample. Check that the next scheduled read from position 1 yields the outage

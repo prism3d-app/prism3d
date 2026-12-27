@@ -5,7 +5,7 @@ use std::{sync::Arc, time::Duration};
 use filament_service::{Settings, Sources, start_fixture_with_machines};
 use prism3d_contracts::host::configuration_v1::bind_source_configuration;
 use prism3d_host::HostSourceConfiguration;
-use test_support::HostDatabase;
+use test_support::{HostDatabase, without_auto_advance};
 use tokio::{sync::watch, time::timeout};
 
 use super::{Fixture, Subject, at, known_tag, spool, weight};
@@ -51,40 +51,47 @@ async fn mounted_receiver_recovers_corrections_without_an_editor_and_stops_on_un
     known_tag(db, stock, at(1)).await;
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.usage(subject.print(1, at(2), 76.0));
+    tokio::time::pause();
+    without_auto_advance(check_mount(&host, &fixture, &subject, stock)).await;
+}
+
+async fn check_mount(host: &HostDatabase, fixture: &Fixture, subject: &Subject, stock: uuid::Uuid) {
+    let db = &fixture.db.pool;
     let (sender, hints) = watch::channel(());
     let (_listener, routes) = start_fixture_with_machines(
-        &settings(&fixture),
+        &settings(fixture),
         Some(Arc::new(fixture.receiver())),
-        sources(&host),
+        sources(host),
         hints,
     )
     .await
     .unwrap();
-    // Committed before registration; no signal will ever arrive for this charge.
-    timeout(Duration::from_secs(10), async {
-        while weight(db, stock).await != Some(960_000) {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    // Only the initial read can see this charge. No signal or timer fired.
+    wait_for_balance(db, stock, 960_000).await;
 
     let correction = subject.print(2, at(2), 74.0);
     fixture.source.usage(correction.clone());
     fixture.source.usage(correction);
     sender.send_replace(());
     sender.send_replace(());
-    timeout(Duration::from_secs(10), async {
-        while weight(db, stock).await != Some(940_000) {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
+    // Still before the first tick: only the coalesced hint can prompt this read.
+    wait_for_balance(db, stock, 940_000).await;
+
+    fixture.source.usage(subject.print(3, at(2), 72.0));
+    // Cross one deadline, allowing for Tokio's millisecond timer rounding.
+    tokio::time::advance(Duration::from_secs(3)).await;
+    wait_for_balance(db, stock, 920_000).await;
     assert!(!sender.is_closed());
     drop(routes);
+    tokio::time::resume();
     timeout(Duration::from_secs(5), sender.closed())
         .await
         .unwrap();
-    assert_eq!(weight(db, stock).await, Some(940_000));
+    assert_eq!(weight(db, stock).await, Some(920_000));
+}
+
+async fn wait_for_balance(db: &filament_service::Database, stock: uuid::Uuid, expected: i64) {
+    while weight(db, stock).await != Some(expected) {
+        tokio::task::yield_now().await;
+    }
 }
