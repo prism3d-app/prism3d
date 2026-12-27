@@ -14,6 +14,7 @@ use crate::database::Pool;
 use shape::shape;
 
 pub(super) mod bindings;
+pub use bindings::capture_names;
 mod channels;
 mod graphs;
 mod observed;

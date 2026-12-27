@@ -16,7 +16,9 @@ use axum::{
 };
 use prism3d_contracts::{
     host::identity_v1::{Action, Caller, Identity, IdentityError},
-    observations::capture_v1::{Administration, PolicyError, Revision, archives},
+    observations::capture_v1::{
+        Administration, PolicyError, Revision, archives, display::Directory,
+    },
 };
 use prism3d_identity::{error::ApiError, ingress::VerifiedUser};
 use serde::Serialize;
@@ -26,7 +28,7 @@ use uuid::Uuid;
 use crate::LocalIdentity;
 use edit::Edit;
 pub use ingress::Supervisor;
-use view::{Preview, View};
+use view::{Named, Preview, View, display};
 
 // One full sparse configuration, including fleet assignments; never samples or files.
 const EDIT_BYTES: usize = 1024 * 1024;
@@ -128,10 +130,20 @@ fn routes(gate: Gate, owner: Option<Owner>) -> Router {
         .with_state(Capture { gate, owner })
 }
 
+#[derive(Clone, Default)]
+struct Directories(Arc<[Arc<dyn Directory>]>);
+
+/// Bind installed owners to the capture routes only. A release without
+/// names still supports editing by exact registration identities.
+pub fn with_display(routes: Router, owners: Vec<Arc<dyn Directory>>) -> Router {
+    routes.layer(axum::Extension(Directories(owners.into())))
+}
+
 struct Admin {
     caller: Caller,
     gate: Gate,
     owner: Owner,
+    directories: Directories,
 }
 
 impl Gate {
@@ -203,6 +215,11 @@ impl FromRequestParts<Capture> for Admin {
             caller,
             gate: state.gate.clone(),
             owner: state.owner.clone().ok_or(Failure::Unavailable)?,
+            directories: parts
+                .extensions
+                .get::<Directories>()
+                .cloned()
+                .unwrap_or_default(),
         })
     }
 }
@@ -214,27 +231,29 @@ fn parse(body: Body) -> Result<archives::Edit, Failure> {
     edit.try_into()
 }
 
-async fn read(admin: Admin) -> Result<Json<View>, Failure> {
+async fn read(admin: Admin) -> Result<Json<Named<View>>, Failure> {
     let snapshot = admin
         .owner
         .inspect(&admin.caller, None)
         .await
         .map_err(|error| admin.gate.failure(error))?;
+    let display = display(&admin, &snapshot.capture.channels).await?;
     let view = View::from(snapshot);
     admin.gate.check(&admin.caller).await?;
-    Ok(Json(view))
+    Ok(Json(Named { view, display }))
 }
 
-async fn preview(admin: Admin, body: Body) -> Result<Json<Preview>, Failure> {
+async fn preview(admin: Admin, body: Body) -> Result<Json<Named<Preview>>, Failure> {
     let edit = parse(body)?;
     let snapshot = admin
         .owner
         .inspect(&admin.caller, Some(&edit))
         .await
         .map_err(|error| admin.gate.failure(error))?;
-    let preview = Preview::new(snapshot, &edit);
+    let display = display(&admin, &snapshot.capture.channels).await?;
+    let view = Preview::new(snapshot, &edit);
     admin.gate.check(&admin.caller).await?;
-    Ok(Json(preview))
+    Ok(Json(Named { view, display }))
 }
 
 #[derive(Serialize)]

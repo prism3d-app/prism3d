@@ -70,13 +70,18 @@ impl Storage {
             Some(cookie),
             async |identity, sessions, routes| {
                 let (issuer, access) = bind_reader(ResourceOwner::Machines);
+                let directory = printer_service::capture_names(db.pool.clone(), identity.clone());
                 let port = owner
                     .printer_history(access, identity, NonZeroU16::MIN, GraphPolicy::default())
                     .await
                     .unwrap();
                 *sessions = sessions.clone().with_history(issuer, port.clone());
                 *routes = Arc::new(move |state, _| {
-                    prism3d_host::capture::local_routes(state.identity.clone(), Some(port.clone()))
+                    let routes = prism3d_host::capture::local_routes(
+                        state.identity.clone(),
+                        Some(port.clone()),
+                    );
+                    prism3d_host::capture::with_display(routes, vec![directory.clone()])
                 });
             },
         )

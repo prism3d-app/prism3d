@@ -89,6 +89,38 @@ edit and revision. A new profile still needs only `id`, `name` and `schedule`.
   interruption. Eligibility is `disabled`, `too_coarse` or `sufficient`,
   never a claim of equipment readiness.
 
+## Display names
+
+For [#478](https://github.com/prism3d-app/prism3d/issues/478), wrap the capture
+router in `capture::with_display(routes, directories)` before merging it into
+Settings. Bind only installed [owner directories](../../crates/contracts/src/observations/capture_v1/display.rs)
+to the recorder's Host audience. Both read and preview require a current
+Admin. Each owner verifies the caller before reading, and Host rechecks
+after the lookups. A refused or failed lookup fails the request. No lookup
+contacts a provider or runs on the polling or save path.
+
+- [Machines](../../apps/printers/service/src/printers/history/bindings/display.rs)
+  supplies saved workshop printer names and recognized sensor captions at
+  the current connection revision. [Filament](../../apps/filament/service/src/place_climate/display.rs)
+  supplies the saved place and reading names for open channel assignments.
+- Supply device and rule captions from their owners for the same exact
+  `BindingScope` and registered rule IDs. The normalized Devices and
+  Automations v1 records don't themselves store friendly names. Omit
+  unknown captions; never use legacy entity selectors, addresses, raw
+  values, grants or rule configuration as labels.
+
+GET and preview return a sparse `display` list, omitted if no names are
+available. Each entry has `series`, nullable `device` and `reading` names,
+and `bindings`. Each binding entry contains the same `binding` as a rule
+input, a nullable target `name`, and `rules` pairs of `{rule, name}`.
+Host only includes names matching offered registrations, including
+generation, binding revision and interval. Conflicting captions for the
+same field are omitted. A rename does not change capture policy.
+
+Use these as text only. Show IDs when names are unavailable or ambiguous.
+Never transfer a label, assignment or archive selection to a replacement.
+Do not submit `display` with an edit.
+
 ## Graph history and pre-event bounds
 
 Return the entire `edit.retention` list even when editing only names,

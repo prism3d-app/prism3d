@@ -16,8 +16,10 @@ use crate::{
     printers::store::{Connection, lock_binding},
 };
 
+mod display;
 #[cfg(test)]
 mod tests;
+pub use display::capture_names;
 
 const BINDINGS: &str = "printer_history_bindings";
 const IDENTITY: [&str; 4] = ["printer_id", "connection_revision", "capability", "channel"];

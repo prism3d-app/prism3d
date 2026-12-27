@@ -52,6 +52,7 @@ pub use camera::Cameras;
 pub use camera::{BuddyTargets, buddy_camera_routes};
 pub use changes::Changes;
 pub use hardware::reported_hardware;
+pub use history::capture_names;
 pub(crate) use http::routes;
 pub use materials::{MaterialsPort, PlacementPort};
 pub use models::Model;
