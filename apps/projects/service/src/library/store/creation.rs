@@ -6,9 +6,8 @@ use super::{Discovery, Embedded, json_value};
 use crate::database::{Transaction, expressions, query_tx};
 use crate::library::{ApiError, files, models};
 
-pub(in crate::library) async fn create_private(
+pub(in crate::library) async fn create_project(
     tx: &mut Transaction<'_>,
-    profile: Uuid,
     title: &str,
     location: Uuid,
 ) -> Result<(Uuid, Uuid), sqlx::Error> {
@@ -22,14 +21,7 @@ pub(in crate::library) async fn create_private(
         ])
         .returning(Returning::new().columns(["id", "location_revision"]))
         .take();
-    let (id, binding): (Uuid, Uuid) = query_tx!(tx, query, query_as_with, fetch_one)?;
-    let query = Query::insert()
-        .into_table("project_members")
-        .columns(["project_id", "profile_id", "access"])
-        .values_panic([Expr::val(id), Expr::val(profile), Expr::val("write")])
-        .take();
-    query_tx!(tx, query, query_with, execute)?;
-    Ok((id, binding))
+    query_tx!(tx, query, query_as_with, fetch_one)
 }
 
 pub(in crate::library) async fn initial_file(

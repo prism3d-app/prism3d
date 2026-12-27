@@ -4,7 +4,7 @@ use sea_query::{Condition, Expr, ExprTrait, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::PRINTERS;
-use crate::database::{Pool, Read, query_pool, query_read};
+use crate::database::{Pool, Read, expressions::lock, query_pool, query_read, query_tx};
 use crate::postgres::is_not_distinct_from;
 use crate::printers::models;
 use crate::printers::protocol::Protocol;
@@ -116,6 +116,24 @@ pub(super) fn matches_binding(printer: &Connection) -> Condition {
             Expr::col("serial"),
             printer.serial.as_deref(),
         ))
+}
+
+/// Only a configured workshop connection is a job source. Do not load
+/// credentials or treat a personal Prusa snapshot as a shared printer.
+pub(in crate::printers) async fn job_binding(pool: &Pool, id: Uuid) -> sqlx::Result<Option<Uuid>> {
+    // Order even after an edit cancelled while its commit was in flight.
+    // The session registry excludes new edits after this short SQL fence.
+    let mut tx = pool.begin_read_committed().await?;
+    let mut query = Query::select()
+        .column("connection_revision")
+        .from(PRINTERS)
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("address").is_not_null())
+        .take();
+    lock(&mut query, tx.engine(), sea_query::LockType::Share);
+    let revision = query_tx!(&mut tx, query, query_scalar_with, fetch_optional)?;
+    tx.commit().await?;
+    Ok(revision)
 }
 
 /// The saved consent only applies to this exact session revision.

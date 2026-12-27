@@ -5,7 +5,7 @@ use uuid::Uuid;
 use super::Project;
 use crate::database::{Engine, Pool, Read, expressions, query_pool, query_read};
 
-fn library_selection(engine: Engine, profile: Uuid) -> SelectStatement {
+fn library_selection(engine: Engine) -> SelectStatement {
     let restored = Query::select()
         .expr(Expr::val(1))
         .from("project_snapshot_restores")
@@ -82,15 +82,11 @@ fn library_selection(engine: Engine, profile: Uuid) -> SelectStatement {
             "file",
             Expr::col(("file", "id")).equals(("revision", "file_id")),
         )
-        .and_where(Expr::col(("library", "profile_id")).eq(profile))
         .take()
 }
 
-pub(in crate::library) async fn list(
-    pool: &Pool,
-    profile: Uuid,
-) -> Result<Vec<Project>, sqlx::Error> {
-    let query = library_selection(pool.engine(), profile)
+pub(in crate::library) async fn list(pool: &Pool) -> Result<Vec<Project>, sqlx::Error> {
+    let query = library_selection(pool.engine())
         .order_by(("library", "created_at"), Order::Desc)
         .order_by(("library", "id"), Order::Asc)
         .take();
@@ -104,11 +100,10 @@ pub(in crate::library) async fn list(
 
 pub(in crate::library) async fn get<'a, 't: 'a>(
     db: impl Into<Read<'a, 't>>,
-    profile: Uuid,
     id: Uuid,
 ) -> Result<Option<Project>, sqlx::Error> {
     let db = db.into();
-    let query = library_selection(db.engine(), profile)
+    let query = library_selection(db.engine())
         .and_where(Expr::col(("library", "id")).eq(id))
         .take();
     query_read!(db, query, query_as_with, fetch_optional)
@@ -120,7 +115,7 @@ pub(in crate::library) async fn receipt<'a, 't: 'a>(
     import_id: Uuid,
 ) -> Result<Option<Project>, sqlx::Error> {
     let db = db.into();
-    let query = library_selection(db.engine(), profile)
+    let query = library_selection(db.engine())
         .and_where(Expr::col(("library", "importing_profile_id")).eq(profile))
         .and_where(Expr::col(("library", "import_id")).eq(import_id))
         .take();

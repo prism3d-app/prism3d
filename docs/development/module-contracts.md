@@ -238,6 +238,67 @@ not a retry on lost receipt or a deployed write path.
 
 Repeated status reads have no side effects. Once a marker exists it takes precedence over expiry and cannot be removed to make an instruction retryable. Only Machines can resolve it, from durable acknowledgement or independent evidence for that exact marker; a caller-supplied outcome, printer idle or filename proves neither result. Keep entries or sufficient tombstones while recovery can depend on them and never reassign instruction or attempt IDs. After a divergent restore fence the old journal generation. If a marker may have been lost, require reconciliation of the Production journal, retained Machines facts and Projects protections; never rewrite a lookup binding to reach a misleading `None`. An unavailable required owner is not an omitted release component.
 
+## Machines terminal jobs v1
+
+[`automation_jobs_v1`](../../crates/contracts/src/machines/automation_jobs_v1.rs)
+reads the terminal events of **one shared machine**, not the Projects
+qualification stream. A failed or stopped attempt may never qualify as a
+recorded print. The existing Machines session still decides whether it
+observed `finished`, `failed` or `stopped`. Loss of contact, replacement,
+removal and closure without an outcome do not supply one.
+
+**Authority.** Register a separate `bind()` pair for Automations. Give the
+verifier to [`AutomationJobs`](../../apps/printers/service/src/printers/automation_jobs.rs)
+with the actual Machines pool, the **same** `Sessions` used for equipment
+edits, independently approved recorded-print lineage and an agreed
+[`RecoveryWindow`](../../crates/contracts/src/recovery_v1.rs). Subscribe with
+the grant before opening rules. Keep that coalescing, payload-free signal in
+the trusted release; it authorizes no read. Transfer the grant and owner to
+[`jobs::Jobs`](../../apps/automations/service/src/jobs.rs). Do not pass
+job capabilities to a browser or reuse them outside a single Host hold.
+
+- Use `admin` with the current [Host Admin hold](#host-automation-access-v1).
+  `visible` permits review of shared references, even after removal. `input`
+  requires an enabled job rule and an actual configured workshop connection.
+  A personal cloud snapshot is not one. Missing equipment has no input.
+- Use `execution` with the original enabler's fresh `RunHold`; there is no
+  separate machine or rule argument. Check destination access separately
+  on both paths. Keep the returned `Input` and Host permission through
+  disclosure, commit or attempted send and settlement.
+- Binding edits and removal take the machine's exclusive fence before
+  history, fleet and grant locks. Readers share the fence, never wait in
+  reverse order under Host, and take a short SQL lock to order against a
+  cancelled edit's pending commit. A queued edit makes a new read transiently
+  unavailable. No Machines transaction, history writer or fleet lock is held
+  during delivery. A replacement changes the stream even at position zero.
+
+**Recovery.** Machines migration 10 indexes new append-only `job_events`
+in the event transaction. SQLite's reserved writer and PostgreSQL's locked
+machine/binding tail assign contiguous committed positions. The index points
+to the original event. An identical terminal outcome repeated for the same
+job adds no position. A changed outcome must be a new event, never an edit
+to an old one. It increments the revision of the same Machines job ID.
+Earlier jobs are not replayed on migration; a correction of one is not a
+new original. Only ID, revision, outcome and event time cross the boundary.
+
+The feed source derives from the Machines print lineage in a distinct
+version namespace, machine, connection revision, rule and rule revision.
+Rotate the independently verified print generation after divergent restore
+before resuming either reader. Each enable verifies the current tail. Each
+subsequent read checks lineage, floor and tail and returns at most the next
+position in the admitted prefix. Event time is not order. The existing
+journal and index are not pruned today. Before pruning, apply the
+[minimum age and position bounds](#recovery-rules) using verified commit age,
+retain correction evidence, and advance the floor atomically. A lost hint
+does not lose a commit. An expired cursor, divergent source, unsupported
+version or missing position stops the rule as `Gap`; never jump to the floor.
+
+Run `cargo test --locked -p printer-service --lib automation_jobs::` and
+`cargo test --locked -p prism3d --test automation_jobs` with
+`MACHINES_TEST_ENGINE=sqlite` and `MACHINES_TEST_ENGINE=postgres`. The
+release test connects real Host, Machines and Automations to fake delivery,
+not a running workshop or a printer.
+
 ## Machines recorded prints v1
 
 [`print_records_v1`](../../crates/contracts/src/machines/print_records_v1.rs) is the Projects background read of Machines' committed print and association history. The release wires `ProjectsPrintGrant` separately from Production status and Projects' own `AssociationGrant` for applying records. Machines checks it before reading or disclosing availability. With no Machines in the release, Projects installs no subscriber; with no Projects, Machines continues recording jobs with no delivery backlog for a hypothetical receiver. This port cannot read bytes, claim a start, or change a reservation.

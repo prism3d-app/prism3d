@@ -3,7 +3,7 @@ id: projects.placement
 title: Choose where a project is kept
 ---
 
-Open the project in **Library** and choose **Placement**. You need write access to that project, even if you administer the workshop. A Member with write access can approve a move. A [new storage default](help:projects.storage-locations) affects new projects only.
+Open the project in **Library** and choose **Placement**. Both Members and Admins can approve a move for a workspace project. A [new storage default](help:projects.storage-locations) affects new projects only.
 
 Use **Move project** for a one-time move. For an automatic move, choose **Choose policy** and pick a rule that starts at the project’s current location. If none are available, ask an Admin to check the locations and policies in Settings. Selecting a policy opens a preview. It does not reserve space or approve anything.
 
@@ -13,7 +13,7 @@ Use **Move project** for a one-time move. For an automatic move, choose **Choose
 - **Would move:** Check the destination, rule version, number of distinct stored versions and estimated charge. The estimate includes originals and package parts across all retained revisions. It counts shared parts once within the project but does not assume another copy will save space.
 - **Placement blocked:** Check the location and reason. Restore access or make room for the entire copy, then review again.
 
-Choose **Approve placement** only if you want this exact rule to apply. **Cancel** leaves the existing assignment alone. A change to project contents, membership, pins, snapshots, production holds, location or policy can require another review.
+Choose **Approve placement** only if you want this exact rule to apply. **Cancel** leaves the existing assignment alone. A change to project contents, pins, snapshots, production holds, location or policy can require another review.
 
 ## Check a move or withdraw approval
 

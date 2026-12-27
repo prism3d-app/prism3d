@@ -55,7 +55,7 @@ fn read_entry(zip: &mut Archive, entry: &Value, rebuilt: bool) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn a_reader_gets_the_exact_captured_originals_and_their_edit_parents() {
+async fn another_workspace_profile_gets_the_captured_originals_and_their_edit_parents() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let mut plate = ZipWriter::new_append(Cursor::new(fixture())).unwrap();
@@ -69,10 +69,10 @@ async fn a_reader_gets_the_exact_captured_originals_and_their_edit_parents() {
     case.save(upload(Uuid::new_v4(), "later.3mf", &fixture(), next), 201)
         .await;
 
-    let reader = lineage::add_reader(&case).await;
-    let before = case.files(reader).await;
+    let peer = Uuid::new_v4();
+    let before = case.files(peer).await;
     let path = download(case.id, id);
-    let (manifest, mut zip) = unpack(case.api.get(&path, Some(reader)).await).await;
+    let (manifest, mut zip) = unpack(case.api.get(&path, Some(peer)).await).await;
     assert_eq!(zip.len(), 3);
     assert_eq!(manifest["id"], json!(id));
     assert_eq!(manifest["project_id"], json!(case.id));
@@ -88,7 +88,7 @@ async fn a_reader_gets_the_exact_captured_originals_and_their_edit_parents() {
     let (folder, _) = folder_and_extension(input["path"].as_str().unwrap());
     assert_eq!(folder, "Dependencies");
     assert_eq!(read_entry(&mut zip, input, false), fixture());
-    assert_eq!(case.files(reader).await, before);
+    assert_eq!(case.files(peer).await, before);
 }
 
 #[tokio::test]
@@ -146,13 +146,14 @@ fn assert_portable_step_path(path: &str) {
 }
 
 #[tokio::test]
-async fn only_project_members_can_download_even_with_a_known_snapshot_id() {
+async fn snapshot_download_requires_a_profile_and_matching_project_and_snapshot_ids() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
     let id = snapshot(&case.api, case.id, case.writer).await;
     let path = download(case.id, id);
     response_json(case.api.get(&path, None).await, 401).await;
-    response_json(case.api.get(&path, Some(Uuid::new_v4())).await, 404).await;
+    let missing = download(case.id, Uuid::new_v4());
+    response_json(case.api.get(&missing, Some(case.writer)).await, 404).await;
     let other = form(Uuid::new_v4(), "Other", SOURCE, fixture());
     let other = response_json(case.api.import(case.writer, other).await, 201).await;
     let wrong = download(project_id(&other), id);

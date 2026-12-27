@@ -29,6 +29,7 @@ use crate::database::Pool;
 /// One printer's open job, kept by its session.
 pub(super) struct Jobs {
     printer: Uuid,
+    pub(super) wakes: Option<tokio::sync::watch::Sender<()>>,
     pub(super) recorder: super::timelapses::Recorder,
     preparation: Option<(Uuid, Uuid)>,
     /// Native video matching requires uninterrupted observation, not
@@ -85,6 +86,7 @@ impl Jobs {
     pub(super) fn new(printer: Uuid) -> Self {
         Self {
             printer,
+            wakes: None,
             recorder: Default::default(),
             preparation: None,
             continuous: false,

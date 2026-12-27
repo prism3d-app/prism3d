@@ -51,9 +51,13 @@ impl Library {
 
     // Even unchanged, freshly published copies may be pending for two seconds.
     async fn settled_scan(&self) -> Value {
+        self.settled_scan_as(self.writer).await
+    }
+
+    async fn settled_scan_as(&self, profile: Uuid) -> Value {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
-            let response = self.external(self.writer, SCAN, &json!({})).await;
+            let response = self.external(profile, SCAN, &json!({})).await;
             let scan = response_json(response, 200).await;
             let changes = scan["changes"].as_array().unwrap();
             if !changes.iter().any(|change| change["kind"] == "pending") {
@@ -125,9 +129,10 @@ async fn assert_external_revision(
 }
 
 #[tokio::test]
-async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place() {
+async fn another_profile_can_review_and_import_a_rustfs_file_then_edit_it_in_place() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
+    let editor = Uuid::new_v4();
     let info = status(&case.api, case.id, case.writer).await;
     let directory = ready_directory(&info, &case.imported["location_id"]);
     let before = manifest(&storage, directory).await;
@@ -137,7 +142,7 @@ async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place
     let key = format!("{directory}/{path}");
     overwrite_blob(&storage, &key, ByteStream::from_static(b"draft")).await;
 
-    let scan = case.settled_scan().await;
+    let scan = case.settled_scan_as(editor).await;
     assert_eq!(scan["generation"], before["generation"]);
     assert_eq!(
         scan["changes"],
@@ -149,15 +154,21 @@ async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place
     );
     let mut add = approval(&scan, "new", path);
     add["model_id"] = model.clone();
-    for profile in [lineage::add_reader(&case).await, Uuid::new_v4()] {
-        response_json(case.external(profile, SCAN, &json!({})).await, 404).await;
-        response_json(case.external(profile, APPLY, &add).await, 404).await;
+    for (route, body) in [(SCAN, &json!({})), (APPLY, &add)] {
+        let guest = case
+            .api
+            .project_request(Method::POST, case.id, route)
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        response_json(guest, 401).await;
     }
     assert_eq!(case.files(case.writer).await, initial);
     assert_eq!(manifest(&storage, directory).await, before);
     assert_eq!(object(&storage, directory, path).await, b"draft");
 
-    let first = case.apply(&add).await;
+    let first = response_json(case.external(editor, APPLY, &add).await, 200).await;
     let id = &first["file_id"];
     let added = manifest(&storage, directory).await;
     assert_eq!(file(&added, id)["path"], path);
@@ -165,7 +176,7 @@ async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place
     assert_eq!(case.settled_scan().await["changes"], json!([]));
 
     overwrite_blob(&storage, &key, ByteStream::from_static(b"final")).await;
-    let scan = case.settled_scan().await;
+    let scan = case.settled_scan_as(editor).await;
     assert_eq!(
         scan["changes"],
         json!([{
@@ -175,7 +186,7 @@ async fn only_a_writer_can_review_and_import_a_rustfs_file_then_edit_it_in_place
         }])
     );
     let edit = approval(&scan, "modified", path);
-    let second = case.apply(&edit).await;
+    let second = response_json(case.external(editor, APPLY, &edit).await, 200).await;
     assert_eq!(second["file_id"], *id);
     case.reject(&edit).await;
     assert_eq!(case.settled_scan().await["changes"], json!([]));
@@ -395,7 +406,7 @@ async fn confirming_a_second_move_and_moving_back_keep_the_same_revision() {
 }
 
 #[tokio::test]
-async fn confirmation_is_bound_to_the_reviewed_bytes_generation_location_and_writer() {
+async fn confirmation_is_bound_to_the_reviewed_bytes_generation_and_location() {
     let storage = Rustfs::start().await;
     let (case, _root, directory) = Library::on_disk(&storage).await;
     let path = "Plates/notes.txt";
@@ -417,18 +428,6 @@ async fn confirmation_is_bound_to_the_reviewed_bytes_generation_location_and_wri
     assert_ne!(add["generation"], fresh["generation"]);
     write_settled(&notes, b"later").await;
     case.reject(&fresh).await;
-    let current = approval(&case.settled_scan().await, "new", path);
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query(
-            "update project_members set access='read' where project_id=$1 and profile_id=$2"
-        )
-        .bind(case.id)
-        .bind(case.writer),
-        execute
-    )
-    .unwrap();
-    response_json(case.external(case.writer, APPLY, &current).await, 404).await;
     assert_eq!(case.files(case.writer).await, before);
     assert_eq!(fs::read(notes).await.unwrap(), b"later");
 }

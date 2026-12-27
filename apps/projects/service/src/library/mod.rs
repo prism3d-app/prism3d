@@ -229,7 +229,7 @@ pub(crate) fn routes(library: Library) -> (Router, Router, Cleanup) {
 }
 
 /// The private proxy (or the standalone host) must assert administration
-/// separately from the profile. Project membership never grants it.
+/// separately from the profile. Workspace editing never grants it.
 async fn require_admin(
     profile: Profile,
     mut request: axum::extract::Request,
@@ -267,7 +267,7 @@ async fn list(
 ) -> Result<impl IntoResponse, ApiError> {
     let list = List {
         storage_configured: settings::configured(&state).await?,
-        projects: store::list(&state.pool, profile.0).await?,
+        projects: store::list(&state.pool).await?,
         inboxes: state.inboxes.names(profile),
     };
     Ok(([(intake::SCOPE, profile.0.to_string())], Json(list)))
@@ -275,16 +275,14 @@ async fn list(
 
 async fn detail(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Json<Project>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
-    let project = store::get(&state.pool, profile.0, id)
+    let project = store::get(&state.pool, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
-    Ok(Json(
-        presentation::hydrate(&state, profile.0, project).await,
-    ))
+    Ok(Json(presentation::hydrate(&state, project).await))
 }
 
 async fn with_codec<T: Send + 'static>(

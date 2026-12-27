@@ -174,11 +174,11 @@ impl Cover {
 
 pub(super) async fn cover(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: Result<Path<Uuid>, PathRejection>,
 ) -> Result<Response, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
-    let project = store::get(&state.pool, profile.0, id)
+    let project = store::get(&state.pool, id)
         .await?
         .ok_or_else(ApiError::not_found)?;
     let cover = project

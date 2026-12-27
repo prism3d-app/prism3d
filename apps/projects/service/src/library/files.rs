@@ -113,7 +113,7 @@ pub(super) async fn save(
 ) -> Result<(StatusCode, Json<Saved>), ApiError> {
     upload::require_header(&headers)?;
     let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
-    let binding = store::writer_location(&state.pool, profile.0, project, false).await?;
+    let binding = store::writer_location(&state.pool, project, false).await?;
     let lease = state.begin_transfer()?;
     let multipart = multipart.map_err(|_rejection| {
         ApiError(
@@ -163,9 +163,9 @@ pub(super) async fn save(
             Ok::<_, ApiError>(leftovers)
         })
         .await?;
-    // Only hold project and membership locks while publishing. A move or
-    // permission change during transfer must not strand a committed revision.
-    let current = store::writer_location(&mut tx, profile.0, project, true).await?;
+    // Lock the project only while publishing. A move during transfer must
+    // not strand a committed revision at the old location.
+    let current = store::writer_location(&mut tx, project, true).await?;
     if let Some(saved) = save.replay(&mut tx).await? {
         return Ok((StatusCode::OK, Json(saved)));
     }

@@ -315,18 +315,17 @@ async fn link(
     require_available(tx, owner, id).await
 }
 
-// Serialize the action with membership removal. Reading the view alone could
-// see the previous membership while a revocation is waiting to commit.
+// A bookmark does not retain a project. Don't act on a link to a project
+// whose removal is already in progress.
 async fn require_available(
     tx: &mut Transaction<'_>,
     owner: Uuid,
     id: Uuid,
 ) -> Result<(), ApiError> {
-    let membership = Query::select()
+    let project = Query::select()
         .expr(Expr::val(1))
-        .from("project_members")
-        .and_where(Expr::col("profile_id").eq(owner))
-        .and_where(Expr::col("project_id").equals((LIST, "project_id")))
+        .from("projects")
+        .and_where(Expr::col("id").equals((LIST, "project_id")))
         .lock(LockType::Share)
         .take();
     let available = Query::select()
@@ -334,11 +333,7 @@ async fn require_available(
         .from(LIST)
         .cond_where(design(owner, id))
         .and_where(Expr::col("available"))
-        .and_where(
-            Expr::col("project_id")
-                .is_null()
-                .or(Expr::exists(membership)),
-        )
+        .and_where(Expr::col("project_id").is_null().or(Expr::exists(project)))
         .take();
     query_tx!(tx, available, query_with, fetch_optional)?.ok_or(MISSING)?;
     Ok(())

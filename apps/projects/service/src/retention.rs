@@ -126,7 +126,7 @@ impl Target {
             Self::Revision { project, revision }
             | Self::RevisionPlate {
                 project, revision, ..
-            } => authorize_revision(engine, profile, project, revision, number),
+            } => authorize_revision(engine, project, revision, number),
             Self::Artifact(id) | Self::ArtifactPlate { artifact: id, .. } => {
                 let mut query = Query::select();
                 query
@@ -160,7 +160,6 @@ impl Target {
 
 fn authorize_revision(
     engine: Engine,
-    profile: Uuid,
     project: Uuid,
     revision: Uuid,
     number: Option<i64>,
@@ -169,12 +168,6 @@ fn authorize_revision(
     statement
         .column(("r", "id"))
         .from_as("projects", "p")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_members",
-            "m",
-            Expr::col(("m", "project_id")).equals(("p", "id")),
-        )
         .join_as(
             JoinType::InnerJoin,
             "project_files",
@@ -189,10 +182,8 @@ fn authorize_revision(
         )
         .and_where(Expr::col(("p", "id")).eq(project))
         .and_where(Expr::col(("r", "id")).eq(revision))
-        .and_where(Expr::col(("m", "profile_id")).eq(profile))
-        .and_where(Expr::col(("m", "access")).eq("write"))
         .and_where(Expr::col(("r", "original")).is_not_null())
-        .lock_with_tables(LockType::Share, ["p", "m"]);
+        .lock_with_tables(LockType::Share, ["p"]);
     if let Some(number) = number {
         let source = Query::select()
             .expr(Expr::val(1_i32))
@@ -323,8 +314,8 @@ impl Reference {
         tx: &mut Transaction<'_>,
         change: Change,
     ) -> Result<State, Error> {
-        // Starting new work needs current access. Reconciliation and history
-        // still have to complete after the submitter loses their membership.
+        // Starting work rechecks the target, including ownership for private
+        // artifacts. Reconciliation and history use the existing hold instead.
         if matches!(change, Change::Start) {
             self.target.authorize(tx, self.profile).await?;
         }

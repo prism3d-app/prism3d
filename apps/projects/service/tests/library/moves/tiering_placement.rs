@@ -35,12 +35,16 @@ impl ManagedMove {
     }
 
     async fn act(&self, body: Value, status: u16) -> Value {
+        self.act_as(self.case.writer, body, status).await
+    }
+
+    async fn act_as(&self, profile: Uuid, body: Value, status: u16) -> Value {
         let response = self
             .case
             .api
             .client
             .post(self.placement())
-            .header("X-Prism3D-Profile", self.case.writer.to_string())
+            .header("X-Prism3D-Profile", profile.to_string())
             .header("X-Prism3D-Role", "member")
             .json(&body)
             .send()
@@ -106,11 +110,8 @@ async fn the_member_picker_and_preview_cover_every_retained_version_without_assi
     assert_eq!(preview["latest_save"], "2100-01-01T00:00:00+00:00");
     assert_eq!(&preview["rule"], rule);
     assert_eq!(m.status().await, status);
-    assert_eq!(
-        m.tiers().assignment(m.case.writer, m.project()).await,
-        Ok(None)
-    );
-    assert_eq!(m.tiers().status(m.case.writer, m.project()).await, Ok(None));
+    assert_eq!(m.tiers().assignment(m.project()).await, Ok(None));
+    assert_eq!(m.tiers().status(m.project()).await, Ok(None));
     assert_eq!(
         m.tiers().run_once(m.project(), UNIX_EPOCH).await,
         Ok(Outcome::Stay)
@@ -172,51 +173,80 @@ async fn an_approved_switch_preserves_active_readers_and_never_reverts_when_the_
 }
 
 #[tokio::test]
-async fn only_the_current_project_writer_can_read_review_approve_or_withdraw_even_for_admins() {
+async fn workspace_profiles_share_placement_decisions_but_approve_their_own_reviews() {
     let m = ManagedMove::start().await;
     let choice = m.choice(PRESSURE).await;
     let preview = m.review(&choice).await;
     let approve = json!({"action":"approve","choice":choice,"review":preview["review"]});
-    let member = Uuid::new_v4();
-    owner_sql!(
-        m.case.api.pool(),
-        sqlx::query(
-            "insert into project_members (project_id,profile_id,access) values ($1,$2,'read')"
-        )
-        .bind(m.project())
-        .bind(member),
-        execute
-    )
-    .unwrap();
-    // Even a non-writing membership change invalidates the writer's preview.
-    m.stale(approve.clone()).await;
-    for admin in [member, Uuid::new_v4()] {
-        let client = &m.case.api.client;
-        let endpoint = m.placement();
-        for request in [
-            client.get(&endpoint),
-            client
-                .post(&endpoint)
-                .json(&json!({"action":"preview","choice":choice})),
-            client.post(&endpoint).json(&approve),
-            client
-                .post(&endpoint)
-                .json(&json!({"action":"withdraw","operation":Uuid::new_v4()})),
-        ] {
-            let response = request
-                .header("X-Prism3D-Profile", admin.to_string())
-                .header("X-Prism3D-Role", "admin")
-                .send()
-                .await
-                .unwrap();
-            let denied = response_json(response, 404).await;
-            assert_eq!(denied["code"], "project_not_found");
-            assert_eq!(denied.as_object().unwrap().len(), 2);
-        }
-    }
+    let peer = Uuid::new_v4();
+    let path = format!("/{}/placement", m.project());
+    assert_eq!(
+        response_json(m.case.api.get(&path, Some(peer)).await, 200).await,
+        m.status().await
+    );
+    assert_eq!(
+        m.act_as(peer, approve, 409).await["code"],
+        "placement_changed"
+    );
     let malformed = json!({"action":"preview","choice":choice,"destination":m.case.archive});
     assert_eq!(m.act(malformed, 422).await["code"], "invalid_placement");
     assert_eq!(m.status().await["assignment"], Value::Null);
+
+    let own = m
+        .act_as(peer, json!({"action":"preview","choice":choice}), 200)
+        .await;
+    assert_eq!(own["impact"], preview["impact"]);
+    assert_ne!(own["review"], preview["review"]);
+    m.act_as(
+        peer,
+        json!({"action":"approve","choice":choice,"review":own["review"]}),
+        204,
+    )
+    .await;
+    let approved = m.status().await;
+    assert_eq!(approved["receipt"]["assignment"], approved["assignment"]);
+    assert_eq!(
+        approved["assignment"]["policy_revision"],
+        choice["policy_revision"]
+    );
+    m.act(
+        json!({"action":"withdraw","operation":approved["assignment"]["operation"]}),
+        204,
+    )
+    .await;
+    assert_eq!(m.status().await["assignment"], Value::Null);
+}
+
+#[tokio::test]
+async fn placement_does_not_resolve_a_missing_project_even_for_an_admin() {
+    let m = ManagedMove::start().await;
+    let choice = m.choice(PRESSURE).await;
+    let preview = m.review(&choice).await;
+    let approve = json!({"action":"approve","choice":choice,"review":preview["review"]});
+    let client = &m.case.api.client;
+    let endpoint = format!("{}/{}/placement", m.case.api.endpoint, Uuid::new_v4());
+    let admin = Uuid::new_v4().to_string();
+    for request in [
+        client.get(&endpoint),
+        client
+            .post(&endpoint)
+            .json(&json!({"action":"preview","choice":choice})),
+        client.post(&endpoint).json(&approve),
+        client
+            .post(&endpoint)
+            .json(&json!({"action":"withdraw","operation":Uuid::new_v4()})),
+    ] {
+        let response = request
+            .header("X-Prism3D-Profile", &admin)
+            .header("X-Prism3D-Role", "admin")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response_json(response, 404).await["code"],
+            "project_not_found"
+        );
+    }
 }
 
 #[tokio::test]
@@ -232,12 +262,7 @@ async fn a_stay_review_is_bound_to_the_original_policy_revision_and_prior_operat
         204,
     )
     .await;
-    let first = m
-        .tiers()
-        .assignment(m.case.writer, m.project())
-        .await
-        .unwrap()
-        .unwrap();
+    let first = m.tiers().assignment(m.project()).await.unwrap().unwrap();
     choice["previous"] = json!(first.revision);
     let replace = m.review(&choice).await;
     let edit = policy(&m.registry, m.source.into(), None, Some(first.policy)).await;
@@ -475,12 +500,7 @@ async fn interrupted_withdrawal_can_only_finish_the_exact_unswitched_operation()
     assert_eq!(receipt["blocked_step"], "switch");
     assert_eq!(receipt["destination"]["id"], m.case.archive);
     assert_eq!(receipt["stale"], false);
-    let approved = m
-        .tiers()
-        .assignment(m.case.writer, m.project())
-        .await
-        .unwrap()
-        .unwrap();
+    let approved = m.tiers().assignment(m.project()).await.unwrap().unwrap();
     let (grant, access) = bind_owner(project_service::PROJECTS_OWNER.into());
     m.registry
         .objects(access)

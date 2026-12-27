@@ -95,7 +95,7 @@ export class RevisionCopy {
       <aside class=${`card ${intakeClass("panel")}`}>
         <h3>An independent history</h3>
         <p>Library copies the exact original and its credit on the server. The source stays unchanged. No files leave your device.</p>
-        <p>Use private projects you can edit. A new project is private to you.</p>
+        <p>Anyone signed into this workspace can open and edit the new copy.</p>
         ${changed ? alert("profile_changed", "Your profile changed. Return to Library and start again.") : nothing}
         ${saveFeedback(this.save, "Copying the saved revision…", this.refresh, "Refresh selection")}
         ${saveActions(this.save, {

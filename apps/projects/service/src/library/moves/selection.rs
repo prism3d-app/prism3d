@@ -52,15 +52,8 @@ pub(super) async fn select(
     };
     fingerprint.record("project", (project, location, binding))?;
 
-    // The caller locks the project and writer first. Lock each FK parent
-    // before reading its children in a fresh PostgreSQL statement.
-    let members = fingerprint
-        .related("project_members", "profile_id")
-        .columns(["profile_id", "access"])
-        .take();
-    fingerprint
-        .rows::<(Uuid, String)>("member", query_tx!(tx, members, query_as_with, fetch))
-        .await?;
+    // When locking, the caller already holds the project lock. Lock each FK
+    // parent before reading its children in a fresh PostgreSQL statement.
     let files = fingerprint
         .related("project_files", "id")
         .columns(["id", "model_id", "kind", "file_name", "working_path"])

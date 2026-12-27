@@ -98,7 +98,7 @@ async fn import_publishes_the_exact_archive_and_a_portable_manifest_in_rustfs() 
     assert_eq!(plate["sha256"], hex::encode(Sha256::digest(&bytes)));
     let path = format!("Plates/{FILE_NAME}");
     assert_eq!(plate["path"], path);
-    let reader = lineage::add_reader(&case).await;
+    let reader = Uuid::new_v4();
     let view = status(&case.api, case.id, reader).await;
     assert_eq!(
         view["location_revision"],
@@ -626,26 +626,27 @@ async fn blocked_publication_preserves_a_foreign_file_until_a_writer_retries() {
 }
 
 #[tokio::test]
-async fn members_can_read_but_only_a_writer_can_retry_a_blocked_rustfs_publication() {
+async fn another_profile_can_read_and_retry_a_blocked_rustfs_publication() {
     let storage = Rustfs::start().await;
     let case = Library::start(&storage).await;
-    let reader = lineage::add_reader(&case).await;
-    let stranger = Uuid::new_v4();
-    let info = status(&case.api, case.id, reader).await;
+    let editor = Uuid::new_v4();
+    let missing = Uuid::new_v4();
+    let info = status(&case.api, case.id, editor).await;
     let directory = ready_directory(&info, &case.imported["location_id"]);
     let original = manifest(&storage, directory).await;
-    assert_eq!(attachment(&case.api, case.id, reader).await, original);
+    assert_eq!(attachment(&case.api, case.id, editor).await, original);
     for route in ["working-directory", "project.json"] {
         let path = format!("/{}/{route}", case.id);
         response_json(case.api.get(&path, None).await, 401).await;
-        response_json(case.api.get(&path, Some(stranger)).await, 404).await;
+        let wrong = format!("/{missing}/{route}");
+        response_json(case.api.get(&wrong, Some(editor)).await, 404).await;
     }
     let path = "Documents/notes.txt";
     let key = format!("{directory}/{path}");
     overwrite_blob(&storage, &key, ByteStream::from_static(b"private notes")).await;
     let notes = upload(Uuid::new_v4(), "notes.txt", b"published notes", None);
     let saved = case.save(notes, 201).await;
-    let pending = status(&case.api, case.id, reader).await;
+    let pending = status(&case.api, case.id, editor).await;
     assert_eq!(pending["ready"], false);
     case.api.prepare_directory(case.id, case.writer, 409).await;
     assert_eq!(object(&storage, directory, path).await, b"private notes");
@@ -659,11 +660,17 @@ async fn members_can_read_but_only_a_writer_can_retry_a_blocked_rustfs_publicati
         .send()
         .await
         .unwrap();
-    for profile in [reader, stranger] {
-        case.api.prepare_directory(case.id, profile, 404).await;
-    }
+    let guest = case
+        .api
+        .project_request(reqwest::Method::POST, case.id, "working-directory")
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap();
+    response_json(guest, 401).await;
+    case.api.prepare_directory(missing, editor, 404).await;
     assert_eq!(manifest(&storage, directory).await, original);
-    let result = case.api.prepare_directory(case.id, case.writer, 200).await;
+    let result = case.api.prepare_directory(case.id, editor, 200).await;
     assert_eq!(
         ready_directory(&result, &case.imported["location_id"]),
         directory
@@ -672,5 +679,5 @@ async fn members_can_read_but_only_a_writer_can_retry_a_blocked_rustfs_publicati
     assert_ne!(published["generation"], original["generation"]);
     assert_eq!(file(&published, &saved["file_id"])["path"], path);
     assert_eq!(object(&storage, directory, path).await, b"published notes");
-    assert_eq!(attachment(&case.api, case.id, reader).await, published);
+    assert_eq!(attachment(&case.api, case.id, case.writer).await, published);
 }

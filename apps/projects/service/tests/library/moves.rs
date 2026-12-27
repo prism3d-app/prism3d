@@ -291,43 +291,29 @@ async fn saving_a_file_while_a_move_reads_the_source_prevents_the_switch() {
 }
 
 #[tokio::test]
-async fn only_writers_can_move_from_the_confirmed_source_or_replay_a_move() {
+async fn workspace_profiles_can_move_from_the_confirmed_source_and_replay_the_move() {
     let storage = Rustfs::start().await;
     let case = LibraryMove::start(&storage, &storage.server.endpoint).await;
     let source = &case.project;
-    let reader = Uuid::new_v4();
-    owner_sql!(
-        case.api.pool(),
-        sqlx::query(
-            "insert into project_members (project_id, profile_id, access) values ($1,$2,'read')",
-        )
-        .bind(Uuid::parse_str(case.id()).unwrap())
-        .bind(reader),
-        execute
-    )
-    .unwrap();
-    assert_eq!(case.detail(reader).await["can_move"], false);
-    for profile in [reader, Uuid::new_v4()] {
-        case.move_to(profile, source, &case.archive, 404).await;
-    }
+    let peer = Uuid::new_v4();
+    assert_eq!(case.detail(peer).await["can_move"], true);
     let mut stale = source.clone();
     stale["location_id"] = json!(Uuid::new_v4());
-    case.move_to(case.writer, &stale, &case.archive, 409).await;
+    case.move_to(peer, &stale, &case.archive, 409).await;
     assert_eq!(case.detail(case.writer).await, case.project);
 
     let mut expected = case.project.clone();
     expected["location_id"] = case.archive.clone();
     expected["location_name"] = json!("Archive");
     assert_eq!(expected["can_move"], true);
-    let moved = case.move_to(case.writer, source, &case.archive, 200).await;
+    let moved = case.move_to(peer, source, &case.archive, 200).await;
     assert_new_binding(expected, &moved);
     assert_eq!(
         case.move_to(case.writer, source, &case.archive, 200).await,
         moved
     );
-    case.move_to(reader, source, &case.archive, 404).await;
-    assert_eq!(case.detail(reader).await["location_id"], case.archive);
-    originals::assert_bytes(&case.api, reader, &moved, &fixture()).await;
+    assert_eq!(case.detail(peer).await["location_id"], case.archive);
+    originals::assert_bytes(&case.api, peer, &moved, &fixture()).await;
     assert_roundtrip(case.download(&case.project).await).await;
 }
 
@@ -538,34 +524,4 @@ async fn a_retained_revision_with_a_bad_manifest_digest_prevents_a_move() {
         .await;
     assert_eq!(case.detail(case.writer).await, case.project);
     assert_roundtrip(case.download(&case.project).await).await;
-}
-
-#[tokio::test]
-async fn losing_write_access_during_copy_prevents_the_switch() {
-    let storage = Rustfs::start().await;
-    let (relay, task, reading, resume) =
-        settings::gated_rustfs_relay(storage.server.endpoint.clone(), reqwest::Method::GET).await;
-    let case = LibraryMove::start(&storage, &relay).await;
-    let source = &case.project;
-    tokio::join!(
-        case.move_to(case.writer, source, &case.archive, 404),
-        async {
-            tokio::time::timeout(Duration::from_secs(10), reading.notified())
-                .await
-                .unwrap();
-            owner_sql!(
-                case.api.pool(),
-                sqlx::query("update project_members set access = 'read' where profile_id = $1")
-                    .bind(case.writer),
-                execute
-            )
-            .unwrap();
-            resume.notify_one();
-        }
-    );
-    let project = case.detail(case.writer).await;
-    assert_eq!(project["can_move"], false);
-    assert_eq!(project["location_id"], source["location_id"]);
-    assert_roundtrip(case.download(&project).await).await;
-    task.abort();
 }

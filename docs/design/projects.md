@@ -8,6 +8,11 @@ In Prism3D, use **Printers**, **Filament**, **Library**, **Workspace**, **Settin
 
 [Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers Library, Workspace and a Settings link to the [host-provided `/settings`](../development/README.md#projects-service), not a separate settings screen. Keep personal work, available preparation tools and downloads usable without the workshop. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
 
+The [workspace access rule](../adr/0023-project-app.md#workspace-library-access-transition)
+applies to Library in both releases. Tell people before saving that the workspace can
+open and edit the files. My Designs and Print uploads are still personal; a Library
+bookmark grants neither guest access nor authority to print.
+
 ### Saved links and return paths
 
 | Address | Destination |
