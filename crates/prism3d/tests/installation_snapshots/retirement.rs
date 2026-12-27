@@ -64,7 +64,7 @@ pub(super) async fn charge(w: &Workshop, location: LocationId) -> u64 {
         .charged_bytes
 }
 
-async fn prepare_transfer(w: &Workshop) -> (TransferRequest, LocationId) {
+pub(super) async fn prepare_transfer(w: &Workshop) -> (TransferRequest, LocationId) {
     let storage = w.installation.storage();
     let pin = w.archive.pin;
     let destination = storage.register("archive", "Cold").await.unwrap().id;
