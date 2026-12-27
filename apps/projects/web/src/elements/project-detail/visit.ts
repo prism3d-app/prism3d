@@ -48,7 +48,7 @@ export class DetailVisit {
   private detailResource(id: string): Resource<Project> {
     const source = projectResource(id);
     // Returning from Workspace must verify current membership before drawing cached data.
-    return { ...source, key: [...source.key, this.key, this.generation] };
+    return { ...source, key: [...source.key, this.key, this.generation], oneVisit: true };
   }
 
   reset() {

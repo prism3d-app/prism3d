@@ -105,16 +105,21 @@ test("focus revalidates the disconnected owner even with a long freshness policy
   }
 });
 
-test("a resource with no change stream keeps a fresh answer across placements", async () => {
+test("with no change stream, the first reader after a gap keeps the answer on screen and reads again", async () => {
   const { runtime, http, streams } = fixture();
   const standalone = record("red", { id: "inventory" });
   const shown = reader(runtime, standalone);
   (await http.at(0)).reply({ name: "Known" });
   await shown.ready("Known");
+  const joined = reader(runtime, standalone);
+  expect(joined.values).toEqual([{ status: "ready", data: { name: "Known" } }]);
+  expect(http.seen).toHaveLength(1);
   shown.unsubscribe();
+  joined.unsubscribe();
   const revisited = reader(runtime, standalone);
   expect(revisited.values).toEqual([{ status: "ready", data: { name: "Known" } }]);
-  expect(http.seen).toHaveLength(1);
+  (await http.at(1)).reply({ name: "Changed elsewhere" });
+  await revisited.ready("Changed elsewhere");
   expect(streams).toHaveLength(0);
 });
 

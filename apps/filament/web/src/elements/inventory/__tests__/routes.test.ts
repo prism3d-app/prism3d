@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { LitElement } from "lit";
 import { open, screen, waitFor } from "../../../__tests__/fixture";
 import { navigate } from "../../../data/location";
 import { routeAt, scannedSpool } from "../../../routes";
@@ -56,3 +57,19 @@ test("a scan under ingress replaces the short address while keeping its query", 
   await waitFor(() => expect(api.sent("GET", `${prefix}/api/filament/spools/K7Q2M`)).toHaveLength(1));
   expect(api.sent("GET", "/api/filament/spools/K7Q2M")).toEqual([]);
 });
+
+test.each(["/library", "/", "/filament-guide"])(
+  "a move to %s, another app's address, changes nothing",
+  async (path) => {
+    const { shown } = await open("/filament/receive", {}, { access: { role: "guest" } });
+    await screen.findByRole("link", { name: "Sign in" });
+    window.history.pushState(null, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    if (!(shown instanceof LitElement)) throw new Error("Expected the inventory element");
+    shown.requestUpdate();
+    await shown.updateComplete;
+    expect(location.pathname).toBe(path);
+    expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
+    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+  },
+);

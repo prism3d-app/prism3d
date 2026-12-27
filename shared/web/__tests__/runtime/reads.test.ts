@@ -242,3 +242,33 @@ test("a guest preview never comes from an uninitialized runtime", () => {
   expect(shown.values).toEqual([{ status: "signed-out" }]);
   expect(runtime.session).toBeNull();
 });
+
+test("a one-visit answer goes with its last reader, and a late save cannot bring it back", async () => {
+  const { runtime, http } = fixture();
+  const visit = { ...record("red"), oneVisit: true };
+  const first = reader(runtime, visit);
+  const second = reader(runtime, visit);
+  (await http.at(0)).reply({ name: "First visit" });
+  await Promise.all([first.ready("First visit"), second.ready("First visit")]);
+  first.unsubscribe();
+  await tick();
+  const joined = reader(runtime, visit);
+  expect(joined.values).toEqual([{ status: "ready", data: { name: "First visit" } }]);
+
+  second.unsubscribe();
+  joined.unsubscribe();
+  await tick();
+  await runtime.mutate(
+    {
+      owner: visit.owner,
+      record: () => visit.key,
+      write: async () => ({ name: "Late save" }),
+      effects: (saved, _, cache) => cache.replace(visit, saved),
+    },
+    undefined,
+  );
+  expect(reader(runtime, visit).values).toEqual([{ status: "loading" }]);
+});
+
+/** Unread answers are dropped on a timer. */
+const tick = () => new Promise<void>((resolve) => setTimeout(resolve, 5));

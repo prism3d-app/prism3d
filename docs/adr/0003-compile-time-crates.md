@@ -12,7 +12,7 @@ How should filament, and later the slicer, stay separate on the server without b
 
 - A spool updated by an AMS and a spool opened from a label are the same row.
 - Filament does not need its own site on day one.
-- A later slicer is a C++ engine compiled to WASM, not a JavaScript bundle.
+- A later slicer needs an engine in WebAssembly and existing slicers on the server, not only a JavaScript bundle ([ADR 0034](0034-slicing.md)).
 - Apps are built and tested independently ([ADR 0010](0010-running-services.md)), but a change to what one app offers another must be made together with its callers. Whether a frontend app is versioned or released on its own is not decided.
 
 ## Considered Options
@@ -114,7 +114,7 @@ Review rejects loading a plugin into the server, a plugin from outside our store
 
 A direct route may open the filament screens. That route is still the same app.
 
-The slicer is not part of this decision's implementation. When it is added, a model goes in and a sliced file comes out. The server stores the result.
+The slicer is not part of this decision's implementation. [ADR 0034](0034-slicing.md) records how it works.
 
 ## Amendments
 

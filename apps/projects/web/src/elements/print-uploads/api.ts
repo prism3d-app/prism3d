@@ -30,6 +30,7 @@ export function uploadsResource(visit: string, check: number): Resource<PrintUpl
   return {
     owner: projectsOwner,
     key: [...listKey, visit, check],
+    oneVisit: true,
     async read({ request, session }) {
       if (session.access.role === "guest") throw new LibraryReadError(401);
       const response = await request(path);

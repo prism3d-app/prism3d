@@ -188,6 +188,7 @@ export function placementResource(id: string, visit: string): Resource<Status> {
     owner: projectsOwner,
     key: ["placement", id, visit],
     staleTime: 0,
+    oneVisit: true,
     async read(context) {
       const data = await readProjectJson<unknown>(context, `${projectApi(id)}/placement`);
       if (!status(data)) throw new Error("Invalid placement status");

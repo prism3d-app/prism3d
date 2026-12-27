@@ -30,7 +30,7 @@ const poll: Mutation<Demand, number> = {
 };
 
 export function cloudForVisit(visit: number): Resource<PrusaPrinter[] | null> {
-  return { ...prusaFleetResource, key: [...prusaFleetResource.key, visit] };
+  return { ...prusaFleetResource, key: [...prusaFleetResource.key, visit], oneVisit: true };
 }
 
 export function readingExpiry(at: number, update: () => void) {

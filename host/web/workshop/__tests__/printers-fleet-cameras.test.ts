@@ -2,8 +2,9 @@ import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, waitForElementToBeRemoved, within } from "@testing-library/dom";
 import { Masonry } from "../../../../apps/printers/web/src/elements/fleet/masonry";
 import { printerFixture } from "../../../../apps/printers/web/src/fleet-data/__tests__/printer-fixture";
-import { placePublished, setReleaseSession } from "../../src/release/document";
+import { placePublished } from "../../src/release/document";
 import { fakeApi } from "./fake-api";
+import { setReleaseSession } from "./release-document";
 
 const atlas = printerFixture({ camera: { kind: "mjpeg", shown: "http://printer.invalid/camera" }, light_on: false });
 const lab = printerFixture({ id: "lab", name: "Lab", camera: atlas.camera });

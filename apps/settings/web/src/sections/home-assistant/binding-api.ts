@@ -152,6 +152,7 @@ export function discoveryResource(type: SensorType, visit: string): Resource<Dis
     owner: host,
     key: ["home-assistant", "discovery", type, visit],
     staleTime: 0,
+    oneVisit: true,
     read: (context) => answer(context, `${path}/devices`, "Could not read devices from Home Assistant.", discoveryFrom),
   };
 }

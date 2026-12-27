@@ -3,8 +3,9 @@ import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { printerFixture } from "../../../../apps/printers/web/src/fleet-data/__tests__/printer-fixture";
 import type { Printer } from "../../../../apps/printers/web/src/fleet-data/printers";
 import type { PrusaPrinter } from "../../../../apps/printers/web/src/fleet-data/prusa-fleet";
-import { placePublished, setReleaseSession } from "../../src/release/document";
+import { placePublished } from "../../src/release/document";
 import { fakeApi } from "./fake-api";
+import { setReleaseSession } from "./release-document";
 
 const list = "GET /api/printers";
 const display = "GET /api/printers/display-preference";

@@ -4,3 +4,14 @@
 :root[data-overlay] body {
   background: transparent;
 }
+
+/* As tall as the text Action beside it, so the message stays put when Retry appears. */
+[data-shell-notice] {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--space-8);
+  min-height: 2.5rem;
+  margin: 0;
+  font: var(--type-body);
+}

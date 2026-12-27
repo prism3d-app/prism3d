@@ -39,7 +39,7 @@ export class InboxPicker {
       return;
     }
     const definition = inboxResource(name);
-    this.resource.use(runtime, { ...definition, key: [...definition.key, this.id, this.visit] });
+    this.resource.use(runtime, { ...definition, key: [...definition.key, this.id, this.visit], oneVisit: true });
   }
 
   reset() {

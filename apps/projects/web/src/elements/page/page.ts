@@ -3,11 +3,13 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import {
   DISCOVER,
   IMPORT_PROJECT,
+  inLibrary,
   inWorkspace,
   LIBRARY,
   type ProjectNavigation,
   projectId,
   projectLink,
+  projectPath,
   UPLOADS,
 } from "../../screen/navigation";
 import { RouteMemory, type Visit, visit } from "../../screen/route-memory";
@@ -27,6 +29,12 @@ function placement({ path, point, importContext: context, arrived }: Visit, filt
   if (path === IMPORT_PROJECT) return { tag: "projects-import-project", inputs: { arrived, context } };
   const id = projectId(path);
   return id ? { tag: "projects-project-detail", inputs: { point, arrived, projectId: id } } : undefined;
+}
+
+/** Only standalone Projects also opens at its root. In the full app that is Printers. */
+function ownsAddress(page: Document, standalone: boolean) {
+  const path = projectPath(page.location.pathname, page);
+  return inLibrary(path) || inWorkspace(path) || (standalone && (path === "" || path === "/index.html"));
 }
 
 /** The page owns only the visit and which owner element is placed for it. */
@@ -51,10 +59,13 @@ class ProjectsPage extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
-    this.#visit = visit(this.ownerDocument, false);
     this.ownerDocument.addEventListener("projects-navigate", this.#navigate);
     this.ownerDocument.defaultView?.addEventListener("popstate", this.#navigate);
-    this.#show(this.#visit);
+    const here = visit(this.ownerDocument, false);
+    // The host detaches the page while it cannot verify access. The same visit then resumes.
+    if (this.#screen && this.#visit?.entry === here.entry && this.#visit.path === here.path) return;
+    this.#visit = here;
+    this.#show(here);
   }
 
   override disconnectedCallback() {
@@ -73,6 +84,7 @@ class ProjectsPage extends LitElement {
 
   #navigate = (event: Event) => {
     const previous = this.#visit;
+    if (!ownsAddress(this.ownerDocument, this.standalone)) return;
     const next = visit(this.ownerDocument, true);
     if (!previous || previous.path === next.path) return;
     const navigation = event instanceof CustomEvent ? (event.detail as ProjectNavigation) : undefined;

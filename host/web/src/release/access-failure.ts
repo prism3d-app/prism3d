@@ -27,7 +27,7 @@ export function showAccessFailure(
 ): void {
   if (!ingress) {
     render(
-      html`<p role="alert">Could not verify workshop access. <button type="button" @click=${retry}>Retry</button></p>`,
+      html`<p role="alert" data-shell-notice>Could not verify workshop access. <button type="button" data-action="text" @click=${retry}>Retry</button></p>`,
       outlet,
     );
     return;

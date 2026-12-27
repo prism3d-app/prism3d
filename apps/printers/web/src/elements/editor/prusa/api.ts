@@ -89,7 +89,7 @@ export async function readAccounts({ request }: RequestContext): Promise<Account
 let visit = 0;
 
 export function accountsResource(): Resource<Accounts> {
-  return { owner: hostOwner, key: [path, "editor", ++visit], staleTime: Infinity, read: readAccounts };
+  return { owner: hostOwner, key: [path, "editor", ++visit], staleTime: Infinity, oneVisit: true, read: readAccounts };
 }
 
 export const accountRecord = (account?: Connection) => [path, account?.id ?? "new"];
