@@ -6,7 +6,15 @@ from enum import StrEnum
 from tools.packaging.checks import Findings, Problem
 
 OWNER_TABLES = {
-    "prism3d": {"profiles", "sign_in_policy", "home_assistant_connection", "release_updates", "installation_snapshots"},
+    "prism3d": {
+        "profiles",
+        "sign_in_policy",
+        "home_assistant_connection",
+        "release_updates",
+        "installation_snapshots",
+        "notification_destinations",
+        "notification_receipts",
+    },
     "machines": {
         "printers",
         "printer_history_bindings",
@@ -48,7 +56,7 @@ REMOVED = {
     "_filament_migrations",
     "_project_migrations",
 }
-MIGRATION_COUNTS = {"prism3d": 3, "machines": 6, "filament": 2, "projects": 3, "production": 1, "storage": 16}
+MIGRATION_COUNTS = {"prism3d": 4, "machines": 6, "filament": 2, "projects": 3, "production": 1, "storage": 16}
 HISTORY = "_sqlx_migrations"
 PROBED = ", ".join(f"'{name}'" for name in sorted(set().union(*OWNER_TABLES.values(), REMOVED, {HISTORY})))
 SCHEMA_QUERY = f"""SELECT relname FROM pg_class
