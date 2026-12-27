@@ -19,6 +19,7 @@ struct Gate {
     audience: CallerAudience,
     permission: Mutex<Result<Scope, IdentityError>>,
     admission: Mutex<Result<Admission, IdentityError>>,
+    pause: Mutex<Option<Arc<Pause>>>,
 }
 
 impl Identity for Gate {
@@ -37,7 +38,13 @@ impl Identity for Gate {
 
 impl ArchiveAccess for Gate {
     fn authorize<'a>(&'a self, _: &'a Caller, _: Request) -> Check<'a, Scope> {
-        Box::pin(async move { *self.permission.lock().unwrap() })
+        Box::pin(async move {
+            let pause = self.pause.lock().unwrap().take();
+            if let Some(pause) = pause {
+                pause.wait().await;
+            }
+            *self.permission.lock().unwrap()
+        })
     }
 }
 
@@ -64,6 +71,7 @@ fn gate() -> (Gate, Caller) {
         audience,
         permission: Mutex::new(Ok(scope())),
         admission: Mutex::new(Ok(Admission::Profile(Uuid::from_u128(73).into()))),
+        pause: Mutex::new(None),
     };
     (gate, issuer.issue(()))
 }
@@ -107,7 +115,7 @@ impl Pause {
         change: impl Future<Output = ()>,
     ) -> Result<reads::Slice, ReadError> {
         tokio::select! {
-            result = &mut read => panic!("returned before opening Storage: {result:?}"),
+            result = &mut read => panic!("returned before the expected pause: {result:?}"),
             () = self.entered.notified() => {}
         }
         change.await;
@@ -337,6 +345,39 @@ async fn print_reads_skip_other_bindings_and_adjacent_frames_and_recheck_after_i
     };
     let result = pause.during(reader.read(&caller, request()), expire).await;
     assert_eq!(result, Err(ReadError::Expired));
+}
+
+#[tokio::test]
+async fn expiry_during_final_authorization_blocks_new_reads_but_does_not_recall_the_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = Observations::sqlite(&dir.path().join("owner.db"), point().history)
+        .await
+        .unwrap();
+    let objects = Objects::default();
+    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
+    let archive = db.archives(&objects, &grant);
+    let (gate, caller) = gate();
+    prepare_print(&archive, &gate, &caller).await;
+    let reader = archive.reader(ResourceOwner::Machines, &gate, &gate, limits());
+    let expected = reader.read(&caller, request()).await.unwrap();
+
+    // Exactly one intersecting frame. Arm the next domain check only once
+    // that frame is open, so we pause after the post-I/O owner snapshot.
+    let storage = Pause::install(&objects);
+    let permission = Arc::new(Pause::default());
+    let read = storage.during(reader.read(&caller, request()), async {
+        *gate.pause.lock().unwrap() = Some(permission.clone());
+    });
+    let result = permission
+        .during(Box::pin(read), async {
+            archive.expire(request().archive.into()).await.unwrap();
+            assert_eq!(
+                reader.read(&caller, request()).await,
+                Err(ReadError::Expired)
+            );
+        })
+        .await;
+    assert_eq!(result, Ok(expected));
 }
 
 #[tokio::test]
