@@ -95,15 +95,17 @@ export function* leaves(fields: Fields, input: Input, at = "input"): Generator<L
   }
 }
 
-function rewriteField(field: Field, value: Json, rewrite: (formula: string) => string): Json {
-  if (field.kind === "formula" && typeof value === "string") return rewrite(value);
+type Rewrite = (formula: string, of: QuantityKind) => string | number;
+
+function rewriteField(field: Field, value: Json, rewrite: Rewrite): Json {
+  if (field.kind === "formula" && typeof value === "string") return rewrite(value, field.of);
   if (field.kind === "group" && isRecord(value)) return rewriteFormulas(field.fields, value, rewrite);
   if (field.kind === "list" && Array.isArray(value)) return value.map((item) => rewriteField(field.of, item, rewrite));
   return value;
 }
 
-/** The same input with each formula replaced. */
-export function rewriteFormulas(fields: Fields, input: Input, rewrite: (formula: string) => string): Input {
+/** The same input with each formula replaced, by another or by what it comes to. */
+export function rewriteFormulas(fields: Fields, input: Input, rewrite: Rewrite): Input {
   return Object.fromEntries(
     Object.entries(input).map(([name, value]) => {
       const field = fields[name];
