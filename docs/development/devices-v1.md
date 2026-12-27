@@ -2,9 +2,10 @@
 
 [`host::devices_v1`](../../crates/contracts/src/host/devices_v1.rs) implements
 the shared boundary in [ADR 0011](../adr/0011-settings.md#device-providers).
-It does not install a device server, adapter or event router. The existing
-Home Assistant paths stay in use until their owners migrate and prove the
-same safeguards. Apply the [version and authority rules](module-contracts.md#version-and-authority).
+The contract does not install a device server or event router. The
+[Home Assistant adapter](#home-assistant) is ready for owner integration;
+existing bindings stay on the current paths until their owners migrate and
+prove the same safeguards. Apply the [version and authority rules](module-contracts.md#version-and-authority).
 
 ## Wiring and identity
 
@@ -103,6 +104,50 @@ Never infer predecessor access or detector authority from graph access.
 separate assignment intersection and publication hold. Observations owns
 history and recovery. [Notifications](../adr/0010-running-services.md#events-between-apps)
 are only wake-ups after commit.
+
+## Home Assistant
+
+Release wiring shares one [`HomeAssistantDevices`](../../crates/home-assistant/src/provider.rs)
+per installation. Use `manual` with the existing Host pool for Compose and
+Helm; without a saved connection, discovery and refresh return `Ok(None)`
+without opening a socket. For the App, use `supervisor` with Host's existing
+`Ingress`. Only the provisioned `supervisor` source and fixed Core proxy
+qualify. This socket never admits a user. Keep verifying ingress on the
+request path, even during device outages.
+
+The Host refresh owner calls `refresh` on startup, after configuration
+changes and on the existing sensor cadence (every 30 seconds, with change
+hints and reconnects). A hold does no discovery. It takes the same source
+fence as configuration writers, then locks the local registry. A rotated
+configuration needs a new discovery or refresh; a report already seen under
+the old credential cannot populate the new slot. Repeated Core `last_reported`
+times do not extend the 90-second freshness window. Keep the generation
+stable across refreshes, restart and credential rotation. Retire the old
+registration and issue a new generation before resuming after an uncertain
+restore or in-place replacement. Core cannot prove continuity of cloned
+registries.
+
+Use the device and entry UUIDs from `config/entity_registry/list`, not the
+mutable `entity_id` or the display-only registry. A state must join exactly
+one enabled registration on both sides of the read. Switch verification
+repeats this on the authenticated command socket. Core offers no conditional
+registry-and-send primitive: the last registry read narrows but cannot
+eliminate a simultaneous external edit. Keep the bounded command future
+owned through completion. After an uncertain handoff require a newer report,
+not a replay.
+
+**Binding transition.** [Filament #592](https://github.com/prism3d-app/prism3d/issues/592)
+and [Machines #593](https://github.com/prism3d-app/prism3d/issues/593) own
+cutover, including permission and owner guards. Do not start a second
+monitor or rebind legacy entity names. Keep existing settings, projection,
+reverse checks and outlet controls until each owner can close its old
+assignment and commit an explicitly reviewed new target. If identity cannot
+be proved, leave the old binding dormant for Admin detach and rediscovery.
+Do not run both control paths or publish double samples during the switch.
+
+Run `cargo test --locked -p prism3d-home-assistant provider::` with
+`HOST_TEST_ENGINE=sqlite` and `HOST_TEST_ENGINE=postgres`. These tests use
+the production Host store and a loopback Core, not a workshop.
 
 ## Running the same cases against an adapter
 
