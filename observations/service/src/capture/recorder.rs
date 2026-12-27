@@ -185,17 +185,20 @@ impl Recorder {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, CaptureError> {
-        super::admin::authorize(&self.capture.identity, caller).await?;
-        self.apply_authorized(edit, at).await
+        let identity = self.capture.identity.clone();
+        super::admin::authorize(&identity, caller).await?;
+        self.apply_authorized(edit, at, super::admin::authorize(&identity, caller))
+            .await
     }
 
     pub(crate) async fn apply_authorized(
         &mut self,
         edit: Settings,
         at: DateTime<Utc>,
+        recheck: impl Future<Output = Result<(), PolicyError>> + Send,
     ) -> Result<Revision, CaptureError> {
         self.capture.validate(&edit)?;
-        self.commit_edit(edit, at, async { Ok(()) }).await
+        self.commit_edit(edit, at, recheck).await
     }
 
     // Both the trusted installation and Settings validate under exclusive

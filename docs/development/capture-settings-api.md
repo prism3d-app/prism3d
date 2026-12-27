@@ -62,7 +62,8 @@ lists are required. Keys, not list positions or labels, identify entries.
 - A schedule is a list of unique `(phase, purpose)` cells. Phases are
   `idle`, `preparation`, `print`, `pause`, `fault`, `cooldown`. Purposes
   are `history`, `pre_event`, `detector`, `archive`. Sampling is `off`,
-  `on_change`, `full` or `{"interval_seconds": N}` for a positive integer.
+  `on_change`, `full` or `{"interval_seconds": N}`. `N` must be an integer
+  from 1 through 4,294,967,295 inclusive.
   Omit a cell to inherit. Missing workshop cells are off.
 - A profile has a stable UUID (generate one for a new profile), a name
   and a schedule. `presets` are named starting schedules, not assignments.
@@ -92,8 +93,9 @@ and series overrides across registered channels, including explicit off.
 Previewing neither writes settings nor reserves a revision.
 
 `PUT /api/settings/capture` checks the full edit again, sets the effective
-time on the server and returns `{"revision": UUID}` after commit. Admission
-does not hold up printer input while waiting for Host. After staging the
+time on the server and returns `{"revision": UUID}` after commit. If the
+recorder is busy, the save returns `409` rather than holding a Host grant
+while waiting for the recorder. After staging the
 policy and coverage changes, the recorder rechecks authority just before
 commit. A printer poll or retirement can interrupt a stalled final check:
 the uncommitted edit rolls back and Settings must review again. A dispatched

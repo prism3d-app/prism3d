@@ -26,11 +26,30 @@ pub fn administration(recorder: Arc<Mutex<Recorder>>) -> Arc<dyn Administration>
 
 struct Direct(Arc<Mutex<Recorder>>);
 
+#[derive(Clone, Copy)]
+enum Access {
+    Inspect,
+    Save,
+}
+
 impl Direct {
-    async fn authorized(&self, caller: &Caller) -> Result<MutexGuard<'_, Recorder>, PolicyError> {
-        let identity = self.0.lock().await.authority();
+    async fn lock(&self, access: Access) -> Result<MutexGuard<'_, Recorder>, PolicyError> {
+        match access {
+            Access::Inspect => Ok(self.0.lock().await),
+            // A direct editor may hold the recorder while waiting for the
+            // same Host connection that a local HTTP save already holds.
+            Access::Save => self.0.try_lock().map_err(|_busy| PolicyError::Conflict),
+        }
+    }
+
+    async fn authorized(
+        &self,
+        caller: &Caller,
+        access: Access,
+    ) -> Result<MutexGuard<'_, Recorder>, PolicyError> {
+        let identity = self.lock(access).await?.authority();
         authorize(&identity, caller).await?;
-        let mut recorder = self.0.lock().await;
+        let mut recorder = self.lock(access).await?;
         if !Arc::ptr_eq(&identity, &recorder.policy().identity) {
             return Err(PolicyError::Conflict);
         }
@@ -58,12 +77,17 @@ impl Administration for Direct {
         caller: &'a Caller,
         edit: Option<&'a Settings>,
     ) -> Decision<'a, Overview> {
-        Box::pin(async move { self.authorized(caller).await?.inspect(edit).await })
+        Box::pin(async move {
+            self.authorized(caller, Access::Inspect)
+                .await?
+                .inspect(edit)
+                .await
+        })
     }
 
     fn save<'a>(&'a self, caller: &'a Caller, edit: Settings) -> Decision<'a, Revision> {
         Box::pin(async move {
-            let mut recorder = self.authorized(caller).await?;
+            let mut recorder = self.authorized(caller, Access::Save).await?;
             let identity = recorder.authority();
             recorder.save(edit, authorize(&identity, caller)).await
         })

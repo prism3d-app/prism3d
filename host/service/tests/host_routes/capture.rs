@@ -107,27 +107,33 @@ impl Administration for Paused {
 
 #[tokio::test]
 async fn demotion_while_inspecting_withholds_settings() {
-    withhold_after_demotion(Method::GET, "edit").await;
+    let (view, edit) = withhold_after_demotion(Method::GET).await;
+    assert_eq!(view["edit"], edit);
 }
 
 #[tokio::test]
 async fn demotion_while_inspecting_withholds_preview() {
-    withhold_after_demotion(Method::POST, "impacts").await;
+    let (preview, edit) = withhold_after_demotion(Method::POST).await;
+    assert_eq!(
+        preview,
+        json!({"revision":edit["revision"], "impacts":[], "preserved":[]})
+    );
 }
 
-async fn withhold_after_demotion(method: Method, key: &str) {
+async fn promote(pool: &HostPool) {
+    fixture_query!(
+        execute,
+        pool,
+        "update profiles set workshop_role='admin',printer_ids=null"
+    )
+    .unwrap();
+}
+
+async fn withhold_after_demotion(method: Method) -> (Value, Value) {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
     member(&db.pool, &[]).await;
-    let restore = || async {
-        fixture_query!(
-            execute,
-            &db.pool,
-            "update profiles set workshop_role='admin',printer_ids=null"
-        )
-        .unwrap();
-    };
-    restore().await;
+    promote(&db.pool).await;
     let paused = Arc::new(Paused {
         owner: Empty(identity.clone()),
         inspected: Notify::new(),
@@ -163,11 +169,11 @@ async fn withhold_after_demotion(method: Method, key: &str) {
     let denied = response.unwrap();
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
     assert!(denied.bytes().await.unwrap().is_empty());
-    restore().await;
+    promote(&db.pool).await;
     paused.release.notify_one();
     let recovered = send().await.unwrap();
     assert_eq!(recovered.status(), StatusCode::OK);
-    assert!(recovered.json::<Value>().await.unwrap().get(key).is_some());
+    (recovered.json().await.unwrap(), edit)
 }
 
 #[tokio::test]
@@ -189,12 +195,7 @@ async fn unavailable_is_not_an_empty_policy_and_is_private_to_admins() {
             "private, no-store"
         );
     }
-    fixture_query!(
-        execute,
-        &db.pool,
-        "update profiles set workshop_role='admin',printer_ids=null"
-    )
-    .unwrap();
+    promote(&db.pool).await;
     let read = || request(&server, Method::GET);
     let stale = read().header("x-filament-if-profile", Uuid::nil().to_string());
     assert_eq!(
@@ -237,12 +238,7 @@ async fn read_and_save_share_a_single_host_connection_without_losing_the_admin_h
     };
     let local = host(&pool).await;
     member(&pool, &[]).await;
-    fixture_query!(
-        execute,
-        &pool,
-        "update profiles set workshop_role='admin',printer_ids=null"
-    )
-    .unwrap();
+    promote(&pool).await;
     let identity = Arc::new(LocalIdentity::new(local.clone()));
     let owner = Arc::new(Empty(identity.clone()));
     let foreign = Server::start(local_routes(
@@ -269,12 +265,7 @@ async fn a_grant_revoked_during_upload_cannot_reach_the_save() {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
     member(&db.pool, &[]).await;
-    fixture_query!(
-        execute,
-        &db.pool,
-        "update profiles set workshop_role='admin',printer_ids=null"
-    )
-    .unwrap();
+    promote(&db.pool).await;
     let routes = local_routes(identity.clone(), Some(Arc::new(Empty(identity))));
     let upload = futures_util::stream::once(async move {
         // Body extraction follows the initial admission, with no Host
@@ -300,12 +291,7 @@ async fn only_complete_unambiguous_documents_can_reach_the_owner() {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
     member(&db.pool, &[]).await;
-    fixture_query!(
-        execute,
-        &db.pool,
-        "update profiles set workshop_role='admin',printer_ids=null"
-    )
-    .unwrap();
+    promote(&db.pool).await;
     let server = Server::start(local_routes(
         identity.clone(),
         Some(Arc::new(Empty(identity))),
@@ -326,9 +312,12 @@ async fn only_complete_unambiguous_documents_can_reach_the_owner() {
     repeated["workshop"] = json!([cell, cell]);
     let mut duplicate = edit.clone();
     duplicate["profiles"] = json!([profile, profile]);
-    let mut interval = edit.clone();
-    interval["workshop"] =
-        json!([{"phase":"idle","purpose":"history","sampling":{"interval_seconds":0}}]);
+    let interval = |seconds: u64| {
+        let mut doc = edit.clone();
+        doc["workshop"] =
+            json!([{"phase":"idle","purpose":"history","sampling":{"interval_seconds":seconds}}]);
+        write().json(&doc)
+    };
     let mut time = edit.clone();
     time["at"] = json!("caller-controlled");
     for (request, status) in [
@@ -343,7 +332,8 @@ async fn only_complete_unambiguous_documents_can_reach_the_owner() {
         (write().json(&json!({"revision":edit["revision"]})), 422),
         (write().json(&time), 422),
         (write().json(&duplicate), 422),
-        (write().json(&interval), 422),
+        (interval(0), 422),
+        (interval(4_294_967_296), 422),
         (request(&server, Method::POST).json(&repeated), 422),
     ] {
         let response = request.send().await.unwrap();
@@ -353,10 +343,9 @@ async fn only_complete_unambiguous_documents_can_reach_the_owner() {
             json!({"code":"invalid_capture_settings"})
         );
     }
-    assert_eq!(
-        write().json(edit).send().await.unwrap().status(),
-        StatusCode::OK
-    );
+    for valid in [write().json(edit), interval(1), interval(4_294_967_295)] {
+        assert_eq!(valid.send().await.unwrap().status(), StatusCode::OK);
+    }
 }
 
 #[tokio::test]

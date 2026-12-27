@@ -48,7 +48,7 @@ async fn fixture(block_initial: bool) -> (Fixture, Arc<Gate>, Settings) {
     });
     let f = Fixture::with_identity(gate.clone(), bind_caller_audience().0.issue(())).await;
     assert_eq!(f.port.observe(poll(1)).await, Ok(false));
-    let mut edit = f.port.settings(&f.admin).await.unwrap();
+    let mut edit = f.port.inspect(&f.admin, None).await.unwrap().settings;
     edit.configuration.workshop = Preset::Diagnostics.schedule();
     gate.skip_first.store(!block_initial, Ordering::SeqCst);
     (f, gate, edit)
@@ -75,7 +75,7 @@ async fn a_blocked_read_authorization_does_not_stop_printer_delivery() {
 }
 
 #[tokio::test]
-async fn installation_settings_and_apply_never_wait_for_host_with_the_sampler() {
+async fn installation_admission_never_waits_for_host_with_the_sampler() {
     let (f, gate, edit) = fixture(true).await;
     let deliver = async |second| {
         gate.waiting.notified().await;
@@ -86,11 +86,45 @@ async fn installation_settings_and_apply_never_wait_for_host_with_the_sampler() 
         let denied = PolicyError::Access(IdentityError::Forbidden);
         let (read, ()) = tokio::join!(f.port.settings(&f.admin), deliver(2));
         assert_eq!(read, Err(denied));
-        let (write, ()) = tokio::join!(f.port.apply(&f.admin, edit, at(4)), deliver(3));
+        gate.skip_first.store(true, Ordering::SeqCst);
+        let (revoked, ()) = tokio::join!(f.port.settings(&f.admin), deliver(3));
+        assert_eq!(revoked, Err(denied));
+        let (write, ()) = tokio::join!(f.port.apply(&f.admin, edit, at(5)), deliver(4));
         assert_eq!(write, Err(denied.into()));
     })
     .await
     .expect("Host admission must not own the sampler");
+}
+
+#[tokio::test]
+async fn a_revoked_installation_edit_cannot_commit_or_deadlock_a_settings_save() {
+    let (f, gate, edit) = fixture(false).await;
+    let before = edit.revision;
+    let settings = async {
+        gate.waiting.notified().await;
+        // The installation edit owns the sampler and needs Host again.
+        // A Settings caller with a held grant must not queue behind it.
+        gate.skip_first.store(true, Ordering::SeqCst);
+        assert_eq!(
+            f.port.save(&f.admin, edit.clone()).await,
+            Err(PolicyError::Conflict)
+        );
+        gate.release.notify_one();
+    };
+    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(f.port.apply(&f.admin, edit.clone(), at(2)), settings)
+    })
+    .await
+    .expect("save must release Host for the installation recheck");
+    assert_eq!(
+        result,
+        Err(PolicyError::Access(IdentityError::Forbidden).into())
+    );
+    gate.skip_first.store(true, Ordering::SeqCst);
+    let view = f.port.inspect(&f.admin, None).await.unwrap();
+    assert_eq!(view.settings.revision, before);
+    assert_eq!(view.settings.configuration, Default::default());
+    assert_eq!(f.port.observe(poll(3)).await, Ok(false));
 }
 
 #[tokio::test]
@@ -106,10 +140,8 @@ async fn a_poll_queued_during_staging_interrupts_the_later_authorization() {
     assert_eq!(result, Err(PolicyError::Conflict));
     assert_eq!(observed, Ok(false));
     gate.skip_first.store(true, Ordering::SeqCst);
-    assert_eq!(
-        f.port.settings(&f.admin).await.unwrap().configuration,
-        Default::default()
-    );
+    let view = f.port.inspect(&f.admin, None).await.unwrap();
+    assert_eq!(view.settings.configuration, Default::default());
 }
 
 #[tokio::test]
@@ -127,10 +159,8 @@ async fn a_poll_preempts_a_stalled_precommit_check_without_installing_the_edit()
     assert_eq!(result, Err(PolicyError::Conflict));
     assert_eq!(observed, Ok(false));
     gate.skip_first.store(true, Ordering::SeqCst);
-    assert_eq!(
-        f.port.settings(&f.admin).await.unwrap().configuration,
-        Default::default()
-    );
+    let view = f.port.inspect(&f.admin, None).await.unwrap();
+    assert_eq!(view.settings.configuration, Default::default());
 }
 
 #[tokio::test]

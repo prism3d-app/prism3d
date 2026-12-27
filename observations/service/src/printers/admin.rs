@@ -39,6 +39,14 @@ impl Producers {
 }
 
 impl PrinterHistory {
+    pub(super) async fn recheck(&self, caller: &Caller) -> Result<(), PolicyError> {
+        tokio::select! {
+            biased;
+            result = authorize(&self.identity, caller) => result,
+            () = self.producers.interrupt() => Err(PolicyError::Conflict),
+        }
+    }
+
     pub(super) async fn producer(&self) -> MutexGuard<'_, Active> {
         self.producers.queued.fetch_add(1, Ordering::SeqCst);
         let _waiting = Waiting(&self.producers);
@@ -64,18 +72,14 @@ impl Administration for PrinterHistory {
     fn save<'a>(&'a self, caller: &'a Caller, edit: Settings) -> Decision<'a, Revision> {
         Box::pin(async move {
             authorize(&self.identity, caller).await?;
-            let mut active = self.capture.lock().await;
+            // Never wait with a local grant held: an installation edit can
+            // already own the sampler and need Host for its final check.
+            let mut active = self
+                .capture
+                .try_lock()
+                .map_err(|_busy| PolicyError::Conflict)?;
             active.recover().await.map_err(refusal)?;
-            active
-                .recorder
-                .save(edit, async {
-                    tokio::select! {
-                        biased;
-                        result = authorize(&self.identity, caller) => result,
-                        () = self.producers.interrupt() => Err(PolicyError::Conflict),
-                    }
-                })
-                .await
+            active.recorder.save(edit, self.recheck(caller)).await
         })
     }
 }

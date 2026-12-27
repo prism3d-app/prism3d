@@ -36,8 +36,7 @@ use crate::{
 pub struct PrinterHistory {
     owner: Arc<Observations>,
     capture: Mutex<Active>,
-    // A local Settings save already holds a Host grant. Never acquire an
-    // ordinary Host connection while holding the sampler in settings/apply.
+    // Initial Host admission must not hold the sampler.
     identity: Arc<dyn Identity>,
     producers: admin::Producers,
     reader: TieredReader,
@@ -143,7 +142,10 @@ impl PrinterHistory {
             tracing::warn!(%error, "printer capture settings could not be verified");
             PolicyError::Conflict
         })?;
-        Ok(active.recorder.policy().snapshot())
+        let snapshot = active.recorder.policy().snapshot();
+        drop(active);
+        authorize(&self.identity, caller).await?;
+        Ok(snapshot)
     }
 
     /// Commit an approved capture edit between inputs.
@@ -159,7 +161,10 @@ impl PrinterHistory {
         authorize(&self.identity, caller).await?;
         let mut active = self.capture.lock().await;
         active.recover().await?;
-        active.recorder.apply_authorized(edit, at).await
+        active
+            .recorder
+            .apply_authorized(edit, at, self.recheck(caller))
+            .await
     }
 
     async fn start(

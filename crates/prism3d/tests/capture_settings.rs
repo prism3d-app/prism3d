@@ -242,6 +242,22 @@ async fn a_dangling_assignment_cannot_partially_replace_the_live_or_saved_policy
 }
 
 #[tokio::test]
+async fn a_local_save_releases_host_instead_of_waiting_for_a_busy_standalone_recorder() {
+    let w = Workshop::new().await;
+    let (api, recorder) = w.recorder().await;
+    let mut edit = api.read().await["edit"].clone();
+    edit["workshop"] = json!([{"phase":"print", "purpose":"history", "sampling":"full"}]);
+    let busy = recorder.lock().await;
+    let reply = tokio::time::timeout(std::time::Duration::from_secs(5), api.put(&edit))
+        .await
+        .expect("a held Host grant must not queue behind the recorder");
+    conflict(reply).await;
+    drop(busy);
+    let saved = api.apply(&edit).await;
+    assert_eq!(api.read().await["edit"], saved);
+}
+
+#[tokio::test]
 async fn concurrent_replacements_commit_exactly_one_complete_edit() {
     let w = Workshop::new().await;
     let api = registered(&w).await;
