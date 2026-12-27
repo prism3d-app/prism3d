@@ -316,15 +316,12 @@ async fn release_cannot_remove_a_pinned_or_open_version_even_after_rebinding() {
     let client = w.connect();
     assert_eq!(remove().await, Err(StorageError::Uncertain));
     assert_eq!(manifest.objects().next(), Some(pin));
-    let mut reader = client.open(Artifact::Object(pin)).await.unwrap();
+    let reader = client.open(Artifact::Object(pin)).await.unwrap();
     let release = client.grant(HandoffAction::Release);
     client.port.release(&release, point()).await.unwrap();
     assert_eq!(charge(&w, pin.location).await, 4096);
     assert_eq!(remove().await, Err(StorageError::Unavailable));
-    let mut first = [0; 1];
-    assert_eq!(reader.read(&mut first).await, Ok(1));
-    assert_eq!(first, [w.archive.chunk.bytes()[0]]);
-    drop(reader);
+    w.archive.check(&copy(reader).await);
     // The caller lost the successful reply. Retry the original release on
     // a fresh port, not with the original grant or a new request ID.
     drop(client);

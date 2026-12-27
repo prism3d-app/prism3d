@@ -101,8 +101,14 @@ fn a_valid_frame_cannot_be_substituted_for_another_archive_binding_or_interval()
     let other = Uuid::from_u128(99);
     let mut revision = key;
     revision.binding.revision = other.into();
+    let mut source = key;
+    source.binding.series.source = other.into();
     let mut generation = key;
     generation.binding.series.generation = other.into();
+    let mut device = key;
+    device.binding.series.device = other.into();
+    let mut channel = key;
+    channel.binding.series.channel = other.into();
     for different in [
         ChunkKey {
             archive: other,
@@ -114,7 +120,10 @@ fn a_valid_frame_cannot_be_substituted_for_another_archive_binding_or_interval()
             ..key
         },
         revision,
+        source,
         generation,
+        device,
+        channel,
     ] {
         assert!(matches!(
             Chunk::decode(different, chunk.content(), chunk.bytes()),
@@ -296,6 +305,9 @@ fn v1_energy_records_have_a_stable_wire_shape_and_require_the_right_unit() {
     assert_eq!(header["version"], 1);
     assert_eq!(header["capability"], "Energy");
     assert_eq!(header["unit"], "KilowattHours");
+    assert_eq!(header["source"], "00000000-0000-0000-0000-000000000005");
+    assert_eq!(header["device"], "00000000-0000-0000-0000-000000000007");
+    assert_eq!(header["channel"], "00000000-0000-0000-0000-000000000008");
     assert_eq!(
         header["resource"],
         serde_json::json!({"Place": "00000000-0000-0000-0000-000000000002"})
