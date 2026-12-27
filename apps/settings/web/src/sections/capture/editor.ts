@@ -45,7 +45,7 @@ function presetRows(view: View, choose: (preset: Schedule) => void) {
 }
 
 export function home(view: View) {
-  const { edit, channels, presets, phases, purposes } = view.data;
+  const { edit, presets, phases, purposes } = view.data;
   if (!phases.length || !purposes.length) {
     return card(
       "Capture unavailable",
@@ -53,10 +53,18 @@ export function home(view: View) {
       <div>${action("Try again", "retry", view.reload, true)}</div>`,
     );
   }
-  const first = !edit.workshop.length && !edit.profiles.length && !edit.devices.length && !edit.series.length;
+  const first = [edit.workshop, edit.profiles, edit.devices, edit.series].every((rows) => !rows.length);
+  if (!first || !presets.length) return profiles(view, first);
+  const choose = (preset: Schedule) => start(view, `preset-${preset.name}`, newProfile("", preset.schedule));
+  return html`${profiles(view, first)}
+    ${card("Start with a preset", html`${presetRows(view, choose)}`, false)}`;
+}
+
+function profiles(view: View, first: boolean) {
+  const { edit, channels } = view.data;
   const defaults = () => start(view, "defaults");
   const create = () => view.show({ kind: "create", name: "" }, "name");
-  return html`${card(
+  return card(
     first ? "Capture is off" : "Capture profiles",
     html`
     <p class="quiet">Recording starts off. Live monitoring continues independently and print qualification has its own threshold.</p>
@@ -73,18 +81,7 @@ export function home(view: View) {
       ${first ? action("Workshop defaults", "defaults", defaults) : nothing}
     </div>
   `,
-  )}
-  ${
-    first && presets.length
-      ? card(
-          "Start with a preset",
-          html`
-    ${presetRows(view, (preset) => start(view, `preset-${preset.name}`, newProfile("", preset.schedule)))}
-  `,
-          false,
-        )
-      : nothing
-  }`;
+  );
 }
 
 export function create(view: View, name: string) {

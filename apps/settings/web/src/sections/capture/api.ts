@@ -129,7 +129,7 @@ export function captureResource(expected: Session): Resource<Capture> {
 }
 
 type Operation = "preview" | "save";
-type Outcome =
+export type Outcome =
   | { readonly kind: "review"; readonly preview: Preview }
   | { readonly kind: "denied" | "conflict" | "invalid" | "failed" | "unconfirmed" | "saved" };
 
@@ -161,6 +161,15 @@ interface Submission {
   body: string;
 }
 
+async function result(response: Response, preview: boolean, revision: string): Promise<Outcome> {
+  if (denied(response)) return { kind: "denied" };
+  if (response.status === 409) return { kind: "conflict" };
+  if ([400, 413, 415, 422].includes(response.status)) return { kind: "invalid" };
+  const data = response.ok ? await json(response) : null;
+  if (!record(data) || !label(data["revision"])) return { kind: preview ? "failed" : "unconfirmed" };
+  return preview ? previewResult(data, revision) : { kind: "saved" };
+}
+
 const submit: Mutation<Submission, Outcome> = {
   owner: host,
   record: () => key,
@@ -174,12 +183,7 @@ const submit: Mutation<Submission, Outcome> = {
       redirect: "error",
       headers: { "Content-Type": "application/json", "X-Filament-If-Profile": session.access.profile },
     });
-    if (denied(response)) return { kind: "denied" };
-    if (response.status === 409) return { kind: "conflict" };
-    if ([400, 413, 415, 422].includes(response.status)) return { kind: "invalid" };
-    const data = response.ok ? await json(response) : null;
-    if (!record(data) || !label(data["revision"])) return { kind: preview ? "failed" : "unconfirmed" };
-    return preview ? previewResult(data, revision) : { kind: "saved" };
+    return result(response, preview, revision);
   },
 };
 

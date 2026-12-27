@@ -1,7 +1,7 @@
 import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
-import { type Capture, captureResource, type Edit, send } from "./api";
+import { type Capture, captureResource, type Edit, type Outcome, send } from "./api";
 import type { Problem, Screen, View } from "./controls";
 import { type Draft, proposal, validName } from "./draft";
 import { denied, readFailure, screen } from "./view";
@@ -24,14 +24,17 @@ export class SettingsCapture extends LocalSettingsSection {
     return this.settings?.capture ? this.sectionSession(true, "including-ingress") : undefined;
   }
 
-  protected override willUpdate() {
+  private bind() {
     const lease = this.lease();
-    if (lease?.session !== this.binding?.session) {
-      this.reset();
-      if (!lease || !this.settings?.visible) return;
-      this.binding = lease;
-      this.reader.use(lease.runtime, captureResource(lease.session));
-    }
+    if (lease?.session === this.binding?.session) return;
+    this.reset();
+    if (!lease || !this.settings?.visible) return;
+    this.binding = lease;
+    this.reader.use(lease.runtime, captureResource(lease.session));
+  }
+
+  protected override willUpdate() {
+    this.bind();
     const value = this.reader.value;
     const error = value?.status === "failed" ? value.error : undefined;
     if (error && error !== this.readError) this.focusKey = "alert";
@@ -108,17 +111,30 @@ export class SettingsCapture extends LocalSettingsSection {
     if (page.kind === "review") void this.submit("save", page.draft, page.edit);
   };
 
+  private canSubmit(edit: Edit) {
+    const value = this.reader.value;
+    return (
+      !this.pending &&
+      this.settings?.visible &&
+      value?.status === "ready" &&
+      !value.refreshing &&
+      value.data.edit.revision === edit.revision
+    );
+  }
+
   private async submit(operation: "preview" | "save", draft: Draft, edit: Edit) {
     const binding = this.binding;
-    const value = this.reader.value;
-    if (!binding || binding.session !== this.lease()?.session || !this.settings?.visible || this.pending) return;
-    if (value?.status !== "ready" || value.refreshing || value.data.edit.revision !== edit.revision) return;
+    if (!binding || binding.session !== this.lease()?.session || !this.canSubmit(edit)) return;
     const pending = new AbortController();
     this.pending = pending;
     this.show({ kind: operation === "preview" ? "previewing" : "saving", draft });
     const result = await send(binding.runtime, operation, edit, pending.signal);
     if (this.pending === pending) this.pending = undefined;
     if (pending.signal.aborted || binding !== this.binding || binding.session !== this.lease()?.session) return;
+    this.complete(result, draft, edit);
+  }
+
+  private complete(result: Outcome, draft: Draft, edit: Edit) {
     if (result.kind === "denied") return this.deny();
     if (result.kind === "review") return this.show({ kind: "review", draft, edit, preview: result.preview }, "heading");
     if (result.kind === "saved") {
