@@ -1,6 +1,11 @@
 use super::*;
 use chrono::{TimeDelta, Utc};
 
+const DUE: Uuid = Uuid::from_u128(20);
+const LATER: Uuid = Uuid::from_u128(19);
+const PENDING: Uuid = Uuid::from_u128(18);
+const KEEP: Uuid = Uuid::from_u128(17);
+
 fn deadline() -> DateTime<Utc> {
     DateTime::from_timestamp(250, 123_456_789).unwrap()
 }
@@ -14,30 +19,36 @@ async fn publish_at(archives: &Archives<'_>, id: Uuid, due: Option<DateTime<Utc>
     archives.finalize(id).await.unwrap()
 }
 
+async fn prepare_mixed_schedule(archives: &Archives<'_>) -> Published {
+    assert!(matches!(
+        archives.prepare(&scheduled(DUE, Some(at(200)))).await,
+        Err(ArchiveError::Invalid)
+    ));
+    let archive = publish_at(archives, DUE, Some(deadline())).await;
+    assert!(matches!(
+        archives.prepare(&scheduled(DUE, None)).await,
+        Err(ArchiveError::Conflict)
+    ));
+    publish_at(
+        archives,
+        LATER,
+        Some(deadline() + TimeDelta::nanoseconds(1)),
+    )
+    .await;
+    publish_at(archives, KEEP, None).await;
+    archives
+        .prepare(&scheduled(PENDING, Some(at(201))))
+        .await
+        .unwrap();
+    archives.stage(&frame(PENDING, 0)).await.unwrap();
+    archive
+}
+
 async fn interrupt(owner: &Observations, objects: &Objects) -> Published {
     let (grant, _) = bind_owner(Uuid::from_u128(4).into());
     let archives = owner.archives(objects, &grant);
+    let archive = prepare_mixed_schedule(&archives).await;
     let due = deadline();
-    let id = Uuid::from_u128(20);
-    let later = Uuid::from_u128(19);
-    let pending = Uuid::from_u128(18);
-    let keep = Uuid::from_u128(17);
-    assert!(matches!(
-        archives.prepare(&scheduled(id, Some(at(200)))).await,
-        Err(ArchiveError::Invalid)
-    ));
-    let archive = publish_at(&archives, id, Some(due)).await;
-    assert!(matches!(
-        archives.prepare(&scheduled(id, None)).await,
-        Err(ArchiveError::Conflict)
-    ));
-    publish_at(&archives, later, Some(due + TimeDelta::nanoseconds(1))).await;
-    publish_at(&archives, keep, None).await;
-    archives
-        .prepare(&scheduled(pending, Some(at(201))))
-        .await
-        .unwrap();
-    archives.stage(&frame(pending, 0)).await.unwrap();
     assert_eq!(
         archives
             .expire_due(due - TimeDelta::nanoseconds(1))
@@ -52,7 +63,7 @@ async fn interrupt(owner: &Observations, objects: &Objects) -> Published {
         Err(ArchiveError::Storage(StorageError::Uncertain))
     ));
     assert!(matches!(
-        archives.published(id).await,
+        archives.published(DUE).await,
         Err(ArchiveError::Expired)
     ));
     assert_eq!(inventory(owner).await.len(), 4);
@@ -62,16 +73,10 @@ async fn interrupt(owner: &Observations, objects: &Objects) -> Published {
     archive
 }
 
-async fn resume(owner: &Observations, objects: &Objects, original: Published) {
-    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
-    let archives = owner.archives(objects, &grant);
-    let id = Uuid::from_u128(20);
-    let later = Uuid::from_u128(19);
-    let pending = Uuid::from_u128(18);
-    let keep = Uuid::from_u128(17);
+async fn retry_release(archives: &Archives<'_>, objects: &Objects, original: Published) {
     objects.0.lock().unwrap().fault = None;
     // A clock correction cannot revoke a committed unlink or prevent its retry.
-    assert_eq!(archives.expire_due(at(1)).await.unwrap(), Some(id));
+    assert_eq!(archives.expire_due(at(1)).await.unwrap(), Some(DUE));
     assert_eq!(archives.expire_due(deadline()).await.unwrap(), None);
     {
         let state = objects.0.lock().unwrap();
@@ -82,21 +87,27 @@ async fn resume(owner: &Observations, objects: &Objects, original: Published) {
     }
     // No new Storage call after confirmation, even for an explicit retry.
     objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
-    archives.expire(id).await.unwrap();
+    archives.expire(DUE).await.unwrap();
     objects.0.lock().unwrap().fault = None;
-    assert_eq!(archives.expire_due(at(251)).await.unwrap(), Some(later));
+}
+
+async fn resume(owner: &Observations, objects: &Objects, original: Published) {
+    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
+    let archives = owner.archives(objects, &grant);
+    retry_release(&archives, objects, original).await;
+    assert_eq!(archives.expire_due(at(251)).await.unwrap(), Some(LATER));
     assert_eq!(archives.expire_due(at(251)).await.unwrap(), None);
     // An overdue unfinished archive is still recoverable, not discarded.
-    archives.stage(&frame(pending, 1)).await.unwrap();
-    archives.finalize(pending).await.unwrap();
-    assert_eq!(archives.expire_due(at(251)).await.unwrap(), Some(pending));
+    archives.stage(&frame(PENDING, 1)).await.unwrap();
+    archives.finalize(PENDING).await.unwrap();
+    assert_eq!(archives.expire_due(at(251)).await.unwrap(), Some(PENDING));
     assert_eq!(
         archives.expire_due(DateTime::<Utc>::MAX_UTC).await.unwrap(),
         None
     );
     assert_eq!(
         inventory(owner).await,
-        archives.published(keep).await.unwrap().objects
+        archives.published(KEEP).await.unwrap().objects
     );
     assert_eq!(objects.0.lock().unwrap().released.len(), 6);
 }
