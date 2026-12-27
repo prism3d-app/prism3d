@@ -35,6 +35,7 @@ export interface ArchiveEditor extends ArchiveContext {
   readonly target: Target;
   readonly previous: ArchiveRule | undefined;
   readonly limits: Limits;
+  readonly repairs: ReadonlyMap<ArchiveRule, Policy | null>;
   readonly error: keyof typeof errors | null;
 }
 
@@ -48,6 +49,7 @@ export const errors = {
   outcomes: "Choose at least one eligible outcome.",
   channels: "Choose available readings within the channel limit. Remove any old bindings first.",
   policy: "Choose an authorized Storage policy. An unavailable policy cannot be replaced automatically.",
+  unresolved: "Resolve each other unavailable policy before reviewing the complete selection.",
   days: "Enter a whole number of days within the limit, or choose no automatic expiry.",
   count: "Enter a positive whole reading count within the session limit.",
 };
@@ -78,6 +80,7 @@ export function startArchive({ draft, options }: ArchiveContext, target: Target)
     options,
     target,
     previous,
+    repairs: new Map(),
     error: null,
     limits: {
       channels: previous?.channels ?? [],
@@ -90,7 +93,7 @@ export function startArchive({ draft, options }: ArchiveContext, target: Target)
   };
 }
 
-export function eligibleReadings({ options, target }: ArchiveEditor) {
+export function eligibleReadings({ options, target }: Pick<ArchiveEditor, "target" | "options">) {
   const readings = new Map<string, Reading>();
   for (const row of options.channels) {
     if (targetKey(row.target) === targetKey(target) && applicable(target, row.channel)) {
@@ -102,6 +105,20 @@ export function eligibleReadings({ options, target }: ArchiveEditor) {
 
 export function permitted(options: ArchiveOptions, ref?: Policy) {
   return ref && options.policies.find(({ policy }) => samePolicy(policy, ref));
+}
+
+// Storage verifies the full list in one transaction. A withdrawn approval
+// can invalidate several targets, even across profiles.
+export function otherWithdrawals({ draft, previous, options }: ArchiveEditor) {
+  return (draft.base.archives ?? []).filter((rule) => rule !== previous && !permitted(options, rule.policy));
+}
+
+function resolvedRules(page: ArchiveEditor) {
+  return (page.draft.base.archives ?? []).flatMap((rule) => {
+    const policy = page.repairs.get(rule);
+    if (policy === null) return [];
+    return [policy ? { ...rule, policy } : rule];
+  });
 }
 
 function within(value: string, max: number) {
@@ -143,7 +160,8 @@ function archiveChoice(editor: ArchiveEditor): ArchiveRule | keyof typeof errors
 export function archiveEdit(editor: ArchiveEditor, remove: boolean): Edit | keyof typeof errors {
   const { draft, previous } = editor;
   const edit = proposal(draft);
-  const current = edit.archives ?? [];
+  if (otherWithdrawals(editor).some((rule) => !editor.repairs.has(rule))) return "unresolved";
+  const current = resolvedRules(editor);
   if (remove) return { ...edit, archives: current.filter((row) => row !== previous) };
   const rule = archiveChoice(editor);
   if (typeof rule === "string") return rule;
@@ -182,7 +200,7 @@ function sameRules(left: readonly ArchiveRule[], right: readonly ArchiveRule[]) 
 
 export function unchangedArchive(editor: ArchiveEditor) {
   const rule = archiveChoice(editor);
-  return typeof rule !== "string" && !!sameRule(rule, editor.previous);
+  return !editor.repairs.size && typeof rule !== "string" && !!sameRule(rule, editor.previous);
 }
 
 // A changed rule needs the owner's acknowledgement even if sampling stays unchanged.

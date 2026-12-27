@@ -4,13 +4,16 @@ import {
   type ArchiveEditor,
   type ArchivePicker,
   archiveEdit,
+  eligibleReadings,
   errors,
+  otherWithdrawals,
   permitted,
   startArchive,
   targets,
   unchangedArchive,
 } from "./archive-draft";
-import { outcomes } from "./archives";
+import { outcomes, type Policy, readingKey } from "./archives";
+import { profileLabel } from "./assignment";
 import { targetLabel } from "./channels";
 import { action, card, numericField, problem, row, type View } from "./controls";
 import { type Draft, validName } from "./draft";
@@ -95,6 +98,36 @@ function selectors(view: View, page: ArchiveEditor) {
   `;
 }
 
+function unavailablePolicies(view: View, page: ArchiveEditor) {
+  const missing = otherWithdrawals(page);
+  if (!missing.length) return nothing;
+  return html`<h3 class="settings-page-card-title">Other unavailable policies</h3>
+    <p class="quiet">Storage checks all archive rules together. Choose a policy or turn off each affected target.
+      Replace missing readings from their own profile before recording again.</p>
+    ${missing.map((rule) => {
+      const select = (policy: Policy | null) =>
+        view.show({ ...page, error: null, repairs: new Map(page.repairs).set(rule, policy) });
+      const current = page.repairs.get(rule);
+      const available = eligibleReadings({ target: rule.target, options: page.options });
+      const bound = rule.channels.every((item) => available.has(readingKey(item)));
+      return html`<div role="group" aria-label=${targetLabel(rule.target)} class="settings-page-capture-change">
+        <strong>${targetLabel(rule.target)}</strong>
+        <p>${profileLabel(page.draft.base, rule.profile)}</p>
+        <div class="settings-page-capture-actions">
+          ${
+            bound
+              ? page.options.policies.map(
+                  ({ name, policy }) => html`
+            <button type="button" class="chip" aria-pressed=${policy === current} @click=${() => select(policy)}>${name}</button>`,
+                )
+              : nothing
+          }
+          <button type="button" class="chip" aria-pressed=${current === null} @click=${() => select(null)}>Turn off</button>
+        </div>
+      </div>`;
+    })}`;
+}
+
 export function archiveEditor(view: View, page: ArchiveEditor) {
   const { draft, limits, options, error } = page;
   const review = (remove: boolean) => {
@@ -116,6 +149,7 @@ export function archiveEditor(view: View, page: ArchiveEditor) {
     ${limits.indefinite ? nothing : numberField(view, page, "days", "Keep archives (days)")}
     ${numberField(view, page, "count", "Maximum readings per session")}
     <p class="quiet">Up to ${options.max_retention_days} days after the session ends and ${options.max_records} readings per session, including any pre-event readings.</p>
+    ${unavailablePolicies(view, page)}
     <div class="settings-page-capture-actions">
       ${action("Review limits", "review", () => review(false), true, unchangedArchive(page))}
       ${page.previous ? action("Turn off archives", "off", () => review(true)) : nothing}

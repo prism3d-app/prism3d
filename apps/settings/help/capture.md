@@ -92,6 +92,8 @@ Sampling alone doesn't create a recording.
 
 Choose an approved **Storage policy**. If it changes or becomes unavailable,
 reload and select a policy again. No replacement is chosen automatically.
+If several targets lost their policies, choose a replacement or turn off
+archiving for each affected target. Review them together before saving.
 Set how many days to keep new recordings after a session ends, or choose
 **No automatic expiry**. Set a maximum reading count for the whole session.
 Readings use that budget in selection order, including any pre-event readings.

@@ -281,6 +281,41 @@ test("a missing catalog choice can be cleared, never replaced without a decision
   expect(saves()).toEqual([]);
 });
 
+test("two withdrawals require separate decisions in one reviewed save, leaving approved targets intact", async () => {
+  const drying = { ...rule, target: place, channels: [meter], outcomes: ["succeeded"] };
+  const fresh = { ...choice, policy: { ...policy, revision: "new" } };
+  const valid = { ...rule, target: { machine: "bench" }, policy: fresh.policy };
+  const archives = [rule, drying, valid];
+  const { api, previews, saves } = open({
+    ...configured,
+    edit: { ...edit, archives },
+    archive_options: {
+      ...options,
+      policies: [fresh],
+      channels: [...options.channels, { target: place, channel: meter }],
+    },
+  });
+  const after = [{ ...rule, policy: fresh.policy }, valid];
+  api.route(post, { body: archivePreview(archives, after) });
+  await start();
+  await select("Machine atlas", "Storage policy", fresh.name, "Review limits");
+  await alert("unresolved");
+  expect(previews()).toEqual([]);
+  const repair = within(screen.getByRole("group", { name: "Place box" }));
+  fireEvent.click(repair.getByRole("button", { name: fresh.name }));
+  await waitFor(() =>
+    expect(repair.getByRole("button", { name: fresh.name }).getAttribute("aria-pressed")).toBe("true"),
+  );
+  fireEvent.click(repair.getByRole("button", { name: "Turn off" }));
+  await click("Review limits");
+  await screen.findByRole("button", { name: "Apply change" });
+  expect(screen.getByRole("group", { name: "Place box" }).dataset["change"]).toBe("off");
+  expect(saves()).toEqual([]);
+  await click("Apply change");
+  await state("saved");
+  expect(saves()).toEqual([{ ...edit, archives: after }]);
+});
+
 test("inline Help targets the Capture article and leaves unsaved archive choices intact", async () => {
   const { element, saves } = open(configured);
   let entry: unknown;

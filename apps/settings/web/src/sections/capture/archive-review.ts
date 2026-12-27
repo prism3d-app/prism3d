@@ -3,6 +3,7 @@ import type { Edit } from "./api";
 import { type ArchiveEditor, permitted, ruleFor } from "./archive-draft";
 import { archiveReading } from "./archive-picker";
 import { type ArchiveRule, outcomes } from "./archives";
+import { profileLabel } from "./assignment";
 import { targetLabel } from "./channels";
 import { type Preview, targetKey } from "./preview";
 
@@ -33,5 +34,14 @@ export function archiveSummary(page: ArchiveEditor, edit: Edit, preview: Preview
       </p>`
         : html`<p data-state="off">Session archives will be off for this target.</p>`
     }
+    ${Array.from(
+      page.repairs,
+      ([rule, policy]) => html`
+      <div role="group" aria-label=${targetLabel(rule.target)} class="settings-page-capture-change"
+        data-change=${policy ? "replace" : "off"}>
+        <strong>${targetLabel(rule.target)} · ${profileLabel(edit, rule.profile)}</strong>
+        <p>Policy unavailable → ${policy ? permitted(page.options, policy)?.name : "Turn off archives"}</p>
+      </div>`,
+    )}
     <p>Existing recordings and graph retention won’t change. Missing readings can’t be recovered.</p>`;
 }
