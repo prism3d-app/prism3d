@@ -27,6 +27,9 @@ use uuid::Uuid;
 
 use super::workshop::point;
 
+#[path = "observations/interrupted.rs"]
+mod interrupted;
+
 fn capture() -> (ChunkKey, [Observation; 3]) {
     let at = |s| DateTime::from_timestamp(s, 123_456_789).unwrap();
     let series = Series {

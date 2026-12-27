@@ -148,16 +148,17 @@ async fn a_multi_page_cut_does_not_skip_or_duplicate_sessions() {
 
 #[tokio::test]
 async fn damaged_inventory_denies_capture_and_release() {
-    let root = test_support::postgres().await;
-    let db = Observations::postgres(&root.url, point().history)
-        .await
-        .unwrap();
-    let (objects, _) = link(&db).await;
     let (grant, _) = bind_owner(Uuid::from_u128(4).into());
     for statement in [
         "update observation_archives set objects = '[]'",
         "update observation_archives set kind = 'print'",
     ] {
+        let root = test_support::postgres().await;
+        let db = Observations::postgres(&root.url, point().history)
+            .await
+            .unwrap();
+        let (objects, saved) = link(&db).await;
+        assert_eq!(inventory(&db).await, saved.objects);
         sqlx::query(statement).execute(&root.pool).await.unwrap();
         let dir = private_directory();
         let peer = participant(&db, &dir);
@@ -258,6 +259,10 @@ struct State {
 enum Fault {
     Capacity,
     Verify,
+    Staging,
+    AbandonReply,
+    StatusUnavailable,
+    WrongPublication,
     PublishReply,
     Damaged,
     Short,
@@ -352,18 +357,35 @@ impl ManagedObjects for Objects {
 
     fn write_status<'a>(&'a self, _: &'a OwnerGrant, id: WriteId) -> Operation<'a, WriteStatus> {
         Box::pin(async move {
-            self.0
-                .lock()
-                .unwrap()
-                .writes
-                .get(&id)
-                .map(|w| w.1)
-                .ok_or(StorageError::Missing)
+            let db = self.0.lock().unwrap();
+            if matches!(db.fault, Some(Fault::Staging | Fault::AbandonReply)) {
+                return Err(StorageError::Uncertain);
+            }
+            if db.fault == Some(Fault::StatusUnavailable) {
+                return Err(StorageError::Unavailable);
+            }
+            let status = db.writes.get(&id).ok_or(StorageError::Missing)?.1;
+            if let (Some(Fault::WrongPublication), WriteStatus::Published(mut reference)) =
+                (db.fault, status)
+            {
+                reference.content.bytes += 1;
+                return Ok(WriteStatus::Published(reference));
+            }
+            Ok(status)
         })
     }
 
-    fn abandon<'a>(&'a self, _: &'a OwnerGrant, _: WriteId) -> Operation<'a, ()> {
-        panic!("a failed attempt must not abandon the saved intent")
+    fn abandon<'a>(&'a self, _: &'a OwnerGrant, id: WriteId) -> Operation<'a, ()> {
+        Box::pin(async move {
+            let mut db = self.0.lock().unwrap();
+            let (_, status) = db.writes.get_mut(&id).unwrap();
+            assert!(!matches!(status, WriteStatus::Published(_)));
+            *status = WriteStatus::Abandoned;
+            if db.fault == Some(Fault::AbandonReply) {
+                return Err(StorageError::Uncertain);
+            }
+            Ok(())
+        })
     }
 
     fn open_range<'a>(
@@ -454,6 +476,119 @@ async fn refuse_incomplete(archives: &Archives<'_>, objects: &Objects, id: Uuid)
         Err(ArchiveError::Pending)
     ));
     objects.0.lock().unwrap().fault = None;
+}
+
+#[tokio::test]
+async fn maintenance_requires_exact_write_evidence() {
+    let root = tempfile::tempdir().unwrap();
+    let mut db = Observations::sqlite(&root.path().join("owner.db"), point().history)
+        .await
+        .unwrap();
+    let objects = Objects::default();
+    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
+    publish(&db, &objects).await;
+    let id = Uuid::from_u128(10);
+    objects.0.lock().unwrap().fault = Some(Fault::StatusUnavailable);
+    let unavailable = db.recover_archive_stage(&objects, &grant, &chunk(0)).await;
+    assert!(matches!(
+        unavailable,
+        Err(ArchiveError::Storage(StorageError::Unavailable))
+    ));
+    let unavailable = db.discard_archive(&objects, &grant, id).await;
+    assert!(matches!(
+        unavailable,
+        Err(ArchiveError::Storage(StorageError::Unavailable))
+    ));
+    objects.0.lock().unwrap().fault = Some(Fault::WrongPublication);
+    let conflict = db.discard_archive(&objects, &grant, id).await;
+    assert!(matches!(conflict, Err(ArchiveError::Conflict)));
+    assert!(objects.0.lock().unwrap().released.is_empty());
+}
+
+#[tokio::test]
+async fn closing_a_partial_publication_reconciles_both_sides_of_the_lost_reply() {
+    let root = test_support::postgres().await;
+    let mut db = Observations::postgres(&root.url, point().history)
+        .await
+        .unwrap();
+    let objects = Objects::default();
+    publish(&db, &objects).await;
+    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
+    let id = Uuid::from_u128(10);
+    objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
+    assert!(matches!(
+        db.discard_archive(&objects, &grant, id).await,
+        Err(ArchiveError::Storage(StorageError::Uncertain))
+    ));
+    drop(db);
+    let mut db = Observations::postgres(&root.url, point().history)
+        .await
+        .unwrap();
+    assert!(matches!(
+        db.archives(&objects, &grant).finalize(id).await,
+        Err(ArchiveError::Expired)
+    ));
+    objects.0.lock().unwrap().fault = None;
+    db.discard_archive(&objects, &grant, id).await.unwrap();
+    db.discard_archive(&objects, &grant, id).await.unwrap();
+    assert!(inventory(&db).await.is_empty());
+    let state = objects.0.lock().unwrap();
+    assert_eq!(state.released.len(), 1);
+    assert_eq!(
+        state
+            .writes
+            .values()
+            .filter(|w| w.1 == WriteStatus::Abandoned)
+            .count(),
+        1
+    );
+    let reference = state.released.values().next().unwrap();
+    assert_eq!(reference.content, chunk(0).content());
+}
+
+#[tokio::test]
+async fn replacement_requires_a_confirmed_fence_and_cannot_change_the_plan() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("owner.db");
+    let mut db = Observations::sqlite(&path, point().history).await.unwrap();
+    let objects = Objects::default();
+    let (grant, _) = bind_owner(Uuid::from_u128(4).into());
+    let id = Uuid::from_u128(10);
+    db.archives(&objects, &grant)
+        .prepare(&plan())
+        .await
+        .unwrap();
+    db.recover_archive_stage(&objects, &grant, &chunk(0))
+        .await
+        .unwrap();
+    objects.0.lock().unwrap().fault = Some(Fault::AbandonReply);
+    assert!(matches!(
+        db.recover_archive_stage(&objects, &grant, &chunk(0)).await,
+        Err(ArchiveError::Storage(StorageError::Uncertain))
+    ));
+    assert_eq!(objects.0.lock().unwrap().writes.len(), 1);
+    drop(db);
+    let mut db = Observations::sqlite(&path, point().history).await.unwrap();
+    objects.0.lock().unwrap().fault = None;
+    db.recover_archive_stage(&objects, &grant, &chunk(0))
+        .await
+        .unwrap();
+    db.archives(&objects, &grant)
+        .stage(&chunk(1))
+        .await
+        .unwrap();
+    objects.0.lock().unwrap().fault = Some(Fault::Staging);
+    db.recover_archive_stage(&objects, &grant, &chunk(1))
+        .await
+        .unwrap();
+    objects.0.lock().unwrap().fault = None;
+    let published = db.archives(&objects, &grant).finalize(id).await.unwrap();
+    assert_eq!(published.plan, plan());
+    assert!(matches!(
+        db.discard_archive(&objects, &grant, id).await,
+        Err(ArchiveError::Conflict)
+    ));
+    assert_eq!(inventory(&db).await, published.objects);
 }
 
 async fn publish(db: &Observations, objects: &Objects) {

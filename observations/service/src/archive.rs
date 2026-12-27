@@ -3,10 +3,12 @@
 //! Verifying a chunk establishes neither session completeness nor read access.
 
 mod publication;
+mod recovery;
 mod session;
 mod wire;
 
 pub use publication::{ArchiveError, Archives, Published};
+pub(crate) use recovery::Prepared;
 pub use session::{Frame, Gap, GapReason, Outcome, Plan, Session};
 
 use std::collections::HashSet;

@@ -184,9 +184,14 @@ impl Frame {
 
     // Archive IDs are never reused. The ordinal and this derivation are
     // part of the v1 journal, not fresh random IDs on each recovery attempt.
-    pub(super) fn request(self, location: LocationId) -> WriteRequest {
+    pub(super) fn request(self, location: LocationId, attempt: u32) -> WriteRequest {
+        let original = Uuid::new_v5(&self.key.archive, &self.key.ordinal.to_be_bytes());
+        let id = match attempt {
+            0 => original,
+            generation => Uuid::new_v5(&original, &generation.to_be_bytes()),
+        };
         WriteRequest {
-            id: Uuid::new_v5(&self.key.archive, &self.key.ordinal.to_be_bytes()).into(),
+            id: id.into(),
             location,
             content: self.content,
         }

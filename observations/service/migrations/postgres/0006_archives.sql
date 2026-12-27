@@ -5,8 +5,10 @@ create table observation_archives (
     session_id uuid not null,
     version integer not null check (version = 1),
     plan text not null,
+    -- Only an irrevocably abandoned write can have a replacement.
+    attempts text not null default '{}',
     objects text,
+    -- A closed plan without objects was discarded before linking.
     expired boolean not null default false,
-    check (not expired or objects is not null),
     unique (kind, session_id)
 );

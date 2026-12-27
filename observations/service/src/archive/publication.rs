@@ -118,14 +118,8 @@ impl Archives<'_> {
     /// # Errors
     /// Rejects changed evidence, an unknown session or a refused Storage write.
     pub async fn stage(&self, chunk: &Chunk) -> Result<(), ArchiveError> {
-        let key = chunk.key;
-        let plan = self.owner.store.archive_plan(key.archive).await?;
-        let index = usize::try_from(key.ordinal)?;
-        let frame = chunk.frame();
-        if plan.frames.get(index) != Some(&frame) {
-            return Err(ArchiveError::Conflict);
-        }
-        let request = frame.request(plan.location);
+        let saved = self.owner.store.prepared(chunk.key.archive).await?;
+        let request = saved.for_chunk(chunk)?;
         match self.storage.reserve(self.grant, request).await? {
             WriteStatus::Reserved => {
                 self.storage
@@ -146,10 +140,10 @@ impl Archives<'_> {
     /// # Errors
     /// Any missing, unpublished or unreadable frame prevents a new link.
     pub async fn finalize(&self, id: Uuid) -> Result<Published, ArchiveError> {
-        let plan = self.owner.store.archive_plan(id).await?;
-        let mut objects = Vec::with_capacity(plan.frames.len());
-        for &frame in &plan.frames {
-            let write = frame.request(plan.location).id;
+        let saved = self.owner.store.prepared(id).await?;
+        let mut objects = Vec::with_capacity(saved.plan.frames.len());
+        for &frame in &saved.plan.frames {
+            let write = saved.request(frame).id;
             let reference = match self.storage.write_status(self.grant, write).await? {
                 WriteStatus::Published(reference) => reference,
                 WriteStatus::Verified => self.storage.publish(self.grant, write).await?,
@@ -159,8 +153,14 @@ impl Archives<'_> {
             self.reopen(frame, reference).await?;
             objects.push(reference);
         }
-        let verified = Published { plan, objects };
-        self.owner.store.link_archive(&verified).await?;
+        let verified = Published {
+            plan: saved.plan,
+            objects,
+        };
+        self.owner
+            .store
+            .link_archive(&verified, &saved.attempts)
+            .await?;
         Ok(verified)
     }
 
@@ -232,12 +232,17 @@ impl Archives<'_> {
     pub async fn expire(&self, id: Uuid) -> Result<(), ArchiveError> {
         let published = self.owner.store.unlink_archive(id).await?;
         for reference in published.objects {
-            let request = ReleaseRequest {
-                id: Uuid::from(reference.object).into(),
-                reference,
-            };
-            self.storage.release(self.grant, request).await?;
+            self.release(reference).await?;
         }
+        Ok(())
+    }
+
+    pub(super) async fn release(&self, reference: ObjectRef) -> Result<(), ArchiveError> {
+        let request = ReleaseRequest {
+            id: Uuid::from(reference.object).into(),
+            reference,
+        };
+        self.storage.release(self.grant, request).await?;
         Ok(())
     }
 }

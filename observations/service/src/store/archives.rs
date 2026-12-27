@@ -1,6 +1,6 @@
 //! Immutable publication intents. Storage I/O never holds an owner transaction.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use prism3d_contracts::{snapshots_v1::SnapshotError, storage::objects_v1::ObjectRef};
 use prism3d_snapshots::View;
@@ -8,7 +8,7 @@ use sea_query::{Expr, ExprTrait, OnConflict, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{ARCHIVES, Mode, Store, Transaction};
-use crate::archive::{ArchiveError, Plan, Published, Session};
+use crate::archive::{ArchiveError, ChunkKey, Plan, Prepared, Published, Session};
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -17,6 +17,7 @@ struct Row {
     session_id: Uuid,
     version: i32,
     plan: String,
+    attempts: String,
     objects: Option<String>,
     expired: bool,
 }
@@ -29,6 +30,7 @@ fn rows() -> SelectStatement {
             "session_id",
             "version",
             "plan",
+            "attempts",
             "objects",
             "expired",
         ])
@@ -46,6 +48,17 @@ impl Row {
             return Err(ArchiveError::Invalid);
         }
         Ok(plan)
+    }
+
+    fn prepared(&self) -> Result<Prepared, ArchiveError> {
+        let plan = self.plan()?;
+        let attempts: BTreeMap<u32, u32> = serde_json::from_str(&self.attempts)?;
+        for (&index, &generation) in &attempts {
+            if usize::try_from(index)? >= plan.frames.len() || generation == 0 {
+                return Err(ArchiveError::Invalid);
+            }
+        }
+        Ok(Prepared { plan, attempts })
     }
 
     fn publication(&self) -> Result<Published, ArchiveError> {
@@ -136,15 +149,65 @@ impl Store {
         Ok(row)
     }
 
-    pub(crate) async fn archive_plan(&self, id: Uuid) -> Result<Plan, ArchiveError> {
-        self.archive(id).await?.plan()
+    pub(crate) async fn prepared(&self, id: Uuid) -> Result<Prepared, ArchiveError> {
+        self.archive(id).await?.prepared()
+    }
+
+    pub(crate) async fn replace_attempt(
+        &self,
+        key: ChunkKey,
+        mut attempts: BTreeMap<u32, u32>,
+    ) -> Result<(), ArchiveError> {
+        let previous = serde_json::to_string(&attempts)?;
+        let generation = attempts.entry(key.ordinal).or_default();
+        *generation = generation.checked_add(1).ok_or(ArchiveError::Invalid)?;
+        let replace = Query::update()
+            .table(ARCHIVES)
+            .value("attempts", serde_json::to_string(&attempts)?)
+            .and_where(Expr::col("id").eq(key.archive))
+            .and_where(Expr::col("attempts").eq(previous))
+            .and_where(Expr::col("objects").is_null())
+            .and_where(Expr::col("expired").eq(false))
+            .take();
+        let mut tx = self.begin(Mode::Write).await?;
+        let changed = with_backend!(&mut tx, |conn, builder| {
+            execute!(*conn, builder, replace)
+        });
+        if changed != 1 {
+            return Err(ArchiveError::Conflict);
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn discard_archive(&self, id: Uuid) -> Result<Prepared, ArchiveError> {
+        let discard = Query::update()
+            .table(ARCHIVES)
+            .value("expired", true)
+            .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("objects").is_null())
+            .take();
+        let mut tx = self.begin(Mode::Write).await?;
+        let changed = with_backend!(&mut tx, |conn, builder| {
+            execute!(*conn, builder, discard)
+        });
+        if changed != 1 {
+            return Err(ArchiveError::Conflict);
+        }
+        let saved = find(&mut tx, id).await?.prepared()?;
+        tx.commit().await?;
+        Ok(saved)
     }
 
     pub(crate) async fn published(&self, id: Uuid) -> Result<Published, ArchiveError> {
         self.archive(id).await?.publication()
     }
 
-    pub(crate) async fn link_archive(&self, verified: &Published) -> Result<(), ArchiveError> {
+    pub(crate) async fn link_archive(
+        &self,
+        verified: &Published,
+        attempts: &BTreeMap<u32, u32>,
+    ) -> Result<(), ArchiveError> {
         let id = verified.plan.check()?;
         let ids: Vec<_> = verified
             .objects
@@ -155,12 +218,17 @@ impl Store {
             .table(ARCHIVES)
             .value("objects", serde_json::to_string(&ids)?)
             .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("expired").eq(false))
+            .and_where(Expr::col("attempts").eq(serde_json::to_string(attempts)?))
             .and_where(Expr::col("objects").is_null())
             .take();
         let mut tx = self.begin(Mode::Write).await?;
         with_backend!(&mut tx, |conn, builder| { execute!(*conn, builder, link) });
         let saved = find(&mut tx, id).await?;
-        if saved.expired || saved.publication()? != *verified {
+        if saved.expired
+            || saved.attempts != serde_json::to_string(attempts)?
+            || saved.publication()? != *verified
+        {
             return Err(ArchiveError::Conflict);
         }
         tx.commit().await?;

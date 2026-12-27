@@ -36,7 +36,7 @@ same installation history as the recorder.
    fit a plan. Never trim a plan to fit. `selection` recovers it by the
    original session evidence. Reusing either identity for a different plan
    conflicts, including after expiry.
-3. Call `stage` with each exact chunk. Its v1 write ID is UUIDv5 with the
+3. Call `stage` with each exact chunk. Its first v1 write ID is UUIDv5 with the
    archive UUID as namespace and the four big-endian ordinal bytes as name.
    Retry the same reservation after a lost response. Reuse an existing
    stage or verified candidate; never restage different bytes. Keep the
@@ -62,6 +62,28 @@ policy-selected inputs enter a session. It cannot infer an omitted series
 or gap from compressed bytes. The session adapter, recovery of unfinished
 input selection, expiry scheduling and user-facing permission checks remain
 separate work under [#620](https://github.com/prism3d-app/prism3d/issues/620).
+
+### Interrupted and discarded writes
+
+Do not retry I/O on a Storage write that still reports `Uncertain`. Under
+exclusive deployment custody, after draining the old writer, the trusted
+adapter can call `recover_archive_stage` with the original chunk. A known
+reservation, stage or publication keeps its ID. For an unresolved stage,
+Storage must **irrevocably abandon** the original write before the owner
+can advance its attempt counter. A lost abandonment reply does not advance
+it. The replacement uses UUIDv5 with the original write ID as namespace
+and the journaled, positive, big-endian u32 attempt number as name. The
+frame, archive, ordinal and destination do not change. The old candidate
+cannot publish, but its bytes can still count against quota. No reset,
+overwrite or capacity refund is assumed.
+
+If the selection cannot be completed, `discard_archive` under the same
+exclusion closes the pending plan first. This and finalization compete for
+the same unlinked row. If finalization won, use ordinary expiry. Otherwise
+reconcile the original write receipts: release each exact published object,
+abandon outstanding candidates and skip never-reserved or already abandoned
+writes. Resume a partial cleanup by repeating the same discard. Storage
+retains its own proofs and is solely responsible for physical reclamation.
 
 ## Format and bounds
 
