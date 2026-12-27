@@ -103,3 +103,21 @@ test("a session that fails to close does not keep the others running", () => {
   expect(design.closes).toBe(1);
   expect(openWork.sessions).toEqual([]);
 });
+
+test("a reader or an unsubscribe that fails does not keep a session running", () => {
+  const fault = new Error("reader failed");
+  const fail = () => {
+    throw fault;
+  };
+  using reported = spyOn(globalThis, "reportError").mockImplementation(() => {});
+  const { openWork } = fixture().runtime;
+  const watched = new Design();
+  watched.subscribe = () => fail;
+  const design = new Design();
+  openWork.hold(watched);
+  openWork.hold(design);
+  openWork.subscribe(fail);
+  openWork.end();
+  expect([watched.closes, design.closes]).toEqual([1, 1]);
+  expect(reported.mock.calls).toEqual([[fault], [fault]]);
+});

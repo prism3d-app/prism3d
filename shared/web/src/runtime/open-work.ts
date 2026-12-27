@@ -45,9 +45,12 @@ export class OpenWork {
     const unwatch = this.#sessions.get(session);
     if (!unwatch) return;
     this.#sessions.delete(session);
-    unwatch();
-    this.#changed();
-    session.close();
+    try {
+      unwatch();
+      this.#changed();
+    } finally {
+      session.close();
+    }
   }
 
   /** Calls back when a session is held, changes or closes. */

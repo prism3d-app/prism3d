@@ -91,10 +91,13 @@ export class OpenWorkView implements ReactiveController {
       </a>`;
   }
 
-  /** Present before anything changes, so that a screen reader reads the change. */
+  /**
+   * Present before anything changes, so that a screen reader reads the change. It stays, without its text, while
+   * access is not verified, and then reads what changed in the meantime.
+   */
   announcement() {
-    if (!this.#shown) return nothing;
-    const item = this.#items.find(({ address }) => address === this.#announced);
+    if (!this.#items.length) return nothing;
+    const item = this.#shown ? this.#items.find(({ address }) => address === this.#announced) : undefined;
     return html`<p class="open-work-announcement" role="status">${item ? summary(item) : nothing}</p>`;
   }
 

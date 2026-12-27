@@ -97,9 +97,33 @@ test("a change of state is announced elsewhere, and not in the session's own sec
 test("nothing about a session shows while access is not verified", async () => {
   const { link, status, announced, open } = await frameWith(design);
   await open(null);
-  expect([link(), status(), announced()]).toEqual([null, null, undefined]);
+  expect([link(), status(), announced()]).toEqual([null, null, ""]);
   await open("Library");
   expect(link()).not.toBeNull();
+});
+
+test("a change while access is not verified is read once it is, by the region that was already there", async () => {
+  const { frame, announced, show, open } = await frameWith(design);
+  const region = within(frame).getByRole("status");
+  await open(null);
+  await show({ ...design, state: "stopped" });
+  expect(announced()).toBe("");
+  await open("Library");
+  expect(within(frame).getByRole("status")).toBe(region);
+  expect(announced()).toBe("Spool holder · Agent stopped · Error");
+});
+
+test("a link that comes back does not show the hint its predecessor had under the pointer", async () => {
+  const { frame, link, open } = await frameWith(design);
+  within(frame).getByRole("button", { name: "Collapse sidebar" }).click();
+  await frame.updateComplete;
+  link()?.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" }));
+  await frame.updateComplete;
+  expect(within(frame).queryByRole("tooltip")).not.toBeNull();
+  await open("CAD");
+  await open("Library");
+  expect(link()).not.toBeNull();
+  expect(within(frame).queryByRole("tooltip")).toBeNull();
 });
 
 test("the collapsed sidebar names the session on hover, and the link keeps the ingress prefix", async () => {

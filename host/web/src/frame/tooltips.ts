@@ -8,7 +8,9 @@ export class SidebarTooltips {
   constructor(private readonly frame: LitElement) {}
 
   label(id: string, text: string) {
-    if (![this.#hover, this.#focus].some((node) => node?.dataset["sidebarTooltip"] === id)) return nothing;
+    // A control removed under the pointer never hears it leave.
+    const shown = [this.#hover, this.#focus].some((node) => node?.isConnected && node.dataset["sidebarTooltip"] === id);
+    if (!shown) return nothing;
     return html`<span class="sidebar-tooltip" role="tooltip">${text}</span>`;
   }
 
