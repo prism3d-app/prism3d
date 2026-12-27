@@ -125,12 +125,12 @@ impl Installed {
 // A failed drain must stop the release, not leave Settings permanently
 // waiting on a dead coordinator. In the other direction, even a server
 // failure must signal shutdown and wait for any admitted work to finish.
-async fn supervise_server<F>(
-    serving: impl Future<Output = Result<(), String>>,
+async fn supervise_server<E, F>(
+    serving: impl Future<Output = Result<(), E>>,
     run: impl FnOnce(oneshot::Receiver<()>) -> F,
-) -> Result<(), String>
+) -> Result<(), E>
 where
-    F: Future<Output = Result<(), String>>,
+    F: Future<Output = Result<(), E>>,
 {
     let (stop, stopped) = oneshot::channel();
     let worker = run(stopped);
@@ -237,25 +237,31 @@ fn refusal(error: DeviceError) -> ApiError {
 mod tests {
     use super::*;
 
+    #[derive(Debug, PartialEq, Eq)]
+    enum Failure {
+        WorkerInterrupted,
+        ServerStopped,
+    }
+
     #[tokio::test(start_paused = true)]
     async fn failed_drain_stops_an_otherwise_healthy_server() {
         let failed = supervise_server(std::future::pending(), |_stop| async {
-            Err("refresh join failed".into())
+            Err(Failure::WorkerInterrupted)
         });
         let result = tokio::time::timeout(Duration::from_secs(1), failed).await;
-        assert_eq!(result.unwrap(), Err("refresh join failed".into()));
+        assert_eq!(result.unwrap(), Err(Failure::WorkerInterrupted));
     }
 
     #[tokio::test]
     async fn server_failure_still_waits_for_the_worker() {
         let mut drained = false;
-        let result = supervise_server(async { Err("server failed".into()) }, |stop| async {
+        let result = supervise_server(async { Err(Failure::ServerStopped) }, |stop| async {
             assert!(stop.await.is_err());
             drained = true;
             Ok(())
         })
         .await;
         assert!(drained);
-        assert_eq!(result, Err("server failed".into()));
+        assert_eq!(result, Err(Failure::ServerStopped));
     }
 }
