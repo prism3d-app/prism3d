@@ -85,8 +85,9 @@ fn requests(archive: &Published) -> Vec<storage::ReleaseRequest> {
 async fn retry_release(archives: &Archives<'_>, objects: &Objects, original: Published) {
     objects.0.lock().unwrap().fault = None;
     // A clock correction cannot revoke a committed unlink or prevent its retry.
-    assert_eq!(archives.expire_due(at(1)).await.unwrap(), Some(DUE));
-    assert_eq!(archives.expire_due(deadline()).await.unwrap(), None);
+    assert_eq!(archives.expire_due(at(1)).await.unwrap(), None);
+    assert_eq!(archives.retry_release().await.unwrap(), Some(DUE));
+    assert_eq!(archives.retry_release().await.unwrap(), None);
     assert_eq!(objects.releases(), requests(&original).repeat(2));
     // No new Storage call after confirmation, even for an explicit retry.
     objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
@@ -134,6 +135,14 @@ async fn postgres_restarts_between_unlink_and_storage_acknowledgement() {
     resume(&open().await.unwrap(), &objects, original).await;
 }
 
+async fn interrupt_manual(archives: &Archives<'_>, objects: &Objects, id: Uuid) {
+    objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
+    assert!(matches!(
+        archives.expire(id).await,
+        Err(ArchiveError::Storage(StorageError::Uncertain))
+    ));
+}
+
 async fn failed_retry_rotates(open: impl AsyncFn() -> Observations) {
     let owner = open().await;
     let objects = Objects::default();
@@ -143,34 +152,24 @@ async fn failed_retry_rotates(open: impl AsyncFn() -> Observations) {
     let healthy = Uuid::from_u128(41);
     let first = publish_at(&archives, blocked, None).await;
     let second = publish_at(&archives, healthy, None).await;
-    objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
     for id in [blocked, healthy] {
-        assert!(matches!(
-            archives.expire(id).await,
-            Err(ArchiveError::Storage(StorageError::Uncertain))
-        ));
+        interrupt_manual(&archives, &objects, id).await;
     }
     objects.0.lock().unwrap().fault = Some(Fault::LostReplyFor(first.objects[0]));
     assert!(matches!(
-        archives.expire_due(deadline()).await,
+        archives.retry_release().await,
         Err(ArchiveError::Storage(StorageError::Uncertain))
     ));
     drop(owner);
     let owner = open().await;
     let (grant, _) = bind_owner(Uuid::from_u128(4).into());
     let archives = owner.archives(&objects, &grant);
-    assert_eq!(
-        archives.expire_due(deadline()).await.unwrap(),
-        Some(healthy)
-    );
+    assert_eq!(archives.retry_release().await.unwrap(), Some(healthy));
     assert!(objects.releases().ends_with(&requests(&second)));
     objects.0.lock().unwrap().fault = None;
-    assert_eq!(
-        archives.expire_due(deadline()).await.unwrap(),
-        Some(blocked)
-    );
+    assert_eq!(archives.retry_release().await.unwrap(), Some(blocked));
     assert!(objects.releases().ends_with(&requests(&first)));
-    assert_eq!(archives.expire_due(deadline()).await.unwrap(), None);
+    assert_eq!(archives.retry_release().await.unwrap(), None);
 }
 
 #[tokio::test]
@@ -192,32 +191,50 @@ async fn postgres_retries_other_tombstones_after_restart() {
     .await;
 }
 
-#[tokio::test]
-async fn an_unconfirmed_manual_release_does_not_block_new_deadlines() {
-    let root = tempfile::tempdir().unwrap();
-    let owner = Observations::sqlite(&root.path().join("owner.db"), point().history)
-        .await
-        .unwrap();
+async fn independent_budgets(owner: &Observations) {
     let objects = Objects::default();
     let (grant, _) = bind_owner(Uuid::from_u128(4).into());
     let archives = owner.archives(&objects, &grant);
     let manual = Uuid::from_u128(30);
     let first = Uuid::from_u128(31);
     let second = Uuid::from_u128(32);
-    publish_at(&archives, manual, None).await;
+    let original = publish_at(&archives, manual, None).await;
     publish_at(&archives, second, Some(deadline())).await;
     publish_at(&archives, first, Some(deadline())).await;
-    objects.0.lock().unwrap().fault = Some(Fault::ReleaseReply);
+    interrupt_manual(&archives, &objects, manual).await;
+    // One slot per queue per tick. Retry failure cannot consume the
+    // deadline slot, and a backlog cannot consume the next retry slot.
+    objects.0.lock().unwrap().fault = Some(Fault::LostReplyFor(original.objects[0]));
     assert!(matches!(
-        archives.expire(manual).await,
+        archives.retry_release().await,
         Err(ArchiveError::Storage(StorageError::Uncertain))
     ));
+    assert_eq!(archives.expire_due(deadline()).await.unwrap(), Some(first));
     objects.0.lock().unwrap().fault = None;
-    for id in [first, second, manual] {
-        assert_eq!(archives.expire_due(deadline()).await.unwrap(), Some(id));
-    }
+    assert_eq!(archives.retry_release().await.unwrap(), Some(manual));
+    assert!(objects.releases().ends_with(&requests(&original)));
+    assert_eq!(archives.retry_release().await.unwrap(), None);
+    assert_eq!(archives.expire_due(deadline()).await.unwrap(), Some(second));
     assert_eq!(archives.expire_due(deadline()).await.unwrap(), None);
     assert_eq!(objects.0.lock().unwrap().released.len(), 6);
+}
+
+#[tokio::test]
+async fn sqlite_services_retries_while_new_deadlines_remain_due() {
+    let root = tempfile::tempdir().unwrap();
+    let owner = Observations::sqlite(&root.path().join("owner.db"), point().history)
+        .await
+        .unwrap();
+    independent_budgets(&owner).await;
+}
+
+#[tokio::test]
+async fn postgres_services_retries_while_new_deadlines_remain_due() {
+    let root = test_support::postgres().await;
+    let owner = Observations::postgres(&root.url, point().history)
+        .await
+        .unwrap();
+    independent_budgets(&owner).await;
 }
 
 #[tokio::test]

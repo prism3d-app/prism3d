@@ -206,11 +206,12 @@ async fn check_legacy(owner: &Observations) {
     let objects = archives::Objects::default();
     let port = owner.archives(&objects, &grant);
     let now = DateTime::<chrono::Utc>::MAX_UTC;
+    assert_eq!(port.expire_due(now).await.unwrap(), None);
     assert_eq!(
-        port.expire_due(now).await.unwrap(),
+        port.retry_release().await.unwrap(),
         Some(Uuid::from_u128(20))
     );
-    assert_eq!(port.expire_due(now).await.unwrap(), None);
+    assert_eq!(port.retry_release().await.unwrap(), None);
     let live = port.published(Uuid::from_u128(10)).await.unwrap();
     assert_eq!(live.plan.expires_at, None);
     let retired = archives::scheduled(Uuid::from_u128(20), None);
