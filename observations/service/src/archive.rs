@@ -17,7 +17,7 @@ pub use session::{Attempt, Frame, Gap, GapReason, Outcome, Plan, Session};
 use std::collections::HashSet;
 use std::io::{Read, Write};
 
-use chrono::TimeDelta;
+use chrono::{DateTime, TimeDelta, Utc};
 use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use prism3d_contracts::{
     observations::measurements_v1::{Observation, ObservationId, TimeRange},
@@ -27,6 +27,14 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::GraphBinding;
+
+/// Only an explicit owner decision or a verified deadline can unlink a live archive.
+#[derive(Clone, Copy)]
+pub(crate) enum Expiry {
+    Explicit(Uuid),
+    Due(DateTime<Utc>),
+    Retry,
+}
 
 /// Independent work limits, not a capture cadence or a retention policy.
 /// Bound one frame by one owner replay page, the longest benchmark interval

@@ -1,12 +1,14 @@
 //! The owner unlink is the expiry boundary. Storage release may finish
 //! later, including on a new process with a fresh grant.
 
-use chrono::{DateTime, Utc};
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{ARCHIVES, ArchiveError, Mode, Published, Store, find};
-use crate::store::{Transaction, read};
+use crate::{
+    archive::Expiry,
+    store::{Transaction, read},
+};
 
 fn outstanding(expired: bool) -> SelectStatement {
     Query::select()
@@ -39,53 +41,51 @@ async fn rotate(tx: &mut Transaction, id: Uuid) -> Result<(), ArchiveError> {
 }
 
 impl Store {
-    // Prefer new due links so that a failed release cannot keep other
-    // archives readable. Retry in queue order, not deadline order.
-    pub(crate) async fn next_expiry(
-        &self,
-        now: DateTime<Utc>,
-    ) -> Result<Option<Uuid>, ArchiveError> {
-        let mut tx = self.begin(Mode::Read).await?;
-        for expired in [false, true] {
-            let mut query = outstanding(expired);
-            if expired {
-                query.order_by("release_turn", Order::Asc);
-            } else {
+    pub(crate) async fn next_expiry(&self, work: Expiry) -> Result<Option<Uuid>, ArchiveError> {
+        let mut query = match work {
+            Expiry::Explicit(id) => return Ok(Some(id)),
+            Expiry::Due(now) => {
                 let due = Expr::tuple([Expr::col("expires_seconds"), Expr::col("expires_nanos")]);
-                query
+                outstanding(false)
                     .and_where(due.lte(read::at(now)))
                     .order_by("expires_seconds", Order::Asc)
-                    .order_by("expires_nanos", Order::Asc);
+                    .order_by("expires_nanos", Order::Asc)
+                    .take()
             }
-            query.column("id").order_by("id", Order::Asc).limit(1);
-            let row: Option<(Uuid,)> = with_backend!(&mut tx, |conn, builder| {
-                fetch!(*conn, builder, query, fetch_optional)
-            });
-            if let Some((id,)) = row {
-                tx.commit().await?;
-                return Ok(Some(id));
-            }
-        }
+            Expiry::Retry => outstanding(true)
+                .order_by("release_turn", Order::Asc)
+                .take(),
+        };
+        query.column("id").order_by("id", Order::Asc).limit(1);
+        let mut tx = self.begin(Mode::Read).await?;
+        let row: Option<(Uuid,)> = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, query, fetch_optional)
+        });
         tx.commit().await?;
-        Ok(None)
+        Ok(row.map(|(id,)| id))
     }
 
     pub(crate) async fn unlink_archive(
         &self,
         id: Uuid,
-        cutoff: Option<DateTime<Utc>>,
+        work: Expiry,
     ) -> Result<Option<Published>, ArchiveError> {
-        let unlink = Query::update()
-            .table(ARCHIVES)
-            .value("expired", true)
-            .and_where(Expr::col("id").eq(id))
-            .and_where(Expr::col("expired").eq(false))
-            .and_where(Expr::col("objects").is_not_null())
-            .take();
         let mut tx = self.begin(Mode::Write).await?;
-        let changed = with_backend!(&mut tx, |conn, builder| {
-            execute!(*conn, builder, unlink)
-        });
+        let changed = match work {
+            Expiry::Retry => 0,
+            Expiry::Explicit(_) | Expiry::Due(_) => {
+                let unlink = Query::update()
+                    .table(ARCHIVES)
+                    .value("expired", true)
+                    .and_where(Expr::col("id").eq(id))
+                    .and_where(Expr::col("expired").eq(false))
+                    .and_where(Expr::col("objects").is_not_null())
+                    .take();
+                with_backend!(&mut tx, |conn, builder| {
+                    execute!(*conn, builder, unlink)
+                })
+            }
+        };
         let saved = find(&mut tx, id).await?;
         // A finalizer may have committed after a zero-row UPDATE on Postgres.
         if !saved.expired {
@@ -95,7 +95,7 @@ impl Store {
         // The index selects candidates, never authority to release. Validate
         // the immutable plan in this transaction before committing a new unlink.
         if changed != 0
-            && let Some(now) = cutoff
+            && let Expiry::Due(now) = work
             && published.plan.expires_at.is_none_or(|at| at > now)
         {
             return Err(ArchiveError::Conflict);
