@@ -42,9 +42,11 @@ Chosen options: **a feature tree with named parameters**, modeled **in the brows
 
 ### The app
 
-CAD is its own app ([ADR 0010](0010-running-services.md#the-apps)), in [Projects by Prism3D and the full Prism3D](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). It needs Projects for files. It needs neither Printers, Filament nor Production, and does not look them up. Load it only when someone opens a design.
+CAD is its own app ([ADR 0010](0010-running-services.md#the-apps)), in [Projects by Prism3D and the full Prism3D](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). It needs Projects for files. It needs neither Printers, Filament nor Production, and does not look them up. Load it only when someone opens a design. It opens from Workspace ([#1244](https://github.com/prism3d-app/prism3d/issues/1244)).
 
 CAD is not offered at phone screen size.
+
+Where CAD and the [slicer](0034-slicing.md) do the same thing, they look and work the same. They share the 3D view, its controls and measuring.
 
 CAD has no backend module. Projects stores its files and conversations, and the host runs its model requests.
 
@@ -53,6 +55,8 @@ Material, supports and print settings belong to the slicer. A fit, such as a 0.2
 ### The design
 
 A design is an ordered list of steps, such as sketch, extrude, shell, fillet and hole, with named parameters the steps can use. It is a `source` file in Projects, with the [revisions, origin, lock and branches](0023-project-app.md) of any other file.
+
+A new design needs no project to start. The first Save asks the person to choose one or name a new one. Until then the design stays in that browser, for that person only, until they save or discard it. It has no time limit, unlike a [device file in the slicer](0034-slicing.md#the-plate-editor), because an original design may exist nowhere else. Tell the person that clearing the browser's data deletes it.
 
 Every change goes through one set of commands. The person's tools and the agent's tools are the same commands, checked the same way. A step that fails says why, and the last good result stays in view. The agent sends commands, never code to run.
 
@@ -79,7 +83,7 @@ The page runs the exchange. It asks the host for the model's next step, applies 
 
 ### Conversations
 
-A conversation is private to the person who started it, like the rest of a [My Designs](0023-project-app.md#personal-work-is-not-project-membership) item. That person can delete it, or make it available to everyone in the project. Deleting one does not change the design. Someone who continues a shared conversation uses their own provider connection.
+A conversation is private to the person who started it. That person can delete it, or make it visible to everyone signed in to the workspace. While a design is unsaved, its conversation stays in the browser with it. Deleting one does not change the design. Someone who continues a shared conversation uses their own provider connection.
 
 ### Downloaded models
 
@@ -107,6 +111,7 @@ Both keep the original's credit. Never present a mesh as if it held editable CAD
 - A test edits a design between two agent steps and shows that the agent's next request includes the edit.
 - A test moves to another section and back while a stand-in agent works, and finds the same session.
 - A test shows that another profile cannot read a private conversation, and that a shared one is continued with the reader's own connection.
+- A test starts a design without a project, reloads and finds it again, and shows that another profile in the same browser does not and that nothing was uploaded to Projects before Save.
 - A test shows that a rebuilt design names the revision it was made from.
 - Review rejects modeling on the server, a second way to connect an AI provider, running code a model wrote, a tool only the agent has, and a CAD feature that requires Printers or Filament.
 
