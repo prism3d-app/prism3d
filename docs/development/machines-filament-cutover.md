@@ -56,8 +56,9 @@ broadcasts in process. The second PostgreSQL migrations replace the original
 `NOTIFY` helpers without changing the applied baselines.
 
 On `reset` or reconnect the browser refreshes that owner's data. This does
-not advance a backend checkpoint or replay a command. Shared routing and
-multi-module recovery remain separate work under [#590](https://github.com/prism3d-app/prism3d/issues/590).
+not advance a backend checkpoint or replay a command. The mounted Filament
+receiver uses [backend wake-ups](module-contracts.md#backend-wake-ups) independently
+of that browser stream.
 
 ## Acceptance scenarios
 

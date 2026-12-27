@@ -2,7 +2,7 @@
 
 mod database;
 
-use std::{env::VarError, net::SocketAddr, path::PathBuf, sync::Arc, time::Duration};
+use std::{env::VarError, net::SocketAddr, path::PathBuf, sync::Arc};
 
 use axum::Router;
 use prism3d_contracts::host::{
@@ -11,6 +11,7 @@ use prism3d_contracts::host::{
 };
 use prism3d_host::{
     HomeAssistantMonitor, Host, HostDatabaseConfig, HostPool, LocalIdentity, StartupError,
+    events::{Subscription, Wake},
     source_configuration::HostSourceConfiguration,
 };
 use prism3d_identity::{Provider, cookie::SessionKey, public_origin};
@@ -101,11 +102,8 @@ pub async fn mount(
     let catalog = catalog::load(&settings.catalog)?;
     let mut state =
         start_workers(settings, pool.into(), catalog, Some(ports.identity.clone())).await?;
-    state.machines = ports.machines.clone();
+    state.subscribe(ports.machines, ports.material_wakes);
     tokio::spawn(automatic::watch(state.pool.clone(), ports.sources.clone()));
-    if let Some(machines) = ports.machines {
-        tokio::spawn(catch_up(state.pool.clone(), machines, ports.material_wakes));
-    }
     let changes = state.changes.clone();
     let router = app(
         state,
@@ -116,21 +114,32 @@ pub async fn mount(
     Ok((router, changes))
 }
 
-async fn catch_up(pool: Pool, machines: Arc<Machines>, mut wakes: watch::Receiver<()>) {
-    let mut poll = tokio::time::interval(Duration::from_secs(2));
-    poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+impl AppState {
+    fn subscribe(&mut self, machines: Option<Arc<Machines>>, wakes: watch::Receiver<()>) {
+        if let Some(machines) = machines {
+            let mut workers = tokio::task::JoinSet::new();
+            workers.spawn(catch_up(
+                self.pool.clone(),
+                machines.clone(),
+                Subscription::materials(wakes),
+            ));
+            self.recovery = Some(Arc::new(workers));
+            self.machines = Some(machines);
+        }
+    }
+}
+
+async fn catch_up(pool: Pool, machines: Arc<Machines>, mut subscription: Subscription) {
     loop {
-        tokio::select! {
-            _ = poll.tick() => {},
-            wake = wakes.changed() => {
-                if wake.is_err() {
-                    // The release's producer stopped; keep checking the authoritative store.
-                    poll.tick().await;
-                }
-            }
+        let wake = tokio::select! {
+            () = pool.closed() => return,
+            wake = subscription.wake() => wake,
+        };
+        if wake == Wake::Disconnected {
+            tracing::warn!("Machines material notices stopped; continuing periodic recovery");
         }
         if let Err(error) = machines.catch_up(&pool).await {
-            tracing::warn!(%error, "Filament could not catch up to the Machines material history");
+            tracing::warn!(?wake, %error, "Filament could not catch up to the Machines material history");
         }
     }
 }
@@ -169,11 +178,8 @@ pub async fn start_fixture_with_machines(
     material_wakes: watch::Receiver<()>,
 ) -> Result<(TcpListener, Router), StartError> {
     let (listener, mut state) = prepare(settings).await?;
-    state.machines = machines.clone();
+    state.subscribe(machines, material_wakes);
     tokio::spawn(automatic::watch(state.pool.clone(), sources.clone()));
-    if let Some(machines) = machines {
-        tokio::spawn(catch_up(state.pool.clone(), machines, material_wakes));
-    }
     Ok((
         listener,
         app(state, &settings.web_root, Admission::Fixture, sources),
@@ -305,6 +311,7 @@ async fn start_workers(
         changes,
         tailscale,
         machines: None,
+        recovery: None,
         identity,
     })
 }

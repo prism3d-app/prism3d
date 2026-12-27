@@ -27,6 +27,7 @@ pub mod database;
 mod drying;
 mod ledger_failures;
 mod placement;
+mod routing;
 mod source;
 mod stock;
 mod usage_rules;

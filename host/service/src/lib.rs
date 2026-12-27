@@ -17,6 +17,7 @@ use tower_http::set_header::SetResponseHeaderLayer;
 
 pub mod admission;
 mod config;
+pub mod events;
 mod identity;
 mod pages;
 mod release;
