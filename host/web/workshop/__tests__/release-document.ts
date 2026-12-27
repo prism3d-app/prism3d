@@ -1,3 +1,4 @@
+import { runtimeFor, type Session } from "../../../../shared/web/src/runtime";
 import { initializeRelease } from "../../src/release/document";
 import { type ReleaseManifest, releaseManifestId } from "../../src/release-manifest";
 
@@ -14,4 +15,9 @@ export async function inComposition(assembly: ReleaseManifest, test: () => Promi
     script.textContent = previous;
     initializeRelease();
   }
+}
+
+/** Stand in for the shell's access check when a scenario places an element directly. */
+export function setReleaseSession(session: Session | null) {
+  runtimeFor(document).setSession(session);
 }

@@ -92,3 +92,29 @@ test("a publication failure leaves navigation available without probing its API"
   expect(screen.getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/library/discover");
   expect(api.requests).toEqual([]);
 });
+
+test("a detached page resumes its screen at the same address and follows an address that changed meanwhile", async () => {
+  const placements: string[] = [];
+  const api = projectsFixture(
+    {},
+    {
+      path: "/library",
+      placeElement: async (_, tag) => {
+        placements.push(tag);
+        return fakeModule(tag);
+      },
+    },
+  );
+  const page = api.mount("projects-page", element);
+  const parent = page.parentElement;
+  const heading = await screen.findByRole("heading", { name: "projects-library" });
+  page.remove();
+  parent?.append(page);
+  expect(heading.isConnected).toBe(true);
+  expect(placements).toEqual(["projects-library"]);
+  page.remove();
+  window.history.replaceState(null, "", "/workspace");
+  parent?.append(page);
+  await screen.findByRole("heading", { name: "projects-my-designs" });
+  expect(placements).toEqual(["projects-library", "projects-my-designs"]);
+});

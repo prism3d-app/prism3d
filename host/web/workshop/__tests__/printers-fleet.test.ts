@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { printerFixture } from "../../../../apps/printers/web/src/fleet-data/__tests__/printer-fixture";
-import { placePublished, setReleaseSession } from "../../src/release/document";
+import { placePublished } from "../../src/release/document";
 import { fakeApi } from "./fake-api";
+import { setReleaseSession } from "./release-document";
 
 const a = printerFixture({ id: "atlas", name: "Atlas", location: "Bench", bed_temp: 62 });
 const b = printerFixture({ id: "bench", name: "Bench", location: "Studio", job_state: "printing", job_progress: 0.41 });
