@@ -146,6 +146,28 @@ async fn an_untrusted_tls_broker_gets_no_login_or_topics() {
 }
 
 #[tokio::test]
+async fn a_stopped_worker_cannot_keep_serving_fresh_values() {
+    let device = Device::meter().await;
+    let mut updates = device.changes().await;
+    device
+        .adapter
+        .active
+        .read()
+        .await
+        .as_ref()
+        .unwrap()
+        .worker
+        .abort();
+    assert!(updates.changed().await.is_err());
+    assert_eq!(device.discover().await, Err(DeviceError::Unavailable));
+    assert_eq!(
+        device.hold(target(Capability::Power).endpoint).await.err(),
+        Some(DeviceError::Unavailable)
+    );
+    device.stop().await;
+}
+
+#[tokio::test]
 async fn retirement_waits_for_publication_without_stalling_new_measurements() {
     let device = Device::meter().await;
     let hold = device
@@ -277,11 +299,100 @@ async fn credential_changes_cannot_relabel_a_retained_reading_or_change_a_topic(
     .unwrap();
     other.version.revision = Uuid::from_u128(42).into();
     assert_eq!(change(other).await, Err(DeviceError::SourceChanged));
+    device.time.store(19, Ordering::SeqCst);
     device.replace(false).await;
+    device.time.store(21, Ordering::SeqCst);
     device.send(STATUS, &heartbeat(20, true), true).await;
     device.send(METER, &measurement(20, 42.0, "W"), true).await;
     assert_eq!(device.latest().await, None);
     device.event(Event::Reconnect).await;
     assert_eq!(device.latest().await.unwrap().evidence(), watts(0.0));
     device.stop().await;
+}
+
+#[tokio::test]
+async fn fresh_heartbeats_do_not_refresh_a_retained_sample() {
+    let device = Device::meter().await;
+    let original = device.latest().await.unwrap();
+    device.time.store(80, Ordering::SeqCst);
+    device.send(STATUS, &heartbeat(80, true), false).await;
+    device.time.store(110, Ordering::SeqCst);
+    device.send(METER, &measurement(20, 42.0, "W"), true).await;
+    let stale = device.latest().await.unwrap();
+    assert_eq!(stale, original);
+    assert_eq!(stale.freshness(at(110)), Freshness::Stale);
+    assert_eq!(
+        device.discover().await.unwrap().unwrap().targets().count(),
+        0
+    );
+    device
+        .send(METER, &measurement(110, 19.0, "W"), false)
+        .await;
+    let newer = device.latest().await.unwrap();
+    assert_ne!(newer.id(), original.id());
+    assert_eq!(newer.evidence(), watts(19.0));
+    device.stop().await;
+}
+
+#[tokio::test]
+async fn mapping_another_quantity_does_not_invent_a_live_reading() {
+    let broker = Broker::start().await;
+    let device = Mqtt {
+        now: Arc::new(|| at(30)),
+        ..Mqtt::default()
+    };
+    let power = mapping(METER, Capability::Power);
+    let total = mapping("shop/bench/total", Capability::Energy);
+    let ids = request(SCOPE, STATUS, vec![power, total]).unwrap();
+    device
+        .configure(None, ids, connection(&broker, PASSWORD))
+        .await
+        .unwrap();
+    let mut changes = device.active.read().await.as_ref().unwrap().live.clone();
+    let mut session = broker.accept_unacked().await;
+    assert_eq!(session.topics, [STATUS, METER, "shop/bench/total"]);
+    session.publish(STATUS, &heartbeat(20, true), true).await;
+    session
+        .publish(METER, &measurement(20, 42.0, "W"), true)
+        .await;
+    session.ack().await;
+    timeout(Duration::from_secs(5), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let catalog = device.discover().await.unwrap().unwrap();
+    assert_eq!(
+        catalog.targets().collect::<Vec<_>>(),
+        [target(Capability::Power)]
+    );
+    let energy = target(Capability::Energy).endpoint;
+    assert_eq!(device.hold(energy).await.unwrap().latest(), None);
+    session
+        .publish("shop/bench/total", &measurement(21, 1500.0, "Wh"), false)
+        .await;
+    timeout(Duration::from_secs(5), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let total = device.hold(energy).await.unwrap().latest().unwrap();
+    assert_eq!(
+        total.evidence(),
+        Evidence::Measurement {
+            unit: Unit::KilowattHours,
+            reading: Reading::Available {
+                value: Finite::new(1.5).unwrap(),
+                target: None,
+                quality: Quality::Measured
+            },
+        }
+    );
+    let power = device
+        .hold(target(Capability::Power).endpoint)
+        .await
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert_eq!(power.evidence(), watts(42.0));
+    device.disable(source()).await.unwrap();
+    session.assert_read_only().await;
 }

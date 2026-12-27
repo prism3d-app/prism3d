@@ -82,7 +82,7 @@ impl Mqtt {
                 .check_change(&next, old.address == connection.address)?;
             // A retained report already visible to the old credential must
             // not become new evidence under the replacement.
-            live.retire_through((self.now)());
+            live.retire_previous(&old.live.borrow(), (self.now)());
         }
         let registration = Arc::new(next);
         let address = connection.address;
@@ -124,7 +124,10 @@ impl Mqtt {
         let active = timeout(HOLD_WAIT, self.active.clone().read_owned())
             .await
             .or(Err(DeviceError::Unavailable))?;
-        if active.as_ref().is_some_and(|a| a.worker.is_finished()) {
+        if active
+            .as_ref()
+            .is_some_and(|a| a.live.has_changed().is_err())
+        {
             return Err(DeviceError::Unavailable);
         }
         Ok(active)

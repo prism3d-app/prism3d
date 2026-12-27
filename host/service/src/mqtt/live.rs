@@ -56,8 +56,20 @@ impl Live {
         }
     }
 
-    pub(super) fn retire_through(&mut self, now: DateTime<Utc>) {
-        self.retired = Some(now);
+    pub(super) fn retire_previous(&mut self, previous: &Self, now: DateTime<Utc>) {
+        // A backwards Host clock must not make a previously accepted
+        // timestamp eligible again, even after successive rotations.
+        let last = previous
+            .slots
+            .values()
+            .filter_map(|slot| slot.current.latest())
+            .map(|sample| sample.observed_at())
+            .max();
+        self.retired = Some(now)
+            .max(previous.retired)
+            .max(previous.outage)
+            .max(previous.online)
+            .max(last);
     }
 
     pub(super) fn connect(
@@ -151,10 +163,9 @@ impl Live {
             return Err(DeviceError::Ambiguous);
         }
         let latest = slot.current.latest();
-        let gap = self.outage.max(self.expired(now));
-        let online = self.connected
-            && self.online.is_some_and(|at| at <= now)
-            && self.expired(now).is_none();
+        let expired = self.expired(now);
+        let gap = self.outage.max(expired);
+        let online = self.connected && self.online.is_some_and(|at| at <= now) && expired.is_none();
         if online
             && let Some(sample) = latest
             && gap.is_none_or(|at| sample.observed_at() > at)

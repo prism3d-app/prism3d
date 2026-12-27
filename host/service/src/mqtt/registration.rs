@@ -60,6 +60,21 @@ impl Registration {
         }
         let prefix = format!("{scope}/");
         check_topic(&prefix, &availability)?;
+        let channels = Self::routes(device, &prefix, &availability, mappings)?;
+        Ok(Self {
+            version,
+            generation,
+            availability,
+            channels,
+        })
+    }
+
+    fn routes(
+        device: DeviceId,
+        prefix: &str,
+        availability: &str,
+        mappings: Vec<Mapping>,
+    ) -> Result<BTreeMap<String, Channel>, DeviceError> {
         let mut channels = BTreeMap::new();
         let mut seen = HashSet::new();
         for Mapping {
@@ -68,7 +83,7 @@ impl Registration {
             topic,
         } in mappings
         {
-            check_topic(&prefix, &topic)?;
+            check_topic(prefix, &topic)?;
             if capability == Capability::Switch || Uuid::from(id).is_nil() {
                 return Err(DeviceError::Unsupported);
             }
@@ -84,12 +99,7 @@ impl Registration {
                 return Err(DeviceError::Ambiguous);
             }
         }
-        Ok(Self {
-            version,
-            generation,
-            availability,
-            channels,
-        })
+        Ok(channels)
     }
 
     pub(super) fn target(&self, channel: Channel) -> Target {
