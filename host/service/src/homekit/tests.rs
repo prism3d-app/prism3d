@@ -47,7 +47,7 @@ fn database(services: Vec<Value>) -> Value {
     json!({"accessories":[{"aid":1,"services":services}]})
 }
 
-fn temperature() -> Value {
+pub(super) fn temperature() -> Value {
     json!({"iid":4,"type":"8A","characteristics":[
         {"iid":5,"type":"11","format":"float","perms":["pr","ev"],"unit":"celsius","value":21.5}
     ]})
@@ -70,14 +70,14 @@ fn measurement(unit: Unit, value: f64) -> Evidence {
     }
 }
 
-struct Device {
+pub(super) struct Device {
     accessory: Accessory,
-    adapter: HomeKit,
+    pub(super) adapter: HomeKit,
     time: Arc<AtomicI64>,
 }
 
 impl Device {
-    async fn new(services: Vec<Value>) -> Self {
+    pub(super) async fn new(services: Vec<Value>) -> Self {
         let accessory = Accessory::new(database(services)).await;
         let sealed = admin()
             .pair(registration(), accessory.connection, PIN, &key())
@@ -95,7 +95,7 @@ impl Device {
         }
     }
 
-    async fn poll(&self, second: i64) -> Poll {
+    pub(super) async fn poll(&self, second: i64) -> Poll {
         self.time.store(second, Ordering::SeqCst);
         self.adapter.poll().await.unwrap()
     }

@@ -99,3 +99,19 @@ impl Provider for Publication<'_> {
         self.0.reserve(endpoint, Some(self.1))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::homekit::tests::{Device, temperature};
+
+    #[tokio::test]
+    async fn publication_cannot_probe_the_accessory_or_discover_bindable_targets() {
+        let device = Device::new(vec![temperature()]).await;
+        let sample = device.poll(20).await.samples[0];
+        let restricted = Publication(&device.adapter, sample);
+        assert_eq!(restricted.discover().await, Err(DeviceError::Unsupported));
+        // Discovery through the live provider remains a separate fresh poll.
+        assert_eq!(device.discover().await, Err(DeviceError::NotFresh));
+    }
+}
