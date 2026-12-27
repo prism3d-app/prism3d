@@ -30,15 +30,14 @@ Chosen option: "SQLx migrations: ordered SQL files, applied by the server before
 
 **One database per data owner.** Each [backend data owner](0010-running-services.md#storage-and-events) is the only writer of its rows. Settings owns no database.
 
-The rule and execution owner for [Automations](0010-running-services.md#user-defined-automations) is settled under #587; it follows these ownership and migration rules.
-
-- The host owns profiles, sign-in, grants and shared configuration.
+- The host owns profiles, sign-in, grants and shared configuration, including [device connections and notification destinations](0011-settings.md#device-providers).
 - [Storage](0029-managed-storage.md) owns the location registry, encrypted storage credentials, object references and quota accounting. It does not own another module's schema or business records.
 - [Observations](0013-sampled-readings.md) owns one time-series database per installation. Only it migrates measurement history, regardless of how many apps use it.
 - [Machines](0010-running-services.md#machines-and-capabilities) owns equipment identity, capabilities, observed jobs and job events.
 - Filament owns places, spools, drying entries and detector progress.
 - Projects owns logical files, revisions, manifests and their bindings to stored content.
 - Production owns plate requests, the queue, job reservations and dispatch instructions.
+- [Automations](0010-running-services.md#user-defined-automations) owns rule revisions, execution authority references, input checkpoints, timers, runs and action outcomes. Its SQLite and Postgres migrations ship together from the first version, identical across the releases that include it.
 
 - There is no shared schema. No foreign key, join, query or migration names another app's table. A link to another app's record is stored as its id, and an app tolerates an id whose record the other app no longer has.
 - What an app needs from another comes through that app's published contract ([ADR 0021](0021-public-filament-api.md)), and events between them travel as [ADR 0010](0010-running-services.md#events-between-apps) records.

@@ -52,7 +52,7 @@ apps/
   filament/     service/   web/
   projects/     service/   web/
   production/   service/   web/
-  automations/             web/
+  automations/  service/   web/
   settings/                web/
 host/           service/   web/      sign-in, configuration, the shell
 observations/   service/             workshop time series
