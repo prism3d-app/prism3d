@@ -48,6 +48,7 @@ fn registration() -> Registration {
         generation: Uuid::from_u128(3).into(),
         device: Uuid::from_u128(4).into(),
         channel: Uuid::from_u128(5).into(),
+        enrolled: Enrolled::default(),
     }
 }
 
@@ -171,6 +172,20 @@ impl Plug {
     async fn outlet() -> Self {
         Self::start(Access::DedicatedOutlet, report(42.0)).await
     }
+
+    async fn restart(&mut self) {
+        let mut saved = self.adapter.registration().await.unwrap();
+        let roles = serde_json::to_vec(&saved.enrolled).unwrap();
+        saved.enrolled = serde_json::from_slice(&roles).unwrap();
+        self.adapter = Tasmota::new(
+            saved,
+            Connection::loopback(self.port, MAC, Some(PASSWORD.into())),
+            Access::DedicatedOutlet,
+        )
+        .unwrap();
+        let clock = self.time.clone();
+        self.adapter.state.lock().await.now = Arc::new(move || at(clock.load(Ordering::SeqCst)));
+    }
 }
 
 impl Provider for Plug {
@@ -190,11 +205,12 @@ impl Fixture for Plug {
                 self.peer.lock().unwrap().status["StatusSTS"]["POWER1"] = json!("ON");
             }
             Event::RotateCredentials | Event::ReplaceGeneration => {
-                let mut ids = self.adapter.state.lock().await.registration;
+                let mut ids = self.adapter.registration().await.unwrap();
                 let old = ids.version;
                 ids.version.revision = Uuid::new_v4().into();
                 if matches!(event, Event::ReplaceGeneration) {
                     ids.generation = Uuid::new_v4().into();
+                    ids.enrolled = Enrolled::default();
                 }
                 self.peer.lock().unwrap().password = Some("changed");
                 self.adapter
@@ -242,6 +258,102 @@ impl Fixture for Plug {
             .iter()
             .map(|&state| (target(Capability::Switch), state))
             .collect()
+    }
+}
+
+#[tokio::test]
+async fn restart_offline_preserves_enrolled_roles_but_not_the_last_switch_state() {
+    let mut plug = Plug::outlet().await;
+    plug.answer(30, Value::Null);
+    plug.restart().await;
+    let w = Workshop::new(plug, assignment(Capability::Switch));
+    let poll = w.fixture.adapter.poll().await.unwrap();
+    assert_eq!(poll.status(), Err(DeviceError::Unavailable));
+    assert_eq!(poll.samples().len(), 2);
+    assert_eq!(
+        w.read().await.unwrap().unwrap().sample.evidence(),
+        Evidence::Switch(None)
+    );
+    let relay = target(Capability::Switch);
+    assert_eq!(w.switch(&w.admin, relay).await, Err(DeviceError::NotFresh));
+    assert_eq!(w.fixture.sent(), []);
+    let source = w
+        .fixture
+        .hold(target(Capability::Power).endpoint)
+        .await
+        .unwrap();
+    let (hold, scope, _) = dryer(10);
+    assert_eq!(
+        poll.dryer_input(&*source, &hold, scope).unwrap().power(),
+        PowerReading::Unavailable
+    );
+    drop(source);
+    w.fixture.event(Event::Reconnect).await;
+    assert_eq!(w.read().await.unwrap().unwrap().freshness, Freshness::Fresh);
+}
+
+#[tokio::test]
+async fn an_enrolled_counter_missing_since_restart_is_unavailable_not_removed() {
+    let mut initial = report(42.0);
+    initial["StatusSNS"]["ENERGY"]["Total"] = json!(12.0);
+    let mut plug = Plug::start(Access::DedicatedOutlet, initial).await;
+    plug.answer(30, report(70.0));
+    plug.restart().await;
+    let w = Workshop::new(plug, assignment(Capability::Energy));
+    let catalog = w.fixture.discover().await.unwrap().unwrap();
+    assert!(!catalog.targets().any(|t| t == target(Capability::Energy)));
+    let live = w.read().await.unwrap().unwrap();
+    assert_eq!(live.freshness, Freshness::Unavailable);
+    assert_eq!(
+        live.sample.evidence(),
+        Evidence::Measurement {
+            unit: Unit::KilowattHours,
+            reading: Reading::Unavailable,
+        }
+    );
+}
+
+#[tokio::test]
+async fn a_replacement_starts_with_its_own_enrollment_and_never_inherits_a_relay() {
+    let plug = Plug::outlet().await;
+    let saved = plug.adapter.registration().await.unwrap();
+    assert!(matches!(
+        Tasmota::new(
+            saved,
+            Connection::loopback(plug.port, MAC, None),
+            Access::Monitor
+        ),
+        Err(DeviceError::Forbidden)
+    ));
+    let mut ids = saved;
+    ids.generation = Uuid::from_u128(222).into();
+    ids.version.revision = Uuid::from_u128(333).into();
+    ids.enrolled = Plug::meter()
+        .await
+        .adapter
+        .registration()
+        .await
+        .unwrap()
+        .enrolled;
+    let connection = Connection::loopback(plug.port, MAC, Some(PASSWORD.into()));
+    plug.adapter
+        .replace(saved.version, ids, connection)
+        .await
+        .unwrap();
+    plug.answer(30, Value::Null);
+    let poll = plug.adapter.poll().await.unwrap();
+    assert_eq!(poll.samples().len(), 1);
+    let power = ids.target(Capability::Power);
+    assert_eq!(poll.samples()[0].target(), power);
+    assert_eq!(poll.samples()[0].freshness(at(30)), Freshness::Unavailable);
+    for missing in [
+        saved.target(Capability::Power),
+        ids.target(Capability::Switch),
+    ] {
+        assert!(matches!(
+            plug.hold(missing.endpoint).await,
+            Err(DeviceError::SourceChanged)
+        ));
     }
 }
 
@@ -351,6 +463,10 @@ async fn an_ambiguous_device_stays_blocked_even_if_the_next_reply_looks_valid() 
     w.fixture.answer(22, report(42.0));
     assert_eq!(w.fixture.discover().await, Err(DeviceError::Ambiguous));
     assert_eq!(
+        w.fixture.adapter.registration().await,
+        Err(DeviceError::Ambiguous)
+    );
+    assert_eq!(
         w.switch(&w.admin, target(Capability::Switch)).await,
         Err(DeviceError::Ambiguous)
     );
@@ -381,7 +497,7 @@ async fn invalid_and_redirected_responses_do_not_grant_control_or_repeat_old_wat
 #[tokio::test]
 async fn a_hold_excludes_rotation_and_old_or_retargeted_edits_fail_closed() {
     let plug = Plug::outlet().await;
-    let mut next = registration();
+    let mut next = plug.adapter.registration().await.unwrap();
     next.version.revision = Uuid::from_u128(30).into();
     let connection = || Connection::loopback(plug.port, MAC, Some("changed".into()));
     let hold = plug.hold(target(Capability::Power).endpoint).await.unwrap();

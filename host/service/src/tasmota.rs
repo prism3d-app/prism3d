@@ -32,9 +32,38 @@ pub struct Registration {
     pub generation: SourceGeneration,
     pub device: DeviceId,
     pub channel: ChannelId,
+    /// Persist this alongside the IDs, never a live value or freshness deadline.
+    pub enrolled: Enrolled,
+}
+
+/// Verified roles for one generation. Start a new, unprobed device with
+/// `Enrolled::default()`. Only the trusted Host may restore this record.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Enrolled {
+    power: bool,
+    energy: bool,
+    relay: bool,
 }
 
 impl Registration {
+    fn slots(self, purpose: Access) -> Result<HashMap<Capability, Current>, DeviceError> {
+        if self.enrolled.relay && purpose != Access::DedicatedOutlet {
+            return Err(DeviceError::Forbidden);
+        }
+        let mut slots = HashMap::new();
+        for (kind, enrolled) in [
+            (Capability::Power, self.enrolled.power),
+            (Capability::Energy, self.enrolled.energy),
+            (Capability::Switch, self.enrolled.relay),
+        ] {
+            if enrolled {
+                slots.insert(kind, Current::new(self.target(kind)));
+            }
+        }
+        Ok(slots)
+    }
+
     fn target(self, capability: Capability) -> Target {
         Target {
             endpoint: Endpoint {
@@ -100,7 +129,7 @@ impl Tasmota {
                 connection,
                 purpose,
                 now: Arc::new(Utc::now),
-                slots: HashMap::new(),
+                slots: registration.slots(purpose)?,
                 blocked: None,
             })),
         })
@@ -113,6 +142,19 @@ impl Tasmota {
         tokio::time::timeout(WAIT, self.state.clone().lock_owned())
             .await
             .or(Err(DeviceError::Unavailable))
+    }
+
+    /// Capture the registration to save with the Host connection before
+    /// admitting a binding. Keep previously verified roles during outages.
+    ///
+    /// # Errors
+    /// Refuses a quarantined connection or an unavailable source fence.
+    pub async fn registration(&self) -> Result<Registration, DeviceError> {
+        let state = self.lock().await?;
+        if let Some(error) = state.blocked {
+            return Err(error);
+        }
+        Ok(state.enrollment())
     }
 
     /// Apply a verified Host change through the same fence as `hold`.
@@ -134,12 +176,13 @@ impl Tasmota {
             return Err(DeviceError::SourceChanged);
         }
         state.purpose.check(&connection)?;
+        let slots = next.slots(state.purpose)?;
         if next.generation == old.generation {
-            state.rotate(next, &connection)?;
+            state.check_rotation(next, &connection)?;
         } else {
-            state.slots.clear();
             state.blocked = None;
         }
+        state.slots = slots;
         state.registration = next;
         state.connection = connection;
         Ok(())
@@ -194,15 +237,27 @@ impl Provider for Tasmota {
 }
 
 impl State {
-    fn rotate(&mut self, next: Registration, connection: &Connection) -> Result<(), DeviceError> {
+    fn enrollment(&self) -> Registration {
+        Registration {
+            enrolled: Enrolled {
+                power: self.slots.contains_key(&Capability::Power),
+                energy: self.slots.contains_key(&Capability::Energy),
+                relay: self.slots.contains_key(&Capability::Switch),
+            },
+            ..self.registration
+        }
+    }
+
+    fn check_rotation(
+        &self,
+        next: Registration,
+        connection: &Connection,
+    ) -> Result<(), DeviceError> {
         // Within a generation only the credential revision may change.
-        let mut rotated = self.registration;
+        let mut rotated = self.enrollment();
         rotated.version.revision = next.version.revision;
         if rotated != next || !connection.same_device(&self.connection) {
             return Err(DeviceError::SourceChanged);
-        }
-        for (&kind, slot) in &mut self.slots {
-            *slot = Current::new(next.target(kind));
         }
         Ok(())
     }

@@ -37,8 +37,17 @@ and [Machines](https://github.com/prism3d-app/prism3d/issues/593) own the bindin
 Keep one `Tasmota` per configured connection. Construction does no network
 I/O. Host supplies `Connection::new` and the persisted `Registration`
 (source and configuration revision, device generation, opaque device and
-physical channel IDs). Share the instance through `bind_devices`, not
-the connection details. Omit the adapter when unconfigured.
+physical channel IDs, and enrolled roles). Share the instance through
+`bind_devices`, not the connection details. Omit the adapter when unconfigured.
+
+Start an unprobed device with `Enrolled::default()`. After verified discovery,
+persist `Tasmota::registration()` under the Host configuration fence before
+accepting a binding. Store the serialized `enrolled` field alongside the IDs.
+Restore those roles on startup, not the last values or their freshness.
+An unreachable plug or missing counter then yields an explicit outage for
+each affected binding, not a change of identity. Discovery only offers fresh
+roles. A replacement starts with its **own** enrollment; never copy the old
+device's role set to a new generation.
 
 Use `replace` with the expected version under the Host configuration fence.
 Issue a never-reused revision for every change. Credential rotation on the
