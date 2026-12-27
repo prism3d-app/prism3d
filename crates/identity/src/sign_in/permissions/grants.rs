@@ -68,7 +68,9 @@ pub async fn change(
     let caller = session::current_session(state, headers)
         .await
         .ok_or(Error::Denied)?;
-    let _fence = state.grant_fences.changing(target).await;
+    let _fence = super::reserve_grant_change(state, &caller, target)
+        .await?
+        .ok_or(Error::Denied)?;
     let mut tx = state.pool.begin().await?;
     let roster = locked_roster(tx.engine());
     query_tx!(&mut tx, roster, query_with, execute)?;

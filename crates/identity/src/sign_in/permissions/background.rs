@@ -18,6 +18,14 @@ use crate::{Host, database::lock};
 pub struct GrantFences(Arc<Mutex<HashMap<Uuid, Weak<RwLock<()>>>>>);
 
 impl GrantFences {
+    /// While a test holds a reader, a second reader can only be refused
+    /// when a writer has reached the queue for this exact profile.
+    #[cfg(feature = "grant-fixture")]
+    #[must_use]
+    pub fn change_pending(&self, id: Uuid) -> bool {
+        self.profile(id).try_read().is_err()
+    }
+
     fn profile(&self, id: Uuid) -> Arc<RwLock<()>> {
         let mut entries = self
             .0

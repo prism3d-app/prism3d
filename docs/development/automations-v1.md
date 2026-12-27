@@ -89,8 +89,11 @@ substituted.
 
 Use **one local sign-in Host** for the installation and clone it for every
 route and adapter. Its per-profile lock orders a run against People edits,
-profile removal and passkey recovery. Grant writers wait before reserving
-SQL. Background admission checks the committed profile under a short SQL
+profile removal and passkey recovery. Check Admin permission **before**
+queuing a People edit or removal: a queued writer blocks later runs for
+that profile. Wait without reserving SQL, then recheck the original
+session and Admin grant in the mutation transaction. Background admission
+checks the committed profile under a short SQL
 fence, then releases the connection before reading a feed or delivering.
 The profile lock remains through the attempt and settlement, so Host can
 write a receipt even on SQLite. Do not run overlapping Host processes or

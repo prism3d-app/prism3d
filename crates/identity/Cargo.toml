@@ -9,6 +9,8 @@ description = "Identity shared by Prism3D and standalone applications."
 [features]
 # The Filament service's tests run a disposable Supervisor on loopback.
 ingress-fixture = []
+# Release tests observe a queued grant writer without relying on sleeps.
+grant-fixture = []
 
 [dependencies]
 aes-gcm = "0.11"

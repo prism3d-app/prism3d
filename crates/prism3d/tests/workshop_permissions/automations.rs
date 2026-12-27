@@ -29,6 +29,9 @@ use uuid::Uuid;
 
 use super::{ada_in, common, grace_joins, headers, login, permissions};
 
+#[path = "grant_writes.rs"]
+mod grant_writes;
+
 const RULE: Rule = Rule {
     mode: Mode::Enabled,
     trigger: Trigger::Job {

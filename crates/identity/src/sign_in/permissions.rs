@@ -273,6 +273,23 @@ pub async fn read_session_access(
     Ok(access)
 }
 
+/// A queued writer blocks later background readers. Only an authenticated
+/// Admin may join that queue. Release the read snapshot before waiting and
+/// recheck the same session in the mutation transaction after acquisition.
+pub(super) async fn reserve_grant_change(
+    state: &AppState,
+    caller: &Session,
+    target: Uuid,
+) -> sqlx::Result<Option<tokio::sync::OwnedRwLockWriteGuard<()>>> {
+    if !read_session_access(&state.pool, caller)
+        .await?
+        .is_some_and(|access| access.allows(Action::Administer))
+    {
+        return Ok(None);
+    }
+    Ok(Some(state.grant_fences.changing(target).await))
+}
+
 async fn check_grant(
     mut db: Read<'_, '_>,
     caller: &Session,

@@ -23,6 +23,15 @@ const WAIT: Duration = Duration::from_secs(5);
 // Allow for bounded preparation and the separate owner database commit.
 const MARGIN: Duration = Duration::from_secs(60);
 
+// A session that expires exactly at the deadline cannot cover the commit.
+fn require_margin(expires: u64, now: chrono::DateTime<chrono::Utc>) -> Result<(), Error> {
+    let through = u64::try_from((now + MARGIN).timestamp()).or(Err(Problem::Unavailable))?;
+    if expires <= through {
+        return Err(Error::Forbidden);
+    }
+    Ok(())
+}
+
 /// Local sign-in only. Never substitute cached Supervisor membership for
 /// an independently revocable Host grant.
 pub struct LocalAutomationPermissions {
@@ -68,11 +77,7 @@ impl LocalAutomationPermissions {
             .await
             .map_err(unavailable)?
             .ok_or(Error::Forbidden)?;
-        let through = u64::try_from((chrono::Utc::now() + MARGIN).timestamp())
-            .or(Err(Problem::Unavailable))?;
-        if session.exp <= through {
-            return Err(Error::Forbidden);
-        }
+        require_margin(session.exp, chrono::Utc::now())?;
         let profile = Profile(session.profile_id);
         Ok(AdminHold::from_guard(
             profile,
@@ -120,4 +125,12 @@ impl Permissions for LocalAutomationPermissions {
 fn unavailable(error: sqlx::Error) -> Error {
     tracing::warn!(code = ?error.as_database_error().and_then(sqlx::error::DatabaseError::code), "cannot verify automation grant");
     Problem::Unavailable.into()
+}
+
+#[test]
+fn the_session_must_outlive_the_entire_rule_edit_margin() {
+    let now = chrono::DateTime::UNIX_EPOCH;
+    assert_eq!(require_margin(30, now), Err(Error::Forbidden));
+    assert_eq!(require_margin(60, now), Err(Error::Forbidden));
+    assert_eq!(require_margin(61, now), Ok(()));
 }

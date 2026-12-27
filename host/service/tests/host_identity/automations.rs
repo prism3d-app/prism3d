@@ -116,31 +116,6 @@ async fn a_missing_suspended_or_demoted_profile_cannot_supply_a_background_grant
 }
 
 #[tokio::test]
-async fn a_nearly_expired_session_cannot_reserve_a_rule_edit() {
-    use prism3d_identity::{cookie::Session, cookie_headers::SESSION_COOKIE};
-    let db = database().await;
-    let identity = administrator(&db.pool).await;
-    let (grant, port) = bind(&identity, history());
-    let session = Session {
-        way: Way::Passkey(PASSKEY),
-        profile_id: PROFILE,
-        version: VERSION,
-        exp: u64::try_from(chrono::Utc::now().timestamp()).unwrap() + 30,
-    };
-    let cookie = session.sealed(&support::config().session_key);
-    let mut headers = HeaderMap::new();
-    headers.insert(
-        axum::http::header::COOKIE,
-        format!("{SESSION_COOKIE}={cookie}").parse().unwrap(),
-    );
-    let caller = verified_caller(&identity, &headers).await;
-    assert_eq!(
-        port.administer(&grant, &caller).await.err(),
-        Some(Error::Forbidden)
-    );
-}
-
-#[tokio::test]
 async fn restart_uses_the_exact_enablement_never_a_browser_session_or_another_history() {
     let db = database().await;
     let identity = administrator(&db.pool).await;

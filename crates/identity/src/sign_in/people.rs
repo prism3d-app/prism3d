@@ -273,7 +273,10 @@ async fn remove_profile(
 ) -> ApiResult<StatusCode> {
     let caller = someone(&state, &headers).await?;
     let passkeys = super::relying_party::relying_party(&state).is_some();
-    let _fence = state.grant_fences.changing(id).await;
+    let _fence = permissions::reserve_grant_change(&state, &caller, id)
+        .await
+        .map_err(internal("authorize profile removal"))?
+        .ok_or(GONE)?;
     match remove(
         &state.pool,
         &issuers(&state.providers),
