@@ -49,7 +49,7 @@ export function readShape<S extends Shape>(value: unknown, shape: S): Read<S> {
   for (const [field, check] of Object.entries(shape)) {
     const given = Object.hasOwn(value, field) ? value[field] : undefined;
     if (!check(given)) return { ok: false, field };
-    read[field] = given;
+    if (given !== undefined) read[field] = given;
   }
   // Each field was just checked by the function its type comes from.
   return { ok: true, value: read as Values<S> };

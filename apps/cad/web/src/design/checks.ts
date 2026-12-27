@@ -1,7 +1,7 @@
 import type { Design, Step } from "./design";
 import { evaluate, type FormulaProblem, type Values } from "./formula/evaluate";
 import { parameterValues } from "./formula/parameters";
-import { type Reference, sourceOf } from "./references";
+import { type Reference, sourcesOf } from "./references";
 import type { StepTypes } from "./step-types";
 
 /** Where a formula cannot be worked out. */
@@ -37,10 +37,7 @@ export function badFormula({ parameters, steps }: Design, types: StepTypes): Bad
 export function brokenSteps(steps: readonly Step[], types: StepTypes): ReadonlySet<string> {
   const made = new Set<string>();
   const broken = new Set<string>();
-  const missing = (reference: Reference) => {
-    const source = sourceOf(reference);
-    return source !== undefined && !made.has(source);
-  };
+  const missing = (reference: Reference) => sourcesOf(reference).some((source) => !made.has(source));
   for (const step of steps) {
     if (!step.enabled) continue;
     if (types.leaves(step).some((leaf) => leaf.kind === "reference" && missing(leaf.reference))) broken.add(step.id);
