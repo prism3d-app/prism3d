@@ -2,6 +2,8 @@
 //! A stale or cancelled writer cannot apply old in-memory sampling progress.
 
 mod codec;
+#[cfg(test)]
+mod tests;
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::{
@@ -19,8 +21,22 @@ use crate::{
     capture::{Receipt, Selection},
 };
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Epoch(i64);
+
+/// Set only after all statements have succeeded, before awaiting COMMIT.
+/// Never keep an all-off input, even in the in-memory recovery slot.
+#[derive(Clone, Copy)]
+pub(crate) enum Pending {
+    Control,
+    Receipt(Observation),
+}
+
+pub(crate) enum Recovery {
+    RolledBack,
+    Recorded(Epoch),
+    Reload(Box<Saved>),
+}
 
 pub(crate) struct Saved {
     pub epoch: Epoch,
@@ -90,19 +106,60 @@ async fn claim(
     Ok(Epoch(next))
 }
 
+async fn load(tx: &mut Transaction, lock: bool) -> Result<Saved, Failure> {
+    let mut query = Query::select()
+        .columns(["epoch", "configuration", "applied_seconds", "applied_nanos"])
+        .from(POLICY)
+        .and_where(Expr::col("singleton").eq(1))
+        .take();
+    if lock && matches!(tx, Transaction::Postgres(_)) {
+        query.lock_exclusive();
+    }
+    let row: Policy = with_backend!(tx, |conn, builder| {
+        fetch!(*conn, builder, query, fetch_one)
+    });
+    Ok(row.decode()?)
+}
+
 impl Store {
     pub(crate) async fn policy(&self) -> Result<Saved, Failure> {
-        let query = Query::select()
-            .columns(["epoch", "configuration", "applied_seconds", "applied_nanos"])
-            .from(POLICY)
-            .and_where(Expr::col("singleton").eq(1))
-            .take();
         let mut tx = self.begin(Mode::Read).await?;
-        let row: Policy = with_backend!(&mut tx, |conn, builder| {
-            fetch!(*conn, builder, query, fetch_one)
-        });
+        let saved = load(&mut tx, false).await?;
         tx.commit().await?;
-        Ok(row.decode()?)
+        Ok(saved)
+    }
+
+    /// Serialize with the possibly still-running commit. Only an exact
+    /// immutable receipt at the very next epoch can advance a live sampler.
+    pub(crate) async fn recover(
+        &self,
+        expected: Epoch,
+        pending: Pending,
+        binding: Option<GraphBinding>,
+    ) -> Result<Recovery, Error> {
+        let mut tx = self.begin(Mode::Write).await?;
+        let saved = load(&mut tx, true).await?;
+        if saved.epoch.0 < expected.0 {
+            return Err(WriteError::IdentityUnverifiable.into());
+        }
+        if saved.epoch == expected {
+            return Ok(Recovery::RolledBack);
+        }
+        if let Pending::Receipt(input) = pending
+            && let Some(binding) = binding
+            && binding.series == input.series
+            && expected.0.checked_add(1) == Some(saved.epoch.0)
+            && write::lock_generation(&mut tx, input.series)
+                .await?
+                .is_some_and(|s| s.active)
+            && retention::registered(&mut tx, binding).await?
+            && write::retry(&mut tx, input).await?.is_some()
+        {
+            return Ok(Recovery::Recorded(saved.epoch));
+        }
+        // Lost control reply or a different writer: never transplant live
+        // grants onto unverified settings. Require a fresh registration.
+        Ok(Recovery::Reload(Box::new(saved)))
     }
 
     pub(crate) async fn control(
@@ -110,6 +167,7 @@ impl Store {
         expected: Epoch,
         edit: Option<(&Configuration, DateTime<Utc>)>,
         windows: &[Window],
+        pending: &mut Option<Pending>,
     ) -> Result<Epoch, Error> {
         let mut tx = self.begin(Mode::Write).await?;
         let next = claim(&mut tx, expected, edit).await?;
@@ -120,7 +178,7 @@ impl Store {
             }
             coverage::record(&mut tx, window).await?;
         }
-        tx.commit().await?;
+        commit(tx, pending, Pending::Control).await?;
         Ok(next)
     }
 
@@ -129,6 +187,7 @@ impl Store {
         expected: Epoch,
         input: Observation,
         selected: &Selection,
+        pending: &mut Option<Pending>,
     ) -> Result<(Epoch, Receipt), Error> {
         let mut tx = self.begin(Mode::Write).await?;
         let next = claim(&mut tx, expected, None).await?;
@@ -142,7 +201,25 @@ impl Store {
             return Ok((expected, Receipt::Transient));
         }
         write::append(&mut tx, input, selected).await?;
-        tx.commit().await?;
+        commit(tx, pending, Pending::Receipt(input)).await?;
         Ok((next, Receipt::Committed))
     }
+}
+
+async fn commit(
+    tx: Transaction,
+    pending: &mut Option<Pending>,
+    change: Pending,
+) -> Result<(), Error> {
+    *pending = Some(change);
+    #[cfg(test)]
+    if let Ok(committed) = tests::LOST_REPLY.try_with(|value| *value) {
+        if committed {
+            tx.commit().await?;
+        }
+        return Err(sqlx::Error::Protocol("lost commit reply".into()).into());
+    }
+    tx.commit().await?;
+    *pending = None;
+    Ok(())
 }

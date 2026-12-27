@@ -4,6 +4,7 @@
 mod recorder;
 mod stream;
 
+pub(crate) use recorder::Recovered;
 pub use recorder::{CaptureError, Receipt, Recorder};
 
 use std::{collections::HashMap, num::NonZeroU16, sync::Arc};

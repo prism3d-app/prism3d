@@ -7,7 +7,9 @@ use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::identity_v1::{Caller, Identity},
     observations::{
-        capture_v1::{Consumer, PURPOSES, Phase, PolicyError, Revision, Sampling, Settings},
+        capture_v1::{
+            Consumer, PURPOSES, Phase, PolicyError, Purpose, Revision, Sampling, Settings,
+        },
         measurements_v1::{Observation, ProducerGrant, ReadError, Series, WriteError},
     },
 };
@@ -18,7 +20,7 @@ use crate::{
     Observations,
     store::{
         Store,
-        policy::{Epoch, Window},
+        policy::{Epoch, Pending, Recovery, Window},
     },
 };
 
@@ -48,7 +50,14 @@ pub struct Recorder {
     capture: Capture,
     store: Store,
     epoch: Epoch,
+    pending: Option<Pending>,
     notices: broadcast::Sender<Series>,
+}
+
+pub(crate) enum Recovered {
+    Unchanged,
+    Graph(Series),
+    Rebind,
 }
 
 impl Observations {
@@ -73,6 +82,7 @@ impl Observations {
             capture,
             store: self.store.clone(),
             epoch: saved.epoch,
+            pending: None,
             notices: self.notices.clone(),
         })
     }
@@ -113,6 +123,54 @@ impl Capture {
 }
 
 impl Recorder {
+    /// Printer sessions share one recorder. Finish an interrupted commit
+    /// before the next printer, an edit or retirement uses its epoch.
+    pub(crate) async fn recover(&mut self) -> Result<Recovered, WriteError> {
+        let Some(pending) = self.pending else {
+            return Ok(Recovered::Unchanged);
+        };
+        let binding = match pending {
+            Pending::Control => None,
+            Pending::Receipt(input) => self.capture.streams.get(&input.series).and_then(|stream| {
+                match stream.consumers.as_ref() {
+                    [only] if only.scope.contains(input.observed_at) => Some(only.scope.into()),
+                    _ => None,
+                }
+            }),
+        };
+        let result = match self.store.recover(self.epoch, pending, binding).await? {
+            Recovery::RolledBack => Recovered::Unchanged,
+            Recovery::Recorded(epoch) => {
+                let Pending::Receipt(input) = pending else {
+                    return Err(WriteError::Unavailable);
+                };
+                let stream = self
+                    .capture
+                    .streams
+                    .get_mut(&input.series)
+                    .ok_or(WriteError::Forbidden)?;
+                let selected = stream.select(input, self.capture.buffer_limit);
+                self.epoch = epoch;
+                let _ = self.notices.send(input.series);
+                if selected.contains(&Purpose::History) {
+                    Recovered::Graph(input.series)
+                } else {
+                    Recovered::Unchanged
+                }
+            }
+            Recovery::Reload(saved) => {
+                self.capture =
+                    Capture::new(self.capture.identity.clone(), self.capture.buffer_limit);
+                self.capture.settings.configuration = saved.configuration;
+                self.capture.applied_at = saved.applied;
+                self.epoch = saved.epoch;
+                Recovered::Rebind
+            }
+        };
+        self.pending = None;
+        Ok(result)
+    }
+
     /// Read settings, preview and inspect this recorder's current windows.
     /// An edit must still pass authorization and compare against the store.
     #[must_use]
@@ -140,7 +198,7 @@ impl Recorder {
         let edit = Some((&proposed.settings.configuration, at));
         self.epoch = self
             .store
-            .control(self.epoch, edit, &windows)
+            .control(self.epoch, edit, &windows, &mut self.pending)
             .await
             .map_err(WriteError::from)?;
         self.capture = proposed;
@@ -163,7 +221,10 @@ impl Recorder {
         let mut window = self.capture.window(series, phase, at);
         window.resume = !self.capture.streams.contains_key(&series);
         window.registrations = stream.consumers.iter().map(|c| c.scope.into()).collect();
-        self.epoch = self.store.control(self.epoch, None, &[window]).await?;
+        self.epoch = self
+            .store
+            .control(self.epoch, None, &[window], &mut self.pending)
+            .await?;
         self.capture.streams.insert(series, stream);
         self.capture.advance();
         Ok(grant)
@@ -194,7 +255,10 @@ impl Recorder {
             phase,
             at,
         )?;
-        self.epoch = self.store.control(self.epoch, None, &[window]).await?;
+        self.epoch = self
+            .store
+            .control(self.epoch, None, &[window], &mut self.pending)
+            .await?;
         *stream = proposed;
         Ok(())
     }
@@ -219,7 +283,10 @@ impl Recorder {
             resume: false,
             registrations: Vec::new(),
         };
-        self.epoch = self.store.control(self.epoch, None, &[window]).await?;
+        self.epoch = self
+            .store
+            .control(self.epoch, None, &[window], &mut self.pending)
+            .await?;
         self.capture.retire(series);
         Ok(())
     }
@@ -244,13 +311,14 @@ impl Recorder {
         grant: &ProducerGrant,
         input: Observation,
     ) -> Result<(Receipt, bool), WriteError> {
-        use prism3d_contracts::observations::capture_v1::Purpose;
-
         let limit = self.capture.buffer_limit;
         let stream = self.capture.authorized_stream(grant, input)?;
         let mut staged = stream.clone();
         let selected = staged.decide(input);
-        let (epoch, receipt) = self.store.capture(self.epoch, input, &selected).await?;
+        let (epoch, receipt) = self
+            .store
+            .capture(self.epoch, input, &selected, &mut self.pending)
+            .await?;
         if receipt != Receipt::Duplicate {
             self.epoch = epoch;
             *stream = staged;

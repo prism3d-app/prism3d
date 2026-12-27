@@ -31,6 +31,18 @@ fn key(binding: GraphBinding) -> [(&'static str, Expr); 8] {
 
 const BOUNDARY: [&str; 2] = ["keep_seconds", "keep_nanos"];
 
+pub(super) async fn registered(tx: &mut Transaction, binding: GraphBinding) -> Result<bool, Error> {
+    let mut query = Query::select();
+    query.column("registered").from(RETENTION);
+    for (name, value) in key(binding) {
+        query.and_where(Expr::col(name).eq(value));
+    }
+    let row: Option<(bool,)> = with_backend!(tx, |conn, builder| {
+        fetch!(*conn, builder, query, fetch_optional)
+    });
+    Ok(row == Some((true,)))
+}
+
 // Retain the union of registrations, even across rebindings and restarts.
 // A pre-existing expiry (including Clear) must survive registration.
 pub(super) async fn register(tx: &mut Transaction, binding: GraphBinding) -> Result<(), Error> {

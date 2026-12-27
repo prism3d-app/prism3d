@@ -203,6 +203,31 @@ async fn first_seen_and_exact_printer_namespace_are_not_controlled_by_a_sample()
 }
 
 #[tokio::test]
+async fn a_failed_append_cannot_consume_an_already_committed_expiry_notice() {
+    let mut f = Fixture::new().await;
+    let policy = GraphPolicy::new(vec![], Some(TimeDelta::seconds(60))).unwrap();
+    let scope = poll(2).scope;
+    Arc::get_mut(&mut f.port)
+        .unwrap()
+        .set_policy(scope.series, policy);
+    f.enable().await;
+    assert_eq!(f.port.observe(poll(2)).await, Ok(true));
+    // A changed retry fails after expiry has advanced to second 10.
+    let retry = Input {
+        id: poll(2).id,
+        ..poll(70)
+    };
+    assert_eq!(f.port.observe(retry).await, Err(WriteError::Conflict));
+    assert_eq!(f.graph(scope).await.slice.gaps[0].over.end(), at(10));
+    let silent = Input {
+        reading: None,
+        ..poll(71)
+    };
+    assert_eq!(f.port.observe(silent).await, Ok(true));
+    assert_eq!(f.port.observe(silent).await, Ok(false));
+}
+
+#[tokio::test]
 async fn a_cold_offline_printer_expires_history_without_inventing_a_capture_phase() {
     let mut f = Fixture::new().await;
     let policy = GraphPolicy::new(vec![], Some(TimeDelta::seconds(30))).unwrap();

@@ -106,9 +106,17 @@ series before replacing its source.
 - The database checks the recorder's epoch in the same transaction as each
   control change or durable input. Only after success does the recorder
   install its proposed state. A stale recorder cannot overwrite newer
-  decisions. After an uncertain commit and epoch conflict, reload, verify
-  bindings again, and reconcile the original input ID rather than minting a
-  replacement. The epoch is not an installation restore witness.
+  decisions. For a direct recorder, reload after an uncertain commit and
+  epoch conflict, verify bindings again and reconcile the original input ID
+  rather than minting a replacement. The epoch is not a restore witness.
+- The printer adapter keeps one pending operation across the commit await.
+  Before another poll, retirement or policy operation, it locks and reloads
+  the durable policy. An unchanged epoch leaves the sampler untouched.
+  For the next epoch, only the exact receipt, active generation and saved
+  registration can advance the original sampler. A lost control reply or
+  intervening change invalidates the live grants and requires fresh channel
+  registration. A failed append cannot consume a committed expiry hint:
+  the next successful handoff for that series delivers the invalidation.
 - After restart, load the approved choices, not the old process's permits,
   edit tokens or in-memory sampling baselines. Re-register at a fresh time
   strictly after accepted evidence. On resuming an active window, the owner

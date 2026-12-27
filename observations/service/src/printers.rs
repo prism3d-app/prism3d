@@ -2,7 +2,7 @@
 //! retains the concrete handle and gives Machines only `PrinterGraphs`.
 
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     num::{NonZeroU16, NonZeroU32},
     sync::Arc,
 };
@@ -24,7 +24,7 @@ use uuid::Uuid;
 
 use crate::{
     GraphExpiry, GraphPolicy, Observations, PrinterRelease, TieredReader,
-    capture::{CaptureError, Recorder},
+    capture::{CaptureError, Recorder, Recovered},
 };
 
 /// One recorder for the installation, serialized with policy edits and
@@ -41,6 +41,20 @@ struct Active {
     recorder: Recorder,
     channels: HashMap<Series, Channel>,
     expired: HashMap<Series, DateTime<Utc>>,
+    invalidated: HashSet<Series>,
+}
+
+impl Active {
+    async fn recover(&mut self) -> Result<(), WriteError> {
+        match self.recorder.recover().await? {
+            Recovered::Unchanged => (),
+            Recovered::Graph(series) => {
+                self.invalidated.insert(series);
+            }
+            Recovered::Rebind => self.channels.clear(),
+        }
+        Ok(())
+    }
 }
 
 struct Channel {
@@ -72,6 +86,7 @@ impl Observations {
                 recorder,
                 channels: HashMap::new(),
                 expired: HashMap::new(),
+                invalidated: HashSet::new(),
             }),
         }))
     }
@@ -112,13 +127,12 @@ impl PrinterHistory {
     /// # Errors
     /// Refuse a caller without current administration rights.
     pub async fn settings(&self, caller: &Caller) -> Result<Settings, PolicyError> {
-        self.capture
-            .lock()
-            .await
-            .recorder
-            .policy()
-            .settings(caller)
-            .await
+        let mut active = self.capture.lock().await;
+        active.recover().await.map_err(|error| {
+            tracing::warn!(%error, "printer capture settings could not be verified");
+            PolicyError::Conflict
+        })?;
+        active.recorder.policy().settings(caller).await
     }
 
     /// Commit an approved capture edit between inputs.
@@ -131,12 +145,9 @@ impl PrinterHistory {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, CaptureError> {
-        self.capture
-            .lock()
-            .await
-            .recorder
-            .apply(caller, edit, at)
-            .await
+        let mut active = self.capture.lock().await;
+        active.recover().await?;
+        active.recorder.apply(caller, edit, at).await
     }
 
     async fn start(
@@ -187,6 +198,14 @@ impl PrinterHistory {
             return Err(WriteError::Forbidden);
         }
         let mut active = self.capture.lock().await;
+        active.recover().await?;
+        let changed = self.submit(&mut active, input).await?;
+        // Consume a pending notification only when the caller can receive it.
+        Ok(active.invalidated.remove(&s) || changed)
+    }
+
+    async fn submit(&self, active: &mut Active, input: Input) -> Result<bool, WriteError> {
+        let s = input.scope.series;
         if !active.channels.contains_key(&s) {
             // On a cold start silence cannot establish an idle/printing
             // policy. Still expire the known graph while the device is down.
@@ -195,13 +214,14 @@ impl PrinterHistory {
                     .expire(&mut active.expired, input.scope, input.at)
                     .await;
             };
-            self.start(&mut active, input, phase).await?;
+            self.start(active, input, phase).await?;
         }
         let Active {
             channels,
             recorder,
             expired,
-        } = &mut *active;
+            invalidated,
+        } = active;
         let channel = channels.get_mut(&s).ok_or(WriteError::Forbidden)?;
         if input.scope != channel.scope {
             return Err(WriteError::Forbidden);
@@ -215,8 +235,13 @@ impl PrinterHistory {
             channel.phase = phase;
         }
         let changed = self.expire(expired, channel.scope, input.at).await?;
+        if changed {
+            // Expiry committed independently. A failed or cancelled append
+            // must not eat the notice for the rest of the expiry interval.
+            invalidated.insert(s);
+        }
         let Some(reading) = input.reading else {
-            return Ok(changed);
+            return Ok(false);
         };
         let observation = Observation {
             series: s,
@@ -225,7 +250,7 @@ impl PrinterHistory {
             reading,
         };
         let (_, graphed) = recorder.record(&channel.grant, observation).await?;
-        Ok(changed || graphed)
+        Ok(graphed)
     }
 
     async fn expire(
@@ -256,6 +281,7 @@ impl PrinterHistory {
     async fn close(&self, scope: BindingScope, at: DateTime<Utc>) -> Result<(), WriteError> {
         let s = dedicated(scope)?;
         let mut active = self.capture.lock().await;
+        active.recover().await?;
         let old: Vec<_> = active
             .channels
             .keys()
@@ -269,6 +295,7 @@ impl PrinterHistory {
         let binding = scope.into();
         self.owner.expire_graph(binding, GraphExpiry::Clear).await?;
         active.expired.remove(&s);
+        active.invalidated.remove(&s);
         let current = self
             .owner
             .active_generation(s.source)
