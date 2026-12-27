@@ -12,6 +12,16 @@ impl Database {
     }
 
     pub(crate) async fn start(selected: Engine) -> Self {
+        let db = Self::empty(selected).await;
+        db.pool.migrate().await.unwrap();
+        db
+    }
+
+    pub(crate) async fn before_migrations() -> Self {
+        Self::empty(selected_engine()).await
+    }
+
+    async fn empty(selected: Engine) -> Self {
         match selected {
             Engine::Postgres => {
                 let db = test_support::postgres().await;
@@ -26,7 +36,6 @@ impl Database {
                     .unwrap()
                         > 0
                 );
-                pool.migrate().await.unwrap();
                 Self {
                     pool,
                     _directory: None,
@@ -47,7 +56,6 @@ impl Database {
                         .unwrap()
                         .is_empty()
                 );
-                pool.migrate().await.unwrap();
                 Self {
                     pool,
                     _directory: Some(directory),

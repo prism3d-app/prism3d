@@ -1,4 +1,5 @@
 use prism3d_contracts::host::source_bindings_v1::bind_source_bindings;
+use sqlx::migrate::{MigrateError, Migrator};
 
 use super::*;
 use crate::home_assistant::power::Slots;
@@ -33,6 +34,60 @@ async fn insert_printer(pool: &Pool, printer_id: Uuid) {
         .values_panic([printer_id.into(), "Fixture printer".into()])
         .take();
     query_pool!(pool, insert, query_with, execute).expect("insert fixture printer");
+}
+
+#[tokio::test]
+async fn migration_nine_requires_forward_recovery_and_preserves_legacy_links() {
+    let db = Database::before_migrations().await;
+    let history = match db.pool.engine() {
+        Engine::Postgres => sqlx::migrate!("./migrations/postgres"),
+        Engine::Sqlite => sqlx::migrate!("./migrations/sqlite"),
+    };
+    let previous = Migrator::with_migrations(history.iter().take(8).cloned().collect());
+    match &db.pool {
+        Pool::Postgres(pool) => previous.run(pool).await,
+        Pool::Sqlite(pool) => previous.run(pool).await,
+    }
+    .unwrap();
+    insert_printer(&db.pool, PRINTER).await;
+    stage(&db.pool, SOURCE.into(), &binding(PRINTER), None)
+        .await
+        .unwrap()
+        .commit()
+        .await
+        .unwrap();
+
+    // Even without a single request after migration, reverting just the
+    // image cannot pass the previous release's SQLx history check.
+    db.pool.migrate().await.unwrap();
+    let result = match &db.pool {
+        Pool::Postgres(pool) => {
+            let mut old = pool.acquire().await.unwrap();
+            // Failed admission can leave a session advisory lock.
+            old.close_on_drop();
+            previous.run(&mut *old).await
+        }
+        Pool::Sqlite(pool) => previous.run(pool).await,
+    };
+    assert!(matches!(result, Err(MigrateError::VersionMissing(9))));
+
+    db.pool.migrate().await.unwrap();
+    let rows = list(&db.pool).await.unwrap();
+    let [saved] = rows.as_slice() else {
+        panic!("expected one preserved link")
+    };
+    assert_eq!(saved.printer_id, PRINTER);
+    assert_eq!(saved.revision, REVISION);
+    assert_eq!(saved.entities.plug_state.as_deref(), Some(SWITCH));
+    assert!(
+        !crate::power::PowerDevices::assigned(&db.pool)
+            .await
+            .unwrap()
+    );
+    let mut tx = db.pool.begin().await.unwrap();
+    assert!(detach(&mut tx, PRINTER, REVISION).await.unwrap());
+    tx.commit().await.unwrap();
+    assert!(list(&db.pool).await.unwrap().is_empty());
 }
 
 #[tokio::test]

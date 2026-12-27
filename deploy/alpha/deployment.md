@@ -380,6 +380,16 @@ under a new Compose project or Helm release with fresh databases and separate
 Library storage. Don't reuse old volumes or claims, edit SQLx histories or
 restore an old shared dump into an owner database.
 
+**Machines rollback boundary:** On SQLite and PostgreSQL, `prism3d migrate`
+or Workshop startup can record Machines migration 9 before the server is
+ready, even if no printer uses external power. A build that knows only
+migrations 1–8 refuses that database. If startup fails, keep the migrated
+stores and recover forward with a compatible build. Do not remove the
+migration record or start a second printer owner. To return to the older
+build, first restore a verified, matching pre-upgrade backup of the stopped
+installation, including its keys and files. Restoring that point discards
+later writes, including any accepted after the newer build began serving.
+
 **Storage rollback boundary:** Starting this release applies catalog migrations
 15 and 16 (quotas, warnings and the suggested destination), even before anyone
 opens Settings. A binary that only knows migrations 1–14 cannot reopen that
