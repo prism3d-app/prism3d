@@ -116,10 +116,10 @@ fn a_valid_frame_cannot_be_substituted_for_another_archive_binding_or_interval()
         revision,
         generation,
     ] {
-        assert_eq!(
+        assert!(matches!(
             Chunk::decode(different, chunk.content(), chunk.bytes()),
             Err(ChunkError::WrongChunk)
-        );
+        ));
     }
 }
 
@@ -132,25 +132,25 @@ fn a_bad_record_rejects_the_entire_chunk_instead_of_publishing_a_prefix() {
     let mut late = row(key, 3, Reading::Unavailable);
     late.observed_at = key.range.end();
     for invalid in [first, wrong, late] {
-        assert_eq!(
-            Chunk::encode(key, &[first, invalid]).unwrap_err(),
-            ChunkError::InvalidRecord
-        );
+        assert!(matches!(
+            Chunk::encode(key, &[first, invalid]),
+            Err(ChunkError::InvalidRecord)
+        ));
     }
-    assert_eq!(Chunk::encode(key, &[]).unwrap_err(), ChunkError::Empty);
+    assert!(matches!(Chunk::encode(key, &[]), Err(ChunkError::Empty)));
     let anonymous = ChunkKey {
         archive: Uuid::nil(),
         ..key
     };
-    assert_eq!(
-        Chunk::encode(anonymous, &[first]).unwrap_err(),
-        ChunkError::WrongChunk
-    );
+    assert!(matches!(
+        Chunk::encode(anonymous, &[first]),
+        Err(ChunkError::WrongChunk)
+    ));
     let long = TimeRange::new(at(0), at(3600) + TimeDelta::nanoseconds(1)).unwrap();
-    assert_eq!(
-        Chunk::encode(ChunkKey { range: long, ..key }, &[first]).unwrap_err(),
-        ChunkError::Limit
-    );
+    assert!(matches!(
+        Chunk::encode(ChunkKey { range: long, ..key }, &[first]),
+        Err(ChunkError::Limit)
+    ));
 }
 
 fn digest(bytes: &[u8]) -> Content {
@@ -185,16 +185,18 @@ fn a_torn_member_or_appended_bytes_do_not_hide_behind_an_intact_first_frame() {
     let adjacent = Chunk::encode(next, &[sample]).unwrap();
     let truncated = &bytes[..bytes.len() - 1];
     let extra = [bytes, adjacent.bytes()].concat();
-    for damaged in [truncated, extra.as_slice()] {
-        assert_eq!(
-            Chunk::decode(key, digest(damaged), damaged),
-            Err(ChunkError::Unverified)
-        );
-    }
-    assert_eq!(
+    assert!(matches!(
+        Chunk::decode(key, digest(truncated), truncated),
+        Err(ChunkError::Compression(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof
+    ));
+    assert!(matches!(
+        Chunk::decode(key, digest(&extra), &extra),
+        Err(ChunkError::Unverified)
+    ));
+    assert!(matches!(
         Chunk::decode(key, adjacent.content(), bytes),
         Err(ChunkError::Unverified)
-    );
+    ));
     assert_eq!(
         Chunk::decode(next, adjacent.content(), adjacent.bytes()).unwrap(),
         [sample]
@@ -213,14 +215,14 @@ fn the_record_ceiling_keeps_exactly_one_page_even_when_timestamps_tie() {
         Chunk::decode(key, chunk.content(), chunk.bytes()).unwrap(),
         rows[..4096]
     );
-    assert_eq!(Chunk::encode(key, &rows).unwrap_err(), ChunkError::Limit);
+    assert!(matches!(Chunk::encode(key, &rows), Err(ChunkError::Limit)));
     let mut raw = unpack(&chunk);
     raw.extend_from_slice(b"[\"00000000-0000-0000-0000-000000001001\",[60,0],null]\n");
     let oversized = gzip(&raw);
-    assert_eq!(
+    assert!(matches!(
         Chunk::decode(key, digest(&oversized), &oversized),
         Err(ChunkError::Limit)
-    );
+    ));
 }
 
 #[test]
@@ -230,10 +232,10 @@ fn both_compressed_and_decoded_size_are_bounded() {
     let packed = gzip(&large);
     assert!(packed.len() < MAX_BYTES);
     for bytes in [&large, &packed] {
-        assert_eq!(
+        assert!(matches!(
             Chunk::decode(key, digest(bytes), bytes),
             Err(ChunkError::Limit)
-        );
+        ));
     }
 }
 
@@ -247,9 +249,17 @@ fn a_verified_object_still_needs_a_nonempty_valid_record_sequence() {
         let bytes = gzip(body);
         Chunk::decode(key, digest(&bytes), &bytes)
     };
-    assert_eq!(read(header), Err(ChunkError::Empty));
-    assert_eq!(read(&data[..data.len() - 1]), Err(ChunkError::Unverified));
+    assert!(matches!(read(header), Err(ChunkError::Empty)));
+    assert!(matches!(
+        read(&data[..data.len() - 1]),
+        Err(ChunkError::Unverified)
+    ));
     let id = Uuid::from_u128(2);
+    let unknown = format!("[\"{id}\",[0,0],[0,null,\"Unknown\"]]\n");
+    assert!(matches!(
+        read(&[data.as_slice(), unknown.as_bytes()].concat()),
+        Err(ChunkError::Json(error)) if error.is_data()
+    ));
     for invalid in [
         format!(
             "[\"{id}\",[0,0],[{},null,\"Measured\"]]\n",
@@ -261,13 +271,12 @@ fn a_verified_object_still_needs_a_nonempty_valid_record_sequence() {
         ),
         format!("[\"{id}\",[0,1000000000],null]\n"),
         format!("[\"{id}\",[600,0],null]\n"),
-        format!("[\"{id}\",[0,0],[0,null,\"Unknown\"]]\n"),
         "[\"00000000-0000-0000-0000-000000000001\",[0,0],null]\n".into(),
     ] {
-        assert_eq!(
+        assert!(matches!(
             read(&[data.as_slice(), invalid.as_bytes()].concat()),
             Err(ChunkError::InvalidRecord)
-        );
+        ));
     }
 }
 
@@ -312,10 +321,10 @@ fn v1_energy_records_have_a_stable_wire_shape_and_require_the_right_unit() {
         payload.extend_from_slice(body);
         payload.push(b'\n');
         let invalid = gzip(&payload);
-        assert_eq!(
+        assert!(matches!(
             Chunk::decode(key, digest(&invalid), &invalid),
             Err(ChunkError::WrongChunk)
-        );
+        ));
     }
 }
 

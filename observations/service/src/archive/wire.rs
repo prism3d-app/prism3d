@@ -58,7 +58,7 @@ fn stamp(at: DateTime<Utc>) -> (i64, u32) {
     (at.timestamp(), at.timestamp_subsec_nanos())
 }
 
-pub(super) fn header(key: ChunkKey) -> Result<Vec<u8>, ChunkError> {
+pub(super) fn header(key: ChunkKey) -> serde_json::Result<Vec<u8>> {
     let series = key.binding.series;
     let resource = match key.binding.resource {
         Resource::Machine(machine) => Owner::Machine(machine.into()),
@@ -79,7 +79,6 @@ pub(super) fn header(key: ChunkKey) -> Result<Vec<u8>, ChunkError> {
         from: stamp(key.range.start()),
         until: stamp(key.range.end()),
     })
-    .map_err(|_| ChunkError::Unverified)
 }
 
 #[derive(Serialize, Deserialize)]
@@ -95,7 +94,7 @@ struct Value(u64, Option<u64>, #[serde(with = "Evidence")] Quality);
 #[derive(Serialize, Deserialize)]
 struct Record(Uuid, (i64, u32), Option<Value>);
 
-pub(super) fn append(data: &mut Vec<u8>, row: &Observation) -> Result<(), ChunkError> {
+pub(super) fn append(data: &mut Vec<u8>, row: &Observation) -> serde_json::Result<()> {
     let bits = |n: Finite| n.get().to_bits();
     let reading = match row.reading {
         Reading::Unavailable => None,
@@ -106,14 +105,13 @@ pub(super) fn append(data: &mut Vec<u8>, row: &Observation) -> Result<(), ChunkE
         } => Some(Value(bits(value), target.map(bits), quality)),
     };
     let record = Record(row.id.into(), stamp(row.observed_at), reading);
-    serde_json::to_writer(&mut *data, &record).map_err(|_| ChunkError::Unverified)?;
+    serde_json::to_writer(&mut *data, &record)?;
     data.push(b'\n');
     Ok(())
 }
 
 pub(super) fn decode(series: Series, line: &[u8]) -> Result<Observation, ChunkError> {
-    let Record(id, (seconds, nanos), value) =
-        serde_json::from_slice(line).map_err(|_| ChunkError::InvalidRecord)?;
+    let Record(id, (seconds, nanos), value) = serde_json::from_slice(line)?;
     let finite = |bits| Finite::new(f64::from_bits(bits)).ok_or(ChunkError::InvalidRecord);
     let reading = match value {
         Some(Value(value, target, quality)) => Reading::Available {

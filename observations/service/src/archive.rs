@@ -41,16 +41,12 @@ pub struct Chunk {
     content: Content,
 }
 
-impl std::fmt::Debug for Chunk {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Chunk")
-            .field("bytes", &self.content.bytes)
-            .finish_non_exhaustive()
-    }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, thiserror::Error)]
 pub enum ChunkError {
+    #[error("capture chunk compression or decompression failed")]
+    Compression(#[from] std::io::Error),
+    #[error("capture chunk JSON encoding or decoding failed")]
+    Json(#[from] serde_json::Error),
     #[error("a capture chunk needs at least one observation")]
     Empty,
     #[error("capture chunk exceeds its work limit")]
@@ -114,10 +110,8 @@ impl Chunk {
             return Err(ChunkError::Limit);
         }
         let mut encoder = GzEncoder::new(Vec::new(), Compression::new(6));
-        encoder
-            .write_all(&data)
-            .map_err(|_| ChunkError::Unverified)?;
-        let bytes = encoder.finish().map_err(|_| ChunkError::Unverified)?;
+        encoder.write_all(&data)?;
+        let bytes = encoder.finish()?;
         Ok(Self {
             content: content(&bytes)?,
             bytes,
@@ -174,8 +168,7 @@ fn unpack(bytes: &[u8]) -> Result<Vec<u8>, ChunkError> {
     decoder
         .by_ref()
         .take(MAX_BYTES as u64 + 1)
-        .read_to_end(&mut data)
-        .map_err(|_| ChunkError::Unverified)?;
+        .read_to_end(&mut data)?;
     if data.len() > MAX_BYTES {
         return Err(ChunkError::Limit);
     }
