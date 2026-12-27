@@ -144,7 +144,7 @@ async fn check_images(client: &Client, manifest: &Manifest, machines: Engine, pi
     let expected = [
         (Module::Host, 1, 4, other_group),
         (Module::Storage, 2, 16, other_group),
-        (Module::Observations, 3, 6, other_group),
+        (Module::Observations, 3, 7, other_group),
         (Module::Production, 4, 1, machine_group),
         (Module::Filament, 5, 2, other_group),
         (

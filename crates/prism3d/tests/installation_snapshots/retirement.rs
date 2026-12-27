@@ -18,7 +18,7 @@ use workshop::Catalog;
 
 // The ordinary Admin can configure a policy and inspect charges. It never
 // gets an installation grant or permission to decide that a file is unused.
-struct Admin(CallerAudience);
+pub(super) struct Admin(CallerAudience);
 
 impl Identity for Admin {
     fn admit<'a>(
@@ -41,7 +41,7 @@ impl Identity for Admin {
     }
 }
 
-fn admin() -> (Admin, Caller) {
+pub(super) fn admin() -> (Admin, Caller) {
     let (issuer, audience) = bind_caller_audience();
     (
         Admin(audience),

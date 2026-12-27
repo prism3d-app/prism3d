@@ -9,13 +9,14 @@ use uuid::Uuid;
 use super::SAMPLES;
 use crate::capture::Selection;
 
-pub(super) const EVIDENCE: [&str; 6] = [
+pub(super) const EVIDENCE: [&str; 7] = [
     "observation_id",
     "observed_seconds",
     "nanos",
     "quality",
     "value",
     "target",
+    "zero_signs",
 ];
 
 #[derive(sqlx::FromRow)]
@@ -26,18 +27,46 @@ pub(super) struct Record {
     quality: String,
     value: Option<f64>,
     target: Option<f64>,
+    zero_signs: Option<i32>,
+}
+
+const VALUE: i32 = 1;
+const TARGET: i32 = 2;
+
+fn sign(value: Option<f64>, bit: i32) -> i32 {
+    if value.is_some_and(|n| n.to_bits() == (-0.0_f64).to_bits()) {
+        bit
+    } else {
+        0
+    }
 }
 
 impl Record {
+    // Pre-schema-7 zeros are still usable for charts and replay. They
+    // cannot establish a bit-exact archive through both database formats.
+    pub(super) fn archive(self, series: Series) -> Option<Observation> {
+        if self.zero_signs.is_none() && (self.value == Some(0.0) || self.target == Some(0.0)) {
+            return None;
+        }
+        self.decode(series)
+    }
+
     pub(super) fn decode(self, series: Series) -> Option<Observation> {
         let observed_at =
             DateTime::from_timestamp(self.observed_seconds, self.nanos.try_into().ok()?)?;
+        let finite = |n, bit| {
+            if self.zero_signs.is_some_and(|signs| signs & bit != 0) {
+                Finite::new(-0.0)
+            } else {
+                Finite::new(n)
+            }
+        };
         let reading = match (self.quality.as_str(), self.value, self.target) {
             ("unavailable", None, None) => Reading::Unavailable,
             (quality, Some(value), target) => Reading::Available {
-                value: Finite::new(value)?,
+                value: finite(value, VALUE)?,
                 target: match target {
-                    Some(target) => Some(Finite::new(target)?),
+                    Some(target) => Some(finite(target, TARGET)?),
                     None => None,
                 },
                 quality: match quality {
@@ -94,6 +123,7 @@ pub(super) fn insert(
             quality.into(),
             value.into(),
             target.into(),
+            (sign(value, VALUE) | sign(target, TARGET)).into(),
             purposes.contains(&Purpose::History).into(),
             purposes.contains(&Purpose::Detector).into(),
             purposes.contains(&Purpose::Archive).into(),

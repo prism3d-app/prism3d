@@ -141,7 +141,9 @@ for package activation.
 and [Settings](https://github.com/prism3d-app/prism3d/issues/624) are separate
 integrations. No archive format or storage limit is selected here.
 
-The [archive journal](observations-archive-chunks.md#session-publication)
+The [session selector](observations-archive-chunks.md#selecting-a-session)
+freezes requested pre-event evidence and reads only committed archive inputs
+for the verified attempt interval. The [archive journal](observations-archive-chunks.md#session-publication)
 links a sealed selection to a qualified print or drying session after
 reopening the verified Storage objects. It does not decide which inputs
 qualify, whether an attempt counts as a recorded print or who may read it.

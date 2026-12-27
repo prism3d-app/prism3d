@@ -2,7 +2,11 @@
 //! the first available chunk, or infer continuous coverage from its contents.
 
 use prism3d_contracts::{
-    machines::print_records_v1::{RecordedPrint, RecordingThreshold},
+    machines::{
+        JobId,
+        dispatch_v1::MachineBinding,
+        print_records_v1::{RecordedPrint, RecordingThreshold},
+    },
     observations::measurements_v1::{PlaceId, Resource, TimeRange},
     storage::objects_v1::{Content, LocationId, WriteRequest},
 };
@@ -13,14 +17,31 @@ use super::{ArchiveError, ChunkError, ChunkKey, MAX_BYTES, wire};
 
 // Bound the metadata read separately from the per-frame byte limit.
 // 4096 ten-minute frames allow over a week at four concurrent series.
-const MAX_ENTRIES: usize = 4096;
+pub(crate) const MAX_ENTRIES: usize = 4096;
 
 /// A terminal outcome selected by the capture policy, not upload status.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
 pub enum Outcome {
     Succeeded,
     Failed,
     Interrupted,
+}
+
+/// Stable owner identity known before recording qualification. No filename,
+/// upload, dispatch or connection address can substitute for this identity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Attempt {
+    Print { job: JobId, target: MachineBinding },
+    Drying { session: Uuid, place: PlaceId },
+}
+
+impl Attempt {
+    pub(crate) fn resource(self) -> Resource {
+        match self {
+            Self::Print { target, .. } => Resource::Machine(target.machine),
+            Self::Drying { place, .. } => Resource::Place(place),
+        }
+    }
 }
 
 /// A committed domain record, independent of files and dispatch attempts.
@@ -53,6 +74,27 @@ enum Threshold {
 }
 
 impl Session {
+    pub(crate) fn attempt(self) -> Attempt {
+        match self.0 {
+            Origin::Print {
+                job,
+                machine,
+                revision,
+                ..
+            } => Attempt::Print {
+                job: job.into(),
+                target: MachineBinding {
+                    machine: machine.into(),
+                    revision: revision.into(),
+                },
+            },
+            Origin::Drying { session, place } => Attempt::Drying {
+                session,
+                place: place.into(),
+            },
+        }
+    }
+
     /// Use only Machines' qualified record, including for an external print.
     #[must_use]
     pub fn print(record: RecordedPrint) -> Self {

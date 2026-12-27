@@ -21,10 +21,13 @@ pub(super) struct Stream {
     pub access: Arc<ProducerAccess>,
     pub consumers: Arc<[Consumer]>,
     pub phase: Phase,
+    pub registered_at: DateTime<Utc>,
     // Earliest effective time for the next control change. Not a lower
     // bound on observation times: late inputs still use each slot's window.
     pub watermark: DateTime<Utc>,
     pub buffer: Arc<VecDeque<Observation>>,
+    // A full ring can still cover the requested prefix.
+    pub evicted_through: Option<DateTime<Utc>>,
     pub rules: Vec<RuleInput>,
     slots: BTreeMap<Purpose, Slot>,
 }
@@ -51,8 +54,10 @@ impl Stream {
             access: Arc::new(access),
             consumers: consumers.into(),
             phase,
+            registered_at: at,
             watermark: at,
             buffer: Arc::default(),
+            evicted_through: None,
             rules,
             slots: BTreeMap::new(),
         }
@@ -114,6 +119,10 @@ impl Stream {
         self.slots.get(&purpose).map(|slot| slot.interrupted)
     }
 
+    pub(super) fn last_skip(&self, purpose: Purpose) -> Option<DateTime<Utc>> {
+        self.slots.get(&purpose)?.last_skip
+    }
+
     pub fn select(&mut self, input: Observation, limit: NonZeroU16) -> Selection {
         let selected = self.decide(input);
         self.buffer_selected(input, &selected, limit);
@@ -128,8 +137,12 @@ impl Stream {
                 selected.insert(purpose);
                 self.watermark = self.watermark.max(input.observed_at);
             } else if purpose == Purpose::Archive {
-                // A selectively sampled archive cannot claim received fidelity.
                 slot.interrupted = true;
+            }
+            // Disabled spans have durable control boundaries. Selective
+            // skips and out-of-window arrivals may leave no receipt.
+            if !decision.keep && (slot.mode != Sampling::Off || decision.lost.is_some()) {
+                slot.last_skip = slot.last_skip.max(Some(input.observed_at));
             }
             slot.interrupted |= decision.lost.is_some();
             if purpose == Purpose::Detector
@@ -144,8 +157,10 @@ impl Stream {
     pub fn buffer_selected(&mut self, input: Observation, selected: &Selection, limit: NonZeroU16) {
         if selected.contains(&Purpose::PreEvent) {
             let buffer = Arc::make_mut(&mut self.buffer);
-            if buffer.len() == usize::from(limit.get()) {
-                buffer.pop_front();
+            if buffer.len() == usize::from(limit.get())
+                && let Some(row) = buffer.pop_front()
+            {
+                self.evicted_through = self.evicted_through.max(Some(row.observed_at));
             }
             buffer.push_back(input);
         }
@@ -164,6 +179,7 @@ struct Slot {
     since: DateTime<Utc>,
     baseline: Baseline,
     interrupted: bool,
+    last_skip: Option<DateTime<Utc>>,
 }
 
 struct Decision {
@@ -178,6 +194,7 @@ impl Slot {
             since,
             baseline: Baseline::default(),
             interrupted: false,
+            last_skip: None,
         }
     }
 

@@ -14,6 +14,60 @@ Only a separate owner record can say whether all required chunks, purpose
 selections and gaps are accounted for. A captured outage is valid evidence;
 missing capture is not an outage.
 
+## Selecting a session
+
+The [recorder](../../observations/service/src/capture/sessions.rs) keeps
+the decision about **which** inputs belong to an attempt separate from
+the decision to **publish** it. Only the trusted release may supply
+verified bindings, attempt identity, policy, time bounds and a terminal
+owner record. Neither an archive ID nor a recording threshold is a grant.
+
+1. Call `Recorder::provision` at the start of preparation with the stable
+   Machines job and machine configuration revision, or the Filament drying
+   session and place. There is no filename or dispatch association. Supply
+   one effective `ArchivePolicy` with the eligible outcomes, destination,
+   optional pre-event duration and shared record limit. This does not open
+   a Storage write or make an attempt appear in print history.
+2. Provisioning freezes **only** already selected pre-event readings in
+   the requested half-open prefix. Later turnover of the live ring cannot
+   change the prefix. The full prefix and session must fit every registered
+   binding; supplying the same series twice is ambiguous. Rebinding, even
+   with the same visible IDs, invalidates the provisional handle.
+3. Continue normal `submit`, `transition` and policy edits, including
+   changes without a reading. After delivery settles, call `seal` with the
+   exclusive end and terminal outcome. Supply `None` when Machines did not
+   record the attempt. A qualifying `RecordedPrint` must match the original
+   job and machine configuration even for an externally started print.
+   Filament confirms its own exact session and place. Never use a buffered
+   reading, first target or heater ramp to decide whether a print qualifies.
+4. Sealing checks the recorder epoch, source generation, journal continuity
+   and control boundaries in one owner read snapshot. Only committed
+   `archive` rows in the session interval are selected, in delivery order.
+   Graph expiry, resolution and detector retention do not select inputs.
+   Without an eligible record, selected outcome and at least one archival
+   receipt there is no plan. Do not publish the pre-event buffer alone.
+5. A sealed selection carries the plan and the exact chunks for publication.
+   Frames use ten-minute windows for prints and one hour for drying. A late
+   input can reopen an earlier window at a new ordinal. The per-frame byte
+   and row limits still apply. Never reconstruct a missing sample from
+   silence or count a gap as sensor unavailability.
+
+One call accepts at most 64 distinct channels and 524,288 records including
+the prefix (the measured long print has 431,048 rows). This is a work
+limit, not a default or a Storage reservation. Leave at least one record
+for the session itself. The pre-event window cannot exceed one hour.
+If the record budget runs out, retain the admitted prefix in channel order
+and flag the affected session interval as capacity-limited: late arrivals
+make a precise time cutoff unsafe. A policy-off interval is reported even
+in silence. A selective skip also prevents a claim of lossless coverage.
+
+After a recorder restart, re-establish the verified scope and original
+attempt settings before provisioning the original interval again. Retained
+archive rows are recoverable. The old pre-event ring and sampler are not:
+report interrupted coverage before the new registration. For a previously
+prepared plan, use its saved expectations; a different selection cannot
+replace it.
+
 ## Session publication
 
 The [archive port](../../observations/service/src/archive/publication.rs)
@@ -57,11 +111,9 @@ same installation history as the recorder.
    namespace. Retry the entire release list after a lost reply. Expiry does
    not delete the session, expire measurements or release a snapshot pin.
 
-This boundary does not decide which provisional warm-up, pre-event or
-policy-selected inputs enter a session. It cannot infer an omitted series
-or gap from compressed bytes. The session adapter, recovery of unfinished
-input selection, expiry scheduling and user-facing permission checks remain
-separate work under [#620](https://github.com/prism3d-app/prism3d/issues/620).
+Publication cannot infer an omitted series or gap from compressed bytes.
+Wiring the owner events into the release, expiry scheduling and user-facing
+permission checks remain separate from the recorder and Storage operations.
 
 ### Interrupted and discarded writes
 
@@ -85,11 +137,19 @@ abandon outstanding candidates and skip never-reserved or already abandoned
 writes. Resume a partial cleanup by repeating the same discard. Storage
 retains its own proofs and is solely responsible for physical reclamation.
 
-## Schema 6 recovery
+## Schema 7 recovery
+
+Schema 7 adds `observations.zero_signs` on both engines. SQLite can store
+`-0.0` as integer zero, and numeric exports can normalize signs. Bit 0
+preserves negative zero for a value, bit 1 for a target. The original
+columns still hold the readings. A legacy row with no sign evidence and
+a zero can serve graphs and replay but cannot safely be sealed as lossless.
+Do not invent its sign. Existing published chunks are unchanged.
 
 **Do not roll back just the executable.** On both engines, opening the
 Observations store migrates it, even with capture disabled. Once migration
-6 commits, the previous owner rejects the extra table even if it is empty.
+6 commits, the schema 5 owner rejects the extra table even if it is empty.
+The schema 6 migration set also refuses an applied migration 7.
 An interrupted admission before commit rolls back the transaction; a
 failure in another component after commit does not.
 
@@ -100,7 +160,7 @@ failure in another component after commit does not.
    is required and that point is unavailable, do not start the upgrade.
 2. Prefer forward recovery. Keep writers, replay, publication, transfer
    and reclamation fenced. Preserve the failed installation unchanged.
-   Use a schema-6-compatible build, check migrations and independent
+   Use a schema-7-compatible build, check migrations and independent
    lineage, and reconcile each intent, publication, release and pin against
    Storage. Check a fresh owner image and its inventory before resuming.
    Never drop the archive table or edit migration receipts to force startup.
@@ -114,7 +174,7 @@ failure in another component after commit does not.
    cleanup and replay blocked while any reference or hold is unresolved.
 
 The [owner rehearsal](../../observations/service/tests/snapshots/upgrade.rs)
-uses the first five migrations, checks rejection of schema 6 by that
+uses the first five migrations, checks rejection of later schemas by that
 migration set, restores a separate pre-upgrade image, then reopens the
 newer store and verifies its post-upgrade references. It does not simulate
 a full installation rollback or authorize a release cutover.
@@ -184,6 +244,7 @@ of a workshop, database, controller cache or managed allocation.
 
 ```sh
 cargo test --locked --release -p prism3d-observations --test archive -- --nocapture
+cargo test --locked -p prism3d-observations --test capture sessions::
 cargo test --locked -p prism3d-observations --test snapshots
 MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots
 MACHINES_TEST_ENGINE=postgres cargo test --locked -p prism3d --test installation_snapshots

@@ -32,7 +32,8 @@ Filament remain the only installed writers of their respective readings.
 - The indexed journal stores each input once. UTC seconds and fractional
   nanoseconds are ordered as a pair on both engines so retry checks do not
   lose precision in a PostgreSQL timestamp. The capability determines the
-  unit. Each accepted input advances a transactional series counter; a retry
+  unit. Schema 7 records [zero signs](observations-archive-chunks.md#schema-7-recovery)
+  before database conversion. Each accepted input advances a transactional series counter; a retry
   rolls back the provisional position. Only committed inputs send hints to
   the release router. A lagged receiver must catch up from its own cursor.
 - Graph reads use the indexed samples in one snapshot. An earlier outage

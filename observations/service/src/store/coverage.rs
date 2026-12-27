@@ -152,8 +152,9 @@ async fn initial(
     let value: Option<(Option<bool>,)> = with_backend!(tx, |conn, builder| {
         fetch!(*conn, builder, prior, fetch_optional)
     });
-    // The original journal served both purposes before policy registration.
-    Ok(value.map_or(Some(true), |(enabled,)| enabled))
+    // Only graph and detector used the journal before policy registration.
+    let legacy = matches!(purpose, "graph" | "detector");
+    Ok(value.map_or(Some(legacy), |(enabled,)| enabled))
 }
 
 fn changes(scope: BindingScope) -> SelectStatement {
@@ -190,6 +191,20 @@ pub(super) async fn graph(
     scope: BindingScope,
     range: TimeRange,
 ) -> Result<Option<Graph>, Failure> {
+    let Some(gaps) = intervals(tx, scope, range, "graph").await? else {
+        return Ok(None);
+    };
+    // An outage before disabled capture must not bleed into the next window.
+    let lookback = lookback(tx, scope, std::cmp::max(range.start(), scope.from)).await?;
+    Ok(Some(Graph { gaps, lookback }))
+}
+
+pub(super) async fn intervals(
+    tx: &mut Transaction,
+    scope: BindingScope,
+    range: TimeRange,
+    purpose: &'static str,
+) -> Result<Option<Vec<CoverageGap>>, Failure> {
     let from = std::cmp::max(range.start(), scope.from);
     let mut gaps = Vec::new();
     if let Some(over) = TimeRange::new(range.start(), scope.from) {
@@ -198,17 +213,15 @@ pub(super) async fn graph(
             reason: GapReason::Expired,
         });
     }
-    let mut gap = reason(initial(tx, scope.series, from, "graph").await?);
+    let mut gap = reason(initial(tx, scope.series, from, purpose).await?);
     let mut start = from;
-    // An outage before disabled capture must not bleed into the next window.
-    let lookback = lookback(tx, scope, from).await?;
     let bound = u64::from(super::read::MAX_GRAPH_INPUTS);
     let query = changes(BindingScope {
         from,
         until: Some(range.end()),
         ..scope
     })
-    .columns(["observed_seconds", "nanos", "graph"])
+    .columns(["observed_seconds", "nanos", purpose])
     .limit(bound + 1)
     .take();
     let rows: Vec<(i64, i32, Option<bool>)> = with_backend!(tx, |conn, builder| {
@@ -227,7 +240,7 @@ pub(super) async fn graph(
         }
     }
     uncovered(&mut gaps, start, range.end(), gap);
-    Ok(Some(Graph { gaps, lookback }))
+    Ok(Some(gaps))
 }
 
 fn reason(enabled: Option<bool>) -> Option<GapReason> {
