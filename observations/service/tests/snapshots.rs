@@ -13,6 +13,7 @@ use prism3d_contracts::snapshots_v1::{
 };
 use prism3d_observations::{
     GraphExpiry, Observations, PrinterRelease, StartError,
+    archive::Published,
     capture::{Receipt, Recorder},
 };
 use prism3d_snapshots::{Config, Participant};
@@ -20,6 +21,8 @@ use sqlx::{ConnectOptions, sqlite::SqliteConnectOptions};
 use tempfile::TempDir;
 use uuid::Uuid;
 
+#[path = "snapshots/archives.rs"]
+mod archives;
 #[path = "snapshots/dryer.rs"]
 mod dryer;
 #[path = "capture/host.rs"]
@@ -53,7 +56,7 @@ fn participant(owner: &Observations, directory: &TempDir) -> Participant {
     })
 }
 
-async fn capture(owner: &Participant, format: DatabaseFormat) -> OwnerImage {
+async fn capture(owner: &Participant, format: DatabaseFormat, archive: &Published) -> OwnerImage {
     let key = point();
     let grant = owner.grant(key, OwnerAction::Capture);
     let other = SnapshotKey {
@@ -71,9 +74,9 @@ async fn capture(owner: &Participant, format: DatabaseFormat) -> OwnerImage {
     assert_eq!(image.owner.module, Module::Observations);
     assert_eq!(image.owner.namespace, Uuid::from_u128(4).into());
     assert_eq!(image.image.owner_version, OwnerVersion(1));
-    assert_eq!(image.image.schema_version, SchemaVersion(5));
+    assert_eq!(image.image.schema_version, SchemaVersion(6));
     assert_eq!(image.image.format, format);
-    assert!(report.objects.is_empty());
+    assert_eq!(report.objects, archive.objects);
     assert_eq!(
         report.requirements,
         [ExternalRequirement::Data(Uuid::from_u128(16).into())]
@@ -238,7 +241,7 @@ async fn check_fan(copy: &Observations) {
     assert_eq!(copy.reclaim_printer(decision).await, Ok(0));
 }
 
-async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<u8> {
+async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> (Vec<u8>, Published) {
     let series = series();
     let (mut writer, producer) = start_capture(owner).await;
     let sample = |id, seconds, value| Observation {
@@ -265,9 +268,11 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
         .await
         .unwrap();
 
+    let (objects, archive) = archives::link(owner).await;
     let directory = private_directory();
     let first = participant(owner, &directory);
-    let image = capture(&first, format).await;
+    let image = capture(&first, format, &archive).await;
+    archives::expire(owner, &objects).await;
     rejects_foreign_keys(&first, image).await;
     owner
         .expire_graph(machine().into(), GraphExpiry::Clear)
@@ -299,7 +304,7 @@ async fn captured_readings(owner: &Observations, format: DatabaseFormat) -> Vec<
         rebound.port.capture(&retry, key).await,
         Err(SnapshotError::ExportFailed)
     );
-    copy_and_release(&rebound, image).await
+    (copy_and_release(&rebound, image).await, archive)
 }
 
 async fn copy_and_release(owner: &Participant, image: OwnerImage) -> Vec<u8> {
@@ -352,7 +357,8 @@ fn machine() -> BindingScope {
 
 // Inspect only in an isolated fixture. The restored IDs are not permission
 // to use the old database in a deployment that has already moved on.
-async fn check_cut(copy: &Observations) {
+async fn check_cut(copy: &Observations, archive: Published) {
+    archives::restored(copy, archive).await;
     check_fan(copy).await;
     let (capture, admin) = host::recorder(copy).await;
     let config = capture
@@ -400,14 +406,18 @@ async fn sqlite_private_backup_keeps_only_the_reading_and_dryer_input_at_capture
     let db = tempfile::tempdir().unwrap();
     let path = db.path().join("live.db");
     let owner = Observations::sqlite(&path, point().history).await.unwrap();
-    let bytes = captured_readings(&owner, DatabaseFormat::SqliteOnlineBackup).await;
+    let (bytes, archive) = captured_readings(&owner, DatabaseFormat::SqliteOnlineBackup).await;
     let copy = db.path().join("copy.db");
     tokio::fs::write(&copy, bytes).await.unwrap();
     assert!(matches!(
         Observations::sqlite(&copy, rotated()).await,
         Err(StartError::DifferentHistory)
     ));
-    check_cut(&Observations::sqlite(&copy, point().history).await.unwrap()).await;
+    check_cut(
+        &Observations::sqlite(&copy, point().history).await.unwrap(),
+        archive,
+    )
+    .await;
     for (file, expected) in [(copy, vec![21.5]), (path, vec![21.5, 25.0])] {
         let mut conn = SqliteConnectOptions::new()
             .filename(file)
@@ -471,6 +481,7 @@ async fn restore_export(bytes: &[u8]) -> test_support::Postgres {
     restore!("graph_retention");
     restore!("capture_policy");
     restore!("capture_windows");
+    restore!("observation_archives");
     assert!(tables.is_empty());
     tx.commit().await.unwrap();
     db
@@ -482,7 +493,7 @@ async fn postgres_private_export_keeps_only_the_reading_and_dryer_input_at_captu
     let owner = Observations::postgres(&db.url, point().history)
         .await
         .unwrap();
-    let bytes = captured_readings(&owner, DatabaseFormat::PostgresExport).await;
+    let (bytes, archive) = captured_readings(&owner, DatabaseFormat::PostgresExport).await;
     let copy = restore_export(&bytes).await;
     assert!(matches!(
         Observations::postgres(&copy.url, rotated()).await,
@@ -492,6 +503,7 @@ async fn postgres_private_export_keeps_only_the_reading_and_dryer_input_at_captu
         &Observations::postgres(&copy.url, point().history)
             .await
             .unwrap(),
+        archive,
     )
     .await;
     let values: Vec<f64> = sqlx::query_scalar("select value from observations order by value")

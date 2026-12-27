@@ -6,13 +6,62 @@ It has no database, filesystem, network or equipment access. The input is
 normalized `Observation` evidence, not graph points, protocol payloads,
 G-code or a sliced file.
 
-This is **not** an archive publication or authorization API. The owner must
+The codec alone does not publish or authorize an archive. The owner must
 resolve the session, binding revision, permitted interval and effective
 [capture policy](observations-capture-v1.md) before selecting evidence.
 An archive ID, chunk key, checksum or successful decode grants no access.
 Only a separate owner record can say whether all required chunks, purpose
 selections and gaps are accounted for. A captured outage is valid evidence;
 missing capture is not an outage.
+
+## Session publication
+
+The [archive port](../../observations/service/src/archive/publication.rs)
+is for the trusted release, not a user or a producer. Bind the Observations
+Storage namespace on each start and hold the installation writer guard
+through mutations. Do not save the grant. Schema 6 keeps the
+[session journal](../../observations/service/src/store/archives.rs) in the
+same installation history as the recorder.
+
+1. Pass `prepare` a sealed selection from the capture adapter. It must
+   account for all requested series, binding intervals, configured outcomes
+   and any gaps. Supply Machines' `RecordedPrint` (also for an external job)
+   or Filament's session ID and place. The Machines configuration revision
+   and the measurement binding revision are independent. Neither a filename
+   nor an attempt qualifies. A completion-only record cannot have a failed
+   or interrupted outcome.
+2. The intent fixes the session, archive ID, destination, ordered frame
+   headers and compressed contents by length and digest, not a second copy
+   of the samples. At most 4,096 frame descriptors and 4,096 gap intervals
+   fit a plan. Never trim a plan to fit. `selection` recovers it by the
+   original session evidence. Reusing either identity for a different plan
+   conflicts, including after expiry.
+3. Call `stage` with each exact chunk. Its v1 write ID is UUIDv5 with the
+   archive UUID as namespace and the four big-endian ordinal bytes as name.
+   Retry the same reservation after a lost response. Reuse an existing
+   stage or verified candidate; never restage different bytes. Keep the
+   source available until verification. A refusal such as insufficient
+   quota leaves the intent pending, not a smaller successful archive.
+4. `finalize` reconciles each write, publishes verified candidates and
+   reopens every live reference through Storage. It checks the exact length,
+   digest, header and decoded records one frame at a time. Only then does
+   one transaction link the full ordered object set. After interruption,
+   repeat with the same ID. A readable prefix never appears in `published`
+   or in snapshot inventory. A finalized archive can still have gaps:
+   disabled, interrupted, sampled or capacity-limited capture is distinct
+   from an explicit outage and from the job's outcome.
+5. Read one ordinal through its original logical reference, not the original
+   location. Only linked objects are eligible for tiering. `expire` first
+   commits a tombstone retaining the exact references. Each publication
+   has a single release request keyed by its object UUID in the release
+   namespace. Retry the entire release list after a lost reply. Expiry does
+   not delete the session, expire measurements or release a snapshot pin.
+
+This boundary does not decide which provisional warm-up, pre-event or
+policy-selected inputs enter a session. It cannot infer an omitted series
+or gap from compressed bytes. The session adapter, recovery of unfinished
+input selection, expiry scheduling and user-facing permission checks remain
+separate work under [#620](https://github.com/prism3d-app/prism3d/issues/620).
 
 ## Format and bounds
 
@@ -79,6 +128,7 @@ of a workshop, database, controller cache or managed allocation.
 
 ```sh
 cargo test --locked --release -p prism3d-observations --test archive -- --nocapture
+cargo test --locked -p prism3d-observations --test snapshots
 MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test installation_snapshots
 MACHINES_TEST_ENGINE=postgres cargo test --locked -p prism3d --test installation_snapshots
 ```
@@ -87,6 +137,8 @@ The mixed-engine [snapshot tests](../../crates/prism3d/tests/installation_snapsh
 stage, verify and publish a real chunk through Storage. They compare
 its pinned bytes and reopened observations after a live-reference release
 and verify a live read from the original reference after tier transfer
-and source retirement. The Observations session inventory in this suite
-is still a fixture. These tests do not prove durable finalization, expiry,
-reconciliation across owner commits or installed snapshot participation.
+and source retirement. Both engines use the Observations owner and its
+real inventory. The owner tests also interrupt verification, publication
+and release, reopen a two-frame session after restart and compare its gaps
+and live object IDs in a restored image after the original link expired.
+These are disposable software tests, not installed release activation.

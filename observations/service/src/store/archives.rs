@@ -1,0 +1,225 @@
+//! Immutable publication intents. Storage I/O never holds an owner transaction.
+
+use std::collections::HashSet;
+
+use prism3d_contracts::{snapshots_v1::SnapshotError, storage::objects_v1::ObjectRef};
+use prism3d_snapshots::View;
+use sea_query::{Expr, ExprTrait, OnConflict, Order, Query, SelectStatement};
+use uuid::Uuid;
+
+use super::{ARCHIVES, Mode, Store, Transaction};
+use crate::archive::{ArchiveError, Plan, Published, Session};
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    kind: String,
+    session_id: Uuid,
+    version: i32,
+    plan: String,
+    objects: Option<String>,
+    expired: bool,
+}
+
+fn rows() -> SelectStatement {
+    Query::select()
+        .columns([
+            "id",
+            "kind",
+            "session_id",
+            "version",
+            "plan",
+            "objects",
+            "expired",
+        ])
+        .from(ARCHIVES)
+        .take()
+}
+
+impl Row {
+    fn plan(&self) -> Result<Plan, ArchiveError> {
+        let plan: Plan = serde_json::from_str(&self.plan)?;
+        if self.version != 1
+            || plan.check()? != self.id
+            || plan.session.identity() != (self.kind.as_str(), self.session_id)
+        {
+            return Err(ArchiveError::Invalid);
+        }
+        Ok(plan)
+    }
+
+    fn publication(&self) -> Result<Published, ArchiveError> {
+        let plan = self.plan()?;
+        let text = self.objects.as_deref().ok_or(ArchiveError::Pending)?;
+        let ids: Vec<Uuid> = serde_json::from_str(text)?;
+        let mut seen = HashSet::new();
+        if ids.len() != plan.frames.len() || ids.iter().any(|id| id.is_nil() || !seen.insert(*id)) {
+            return Err(ArchiveError::Invalid);
+        }
+        let objects = ids
+            .into_iter()
+            .zip(&plan.frames)
+            .map(|(id, frame)| ObjectRef {
+                object: id.into(),
+                content: frame.content,
+            })
+            .collect();
+        Ok(Published { plan, objects })
+    }
+}
+
+async fn find(tx: &mut Transaction, id: Uuid) -> Result<Row, ArchiveError> {
+    let query = rows().and_where(Expr::col("id").eq(id)).take();
+    let row: Option<Row> = with_backend!(tx, |conn, builder| {
+        fetch!(*conn, builder, query, fetch_optional)
+    });
+    row.ok_or(ArchiveError::Conflict)
+}
+
+impl Store {
+    pub(crate) async fn selection(&self, session: Session) -> Result<Option<Plan>, ArchiveError> {
+        let (kind, id) = session.identity();
+        let query = rows()
+            .and_where(Expr::col("kind").eq(kind))
+            .and_where(Expr::col("session_id").eq(id))
+            .take();
+        let mut tx = self.begin(Mode::Read).await?;
+        let row: Option<Row> = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, query, fetch_optional)
+        });
+        tx.commit().await?;
+        let Some(row) = row else { return Ok(None) };
+        let plan = row.plan()?;
+        if plan.session != session {
+            return Err(ArchiveError::Conflict);
+        }
+        if row.expired {
+            return Err(ArchiveError::Expired);
+        }
+        Ok(Some(plan))
+    }
+
+    pub(crate) async fn prepare_archive(&self, plan: &Plan) -> Result<(), ArchiveError> {
+        let id = plan.check()?;
+        let (kind, session) = plan.session.identity();
+        let insert = Query::insert()
+            .into_table(ARCHIVES)
+            .columns(["id", "kind", "session_id", "version", "plan"])
+            .values_panic([
+                id.into(),
+                kind.into(),
+                session.into(),
+                1.into(),
+                serde_json::to_string(plan)?.into(),
+            ])
+            .on_conflict(OnConflict::new().do_nothing().to_owned())
+            .take();
+        let mut tx = self.begin(Mode::Write).await?;
+        with_backend!(&mut tx, |conn, builder| {
+            execute!(*conn, builder, insert)
+        });
+        let saved = find(&mut tx, id).await?;
+        if saved.expired || saved.plan()? != *plan {
+            return Err(ArchiveError::Conflict);
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn archive(&self, id: Uuid) -> Result<Row, ArchiveError> {
+        let mut tx = self.begin(Mode::Read).await?;
+        let row = find(&mut tx, id).await?;
+        tx.commit().await?;
+        if row.expired {
+            return Err(ArchiveError::Expired);
+        }
+        Ok(row)
+    }
+
+    pub(crate) async fn archive_plan(&self, id: Uuid) -> Result<Plan, ArchiveError> {
+        self.archive(id).await?.plan()
+    }
+
+    pub(crate) async fn published(&self, id: Uuid) -> Result<Published, ArchiveError> {
+        self.archive(id).await?.publication()
+    }
+
+    pub(crate) async fn link_archive(&self, verified: &Published) -> Result<(), ArchiveError> {
+        let id = verified.plan.check()?;
+        let ids: Vec<_> = verified
+            .objects
+            .iter()
+            .map(|r| Uuid::from(r.object))
+            .collect();
+        let link = Query::update()
+            .table(ARCHIVES)
+            .value("objects", serde_json::to_string(&ids)?)
+            .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("objects").is_null())
+            .take();
+        let mut tx = self.begin(Mode::Write).await?;
+        with_backend!(&mut tx, |conn, builder| { execute!(*conn, builder, link) });
+        let saved = find(&mut tx, id).await?;
+        if saved.expired || saved.publication()? != *verified {
+            return Err(ArchiveError::Conflict);
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
+    pub(crate) async fn unlink_archive(&self, id: Uuid) -> Result<Published, ArchiveError> {
+        let unlink = Query::update()
+            .table(ARCHIVES)
+            .value("expired", true)
+            .and_where(Expr::col("id").eq(id))
+            .and_where(Expr::col("objects").is_not_null())
+            .take();
+        let mut tx = self.begin(Mode::Write).await?;
+        with_backend!(&mut tx, |conn, builder| {
+            execute!(*conn, builder, unlink)
+        });
+        let saved = find(&mut tx, id).await?;
+        // A finalizer may have committed after a zero-row UPDATE on Postgres.
+        if !saved.expired {
+            return Err(ArchiveError::Pending);
+        }
+        let published = saved.publication()?;
+        tx.commit().await?;
+        Ok(published)
+    }
+}
+
+pub(super) async fn inventory(mut view: View<'_>) -> Result<Vec<ObjectRef>, SnapshotError> {
+    // Keep only the required references, not every session's full metadata.
+    // All pages use the same backup or repeatable-read export.
+    const PAGE: u64 = 8;
+    let mut objects = Vec::new();
+    let mut seen = HashSet::new();
+    let mut after: Option<Uuid> = None;
+    loop {
+        let mut query = rows();
+        query
+            .and_where(Expr::col("expired").eq(false))
+            .and_where(Expr::col("objects").is_not_null())
+            .order_by("id", Order::Asc)
+            .limit(PAGE);
+        if let Some(id) = after {
+            query.and_where(Expr::col("id").gt(id));
+        }
+        let page = view.all::<Row>(query).await?;
+        let Some(last) = page.last() else {
+            return Ok(objects);
+        };
+        after = Some(last.id);
+        for row in page {
+            let publication = row.publication().map_err(|error| {
+                tracing::warn!(%error, "invalid archive inventory");
+                SnapshotError::Diverged
+            })?;
+            if publication.objects.iter().any(|r| !seen.insert(r.object)) {
+                return Err(SnapshotError::Diverged);
+            }
+            objects.extend(publication.objects);
+        }
+    }
+}

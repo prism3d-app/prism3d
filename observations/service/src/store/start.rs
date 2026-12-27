@@ -9,7 +9,9 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 use sqlx::{ConnectOptions, Connection, migrate::Migrator};
 use uuid::Uuid;
 
-use super::{INPUTS, POLICY, Pool, RETENTION, SAMPLES, SERIES, SOURCES, STREAMS, Store, WINDOWS};
+use super::{
+    ARCHIVES, INPUTS, POLICY, Pool, RETENTION, SAMPLES, SERIES, SOURCES, STREAMS, Store, WINDOWS,
+};
 
 const OWNER: &str = "observation_owner";
 const TABLES: &[&str] = &[
@@ -23,6 +25,7 @@ const TABLES: &[&str] = &[
     RETENTION,
     POLICY,
     WINDOWS,
+    ARCHIVES,
 ];
 static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
@@ -47,7 +50,7 @@ pub enum StartError {
 #[derive(PartialEq, Eq)]
 enum Layout {
     Empty,
-    Upgrade(i64),
+    Upgrade(std::ops::RangeInclusive<i64>),
     Current,
 }
 
@@ -68,9 +71,11 @@ fn layout(names: Vec<(String,)>) -> Result<Layout, StartError> {
         .filter(|table| !names.iter().any(|(name,)| name == table))
         .collect();
     match missing.as_slice() {
-        [STREAMS, INPUTS, RETENTION, POLICY, WINDOWS] => Ok(Layout::Upgrade(1)),
-        [RETENTION, POLICY, WINDOWS] => Ok(Layout::Upgrade(2)),
-        [POLICY, WINDOWS] => Ok(Layout::Upgrade(3)),
+        [STREAMS, INPUTS, RETENTION, POLICY, WINDOWS, ARCHIVES] => Ok(Layout::Upgrade(1..=1)),
+        [RETENTION, POLICY, WINDOWS, ARCHIVES] => Ok(Layout::Upgrade(2..=2)),
+        [POLICY, WINDOWS, ARCHIVES] => Ok(Layout::Upgrade(3..=3)),
+        // Version 5 only added columns and indexes.
+        [ARCHIVES] => Ok(Layout::Upgrade(4..=5)),
         _ => Err(StartError::DifferentHistory),
     }
 }
@@ -86,13 +91,11 @@ pub(super) fn identity(history: History) -> (Uuid, Uuid) {
     (history.installation.into(), history.timeline.into())
 }
 
-// No managed archive references exist in v1. An empty inventory still
-// requires a successful export and a lineage check against that exact image.
 async fn inventory(mut view: View<'_>, history: History) -> Result<Vec<ObjectRef>, SnapshotError> {
     if view.all::<(Uuid, Uuid)>(lineage()).await? != [identity(history)] {
         return Err(SnapshotError::Diverged);
     }
-    Ok(Vec::new())
+    super::archives::inventory(view).await
 }
 
 impl Pool {
@@ -179,13 +182,13 @@ impl Store {
             // start must commit both the schema and the verified owner or neither.
             let mut tx = conn.begin().await?;
             // Losing a table must not look like a pending schema upgrade.
-            if let Layout::Upgrade(expected) = existing {
+            if let Layout::Upgrade(expected) = &existing {
                 let version = Query::select()
                     .expr(Expr::col("version").max())
                     .from("_sqlx_migrations")
                     .take();
                 let (last,): (Option<i64>,) = fetch!(tx, builder, version, fetch_one);
-                if last != Some(expected) {
+                if !last.is_some_and(|version| expected.contains(&version)) {
                     return Err(StartError::DifferentHistory);
                 }
             }

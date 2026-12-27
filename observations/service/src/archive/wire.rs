@@ -3,20 +3,20 @@
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{
-    Capability, Finite, Observation, Quality, Reading, Resource, Series, Unit,
+    Capability, Finite, Observation, Quality, Reading, Resource, Series, TimeRange, Unit,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{ChunkError, ChunkKey};
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 enum Owner {
     Machine(Uuid),
     Place(Uuid),
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(remote = "Capability")]
 enum Kind {
     Temperature,
@@ -26,7 +26,7 @@ enum Kind {
     Energy,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(remote = "Unit")]
 enum Units {
     Celsius,
@@ -35,8 +35,9 @@ enum Units {
     KilowattHours,
 }
 
-#[derive(Serialize)]
-struct Header {
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Header {
     version: u8,
     archive: Uuid,
     ordinal: u32,
@@ -54,31 +55,74 @@ struct Header {
     until: (i64, u32),
 }
 
-fn stamp(at: DateTime<Utc>) -> (i64, u32) {
+pub(super) fn stamp(at: DateTime<Utc>) -> (i64, u32) {
     (at.timestamp(), at.timestamp_subsec_nanos())
 }
 
 pub(super) fn header(key: ChunkKey) -> serde_json::Result<Vec<u8>> {
-    let series = key.binding.series;
-    let resource = match key.binding.resource {
-        Resource::Machine(machine) => Owner::Machine(machine.into()),
-        Resource::Place(place) => Owner::Place(place.into()),
-    };
-    serde_json::to_vec(&Header {
-        version: 1,
-        archive: key.archive,
-        ordinal: key.ordinal,
-        resource,
-        revision: key.binding.revision.into(),
-        source: series.source.into(),
-        generation: series.generation.into(),
-        device: series.device.into(),
-        channel: series.channel.into(),
-        capability: series.capability,
-        unit: series.capability.unit(),
-        from: stamp(key.range.start()),
-        until: stamp(key.range.end()),
-    })
+    serde_json::to_vec(&Header::from(key))
+}
+
+impl From<ChunkKey> for Header {
+    fn from(key: ChunkKey) -> Self {
+        let series = key.binding.series;
+        let resource = match key.binding.resource {
+            Resource::Machine(machine) => Owner::Machine(machine.into()),
+            Resource::Place(place) => Owner::Place(place.into()),
+        };
+        Header {
+            version: 1,
+            archive: key.archive,
+            ordinal: key.ordinal,
+            resource,
+            revision: key.binding.revision.into(),
+            source: series.source.into(),
+            generation: series.generation.into(),
+            device: series.device.into(),
+            channel: series.channel.into(),
+            capability: series.capability,
+            unit: series.capability.unit(),
+            from: stamp(key.range.start()),
+            until: stamp(key.range.end()),
+        }
+    }
+}
+
+pub(super) fn range(from: (i64, u32), until: (i64, u32)) -> Result<TimeRange, ChunkError> {
+    DateTime::from_timestamp(from.0, from.1)
+        .zip(DateTime::from_timestamp(until.0, until.1))
+        .and_then(|(start, end)| TimeRange::new(start, end))
+        .ok_or(ChunkError::WrongChunk)
+}
+
+impl TryFrom<Header> for ChunkKey {
+    type Error = ChunkError;
+
+    fn try_from(value: Header) -> Result<Self, Self::Error> {
+        if value.version != 1 || value.unit != value.capability.unit() {
+            return Err(ChunkError::WrongChunk);
+        }
+        let resource = match value.resource {
+            Owner::Machine(id) => Resource::Machine(id.into()),
+            Owner::Place(id) => Resource::Place(id.into()),
+        };
+        Ok(Self {
+            archive: value.archive,
+            ordinal: value.ordinal,
+            range: range(value.from, value.until)?,
+            binding: crate::GraphBinding {
+                resource,
+                revision: value.revision.into(),
+                series: Series {
+                    source: value.source.into(),
+                    generation: value.generation.into(),
+                    device: value.device.into(),
+                    channel: value.channel.into(),
+                    capability: value.capability,
+                },
+            },
+        })
+    }
 }
 
 #[derive(Serialize, Deserialize)]

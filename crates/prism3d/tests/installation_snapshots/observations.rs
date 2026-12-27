@@ -1,28 +1,31 @@
-//! Real Observations chunk and Storage publication. The session inventory
-//! remains a fixture until #620 wires the owner's durable archive records.
-use std::io::Read;
+//! Real Observations inventory and Storage publication. Pause the handoff,
+//! not the owner's database or its inventory query.
 use std::path::Path;
 use std::sync::Arc;
 
 use chrono::DateTime;
+use prism3d_contracts::machines::{
+    dispatch_v1::MachineBinding,
+    print_records_v1::{RecordedPrint, RecordingThreshold},
+};
 use prism3d_contracts::observations::measurements_v1::{
     Capability, Finite, Observation, Quality, Reading, Resource, Series, TimeRange,
 };
-use prism3d_contracts::snapshots_v1::{ManagedVersion, Module, ObjectPin};
-use prism3d_contracts::storage::objects_v1::{self as objects, Content, ObjectRef, bind_owner};
+use prism3d_contracts::snapshots_v1::{
+    Grant, ManagedVersion, ObjectPin, Operation, OwnerCapture, OwnerImage, OwnerScope,
+    SnapshotBytes, SnapshotKey, SnapshotOwner,
+};
+use prism3d_contracts::storage::objects_v1::{self as objects, bind_owner};
 use prism3d_host::snapshots::{HostImage, Participant};
 use prism3d_observations::{
-    GraphBinding,
-    archive::{Chunk, ChunkKey},
+    GraphBinding, GraphExpiry, Observations,
+    archive::{Chunk, ChunkKey, Outcome, Plan, Session},
 };
-use prism3d_snapshots::{Database, Schema};
 use prism3d_storage::registry::LocalRegistry;
-use sea_query::Query;
-use sqlx::{SqlitePool, migrate::Migrator, sqlite::SqliteConnectOptions};
 use tokio::sync::Notify;
 use uuid::Uuid;
 
-static MIGRATIONS: Migrator = sqlx::migrate!("./tests/installation_snapshots/fixtures");
+use super::workshop::point;
 
 fn capture() -> (ChunkKey, [Observation; 3]) {
     let at = |s| DateTime::from_timestamp(s, 123_456_789).unwrap();
@@ -64,7 +67,7 @@ pub(super) struct Archive {
     pub(super) chunk: Chunk,
     pub(super) entered: Notify,
     pub(super) resume: Notify,
-    pool: SqlitePool,
+    owner: Observations,
 }
 
 impl Archive {
@@ -78,12 +81,15 @@ impl Archive {
     pub(super) async fn check_live(&self, storage: &LocalRegistry) {
         let version = self.pin.version;
         let (grant, access) = bind_owner(version.owner);
+        let port = storage.objects(access);
+        let (key, rows) = capture();
+        let archive = self.owner.archives(&port, &grant);
+        assert_eq!(archive.read(key.archive, 0).await.unwrap(), rows);
         let range = objects::ByteRange {
             offset: 0,
             length: version.reference.content.bytes,
         };
-        let mut reader = storage
-            .objects(access)
+        let mut reader = port
             .open_range(&grant, version.reference, range)
             .await
             .unwrap();
@@ -98,37 +104,55 @@ impl Archive {
         self.check(&bytes);
     }
 
-    pub(super) async fn publish(storage: &LocalRegistry, root: &Path) -> Self {
+    pub(super) async fn publish(
+        storage: &LocalRegistry,
+        root: &Path,
+        server: Option<&str>,
+    ) -> Self {
         let owner = Uuid::from_u128(3).into();
         let location = storage.register("primary", "Archives").await.unwrap().id;
         let (grant, access) = bind_owner(owner);
         let port = storage.objects(access);
         let (key, rows) = capture();
         let chunk = Chunk::encode(key, &rows).unwrap();
-        let request = objects::WriteRequest {
-            id: Uuid::from_u128(41).into(),
-            location,
-            content: chunk.content(),
+        let path = root.join("observations.sqlite");
+        let open = || async {
+            match server {
+                Some(url) => Observations::postgres(url, point().history).await.unwrap(),
+                None => Observations::sqlite(&path, point().history).await.unwrap(),
+            }
         };
-        port.reserve(&grant, request).await.unwrap();
-        port.stage(&grant, request.id, &mut Block(chunk.bytes()))
+        let observations = open().await;
+        let archives = observations.archives(&port, &grant);
+        let plan = Plan {
+            session: Session::print(RecordedPrint {
+                print: Uuid::from_u128(17).into(),
+                target: MachineBinding {
+                    machine: Uuid::from_u128(15).into(),
+                    revision: Uuid::from_u128(18).into(),
+                },
+                threshold: RecordingThreshold::FirstFlow,
+                recorded_at: rows[2].observed_at,
+            }),
+            outcome: Outcome::Failed,
+            location,
+            frames: vec![chunk.frame()],
+            gaps: vec![],
+        };
+        archives.prepare(&plan).await.unwrap();
+        archives.stage(&chunk).await.unwrap();
+        let linked = archives.finalize(key.archive).await.unwrap();
+        drop(observations);
+        let observations = open().await;
+        observations
+            .expire_graph(key.binding, GraphExpiry::Clear)
             .await
             .unwrap();
-        port.verify(&grant, request.id).await.unwrap();
-        let reference = port.publish(&grant, request.id).await.unwrap();
-
-        let options = SqliteConnectOptions::new()
-            .filename(root.join("observations.sqlite"))
-            .create_if_missing(true);
-        let pool = SqlitePool::connect_with(options).await.unwrap();
-        MIGRATIONS.run(&pool).await.unwrap();
-        sqlx::query("insert into archives values (?, ?, ?)")
-            .bind(Uuid::from(reference.object))
-            .bind(i64::try_from(reference.content.bytes).unwrap())
-            .bind(reference.content.sha256.to_vec())
-            .execute(&pool)
-            .await
-            .unwrap();
+        let archives = observations.archives(&port, &grant);
+        assert_eq!(archives.read(key.archive, 0).await.unwrap(), rows);
+        assert_eq!(archives.published(key.archive).await.unwrap(), linked);
+        assert_eq!(linked.plan, plan);
+        let [reference] = linked.objects.try_into().unwrap();
         Self {
             chunk,
             pin: ObjectPin {
@@ -137,48 +161,28 @@ impl Archive {
             },
             entered: Notify::new(),
             resume: Notify::new(),
-            pool,
+            owner: observations,
         }
     }
 
     pub(super) fn participant(self: &Arc<Self>, config: HostImage) -> Participant {
-        let archive = self.clone();
-        let schema = Schema {
-            module: Module::Observations,
-            tables: &["_sqlx_migrations", "archives"],
-            sequences: &[],
-            inventory: Some(Box::new(move |mut view| {
-                let archive = archive.clone();
-                Box::pin(async move {
-                    // Queue writes between owner captures, while this view is held.
-                    archive.entered.notify_one();
-                    archive.resume.notified().await;
-                    let query = Query::select()
-                        .columns(["object", "size", "digest"])
-                        .from("archives")
-                        .take();
-                    let rows: Vec<(Uuid, i64, Vec<u8>)> = view.all(query).await?;
-                    Ok(rows.into_iter().map(reference).collect())
-                })
-            })),
-        };
-        Database::sqlite(&self.pool, &MIGRATIONS).participant(config, schema)
+        let mut peer = self.owner.snapshot(config);
+        peer.port = Arc::new(Pause {
+            archive: self.clone(),
+            inner: peer.port,
+        });
+        peer
     }
 
     pub(super) async fn unlink(&self, storage: &LocalRegistry) {
-        let deleted = sqlx::query("delete from archives")
-            .execute(&self.pool)
-            .await
-            .unwrap();
-        assert_eq!(deleted.rows_affected(), 1);
         let (grant, access) = bind_owner(self.pin.version.owner);
         let port = storage.objects(access);
         let reference = self.pin.version.reference;
-        let release = objects::ReleaseRequest {
-            id: Uuid::from_u128(42).into(),
-            reference,
-        };
-        port.release(&grant, release).await.unwrap();
+        self.owner
+            .archives(&port, &grant)
+            .expire(capture().0.archive)
+            .await
+            .unwrap();
         let range = objects::ByteRange {
             offset: 0,
             length: reference.content.bytes,
@@ -190,20 +194,35 @@ impl Archive {
     }
 }
 
-fn reference((id, size, digest): (Uuid, i64, Vec<u8>)) -> ObjectRef {
-    ObjectRef {
-        object: id.into(),
-        content: Content {
-            bytes: u64::try_from(size).unwrap(),
-            sha256: digest.try_into().unwrap(),
-        },
-    }
+struct Pause {
+    archive: Arc<Archive>,
+    inner: Arc<dyn SnapshotOwner>,
 }
 
-struct Block<'a>(&'a [u8]);
+impl SnapshotOwner for Pause {
+    fn capture<'a>(
+        &'a self,
+        grant: &'a Grant<OwnerScope>,
+        key: SnapshotKey,
+    ) -> Operation<'a, OwnerCapture> {
+        Box::pin(async move {
+            let captured = self.inner.capture(grant, key).await?;
+            self.archive.entered.notify_one();
+            self.archive.resume.notified().await;
+            Ok(captured)
+        })
+    }
 
-impl objects::ByteStream for Block<'_> {
-    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> objects::Operation<'a, usize> {
-        Box::pin(async move { Ok(self.0.read(buffer).unwrap()) })
+    fn open_image<'a>(
+        &'a self,
+        grant: &'a Grant<OwnerScope>,
+        key: SnapshotKey,
+        image: OwnerImage,
+    ) -> Operation<'a, Box<dyn SnapshotBytes>> {
+        self.inner.open_image(grant, key, image)
+    }
+
+    fn release<'a>(&'a self, grant: &'a Grant<OwnerScope>, key: SnapshotKey) -> Operation<'a, ()> {
+        self.inner.release(grant, key)
     }
 }
