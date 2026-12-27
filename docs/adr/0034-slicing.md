@@ -65,7 +65,7 @@ Slicer's own backend module runs the jobs and keeps their state in its own datab
 
 ### Slicing in the browser
 
-- **The engine is our own**, written from scratch and built as WebAssembly. We study how the existing slicers work and what they produce. We do not compile one of them. Keep the notices and credit that any reused code requires.
+- **The engine is our own**, written from scratch in Rust and built as WebAssembly. The same code also builds outside the browser, so tests can compare it with the server slicers. We study how the existing slicers work and what they produce. We do not compile one of them. Keep the notices and credit that any reused code requires.
 - **It has its own settings and behavior.** A compatibility layer reads the existing slicers' profiles and 3MF settings, and shows anything it cannot carry over. It is a translation over Prism3D's settings, not a second store, as with [Spoolman](0014-spoolman-compatible-api.md).
 - **Starting profiles are ours.** We create them by converting the existing slicers' defaults, then maintain them as Prism3D profiles. A slicer's update does not change them.
 - **It can split a project across printers.** Different plates can go to different printers in one session.
@@ -112,7 +112,8 @@ A failed browser slice never moves to the server by itself. The person chooses, 
 ### An engine written from scratch
 
 - Good, because its settings and behavior are ours, and it is not limited to the printers one slicer supports.
-- Bad, because supports, seams and multi-material printing took the existing slicers years.
+- Good, because Rust is the server's language, so one set of tools and reviews covers both.
+- Bad, because supports, seams and multi-material printing took the existing slicers years, and their C++ geometry code is not there to build on.
 
 ### An existing engine compiled to WebAssembly
 
