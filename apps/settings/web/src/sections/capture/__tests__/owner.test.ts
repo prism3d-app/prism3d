@@ -24,6 +24,7 @@ test.each([
   { ...shared, channels: [channel, channel] },
   { ...shared, channels: [{ ...channel, rules: [{ ...channel.rules[0], required: { interval_seconds: -1 } }] }] },
   { ...shared, edit: { ...shared.edit, assignments: [{ profile: "bench" }] } },
+  { ...shared, edit: { ...shared.edit, retention: undefined } },
   { ...shared, edit: { ...shared.edit, series: [{ series, schedule: [{}] }] } },
 ])("an incomplete registration or override blocks editing until a good read", async (data) => {
   const { api } = open(data);

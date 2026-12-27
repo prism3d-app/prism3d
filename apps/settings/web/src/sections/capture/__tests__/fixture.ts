@@ -25,7 +25,7 @@ export const channel = {
   rules: [{ rule: "one", binding, required: "every_change", eligibility: "sufficient", interrupted: false }],
 } as const;
 export const empty: Capture = {
-  edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [] },
+  edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [], retention: [] },
   phases: ["idle", "print"],
   purposes: ["history", "archive", "detector", "pre_event"],
   presets: [

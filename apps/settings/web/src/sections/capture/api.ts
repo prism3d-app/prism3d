@@ -20,6 +20,7 @@ export interface Edit {
   readonly assignments: readonly { readonly device: Device; readonly profile: ProfileId }[];
   readonly devices: readonly { readonly device: Device; readonly schedule: readonly Cell[] }[];
   readonly series: readonly { readonly series: Series; readonly schedule: readonly Cell[] }[];
+  readonly retention: readonly Readonly<Record<string, unknown>>[];
 }
 export interface Capture {
   readonly edit: Edit;
@@ -57,6 +58,7 @@ function editable(v: unknown): v is Edit {
     label(v["revision"]) &&
     listOf(v["workshop"], cell) &&
     listOf(v["profiles"], profile) &&
+    listOf(v["retention"], record) &&
     assignments(v["assignments"]) &&
     listOf(v["devices"], record) &&
     v["devices"].every((row) => device(row["device"]) && listOf(row["schedule"], cell)) &&
