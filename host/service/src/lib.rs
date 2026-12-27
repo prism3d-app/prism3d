@@ -27,6 +27,7 @@ pub mod source_configuration;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod storage;
 mod store;
+pub mod tasmota;
 mod updates;
 
 use store::register_supervisor;
