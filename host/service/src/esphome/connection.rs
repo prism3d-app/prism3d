@@ -51,12 +51,9 @@ impl Connection {
     /// # Errors
     /// Refuses unsafe destinations, invalid MACs and missing or invalid keys.
     pub fn new(ip: std::net::Ipv4Addr, mac: [u8; 6], key: &str) -> Result<Self, DeviceError> {
-        if !ip.is_private()
-            || matches!(ip.octets()[3], 0 | 255)
-            || mac == [0; 6]
-            || mac[0] & 1 != 0
-            || key.len() != 44
-        {
+        let private_host = ip.is_private() && !matches!(ip.octets()[3], 0 | 255);
+        let unicast = mac != [0; 6] && mac[0] & 1 == 0;
+        if !private_host || !unicast || key.len() != 44 {
             return Err(DeviceError::Forbidden);
         }
         let key: [u8; 32] = STANDARD

@@ -82,18 +82,17 @@ impl Sensor {
     }
 
     fn from_entity(node: &Sha256, entity: ListEntitiesSensorResponse) -> Option<Self> {
-        // Recent firmware omits object_id. Require an explicit entity name
-        // and pin both fields, including their absence, in the descriptor.
+        if !has_identity(&entity) {
+            return None;
+        }
         let expected = if entity.device_class == "energy" {
             SensorStateClass::StateClassTotalIncreasing
         } else {
             SensorStateClass::StateClassMeasurement
         };
         if entity.disabled_by_default
-            || entity.entity_category != EntityCategory::None as i32
-            || entity.state_class != expected as i32
-            || !valid_label(&entity.name)
-            || (!entity.object_id.is_empty() && !valid_label(&entity.object_id))
+            || entity.entity_category != i32::from(EntityCategory::None)
+            || entity.state_class != i32::from(expected)
         {
             return None;
         }
@@ -110,6 +109,12 @@ impl Sensor {
         sensor.capability()?;
         Some(sensor)
     }
+}
+
+fn has_identity(entity: &ListEntitiesSensorResponse) -> bool {
+    // Recent firmware omits object_id. Require an explicit name, and
+    // validate the object ID when present. The fingerprint pins both.
+    valid_label(&entity.name) && (entity.object_id.is_empty() || valid_label(&entity.object_id))
 }
 
 fn valid_label(label: &str) -> bool {
