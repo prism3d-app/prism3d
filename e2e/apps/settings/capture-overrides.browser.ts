@@ -71,9 +71,17 @@ const data = {
     },
   ],
 };
-const active = "Device meter · Source bench · Generation new";
+const active = "Bench meter";
+const display = [
+  {
+    series,
+    device: active,
+    reading: "Power in watts",
+    bindings: [{ binding, name: "Sunlu dryer", rules: [{ rule: "drying", name: "High power" }] }],
+  },
+];
 const retiredLabel = "Device meter · Source bench · Generation old";
-const firstLabel = "power · Channel 00533003-26f6-4f73-a73a-c12ed82bdadd";
+const firstLabel = "Power in watts";
 
 function first(page: Page) {
   return page.getByRole("group", { name: firstLabel });
@@ -83,7 +91,7 @@ async function open(page: Page, width: number) {
   await page.setViewportSize({ width, height: 844 });
   const saves: unknown[] = [];
   await page.route("**/api/settings/capture", (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ json: data });
+    if (route.request().method() === "GET") return route.fulfill({ json: { ...data, display } });
     expect(route.request().method()).toBe("PUT");
     saves.push(route.request().postDataJSON());
     return route.fulfill({ json: { revision: "v2" } });
@@ -115,6 +123,7 @@ for (const width of [1280, 390]) {
       route.fulfill({
         json: {
           revision: "v1",
+          display,
           impacts: [{ series, bindings: [binding], changes: [{ ...history, before: off, after: full, rules: [] }] }],
           preserved: [],
         },
@@ -143,6 +152,7 @@ for (const width of [1280, 390]) {
       return route.fulfill({
         json: {
           revision: "v1",
+          display,
           impacts: [{ series: second, bindings: [binding], changes: [change] }],
           preserved: [{ series, ...history, ...off }],
         },
@@ -179,6 +189,7 @@ for (const width of [1280, 390]) {
       route.fulfill({
         json: {
           revision: "v1",
+          display,
           impacts: [{ series, bindings: [binding], changes: [change] }],
           preserved: [],
         },
@@ -192,10 +203,12 @@ for (const width of [1280, 390]) {
     const input = first(page).getByRole("button", { name: "Ordered automation input" });
     await button(page, active).click();
     await input.click();
-    await expect(page.getByRole("group", { name: "drying" })).toHaveAttribute("data-interrupted", "true");
+    await expect(page.getByRole("group", { name: "High power" })).toHaveAttribute("data-interrupted", "true");
     await button(page, "On change").click();
     await button(page, "Review changes").click();
     const warning = page.getByRole("alert");
+    await expect(warning).toHaveAccessibleName("High power");
+    await expect(warning.getByText("Sunlu dryer · Binding first · From 2026-01-01T00:00:00Z")).toBeVisible();
     await expect(warning).toHaveAttribute("data-eligibility", "too_coarse");
     await expect(warning).toHaveAttribute("data-interrupted", "true");
     await expect(warning).not.toHaveAccessibleDescription("");
@@ -217,6 +230,7 @@ for (const width of [1280, 390]) {
       route.fulfill({
         json: {
           revision: "v1",
+          display,
           impacts: [{ series, bindings: [binding], changes: [disabled] }],
           preserved: [],
         },
@@ -231,7 +245,8 @@ for (const width of [1280, 390]) {
     await button(page, "Review changes").click();
     await expect(warning).toHaveAttribute("data-code", "denied");
     await expect(warning).toBeFocused();
-    await expect(page.getByRole("group", { name: "drying" })).toHaveCount(0);
+    await expect(page.getByRole("group", { name: "High power" })).toHaveCount(0);
+    await expect(page.getByText("Sunlu dryer", { exact: false })).toHaveCount(0);
     await expect(button(page, active)).toHaveCount(0);
     expect(unexpected).toEqual([]);
   });

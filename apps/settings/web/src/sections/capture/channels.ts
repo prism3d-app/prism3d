@@ -41,6 +41,22 @@ export interface Channel {
   readonly rules: readonly RuleInput[];
 }
 
+interface RuleName {
+  readonly rule: string;
+  readonly name: string;
+}
+interface BindingDisplay {
+  readonly binding: Binding;
+  readonly name: string | null;
+  readonly rules: readonly RuleName[];
+}
+export interface Display {
+  readonly series: Series;
+  readonly device: string | null;
+  readonly reading: string | null;
+  readonly bindings: readonly BindingDisplay[];
+}
+
 export function deviceKey({ source, generation, device }: Device) {
   return JSON.stringify([source, generation, device]);
 }
@@ -59,10 +75,6 @@ export function readingLabel({ capability, channel }: Series) {
 
 export function targetLabel(target: Target) {
   return "machine" in target ? `Machine ${target.machine}` : `Place ${target.place}`;
-}
-
-export function bindingLabel({ resource, revision, from, until }: Binding) {
-  return `${targetLabel(resource)} · Binding ${revision} · From ${from}${until ? ` until ${until}` : ""}`;
 }
 
 export function device(v: unknown): v is Device {
@@ -85,6 +97,28 @@ export function binding(v: unknown): v is Binding {
     label(v["from"]) &&
     (v["until"] === null || label(v["until"]))
   );
+}
+
+function ruleName(v: unknown): v is RuleName {
+  return record(v) && label(v["rule"]) && label(v["name"]);
+}
+
+function bindingDisplay(v: unknown): v is BindingDisplay {
+  return record(v) && binding(v["binding"]) && (v["name"] === null || label(v["name"])) && listOf(v["rules"], ruleName);
+}
+
+function display(v: unknown): v is Display {
+  return (
+    record(v) &&
+    series(v["series"]) &&
+    (v["device"] === null || label(v["device"])) &&
+    (v["reading"] === null || label(v["reading"])) &&
+    listOf(v["bindings"], bindingDisplay)
+  );
+}
+
+export function validDisplay(v: unknown): v is readonly Display[] | undefined {
+  return v === undefined || (listOf(v, display) && new Set(v.map((row) => seriesKey(row.series))).size === v.length);
 }
 
 export function origin(v: unknown): v is Origin {

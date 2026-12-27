@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import { type Capture, phases, purposes } from "./api";
 import { affectedInputs } from "./automation";
-import { type Channel, deviceLabel, type Effective, readingLabel, seriesKey } from "./channels";
+import { type Channel, type Effective, seriesKey } from "./channels";
 import { action, card, type View } from "./controls";
 import { bindings } from "./device";
 import { modes } from "./draft";
@@ -40,16 +40,17 @@ export function matchesOverride(data: Capture, draft: OverrideDraft, preview: Pr
 
 function result(view: View, channel: Channel, next: Effective, change?: Change) {
   const { edit } = view.data;
+  const label = view.labels.reading(channel.series);
   return html`
-    <div role="group" aria-label=${readingLabel(channel.series)} class="settings-page-input"
+    <div role="group" aria-label=${label} class="settings-page-input"
       data-preserved=${!change}
       data-origin=${typeof next.origin === "object" ? "profile" : next.origin}
       data-profile=${typeof next.origin === "object" ? next.origin.profile : nothing}
       data-sampling=${typeof next.sampling === "object" ? next.sampling.interval_seconds : next.sampling}>
-      <strong>${readingLabel(channel.series)}</strong>
+      <strong>${label}</strong>
       <p>${change ? `${effectiveLabel(edit, change.before)} → ` : "Unchanged · "}${effectiveLabel(edit, next)}</p>
       ${change ? nothing : html`<p>This reading still overrides the device.</p>`}
-      ${bindings(channel)}
+      ${bindings(view, channel)}
     </div>
     ${change && affectedInputs(view, channel, change.rules, change.phase)}`;
 }
@@ -79,7 +80,7 @@ export function overrideReview(view: View, draft: OverrideDraft, preview: Previe
   return html`${card(
     "Review changes",
     html`
-    <p>${deviceLabel(channel.series.device)}</p>
+    <p>${view.labels.device(channel.series.device)}</p>
     <p class="quiet">${phases[phase]} · ${purposes[purpose]} · ${scope === "series" ? "This reading" : "This device"}</p>
     <p>${mode === "interval" ? `Every ${seconds} s` : modes[mode]}</p>
     ${outcomes(view, draft, preview)}

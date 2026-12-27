@@ -6,6 +6,7 @@ import type { ArchiveContext, ArchiveEditor, ArchivePicker } from "./archive-dra
 import type { AssignmentDraft, Receipt } from "./assignment";
 import type { Effective } from "./channels";
 import type { captureLinks } from "./device";
+import type { CaptureLabels } from "./display";
 import type { Choice, Draft } from "./draft";
 import type { DeviceDraft, OverrideDraft } from "./overrides";
 import type { Preview } from "./preview";
@@ -33,6 +34,7 @@ export type Screen =
 
 export interface View {
   readonly data: Capture;
+  readonly labels: CaptureLabels;
   readonly prefix: string;
   readonly links: ReturnType<typeof captureLinks>;
   readonly problem: Problem | undefined;

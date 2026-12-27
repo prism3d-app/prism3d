@@ -1,7 +1,8 @@
 import { html, nothing } from "lit";
 import type { Capture, Edit, Profile, ProfileId } from "./api";
-import { type Channel, type Device, deviceKey, deviceLabel, readingLabel, targetLabel } from "./channels";
+import { type Channel, type Device, deviceKey } from "./channels";
 import { action, card, problem, type View } from "./controls";
+import type { CaptureLabels } from "./display";
 import { devices } from "./overrides";
 import "./assignment.css";
 
@@ -101,24 +102,24 @@ function option(view: View, draft: AssignmentDraft, candidate: Candidate, index:
     <input type="checkbox" .checked=${draft.selected.has(key)} @change=${toggle}
       aria-describedby=${`${view.prefix}-before-${index}`}
       ?disabled=${!draft.remove && !channels.length}>
-    <span>${deviceLabel(device)}</span>
+    <span>${view.labels.device(device)}</span>
   </label>`;
 }
 
-function before(draft: AssignmentDraft, candidate: Candidate, id: string) {
+function before(labels: CaptureLabels, draft: AssignmentDraft, candidate: Candidate, id: string) {
   const { device, channels, current } = candidate;
   const overrides = channels.flatMap((channel) =>
     channel.effective.filter(({ origin }) => origin === "series" || origin === "device"),
   );
   return html`<div class="settings-page-capture-change">
-    <p class="settings-page-capture-identity">${deviceLabel(device)}</p>
+    <p class="settings-page-capture-identity">${labels.device(device)}</p>
     <div id=${id}>
     <strong>${profileLabel(draft.base, current)}</strong>
     ${
       channels.length
         ? channels.map(
-            ({ series, bindings }) => html`<p>${readingLabel(series)}</p>
-          <p class="settings-page-capture-identity">${bindings.map(({ resource }) => targetLabel(resource)).join(" · ") || "No binding"}</p>`,
+            ({ series, bindings }) => html`<p>${labels.reading(series)}</p>
+          <p class="settings-page-capture-identity">${bindings.map((binding) => labels.target(series, binding)).join(" · ") || "No binding"}</p>`,
           )
         : html`<p data-state="inactive">Readings unavailable. Can’t assign this generation.</p>`
     }
@@ -157,18 +158,18 @@ export function assignment(view: View, draft: AssignmentDraft) {
     "Before assignment",
     html`
     <p class="quiet">Assignments follow the selected source and generation, not a reused name.</p>
-    ${candidates.map((candidate, index) => before(draft, candidate, `${view.prefix}-before-${index}`))}`,
+    ${candidates.map((candidate, index) => before(view.labels, draft, candidate, `${view.prefix}-before-${index}`))}`,
     false,
   )}`;
 }
 
-export function assignmentSummary(draft: AssignmentDraft) {
+export function assignmentSummary(labels: CaptureLabels, draft: AssignmentDraft) {
   return html`<p class="quiet">${draft.remove ? "Remove" : "Assign"} ${profileLabel(draft.base, draft.profile.id)}</p>
   ${chosen(draft).map(
     ({ device, current, channels }) => html`
     <div class="settings-page-capture-change">
       <strong>${profileLabel(draft.base, current)} → ${draft.remove ? "Unassigned" : draft.profile.name}</strong>
-      <p class="settings-page-capture-identity">${deviceLabel(device)}</p>
+      <p class="settings-page-capture-identity">${labels.device(device)}</p>
       ${channels.length ? nothing : html`<p>Readings unavailable</p>`}
     </div>`,
   )}`;
@@ -189,7 +190,7 @@ export function applied(view: View, result: Receipt) {
     <p role="status" data-state="saved" data-updated=${result.devices.length}>
       ${deviceCount(result.devices.length)} updated together. No previous gaps were filled.
     </p>
-    ${result.devices.map((device) => html`<div class="settings-page-capture-change">${deviceLabel(device)}</div>`)}
+    ${result.devices.map((device) => html`<div class="settings-page-capture-change">${view.labels.device(device)}</div>`)}
     <div>${action("Done", "done", view.back, true)}</div>`,
   );
 }

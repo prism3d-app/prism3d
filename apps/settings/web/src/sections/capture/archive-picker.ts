@@ -1,14 +1,8 @@
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { type ArchivePicker, eligibleReadings } from "./archive-draft";
-import { type Outcome, outcomes, type Reading, readingKey, samePolicy } from "./archives";
-import { deviceLabel, readingLabel } from "./channels";
+import { type Outcome, outcomes, readingKey, samePolicy } from "./archives";
 import { action, card, row, type View } from "./controls";
-
-export function archiveReading(channel: Reading) {
-  const series = { capability: channel.capability, channel: channel.channel, device: channel };
-  return `${readingLabel(series)} · ${deviceLabel(channel)} · Binding ${channel.revision}`;
-}
 
 function policies(view: View, { editor }: ArchivePicker) {
   const { limits, options } = editor;
@@ -76,7 +70,7 @@ function readings(view: View, page: ArchivePicker) {
       const change = () => view.show({ ...page, channels: toggle(channels, saved ?? item) });
       return html`<label class="checkbox">
         <input type="checkbox" .checked=${!!saved} ?disabled=${!saved && channels.length >= limit} @change=${change}>
-        <span>${archiveReading(item)}${available.has(readingKey(item)) ? nothing : " · Unavailable"}</span>
+        <span>${view.labels.archiveReading(editor.target, item)}${available.has(readingKey(item)) ? nothing : " · Unavailable"}</span>
       </label>`;
     })}
     <p role="status">${channels.length} of ${limit} selected</p>

@@ -1,7 +1,18 @@
 import type { BrowserRuntime, Mutation, Resource, Session } from "@prism3d/shared/runtime";
 import { host, json, listOf, record, SettingsReadError } from "../sign-in/session";
 import { type ArchiveOptions, type ArchiveRule, archiveOptions, archiveRule } from "./archives";
-import { type Channel, channel, type Device, device, deviceKey, type Series, series, seriesKey } from "./channels";
+import {
+  type Channel,
+  channel,
+  type Device,
+  type Display,
+  device,
+  deviceKey,
+  type Series,
+  series,
+  seriesKey,
+  validDisplay,
+} from "./channels";
 import { isPreview, type Preview } from "./preview";
 import {
   type RetentionOptions,
@@ -39,6 +50,7 @@ export interface Capture {
   readonly purposes: readonly Purpose[];
   readonly presets: readonly Schedule[];
   readonly channels: readonly Channel[];
+  readonly display?: readonly Display[];
 }
 
 const path = "settings/capture";
@@ -107,6 +119,7 @@ function valid(v: unknown): v is Capture {
     listOf(v["phases"], phase) &&
     listOf(v["purposes"], purpose) &&
     listOf(v["presets"], schedule) &&
+    validDisplay(v["display"]) &&
     listOf(v["channels"], channel) &&
     new Set(v["channels"].map((row) => seriesKey(row.series))).size === v["channels"].length
   );

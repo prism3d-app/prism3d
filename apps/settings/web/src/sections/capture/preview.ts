@@ -5,6 +5,7 @@ import {
   type Binding,
   binding,
   type Channel,
+  type Display,
   type Effective,
   type Eligibility,
   effective,
@@ -14,6 +15,7 @@ import {
   seriesKey,
   type Target,
   target,
+  validDisplay,
 } from "./channels";
 import { type Cell, cell, label, type Phase, type Purpose, phase, purpose } from "./sampling";
 
@@ -49,6 +51,7 @@ export interface Preview {
   readonly revision: string;
   readonly impacts: readonly Impact[];
   readonly preserved: readonly Preserved[];
+  readonly display?: readonly Display[];
   readonly archives?: ArchiveChanges;
 }
 
@@ -91,6 +94,7 @@ export function isPreview(v: unknown): v is Preview {
     label(v["revision"]) &&
     listOf(v["impacts"], impact) &&
     listOf(v["preserved"], preserved) &&
+    validDisplay(v["display"]) &&
     (v["archives"] === undefined || archives(v["archives"]))
   );
 }

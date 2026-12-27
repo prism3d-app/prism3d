@@ -1,7 +1,8 @@
 import { html, nothing } from "lit";
 import { type Phase, phases } from "./api";
-import { bindingLabel, type Channel, type Eligibility, type RuleInput, seriesKey } from "./channels";
+import { type Channel, type Eligibility, type RuleInput, type Series, seriesKey } from "./channels";
 import type { View } from "./controls";
+import type { CaptureLabels } from "./display";
 import { bindingMatches, type RuleImpact } from "./preview";
 
 const statuses = {
@@ -22,14 +23,15 @@ function recovery(status: Eligibility) {
   return "Sampling meets the requirement. It cannot verify live evidence or equipment readiness.";
 }
 
-function inputStatus(id: string, input: RuleInput, impact?: RuleImpact) {
+function inputStatus(labels: CaptureLabels, series: Series, id: string, input: RuleInput, impact?: RuleImpact) {
   const status = impact?.after ?? input.eligibility;
   const warning = status !== "sufficient";
+  const name = labels.rule(series, input);
   return html`
-    <div class="settings-page-input" role=${warning ? "alert" : "group"} aria-label=${input.rule}
+    <div class="settings-page-input" role=${warning ? "alert" : "group"} aria-label=${name ?? input.rule}
       aria-describedby=${id} data-before=${impact?.before ?? nothing} data-eligibility=${status} data-interrupted=${input.interrupted}>
-      <strong>Rule ${input.rule}</strong>
-      <p>${bindingLabel(input.binding)}</p>
+      <strong>${name ?? `Rule ${input.rule}`}</strong>
+      <p>${labels.binding(series, input.binding)}</p>
       <p>Needs ${requirement(input.required)}.</p>
       <p>${impact ? `${statuses[impact.before]} → ` : nothing}${statuses[status]}</p>
       <div id=${id}>
@@ -44,7 +46,7 @@ export function currentInputs(view: View, channel: Channel) {
   const link = view.links.automations;
   return html`
     <h3>Automation inputs now · ${phases[channel.phase]}</h3>
-    ${channel.rules.map((rule, index) => inputStatus(`${view.prefix}-input-${index}`, rule))}
+    ${channel.rules.map((rule, index) => inputStatus(view.labels, channel.series, `${view.prefix}-input-${index}`, rule))}
     ${link ? html`<div><a class="link-chip" href=${link}>Automations</a></div>` : nothing}`;
 }
 
@@ -55,6 +57,6 @@ export function affectedInputs(view: View, channel: Channel, rules: readonly Rul
     );
     if (!input) return nothing;
     const id = `${view.prefix}-rule-${encodeURIComponent(seriesKey(channel.series))}-${phase}-${index}`;
-    return inputStatus(id, input, impact);
+    return inputStatus(view.labels, channel.series, id, input, impact);
   });
 }
