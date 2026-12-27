@@ -5,7 +5,7 @@ use std::{num::NonZeroU16, sync::Arc};
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
-    host::identity_v1::{Action, Caller, Identity},
+    host::identity_v1::{Caller, Identity},
     observations::{
         capture_v1::{
             Consumer, PURPOSES, Phase, PolicyError, Purpose, Revision, Sampling, Settings,
@@ -185,11 +185,15 @@ impl Recorder {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, CaptureError> {
-        self.capture
-            .identity
-            .authorize(caller, Action::Administer)
-            .await
-            .map_err(PolicyError::from)?;
+        super::admin::authorize(&self.capture.identity, caller).await?;
+        self.apply_authorized(edit, at).await
+    }
+
+    pub(crate) async fn apply_authorized(
+        &mut self,
+        edit: Settings,
+        at: DateTime<Utc>,
+    ) -> Result<Revision, CaptureError> {
         self.capture.validate(&edit)?;
         self.commit_edit(edit, at, async { Ok(()) }).await
     }

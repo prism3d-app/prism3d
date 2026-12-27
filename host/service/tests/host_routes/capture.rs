@@ -23,6 +23,7 @@ use sqlx::{
     postgres::PgPoolOptions,
     sqlite::{SqliteConnectOptions, SqlitePoolOptions},
 };
+use tokio::sync::Notify;
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -77,6 +78,96 @@ fn request(server: &Server, method: Method) -> RequestBuilder {
         .client
         .request(method, format!("{}{PATH}{path}", server.origin))
         .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+}
+
+struct Paused {
+    owner: Empty,
+    inspected: Notify,
+    release: Notify,
+}
+
+impl Administration for Paused {
+    fn inspect<'a>(
+        &'a self,
+        caller: &'a Caller,
+        edit: Option<&'a Settings>,
+    ) -> Decision<'a, Overview> {
+        Box::pin(async move {
+            let view = self.owner.inspect(caller, edit).await?;
+            self.inspected.notify_one();
+            self.release.notified().await;
+            Ok(view)
+        })
+    }
+
+    fn save<'a>(&'a self, _: &'a Caller, _: Settings) -> Decision<'a, Revision> {
+        panic!("read and preview must never write")
+    }
+}
+
+#[tokio::test]
+async fn demotion_while_inspecting_withholds_settings() {
+    withhold_after_demotion(Method::GET, "edit").await;
+}
+
+#[tokio::test]
+async fn demotion_while_inspecting_withholds_preview() {
+    withhold_after_demotion(Method::POST, "impacts").await;
+}
+
+async fn withhold_after_demotion(method: Method, key: &str) {
+    let db = database().await;
+    let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
+    member(&db.pool, &[]).await;
+    let restore = || async {
+        fixture_query!(
+            execute,
+            &db.pool,
+            "update profiles set workshop_role='admin',printer_ids=null"
+        )
+        .unwrap();
+    };
+    restore().await;
+    let paused = Arc::new(Paused {
+        owner: Empty(identity.clone()),
+        inspected: Notify::new(),
+        release: Notify::new(),
+    });
+    let server = Server::start(local_routes(identity, Some(paused.clone()))).await;
+    let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
+        "assignments": [], "devices": [], "series": []});
+    let send = || {
+        let request = request(&server, method.clone());
+        if method == Method::POST {
+            request.json(&edit)
+        } else {
+            request
+        }
+        .send()
+    };
+    let demote = async {
+        paused.inspected.notified().await;
+        fixture_query!(
+            execute,
+            &db.pool,
+            "update profiles set workshop_role='member'"
+        )
+        .unwrap();
+        paused.release.notify_one();
+    };
+    let (response, ()) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::join!(send(), demote)
+    })
+    .await
+    .unwrap();
+    let denied = response.unwrap();
+    assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+    assert!(denied.bytes().await.unwrap().is_empty());
+    restore().await;
+    paused.release.notify_one();
+    let recovered = send().await.unwrap();
+    assert_eq!(recovered.status(), StatusCode::OK);
+    assert!(recovered.json::<Value>().await.unwrap().get(key).is_some());
 }
 
 #[tokio::test]

@@ -61,7 +61,11 @@ impl Capture {
     /// Refuses callers without current Host Admin permission.
     pub async fn settings(&self, caller: &Caller) -> Result<Settings, PolicyError> {
         self.identity.authorize(caller, Action::Administer).await?;
-        Ok(self.settings.clone())
+        Ok(self.snapshot())
+    }
+
+    pub(crate) fn snapshot(&self) -> Settings {
+        self.settings.clone()
     }
 
     /// Compare every state, not just the currently active one. An override

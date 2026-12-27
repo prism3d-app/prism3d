@@ -22,6 +22,10 @@ release's installed capabilities for navigation, not an endpoint probe.
   For a standalone shared `Arc<Mutex<Recorder>>` use
   `prism3d_observations::capture::administration`. These are alternatives,
   never two writers. No handler creates a recorder or reconnects a provider.
+  After an uncertain standalone commit, Settings can verify a rollback but
+  cannot renew producer grants. If the epoch advanced it returns `503` and
+  preserves the producer's epoch conflict. The release must reload and
+  re-register verified bindings before replacing the shared recorder.
 - If the release supports capture but the owner failed to open, mount with
   `None` and return `503` after admission. A healthy owner with no registered
   series returns `200` with empty `channels`. Installed activation is separate

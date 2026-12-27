@@ -9,7 +9,7 @@ use prism3d_contracts::{
         Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, bind_caller_audience,
     },
     observations::{
-        capture_v1::{Phase, Purpose, Sampling},
+        capture_v1::{Consumer, Phase, PolicyError, Purpose, Sampling},
         measurements_v1::{
             BindingScope, Capability, Finite, HistoryIssuer, Quality, ReadPurpose, Reading,
             Resource, ResourceOwner, TimeRange, WriteError, bind_reader,
@@ -20,7 +20,10 @@ use prism3d_contracts::{
 };
 use uuid::Uuid;
 
-use crate::{GraphPolicy, Observations, PrinterHistory, capture::CaptureError};
+use crate::{
+    GraphPolicy, Observations, PrinterHistory,
+    capture::{CaptureError, administration},
+};
 
 tokio::task_local! {
     pub(super) static LOST_REPLY: bool;
@@ -150,6 +153,73 @@ fn history() -> History {
         installation: Uuid::from_u128(10).into(),
         timeline: Uuid::from_u128(11).into(),
     }
+}
+
+#[tokio::test]
+async fn standalone_inspection_leaves_a_lost_commit_for_the_producer_to_rebind() {
+    let dir = tempfile::tempdir().unwrap();
+    let owner = Observations::sqlite(&dir.path().join("standalone.db"), history())
+        .await
+        .unwrap();
+    let scope = input(1, 1, 40.0).scope;
+    let series = scope.series;
+    owner
+        .activate(series.source, None, series.generation)
+        .await
+        .unwrap();
+    let identity = Arc::new(Admin);
+    let caller = bind_caller_audience().0.issue(());
+    let open = || owner.recorder(identity.clone(), 1.try_into().unwrap());
+    let mut recorder = open().await.unwrap();
+    let binding = Consumer {
+        scope,
+        requirements: Vec::new(),
+    };
+    let grant = recorder
+        .register(series, vec![binding.clone()], Phase::Idle, at(0))
+        .await
+        .unwrap();
+    let shared = Arc::new(tokio::sync::Mutex::new(recorder));
+    let settings = administration(shared.clone());
+    let mut edit = settings.inspect(&caller, None).await.unwrap().settings;
+    edit.configuration
+        .workshop
+        .insert((Phase::Print, Purpose::History), Sampling::Full);
+    for committed in [false, true] {
+        let result = LOST_REPLY
+            .scope(committed, settings.save(&caller, edit.clone()))
+            .await;
+        assert_eq!(result, Err(PolicyError::Unavailable));
+        if !committed {
+            let view = settings.inspect(&caller, None).await.unwrap();
+            assert_eq!(view.settings.revision, edit.revision);
+            assert_eq!(view.channels.len(), 1);
+        }
+    }
+    assert!(matches!(
+        settings.inspect(&caller, None).await,
+        Err(PolicyError::Unavailable)
+    ));
+    assert_eq!(
+        settings.save(&caller, edit.clone()).await,
+        Err(PolicyError::Unavailable)
+    );
+    let now = Utc::now();
+    let mut current = shared.lock().await;
+    assert_eq!(
+        current.transition(&grant, series, Phase::Print, now).await,
+        Err(WriteError::Conflict)
+    );
+    let mut fresh = open().await.unwrap();
+    fresh
+        .register(series, vec![binding], Phase::Print, now)
+        .await
+        .unwrap();
+    *current = fresh;
+    drop(current);
+    let view = settings.inspect(&caller, None).await.unwrap();
+    assert_eq!(view.settings.configuration, edit.configuration);
+    assert_eq!(view.channels.len(), 1);
 }
 
 #[tokio::test]

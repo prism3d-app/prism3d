@@ -16,6 +16,7 @@ use prism3d_contracts::{
 use tokio::sync::{Mutex, MutexGuard};
 
 use super::{Capture, CaptureError, Recorder};
+use crate::store::policy::Recovery;
 
 /// Bind Settings to a release's shared standalone recorder. For Machines,
 /// use the `Administration` port of the existing `PrinterHistory` instead.
@@ -33,7 +34,19 @@ impl Direct {
         if !Arc::ptr_eq(&identity, &recorder.policy().identity) {
             return Err(PolicyError::Conflict);
         }
-        recorder.recover().await.map_err(refusal)?;
+        // Only the standalone producer owner can reload and rebind. Leave
+        // its grants and epoch intact so it still sees the conflict.
+        if let Some(pending) = recorder.pending {
+            let outcome = recorder
+                .store
+                .recover(recorder.epoch, pending, None)
+                .await
+                .map_err(|_| PolicyError::Unavailable)?;
+            if !matches!(outcome, Recovery::RolledBack) {
+                return Err(PolicyError::Unavailable);
+            }
+            recorder.pending = None;
+        }
         Ok(recorder)
     }
 }
@@ -98,7 +111,7 @@ impl Capture {
 }
 
 impl Recorder {
-    pub(crate) fn authority(&self) -> Arc<dyn Identity> {
+    fn authority(&self) -> Arc<dyn Identity> {
         self.policy().identity.clone()
     }
 
@@ -131,7 +144,7 @@ impl Recorder {
             })
             .collect();
         Ok(Overview {
-            settings: capture.settings.clone(),
+            settings: capture.snapshot(),
             channels,
             impacts,
         })

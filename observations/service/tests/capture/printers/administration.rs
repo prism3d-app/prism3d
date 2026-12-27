@@ -75,6 +75,60 @@ async fn a_blocked_read_authorization_does_not_stop_printer_delivery() {
 }
 
 #[tokio::test]
+async fn installation_settings_and_apply_never_wait_for_host_with_the_sampler() {
+    let (f, gate, edit) = fixture(true).await;
+    for second in [2, 3] {
+        let operation = async {
+            if second == 2 {
+                f.port
+                    .settings(&f.admin)
+                    .await
+                    .map(|_| ())
+                    .map_err(Into::into)
+            } else {
+                f.port
+                    .apply(&f.admin, edit.clone(), at(4))
+                    .await
+                    .map(|_| ())
+            }
+        };
+        let deliver = async {
+            gate.waiting.notified().await;
+            assert_eq!(f.port.observe(poll(second)).await, Ok(false));
+            gate.release.notify_one();
+        };
+        let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+            tokio::join!(operation, deliver)
+        })
+        .await
+        .expect("Host admission must not own the sampler");
+        assert_eq!(
+            result,
+            Err(PolicyError::Access(IdentityError::Forbidden).into())
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_poll_queued_during_staging_interrupts_the_later_authorization() {
+    let (f, gate, edit) = fixture(false).await;
+    // Start the save first. Its initial authorization is immediately ready,
+    // so the poll queues while the save is staging its database transaction.
+    let (result, observed) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(biased; f.port.save(&f.admin, edit), f.port.observe(poll(2)))
+    })
+    .await
+    .expect("the producer arrived before the precommit check");
+    assert_eq!(result, Err(PolicyError::Conflict));
+    assert_eq!(observed, Ok(false));
+    gate.skip_first.store(true, Ordering::SeqCst);
+    assert_eq!(
+        f.port.settings(&f.admin).await.unwrap().configuration,
+        Default::default()
+    );
+}
+
+#[tokio::test]
 async fn a_poll_preempts_a_stalled_precommit_check_without_installing_the_edit() {
     let (f, gate, edit) = fixture(false).await;
     let save = f.port.save(&f.admin, edit);
