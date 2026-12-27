@@ -27,7 +27,7 @@ enum Registration {
 pub(crate) struct Inputs {
     pub issuer: DryerInputIssuer,
     pub reader: Arc<dyn DryerInputReplay>,
-    pub now: fn() -> DateTime<Utc>,
+    pub now: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
 }
 
 struct HostSource {
@@ -79,7 +79,7 @@ impl Sources {
         pool: &Pool,
         issuer: DryerInputIssuer,
         reader: Arc<dyn DryerInputReplay>,
-        now: fn() -> DateTime<Utc>,
+        now: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
     ) -> Result<Self, StartError> {
         let legacy = Query::select()
             .expr(Expr::val(1))
@@ -103,7 +103,7 @@ impl Sources {
         Ok(Self(Registration::Ordered(Arc::new(Inputs {
             issuer,
             reader,
-            now,
+            now: Box::new(now),
         }))))
     }
 

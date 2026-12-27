@@ -7,14 +7,14 @@ use prism3d_contracts::observations::dryer_inputs_v1::{
     DryerInput, DryerInputCursor, DryerInputPage, DryerInputScope, DryerReplayError, EnergyKwh,
     PowerReading,
 };
-use sea_query::{Expr, ExprTrait, Query};
+use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde::{Deserialize, Serialize};
 use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{Detector, Sample, Settings, Time, record, save, store};
 use crate::{
-    database::{Transaction, query_tx},
+    database::{Pool, Transaction, query_tx},
     place_climate::{Inputs, dryer_scope},
 };
 
@@ -29,7 +29,7 @@ pub(in crate::automatic) enum Outage {
     Interrupt,
 }
 
-#[derive(sqlx::FromRow)]
+#[derive(sqlx::FromRow, PartialEq)]
 pub(super) struct State {
     pub ordered_inputs: bool,
     enabled_at: Time,
@@ -38,7 +38,7 @@ pub(super) struct State {
 
 // The enclosing settings row identifies the place. Each never-reused
 // assignment revision references one immutable endpoint in place_channels.
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq)]
 struct Checkpoint {
     version: u16,
     reader: Uuid,
@@ -99,6 +99,69 @@ async fn replay(
         .unwrap_or(Err(DryerReplayError::Unavailable))
 }
 
+struct Answer {
+    scope: DryerInputScope,
+    page: Result<DryerInputPage, DryerReplayError>,
+    expires_through: Time,
+    received: Time,
+}
+
+async fn read(inputs: &Inputs, scope: DryerInputScope, state: &State) -> Answer {
+    // The port has no snapshot timestamp. A caught-up answer proves nothing
+    // about commits between its snapshot and delivery.
+    let started = (inputs.now)();
+    let page = replay(inputs, scope, state.input_cursor.as_deref()).await;
+    let received = (inputs.now)();
+    Answer {
+        scope,
+        page,
+        expires_through: std::cmp::min(started, received),
+        received,
+    }
+}
+
+async fn current_scope(
+    db: &mut Transaction<'_>,
+    place: Uuid,
+    state: &State,
+) -> sqlx::Result<DryerInputScope> {
+    dryer_scope(db, place, state.enabled_at)
+        .await?
+        .ok_or(sqlx::Error::RowNotFound)
+}
+
+/// Background recovery must not reserve SQLite's only writer during replay.
+/// A manual action, edit or other consumer may win during the read. Recheck
+/// even failed answers against the exact locked window before using them.
+pub(super) async fn scan(pool: &Pool, place: Uuid, inputs: &Inputs) -> sqlx::Result<()> {
+    let mut snapshot = pool.read().await?;
+    let Some(before) = store::settings(&mut snapshot, place, None).await? else {
+        return Ok(());
+    };
+    if !before.inputs.ordered_inputs || before.input_review {
+        return Ok(());
+    }
+    let scope = current_scope(&mut snapshot, place, &before.inputs).await?;
+    snapshot.commit().await?;
+    let answer = read(inputs, scope, &before.inputs).await;
+    if let Err(error @ (DryerReplayError::Unavailable | DryerReplayError::Forbidden)) = answer.page
+    {
+        return Err(sqlx::Error::Decode(Box::new(error)));
+    }
+    let mut tx = pool.begin().await?;
+    let Some(current) = store::settings(&mut tx, place, Some(LockType::Update)).await? else {
+        return Ok(());
+    };
+    if current.input_review
+        || current.inputs != before.inputs
+        || current_scope(&mut tx, place, &current.inputs).await? != scope
+    {
+        return Ok(());
+    }
+    commit_page(&mut tx, place, current, answer, Outage::Retry).await?;
+    tx.commit().await
+}
+
 pub(super) async fn apply(
     db: &mut Transaction<'_>,
     place: Uuid,
@@ -109,11 +172,20 @@ pub(super) async fn apply(
     if settings.input_review {
         return Ok((settings.detector.0, false));
     }
-    let scope = dryer_scope(db, place, settings.inputs.enabled_at)
-        .await?
-        .ok_or(sqlx::Error::RowNotFound)?;
+    let scope = current_scope(db, place, &settings.inputs).await?;
+    let answer = read(inputs, scope, &settings.inputs).await;
+    commit_page(db, place, settings, answer, outage).await
+}
+
+async fn commit_page(
+    db: &mut Transaction<'_>,
+    place: Uuid,
+    settings: Settings,
+    answer: Answer,
+    outage: Outage,
+) -> sqlx::Result<(Detector, bool)> {
     let checkpoint = settings.inputs.input_cursor.as_deref();
-    let page = match replay(inputs, scope, checkpoint).await {
+    let page = match answer.page {
         Ok(page) => page,
         Err(error @ (DryerReplayError::Unavailable | DryerReplayError::Forbidden))
             if outage == Outage::Retry =>
@@ -125,19 +197,23 @@ pub(super) async fn apply(
             return review(db, place, settings.detector.0).await;
         }
     };
-    let now = (inputs.now)();
     // The owner guarantees one position per identity. The cursor consumes
     // exactly that prefix, including retries after a lost commit response.
     // Never sort late commits into an already established session.
-    if page.next().scope != scope
-        || ambiguous(&page, checkpoint, settings.detector.last_observed(), now)
+    if page.next().scope != answer.scope
+        || ambiguous(
+            &page,
+            checkpoint,
+            settings.detector.last_observed(),
+            answer.received,
+        )
     {
         return review(db, place, settings.detector.0).await;
     }
     if checkpoint.is_none() || !page.inputs().is_empty() {
         acknowledge(db, place, &page).await?;
     }
-    project(db, place, settings, &page, now).await
+    project(db, place, settings, &page, answer.expires_through).await
 }
 
 async fn project(

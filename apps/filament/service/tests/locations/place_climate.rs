@@ -485,7 +485,7 @@ async fn postgres_connection_switch_waits_for_a_binding_row_lock_to_be_released(
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
 }
 
-async fn wait_until_blocked_by(pool: &PgPool, blocker: i32) -> i32 {
+pub(super) async fn wait_until_blocked_by(pool: &PgPool, blocker: i32) -> i32 {
     // Wait for Postgres to observe the lock wait, not for an assumed request duration.
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {

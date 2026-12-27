@@ -31,20 +31,25 @@ pub(crate) async fn watch(pool: Pool, sources: Sources) {
 
 async fn scan(pool: &Pool, sources: &Sources) -> sqlx::Result<()> {
     for place in pending_places(pool).await? {
-        let source = match sources.meter_source().await {
-            Ok(source) => source,
-            Err(error) => {
-                tracing::warn!(%error, "could not verify the automatic dryer's meter source");
-                continue;
-            }
+        let Ok(source) = sources.meter_source().await.inspect_err(|error| {
+            tracing::warn!(%error, "could not verify the automatic dryer's meter source");
+        }) else {
+            continue;
         };
-        let mut tx = pool.begin().await?;
-        match page(&mut tx, place, source.scope(), Outage::Retry).await {
-            Ok(_) => tx.commit().await?,
-            Err(error) => tracing::warn!(%error, "could not advance automatic dryer"),
+        if let Err(error) = background(pool, place, source.scope()).await {
+            tracing::warn!(%error, "could not advance automatic dryer");
         }
     }
     Ok(())
+}
+
+async fn background(pool: &Pool, place: Uuid, meter: MeterScope<'_>) -> sqlx::Result<()> {
+    if let MeterScope::Ordered(inputs) = meter {
+        return ordered::scan(pool, place, inputs).await;
+    }
+    let mut tx = pool.begin().await?;
+    page(&mut tx, place, meter, Outage::Retry).await?;
+    tx.commit().await
 }
 
 async fn pending_places(pool: &Pool) -> sqlx::Result<Vec<Uuid>> {
@@ -94,11 +99,8 @@ pub(super) async fn advance(
 ) -> Result<Detector, crate::Failure> {
     let (detector, more) = page(db, place, meter, outage).await?;
     if more {
-        // Only the worker may commit a partial drain. Manual actions and
-        // configuration changes must wait for the committed tail.
-        return Err(crate::Failure::Conflict(
-            "Dryer recovery is still in progress. Retry after it catches up.".into(),
-        ));
+        // Only the worker may commit a partial drain.
+        return Err(crate::Failure::DryerRecovery);
     }
     Ok(detector)
 }
@@ -109,14 +111,11 @@ async fn page(
     meter: MeterScope<'_>,
     outage: Outage,
 ) -> sqlx::Result<(Detector, bool)> {
-    let settings = store::settings(db, place, Some(LockType::Update)).await?;
-    let Some(settings) = settings else {
+    let Some(settings) = store::settings(db, place, Some(LockType::Update)).await? else {
         return Ok((Detector::default(), false));
     };
     if settings.inputs.ordered_inputs != matches!(meter, MeterScope::Ordered(_)) {
-        return Err(sqlx::Error::Protocol(
-            "dryer input registration changed".into(),
-        ));
+        return Err(sqlx::Error::Protocol("wrong dryer feed".into()));
     }
     if let MeterScope::Ordered(inputs) = meter {
         return ordered::apply(db, place, settings, inputs, outage).await;

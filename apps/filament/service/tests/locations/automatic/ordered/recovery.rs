@@ -18,13 +18,14 @@ async fn a_partial_drain_rolls_back_the_request_and_leaves_recovery_to_the_worke
         (-20, Some(0.), 10.125),
     ])
     .await;
-    expect(
+    let refusal = expect(
         workshop_client("admin")
             .delete(&rig.server.url)
             .header("x-fixture-replay", "yes"),
         409,
     )
     .await;
+    assert_eq!(refusal["code"], "dryer_recovery_in_progress");
     assert_eq!(rig.checkpoint().await, (0, false));
     assert_eq!(rig.sessions().await, json!([]));
     *rig.server.fault.lock().unwrap() = None;
@@ -539,11 +540,12 @@ async fn a_member_can_finish_a_timer_during_replay_failure_without_replaying_its
     *rig.server.fault.lock().unwrap() = Some(DryerReplayError::Unavailable);
     rig.submit(&[(-37, Some(0.), 11.), (-17, Some(0.), 11.)])
         .await;
-    expect(
+    let stale = expect(
         member.post(&finish).json(&json!({"revision":Uuid::nil()})),
         409,
     )
     .await;
+    assert_eq!(stale["code"], "dryer_session_changed");
     assert_eq!(rig.checkpoint().await, (2, false));
     let end = json!({"revision":active[0]["revision"],"finished_at":rig.at(-24)});
     expect(member.post(&finish).json(&end), 204).await;

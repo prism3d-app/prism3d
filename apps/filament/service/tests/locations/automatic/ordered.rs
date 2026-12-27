@@ -1,4 +1,5 @@
 mod provider;
+mod races;
 mod recovery;
 
 use std::{
@@ -93,7 +94,7 @@ tokio::task_local! {
 struct Reader {
     inner: Arc<dyn DryerInputReplay>,
     fault: Fault,
-    answered: Arc<tokio::sync::Notify>,
+    pause: races::Pause,
 }
 
 impl DryerInputReplay for Reader {
@@ -113,7 +114,9 @@ impl DryerInputReplay for Reader {
                         .await
                 }
             };
-            self.answered.notify_one();
+            if result.is_ok() {
+                self.pause.after_snapshot().await;
+            }
             result
         })
     }
@@ -123,7 +126,8 @@ struct Server {
     task: JoinHandle<Result<(), filament_service::StartError>>,
     url: String,
     fault: Fault,
-    answered: Arc<tokio::sync::Notify>,
+    pause: races::Pause,
+    clock: Arc<Mutex<DateTime<Utc>>>,
 }
 
 impl Drop for Server {
@@ -136,17 +140,21 @@ impl Server {
     async fn start(db: &OwnerDatabase, owner: &Observations) -> Self {
         let (issuer, access) = bind_dryer_reader(id(12));
         let fault = Arc::new(Mutex::new(Some(DryerReplayError::Unavailable)));
-        let answered = Arc::new(tokio::sync::Notify::new());
+        let pause = races::Pause::default();
         let reader = Reader {
             inner: Arc::new(owner.dryer_reader(access)),
             fault: fault.clone(),
-            answered: answered.clone(),
+            pause: pause.clone(),
         };
         let settings = support::settings(db, test_support::catalog().to_path_buf());
         db.pool.migrate().await.unwrap();
-        let sources = Sources::ordered(&db.pool, issuer, Arc::new(reader), now)
-            .await
-            .unwrap();
+        let clock = Arc::new(Mutex::new(now()));
+        let time = clock.clone();
+        let sources = Sources::ordered(&db.pool, issuer, Arc::new(reader), move || {
+            *time.lock().unwrap()
+        })
+        .await
+        .unwrap();
         let (listener, router) = filament_service::start_fixture_with_machines(
             &settings,
             None,
@@ -169,7 +177,8 @@ impl Server {
             task: tokio::spawn(filament_service::serve(listener, router)),
             url: format!("http://{address}/api/filament/automatic-drying/DRY"),
             fault,
-            answered,
+            pause,
+            clock,
         }
     }
 }
@@ -391,33 +400,24 @@ impl Rig {
     }
 
     async fn wait(&self, position: u64, review: bool) {
-        // Advance only between reads. Advancing during I/O can consume the
-        // worker's timeout before the disposable database has answered.
+        // Advance on each new checkpoint, not while its page is in flight.
         tokio::time::timeout(Duration::from_secs(30), async {
-            while self.checkpoint().await != (position, review) {
-                support::advance(Duration::from_secs(1)).await;
-                self.server.answered.notified().await;
-                self.wait_for_commit().await;
+            let mut last = None;
+            let mut poll = tokio::time::interval(Duration::from_millis(25));
+            loop {
+                let current = self.checkpoint().await;
+                if current == (position, review) {
+                    return;
+                }
+                if last != Some(current) {
+                    last = Some(current);
+                    support::advance(Duration::from_secs(1)).await;
+                }
+                poll.tick().await;
             }
         })
         .await
         .expect("replay stalled");
-    }
-
-    // The reader answers under the worker's settings lock. Wait for the
-    // containing transaction before the next tick.
-    async fn wait_for_commit(&self) {
-        match &self.db.pool {
-            filament_service::Database::Postgres(pg) => {
-                sqlx::query("select place_id from dryer_settings for share")
-                    .execute(pg)
-                    .await
-                    .unwrap();
-            }
-            filament_service::Database::Sqlite(_) => {
-                self.db.pool.begin().await.unwrap().commit().await.unwrap()
-            }
-        }
     }
 
     async fn sessions(&self) -> Value {

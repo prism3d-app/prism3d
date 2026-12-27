@@ -66,21 +66,33 @@ ordered inputs instead:
    Observations as well; dropping an in-process registration is not a
    source fence.
 4. The [worker](../../apps/filament/service/src/automatic/worker/ordered.rs)
-   reads one bounded page per enabled dryer per tick. It never expires by
-   wall clock mid-backlog. It retains closed visits until the last applied
+   reads one bounded page per enabled dryer per tick, without holding the
+   inventory writer. Before applying the answer, it locks settings and
+   rechecks the assignment scope, review flag and original checkpoint.
+   At the tail, expiry uses the clock from before the read, never a later
+   delivery time. No wall-clock expiry occurs mid-backlog.
+   It retains closed visits until the last applied
    observation or the start of a pending run, whichever is earlier. It
    commits the exact checkpoint with the detector, session and visit effects.
    Unavailable or denied replay advances nothing. Background scans retry;
    a reviewed manual finish or Admin disable can still interrupt tracking
    without assuming standby. A manual finish during an outage keeps the
    checkpoint and flags the input for review instead of replaying the tail.
-   A manual action encountering a partial page returns 409 and rolls back;
-   retry once the worker has caught up. A broken history, expired checkpoint
+   A manual action encountering a partial page returns 409
+   (`dryer_recovery_in_progress`) and rolls back; retry once the worker
+   has caught up. A stale timer revision is 409 (`dryer_session_changed`).
+   A broken history, expired checkpoint
    or ambiguous observation order stops before the affected page.
    The private dryer read reports `input_review: true`; an active automatic
    run needs review without a finish time and an assisted timer stays open.
    An Admin can disable or save the detector again to start a new interval.
    This clears the input flag, not earlier sessions or their review status.
+
+To return to the local inbox, stop the paired publisher, finish assisted
+timers, disable ordered detectors and detach every place channel while
+the ordered release still owns inventory. Verify those changes before
+starting the old monitor. If switched prematurely, remount the ordered
+registration to finish the handoff. Never run the two writers together.
 
 Run `cargo test --locked -p filament-service --test locations automatic::ordered`
 on both Filament engines. The test publisher exercises an authenticated

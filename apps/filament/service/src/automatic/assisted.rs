@@ -40,7 +40,7 @@ impl Plan {
 }
 
 fn changed() -> Failure {
-    Failure::Conflict("This dryer's session changed. Reopen the dryer to check it.".into())
+    Failure::DryerSessionChanged
 }
 
 pub(super) async fn active(db: &mut Transaction<'_>, place: Uuid) -> sqlx::Result<Option<Uuid>> {
@@ -194,6 +194,9 @@ pub(super) async fn finish(
 ) -> Result<(), Failure> {
     let mut tx = pool.begin().await?;
     let place = store::lock_dryer(&mut tx, code).await?;
+    // The worker takes settings before sessions. Wait for any in-flight
+    // projection before deciding whose detector we may interrupt.
+    store::settings(&mut tx, place, Some(LockType::Update)).await?;
     // A stale finish request must not interrupt a different run on a
     // reader failure. Recheck after recovery, which may itself finish it.
     let reviewed = active_session(place)
