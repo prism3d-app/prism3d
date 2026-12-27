@@ -1,8 +1,10 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { runtimeFor } from "../../../../shared/web/src/runtime";
 import type { SettingsContext } from "../../../../shared/web/src/settings";
 import type { Product } from "../../src/frame/frame";
 import { openRelease } from "../../src/release/shell";
+import { startRelease } from "../../src/release/start";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
 import { releaseFixture } from "./release-fixture";
@@ -150,4 +152,60 @@ test("lost ingress access removes the page, and a verified retry starts a new vi
   fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
   expect((await placed("filament-inventory")) === prior).toBe(false);
   expect(api.navigations()).toEqual([]);
+});
+
+test("a page that finishes loading during an outage is discarded, and a retry places a fresh one", async () => {
+  const api = fakeApi({ [permissions]: { body: member } });
+  const runtime = runtimeFor(document);
+  const loading = Promise.withResolvers<HTMLElement>();
+  const late = document.createElement("div");
+  {
+    using _ = spyOn(runtime, "place").mockImplementation(() => loading.promise);
+    await open("/help");
+    await screen.findByText("Loading Help…");
+  }
+  api.route(permissions, { status: 503 });
+  fireEvent(window, new Event("focus"));
+  const retry = await accessRetry();
+  loading.resolve(late);
+  await loading.promise;
+  api.route(permissions, { body: member });
+  fireEvent.click(retry);
+  await placed("help-page");
+  expect(late.isConnected).toBe(false);
+});
+
+test("a page that cannot load says so in its own place and leaves navigation working", async () => {
+  fakeApi({ [permissions]: { body: member } });
+  using _ = spyOn(runtimeFor(document), "place").mockRejectedValue(new Error("missing module"));
+  await open("/help");
+  const alert = await screen.findByRole("alert");
+  expect(alert.dataset["error"]).toBe("publication_unavailable");
+  expect(alert.textContent).toContain("Help");
+  expect(screen.getByRole("link", { name: "Help" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: "Printers" }).getAttribute("href")).toBe("/");
+});
+
+test("a release document opens its shell at any address other than sign-in", async () => {
+  window.history.replaceState(null, "", "/help");
+  fakeApi({ [permissions]: { body: member } });
+  const root = document.createElement("div");
+  root.id = "root";
+  document.body.append(root);
+  startRelease("prism3d");
+  await placed("help-page");
+  // Leave the way a browser does, so this document's access checks stop.
+  window.dispatchEvent(new Event("pagehide"));
+});
+
+test("a standalone document signs in under its own name, and a document without a root reports it", async () => {
+  window.history.replaceState(null, "", "/login");
+  fakeApi({ "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } } });
+  expect(() => startRelease("filament")).toThrow("Missing release root");
+  const root = document.createElement("div");
+  root.id = "root";
+  document.body.append(root);
+  startRelease("filament");
+  expect(root.querySelector("prism3d-sign-in")?.getAttribute("product")).toBe("filament");
+  await screen.findByRole("button", { name: "Sign in with a passkey" });
 });
