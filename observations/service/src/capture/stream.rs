@@ -150,9 +150,6 @@ impl Stream {
     pub fn decide(&mut self, input: Observation) -> Selection {
         let mut selected = Selection::new();
         for (&purpose, slot) in &mut self.slots {
-            if purpose == Purpose::PreEvent && input.observed_at < self.floor {
-                continue;
-            }
             let decision = slot.decide(input);
             slot.interrupted |=
                 decision.lost.is_some() || (!decision.keep && purpose == Purpose::Archive);
@@ -211,6 +208,11 @@ impl Stream {
 
     fn trim(&mut self, at: DateTime<Utc>) {
         self.floor = self.cutoff(at);
+        // Reject late, already expired inputs at the normal sampling
+        // boundary, before they can change a baseline or evict a newer row.
+        if let Some(slot) = self.slots.get_mut(&Purpose::PreEvent) {
+            slot.since = slot.since.max(self.floor);
+        }
         // Ordered streams expire from the front. Late inputs can expire
         // from the middle; keep arrival order for capacity eviction.
         if !self.ordered {
