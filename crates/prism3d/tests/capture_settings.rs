@@ -7,6 +7,8 @@ mod archives;
 mod common;
 #[path = "capture_settings/fixture.rs"]
 mod fixture;
+#[path = "capture_settings/retention.rs"]
+mod retention;
 
 use std::num::NonZeroU16;
 
@@ -54,6 +56,17 @@ async fn bind_meter(
     BindingScope,
     prism3d_contracts::observations::measurements_v1::ProducerGrant,
 ) {
+    bind_meter_at(recorder, place_revision, DateTime::UNIX_EPOCH).await
+}
+
+async fn bind_meter_at(
+    recorder: &Mutex<Recorder>,
+    place_revision: u128,
+    at: DateTime<Utc>,
+) -> (
+    BindingScope,
+    prism3d_contracts::observations::measurements_v1::ProducerGrant,
+) {
     let scope = BindingScope {
         resource: Resource::Machine(id(7)),
         revision: id(8),
@@ -86,7 +99,7 @@ async fn bind_meter(
     let grant = recorder
         .lock()
         .await
-        .register(scope.series, vec![machine, place], Phase::Idle, scope.from)
+        .register(scope.series, vec![machine, place], Phase::Idle, at)
         .await
         .unwrap();
     (binding, grant)
@@ -103,6 +116,7 @@ fn layered(revision: &Value) -> Value {
     let profile = Uuid::from_u128(12);
     json!({
         "revision": revision,
+        "retention": [],
         "workshop": [{"phase": "idle", "purpose": "history", "sampling": "full"}],
         "profiles": [{"id": profile, "name": "Dryers", "schedule": [
             {"phase": "fault", "purpose": "detector", "sampling": "on_change"}
@@ -126,7 +140,7 @@ async fn a_fresh_workshop_offers_presets_without_installing_one() {
     assert_eq!(
         view["edit"],
         json!({"revision": revision, "workshop": [], "profiles": [], "assignments": [],
-               "devices": [], "series": []})
+               "devices": [], "series": [], "retention":[]})
     );
     assert_eq!(view["channels"], json!([]));
     let phases = ["idle", "preparation", "print", "pause", "fault", "cooldown"];

@@ -1,4 +1,4 @@
-//! Per-graph schedules supplied by the trusted release. Resolution is a
+//! Persisted per-series schedules with a release fallback. Resolution is a
 //! read-time choice; only an explicit expiry tick advances the durable floor.
 
 use std::num::NonZeroU32;
@@ -9,69 +9,8 @@ use prism3d_contracts::observations::measurements_v1::{
     Observation, ReadError, TimeRange, WriteError,
 };
 
-use crate::{GraphBinding, GraphExpiry, Observations, Reader};
-
-/// Aggregate complete UTC buckets strictly older than the configured age.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct AgeTier {
-    /// Keep newer evidence at the preceding resolution (initially raw).
-    pub after: TimeDelta,
-    /// Bucket width, aligned to the Unix epoch.
-    pub resolution: TimeDelta,
-}
-
-/// Validated resolution and expiry settings for one graph.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct GraphPolicy {
-    tiers: Vec<AgeTier>,
-    retain: Option<TimeDelta>,
-}
-
-/// An invalid schedule is never interpreted as permission to expire history.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, thiserror::Error)]
-pub enum PolicyError {
-    /// Tier transitions must move forward in age.
-    #[error("tier ages must be nonnegative and strictly increasing")]
-    Age,
-    /// Each enabled tier must be coarser than the last.
-    #[error("bucket widths must be positive, increasing and representable in nanoseconds")]
-    Resolution,
-    /// Expiry must leave room for all configured tiers.
-    #[error("retention must be positive and longer than the last tier age")]
-    Retention,
-}
-
-impl GraphPolicy {
-    /// Configure youngest first. An empty list keeps captured resolution;
-    /// `None` disables scheduled expiry without reopening previously expired data.
-    ///
-    /// # Errors
-    /// Rejects ill-ordered ages or resolutions and invalid expiry horizons.
-    pub fn new(tiers: Vec<AgeTier>, retain: Option<TimeDelta>) -> Result<Self, PolicyError> {
-        let mut previous = None;
-        let mut width = TimeDelta::zero();
-        for tier in &tiers {
-            if tier.after < TimeDelta::zero() || previous.is_some_and(|age| tier.after <= age) {
-                return Err(PolicyError::Age);
-            }
-            if tier.resolution <= width || tier.resolution.num_nanoseconds().is_none() {
-                return Err(PolicyError::Resolution);
-            }
-            previous = Some(tier.after);
-            width = tier.resolution;
-        }
-        if retain.is_some_and(|age| age <= previous.unwrap_or_default()) {
-            return Err(PolicyError::Retention);
-        }
-        Ok(Self { tiers, retain })
-    }
-
-    /// Return the expiry horizon, if the release needs to schedule maintenance.
-    #[must_use]
-    pub fn retention(&self) -> Option<TimeDelta> {
-        self.retain
-    }
-}
+use crate::{GraphBinding, Observations, Reader};
+pub use prism3d_contracts::observations::capture_v1::graph::{AgeTier, GraphPolicy, PolicyError};
 
 /// Graph and metadata from one authorized snapshot, before any client formatting.
 #[derive(Clone, Debug, PartialEq)]
@@ -107,7 +46,7 @@ impl Observations {
         })
     }
 
-    /// Apply verified policy on the release's maintenance schedule. Returns
+    /// Apply current settings (or the supplied fallback) on the release's maintenance schedule. Returns
     /// true only when this tick advanced the binding's committed boundary.
     ///
     /// # Errors
@@ -115,22 +54,19 @@ impl Observations {
     pub async fn tick_expiry(
         &self,
         binding: GraphBinding,
-        policy: &GraphPolicy,
+        fallback: &GraphPolicy,
         now: DateTime<Utc>,
     ) -> Result<bool, WriteError> {
-        // A cutoff before the representable timeline cannot expire any row.
-        let Some(at) = policy
-            .retention()
-            .and_then(|age| now.checked_sub_signed(age))
-        else {
-            return Ok(false);
-        };
-        self.advance_graph(binding, GraphExpiry::Before(at)).await
+        let changed = self.store.tick_expiry(binding, fallback, now).await?;
+        if changed {
+            let _ = self.graph_notices.send(binding);
+        }
+        Ok(changed)
     }
 }
 
 impl TieredReader {
-    /// Fix the policy and clock independently of the requested graph interval.
+    /// Fix the fallback and clock independently of the requested graph interval.
     #[must_use]
     pub fn at<'a>(&'a self, policy: &'a GraphPolicy, now: DateTime<Utc>) -> TieredRange<'a> {
         TieredRange {
@@ -178,15 +114,15 @@ impl TieredRange<'_> {
 
 #[derive(Clone, Copy)]
 pub(crate) struct Ages<'a> {
-    policy: &'a GraphPolicy,
-    now: DateTime<Utc>,
+    pub(crate) policy: &'a GraphPolicy,
+    pub(crate) now: DateTime<Utc>,
 }
 
 impl Ages<'_> {
     /// Never clip an aligned bucket into a different interval. If any edge
     /// cuts through it, use the original rows at their captured resolution.
     pub(crate) fn bucket(self, at: DateTime<Utc>, covered: TimeRange) -> Option<TimeRange> {
-        let tiers = &self.policy.tiers;
+        let tiers = self.policy.tiers();
         let cutoff = |tier: &AgeTier| self.now.checked_sub_signed(tier.after);
         let index = tiers.partition_point(|tier| cutoff(tier).is_some_and(|end| at < end));
         let tier = tiers.get(index.checked_sub(1)?)?;

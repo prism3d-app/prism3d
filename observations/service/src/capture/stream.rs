@@ -1,6 +1,5 @@
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
-    num::NonZeroU16,
     sync::Arc,
 };
 
@@ -8,6 +7,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{
         Configuration, Consumer, Eligibility, PURPOSES, Phase, Purpose, RuleInput, Sampling,
+        retention::Buffer,
     },
     measurements_v1::{
         Observation, ProducerAccess, ProducerGrant, Reading, Series, TimeRange, WriteError,
@@ -28,6 +28,10 @@ pub(super) struct Stream {
     // bound on observation times: late inputs still use each slot's window.
     pub watermark: DateTime<Utc>,
     pub buffer: Arc<VecDeque<Observation>>,
+    bounds: Buffer,
+    // A longer window must not readmit old evidence from a late batch.
+    floor: DateTime<Utc>,
+    ordered: bool,
     // A full ring can still cover the requested prefix.
     pub evictions: Omissions,
     pub rules: Vec<RuleInput>,
@@ -40,6 +44,7 @@ impl Stream {
         consumers: Vec<Consumer>,
         phase: Phase,
         at: DateTime<Utc>,
+        bounds: Buffer,
     ) -> Self {
         let mut rules = Vec::new();
         for consumer in &consumers {
@@ -59,6 +64,9 @@ impl Stream {
             registered_at: at,
             watermark: at,
             buffer: Arc::default(),
+            bounds,
+            floor: at,
+            ordered: true,
             evictions: Omissions::default(),
             rules,
             slots: BTreeMap::new(),
@@ -90,6 +98,7 @@ impl Stream {
     ) {
         self.phase = phase;
         self.watermark = at;
+        self.trim(at);
         for purpose in PURPOSES {
             let mode = config.resolve(series, phase, purpose).sampling;
             let slot = self
@@ -132,9 +141,9 @@ impl Stream {
             .loss(over, crate::archive::GapReason::Sampled)
     }
 
-    pub fn select(&mut self, input: Observation, limit: NonZeroU16) -> Selection {
+    pub fn select(&mut self, input: Observation) -> Selection {
         let selected = self.decide(input);
-        self.buffer_selected(input, &selected, limit);
+        self.buffer_selected(input, &selected);
         selected
     }
 
@@ -170,11 +179,67 @@ impl Stream {
         }
     }
 
-    pub fn buffer_selected(&mut self, input: Observation, selected: &Selection, limit: NonZeroU16) {
+    pub fn resize(&mut self, bounds: Buffer, at: DateTime<Utc>) {
+        // Advance under the old policy through the edit, even during silence.
+        self.trim(at);
+        self.bounds = bounds;
+    }
+
+    pub fn cutoff(&self, at: DateTime<Utc>) -> DateTime<Utc> {
+        let age = TimeDelta::seconds(self.bounds.seconds.get().into());
+        at.checked_sub_signed(age)
+            .map_or(self.floor, |t| self.floor.max(t))
+    }
+
+    fn remove_expired(&mut self) {
+        let mut previous = None;
+        self.ordered = true;
+        Arc::make_mut(&mut self.buffer).retain(|row| {
+            if row.observed_at < self.floor {
+                self.evictions.record(row.observed_at);
+                return false;
+            }
+            self.ordered &= previous
+                .replace(row.observed_at)
+                .is_none_or(|at| at <= row.observed_at);
+            true
+        });
+    }
+
+    fn trim(&mut self, at: DateTime<Utc>) {
+        self.floor = self.cutoff(at);
+        // Reject late, already expired inputs at the normal sampling
+        // boundary, before they can change a baseline or evict a newer row.
+        if let Some(slot) = self.slots.get_mut(&Purpose::PreEvent) {
+            slot.since = slot.since.max(self.floor);
+        }
+        // Ordered streams expire from the front. Late inputs can expire
+        // from the middle; keep arrival order for capacity eviction.
+        if !self.ordered {
+            self.remove_expired();
+        }
+        let limit = usize::from(self.bounds.max_records.get());
+        while self.buffer.len() > limit
+            || self
+                .buffer
+                .front()
+                .is_some_and(|r| r.observed_at < self.floor)
+        {
+            if let Some(row) = Arc::make_mut(&mut self.buffer).pop_front() {
+                self.evictions.record(row.observed_at);
+            }
+        }
+    }
+
+    pub fn buffer_selected(&mut self, input: Observation, selected: &Selection) {
         self.record_skips(input.observed_at, selected);
+        self.trim(input.observed_at);
         if selected.contains(&Purpose::PreEvent) {
             let buffer = Arc::make_mut(&mut self.buffer);
-            if buffer.len() == usize::from(limit.get())
+            self.ordered &= buffer
+                .back()
+                .is_none_or(|r| r.observed_at <= input.observed_at);
+            if buffer.len() == usize::from(self.bounds.max_records.get())
                 && let Some(row) = buffer.pop_front()
             {
                 self.evictions.record(row.observed_at);

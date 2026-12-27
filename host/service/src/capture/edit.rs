@@ -7,12 +7,11 @@ use std::{
     num::NonZeroU32,
 };
 
-use prism3d_contracts::observations::{
-    capture_v1::{
-        Configuration, Device, Phase, Profile, Purpose, Sampling, Schedule, Settings,
-        archives::{self, Rule},
-    },
-    measurements_v1::{Capability, Series},
+use prism3d_contracts::observations::capture_v1::{
+    Configuration, Phase, Profile, Purpose, Sampling, Schedule, Settings,
+    archives::{self, Rule},
+    keys::{DeviceKey, SeriesKey},
+    retention::{Rules, present},
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -30,15 +29,11 @@ pub(super) struct Edit {
     series: Vec<SeriesOverride>,
     #[serde(
         default,
-        deserialize_with = "archive_rules",
+        deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     archives: Option<Vec<Rule>>,
-}
-
-// Omission is the old editor. Explicit null is not an instruction to clear.
-fn archive_rules<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<Rule>>, D::Error> {
-    Vec::deserialize(d).map(Some)
+    retention: Rules,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -68,76 +63,6 @@ struct DeviceOverride {
 struct SeriesOverride {
     series: SeriesKey,
     schedule: Vec<Cell>,
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct DeviceKey {
-    source: Uuid,
-    generation: Uuid,
-    device: Uuid,
-}
-
-impl From<Device> for DeviceKey {
-    fn from(key: Device) -> Self {
-        Self {
-            source: key.source.into(),
-            generation: key.generation.into(),
-            device: key.device.into(),
-        }
-    }
-}
-
-impl From<DeviceKey> for Device {
-    fn from(key: DeviceKey) -> Self {
-        Self {
-            source: key.source.into(),
-            generation: key.generation.into(),
-            device: key.device.into(),
-        }
-    }
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct SeriesKey {
-    device: DeviceKey,
-    #[serde(with = "Kind")]
-    capability: Capability,
-    channel: Uuid,
-}
-
-impl From<Series> for SeriesKey {
-    fn from(series: Series) -> Self {
-        Self {
-            device: Device::from(series).into(),
-            capability: series.capability,
-            channel: series.channel.into(),
-        }
-    }
-}
-
-impl From<SeriesKey> for Series {
-    fn from(key: SeriesKey) -> Self {
-        let device = Device::from(key.device);
-        Self {
-            source: device.source,
-            generation: device.generation,
-            device: device.device,
-            capability: key.capability,
-            channel: key.channel.into(),
-        }
-    }
-}
-
-#[derive(Deserialize, Serialize)]
-#[serde(remote = "Capability", rename_all = "snake_case")]
-enum Kind {
-    Temperature,
-    RelativeHumidity,
-    FanSpeed,
-    Power,
-    Energy,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -217,6 +142,7 @@ impl TryFrom<Edit> for archives::Edit {
     fn try_from(edit: Edit) -> Result<Self, Self::Error> {
         let mut config = Configuration {
             workshop: schedule(edit.workshop)?,
+            retention: edit.retention,
             ..Configuration::default()
         };
         for row in edit.profiles {
@@ -262,6 +188,7 @@ impl Edit {
         let config = settings.configuration;
         Self {
             revision: settings.revision.into(),
+            retention: config.retention,
             archives: (!archives.is_empty()).then_some(archives),
             workshop: cells(config.workshop),
             profiles: config

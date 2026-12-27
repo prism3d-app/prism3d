@@ -9,7 +9,7 @@ use prism3d_contracts::{
     observations::{
         capture_v1::{
             Administration, Channel, Decision, Device, Overview, PolicyError, Revision, Settings,
-            archives,
+            archives, retention::Options,
         },
         measurements_v1::WriteError,
     },
@@ -178,7 +178,7 @@ impl Capture {
         {
             return Err(PolicyError::UnknownTarget);
         }
-        Ok(())
+        self.check_targets(proposed, &devices)
     }
 }
 
@@ -239,12 +239,14 @@ impl Recorder {
             .iter()
             .map(|(&series, stream)| Channel {
                 series,
+                retention: capture.bounds(&capture.settings.configuration, series),
                 phase: stream.phase,
                 bindings: stream.consumers.iter().map(|c| c.scope).collect(),
                 rules: stream.rules.clone(),
             })
             .collect();
         Ok(Overview {
+            retention_options: Options::new(capture.buffer_limit),
             settings: capture.snapshot(),
             channels,
             impacts,

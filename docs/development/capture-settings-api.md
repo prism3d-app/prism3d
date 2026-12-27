@@ -37,8 +37,8 @@ this opt-in without activating a release.
 
 ## Read and edit
 
-`GET /api/settings/capture` returns `edit`, `phases`, `purposes`, `presets`
-and `channels`. Keep the returned `edit.revision` unchanged. Use only the
+`GET /api/settings/capture` returns `edit`, `phases`, `purposes`, `presets`,
+`retention_options` and `channels`. Keep the returned `edit.revision` unchanged. Use only the
 `edit` object as the JSON body for both preview and save, for example:
 
 ```json
@@ -56,12 +56,13 @@ and `channels`. Keep the returned `edit.revision` unchanged. Use only the
   ],
   "assignments": [],
   "devices": [],
-  "series": []
+  "series": [],
+  "retention": []
 }
 ```
 
 This replaces the whole schedule document, not just the selected device.
-All five lists are required. Keys, not list positions or labels, identify
+All six lists are required. Keys, not list positions or labels, identify
 entries. The optional [archive selection](#session-archives) uses the same
 edit and revision. A new profile still needs only `id`, `name` and `schedule`.
 
@@ -87,6 +88,73 @@ edit and revision. A new profile still needs only `id`, `name` and `schedule`.
   the binding, rule UUID, required detail, current eligibility and prior
   interruption. Eligibility is `disabled`, `too_coarse` or `sufficient`,
   never a claim of equipment readiness.
+
+## Graph history and pre-event bounds
+
+Return the entire `edit.retention` list even when editing only names,
+sampling, assignments or archives. Omission or `null` rejects the edit.
+`[]` removes all explicit bounds. Neither operation changes a sampling
+cell. For example, with the profile above and a recorder that permits
+at least 100 buffered records per series:
+
+```json
+{
+  "retention": [
+    {
+      "target": "workshop",
+      "graph": {"tiers": [], "retain_seconds": null}
+    },
+    {
+      "target": {"profile": "975308d2-f259-44c7-9dd1-b3985b7c5663"},
+      "graph": {
+        "tiers": [
+          {"after_seconds": 60, "bucket_seconds": 10},
+          {"after_seconds": 600, "bucket_seconds": 30}
+        ],
+        "retain_seconds": 3600
+      },
+      "pre_event": {"seconds": 30, "max_records": 100}
+    }
+  ]
+}
+```
+
+Each unique `target` is `"workshop"`, `{"profile": UUID}`, `{"device": DeviceKey}`
+or `{"series": SeriesKey}` using the same composite keys as sampling.
+Include `graph`, `pre_event` or both. Remove one to inherit it, or the whole
+entry to inherit both. A referenced profile must exist. As with sampling,
+only registered devices and series accept new or changed overrides.
+
+Use the returned `retention_options` limits, not the example values:
+
+- `graph` is one schedule. `tiers` has at most `max_tiers` (32) entries,
+  youngest first. Ages are nonnegative whole seconds, widths positive
+  whole seconds. Each must strictly increase. `retain_seconds` is required:
+  positive and greater than every transition age, or `null` for no scheduled
+  expiry. All three numbers are bounded by `max_graph_seconds` (4,294,967,295).
+  `tiers: []` keeps captured resolution. The display budget still applies.
+- `pre_event` requires positive whole `seconds` up to `max_pre_event_seconds`
+  (3,600) and a positive integer `max_records` up to the recorder's
+  `max_records`. This is a per-series memory limit, not the archive's
+  shared session limit. The first bound reached wins. Off stops additions;
+  only the sampling cells turn collection on or off.
+
+`channels[].retention` gives the effective `graph` and `pre_event`, each
+with its own `origin`. Series wins over device, assigned profile and workshop
+in that order. `"release"` means no explicit choice: the release graph
+fallback or the recorder's hard time and count ceilings. These bounds
+never enable capture. `impacts[].retention`, when present, has `before`
+and `after` in exactly this shape, including changes of origin alone.
+Count a retention-only impact even when its sampling `changes` is empty.
+
+Graph grouping runs at read time. Only complete aligned buckets are eligible;
+changing resolution never creates missed observations. Expiry advances the
+[durable graph boundary](observations-measurements-v1.md#graph-expiry-and-retirement)
+on the owner's next due tick. Lengthening or disabling expiry cannot reopen
+it. Neither expiry nor grouping prunes archive receipts or ordered detector
+inputs. Shortening a buffer trims live evidence on commit. A larger buffer
+cannot recover evictions. A print prefix still requires the owning session's
+authorization and is frozen at opening, not reselected at each edit.
 
 ## Session archives
 
@@ -196,7 +264,6 @@ authorize a request.
 The [Host tests](../../host/service/tests/host_routes/capture.rs) exercise the
 gates and request limits. The [composed tests](../../crates/prism3d/tests/capture_settings.rs)
 use real Host checks, Observations and Storage on disposable databases.
-Graph tier and buffer bounds (#1195) remain separate from these choices.
 
 ## Using a saved rule
 
