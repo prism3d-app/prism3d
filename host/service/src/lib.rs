@@ -21,6 +21,7 @@ pub mod events;
 mod identity;
 pub mod notifications;
 mod pages;
+pub mod power;
 mod release;
 pub mod snapshots;
 /// Database-backed implementation of the Host's configured source contract.

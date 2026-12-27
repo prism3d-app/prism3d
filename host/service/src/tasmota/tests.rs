@@ -3,6 +3,7 @@
 #[path = "../../../../crates/contracts/tests/devices_v1/conformance.rs"]
 mod conformance;
 mod handoff;
+mod refresh;
 
 use std::{
     net::Ipv4Addr,
@@ -134,12 +135,14 @@ struct Plug {
     peer: Arc<StdMutex<Peer>>,
     port: u16,
     time: Arc<AtomicI64>,
-    task: tokio::task::JoinHandle<std::io::Result<()>>,
+    _server: Server,
 }
 
-impl Drop for Plug {
+struct Server(tokio::task::JoinHandle<std::io::Result<()>>);
+
+impl Drop for Server {
     fn drop(&mut self) {
-        self.task.abort();
+        self.0.abort();
     }
 }
 
@@ -175,7 +178,7 @@ impl Plug {
             peer,
             port,
             time,
-            task,
+            _server: Server(task),
         }
     }
 

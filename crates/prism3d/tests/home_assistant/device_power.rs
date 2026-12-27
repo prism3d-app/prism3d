@@ -23,7 +23,7 @@ use prism3d_contracts::{
     host::{
         devices_v1::{
             Assignment, BindingEdit, Capability, Channel, DeviceError, Endpoint, Evidence,
-            Freshness, SwitchOutcome, SwitchState, Target, bind_device_host,
+            Freshness, SwitchOutcome, SwitchState, Target,
         },
         identity_v1::Caller,
         source_bindings_v1::{BindingPresence, bind_source_bindings},
@@ -31,7 +31,10 @@ use prism3d_contracts::{
     machines::MachineId,
     observations::measurements_v1::{Finite, Quality, Reading, Resource, ResourceOwner, Unit},
 };
-use prism3d_host::{LocalHomeAssistant, LocalIdentity};
+use prism3d_host::{
+    LocalHomeAssistant, LocalIdentity,
+    power::{Connection, PowerRefresh, Refresh},
+};
 use serde_json::json;
 use tokio::time::timeout;
 use uuid::Uuid;
@@ -39,6 +42,14 @@ use uuid::Uuid;
 use super::{common, printer};
 use conformance::target;
 use peer::{Fault, Peer};
+
+async fn next_report(reports: &mut tokio::sync::watch::Receiver<Option<Refresh>>) -> Refresh {
+    timeout(Duration::from_secs(10), reports.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    reports.borrow_and_update().clone().unwrap()
+}
 
 // The shared wire fixture starts with a report predating every assignment.
 mod conformance {
@@ -69,19 +80,17 @@ struct Workshop {
     identity: Arc<LocalIdentity>,
     admin: Caller,
     adapter: Arc<LocalHomeAssistant>,
+    refresh: PowerRefresh,
     peer: Peer,
     machine: MachineId,
     power: PowerDevices,
     second: Arc<AtomicI64>,
 }
 
-fn port(pool: &Pool, adapter: Arc<LocalHomeAssistant>, second: Arc<AtomicI64>) -> PowerDevices {
-    PowerDevices::new(pool.clone(), |bindings| {
-        bind_device_host(ResourceOwner::Machines, adapter, bindings)
-    })
-    .with_fixture_clock(Arc::new(move || {
-        conformance::at(second.load(Ordering::SeqCst))
-    }))
+fn port(pool: &Pool, refresh: &PowerRefresh, second: Arc<AtomicI64>) -> PowerDevices {
+    PowerDevices::new(pool.clone(), |bindings| refresh.machines(bindings)).with_fixture_clock(
+        Arc::new(move || conformance::at(second.load(Ordering::SeqCst))),
+    )
 }
 
 impl Workshop {
@@ -99,7 +108,7 @@ impl Workshop {
             .execute(&db.host_pool).await.unwrap();
         let second = Arc::new(AtomicI64::new(100));
         let clock = second.clone();
-        let adapter = Arc::new(
+        let (refresh, adapter) = PowerRefresh::home_assistant(
             identity
                 .home_assistant_devices(Uuid::from_u128(3).into())
                 .with_fixture_clock(Arc::new(move || {
@@ -107,7 +116,7 @@ impl Workshop {
                 })),
         );
         let machine = printer(&db.pool).await.into();
-        let power = port(&db.pool, adapter.clone(), second.clone());
+        let power = port(&db.pool, &refresh, second.clone());
         let choices = power.discover(&admin).await.unwrap().unwrap();
         assert_eq!(choices.targets().collect::<Vec<_>>(), [target(kind)]);
         Self {
@@ -115,6 +124,7 @@ impl Workshop {
             identity,
             admin,
             adapter,
+            refresh,
             peer,
             machine,
             power,
@@ -178,7 +188,7 @@ impl Workshop {
 async fn meter_only_survives_restart_without_authorizing_a_switch() {
     let w = Workshop::new(Capability::Power).await;
     let row = w.bind(Capability::Power).await;
-    let restarted = port(&w.db.pool, w.adapter.clone(), w.second.clone());
+    let restarted = port(&w.db.pool, &w.refresh, w.second.clone());
     assert_eq!(
         restarted.key(&w.admin, w.machine, Capability::Power).await,
         Ok(Some(row.key()))

@@ -16,6 +16,7 @@ struct Local {
     peer: Peer,
     power: PowerDevices,
     adapter: Arc<LocalHomeAssistant>,
+    refresh: PowerRefresh,
     machine: MachineId,
     second: Arc<AtomicI64>,
 }
@@ -50,14 +51,14 @@ impl Local {
             .execute(sql).await.unwrap();
         let second = Arc::new(AtomicI64::new(100));
         let clock = second.clone();
-        let adapter = Arc::new(
+        let (refresh, adapter) = PowerRefresh::home_assistant(
             identity
                 .home_assistant_devices(Uuid::from_u128(3).into())
                 .with_fixture_clock(Arc::new(move || {
                     conformance::at(clock.load(Ordering::SeqCst))
                 })),
         );
-        let power = port(&machines.pool, adapter.clone(), second.clone());
+        let power = port(&machines.pool, &refresh, second.clone());
         Self {
             db,
             _machines: machines,
@@ -65,6 +66,7 @@ impl Local {
             peer,
             power,
             adapter,
+            refresh,
             machine,
             second,
         }
@@ -108,6 +110,38 @@ impl Local {
         self.adapter.provider().refresh().await.unwrap();
         row
     }
+}
+
+#[tokio::test]
+async fn an_unconfigured_source_is_distinct_from_an_outage_or_a_failed_host() {
+    let local = Local::start(Capability::Power).await;
+    let sql = local.db.pool.sqlite().unwrap();
+    sqlx::query("delete from home_assistant_connection")
+        .execute(sql)
+        .await
+        .unwrap();
+    let monitor = local.refresh.start();
+    let mut reports = monitor.reports();
+    assert_eq!(
+        next_report(&mut reports).await.status,
+        Ok(Connection::Unconfigured)
+    );
+    sqlx::query("insert into home_assistant_connection (source_id, revision, url, access_token) values ($1, $2, $3, 'fixture')")
+        .bind(Uuid::from_u128(1)).bind(Uuid::from_u128(2)).bind(&local.peer.address)
+        .execute(sql).await.unwrap();
+    monitor.changed();
+    assert_eq!(
+        next_report(&mut reports).await.status,
+        Ok(Connection::Connected)
+    );
+    sql.close().await;
+    monitor.changed();
+    assert_eq!(
+        next_report(&mut reports).await.status,
+        Err(DeviceError::Unavailable)
+    );
+    monitor.shutdown().await.unwrap();
+    assert!(local.peer.core.lock().unwrap().sent.is_empty());
 }
 
 #[tokio::test]

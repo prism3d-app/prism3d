@@ -88,6 +88,37 @@ adopt an old target or restore command authority.
 
 ## Measurements
 
+### Power refresh
+
+[`PowerRefresh`](../../host/service/src/power.rs) is the release-owned
+publisher for one connection. Pass the configured `LocalHomeAssistant` or
+`Tasmota` by value to `home_assistant` or `tasmota`. Keep the returned shared
+adapter for other consumers and configuration changes. Use the refresh
+owner’s `machines` method as the `PowerDevices::new` registration callback.
+This keeps live reads, control and publication on the same registry.
+
+After Observations activates a generation, call `capture` for each selected
+power or energy endpoint with its writer factory. Repeated selections share
+one grant and one writer. With no selection the worker still updates live
+slots. Only the trusted release can select series. Selection is not a grant
+to read history, and a switch cannot be selected for publication.
+
+`start` consumes the refresh owner and polls immediately, then every 30
+seconds for Core or five seconds for a direct plug. Notify `changed` after
+a configuration commit or reconnect. Hints coalesce, and polls never overlap.
+The latest `reports()` value distinguishes an unconfigured source from a
+failed probe. Inspect write results separately: an outage may commit even
+when the probe failed. An unchanged, already accepted Core report is not
+resubmitted. Observations remains responsible for durable deduplication.
+
+Always await `shutdown` before replacing the worker. It drains publication
+under the source fence and returns the owner for reconfiguration. Call
+`stop_capture` only when the last consumer of that channel leaves. Do not
+start the worker alongside legacy monitoring. Installed activation belongs
+to [#1098](https://github.com/prism3d-app/prism3d/issues/1098).
+
+### Recording and access
+
 Normalize once: Celsius, relative humidity on 0–100%, watts or cumulative kWh.
 `Sample` checks unit and range and preserves observation ID, time, quality and
 optional target. The exclusive freshness deadline belongs to the observation,
@@ -193,8 +224,9 @@ external power needs none of these ports. Never try a second provider on error.
 identity. While any legacy assignment remains, no capability binding can
 open, and vice versa. Both stores participate in Host's reverse check.
 Detach before rediscovery; never translate saved names. The released
-workshop still uses the existing routes. Before changing that, wire one
-refresh/publishing owner and reviewed Settings and command targets.
+workshop still uses the existing routes. At cutover, register one
+[power refresh owner](#power-refresh) per connection and use reviewed
+Settings and command targets.
 
 `LocalIdentity` locks the session's profile and exact credential, requiring
 more than one minute of validity for the bounded operation. An explicit Guest

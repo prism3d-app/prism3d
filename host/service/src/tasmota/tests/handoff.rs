@@ -23,7 +23,7 @@ impl Delay {
 }
 
 #[derive(Default)]
-struct Fences {
+pub(super) struct Fences {
     permission: Arc<Mutex<()>>,
     binding: Arc<Mutex<()>>,
 }
