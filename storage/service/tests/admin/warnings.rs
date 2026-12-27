@@ -6,6 +6,7 @@ use prism3d_contracts::host::notifications_v1::{
 };
 use prism3d_contracts::storage::warnings_v1::Threshold;
 use prism3d_storage::registry::{CapacityEdit, LocalRegistry, WarningWorker};
+use sqlx::{Connection, SqliteConnection, sqlite::SqliteConnectOptions};
 use tokio::sync::Notify;
 
 use super::{capacity::empty, *};
@@ -363,19 +364,127 @@ async fn a_new_claim_must_precede_off_or_be_refused_after_it() {
         let action = sender.attempts.lock().unwrap()[0].action;
         let claims = registry.warning_claims();
         let claim = claims.hold(action).await.unwrap();
-        let off = CapacityEdit::Warning(Threshold::Off);
-        let mut change = Box::pin(admin.edit_capacity(&caller, location.id, revision, off));
-        assert!(
-            tokio::time::timeout(Duration::from_millis(100), &mut change)
+        // Probe the exact conflict without relying on scheduler speed.
+        match &fixture.database {
+            common::Database::Sqlite(path) => {
+                let options = SqliteConnectOptions::new()
+                    .filename(path)
+                    .busy_timeout(Duration::ZERO);
+                let mut writer = SqliteConnection::connect_with(&options).await.unwrap();
+                let error = writer.begin_with("BEGIN IMMEDIATE").await.unwrap_err();
+                assert_eq!(
+                    error.as_database_error().unwrap().code().as_deref(),
+                    Some("5")
+                );
+            }
+            common::Database::Postgres(pg) => {
+                let error = sqlx::query(
+                    "select 1 from storage_locations where id = $1 for no key update nowait",
+                )
+                .bind(Uuid::from(location.id))
+                .execute(&pg.pool)
                 .await
-                .is_err()
-        );
+                .unwrap_err();
+                assert_eq!(
+                    error.as_database_error().unwrap().code().as_deref(),
+                    Some("55P03")
+                );
+            }
+        }
         drop(claim);
-        change.await.unwrap();
+        let off = CapacityEdit::Warning(Threshold::Off);
+        admin
+            .edit_capacity(&caller, location.id, revision, off)
+            .await
+            .unwrap();
         assert!(matches!(
             claims.hold(action).await,
             Err(RegistryError::Conflict)
         ));
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_enabled_threshold_edit_requires_new_evidence_but_not_a_duplicate_alert() {
+    on_both_engines(async |fixture| {
+        let (issuer, host) = bind_host();
+        let caller = host.sign_in(&issuer);
+        let registry = Arc::new(
+            fixture
+                .connect()
+                .await
+                .with_local_quota(ROOT, 4096)
+                .unwrap(),
+        );
+        let location = registry.register(ROOT, "Local").await.unwrap();
+        let admin = registry.admin(&host);
+        let rule = |bytes| CapacityEdit::Warning(Threshold::RemainingBytes(bytes));
+        let revision = admin
+            .edit_capacity(&caller, location.id, location.revision, rule(8192))
+            .await
+            .unwrap();
+        let sender = Arc::new(Sender::default());
+        sender.enable();
+        let worker = sender.worker(&registry);
+        worker.sweep().await;
+        let action = sender.attempts.lock().unwrap()[0].action;
+        let claims = registry.warning_claims();
+        let revision = admin
+            .edit_capacity(&caller, location.id, revision, rule(4096))
+            .await
+            .unwrap();
+        assert!(matches!(
+            claims.hold(action).await,
+            Err(RegistryError::Conflict)
+        ));
+        worker.sweep().await;
+        drop(claims.hold(action).await.unwrap());
+        admin
+            .edit_capacity(&caller, location.id, revision, rule(1))
+            .await
+            .unwrap();
+        assert!(matches!(
+            claims.hold(action).await,
+            Err(RegistryError::Conflict)
+        ));
+        worker.sweep().await;
+        assert!(matches!(
+            claims.hold(action).await,
+            Err(RegistryError::Conflict)
+        ));
+        assert_eq!(sender.messages(), [Message::Low]);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_stalled_first_location_cannot_postpone_recovery_for_the_second() {
+    on_both_engines(async |fixture| {
+        let registry = Arc::new(fixture.connect().await);
+        registry.register(ROOT, "A").await.unwrap();
+        registry.register(OTHER, "B").await.unwrap();
+        let a = fixture.path(ROOT);
+        let b = fixture.path(OTHER);
+        let sender = Arc::new(Sender::default());
+        let recipient = sender.enable();
+        let worker = sender.worker(&registry);
+        fs::rename(b, b.with_extension("offline")).await.unwrap();
+        worker.sweep().await;
+        let action = sender.attempts.lock().unwrap()[0].action;
+        fs::rename(b.with_extension("offline"), b).await.unwrap();
+        fs::rename(a, a.with_extension("offline")).await.unwrap();
+        *sender.stalled.lock().unwrap() = Some(recipient);
+        let mut sweep = Box::pin(worker.sweep());
+        tokio::select! {
+            () = &mut sweep => panic!("expected a pending provider"),
+            () = sender.started.notified() => (),
+        }
+        assert!(matches!(
+            registry.warning_claims().hold(action).await,
+            Err(RegistryError::Conflict)
+        ));
+        assert_eq!(sender.messages(), [Message::Offline, Message::Offline]);
     })
     .await;
 }

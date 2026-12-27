@@ -120,10 +120,14 @@ impl WarningWorker {
             return;
         };
         let targets = self.targets().await;
+        let mut alerts = Vec::new();
         for location in locations {
-            let Some((alert, episodes)) = self.active(location).await else {
-                continue;
-            };
+            if let Some((alert, episodes)) = self.active(location).await {
+                alerts.push((location, alert, episodes));
+            }
+        }
+        // A slow provider must not delay recording another location's recovery.
+        for (location, alert, episodes) in alerts {
             stream::iter(targets.iter().copied())
                 .for_each_concurrent(PARALLEL, |target| {
                     self.notify(location, episodes, alert, target)
@@ -166,7 +170,7 @@ impl WarningWorker {
         let sample = self.source.sample(location).await?;
         let mut next = previous;
         let alert = next.observe(sample.state);
-        if next != previous {
+        if next != previous || (alert.is_some() && next.warning_revision.is_none()) {
             next = store
                 .save_episodes(location, next)
                 .await

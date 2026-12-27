@@ -420,11 +420,41 @@ For recovery of a compatible owner-database installation with PostgreSQL owners:
    Compose review `config --services` with the complete file list before
    starting the application. Don't run `down -v` on retained installs or reuse
    another installation's database claim.
-4. Before reopening traffic, check health, sign-in, permissions, a known spool
+4. Before starting the application after a divergent restore,
+   [suspend Storage warnings](#suspend-storage-warnings-during-recovery).
+   Before reopening traffic, check health, sign-in, permissions, a known spool
    and label, and a Projects file if installed. Restoring one owner does not roll
    back its peers; reconcile references to records outside that restore point.
    Rotate the Host grant history after a divergent **Host** restore. Never start
    a second printer owner or replay equipment commands to verify recovery.
+
+### Suspend Storage warnings during recovery
+
+For standalone Filament (including Supervisor) and Printers without Projects,
+the Storage worker can send at startup, before anyone opens Settings. If Host
+or Storage has been rolled back or you cannot prove continuity:
+
+1. With the application stopped, create an empty `warnings.suspended` file
+   **beside** Storage's `catalog.sqlite3`, outside the managed roots. Use
+   `PRISM3D_CLIP_STORAGE_DIR` for managed clips, otherwise `PRISM3D_STORAGE_DIR`
+   or the default `prism3d-storage` directory beside the local owner database.
+   Keep this marker on the mounted volume through every restart. A suspended
+   worker does not prevent Storage Settings or normal admission.
+2. Use a trusted pre-restore record of both owners and their installation
+   history. Compare each location's `low_space_action` and `unavailable_action`
+   with the original Host `notification_receipts` for caller `storage`, action
+   ID and destination ID, including the destination revision and outcome.
+   Check for newer episodes or claims absent from the restored copies.
+   Preserve uncertain, failed and delivered evidence and the corresponding
+   `notification_ledger`. Never delete receipts or infer non-delivery from
+   a missing row. A matching installation ID alone cannot rule out rollback.
+3. If you cannot establish a consistent history, leave the marker in place.
+   There is no automatic repair or replay proof. Resume only after restoring
+   verified consistent histories and reviewing active warnings and enabled
+   recipients. Stop the application, remove the marker and restart. The marker
+   only controls Storage warning delivery; it does not pause other workers.
+
+### Export PostgreSQL owners
 
 For example, export Workshop Machines into a protected `BACKUP_DIR` while
 application services are stopped. Repeat for the installed owners, replacing

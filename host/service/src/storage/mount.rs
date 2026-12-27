@@ -23,6 +23,8 @@ const DIRECTORY: &str = "PRISM3D_STORAGE_DIR";
 const ARCHIVE: &str = "PRISM3D_STORAGE_ARCHIVE_DIR";
 const S3: &str = "PRISM3D_STORAGE_S3_DIR";
 const CATALOG: &str = "catalog.sqlite3";
+// Deployment-owned, beside the catalog and outside all managed roots.
+const PAUSE_WARNINGS: &str = "warnings.suspended";
 // Match the managed clip catalog's bounded wait for another writer.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -34,6 +36,7 @@ pub struct Mount {
     /// Stable Storage identity, including the initial local destination.
     pub installation: Installation,
     pub(super) settings_available: bool,
+    warnings_suspended: bool,
     warnings: Arc<OnceLock<JoinSet<()>>>,
     _lock: Arc<File>,
 }
@@ -77,14 +80,15 @@ impl Primary {
 impl Mount {
     /// Start one background consumer per release mount, not per router clone.
     /// The last mount cancels the worker, including any pending provider wait.
+    /// Return false if this mount has suspended warning delivery.
     pub fn start_warnings(
         &self,
         pool: HostPool,
         key: Option<Arc<SettingsKey>>,
         supervisor: Option<Ingress>,
-    ) {
-        if !self.settings_available {
-            return;
+    ) -> bool {
+        if !self.settings_available || self.warnings_suspended {
+            return false;
         }
         self.warnings.get_or_init(|| {
             let (grant, access) = bind(Caller::Storage);
@@ -97,6 +101,7 @@ impl Mount {
             tasks.spawn(worker.run());
             tasks
         });
+        true
     }
 
     /// Open Storage for Settings when no installed owner depends on its custody.
@@ -166,9 +171,19 @@ impl Mount {
         };
         let roots = deployment_roots(&directory, key, archive)?;
         let catalog = directory.join(CATALOG);
+        let pause = directory.join(PAUSE_WARNINGS);
         let lock = tokio::task::spawn_blocking(move || lock_directory(&directory, primary))
             .await
             .map_err(io::Error::other)??;
+        // A missing marker is the only affirmative start condition. Do not
+        // follow a symlink or resume after an inconclusive filesystem check.
+        let warnings_suspended = !matches!(
+            tokio::fs::symlink_metadata(pause).await,
+            Err(error) if error.kind() == ErrorKind::NotFound
+        );
+        if warnings_suspended {
+            tracing::warn!("Storage warning delivery suspended until restart");
+        }
         let options = SqliteConnectOptions::new()
             .filename(catalog)
             .create_if_missing(true)
@@ -195,6 +210,7 @@ impl Mount {
             registry: Arc::new(registry),
             installation,
             settings_available,
+            warnings_suspended,
             warnings: Arc::default(),
             _lock: Arc::new(lock),
         })

@@ -159,6 +159,41 @@ async fn a_mounted_storage_outage_uses_the_shared_sender_without_exposing_the_ro
         .await
         .unwrap();
     call.reply.send(ack()).unwrap();
+
+    // Without a committed recovery, the first receipt would suppress this
+    // second outage. The original delivery need not finish before recovery.
+    tokio::fs::rename(private.join("local"), private.join("disconnected"))
+        .await
+        .unwrap();
+    let (_, ()) = tokio::join!(worker.sweep(), async {
+        let second = fixture.receive().await;
+        assert_eq!(second.body, call.body);
+        second.reply.send(ack()).unwrap();
+    });
+    assert!(fixture.calls.is_empty());
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn a_recovery_marker_keeps_storage_usable_without_starting_delivery() {
+    use crate::storage::Mount;
+
+    let fixture = Fixture::start().await;
+    let disk = tempfile::tempdir().unwrap();
+    let directory = disk.path().canonicalize().unwrap().join("storage");
+    let lookup = |name: &str| (name == "PRISM3D_STORAGE_DIR").then(|| directory.clone());
+    let original = Mount::settings_only(None, lookup).await.unwrap();
+    let installation = original.installation;
+    drop(original);
+    let marker = directory.join("warnings.suspended");
+    tokio::fs::write(&marker, []).await.unwrap();
+    let paused = Mount::settings_only(None, lookup).await.unwrap();
+    tokio::fs::remove_file(marker).await.unwrap();
+    assert!(!paused.start_warnings(fixture.db.pool.clone(), None, None));
+    assert_eq!(paused.registry.installation().await.unwrap(), installation);
+    drop(paused);
+    let resumed = Mount::settings_only(None, lookup).await.unwrap();
+    assert!(resumed.start_warnings(fixture.db.pool.clone(), None, None));
 }
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -244,6 +279,61 @@ async fn storage_can_deliver_without_machines_but_cannot_supply_private_text() {
         Ok(Receipt::Delivered)
     );
     assert!(fixture.calls.is_empty());
+}
+
+#[tokio::test]
+async fn a_full_storage_share_cannot_consume_machine_receipts() {
+    let mut fixture = Fixture::start().await;
+    let target = fixture.target(None).await;
+    let pool = &fixture.db.pool;
+    let mut tx = pool.begin().await.unwrap();
+    for chunk in 0..128_u128 {
+        let mut seed = sea_query::Query::insert();
+        seed.into_table("notification_receipts").columns([
+            "caller",
+            "action_id",
+            "destination_id",
+            "revision",
+            "outcome",
+        ]);
+        for index in 0..128 {
+            seed.values_panic([
+                "storage".into(),
+                Uuid::from_u128(chunk * 128 + index).into(),
+                Uuid::from(target.id).into(),
+                Uuid::from(target.revision).into(),
+                "uncertain".into(),
+            ]);
+        }
+        prism3d_host_db::query_tx!(&mut tx, seed, query_with, execute).unwrap();
+    }
+    let update = sea_query::Query::update()
+        .table("notification_ledger")
+        .value("claimed", 16_384_i64)
+        .take();
+    prism3d_host_db::query_tx!(&mut tx, update, query_with, execute).unwrap();
+    tx.commit().await.unwrap();
+    let (storage, grant) = fixture.register(Caller::Storage);
+    let next = Uuid::new_v4().into();
+    assert_eq!(
+        storage
+            .deliver(&grant, next, target, Content::LowSpace)
+            .await,
+        Err(Error::LedgerFull)
+    );
+    assert_eq!(storage.receipt(&grant, next, target).await, Ok(None));
+    assert_eq!(
+        storage.receipt(&grant, Uuid::nil().into(), target).await,
+        Ok(Some(Receipt::Uncertain))
+    );
+    let (machines, grant) = fixture.register(Caller::Machines);
+    let send = machines.deliver(&grant, next, target, Content::Printer("Started"));
+    let (result, ()) = tokio::join!(send, async {
+        let call = fixture.receive().await;
+        assert_eq!(call.body["message"], "Started");
+        call.reply.send(ack()).unwrap();
+    });
+    assert_eq!(result, Ok(Receipt::Delivered));
 }
 
 #[tokio::test]

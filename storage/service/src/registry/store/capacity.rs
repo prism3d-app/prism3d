@@ -92,6 +92,9 @@ impl Store {
             .value("quota_bytes", limits.quota_bytes)
             .value("warning_bytes", limits.warning_bytes)
             .value("warning_percent", limits.warning_percent)
+            // Invalidate dispatch until the new rule has been sampled. The
+            // action survives an uninterrupted low episode for deduplication.
+            .value("warning_revision", Option::<Uuid>::None)
             .value("revision", revision.0)
             .and_where(Expr::col("id").eq(Uuid::from(id)))
             .and_where(Expr::col("revision").eq(previous.0))

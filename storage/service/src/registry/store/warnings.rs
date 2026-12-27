@@ -6,7 +6,7 @@ use super::{
 #[derive(Clone, Copy, Eq, PartialEq, sqlx::FromRow)]
 pub(in crate::registry) struct Episodes {
     revision: Uuid,
-    warning_revision: Option<Uuid>,
+    pub warning_revision: Option<Uuid>,
     pub low_space_action: Option<Uuid>,
     pub unavailable_action: Option<Uuid>,
 }
@@ -25,9 +25,11 @@ impl Store {
         let query = Query::select()
             .column("id")
             .from(LOCATIONS)
+            .and_where(Expr::col("warning_revision").is_not_null())
             .and_where(
                 Expr::col("low_space_action")
                     .eq(action)
+                    .and(Expr::col("unavailable_action").is_null())
                     .or(Expr::col("unavailable_action").eq(action)),
             )
             .lock(sea_query::LockType::Share)
