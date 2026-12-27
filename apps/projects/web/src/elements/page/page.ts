@@ -51,10 +51,13 @@ class ProjectsPage extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
-    this.#visit = visit(this.ownerDocument, false);
     this.ownerDocument.addEventListener("projects-navigate", this.#navigate);
     this.ownerDocument.defaultView?.addEventListener("popstate", this.#navigate);
-    this.#show(this.#visit);
+    const here = visit(this.ownerDocument, false);
+    // The host detaches the page while it cannot verify access. The same visit then resumes.
+    if (this.#screen && this.#visit?.entry === here.entry && this.#visit.path === here.path) return;
+    this.#visit = here;
+    this.#show(here);
   }
 
   override disconnectedCallback() {

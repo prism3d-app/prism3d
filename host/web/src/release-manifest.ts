@@ -3,6 +3,7 @@ import type { Destination } from "../../../shared/web/src/manifest.ts";
 import type { InstalledApp } from "../../../shared/web/src/runtime";
 
 export interface ReleaseApp extends InstalledApp {
+  readonly routes: readonly { readonly path: string; readonly element: string }[];
   readonly sidebar: readonly Destination[];
   readonly elements: readonly ElementPublication[];
   readonly settingsSections: readonly string[];

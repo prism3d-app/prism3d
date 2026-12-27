@@ -10,8 +10,9 @@ import { releaseManifestId } from "../../src/release-manifest";
 export function releaseFixture(selection?: readonly string[]) {
   const apps = [printers, filament, projects, production, help, settings]
     .filter(({ id }) => !selection || selection.includes(id))
-    .map(({ id, sidebar, settingsSections, elements }) => ({
+    .map(({ id, routes, sidebar, settingsSections, elements }) => ({
       id,
+      routes,
       sidebar,
       settingsSections,
       apiBase: `/api/${id}/`,

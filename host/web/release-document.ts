@@ -9,7 +9,7 @@ export function releaseDocument(apps: readonly InstalledApp[], shared: SharedMod
   return {
     importMap: { imports: importsFor(apps, shared) },
     manifest: {
-      apps: apps.map(({ manifest: { id, sidebar, elements, settingsSections, help, settingsHelp }, base }) => ({
+      apps: apps.map(({ manifest: { id, routes, sidebar, elements, settingsSections, help, settingsHelp }, base }) => ({
         id,
         apiBase: `/api/${id}/`,
         ...(help?.length && {
@@ -20,6 +20,7 @@ export function releaseDocument(apps: readonly InstalledApp[], shared: SharedMod
             label: id === "help" ? "General" : (sidebar[0]?.label ?? id),
           },
         }),
+        routes: routes.flatMap((route) => ("element" in route ? [{ path: route.path, element: route.element }] : [])),
         sidebar,
         settingsSections,
         elements: elements.map(({ tag, module, stylesheet }) => ({ tag, module, stylesheet: `${base}${stylesheet}` })),

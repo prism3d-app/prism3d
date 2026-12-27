@@ -1,0 +1,153 @@
+import { afterEach, expect, test } from "bun:test";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import type { SettingsContext } from "../../../../shared/web/src/settings";
+import type { Product } from "../../src/frame/frame";
+import { openRelease } from "../../src/release/shell";
+import { fakeApi } from "./fake-api";
+import { inComposition } from "./release-document";
+import { releaseFixture } from "./release-fixture";
+
+const path = "/api/session/permissions";
+const permissions = `GET ${path}`;
+const member = { role: "member", profile: "ada", version: 0, printer_ids: null };
+const html = document.documentElement;
+const prefix = "/api/hassio_ingress/fixture";
+let close: (() => void) | undefined;
+
+afterEach(() => {
+  close?.();
+  close = undefined;
+  delete html.dataset["filamentHost"];
+  delete html.dataset["ingressPath"];
+});
+
+async function open(address: string, product: Product = "prism3d") {
+  window.history.replaceState(null, "", (html.dataset["ingressPath"] ?? "") + address);
+  const root = document.createElement("div");
+  document.body.append(root);
+  close = await openRelease(root, product);
+}
+
+function ingress() {
+  html.dataset["filamentHost"] = "home-assistant";
+  html.dataset["ingressPath"] = prefix;
+}
+
+async function placed(tag: string) {
+  return waitFor(() => {
+    const page = document.querySelector<HTMLElement>(`main > ${tag}`);
+    if (!page) throw new Error(`${tag} is not placed`);
+    return page;
+  });
+}
+
+/** A placed page can have its own alerts. */
+async function accessRetry() {
+  return within(await screen.findByText(/Could not verify workshop access/)).getByRole("button", { name: "Retry" });
+}
+
+test.each([
+  ["/filament/spools/K7Q2M", "filament-inventory", "Filament"],
+  ["/filament/no-such-page", "filament-inventory", "Filament"],
+  ["/library/import", "projects-page", "Library"],
+  ["/projects/workspace/uploads", "projects-page", "Workspace"],
+  ["/production", "production-page", "Production"],
+  ["/help/filament/places", "help-page", "Help"],
+])("one release document opens %s", async (address, tag, label) => {
+  fakeApi({ [permissions]: { body: member } });
+  await open(address);
+  await placed(tag);
+  const nav = screen.getByRole("complementary");
+  await waitFor(() =>
+    expect(within(nav).getByRole("link", { current: "page" }).getAttribute("aria-label")).toBe(label),
+  );
+  expect(document.getElementsByTagName("main")).toHaveLength(1);
+});
+
+test.each([
+  ["filament", ["filament", "help", "settings"], { standaloneFilament: true, climate: true, invoiceAi: true }],
+  ["projects", ["projects", "help", "settings"], { standaloneFilament: false, climate: false, invoiceAi: false }],
+  ["prism3d", undefined, { standaloneFilament: false, climate: true, invoiceAi: true }],
+] as const)("%s gives Settings its own release facts", async (product, installed, facts) => {
+  fakeApi({ [permissions]: { body: member } });
+  await inComposition(releaseFixture(installed), async () => {
+    await open("/settings", product);
+    const page = (await placed("settings-page")) as HTMLElement & { settingsContext: SettingsContext };
+    expect(page.settingsContext).toMatchObject({ ...facts, ingressPath: "" });
+    expect(page.settingsContext.session?.access).toEqual({ ...member, role: "member" });
+  });
+});
+
+test("standalone Projects names itself and marks its page standalone", async () => {
+  fakeApi({ [permissions]: { body: member } });
+  await inComposition(releaseFixture(["projects", "help", "settings"]), async () => {
+    await open("/library", "projects");
+    expect((await placed("projects-page")).hasAttribute("standalone")).toBe(true);
+    expect(document.title).toBe("Library · Projects");
+  });
+});
+
+test("an address no installed app owns shows an error beside working navigation", async () => {
+  fakeApi({ [permissions]: { body: member } });
+  await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
+    await open("/library", "filament");
+    expect((await screen.findByRole("alert")).dataset["error"]).toBe("publication_unavailable");
+    expect(screen.getByRole("link", { name: "Filament" }).getAttribute("aria-current")).toBeNull();
+  });
+});
+
+test("a short local outage pauses the open Filament page and restores the same one on retry", async () => {
+  const api = fakeApi({ [permissions]: { body: member } });
+  await open("/filament/spools/K7Q2M");
+  const page = (await placed("filament-inventory")) as HTMLElement & { active: boolean };
+  expect(page.active).toBe(true);
+  api.route(permissions, { status: 503 });
+  fireEvent(window, new Event("focus"));
+  const retry = await accessRetry();
+  expect(page.isConnected).toBe(true);
+  expect(page.active).toBe(false);
+  expect(page.style.display).toBe("none");
+  expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
+  api.route(permissions, { body: member });
+  fireEvent.click(retry);
+  await waitFor(() => expect(page.active).toBe(true));
+  expect(page.style.display).toBe("");
+  expect(document.querySelector("filament-inventory") === page).toBe(true);
+  expect(screen.queryByText(/Could not verify/)).toBeNull();
+});
+
+test("a short local outage returns to the same Workspace screen and destination", async () => {
+  const api = fakeApi({ [permissions]: { body: member } });
+  await open("/workspace");
+  const page = await placed("projects-page");
+  const designs = await waitFor(() => {
+    const node = page.querySelector("projects-my-designs");
+    if (!node) throw new Error("My Designs is not placed");
+    return node;
+  });
+  api.route(permissions, { status: 503 });
+  fireEvent(window, new Event("focus"));
+  const retry = await accessRetry();
+  expect(designs.isConnected).toBe(false);
+  api.route(permissions, { body: member });
+  fireEvent.click(retry);
+  await waitFor(() => expect(designs.isConnected).toBe(true));
+  expect(screen.getByRole("link", { name: "Workspace" }).getAttribute("aria-current")).toBe("page");
+});
+
+test("lost ingress access removes the page, and a verified retry starts a new visit", async () => {
+  ingress();
+  const admission = `GET ${prefix}${path}`;
+  const api = fakeApi({ [admission]: { body: member } });
+  await open("/filament/spools", "filament");
+  const prior = await placed("filament-inventory");
+  api.route(admission, { status: 503 });
+  fireEvent(window, new Event("focus"));
+  const alert = await screen.findByRole("alert");
+  expect(within(alert).getByRole("heading").textContent).toBe("Filament can't check your access right now");
+  expect(prior.isConnected).toBe(false);
+  api.route(admission, { body: member });
+  fireEvent.click(within(alert).getByRole("button", { name: "Try again" }));
+  expect((await placed("filament-inventory")) === prior).toBe(false);
+  expect(api.navigations()).toEqual([]);
+});

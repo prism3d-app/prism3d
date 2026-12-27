@@ -13,7 +13,10 @@ const printers: PublishedApp = {
       stylesheet: "elements/card.css",
     },
   ],
-  routes: [{ path: "/", legacy: true }],
+  routes: [
+    { path: "/", element: "printers-card" },
+    { path: "/old", legacy: true },
+  ],
   sidebar: [{ path: "/", label: "Printers" }],
   settingsSections: [],
   uses: ["filament"],
@@ -55,6 +58,7 @@ test("Workshop registers both owners with their own asset surfaces and one set o
         {
           id: "printers",
           apiBase: "/api/printers/",
+          routes: [{ path: "/", element: "printers-card" }],
           sidebar: [{ path: "/", label: "Printers" }],
           settingsSections: [],
           elements: [
@@ -68,6 +72,7 @@ test("Workshop registers both owners with their own asset surfaces and one set o
         {
           id: "filament",
           apiBase: "/api/filament/",
+          routes: [],
           help: {
             label: "Filament",
             index: "/filament/assets/apps/filament/help/index.json",
