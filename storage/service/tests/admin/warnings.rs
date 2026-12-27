@@ -542,9 +542,10 @@ async fn interrupted_fanout_never_retries_a_failure_or_holds_admission() {
             .unwrap();
         let sender = Arc::new(Sender::default());
         let stalled = sender.enable();
+        let failed = sender.enable();
+        let delivered = sender.enable();
         *sender.stalled.lock().unwrap() = Some(stalled);
-        *sender.failed.lock().unwrap() = Some(sender.enable());
-        sender.enable();
+        *sender.failed.lock().unwrap() = Some(failed);
         let worker = sender.worker(&registry);
         let mut sweep = Box::pin(worker.sweep());
         tokio::select! {
@@ -576,9 +577,17 @@ async fn interrupted_fanout_never_retries_a_failure_or_holds_admission() {
                 .iter()
                 .all(|a| a.action == attempts[0].action && a.message == Message::Offline)
         );
-        assert!(attempts.iter().any(|a| a.result == Receipt::Delivered));
-        assert!(attempts.iter().any(|a| a.result == Receipt::Failed));
-        assert_eq!(attempts[0].target, stalled);
+        for (target, result) in [
+            (stalled, Receipt::Uncertain),
+            (failed, Receipt::Failed),
+            (delivered, Receipt::Delivered),
+        ] {
+            assert!(
+                attempts
+                    .iter()
+                    .any(|a| a.target == target && a.result == result)
+            );
+        }
     })
     .await;
 }
