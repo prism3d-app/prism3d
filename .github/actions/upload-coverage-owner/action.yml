@@ -23,7 +23,7 @@ runs:
         disable_search: true
         fail_ci_if_error: true
         version: v11.4.0
-        override_commit: ${{ fromJSON(inputs.target).merge }}
+        override_commit: ${{ fromJSON(inputs.target).commit }}
         override_pr: ${{ fromJSON(inputs.target).number }}
         # A synthetic PR ref, not the workflow's real main ref or a fork-controlled branch name.
         override_branch: ${{ fromJSON(inputs.target).branch }}

@@ -8,7 +8,7 @@ inputs:
     description: Directory containing exactly one flag.lcov per selected flag
     required: true
   target:
-    description: Verified PR merge, parents, number and Git index directory as JSON; empty object for Main
+    description: Verified PR report commit, tested merge, parents, PR number and Git index as JSON; empty object for Main
     default: '{}'
 
 runs:
@@ -127,25 +127,23 @@ runs:
     - name: Wait for Codecov to merge the reports
       shell: bash
       env:
-        HEAD_SHA: ${{ fromJSON(inputs.target).merge || github.sha }}
+        HEAD_SHA: ${{ fromJSON(inputs.target).commit || github.sha }}
         COVERAGE_OWNERS: ${{ steps.reports.outputs.owners }}
       run: python3 -m tools.ci.coverage.codecov uploads
     - name: Check that the tested merge is still current before notification
       if: fromJSON(inputs.target).merge
-      id: current
+      id: notification
       shell: bash
       env:
         GITHUB_TOKEN: ${{ github.token }}
-        PR_NUMBER: ${{ fromJSON(inputs.target).number }}
-        PR_HEAD: ${{ fromJSON(inputs.target).head }}
-        PR_MERGE: ${{ fromJSON(inputs.target).merge }}
-      run: python3 -B -m tools.ci.coverage.pr_publish current
+        PR_TARGET: ${{ inputs.target }}
+      run: python3 -B -m tools.ci.coverage.pr_publish notification-target
     - name: Request Codecov evaluation
-      if: ${{ !fromJSON(inputs.target).merge || steps.current.outputs.current == 'yes' }}
+      if: ${{ !fromJSON(inputs.target).merge || steps.notification.outputs.commit }}
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
       with:
         run_command: send-notifications
         use_oidc: true
         fail_ci_if_error: true
         version: v11.4.0
-        override_commit: ${{ fromJSON(inputs.target).merge }}
+        override_commit: ${{ steps.notification.outputs.commit }}
