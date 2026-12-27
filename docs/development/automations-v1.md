@@ -83,9 +83,10 @@ transaction as the relevant change, under the same progress token.
 
 - Keep up to 64 unresolved attempts **per rule**, across edits. An attempt
   needs a free slot before it can send. Keep settled actions while their
-  runs remain visible. On edit, retain the new revision and those needed
-  by visible runs or unresolved attempts. Cut links to discarded revisions;
-  this is not a permanent audit log.
+  runs remain visible. Saving a revision also removes settled actions
+  outside this window from older databases, even on disable. Retain the
+  new revision and those needed by visible runs or unresolved attempts.
+  Cut links to discarded revisions; this is not a permanent audit log.
 - Keep every distinct job or session ID and its highest revision for that
   enablement, even outside the display window. Allow up to 32,768 IDs per
   revision. A duplicate or correction to a known ID needs no new slot.
@@ -107,8 +108,11 @@ With workers stopped and exclusive custody, use the release handle's
 [`reconcile_receipts`](../../apps/automations/service/src/recovery.rs)
 with a read-only Host `Receipts` adapter. Start at `None`, follow `next`
 until absent and count unresolved attempts **across all pages**. Each page
-checks at most 16 attempts, with five seconds per lookup. Restart the scan
-from `None` on error or interruption. Each definitive result commits
+checks at most 16 attempts, with five seconds per lookup. A Host refusal
+or timeout counts as unresolved and appears in `lookup_errors` with the
+action ID and reason. Continue the scan so another rule can recover; start
+again at `None` to revisit unresolved attempts. An owner error or interruption
+stops the scan; restart it from `None`. Each definitive result commits
 separately with its matching explanation if still visible. Neither a missing
 receipt nor `Uncertain` settles an attempt. No lookup sends a notification,
 advances an input checkpoint, clears a problem or arms a rule.

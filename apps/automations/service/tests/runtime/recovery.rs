@@ -25,6 +25,7 @@ fn end(settled: usize, unresolved: usize) -> ReceiptPage {
     ReceiptPage {
         settled,
         unresolved,
+        lookup_errors: Vec::new(),
         next: None,
     }
 }
@@ -133,6 +134,125 @@ impl Receipts for Offline {
     }
 }
 
+struct Refuse(ActionId);
+impl Receipts for Refuse {
+    fn receipt(
+        &self,
+        action: ActionId,
+        _: Destination,
+    ) -> Operation<'_, Option<OutcomeOfDelivery>> {
+        Box::pin(async move {
+            if action == self.0 {
+                return Err(Error::Forbidden);
+            }
+            Ok(Some(OutcomeOfDelivery::Delivered))
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_refused_historical_lookup_does_not_block_a_different_rule() {
+    for site in Workshop::both().await {
+        let mut owner = site.open().await;
+        owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        owner
+            .save(&site.admin, SECOND, None, rule(DRYING))
+            .await
+            .unwrap();
+        site.data().policy.write().await.outcome = Reply::Uncertain;
+        site.job(event(50, Evidence::Job(Outcome::Finished)));
+        site.data()
+            .sessions
+            .lock()
+            .unwrap()
+            .push(event(51, Evidence::DryingCompleted));
+        owner.reconcile().await.unwrap();
+        let before = site.mails();
+        let first = before.iter().map(|(action, _)| action.0).min().unwrap();
+        let refused = ActionId(first);
+        let result = owner.reconcile_receipts(&Refuse(refused), None).await;
+        assert_eq!(site.db.counts().await, (2, 2, 2, 1));
+        assert_eq!(
+            result,
+            Ok(ReceiptPage {
+                lookup_errors: vec![(refused, Error::Forbidden)],
+                ..end(1, 1)
+            })
+        );
+        for id in [FIRST, SECOND] {
+            let run = owner.history(&site.admin, id).await.unwrap()[0];
+            let delivery = run.delivery.unwrap();
+            let expected = if delivery.action == refused {
+                OutcomeOfDelivery::Uncertain
+            } else {
+                OutcomeOfDelivery::Delivered
+            };
+            assert_eq!(delivery.outcome, expected);
+        }
+        let ledger = Ledger(vec![(refused, DESTINATION, OutcomeOfDelivery::Failed)]);
+        assert_eq!(owner.reconcile_receipts(&ledger, None).await, Ok(end(1, 0)));
+        assert_eq!(site.mails(), before);
+    }
+}
+
+#[tokio::test]
+async fn disabling_reclaims_legacy_settled_actions_outside_visible_history() {
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        let first = owner
+            .save(&site.admin, FIRST, None, rule(JOB))
+            .await
+            .unwrap();
+        site.job(event(51, Evidence::Job(Outcome::Finished)));
+        owner.reconcile().await.unwrap();
+        let visible = owner.history(&site.admin, FIRST).await.unwrap();
+        let mut old = visible[0];
+        old.delivery.as_mut().unwrap().action = ActionId(id(52));
+        old.evaluation.fact.id = FactId(id(53));
+        let document = serde_json::to_string(&old).unwrap();
+        let insert = "INSERT INTO automation_actions (action, rule, document) VALUES ($1, $2, $3)";
+        match &site.db {
+            Db::Sqlite(path) => {
+                let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(path)
+                    .connect()
+                    .await
+                    .unwrap();
+                sqlx::query(insert)
+                    .bind(id(52))
+                    .bind(FIRST.0)
+                    .bind(document)
+                    .execute(&mut conn)
+                    .await
+                    .unwrap();
+            }
+            Db::Postgres(db) => {
+                sqlx::query(insert)
+                    .bind(id(52))
+                    .bind(FIRST.0)
+                    .bind(document)
+                    .execute(&db.pool)
+                    .await
+                    .unwrap();
+            }
+        }
+        assert_eq!(site.db.counts().await, (1, 1, 2, 0));
+        let disabled = Rule {
+            mode: Mode::Disabled,
+            ..first.rule
+        };
+        owner
+            .save(&site.admin, FIRST, Some(first.revision), disabled)
+            .await
+            .unwrap();
+        assert_eq!(site.db.counts().await, (2, 0, 1, 0));
+        assert_eq!(owner.history(&site.admin, FIRST).await.unwrap(), visible);
+    }
+}
+
 struct SlowHost;
 impl Receipts for SlowHost {
     fn receipt(&self, _: ActionId, _: Destination) -> Operation<'_, Option<OutcomeOfDelivery>> {
@@ -162,7 +282,13 @@ async fn timeout_or_a_mismatched_journal_cannot_settle_a_run() {
         .await
         .unwrap();
     tokio::time::resume();
-    assert_eq!(result, Err(Problem::Unavailable.into()));
+    assert_eq!(
+        result,
+        Ok(ReceiptPage {
+            lookup_errors: vec![(action, Problem::Unavailable.into())],
+            ..end(0, 1)
+        })
+    );
     let Db::Sqlite(path) = &site.db else {
         unreachable!()
     };
@@ -233,7 +359,10 @@ async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revo
         let mut reader = restored.open(&site.host, history()).await.unwrap();
         assert_eq!(
             reader.reconcile_receipts(&Offline, None).await,
-            Err(Problem::Unavailable.into())
+            Ok(ReceiptPage {
+                lookup_errors: vec![(action, Problem::Unavailable.into())],
+                ..end(0, 1)
+            })
         );
         let wrong = Ledger(vec![(action, new, OutcomeOfDelivery::Delivered)]);
         assert_eq!(reader.reconcile_receipts(&wrong, None).await, Ok(end(0, 1)));
@@ -344,6 +473,7 @@ async fn settle_last_page(site: &Workshop, owner: &mut Automations) {
             ReceiptPage {
                 settled: 0,
                 unresolved: 16,
+                lookup_errors: Vec::new(),
                 next: Some(ids[n])
             }
         );

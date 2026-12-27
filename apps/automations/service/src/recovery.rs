@@ -17,6 +17,9 @@ pub struct ReceiptPage {
     pub settled: usize,
     /// Attempts still requiring review, including missing receipts.
     pub unresolved: usize,
+    /// Subset of unresolved attempts for which Host could not verify a receipt.
+    /// Keep these private to recovery; a refusal does not block other lookups.
+    pub lookup_errors: Vec<(ActionId, Error)>,
     /// Continue strictly after this action. Restart at `None` after a failure.
     pub next: Option<ActionId>,
 }
@@ -28,7 +31,8 @@ impl Automations {
     /// scan never permits a worker to start without independent restore proof.
     ///
     /// # Errors
-    /// Fails closed on unavailable or unverifiable receipts and owner state.
+    /// Stops on unverifiable owner state. Host errors are reported for each
+    /// attempt in `lookup_errors` and never settle the corresponding marker.
     /// Previously committed results survive interruption and are not retried.
     pub async fn reconcile_receipts(
         &mut self,
@@ -40,17 +44,22 @@ impl Automations {
         let mut page = ReceiptPage {
             settled: 0,
             unresolved: 0,
+            lookup_errors: Vec::new(),
             next: None,
         };
         for (id, run) in attempts.into_iter().take(usize::from(PAGE)) {
             let action = run.delivery.ok_or(Error::Store)?.action;
-            let result = bounded(receipts.receipt(action, run.rule.notify)).await?;
+            let result = bounded(receipts.receipt(action, run.rule.notify)).await;
             match result {
-                Some(outcome @ (OutcomeOfDelivery::Delivered | OutcomeOfDelivery::Failed)) => {
+                Ok(Some(outcome @ (OutcomeOfDelivery::Delivered | OutcomeOfDelivery::Failed))) => {
                     self.settle(id, run, outcome).await?;
                     page.settled += 1;
                 }
-                None | Some(OutcomeOfDelivery::Uncertain) => page.unresolved += 1,
+                Ok(None | Some(OutcomeOfDelivery::Uncertain)) => page.unresolved += 1,
+                Err(error) => {
+                    page.lookup_errors.push((action, error));
+                    page.unresolved += 1;
+                }
             }
             page.next = more.then_some(action);
         }

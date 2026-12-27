@@ -142,7 +142,7 @@ pub(super) fn writes(state: &State, facts: &[Fact], entry: Journal) -> Result<Ve
         Journal::Finish(run) => changes.push(Write::Finish(finish(state, run)?)),
         Journal::None => {}
     }
-    if !facts.is_empty() || matches!(entry, Journal::Finish(_)) {
+    if !facts.is_empty() || matches!(entry, Journal::Finish(_) | Journal::Revision(_)) {
         changes.push(Write::Prune(settled(state)));
     }
     Ok(changes)
