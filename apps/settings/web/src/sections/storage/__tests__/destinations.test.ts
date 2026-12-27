@@ -26,6 +26,20 @@ test("a Member gets only the notice, never an Admin read or editor", async () =>
   expect(screen.queryAllByRole("button")).toEqual([]);
 });
 
+test("Learn more ends the Destinations title row and opens the Storage article", async () => {
+  const { element } = open();
+  const entries: unknown[] = [];
+  element.addEventListener("learn-more", (event) => {
+    if (event instanceof CustomEvent) entries.push(event.detail);
+  });
+  const card = await screen.findByRole("region", { name: "Destinations" });
+  const more = within(card).getByRole("button", { name: "Learn more" });
+  expect(more.parentElement?.matches("header.settings-page-heading-row")).toBe(true);
+  expect(more.previousElementSibling?.textContent).toBe("Admin");
+  fireEvent.click(more);
+  expect(entries).toEqual(["settings.storage"]);
+});
+
 test("a hidden category defers the read; leaving Settings cancels it", async () => {
   const { element, settings, api } = open(data, { visible: false });
   const pending = Promise.withResolvers<{ body: unknown }>();

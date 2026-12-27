@@ -88,8 +88,10 @@ function source({ options, change, printer, printers, select, hasCamera }: Props
     options.video && options.fps > 0 && (printer.camera?.kind === "rtsp" || printer.camera?.kind === "webrtc");
   return html`<section class="settings-card settings-page-card overlay-controls printers-streaming-overlays-stack"
     id="overlay-source" tabindex="-1" aria-label="Source">
-    <h2 class="settings-page-card-title">Source</h2>
-    ${learnMore(settingsHelp["overlay-source"])}
+    <header class="settings-heading-row settings-page-heading-row">
+      <h2 class="settings-page-card-title">Source</h2>
+      ${learnMore(settingsHelp["overlay-source"])}
+    </header>
     <select class="printers-streaming-overlays-input" aria-label="Printer"
       @change=${(e: Event) => {
         if (e.currentTarget instanceof HTMLSelectElement) select(e.currentTarget.value);
@@ -113,8 +115,8 @@ function details({ options, change }: Props) {
     <header class="settings-heading-row settings-page-heading-row">
       <h2 class="settings-page-card-title">Shared details</h2>
       <button type="button" class="link" @click=${() => change({ fields: defaultOverlay.fields })}>Reset</button>
+      ${learnMore(settingsHelp["overlay-details"])}
     </header>
-    ${learnMore(settingsHelp["overlay-details"])}
     <div class="overlay-fields printers-streaming-overlays-fields">
       ${fields.map((field) =>
         toggle(fieldLabels[field], options.fields.includes(field), (checked) =>
@@ -137,8 +139,10 @@ function appearance({ options, change }: Props) {
   `;
   return html`<section class="settings-card settings-page-card overlay-controls printers-streaming-overlays-stack"
     id="overlay-appearance" tabindex="-1" aria-label="Appearance">
-    <h2 class="settings-page-card-title">Appearance</h2>
-    ${learnMore(settingsHelp["overlay-appearance"])}
+    <header class="settings-heading-row settings-page-heading-row">
+      <h2 class="settings-page-card-title">Appearance</h2>
+      ${learnMore(settingsHelp["overlay-appearance"])}
+    </header>
     ${grouped(
       (["classic", "ribbon", "minimal"] as const).map(
         (style) => html`

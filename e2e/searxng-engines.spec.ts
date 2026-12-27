@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { signIn } from "./sign-in";
+import { expectLearnMoreEndsTitleRow } from "./title-row";
 
 async function pickEngine(page: Page, engine: string, previous?: string) {
   await expect(page.getByRole("heading", { name: "Choose search engines" })).toBeVisible();
@@ -78,6 +79,7 @@ test("SearXNG uses saved engine preferences without mixing results across change
   await settings.goto("/settings?category=projects");
   await settings.getByRole("group", { name: "SearXNG" }).getByRole("button", { name: "Manage" }).click();
   const overview = settings.getByRole("region", { name: "Built-in search (SearXNG)" });
+  await expectLearnMoreEndsTitleRow(overview, "Built-in search (SearXNG)");
   await overview.getByRole("button", { name: "Learn more" }).press("Enter");
   const panel = settings.getByRole("dialog", { name: "Help" });
   await panel.getByRole("link", { name: "Open in Help" }).click();
