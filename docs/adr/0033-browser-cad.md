@@ -22,7 +22,7 @@ How does a person design a printable part in Prism3D? What is saved, where does 
 For what is saved:
 
 - A feature tree with named parameters
-- Code, such as build123d, OpenSCAD or replicad
+- Code that describes the shape
 - The document of an embedded or forked CAD program
 
 For where modeling runs:
@@ -44,6 +44,8 @@ Chosen options: **a feature tree with named parameters**, modeled **in the brows
 
 CAD is its own app ([ADR 0010](0010-running-services.md#the-apps)), in [Projects by Prism3D and the full Prism3D](0006-helm-and-compose.md#product-and-distribution-are-separate-choices). It needs Projects for files. It needs neither Printers, Filament nor Production, and does not look them up. Load it only when someone opens a design.
 
+CAD is not offered at phone screen size.
+
 CAD has no backend module. Projects stores its files and conversations, and the host runs its model requests.
 
 Material, supports and print settings belong to the slicer. A fit, such as a 0.2 mm gap between a lid and its case, is a named parameter in the design.
@@ -56,11 +58,13 @@ Every change goes through one set of commands. The person's tools and the agent'
 
 The saved design does not depend on the engine's internal names for faces and edges. A step that can no longer find its face or edge fails visibly. It does not move to another one.
 
+The list of step types is open, so a [plugin](0003-compile-time-crates.md#plugins) could add one later. Each step records its type and version. A design with a step that is not available still opens and shows its last saved result.
+
 ### The engine
 
 The engine is WebAssembly in the design's [session worker](0008-frontend-composition.md#one-worker-per-open-model-session), behind an interface we own. The server does no modeling.
 
-Which engine is **not decided**. [#1116](https://github.com/prism3d-app/prism3d/issues/1116) compares OpenCascade and brepkit on the same parts, and covers the sketch solver and cutting triangle meshes. Record the choice here.
+The engine covers solid modeling, sketch constraints and cutting triangle meshes. More than one library may supply these. Which ones is not part of this decision, and a saved design does not depend on them.
 
 ### Working with an agent
 
@@ -95,7 +99,6 @@ Both keep the original's credit. Never present a mesh as if it held editable CAD
 - Bad, because a large part is limited by the memory and speed of the person's device.
 - Bad, because the agent stops when the tab closes.
 - Bad, because the host's AI code reads one file per request today. An agent needs tool calls and streamed replies for each kind of provider.
-- Bad, because cutting triangle meshes may need a second engine.
 
 ### Confirmation
 

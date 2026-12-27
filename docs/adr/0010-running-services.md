@@ -32,7 +32,7 @@ For events between modules:
 
 ## Decision Outcome
 
-Use a **modular monolith**. Each [release](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) runs one Prism3D application process. Its entry point links independently compiled Rust library crates and registers the selected modules at startup. It supplies each module its own database and the contracts it can use, not the other modules' implementations. No module needs a loopback HTTP server, a message broker or a runtime plugin loader.
+Use a **modular monolith**. Each [release](0006-helm-and-compose.md#product-and-distribution-are-separate-choices) runs one Prism3D application process. Its entry point links independently compiled Rust library crates and registers the selected modules at startup. It supplies each module its own database and the contracts it can use, not the other modules' implementations. No module needs a loopback HTTP server, a message broker or a plugin loader. [Plugins](0003-compile-time-crates.md#plugins) from our own store run in the browser, not in this process.
 
 This is the initial deployment model, not a ban on future network adapters. A future adapter must preserve the same authorization, failure and recovery rules. Do not implement a second transport just in case.
 
@@ -80,7 +80,7 @@ One physical machine has one identity, one session owner and one availability st
 
 Production schedules work against the physical machine and the capability a job needs. The machine must be available and that capability ready at dispatch. For example, if a future machine could both print and cut, reserving it for a print would also prevent a conflicting cutting job. Changing tools would not create a second queue slot or split its history.
 
-FDM printing is the only process in scope. Keep machine availability and job outcomes distinct from FDM details such as layer progress, AMS occupancy and filament consumption. A consumer of job completion should not need to understand filament. This boundary requires neither another manufacturing process nor a third-party plugin system.
+FDM printing is the only process in scope. Keep machine availability and job outcomes distinct from FDM details such as layer progress, AMS occupancy and filament consumption. A consumer of job completion should not need to understand filament. This boundary requires neither another manufacturing process nor a plugin system in the server.
 
 ### Storage and events
 
@@ -156,7 +156,7 @@ The [contracts](https://github.com/prism3d-app/prism3d/issues/535) must cover mo
 
 - A release needs one application entry point and no internal network or broker setup. A module can be built and tested with contract stand-ins.
 - Modules share a failure and upgrade boundary. A process restart interrupts printer sessions too. Long-running preparation work must not block machine control.
-- Rust crate boundaries prevent accidental coupling, not hostile code. Do not load untrusted extensions into the process.
+- Rust crate boundaries prevent accidental coupling, not hostile code. Do not load plugins or other extensions into the process.
 - Separate databases still require reconciliation. Process-local events alone do not guarantee delivery.
 
 ### Confirmation

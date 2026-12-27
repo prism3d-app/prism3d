@@ -1,4 +1,4 @@
-# Build the services from crates, and load no plugins at runtime
+# Build the services from crates, and load no plugins into the server
 
 - Status: proposed
 - Deciders: coffeehorn
@@ -19,7 +19,7 @@ How should filament, and later the slicer, stay separate on the server without b
 
 - One Cargo workspace, library crates, and one connection owner
 - A separate filament webapp on day one
-- A runtime plugin loader
+- A plugin loader in the server
 - A repository for each app
 
 ## Decision Outcome
@@ -28,9 +28,15 @@ Chosen option: "One Cargo workspace, library crates, and one connection owner", 
 
 Each backend module is a Rust library crate. A thin release entry point links the host and selected implementations, registers their contracts and wires subscriptions at startup. It is the only place that needs the concrete implementations together. The host and individual modules build and test against contracts without depending on one another's internals.
 
-For example, the Filament release registers the host, Storage, Observations and Filament. The bundle also registers Machines, Projects and Production. Reject duplicate providers or missing required contracts before starting workers. A missing optional contract disables that integration. Do not load third-party code at runtime. Printer protocols stay behind the single connection owner.
+For example, the Filament release registers the host, Storage, Observations and Filament. The bundle also registers Machines, Projects and Production. Reject duplicate providers or missing required contracts before starting workers. A missing optional contract disables that integration. Do not load plugins into the server. [Plugins](#plugins) run in the browser. Printer protocols stay behind the single connection owner.
 
 [ADR 0010](0010-running-services.md) records the services, the apps and the host. The browser [loads published Lit elements](0008-frontend-composition.md#loading-a-published-element) as native modules from the owning app on the same origin. This composes screens, not services. It neither links one app's source into another's build nor loads a plugin into a server.
+
+### Plugins
+
+Prism3D may load plugins from its own plugin store, and from nowhere else. A plugin is WebAssembly and runs in the browser. It never runs in the server process, so it does not change how the services are built, registered or connected.
+
+How plugins are published, installed, given access and updated is not decided. That needs its own record before the first plugin loads.
 
 ### One repository, laid out by app
 
@@ -80,7 +86,7 @@ The [code-structure guide](../development/code-structure.md#repository-layout) l
 
 ### Confirmation
 
-Review rejects a runtime plugin loader, an import from one app's folder into another's, and a second repository for an app. Build checks enforce the import rule as each app moves into the layout. Until an app has its check, review enforces it.
+Review rejects loading a plugin into the server, a plugin from outside our store, an import from one app's folder into another's, and a second repository for an app. Build checks enforce the import rule as each app moves into the layout. Until an app has its check, review enforces it.
 
 ## Pros and Cons of the Options
 
@@ -94,7 +100,7 @@ Review rejects a runtime plugin loader, an import from one app's folder into ano
 - Good, because filament could be opened on its own origin.
 - Bad, because the session, the routing, and the finished-print update would have to be stitched back together.
 
-### A runtime plugin loader
+### A plugin loader in the server
 
 - Good, because a protocol could be added without rebuilding.
 - Bad, because no day-one boundary needs a crate loaded after the process starts.
