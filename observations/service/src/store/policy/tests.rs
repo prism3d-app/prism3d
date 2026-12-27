@@ -9,7 +9,7 @@ use prism3d_contracts::{
         Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, bind_caller_audience,
     },
     observations::{
-        capture_v1::{Consumer, Phase, PolicyError, Purpose, Sampling},
+        capture_v1::{Administration, Consumer, Phase, PolicyError, Purpose, Sampling, Settings},
         measurements_v1::{
             BindingScope, Capability, Finite, HistoryIssuer, Quality, ReadPurpose, Reading,
             Resource, ResourceOwner, TimeRange, WriteError, bind_reader,
@@ -155,6 +155,33 @@ fn history() -> History {
     }
 }
 
+async fn uncertain_save(settings: &dyn Administration, caller: &Caller) -> Settings {
+    let mut edit = settings.inspect(caller, None).await.unwrap().settings;
+    edit.configuration
+        .workshop
+        .insert((Phase::Print, Purpose::History), Sampling::Full);
+    for committed in [false, true] {
+        let result = LOST_REPLY
+            .scope(committed, settings.save(caller, edit.clone()))
+            .await;
+        assert_eq!(result, Err(PolicyError::Unavailable));
+        if !committed {
+            let view = settings.inspect(caller, None).await.unwrap();
+            assert_eq!(view.settings.revision, edit.revision);
+            assert_eq!(view.channels.len(), 1);
+        }
+    }
+    assert!(matches!(
+        settings.inspect(caller, None).await,
+        Err(PolicyError::Unavailable)
+    ));
+    assert_eq!(
+        settings.save(caller, edit.clone()).await,
+        Err(PolicyError::Unavailable)
+    );
+    edit
+}
+
 #[tokio::test]
 async fn standalone_inspection_leaves_a_lost_commit_for_the_producer_to_rebind() {
     let dir = tempfile::tempdir().unwrap();
@@ -181,29 +208,7 @@ async fn standalone_inspection_leaves_a_lost_commit_for_the_producer_to_rebind()
         .unwrap();
     let shared = Arc::new(tokio::sync::Mutex::new(recorder));
     let settings = administration(shared.clone());
-    let mut edit = settings.inspect(&caller, None).await.unwrap().settings;
-    edit.configuration
-        .workshop
-        .insert((Phase::Print, Purpose::History), Sampling::Full);
-    for committed in [false, true] {
-        let result = LOST_REPLY
-            .scope(committed, settings.save(&caller, edit.clone()))
-            .await;
-        assert_eq!(result, Err(PolicyError::Unavailable));
-        if !committed {
-            let view = settings.inspect(&caller, None).await.unwrap();
-            assert_eq!(view.settings.revision, edit.revision);
-            assert_eq!(view.channels.len(), 1);
-        }
-    }
-    assert!(matches!(
-        settings.inspect(&caller, None).await,
-        Err(PolicyError::Unavailable)
-    ));
-    assert_eq!(
-        settings.save(&caller, edit.clone()).await,
-        Err(PolicyError::Unavailable)
-    );
+    let edit = uncertain_save(settings.as_ref(), &caller).await;
     let now = Utc::now();
     let mut current = shared.lock().await;
     assert_eq!(

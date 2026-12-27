@@ -77,36 +77,20 @@ async fn a_blocked_read_authorization_does_not_stop_printer_delivery() {
 #[tokio::test]
 async fn installation_settings_and_apply_never_wait_for_host_with_the_sampler() {
     let (f, gate, edit) = fixture(true).await;
-    for second in [2, 3] {
-        let operation = async {
-            if second == 2 {
-                f.port
-                    .settings(&f.admin)
-                    .await
-                    .map(|_| ())
-                    .map_err(Into::into)
-            } else {
-                f.port
-                    .apply(&f.admin, edit.clone(), at(4))
-                    .await
-                    .map(|_| ())
-            }
-        };
-        let deliver = async {
-            gate.waiting.notified().await;
-            assert_eq!(f.port.observe(poll(second)).await, Ok(false));
-            gate.release.notify_one();
-        };
-        let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
-            tokio::join!(operation, deliver)
-        })
-        .await
-        .expect("Host admission must not own the sampler");
-        assert_eq!(
-            result,
-            Err(PolicyError::Access(IdentityError::Forbidden).into())
-        );
-    }
+    let deliver = async |second| {
+        gate.waiting.notified().await;
+        assert_eq!(f.port.observe(poll(second)).await, Ok(false));
+        gate.release.notify_one();
+    };
+    tokio::time::timeout(Duration::from_secs(5), async {
+        let denied = PolicyError::Access(IdentityError::Forbidden);
+        let (read, ()) = tokio::join!(f.port.settings(&f.admin), deliver(2));
+        assert_eq!(read, Err(denied));
+        let (write, ()) = tokio::join!(f.port.apply(&f.admin, edit, at(4)), deliver(3));
+        assert_eq!(write, Err(denied.into()));
+    })
+    .await
+    .expect("Host admission must not own the sampler");
 }
 
 #[tokio::test]
