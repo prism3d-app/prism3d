@@ -97,6 +97,18 @@ describe("an open design", () => {
     expect(await settled(session)).toMatchObject({ view: { number: 3 }, failures: new Map() });
   });
 
+  test("goes on when something that listens throws", async () => {
+    const { session, faults } = open();
+    const error = new Error("The panel broke");
+    session.subscribe(() => {
+      throw error;
+    });
+    const told = settled(session);
+    expect(await told).toMatchObject({ view: { number: 1 } });
+    expect(session.snapshot.stopped).toBeUndefined();
+    expect(faults).toEqual([error]);
+  });
+
   test("says nothing more once it is closed", async () => {
     const { session, send } = open();
     let told = 0;
@@ -198,6 +210,24 @@ describe("when the engine stops", () => {
     session.retry();
     expect(await settled(session)).toMatchObject({ stopped: undefined, view: { number: 1 } });
     expect(started()).toBe(2);
+  });
+
+  test("it does not repeat a failure from before", async () => {
+    const memory = new EngineFailure("memory");
+    let isBroken = false;
+    const start = async () =>
+      new OtherEngine(() => {
+        if (isBroken) throw memory;
+      });
+    const { session, send } = open({ start });
+    await settled(session);
+    send(rounding([leftEdge], "80 mm"));
+    expect((await settled(session)).failures.size).toBe(1);
+    isBroken = true;
+    send(slot("20 mm"));
+    const stopped = await settled(session);
+    expect(stopped.stopped).toBe("memory");
+    expect(stopped.failures.size).toBe(0);
   });
 
   test("a change starts another too", async () => {

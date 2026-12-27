@@ -136,7 +136,8 @@ export class DesignSession {
   #stop(error: unknown) {
     this.#options.onFault(error);
     const isMemory = error instanceof EngineFailure && error.reason === "memory";
-    this.#publish({ isBuilding: false, stopped: isMemory ? "memory" : "fault" });
+    // What failed before may be repaired or gone by now.
+    this.#publish({ isBuilding: false, failures: new Map(), stopped: isMemory ? "memory" : "fault" });
   }
 
   async #start() {
@@ -148,10 +149,19 @@ export class DesignSession {
     return { state, canUndo, canRedo, ...this.#result };
   }
 
+  /** A listener that throws is not a fault in the engine, and the others still hear. */
+  #tell(listener: () => void) {
+    try {
+      listener();
+    } catch (error) {
+      this.#options.onFault(error);
+    }
+  }
+
   #publish(change: Partial<Result>) {
     if (this.#isClosed) return;
     this.#result = { ...this.#result, ...change };
     this.#snapshot = this.#now();
-    for (const listener of this.#listeners) listener();
+    for (const listener of this.#listeners) this.#tell(listener);
   }
 }
