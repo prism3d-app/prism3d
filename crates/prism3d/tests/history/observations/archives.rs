@@ -36,10 +36,23 @@ use uuid::Uuid;
 
 use super::{WAIT, Workshop, add, common};
 
+#[path = "archives/live.rs"]
+mod live;
+
 // One heater so its committed idle reading also witnesses the final transition.
 type Report = (&'static str, f64, f64);
 
 fn printer(report: watch::Receiver<Report>) -> Router {
+    printer_with(move || std::future::ready(*report.borrow()))
+}
+
+fn printer_with<F>(report: impl Fn() -> F + Clone + Send + Sync + 'static) -> Router
+where
+    F: Future<Output = Report> + Send + 'static,
+{
+    // A single Moonraker poll reads print_stats, then queries heaters and
+    // possibly configuration separately. Advance only on the status query.
+    let current = std::sync::Arc::new(tokio::sync::Mutex::new(("standby", 0.0, 25.0)));
     Router::new()
         .route(
             "/server/info",
@@ -51,8 +64,15 @@ fn printer(report: watch::Receiver<Report>) -> Router {
         )
         .route(
             "/printer/objects/query",
-            get(async move || {
-                let (state, flow, bed) = *report.borrow();
+            get(async move |axum::extract::RawQuery(query)| {
+                let mut current = current.lock().await;
+                if query
+                    .as_deref()
+                    .is_some_and(|q| q.split('&').any(|k| k == "virtual_sdcard"))
+                {
+                    *current = report().await;
+                }
+                let (state, flow, bed) = *current;
                 Json(json!({"result":{"status":{
                     "print_stats":{"state":state,"filename":"same.gcode","filament_used":flow},
                     "heater_bed":{"temperature":bed,"target":65.0}
@@ -132,6 +152,14 @@ async fn run(w: &Workshop, device: &watch::Sender<Report>, machine: MachineId, f
 
 const ARCHIVE: Uuid = Uuid::from_u128(901);
 
+fn outcome(terminal: TerminalPrint) -> Outcome {
+    match terminal.outcome {
+        PrintOutcome::Succeeded => Outcome::Succeeded,
+        PrintOutcome::Failed => Outcome::Failed,
+        PrintOutcome::Interrupted => Outcome::Interrupted,
+    }
+}
+
 async fn restart_recorder(w: &Workshop, last: TerminalPrint) -> Recorder {
     let owner = w.reopen().await;
     let mut capture = owner
@@ -178,16 +206,11 @@ async fn recover(
             policy,
         )
         .unwrap();
-    let outcome = match terminal.outcome {
-        PrintOutcome::Succeeded => Outcome::Succeeded,
-        PrintOutcome::Failed => Outcome::Failed,
-        PrintOutcome::Interrupted => Outcome::Interrupted,
-    };
     capture
         .seal(
             &token,
             terminal.record.map(Session::print),
-            outcome,
+            outcome(terminal),
             terminal.ended_at,
         )
         .await
