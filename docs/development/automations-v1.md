@@ -145,6 +145,12 @@ or delivery and settlement. Interactive reads refuse contention instead
 of waiting on a Settings edit that may need Host. Background reads queue
 within the worker's read budget. This also serializes producer writes
 behind the attempt; never call back into the recorder from delivery.
+Before activation prove bounded producer progress under stalled delivery,
+including publication under Host, source or domain fences. Do not wait
+on the recorder while holding a fence needed by delivery or settlement.
+If an input acknowledgement is lost, the [standalone producer](observations-capture-v1.md#durable-selection)
+retries the original receipt. Until then replay reports `Unavailable`;
+a read cannot settle a producer write.
 
 The checkpoint pins an opaque capture window in addition to the scope,
 installation, timeline and position. Restarting Automations alone or

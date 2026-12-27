@@ -76,7 +76,14 @@ async fn missed_notices_recover_at_startup_and_periodically_without_a_browser() 
     }
     w.sample(2, None).await;
     w.sample(3, Some(71.)).await;
-    wait(&mut run).await;
+    tokio::time::pause();
+    test_support::without_auto_advance(async {
+        tokio::time::advance(Duration::from_secs(2)).await;
+        wait(&mut run).await;
+    })
+    .await
+    .unwrap();
+    tokio::time::resume();
     assert_eq!(
         w.sent().iter().map(|f| f.at).collect::<Vec<_>>(),
         [at(1), at(3)]

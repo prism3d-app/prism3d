@@ -29,6 +29,8 @@ tokio::task_local! {
     pub(super) static LOST_REPLY: bool;
 }
 
+mod detector;
+
 struct Admin;
 type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
 
