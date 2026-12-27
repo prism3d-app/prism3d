@@ -2,6 +2,7 @@
 
 #[path = "../../../../crates/contracts/tests/devices_v1/conformance.rs"]
 mod conformance;
+mod handoff;
 
 use std::{
     net::Ipv4Addr,
@@ -65,6 +66,7 @@ struct Peer {
     lost: bool,
     sent: Vec<SwitchState>,
     password: Option<&'static str>,
+    delayed_reply: Option<handoff::Delay>,
 }
 
 async fn respond(
@@ -72,7 +74,24 @@ async fn respond(
     headers: HeaderMap,
     Query(query): Query<HashMap<String, String>>,
 ) -> Response {
-    let mut peer = peer.lock().unwrap();
+    let (answer, delay) = {
+        let mut peer = peer.lock().unwrap();
+        let before = peer.sent.len();
+        let answer = peer_response(&mut peer, headers, query);
+        let delay = if before != peer.sent.len() {
+            peer.delayed_reply.take()
+        } else {
+            None
+        };
+        (answer, delay)
+    };
+    if let Some(delay) = delay {
+        delay.wait().await;
+    }
+    answer
+}
+
+fn peer_response(peer: &mut Peer, headers: HeaderMap, query: HashMap<String, String>) -> Response {
     let auth = peer
         .password
         .map(|p| format!("Basic {}", STANDARD.encode(format!("admin:{p}"))));
@@ -135,6 +154,7 @@ impl Plug {
             lost: false,
             sent: vec![],
             password,
+            delayed_reply: None,
         }));
         let router = Router::new()
             .route("/cm", get(respond))

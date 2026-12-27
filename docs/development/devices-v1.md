@@ -75,6 +75,10 @@ as configuration writers, including the existing [reverse checks on removal
 and replacement](host-configuration-v1.md#home-assistant-forward-source-and-reverse-binding-checks).
 Hold through definitive commit or rollback, even if the request disappears.
 Bound waits and keep the operation alive while work may still commit or send.
+For a bounded switch handoff that can outlive the request, consume
+`SwitchCommand::into_fenced_parts()` and move its opaque guard into the
+operation alongside the source hold. The original `into_parts()` is only
+sufficient when the caller already owns the whole operation to completion.
 Fail closed on expiry, outage, or a writer outside the fence. After divergent
 restore reconcile authority, bindings and timelines before resuming; never
 adopt an old target or restore command authority.

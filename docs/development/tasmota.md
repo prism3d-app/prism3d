@@ -61,7 +61,9 @@ The release's trusted publisher calls `poll` once for the device, not once
 per binding. Use a five-second cadence when enabled; readings expire after
 ten seconds. Each HTTP request has a three-second deadline and a 32 KiB
 response limit. Use the Host request time rather than an unsynchronized
-device clock. A delayed or tied poll cannot replace newer evidence.
+device clock. A delayed or tied poll cannot replace newer evidence. Keep the
+last poll time for the running generation even when there are no samples,
+credentials rotate or an uncertain command consumes the switch reading.
 
 - [Status 0](https://tasmota.github.io/docs/JSON-Status-Responses/) supplies
   `StatusNET.Mac`, scalar `StatusSNS.ENERGY.Power` (W), `Total` (cumulative
@@ -82,7 +84,10 @@ device clock. A delayed or tied poll cannot replace newer evidence.
   or `Power1 OFF`. Recheck that anonymous status is refused, then verify
   the authenticated MAC, relay state and freshness before the single handoff.
   Tasmota does not make these checks and switching atomic. A missing or
-  contradictory reply is uncertain. Never retry it automatically. Even an
+  contradictory reply is uncertain. Never retry it automatically. Before the
+  handoff, cancellation prevents the send. Once dispatched, the bounded HTTP
+  operation owns the source, permission and binding guards until it finishes,
+  even if the caller goes away. Lost responses require a new poll. Even an
   acknowledgement leaves the last observed state unchanged until a new poll.
 
 Run `cargo test --locked -p prism3d-host --lib tasmota` for the shared

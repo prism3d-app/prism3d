@@ -106,6 +106,9 @@ struct State {
     connection: Connection,
     purpose: Access,
     now: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+    // Per generation, independent of whether any channel had a value or
+    // the last switch sample was consumed by a command.
+    last_poll: Option<DateTime<Utc>>,
     slots: HashMap<Capability, Current>,
     // Conflicting identity cannot be repaired by another successful poll.
     blocked: Option<DeviceError>,
@@ -129,6 +132,7 @@ impl Tasmota {
                 connection,
                 purpose,
                 now: Arc::new(Utc::now),
+                last_poll: None,
                 slots: registration.slots(purpose)?,
                 blocked: None,
             })),
@@ -180,6 +184,7 @@ impl Tasmota {
         if next.generation == old.generation {
             state.check_rotation(next, &connection)?;
         } else {
+            state.last_poll = None;
             state.blocked = None;
         }
         state.slots = slots;
@@ -301,7 +306,7 @@ impl SourceHold for Held {
         command: SwitchCommand<'a>,
     ) -> Operation<'a, SwitchOutcome> {
         Box::pin(async move {
-            let (target, requested) = command.into_parts();
+            let (target, requested, fences) = command.into_fenced_parts();
             if self.kind != Capability::Switch
                 || self.state.purpose != Access::DedicatedOutlet
                 || self.state.registration.target(self.kind) != target
@@ -318,19 +323,30 @@ impl SourceHold for Held {
             let previous = old.latest().ok_or(DeviceError::NotFresh)?;
             self.state.connection.require_authentication().await?;
             let report = self.state.probe().await?;
-            if report.relay.is_none()
-                || Evidence::Switch(report.relay) != previous.evidence()
-                || previous.freshness(self.now()) != Freshness::Fresh
-            {
+            if report.relay.is_none() || Evidence::Switch(report.relay) != previous.evidence() {
                 return Err(DeviceError::NotFresh);
             }
-            if self.state.connection.switch(requested).await {
-                // An acknowledgement does not change the observed value or age.
-                self.state.slots.insert(self.kind, old);
-                Ok(SwitchOutcome::Acknowledged)
-            } else {
-                Ok(SwitchOutcome::Uncertain)
-            }
+            // Only the bounded wire operation survives cancellation. Until
+            // this point dropping the request prevents the send entirely.
+            let handoff = tokio::spawn(async move {
+                let _fences = fences;
+                if previous.freshness(self.now()) != Freshness::Fresh {
+                    return Err(DeviceError::NotFresh);
+                }
+                let acknowledged = self.state.connection.switch(requested).await;
+                Ok((self, acknowledged))
+            });
+            let Ok(completed) = handoff.await else {
+                return Ok(SwitchOutcome::Uncertain);
+            };
+            let (mut held, true) = completed? else {
+                return Ok(SwitchOutcome::Uncertain);
+            };
+            // Only a caller receiving a definitive reply keeps the original
+            // sample. The acknowledgement is not a new observation.
+            let kind = held.kind;
+            held.state.slots.insert(kind, old);
+            Ok(SwitchOutcome::Acknowledged)
         })
     }
 }

@@ -99,6 +99,19 @@ impl SwitchCommand<'_> {
     pub fn into_parts(self) -> (Target, SwitchState) {
         (self.target, self.state)
     }
+
+    /// Transfer both operation guards to a bounded handoff that can outlive
+    /// its caller. Keep the returned token and the source hold together until
+    /// acknowledgement or uncertain completion. The token cannot authorize
+    /// another command.
+    #[must_use]
+    pub fn into_fenced_parts(self) -> (Target, SwitchState, impl Send + use<>) {
+        // This consumes the only command. The caller's borrowed holds are
+        // about to be dropped and must not release the underlying fences.
+        let binding = std::mem::replace(&mut self._binding._guard, Box::new(()));
+        let permission = std::mem::replace(&mut self._permission._guard, Box::new(()));
+        (self.target, self.state, (binding, permission))
+    }
 }
 
 /// No outcome updates observed switch state or authorizes replay.

@@ -129,12 +129,7 @@ impl State {
         let at = (self.now)();
         // A clock regression must not install even a new role from an old
         // response. One timestamp orders the entire projection.
-        if self
-            .slots
-            .values()
-            .filter_map(Current::latest)
-            .any(|s| s.observed_at() >= at)
-        {
+        if self.last_poll.is_some_and(|previous| previous >= at) {
             return Err(DeviceError::NotFresh);
         }
         let result = self.probe().await;
@@ -156,6 +151,7 @@ impl State {
         if self.purpose == Access::DedicatedOutlet {
             self.record(&mut poll, at, Capability::Switch, Evidence::Switch(relay))?;
         }
+        self.last_poll = Some(at);
         Ok(poll)
     }
 
