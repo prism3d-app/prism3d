@@ -85,8 +85,7 @@ export function fleetDialog(
 
 export function fleetControls(id: string, current: FleetPreference, pending: boolean, open: (e: Event) => void) {
   const label = fleetLayouts[current.layout];
-  return html`<div class="fleet-default-row printers-settings-row"><span>Default view</span>
-    ${settingHelp("Default view", help)}
+  return html`<div class="fleet-default-row printers-settings-row"><span>Default view${settingHelp("Default view", help)}</span>
     <button type="button" data-modal-opener class="fleet-default-trigger printers-settings-trigger" aria-haspopup="dialog"
       aria-label=${`Default view: ${label}`} aria-describedby=${`${id}-help`}
       ?disabled=${pending} @click=${open}>

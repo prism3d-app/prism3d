@@ -67,7 +67,7 @@ for (const width of [390, 1356]) {
     await page.getByRole("link", { name: "Manage connected accounts" }).click();
     const card = page.getByRole("region", { name: "Connected accounts" });
     await expect(card).toBeFocused();
-    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
     const row = card.getByRole("group", { name: "Prusa Connect" });
     const connect = row.getByRole("button", { name: "Connect", exact: true });
     await expect(connect).toBeInViewport();
@@ -87,7 +87,7 @@ for (const width of [390, 1356]) {
     await page.goto("/settings");
     const card = page.getByRole("region", { name: "Connected accounts" });
     await expect(card.getByRole("link", { name: "Manage connected accounts" })).toHaveCount(0);
-    await expect(page.getByRole("heading", { name: "Appearance" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
     await card.getByRole("group", { name: "Another Prusa account" }).getByRole("button", { name: "Connect" }).click();
     await expect(page).toHaveURL(`${new URL(page.url()).origin}/settings`);
     await page.getByRole("textbox", { name: "Connection name" }).fill(saved.name);

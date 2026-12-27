@@ -13,8 +13,6 @@
     "settings.storage"
   ],
   "settingsHelp": {
-    "appearance": "settings.appearance",
-    "theme": "settings.appearance#why-does-my-phone-look-different",
     "sign-in": "settings.sign-in",
     "people": "settings.people",
     "account-recovery": "settings.people#recover-your-profile",

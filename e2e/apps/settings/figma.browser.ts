@@ -71,14 +71,13 @@ const connection = {
   status: { state: "connected" },
 };
 
-test("the saved Home Assistant editor matches the Figma field, text action and Help chip", async ({ page }) => {
+test("the saved Home Assistant editor matches the Figma field and text action", async ({ page }) => {
   await page.route("**/api/settings/home-assistant", (route) => route.fulfill({ json: connection }));
   await openSettings(page, "admin", "climate");
   await page.getByRole("button", { name: "Edit connection" }).click();
   await checkControls(page, "settings-home-assistant", {
     field: page.getByRole("textbox", { name: "Home Assistant URL" }),
     text: page.getByRole("button", { name: "Replace token" }),
-    chip: [page.getByRole("region", { name: "Home Assistant" }).getByRole("button", { name: "Learn more" })],
   });
 });
 

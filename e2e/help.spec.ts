@@ -57,12 +57,12 @@ test("Settings keeps the real Help panel across categories and replaces it only 
   await signIn(page);
   const check = await onlyAppOrigin(page);
   await page.goto("/settings");
-  const appearance = page.getByRole("region", { name: "Appearance" });
+  const people = page.getByRole("region", { name: "People" });
   const categories = page.getByRole("navigation", { name: "Settings categories" });
   const width = await categories.evaluate((node) => node.clientWidth);
   const panel = page.getByRole("dialog", { name: "Help" });
-  await appearance.getByRole("button", { name: "Learn more" }).click();
-  const article = panel.getByRole("article", { name: "Change the theme" });
+  await people.getByRole("button", { name: "Learn more" }).click();
+  const article = panel.getByRole("article", { name: "Manage people and devices" });
   await expect(article).toBeVisible();
   expect(await categories.evaluate((node) => node.clientWidth)).toBeLessThan(width);
   await categories.getByRole("link", { name: "Printers" }).click();
@@ -90,9 +90,9 @@ test("a phone tooltip opens its section in a sheet and returns focus to Settings
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await page.goto("/settings");
-  const question = page.getByRole("button", { name: "Help for Theme" });
+  const question = page.getByRole("button", { name: "Help for Account recovery" });
   const panel = page.getByRole("dialog", { name: "Help" });
-  const more = page.getByRole("region", { name: "Appearance" }).getByRole("button", { name: "Learn more" });
+  const more = page.getByRole("region", { name: "People" }).getByRole("button", { name: "Learn more" });
   await question.press("Enter");
   await page.keyboard.press("Tab");
   await expect(more.last()).toBeFocused();
@@ -100,7 +100,7 @@ test("a phone tooltip opens its section in a sheet and returns focus to Settings
   await expect(panel).toBeVisible();
   await expect(page.getByRole("tooltip")).toHaveCount(0);
   expect(await panel.evaluate((node) => node.matches(":modal"))).toBe(true);
-  const bookmark = "/help/settings/appearance#why-does-my-phone-look-different";
+  const bookmark = "/help/settings/people#recover-your-profile";
   await expect(panel.getByRole("link", { name: "Open in Help" })).toHaveAttribute("href", bookmark);
   await expect(panel.getByRole("article")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -112,8 +112,8 @@ test("a phone tooltip opens its section in a sheet and returns focus to Settings
   await expect(page).toHaveURL(bookmark);
   await expect(page.getByRole("article")).toBeVisible();
   await page.getByRole("link", { name: "Open Settings →" }).click();
-  await expect(page).toHaveURL("/settings#appearance");
-  await expect(page.getByRole("region", { name: "Appearance" })).toBeFocused();
+  await expect(page).toHaveURL("/settings#people");
+  await expect(page.getByRole("region", { name: "People" })).toBeFocused();
 });
 
 test("General cards open the installed Settings articles and Help returns to Network", async ({ page }) => {
