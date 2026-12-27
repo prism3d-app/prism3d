@@ -36,7 +36,7 @@ Chosen option: "SQLx migrations: ordered SQL files, applied by the server before
 - [Machines](0010-running-services.md#machines-and-capabilities) owns equipment identity, capabilities, observed jobs and job events.
 - Filament owns places, spools, drying entries and detector progress.
 - Projects owns logical files, revisions, manifests and their bindings to stored content.
-- Slicer owns preparation profiles and server slicing jobs. Its database arrives with [#32](https://github.com/prism3d-app/prism3d/issues/32).
+- Slicer owns preparation profiles and server slicing jobs. Its database arrives with [#1128](https://github.com/prism3d-app/prism3d/issues/1128).
 - Production owns plate requests, the queue, job reservations and dispatch instructions.
 - [Automations](0010-running-services.md#user-defined-automations) owns rule revisions, execution authority references, input checkpoints, timers, runs and action outcomes. Its SQLite and Postgres migrations ship together from the first version, identical across the releases that include it.
 

@@ -47,7 +47,7 @@ Slicer is not offered at phone screen size.
 
 ### The plate editor
 
-Both ways of slicing use one plate editor and one toolpath preview, and both run in the browser. The editor is a full one: layout, painting, modifiers, settings for one part, and cutting. A person does not need a desktop slicer to prepare a plate.
+Both ways of slicing use one plate editor and one toolpath preview, and both run in the browser. The editor aims to match desktop slicers, including painting, modifiers, variable layer height, 3D text and cutting. A person does not need a desktop slicer to prepare a plate.
 
 Editing never changes the original file. An edited plate is saved as its own [derived revision](0023-project-app.md).
 
@@ -56,7 +56,7 @@ Keep what a 3MF already contains. When the chosen slicer cannot use something, s
 ### Slicing on the server
 
 - **Only the slicing runs on the server.** The browser sends the edited plate and settings, and receives the sliced file.
-- **The server runs existing slicers** through their command lines. [#32](https://github.com/prism3d-app/prism3d/issues/32) lists them.
+- **The server runs existing slicers** through their command lines. [#1128](https://github.com/prism3d-app/prism3d/issues/1128) lists them.
 - **The target printer decides which slicer is used**, not the project.
 - **One slice is for one printer.** The person picks whole plates from a 3MF, or opens a single part. The server does not split a 3MF up for different printers. Using two printers means slicing twice.
 - **Each slicer uses its own profiles.** A slice starts with the settings in the 3MF, and the person can choose others from that slicer. Nothing is translated.
@@ -73,12 +73,22 @@ Slicer's own backend module runs the jobs and keeps their state in its own datab
 
 A failed browser slice never moves to the server by itself. The person chooses, because that uploads the model.
 
+### Plugins
+
+A [plugin](0003-compile-time-crates.md#plugins) can add a slicer feature or replace a built-in one. Color mixing is an example. A plugin can change steps in our engine, and add tools and settings to the plate editor. The existing slicers on the server do not use plugins.
+
+Build the engine as separate steps with stable inputs and outputs, so a step can be replaced. A plugin runs isolated, with only the data its step needs.
+
+A saved plate and a slice record each plugin and its version. A plate whose plugin is missing still opens and says what is missing.
+
 ### Consequences
 
 - Good, because a person can slice for any printer an existing slicer supports before our engine is ready.
 - Good, because the server slicers give us results to check our engine against.
 - Good, because the editor and preview are built once.
+- Good, because the community can add features without changing Prism3D.
 - Bad, because we write and maintain a slicing engine.
+- Bad, because the steps plugins rely on have to stay stable.
 - Bad, because a custom profile has to be made for each slicer that needs it.
 - Bad, because the existing slicers store painting and modifiers differently, so each tool is tested with each slicer.
 - Bad, because an existing slicer may not run on every kind of server.
@@ -90,7 +100,9 @@ A failed browser slice never moves to the server by itself. The person chooses, 
 - A test slices with no printer and no filament inventory.
 - A test makes a browser slice fail and shows that no model is uploaded.
 - A test converts a profile with a setting we do not support and shows that the person is told.
-- Review rejects a slicer that connects to a printer, a setting dropped without a message, a second plate editor, and a slice that starts a print.
+- A test replaces an engine step with a plugin and finds its result in the toolpath.
+- A test opens a plate whose plugin is missing.
+- Review rejects a slicer that connects to a printer, a plugin on the server, a setting dropped without a message, a second plate editor, and a slice that starts a print.
 
 ## Pros and Cons of the Options
 
