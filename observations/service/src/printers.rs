@@ -1,6 +1,7 @@
 //! Installation-side adapter for dedicated printer sensors. The release
 //! retains the concrete handle and gives Machines only `PrinterGraphs`.
 
+mod admin;
 mod prints;
 pub use prints::{LivePrint, PrintStart};
 
@@ -27,7 +28,7 @@ use uuid::Uuid;
 
 use crate::{
     GraphExpiry, GraphPolicy, Observations, PrinterRelease, TieredReader,
-    capture::{CaptureError, Recorder, Recovered},
+    capture::{CaptureError, Recorder, Recovered, admin::authorize},
 };
 
 /// One recorder for the installation, serialized with policy edits and
@@ -35,6 +36,9 @@ use crate::{
 pub struct PrinterHistory {
     owner: Arc<Observations>,
     capture: Mutex<Active>,
+    // Initial Host admission must not hold the sampler.
+    identity: Arc<dyn Identity>,
+    producers: admin::Producers,
     reader: TieredReader,
     policy: GraphPolicy,
     overrides: HashMap<Series, GraphPolicy>,
@@ -79,9 +83,11 @@ impl Observations {
         buffer_limit: NonZeroU16,
         policy: GraphPolicy,
     ) -> Result<Arc<PrinterHistory>, ReadError> {
-        let recorder = self.recorder(identity, buffer_limit).await?;
+        let recorder = self.recorder(identity.clone(), buffer_limit).await?;
         Ok(Arc::new(PrinterHistory {
             owner: self.clone(),
+            identity,
+            producers: admin::Producers::default(),
             reader: self.tiered_reader(access),
             policy,
             overrides: HashMap::new(),
@@ -130,12 +136,16 @@ impl PrinterHistory {
     /// # Errors
     /// Refuse a caller without current administration rights.
     pub async fn settings(&self, caller: &Caller) -> Result<Settings, PolicyError> {
+        authorize(&self.identity, caller).await?;
         let mut active = self.capture.lock().await;
         active.recover().await.map_err(|error| {
             tracing::warn!(%error, "printer capture settings could not be verified");
             PolicyError::Conflict
         })?;
-        active.recorder.policy().settings(caller).await
+        let snapshot = active.recorder.policy().snapshot();
+        drop(active);
+        authorize(&self.identity, caller).await?;
+        Ok(snapshot)
     }
 
     /// Commit an approved capture edit between inputs.
@@ -148,9 +158,13 @@ impl PrinterHistory {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, CaptureError> {
+        authorize(&self.identity, caller).await?;
         let mut active = self.capture.lock().await;
         active.recover().await?;
-        active.recorder.apply(caller, edit, at).await
+        active
+            .recorder
+            .apply_authorized(edit, at, self.recheck(caller))
+            .await
     }
 
     async fn start(
@@ -200,7 +214,7 @@ impl PrinterHistory {
         if !input.scope.contains(input.at) {
             return Err(WriteError::Forbidden);
         }
-        let mut active = self.capture.lock().await;
+        let mut active = self.producer().await;
         active.recover().await?;
         let changed = self.submit(&mut active, input).await?;
         // Consume a pending notification only when the caller can receive it.
@@ -283,7 +297,7 @@ impl PrinterHistory {
 
     async fn close(&self, scope: BindingScope, at: DateTime<Utc>) -> Result<(), WriteError> {
         let s = dedicated(scope)?;
-        let mut active = self.capture.lock().await;
+        let mut active = self.producer().await;
         active.recover().await?;
         let old: Vec<_> = active
             .channels

@@ -11,6 +11,9 @@ use prism3d_contracts::{
 };
 use prism3d_observations::{AgeTier, GraphPolicy, Observations, PrinterHistory};
 
+#[path = "printers/administration.rs"]
+mod administration;
+
 struct Fixture {
     port: Arc<PrinterHistory>,
     issuer: HistoryIssuer,
@@ -42,6 +45,15 @@ fn poll(second: i64) -> Input {
 
 impl Fixture {
     async fn new() -> Self {
+        let (login, audience) = bind_caller_audience();
+        let admin = login.issue(Ok::<(), IdentityError>(()));
+        Self::with_identity(Arc::new(Host(audience)), admin).await
+    }
+
+    async fn with_identity(
+        identity: Arc<dyn prism3d_contracts::host::identity_v1::Identity>,
+        admin: Caller,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let history = History {
             installation: id(11),
@@ -53,11 +65,10 @@ impl Fixture {
                 .unwrap(),
         );
         let (issuer, access) = bind_reader(ResourceOwner::Machines);
-        let (login, audience) = bind_caller_audience();
         let port = owner
             .printer_history(
                 access,
-                Arc::new(Host(audience)),
+                identity,
                 2.try_into().unwrap(),
                 GraphPolicy::new(vec![], None).unwrap(),
             )
@@ -66,7 +77,7 @@ impl Fixture {
         Self {
             port,
             issuer,
-            admin: login.issue(Ok::<(), IdentityError>(())),
+            admin,
             dir,
         }
     }

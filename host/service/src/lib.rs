@@ -16,6 +16,7 @@ use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub mod admission;
+pub mod capture;
 mod config;
 pub mod events;
 mod identity;

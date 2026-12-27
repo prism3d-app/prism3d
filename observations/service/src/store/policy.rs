@@ -24,6 +24,20 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) struct Epoch(i64);
 
+/// A control change not yet dispatched for commit. Dropping it rolls back
+/// both the policy and its stream boundaries.
+pub(crate) struct Staged {
+    tx: Transaction,
+    next: Epoch,
+}
+
+impl Staged {
+    pub(crate) async fn finish(self, pending: &mut Option<Pending>) -> Result<Epoch, WriteError> {
+        commit(self.tx, pending, Pending::Control).await?;
+        Ok(self.next)
+    }
+}
+
 /// Set only after all statements have succeeded, before awaiting COMMIT.
 /// Never keep an all-off input, even in the in-memory recovery slot.
 #[derive(Clone, Copy)]
@@ -168,13 +182,12 @@ impl Store {
         Ok(Recovery::Reload(Box::new(saved)))
     }
 
-    pub(crate) async fn control(
+    pub(crate) async fn stage_control(
         &self,
         expected: Epoch,
         edit: Option<(&Configuration, DateTime<Utc>)>,
         windows: &[Window],
-        pending: &mut Option<Pending>,
-    ) -> Result<Epoch, Error> {
+    ) -> Result<Staged, Error> {
         let mut tx = self.begin(Mode::Write).await?;
         let next = claim(&mut tx, expected, edit).await?;
         for window in windows {
@@ -184,8 +197,19 @@ impl Store {
             }
             coverage::record(&mut tx, window).await?;
         }
-        commit(tx, pending, Pending::Control).await?;
-        Ok(next)
+        Ok(Staged { tx, next })
+    }
+
+    pub(crate) async fn control(
+        &self,
+        expected: Epoch,
+        windows: &[Window],
+        pending: &mut Option<Pending>,
+    ) -> Result<Epoch, WriteError> {
+        self.stage_control(expected, None, windows)
+            .await?
+            .finish(pending)
+            .await
     }
 
     pub(crate) async fn capture(

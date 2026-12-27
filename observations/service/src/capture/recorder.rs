@@ -185,19 +185,45 @@ impl Recorder {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, CaptureError> {
+        let identity = self.capture.identity.clone();
+        super::admin::authorize(&identity, caller).await?;
+        self.apply_authorized(edit, at, super::admin::authorize(&identity, caller))
+            .await
+    }
+
+    pub(crate) async fn apply_authorized(
+        &mut self,
+        edit: Settings,
+        at: DateTime<Utc>,
+        recheck: impl Future<Output = Result<(), PolicyError>> + Send,
+    ) -> Result<Revision, CaptureError> {
+        self.capture.validate(&edit)?;
+        self.commit_edit(edit, at, recheck).await
+    }
+
+    // Both the trusted installation and Settings validate under exclusive
+    // access before staging. Only Settings requires live assignment targets.
+    pub(super) async fn commit_edit(
+        &mut self,
+        edit: Settings,
+        at: DateTime<Utc>,
+        recheck: impl Future<Output = Result<(), PolicyError>> + Send,
+    ) -> Result<Revision, CaptureError> {
         let mut proposed = self.capture.staged();
-        let revision = proposed.apply(caller, edit, at).await?;
+        let revision = proposed.install(edit, at)?;
         let windows: Vec<_> = proposed
             .streams
             .iter()
             .map(|(&series, stream)| proposed.window(series, stream.phase, at))
             .collect();
         let edit = Some((&proposed.settings.configuration, at));
-        self.epoch = self
+        let staged = self
             .store
-            .control(self.epoch, edit, &windows, &mut self.pending)
+            .stage_control(self.epoch, edit, &windows)
             .await
             .map_err(WriteError::from)?;
+        recheck.await?;
+        self.epoch = staged.finish(&mut self.pending).await?;
         self.capture = proposed;
         Ok(revision)
     }
@@ -220,7 +246,7 @@ impl Recorder {
         window.registrations = stream.consumers.iter().map(|c| c.scope.into()).collect();
         self.epoch = self
             .store
-            .control(self.epoch, None, &[window], &mut self.pending)
+            .control(self.epoch, &[window], &mut self.pending)
             .await?;
         self.capture.streams.insert(series, stream);
         self.capture.advance();
@@ -254,7 +280,7 @@ impl Recorder {
         )?;
         self.epoch = self
             .store
-            .control(self.epoch, None, &[window], &mut self.pending)
+            .control(self.epoch, &[window], &mut self.pending)
             .await?;
         *stream = proposed;
         Ok(())
@@ -282,7 +308,7 @@ impl Recorder {
         };
         self.epoch = self
             .store
-            .control(self.epoch, None, &[window], &mut self.pending)
+            .control(self.epoch, &[window], &mut self.pending)
             .await?;
         self.capture.retire(series);
         Ok(())

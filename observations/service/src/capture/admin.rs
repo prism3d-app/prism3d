@@ -1,0 +1,192 @@
+//! Inspect the same policy and bindings that admit producer inputs. A saved
+//! override can outlive registration; it must never target a replacement.
+
+use std::{collections::HashSet, sync::Arc};
+
+use chrono::Utc;
+use prism3d_contracts::{
+    host::identity_v1::{Action, Caller, Identity},
+    observations::{
+        capture_v1::{
+            Administration, Channel, Decision, Device, Overview, PolicyError, Revision, Settings,
+        },
+        measurements_v1::WriteError,
+    },
+};
+use tokio::sync::{Mutex, MutexGuard};
+
+use super::{Capture, CaptureError, Recorder};
+use crate::store::policy::Recovery;
+
+/// Bind Settings to a release's shared standalone recorder. For Machines,
+/// use the `Administration` port of the existing `PrinterHistory` instead.
+pub fn administration(recorder: Arc<Mutex<Recorder>>) -> Arc<dyn Administration> {
+    Arc::new(Direct(recorder))
+}
+
+struct Direct(Arc<Mutex<Recorder>>);
+
+#[derive(Clone, Copy)]
+enum Access {
+    Inspect,
+    Save,
+}
+
+impl Direct {
+    async fn lock(&self, access: Access) -> Result<MutexGuard<'_, Recorder>, PolicyError> {
+        match access {
+            Access::Inspect => Ok(self.0.lock().await),
+            // A direct editor may hold the recorder while waiting for the
+            // same Host connection that a local HTTP save already holds.
+            Access::Save => self.0.try_lock().map_err(|_busy| PolicyError::Conflict),
+        }
+    }
+
+    async fn authorized(
+        &self,
+        caller: &Caller,
+        access: Access,
+    ) -> Result<MutexGuard<'_, Recorder>, PolicyError> {
+        let identity = self.lock(access).await?.authority();
+        authorize(&identity, caller).await?;
+        let mut recorder = self.lock(access).await?;
+        if !Arc::ptr_eq(&identity, &recorder.policy().identity) {
+            return Err(PolicyError::Conflict);
+        }
+        // Only the standalone producer owner can reload and rebind. Leave
+        // its grants and epoch intact so it still sees the conflict.
+        if let Some(pending) = recorder.pending {
+            let outcome = recorder
+                .store
+                .recover(recorder.epoch, pending, None)
+                .await
+                .map_err(WriteError::from)
+                .map_err(refusal)?;
+            if !matches!(outcome, Recovery::RolledBack) {
+                return Err(PolicyError::Unavailable);
+            }
+            recorder.pending = None;
+        }
+        Ok(recorder)
+    }
+}
+
+impl Administration for Direct {
+    fn inspect<'a>(
+        &'a self,
+        caller: &'a Caller,
+        edit: Option<&'a Settings>,
+    ) -> Decision<'a, Overview> {
+        Box::pin(async move {
+            self.authorized(caller, Access::Inspect)
+                .await?
+                .inspect(edit)
+                .await
+        })
+    }
+
+    fn save<'a>(&'a self, caller: &'a Caller, edit: Settings) -> Decision<'a, Revision> {
+        Box::pin(async move {
+            let mut recorder = self.authorized(caller, Access::Save).await?;
+            let identity = recorder.authority();
+            recorder.save(edit, authorize(&identity, caller)).await
+        })
+    }
+}
+
+pub(crate) async fn authorize(
+    identity: &Arc<dyn Identity>,
+    caller: &Caller,
+) -> Result<(), PolicyError> {
+    identity.authorize(caller, Action::Administer).await?;
+    Ok(())
+}
+
+pub(crate) fn refusal(error: WriteError) -> PolicyError {
+    match error {
+        WriteError::Conflict | WriteError::StaleSource => PolicyError::Conflict,
+        WriteError::Forbidden | WriteError::Unavailable | WriteError::IdentityUnverifiable => {
+            PolicyError::Unavailable
+        }
+    }
+}
+
+impl Capture {
+    fn targets(&self, edit: &Settings) -> Result<(), PolicyError> {
+        let current = &self.settings.configuration;
+        let proposed = &edit.configuration;
+        let devices: HashSet<_> = self.streams.keys().copied().map(Device::from).collect();
+        // A full-document round trip may retain or remove dormant entries
+        // after restart. Only the live registry can authorize new targets.
+        if proposed
+            .assignments
+            .iter()
+            .any(|(key, id)| !devices.contains(key) && current.assignments.get(key) != Some(id))
+            || proposed.devices.iter().any(|(key, schedule)| {
+                !devices.contains(key) && current.devices.get(key) != Some(schedule)
+            })
+            || proposed.series.iter().any(|(key, schedule)| {
+                !self.streams.contains_key(key) && current.series.get(key) != Some(schedule)
+            })
+        {
+            return Err(PolicyError::UnknownTarget);
+        }
+        Ok(())
+    }
+}
+
+impl Recorder {
+    fn authority(&self) -> Arc<dyn Identity> {
+        self.policy().identity.clone()
+    }
+
+    pub(crate) async fn inspect(&self, edit: Option<&Settings>) -> Result<Overview, PolicyError> {
+        let capture = self.policy();
+        let impacts = if let Some(edit) = edit {
+            let impacts = capture.preview_edit(edit)?;
+            capture.targets(edit)?;
+            impacts
+        } else {
+            Vec::new()
+        };
+        // Don't serve an old in-memory configuration as editable when this
+        // owner has lost the journal or another recorder advanced its fence.
+        let saved = self.store.policy().await.map_err(|cause| {
+            tracing::warn!(%cause, "could not verify capture settings");
+            PolicyError::Unavailable
+        })?;
+        if saved.epoch != self.epoch || saved.configuration != capture.settings.configuration {
+            return Err(PolicyError::Unavailable);
+        }
+        let channels = capture
+            .streams
+            .iter()
+            .map(|(&series, stream)| Channel {
+                series,
+                phase: stream.phase,
+                bindings: stream.consumers.iter().map(|c| c.scope).collect(),
+                rules: stream.rules.clone(),
+            })
+            .collect();
+        Ok(Overview {
+            settings: capture.snapshot(),
+            channels,
+            impacts,
+        })
+    }
+
+    pub(crate) async fn save(
+        &mut self,
+        edit: Settings,
+        recheck: impl Future<Output = Result<(), PolicyError>> + Send,
+    ) -> Result<Revision, PolicyError> {
+        self.policy().validate(&edit)?;
+        self.policy().targets(&edit)?;
+        self.commit_edit(edit, Utc::now(), recheck)
+            .await
+            .map_err(|error| match error {
+                CaptureError::Policy(error) => error,
+                CaptureError::Write(error) => refusal(error),
+            })
+    }
+}

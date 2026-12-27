@@ -1,5 +1,5 @@
 #[path = "notifications/home_assistant.rs"]
-mod home_assistant;
+pub(super) mod home_assistant;
 
 use prism3d_contracts::host::notifications_v1::{
     Caller, Content, Destination, Error, Notifications, bind,

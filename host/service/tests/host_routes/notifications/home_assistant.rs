@@ -299,6 +299,23 @@ async fn source_rotation_during_authentication_blocks_the_send_and_requires_reli
     );
 }
 
+async fn verified_admin(ingress: &Ingress) -> prism3d_identity::ingress::VerifiedUser {
+    let mut headers = header::HeaderMap::new();
+    headers.insert("x-remote-user-id", ADMIN.parse().unwrap());
+    headers.insert("x-remote-user-groups", "system-admin".parse().unwrap());
+    headers.insert(
+        "x-ingress-path",
+        "/api/hassio_ingress/fixture".parse().unwrap(),
+    );
+    ingress.verify(SUPERVISOR.into(), &headers).await.unwrap()
+}
+
+pub(crate) async fn admin_fixture() -> (Server, prism3d_identity::ingress::VerifiedUser) {
+    let (server, _) = core(None).await;
+    let port = reqwest::Url::parse(&server.origin).unwrap().port().unwrap();
+    (server, verified_admin(&Ingress::fixture(port)).await)
+}
+
 #[tokio::test]
 async fn app_uses_verified_ingress_and_the_supervisor_socket_without_local_credentials() {
     let db = database().await;
@@ -326,14 +343,7 @@ async fn app_uses_verified_ingress_and_the_supervisor_socket_without_local_crede
             .status(),
         401
     );
-    let mut headers = header::HeaderMap::new();
-    headers.insert("x-remote-user-id", ADMIN.parse().unwrap());
-    headers.insert("x-remote-user-groups", "system-admin".parse().unwrap());
-    headers.insert(
-        "x-ingress-path",
-        "/api/hassio_ingress/fixture".parse().unwrap(),
-    );
-    let verified = ingress.verify(SUPERVISOR.into(), &headers).await.unwrap();
+    let verified = verified_admin(&ingress).await;
     let server = Server::start(routes.layer(Extension(verified))).await;
     let stale = request(&server, Method::GET)
         .header("x-filament-if-profile", Uuid::nil().to_string())

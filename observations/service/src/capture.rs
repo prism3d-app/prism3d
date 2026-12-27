@@ -1,10 +1,12 @@
 //! Owner-side capture policy. The release serializes edits, binding changes
 //! and new inputs here, before dispatch to any optional recording sink.
 
+pub(crate) mod admin;
 mod recorder;
 mod sessions;
 mod stream;
 
+pub use admin::administration;
 pub(crate) use recorder::Recovered;
 pub use recorder::{CaptureError, Receipt, Recorder};
 pub use sessions::{ArchivePolicy, Provisional, Sealed};
@@ -59,7 +61,11 @@ impl Capture {
     /// Refuses callers without current Host Admin permission.
     pub async fn settings(&self, caller: &Caller) -> Result<Settings, PolicyError> {
         self.identity.authorize(caller, Action::Administer).await?;
-        Ok(self.settings.clone())
+        Ok(self.snapshot())
+    }
+
+    pub(crate) fn snapshot(&self) -> Settings {
+        self.settings.clone()
     }
 
     /// Compare every state, not just the currently active one. An override
@@ -72,7 +78,12 @@ impl Capture {
         caller: &Caller,
         edit: &Settings,
     ) -> Result<Vec<Impact>, PolicyError> {
-        self.validate(caller, edit).await?;
+        self.identity.authorize(caller, Action::Administer).await?;
+        self.preview_edit(edit)
+    }
+
+    fn preview_edit(&self, edit: &Settings) -> Result<Vec<Impact>, PolicyError> {
+        self.validate(edit)?;
         let mut impacts = Vec::new();
         for (&series, stream) in &self.streams {
             let changes = changes(
@@ -103,7 +114,12 @@ impl Capture {
         edit: Settings,
         at: DateTime<Utc>,
     ) -> Result<Revision, PolicyError> {
-        self.validate(caller, &edit).await?;
+        self.identity.authorize(caller, Action::Administer).await?;
+        self.validate(&edit)?;
+        self.install(edit, at)
+    }
+
+    fn install(&mut self, edit: Settings, at: DateTime<Utc>) -> Result<Revision, PolicyError> {
         if self.applied_at.is_some_and(|last| at < last)
             || self.streams.values().any(|stream| at < stream.watermark)
         {
@@ -117,8 +133,7 @@ impl Capture {
         Ok(self.advance())
     }
 
-    async fn validate(&self, caller: &Caller, edit: &Settings) -> Result<(), PolicyError> {
-        self.identity.authorize(caller, Action::Administer).await?;
+    fn validate(&self, edit: &Settings) -> Result<(), PolicyError> {
         if self.settings.revision != edit.revision {
             return Err(PolicyError::Conflict);
         }
