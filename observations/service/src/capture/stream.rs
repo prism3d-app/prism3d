@@ -7,7 +7,7 @@ use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{
         Configuration, Consumer, Eligibility, PURPOSES, Phase, Purpose, RuleInput, Sampling,
-        retention::Buffer,
+        recovery::Window, retention::Buffer,
     },
     measurements_v1::{
         Observation, ProducerAccess, ProducerGrant, Reading, Series, TimeRange, WriteError,
@@ -21,6 +21,7 @@ pub type Selection = BTreeSet<Purpose>;
 #[derive(Clone)]
 pub(super) struct Stream {
     pub access: Arc<ProducerAccess>,
+    pub window: Window,
     pub consumers: Arc<[Consumer]>,
     pub phase: Phase,
     pub registered_at: DateTime<Utc>,
@@ -59,6 +60,7 @@ impl Stream {
         }
         Self {
             access: Arc::new(access),
+            window: Window(uuid::Uuid::new_v4()),
             consumers: consumers.into(),
             phase,
             registered_at: at,

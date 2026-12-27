@@ -12,7 +12,7 @@ use prism3d_contracts::{
     },
     host::automation_access_v1::{AdminHold, Grant, Permissions, RunHold},
     observations::{
-        capture_v1::RuleInput,
+        capture_v1::{RuleInput, recovery::Window},
         measurements_v1::{Cursor, HistoryGrant, ReplayReader},
     },
     snapshots_v1::History,
@@ -128,6 +128,10 @@ pub enum Input {
 
 /// Scoped recovery grant and matching policy from the registered binding owner.
 pub struct Measurements {
+    /// Excludes resource edits, source replacement and rebinds. Keep this
+    /// and the reader's independent capture hold through the whole attempt.
+    pub binding: tokio::sync::OwnedRwLockReadGuard<()>,
+    pub window: Window,
     pub policy: RuleInput,
     pub tail: Cursor,
     pub grant: HistoryGrant,

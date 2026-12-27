@@ -6,6 +6,8 @@ mod adapter;
 mod conformance;
 #[path = "devices_v1/measurements.rs"]
 mod measurements;
+#[path = "devices_v1/recovery.rs"]
+mod recovery;
 
 use std::sync::atomic::Ordering;
 

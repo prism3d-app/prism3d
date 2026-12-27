@@ -138,7 +138,7 @@ pub enum Outlet {
 /// Domain-held assignment and local access, including outlet exclusivity.
 #[must_use = "retain the domain fence through disclosure or command completion"]
 pub struct BindingHold {
-    current: Assignment,
+    pub(super) current: Assignment,
     outlet: Outlet,
     _guard: Box<dyn Send>,
 }

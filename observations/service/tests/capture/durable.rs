@@ -616,5 +616,112 @@ both!(
     postgres_refuses_stale_edits
 );
 
+async fn shared_meter(db: &Database) -> (Recorder, Consumer, BindingScope) {
+    let owner = db.open().await.unwrap();
+    let series = meter(1);
+    owner
+        .activate(series.source, None, series.generation)
+        .await
+        .unwrap();
+    let (mut capture, admin) = recorder(&owner).await;
+    let mut edit = capture.policy().settings(&admin).await.unwrap();
+    edit.configuration
+        .workshop
+        .insert((Phase::Idle, Purpose::Detector), Sampling::Full);
+    capture.apply(&admin, edit, at(0)).await.unwrap();
+    let mut bound = machine(1);
+    bound.scope.from = at(2);
+    let requirement = Requirement {
+        rule: id(45),
+        detail: Required::EveryReading,
+    };
+    bound.requirements.push(requirement);
+    let other = BindingScope {
+        resource: Resource::Machine(id(7)),
+        ..machine(1).scope
+    };
+    let previous = Consumer {
+        scope: other,
+        requirements: vec![requirement],
+    };
+    let first = capture
+        .register(series, vec![previous.clone()], Phase::Idle, at(0))
+        .await
+        .unwrap();
+    capture.submit(&first, input(1, 1)).await.unwrap();
+    let producer = capture
+        .register(series, vec![previous, bound.clone()], Phase::Idle, at(2))
+        .await
+        .unwrap();
+    for t in 2..=4 {
+        capture.submit(&producer, input(1, t)).await.unwrap();
+    }
+    (capture, bound, other)
+}
+
+async fn recovery_scope(db: &Database) {
+    use prism3d_contracts::observations::capture_v1::recovery::{Access, Error};
+    use tokio::sync::Mutex;
+
+    let (capture, bound, other) = shared_meter(db).await;
+    let requirement = bound.requirements[0];
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    let recorder = Arc::new(Mutex::new(capture));
+    let port = prism3d_observations::capture::recovery(recorder, access);
+    let proof = |scope| issuer.issue(scope, ReadPurpose::Recovery).unwrap();
+    let graph = issuer.issue(bound.scope, ReadPurpose::History).unwrap();
+    let foreign = bind_reader(ResourceOwner::Machines)
+        .0
+        .issue(bound.scope, ReadPurpose::Recovery)
+        .unwrap();
+    for denied in [graph, foreign] {
+        assert_eq!(
+            port.hold(&denied, requirement, Access::Interactive)
+                .await
+                .err(),
+            Some(Error::Replay(ReplayError::Read(ReadError::Forbidden)))
+        );
+    }
+    let read = async || {
+        port.hold(&proof(bound.scope), requirement, Access::Background)
+            .await
+    };
+    let held = read().await.unwrap();
+    assert_eq!(held.tail.position, 3);
+    assert_eq!(held.tail.scope, bound.scope);
+    assert_eq!(
+        held.reader
+            .catch_up(&proof(other), None, NonZeroU32::MIN)
+            .await,
+        Err(ReplayError::WrongScope)
+    );
+    drop(held);
+    db.change("update observation_series set replay_floor=3 where tail=4")
+        .await;
+    let held = read().await.unwrap();
+    let expired = prism3d_contracts::observations::measurements_v1::Cursor {
+        position: 1,
+        ..held.tail
+    };
+    assert_eq!(
+        held.reader
+            .catch_up(&proof(bound.scope), Some(expired), NonZeroU32::MIN)
+            .await,
+        Err(ReplayError::Expired)
+    );
+    drop(held);
+    db.change("update capture_policy set epoch=epoch+1").await;
+    assert_eq!(
+        read().await.err(),
+        Some(Error::Replay(ReplayError::Read(ReadError::Unavailable)))
+    );
+}
+
+both!(
+    recovery_scope,
+    sqlite_scoped_detector,
+    postgres_scoped_detector
+);
+
 mod reclaim;
 mod sessions;
