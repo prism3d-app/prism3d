@@ -56,7 +56,13 @@ async fn same_meter_rebind_never_grants_predecessor_observations() {
         .unwrap()
         .sample;
     assert_eq!(
-        publish(&*w.adapter, sample, &store.writer(writer), &producer).await,
+        publish(
+            w.adapter.provider(),
+            sample,
+            &store.writer(writer),
+            &producer
+        )
+        .await,
         Ok(WriteOutcome::Committed)
     );
     let before = w
@@ -145,7 +151,7 @@ async fn capture_off_keeps_live_measurements_and_only_explicit_verified_control(
         .unwrap();
     w.peer
         .change(|core| core.states[1]["last_reported"] = json!(row.from));
-    w.adapter.refresh().await.unwrap();
+    w.adapter.provider().refresh().await.unwrap();
     let live = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
     let Evidence::Measurement { reading, .. } = live.sample.evidence() else {
         panic!("not a meter")
@@ -232,7 +238,13 @@ async fn delayed_history() -> (Workshop, Assignment, Arc<Delayed>, tempfile::Tem
     let (producer, writer) = bind_producer(row.endpoint.series().unwrap());
     let live = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
     assert_eq!(
-        publish(&*w.adapter, live.sample, &store.writer(writer), &producer).await,
+        publish(
+            w.adapter.provider(),
+            live.sample,
+            &store.writer(writer),
+            &producer
+        )
+        .await,
         Ok(WriteOutcome::Committed)
     );
     let (issuer, access) = bind_reader(ResourceOwner::Machines);

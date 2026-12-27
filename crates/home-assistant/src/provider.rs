@@ -141,10 +141,46 @@ impl HomeAssistantDevices {
 
     async fn acquire(&self, endpoint: Endpoint) -> Result<Box<dyn SourceHold>, DeviceError> {
         let saved = self.saved().await?.ok_or(DeviceError::SourceChanged)?;
+        let fence = self.fence(&saved).await?;
+        self.held(endpoint, saved, fence)
+    }
+
+    /// Acquire a manual source on the Host's existing permission transaction.
+    /// The source hold takes ownership of that transaction through handoff.
+    ///
+    /// # Errors
+    /// Refuses managed, missing, stale or unverifiable sources.
+    pub async fn hold_manual_in(
+        &self,
+        mut tx: Transaction<'static>,
+        endpoint: Endpoint,
+    ) -> Result<Box<dyn SourceHold>, DeviceError> {
+        if self.supervisor.is_some() {
+            return Err(DeviceError::SourceChanged);
+        }
+        bounded(async {
+            let saved = store::read_manual((&mut tx).into())
+                .await
+                .map_err(database)?
+                .ok_or(DeviceError::SourceChanged)?;
+            let fence = Fence {
+                _transaction: tx,
+                live: self.live.clone().lock_owned().await,
+            };
+            self.held(endpoint, saved, fence)
+        })
+        .await
+    }
+
+    fn held(
+        &self,
+        endpoint: Endpoint,
+        saved: SavedConnection,
+        fence: Fence,
+    ) -> Result<Box<dyn SourceHold>, DeviceError> {
         if endpoint.source != saved.source_id.into() || endpoint.generation != self.generation {
             return Err(DeviceError::SourceChanged);
         }
-        let fence = self.fence(&saved).await?;
         let catalog = fence.live.catalog(version(&saved), endpoint)?;
         Ok(Box::new(Held {
             fence,

@@ -37,7 +37,10 @@ pub use config::{
     BundleConfig, HostDatabaseConfig, LocalConfig, PreparedLocal, StartupError, prepare_local,
     read_settings_key, web_root,
 };
-pub use identity::{LocalIdentity, LocalProductionSubmitters, hold_local_filament_administration};
+pub use identity::{
+    LocalHomeAssistant, LocalIdentity, LocalProductionSubmitters,
+    hold_local_filament_administration,
+};
 pub use notifications::checked_settings_key;
 pub use pages::help_documents;
 pub use prism3d_ai::{Reach, SettingsKey};
