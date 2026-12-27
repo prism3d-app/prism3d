@@ -213,6 +213,7 @@ async fn readings(
         .await
         .map_err(failure)?;
     let mut readings = Vec::with_capacity(links.len());
+    let mut targets = Vec::new();
     for (&printer_id, roles) in &links {
         let mut card = Card {
             printer_id,
@@ -221,6 +222,7 @@ async fn readings(
         for role in roles {
             let value = match devices.current(&caller, role.key).await {
                 Ok(Some(live)) if live.freshness == Freshness::Fresh => {
+                    targets.push(live.sample.target());
                     Value::from_live(live, &mut card.revision)
                 }
                 Err(
@@ -236,11 +238,11 @@ async fn readings(
         }
         readings.push(card);
     }
-    // A link may have changed during another printer's read. Never return
-    // the earlier snapshot under a new grant or a superseded assignment.
+    // An edit or credential rotation can land between two reads. Recheck
+    // every displayed target under the same fence before checking the links.
     let _permission = devices
         .devices
-        .hold_view(&devices.grant, &caller)
+        .hold_snapshot(&devices.grant, &caller, &targets)
         .await
         .map_err(failure)?;
     if bounded(store::links(&devices.pool))

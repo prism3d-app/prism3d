@@ -1,6 +1,8 @@
 //! Production Machines bindings, Host session locks and authenticated Core
 //! protocol, without mounting a second control route in the workshop.
 
+#[path = "device_power/fleet.rs"]
+mod fleet;
 #[path = "device_power/history.rs"]
 mod history;
 #[cfg(unix)]
@@ -86,6 +88,7 @@ mod conformance {
 
 struct Workshop {
     db: common::Database,
+    runtime: printer_service::Runtime,
     identity: Arc<LocalIdentity>,
     admin: Caller,
     adapter: Arc<LocalHomeAssistant>,
@@ -130,6 +133,7 @@ impl Workshop {
         assert_eq!(choices.targets().collect::<Vec<_>>(), [target(kind)]);
         Self {
             db,
+            runtime: app.state.printer,
             identity,
             admin,
             adapter,

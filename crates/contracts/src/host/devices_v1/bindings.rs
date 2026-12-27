@@ -76,6 +76,19 @@ pub struct EditHold {
 }
 
 impl Devices {
+    /// Check Admin authority for listing or detaching dormant local links.
+    ///
+    /// # Errors
+    /// Refuses foreign registrations, guests and lost grants.
+    pub async fn hold_admin(
+        &self,
+        grant: &DeviceGrant,
+        caller: &Caller,
+    ) -> Result<PermissionHold, DeviceError> {
+        self.authorize(grant)?;
+        Ok(self.admin(caller).await?.into_permission())
+    }
+
     /// Acquire the Admin and exact source fences before the local transaction.
     ///
     /// # Errors

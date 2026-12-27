@@ -80,19 +80,7 @@ impl Installed {
         self,
         serving: impl Future<Output = Result<(), String>>,
     ) -> Result<(), String> {
-        // Slow assignment queries and provider drains must never stop polling
-        // the web server, including the request that asked us to pause.
-        let (stop, stopped) = oneshot::channel();
-        let (result, drained) = tokio::join!(
-            async {
-                let result = serving.await;
-                drop(stop);
-                result
-            },
-            self.run(stopped)
-        );
-        drained?;
-        result
+        supervise_server(serving, |stopped| self.run(stopped)).await
     }
 
     async fn run(mut self, mut stopped: oneshot::Receiver<()>) -> Result<(), String> {
@@ -131,6 +119,29 @@ impl Installed {
         }
         owner.drain().await?;
         Ok(())
+    }
+}
+
+// A failed drain must stop the release, not leave Settings permanently
+// waiting on a dead coordinator. In the other direction, even a server
+// failure must signal shutdown and wait for any admitted work to finish.
+async fn supervise_server<F>(
+    serving: impl Future<Output = Result<(), String>>,
+    run: impl FnOnce(oneshot::Receiver<()>) -> F,
+) -> Result<(), String>
+where
+    F: Future<Output = Result<(), String>>,
+{
+    let (stop, stopped) = oneshot::channel();
+    let worker = run(stopped);
+    tokio::pin!(worker);
+    tokio::select! {
+        result = &mut worker => result,
+        result = serving => {
+            drop(stop);
+            worker.await?;
+            result
+        }
     }
 }
 
@@ -219,5 +230,32 @@ fn refusal(error: DeviceError) -> ApiError {
             ApiError::Conflict("The device registry changed. Discover the device again.")
         }
         _ => ApiError::Unavailable("Could not verify power devices."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_drain_stops_an_otherwise_healthy_server() {
+        let failed = supervise_server(std::future::pending(), |_stop| async {
+            Err("refresh join failed".into())
+        });
+        let result = tokio::time::timeout(Duration::from_secs(1), failed).await;
+        assert_eq!(result.unwrap(), Err("refresh join failed".into()));
+    }
+
+    #[tokio::test]
+    async fn server_failure_still_waits_for_the_worker() {
+        let mut drained = false;
+        let result = supervise_server(async { Err("server failed".into()) }, |stop| async {
+            assert!(stop.await.is_err());
+            drained = true;
+            Ok(())
+        })
+        .await;
+        assert!(drained);
+        assert_eq!(result, Err("server failed".into()));
     }
 }

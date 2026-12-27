@@ -255,9 +255,23 @@ impl Devices {
         grant: &DeviceGrant,
         caller: &Caller,
     ) -> Result<PermissionHold, DeviceError> {
+        self.hold_snapshot(grant, caller, &[]).await
+    }
+
+    /// Fence the caller and every displayed target through a final owner
+    /// check. The caller must still validate the original binding keys.
+    ///
+    /// # Errors
+    /// Refuses lost access, changed channels and mixed credential revisions.
+    pub async fn hold_snapshot(
+        &self,
+        grant: &DeviceGrant,
+        caller: &Caller,
+        targets: &[Target],
+    ) -> Result<PermissionHold, DeviceError> {
         self.authorize(grant)?;
         let session = self.host.begin(caller, Action::ViewWorkshop).await?;
-        Ok(session.into_permission())
+        session.hold_targets(targets).await
     }
 
     /// Admin-only discovery. Do not hold a permission lock across the probe.
@@ -274,19 +288,6 @@ impl Devices {
         let result = self.host.discover().await;
         let _permission = self.admin(caller).await?;
         result
-    }
-
-    /// Check Admin authority for listing or detaching dormant local links.
-    ///
-    /// # Errors
-    /// Refuses foreign registrations, guests and lost grants.
-    pub async fn hold_admin(
-        &self,
-        grant: &DeviceGrant,
-        caller: &Caller,
-    ) -> Result<PermissionHold, DeviceError> {
-        self.authorize(grant)?;
-        Ok(self.admin(caller).await?.into_permission())
     }
 
     async fn bound(

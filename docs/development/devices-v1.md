@@ -258,7 +258,16 @@ reviewed link and stops on the last detach. Card requests read live slots;
 they do not poll Core. Reconcile saved assignments at startup and after
 missed change hints. The configuration writer waits for a drain **before**
 reserving the Host writer. Restart only after commit or rollback and only
-if there are no unresolved inputs. The initial generation derives from the
+if there are no unresolved inputs. A failed drain refuses the change and
+stops the server with an error so deployment supervision can recover it.
+An ordinary provider outage does not stop the server.
+
+Before returning a fleet snapshot, `hold_snapshot` validates the displayed
+targets against one current catalog under the viewer's permission fence.
+Keep both guards through the final Machines link check. If a token rotates
+between reads, reject the response rather than mixing revisions. An empty
+or entirely unavailable snapshot needs only the permission fence.
+The initial generation derives from the
 persistent source UUID; never reuse it after uncertain restore.
 
 The Admin picker uses `GET /api/settings/home-assistant/power/devices`.

@@ -219,7 +219,34 @@ fn a_group_edit_rejects_duplicate_slots_or_mixed_resources_and_holds_once() {
     );
     assert_eq!(resolve(w.read()), Err(DeviceError::Unavailable));
     drop(group);
-    assert!(resolve(w.read()).unwrap().is_some());
+    assert_eq!(
+        resolve(w.read()).unwrap().unwrap().sample.evidence(),
+        watts(42.0)
+    );
+}
+
+#[test]
+fn a_rotation_between_fleet_reads_invalidates_the_whole_response() {
+    let w = Workshop::new(meter(), assignment(Capability::Power));
+    let before = resolve(w.read()).unwrap().unwrap().sample.target();
+    resolve(w.fixture.event(Event::RotateCredentials));
+    w.fixture.0.lock().unwrap().report(22, watts(17.0)).unwrap();
+    let after = resolve(w.read()).unwrap().unwrap().sample.target();
+    let fence = |targets: &[prism3d_contracts::host::devices_v1::Target]| {
+        resolve(w.devices.hold_snapshot(&w.grant, &w.viewer, targets))
+    };
+    assert_eq!(fence(&[before]).err(), Some(DeviceError::SourceChanged));
+    assert_eq!(
+        fence(&[after, before]).err(),
+        Some(DeviceError::SourceChanged)
+    );
+    let hold = fence(&[after]).unwrap();
+    assert!(w.fixture.0.lock().unwrap().held);
+    drop(hold);
+    assert_eq!(
+        resolve(w.read()).unwrap().unwrap().sample.evidence(),
+        watts(17.0)
+    );
 }
 
 #[test]
