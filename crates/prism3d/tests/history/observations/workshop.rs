@@ -17,7 +17,7 @@ use prism3d_contracts::{
     },
     snapshots_v1::History,
 };
-use prism3d_observations::{GraphPolicy, Observations};
+use prism3d_observations::{GraphPolicy, Observations, PrinterHistory};
 use sqlx::{ConnectOptions, sqlite::SqliteConnectOptions};
 use uuid::Uuid;
 
@@ -65,6 +65,7 @@ impl Storage {
 pub(super) struct Workshop {
     pub app: common::App,
     pub owner: Arc<Observations>,
+    pub history: Arc<PrinterHistory>,
     pub db: common::Database,
     storage: Storage,
     schedule: Schedule,
@@ -85,6 +86,7 @@ impl Workshop {
         Self::start(Schedule::from([
             ((Phase::Print, Purpose::Archive), Sampling::OnChange),
             ((Phase::Print, Purpose::History), Sampling::OnChange),
+            ((Phase::Print, Purpose::PreEvent), Sampling::OnChange),
             ((Phase::Idle, Purpose::History), Sampling::OnChange),
         ]))
         .await
@@ -97,10 +99,11 @@ impl Workshop {
             Engine::Postgres => Storage::Postgres(test_support::postgres().await),
         };
         let owner = storage.open().await;
-        let app = serve(&db, &owner, Startup::Fresh, &schedule).await;
+        let (app, history) = serve(&db, &owner, Startup::Fresh, &schedule).await;
         Self {
             app,
             owner,
+            history,
             db,
             storage,
             schedule,
@@ -114,7 +117,8 @@ impl Workshop {
     /// Reopen both services after the test has stopped the previous sessions.
     pub async fn restart(&mut self) {
         self.owner = self.reopen().await;
-        self.app = serve(&self.db, &self.owner, Startup::Restart, &self.schedule).await;
+        (self.app, self.history) =
+            serve(&self.db, &self.owner, Startup::Restart, &self.schedule).await;
         self.app.state.printer.resume().await.unwrap();
     }
 
@@ -146,7 +150,7 @@ async fn serve(
     owner: &Arc<Observations>,
     startup: Startup,
     schedule: &Schedule,
-) -> common::App {
+) -> (common::App, Arc<PrinterHistory>) {
     let (host, audience) = bind_caller_audience();
     let admin = host.issue(ProfileId::from(Uuid::from_u128(3)));
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
@@ -165,8 +169,8 @@ async fn serve(
         Startup::Restart => assert_eq!(&settings.configuration.workshop, schedule),
     }
     let options = common::Options {
-        sessions: Sessions::new(Duration::from_millis(50)).with_history(issuer, port),
+        sessions: Sessions::new(Duration::from_millis(50)).with_history(issuer, port.clone()),
         ..Default::default()
     };
-    common::serve_with(db, options).await
+    (common::serve_with(db, options).await, port)
 }
