@@ -9,12 +9,12 @@ use prism3d_contracts::{
         Action, AdmissionTarget, Caller, Identity, IdentityError, bind_caller_audience,
     },
     observations::capture_v1::{
-        Administration, Configuration, Decision, Overview, Revision, Settings, retention,
+        Administration, Configuration, Decision, Overview, Revision, Settings, archives, retention,
     },
 };
 use prism3d_host::{
     HostPool, LocalIdentity,
-    capture::{Supervisor, ingress_routes, local_routes},
+    capture::{Offer, Supervisor, ingress_archive_routes, ingress_routes, local_routes},
 };
 use prism3d_identity::cookie::Way;
 use reqwest::{Method, RequestBuilder, StatusCode, header};
@@ -81,6 +81,53 @@ fn request(server: &Server, method: Method) -> RequestBuilder {
         .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
 }
 
+impl archives::Administration for Empty {
+    fn review<'a>(
+        &'a self,
+        caller: &'a Caller,
+        edit: Option<&'a archives::Edit>,
+    ) -> archives::Decision<'a, archives::Overview> {
+        Box::pin(async move {
+            Ok(archives::Overview {
+                capture: self.inspect(caller, edit.map(|e| &e.settings)).await?,
+                archives: vec![],
+                policies: Some(vec![]),
+            })
+        })
+    }
+
+    fn replace<'a>(&'a self, _: &'a Caller, _: archives::Edit) -> archives::Decision<'a, Revision> {
+        panic!("a rejected product edit must not reach storage")
+    }
+}
+
+#[tokio::test]
+async fn supervisor_archive_mount_does_not_trust_a_client_claiming_the_workshop_offer() {
+    let identity = Supervisor::bind();
+    let routes =
+        ingress_archive_routes(identity.clone(), Arc::new(Empty(identity)), Offer::Printers);
+    let (_core, verified) = admin_fixture().await;
+    let server = Server::start(routes.layer(Extension(verified))).await;
+    let view = server.get(PATH).await.json::<Value>().await.unwrap();
+    assert_eq!(view["purposes"], json!(["history", "pre_event", "archive"]));
+    assert_eq!(view["archive_options"]["channels"], json!([]));
+    let mut edit = view["edit"].clone();
+    edit["workshop"] = json!([{"phase":"idle","purpose":"detector","sampling":"full"}]);
+    for method in [Method::POST, Method::PUT] {
+        let response = request(&server, method)
+            .query(&[("product", "workshop")])
+            .json(&edit)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"code":"invalid_capture_settings"})
+        );
+    }
+}
+
 struct Paused {
     owner: Empty,
     inspected: Notify,
@@ -140,7 +187,12 @@ async fn withhold_after_demotion(method: Method) -> (Value, Value) {
         inspected: Notify::new(),
         release: Notify::new(),
     });
-    let server = Server::start(local_routes(identity, Some(paused.clone()))).await;
+    let server = Server::start(local_routes(
+        identity,
+        Some(paused.clone()),
+        Offer::Workshop,
+    ))
+    .await;
     let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
         "assignments": [], "devices": [], "series": [], "retention": []});
     let send = || {
@@ -182,7 +234,7 @@ async fn unavailable_is_not_an_empty_policy_and_is_private_to_admins() {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
     member(&db.pool, &[]).await;
-    let server = Server::start(local_routes(identity, None)).await;
+    let server = Server::start(local_routes(identity, None, Offer::Printers)).await;
     assert_eq!(server.get(PATH).await.status(), StatusCode::UNAUTHORIZED);
     for method in [Method::GET, Method::POST, Method::PUT] {
         let response = request(&server, method)
@@ -245,12 +297,13 @@ async fn read_and_save_share_a_single_host_connection_without_losing_the_admin_h
     let foreign = Server::start(local_routes(
         Arc::new(LocalIdentity::new(local)),
         Some(owner.clone()),
+        Offer::Printers,
     ))
     .await;
     let rejected = request(&foreign, Method::GET).send().await.unwrap();
     assert_eq!(rejected.status(), StatusCode::UNAUTHORIZED);
 
-    let server = Server::start(local_routes(identity, Some(owner))).await;
+    let server = Server::start(local_routes(identity, Some(owner), Offer::Printers)).await;
     let edit = json!({"revision":Uuid::from_u128(42), "workshop": [], "profiles": [],
         "assignments": [], "devices": [], "series": [], "retention": []});
     let (read, save) = tokio::join!(
@@ -267,7 +320,11 @@ async fn a_grant_revoked_during_upload_cannot_reach_the_save() {
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
     member(&db.pool, &[]).await;
     promote(&db.pool).await;
-    let routes = local_routes(identity.clone(), Some(Arc::new(Empty(identity))));
+    let routes = local_routes(
+        identity.clone(),
+        Some(Arc::new(Empty(identity))),
+        Offer::Workshop,
+    );
     let upload = futures_util::stream::once(async move {
         // Body extraction follows the initial admission, with no Host
         // transaction held while a client is still sending the request.
@@ -296,6 +353,7 @@ async fn only_complete_unambiguous_documents_can_reach_the_owner() {
     let server = Server::start(local_routes(
         identity.clone(),
         Some(Arc::new(Empty(identity))),
+        Offer::Workshop,
     ))
     .await;
     let view = request(&server, Method::GET)
@@ -365,7 +423,11 @@ async fn ingress_is_bound_to_the_verified_user_not_cookies_or_role_headers() {
         identity.authorize(&user, Action::Administer).await,
         Err(IdentityError::NotAdmitted)
     );
-    let routes = ingress_routes(identity.clone(), Some(Arc::new(Empty(identity))));
+    let routes = ingress_routes(
+        identity.clone(),
+        Some(Arc::new(Empty(identity))),
+        Offer::Filament,
+    );
     let unsigned = Server::start(routes.clone()).await;
     let response = request(&unsigned, Method::GET)
         .header("x-prism3d-role", "admin")
@@ -379,7 +441,24 @@ async fn ingress_is_bound_to_the_verified_user_not_cookies_or_role_headers() {
     let server = Server::start(routes.layer(Extension(verified))).await;
     let read = server.get(PATH).await;
     assert_eq!(read.status(), StatusCode::OK);
-    let edit = &read.json::<Value>().await.unwrap()["edit"];
+    let view = read.json::<Value>().await.unwrap();
+    assert_eq!(view["phases"], json!(["idle"]));
+    assert_eq!(view["purposes"], json!(["history", "detector", "archive"]));
+    let edit = &view["edit"];
+    let mut unsupported = edit.clone();
+    unsupported["workshop"] = json!([{"phase":"print","purpose":"history","sampling":"full"}]);
+    for method in [Method::POST, Method::PUT] {
+        let response = request(&server, method)
+            .json(&unsupported)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            response.json::<Value>().await.unwrap(),
+            json!({"code":"invalid_capture_settings"})
+        );
+    }
     let save = || request(&server, Method::PUT).json(edit);
     assert_eq!(save().send().await.unwrap().status(), StatusCode::OK);
     drop(core);

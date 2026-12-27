@@ -9,6 +9,8 @@ mod common;
 mod display;
 #[path = "capture_settings/fixture.rs"]
 mod fixture;
+#[path = "capture_settings/products.rs"]
+mod products;
 #[path = "capture_settings/retention.rs"]
 mod retention;
 #[path = "capture_settings/sampling.rs"]
@@ -26,6 +28,7 @@ use prism3d_contracts::observations::{
     },
     printer_v1::{Input, PrinterGraphs, series},
 };
+use prism3d_host::capture::Offer;
 use prism3d_observations::{GraphPolicy, capture::Recorder};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -147,28 +150,11 @@ async fn a_fresh_workshop_offers_presets_without_installing_one() {
                "devices": [], "series": [], "retention":[]})
     );
     assert_eq!(view["channels"], json!([]));
-    let phases = ["idle", "preparation", "print", "pause", "fault", "cooldown"];
-    assert_eq!(view["phases"], json!(phases));
-    let purposes = ["history", "pre_event", "detector", "archive"];
-    assert_eq!(view["purposes"], json!(purposes));
-    let presets = view["presets"].as_array().unwrap();
-    assert_eq!(presets.len(), 3);
-    for (name, destinations, sampling) in [
-        ("monitoring_only", purposes.as_slice(), "off"),
-        ("diagnostics", &["history"], "full"),
-        ("full_archival", &["archive"], "full"),
-    ] {
-        let preset = presets.iter().find(|p| p["name"] == name).unwrap();
-        let schedule = preset["schedule"].as_array().unwrap();
-        assert_eq!(schedule.len(), phases.len() * destinations.len());
-        for (phase, purpose) in phases
-            .into_iter()
-            .flat_map(|p| destinations.iter().map(move |d| (p, d)))
-        {
-            let cell = json!({"phase": phase, "purpose": purpose, "sampling": sampling});
-            assert!(schedule.contains(&cell), "{name}: {cell}");
-        }
-    }
+    products::check_presets(
+        &view,
+        &["idle", "preparation", "print", "pause", "fault", "cooldown"],
+        &["history", "pre_event", "detector", "archive"],
+    );
 }
 
 #[tokio::test]
@@ -437,7 +423,8 @@ async fn a_settings_edit_changes_which_polls_reach_the_existing_printer_graph() 
         )
         .await
         .unwrap();
-    let routes = prism3d_host::capture::local_routes(identity, Some(history.clone()));
+    let routes =
+        prism3d_host::capture::local_routes(identity, Some(history.clone()), Offer::Printers);
     let api = w.serve(routes).await;
     let first = Input {
         scope: BindingScope {

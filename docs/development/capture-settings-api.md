@@ -15,11 +15,11 @@ routes. Omission hides the category; a mounted but unavailable recorder
 still offers the category and a retry. The isolated Settings host exercises
 this opt-in without activating a release.
 
-- Local sign-in: `capture::local_routes(identity, Some(owner))` takes the
+- Local sign-in: `capture::local_routes(identity, Some(owner), offer)` takes the
   same `Arc<LocalIdentity>` used to open the recorder. Host holds the exact
   session credential and Admin grant through a save.
 - Supervisor: use one `capture::Supervisor::bind()` for the recorder and
-  `capture::ingress_routes`. Mount only behind verified human ingress.
+  `capture::ingress_routes(identity, Some(owner), offer)`. Mount only behind verified human ingress.
   Recheck the original user with Core; no fallback to cookies, claimed
   roles or a local session. Clear private drafts on `x-filament-access: denied`.
 - For Machines use the existing `Arc<PrinterHistory>` that receives polls.
@@ -34,6 +34,35 @@ this opt-in without activating a release.
   `None` and return `503` after admission. A healthy owner with no registered
   series returns `200` with empty `channels`. Installed activation is separate
   ([#478](https://github.com/prism3d-app/prism3d/issues/478)).
+
+### Choose the installation offer
+
+The release passes a [capture `Offer`](../../host/service/src/capture/offer.rs)
+as the last argument on either mount, including the archive-aware variants.
+Choose it for the installed producer and consumer set, **not** from the URL,
+display branding, caller headers or the devices currently online. Use one
+mount per installation. A product without a recorder does not get an offer.
+
+| Offer | States | Sampling purposes | Bindings and archive targets |
+| --- | --- | --- | --- |
+| `Workshop` | All six | All four | Machines and places |
+| `Printers` | All six | History, pre-event, archive | Machines |
+| `Filament` | Idle | History, detector, archive | Places |
+
+The same selection applies at first use, to preset cells, and to effective
+values and impacts. The archive sampling purpose is not permission to
+configure an archive destination: that still requires a catalog. A printer-only
+mount does not advertise ordered inputs. A drying-only mount omits print
+prefixes from effective bounds and retention previews. The recorder's numeric
+ceilings in `retention_options` are not a list of enabled controls.
+
+Round-trip the complete `edit` document. Previously stored sampling cells
+and buffer limits outside the offer are read-only, even on dormant overrides.
+Both preview and save reject changes to those settings, including indirect
+changes to registered readings through reassignment. The owner still checks
+the original revision at commit. An archive replacement covers **only** the
+offered targets; Host preserves the other rules at that revision and never
+accepts them from the restricted client.
 
 ## Read and edit
 
@@ -171,7 +200,7 @@ Use the returned `retention_options` limits, not the example values:
   shared session limit. The first bound reached wins. Off stops additions;
   only the sampling cells turn collection on or off.
 
-`channels[].retention` gives the effective `graph` and `pre_event`, each
+`channels[].retention` gives the effective `graph` and, where offered, `pre_event`, each
 with its own `origin`. Series wins over device, assigned profile and workshop
 in that order. `"release"` means no explicit choice: the release graph
 fallback or the recorder's hard time and count ceilings. These bounds
@@ -255,7 +284,7 @@ rule means off, even for a Full archival sampling preset. An unchanged rule
 may survive a registration gap, but selecting new channels requires current
 registrations. The selector requires the original bindings at use.
 
-`edit.archives`, when present, replaces the entire list. `[]` clears it;
+`edit.archives`, when present, replaces the entire offered list. `[]` clears it;
 omission preserves it even on a schedule-only save. A profile referenced by
 a retained rule cannot be deleted. Preview returns `archives` on rule or
 assignment changes: `before` and `after` lists plus `assigned_before` and

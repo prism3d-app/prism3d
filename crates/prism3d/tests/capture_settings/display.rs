@@ -9,7 +9,7 @@ use prism3d_contracts::{
         display::{Directory, Labels},
     },
 };
-use prism3d_host::capture::{local_routes, with_display};
+use prism3d_host::capture::{Offer, local_routes, with_display};
 use prism3d_observations::capture::administration;
 
 use super::*;
@@ -45,7 +45,7 @@ impl Directory for Meters {
     }
 }
 
-async fn named(w: &Workshop) -> (Api, Arc<Mutex<Recorder>>) {
+async fn named(w: &Workshop, offer: Offer) -> (Api, Arc<Mutex<Recorder>>) {
     w.owner.activate(id(3), None, id(4)).await.unwrap();
     let identity = w.app.state.identity.clone();
     let recorder = w
@@ -55,7 +55,11 @@ async fn named(w: &Workshop) -> (Api, Arc<Mutex<Recorder>>) {
         .unwrap();
     let recorder = Arc::new(Mutex::new(recorder));
     let (dryer, _) = bind_meter(&recorder, 10).await;
-    let routes = local_routes(identity.clone(), Some(administration(recorder.clone())));
+    let routes = local_routes(
+        identity.clone(),
+        Some(administration(recorder.clone())),
+        offer,
+    );
     let directory = Arc::new(Meters { identity, dryer });
     (
         w.serve(with_display(routes, vec![directory])).await,
@@ -74,7 +78,7 @@ fn expected() -> Value {
 #[tokio::test]
 async fn only_current_registered_dependencies_are_named_and_never_editable() {
     let w = Workshop::new().await;
-    let (api, recorder) = named(&w).await;
+    let (api, recorder) = named(&w, Offer::Workshop).await;
     let view = api.read().await;
     assert_eq!(view["display"], expected());
     let mut edit = view["edit"].clone();
@@ -110,7 +114,7 @@ async fn only_current_registered_dependencies_are_named_and_never_editable() {
 #[tokio::test]
 async fn demotion_withholds_device_place_and_rule_names_until_readmitted() {
     let w = Workshop::new().await;
-    let (mut api, _recorder) = named(&w).await;
+    let (mut api, _recorder) = named(&w, Offer::Filament).await;
     let view = api.read().await;
     assert_eq!(view["display"], expected());
     sqlx::query("update profiles set workshop_role='member' where workshop_role='admin'")
@@ -124,4 +128,17 @@ async fn demotion_withholds_device_place_and_rule_names_until_readmitted() {
     }
     api.cookie = w.admin().await;
     assert_eq!(api.read().await["display"], expected());
+}
+
+#[tokio::test]
+async fn a_shared_meter_does_not_disclose_filament_names_on_the_printers_offer() {
+    let w = Workshop::new().await;
+    let (api, _recorder) = named(&w, Offer::Printers).await;
+    let view = api.read().await;
+    assert_eq!(view["channels"][0]["bindings"], json!([bindings(10)[0]]));
+    assert_eq!(view.get("display"), None);
+    assert_eq!(
+        ok(api.preview(&view["edit"]).await).await.get("display"),
+        None
+    );
 }

@@ -80,6 +80,7 @@ impl Storage {
                     let routes = prism3d_host::capture::local_routes(
                         state.identity.clone(),
                         Some(port.clone()),
+                        prism3d_host::capture::Offer::Printers,
                     );
                     prism3d_host::capture::with_display(routes, vec![directory.clone()])
                 });

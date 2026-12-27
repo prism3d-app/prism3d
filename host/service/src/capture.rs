@@ -3,6 +3,7 @@
 
 mod edit;
 mod ingress;
+mod offer;
 mod view;
 
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use uuid::Uuid;
 use crate::LocalIdentity;
 use edit::Edit;
 pub use ingress::Supervisor;
+pub use offer::Offer;
 use view::{Named, Preview, View, display};
 
 // One full sparse configuration, including fleet assignments; never samples or files.
@@ -43,6 +45,7 @@ enum Gate {
 struct Capture {
     gate: Gate,
     owner: Option<Owner>,
+    offer: Offer,
 }
 
 #[derive(Clone)]
@@ -93,32 +96,39 @@ impl Owner {
 pub fn local_routes(
     identity: Arc<LocalIdentity>,
     owner: Option<Arc<dyn Administration>>,
+    offer: Offer,
 ) -> Router {
-    routes(Gate::Local(identity), owner.map(Owner::Schedules))
+    routes(Gate::Local(identity), owner.map(Owner::Schedules), offer)
 }
 
 /// Mount behind verified Supervisor ingress, with the recorder's own audience.
-pub fn ingress_routes(identity: Arc<Supervisor>, owner: Option<Arc<dyn Administration>>) -> Router {
-    routes(Gate::Ingress(identity), owner.map(Owner::Schedules))
+pub fn ingress_routes(
+    identity: Arc<Supervisor>,
+    owner: Option<Arc<dyn Administration>>,
+    offer: Offer,
+) -> Router {
+    routes(Gate::Ingress(identity), owner.map(Owner::Schedules), offer)
 }
 
 /// Use instead of `local_routes` for a release with archive selection.
 pub fn local_archive_routes(
     identity: Arc<LocalIdentity>,
     owner: Arc<dyn archives::Administration>,
+    offer: Offer,
 ) -> Router {
-    routes(Gate::Local(identity), Some(Owner::Archives(owner)))
+    routes(Gate::Local(identity), Some(Owner::Archives(owner)), offer)
 }
 
 /// Use instead of `ingress_routes` behind verified human ingress.
 pub fn ingress_archive_routes(
     identity: Arc<Supervisor>,
     owner: Arc<dyn archives::Administration>,
+    offer: Offer,
 ) -> Router {
-    routes(Gate::Ingress(identity), Some(Owner::Archives(owner)))
+    routes(Gate::Ingress(identity), Some(Owner::Archives(owner)), offer)
 }
 
-fn routes(gate: Gate, owner: Option<Owner>) -> Router {
+fn routes(gate: Gate, owner: Option<Owner>, offer: Offer) -> Router {
     Router::new()
         .route("/api/settings/capture", get(read).put(save))
         .route("/api/settings/capture/preview", post(preview))
@@ -127,7 +137,7 @@ fn routes(gate: Gate, owner: Option<Owner>) -> Router {
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("private, no-store"),
         ))
-        .with_state(Capture { gate, owner })
+        .with_state(Capture { gate, owner, offer })
 }
 
 #[derive(Clone, Default)]
@@ -144,6 +154,7 @@ struct Admin {
     gate: Gate,
     owner: Owner,
     directories: Directories,
+    offer: Offer,
 }
 
 impl Gate {
@@ -220,6 +231,7 @@ impl FromRequestParts<Capture> for Admin {
                 .get::<Directories>()
                 .cloned()
                 .unwrap_or_default(),
+            offer: state.offer,
         })
     }
 }
@@ -231,27 +243,40 @@ fn parse(body: Body) -> Result<archives::Edit, Failure> {
     edit.try_into()
 }
 
+impl Admin {
+    async fn inspect(&self, edit: Option<&archives::Edit>) -> Result<archives::Overview, Failure> {
+        self.owner
+            .inspect(&self.caller, edit)
+            .await
+            .map_err(|error| self.gate.failure(error))
+    }
+
+    async fn review(&self, edit: &mut archives::Edit) -> Result<archives::Overview, Failure> {
+        if self.offer != Offer::Workshop && edit.archives.is_some() {
+            self.offer
+                .complete_archives(edit, self.inspect(None).await?)?;
+        }
+        let snapshot = self.inspect(Some(edit)).await?;
+        if self.offer != Offer::Workshop {
+            self.offer.verify(&snapshot, edit)?;
+        }
+        Ok(snapshot)
+    }
+}
+
 async fn read(admin: Admin) -> Result<Json<Named<View>>, Failure> {
-    let snapshot = admin
-        .owner
-        .inspect(&admin.caller, None)
-        .await
-        .map_err(|error| admin.gate.failure(error))?;
+    let snapshot = admin.offer.project(admin.inspect(None).await?);
     let display = display(&admin, &snapshot.capture.channels).await?;
-    let view = View::from(snapshot);
+    let view = View::new(snapshot, admin.offer);
     admin.gate.check(&admin.caller).await?;
     Ok(Json(Named { view, display }))
 }
 
 async fn preview(admin: Admin, body: Body) -> Result<Json<Named<Preview>>, Failure> {
-    let edit = parse(body)?;
-    let snapshot = admin
-        .owner
-        .inspect(&admin.caller, Some(&edit))
-        .await
-        .map_err(|error| admin.gate.failure(error))?;
+    let mut edit = parse(body)?;
+    let snapshot = admin.offer.project(admin.review(&mut edit).await?);
     let display = display(&admin, &snapshot.capture.channels).await?;
-    let view = Preview::new(snapshot, &edit);
+    let view = Preview::new(snapshot, edit, admin.offer);
     admin.gate.check(&admin.caller).await?;
     Ok(Json(Named { view, display }))
 }
@@ -262,7 +287,12 @@ struct Saved {
 }
 
 async fn save(admin: Admin, body: Body) -> Result<Json<Saved>, Failure> {
-    let edit = parse(body)?;
+    let mut edit = parse(body)?;
+    // Inspect before taking the Host write hold. The recorder still checks
+    // this exact revision and the caller again at its atomic commit boundary.
+    if admin.offer != Offer::Workshop {
+        admin.review(&mut edit).await?;
+    }
     // Hold the original Host credential and grant through the owner commit.
     // Supervisor has no local grant; the recorder rechecks its verified user.
     let caller = match &admin.gate {

@@ -37,7 +37,7 @@ function reading(view: View, edit: Edit, row: Impact, channel: Channel) {
     ${identity(view.labels, row.series)}
     ${bindings(view, channel)}
     ${row.changes.map((change) => difference(view, edit, channel, change))}
-    ${"retention" in row ? retentionImpact(row.retention, view.data.edit, edit) : nothing}
+    ${"retention" in row ? retentionImpact(row.retention, view.data, edit) : nothing}
   </div>`;
 }
 

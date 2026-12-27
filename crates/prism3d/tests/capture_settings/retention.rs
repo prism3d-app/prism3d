@@ -245,6 +245,7 @@ async fn a_committed_schedule_controls_the_running_graph_and_survives_a_cold_out
         .serve(prism3d_host::capture::local_routes(
             identity.clone(),
             Some(port.clone()),
+            Offer::Printers,
         ))
         .await;
     let first = Input {
