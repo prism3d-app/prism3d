@@ -32,7 +32,7 @@ struct Slot {
 }
 
 impl Live {
-    pub(super) fn new(registration: &Registration) -> Self {
+    pub(super) fn new(registration: &Registration, retired: Option<DateTime<Utc>>) -> Self {
         let slots = registration
             .channels
             .values()
@@ -51,42 +51,37 @@ impl Live {
             connected: false,
             online: None,
             outage: None,
-            retired: None,
+            retired,
             slots,
         }
     }
 
-    pub(super) fn retire_previous(&mut self, previous: &Self, now: DateTime<Utc>) {
+    pub(super) fn retirement(&self, now: DateTime<Utc>) -> DateTime<Utc> {
         // A backwards Host clock must not make a previously accepted
         // timestamp eligible again, even after successive rotations.
-        let last = previous
+        let last = self
             .slots
             .values()
             .filter_map(|slot| slot.current.latest())
             .map(|sample| sample.observed_at())
             .max();
-        self.retired = Some(now)
-            .max(previous.retired)
-            .max(previous.outage)
-            .max(previous.online)
-            .max(last);
+        self.retired
+            .max(self.outage)
+            .max(self.online)
+            .max(last)
+            .map_or(now, |last| last.max(now))
     }
 
-    pub(super) fn connect(
-        &mut self,
-        registration: &Registration,
-        early: Vec<Publish>,
-        now: DateTime<Utc>,
-    ) {
-        self.connected = true;
-        for report in early {
-            self.receive(registration, &report, now);
-        }
+    pub(super) fn staging(&self, registration: &Registration) -> Self {
+        let mut next = Self::new(registration, self.retired);
+        next.outage = self.outage;
+        next
     }
 
     pub(super) fn disconnected(&mut self, now: DateTime<Utc>) {
         if self.connected || self.outage.is_none() {
-            self.offline(now);
+            // Never admit an old retained report after a clock regression.
+            self.offline(self.retirement(now));
         }
         self.connected = false;
     }
@@ -184,13 +179,19 @@ impl Live {
             return Err(DeviceError::Unavailable);
         }
         let mut fresh = Vec::new();
+        let mut ambiguous = false;
         for &channel in registration.channels.values() {
-            if self
-                .visible(registration.target(channel), now)?
-                .is_some_and(|s| s.freshness(now) == Freshness::Fresh)
-            {
-                fresh.push(channel);
+            match self.visible(registration.target(channel), now) {
+                Ok(Some(sample)) if sample.freshness(now) == Freshness::Fresh => {
+                    fresh.push(channel)
+                }
+                Err(DeviceError::Ambiguous) => ambiguous = true,
+                Err(error) => return Err(error),
+                Ok(_) => {}
             }
+        }
+        if fresh.is_empty() && ambiguous {
+            return Err(DeviceError::Ambiguous);
         }
         Catalog::new(registration.version, registration.generation, fresh)
     }
@@ -209,7 +210,9 @@ impl Live {
         let catalog = Catalog::new(
             registration.version,
             registration.generation,
-            self.slots.keys().copied(),
+            self.slots
+                .iter()
+                .filter_map(|(&channel, slot)| (!slot.ambiguous).then_some(channel)),
         )?;
         Ok((catalog, sample))
     }

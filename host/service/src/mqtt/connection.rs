@@ -4,10 +4,11 @@
 use std::{fmt, time::Duration};
 
 use rumqttc::{
-    AsyncClient, Event, EventLoop, MqttOptions, NetworkOptions, Outgoing, Packet, Publish, QoS,
+    AsyncClient, Event, EventLoop, MqttOptions, NetworkOptions, Outgoing, Packet, QoS,
     SubscribeFilter, SubscribeReasonCode, TlsConfiguration, Transport,
 };
 use rustls::{ClientConfig, RootCertStore, pki_types::CertificateDer};
+use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::{Arc, Clock, DeviceError, Ipv4Addr, Live, Registration, timeout, watch};
@@ -117,31 +118,60 @@ impl Connection {
         updates: watch::Sender<Live>,
         clock: Clock,
     ) {
-        let mut retry = RETRY;
+        let mut retry = Duration::ZERO;
         loop {
             let (client, mut events) = self.subscriber();
-            let attempt = subscribe(&client, &mut events, &registration);
-            if let Ok(Ok(early)) = timeout(HANDSHAKE, attempt).await {
-                retry = RETRY;
-                updates.send_modify(|live| live.connect(&registration, early, clock()));
+            let mut pending = updates.borrow().staging(&registration);
+            let attempt = subscribe(&client, &mut events, &registration, &mut pending, &clock);
+            let uptime = if let Ok(Ok(())) = timeout(HANDSHAKE, attempt).await {
+                let started = Instant::now();
+                pending.connected = true;
+                updates.send_replace(pending);
                 receive(&mut events, &registration, &updates, &clock).await;
-            }
+                started.elapsed()
+            } else {
+                Duration::ZERO
+            };
             drop((events, client));
             updates.send_modify(|live| live.disconnected(clock()));
+            retry = backoff(retry, uptime);
             tokio::time::sleep(retry).await;
-            retry = (retry * 2).min(MAX_RETRY);
         }
     }
 }
 
-// Brokers may deliver matching retained messages before SUBACK. Stage at
-// most one packet per requested filter in aggregate; never expose a partial
-// subscription when an ACL refuses any of the requested topics.
+// A broker can close immediately after every SUBACK. Only a stable
+// session earns the shortest retry delay again.
+fn backoff(previous: Duration, uptime: Duration) -> Duration {
+    if uptime >= KEEP_ALIVE {
+        RETRY
+    } else {
+        (previous * 2).clamp(RETRY, MAX_RETRY)
+    }
+}
+
+#[test]
+fn accepting_a_subscription_does_not_reset_backoff_after_repeated_short_sessions() {
+    let mut delay = Duration::ZERO;
+    for seconds in [1, 2, 4, 8, 16, 32, 60, 60] {
+        delay = backoff(delay, Duration::from_millis(250));
+        assert_eq!(delay, Duration::from_secs(seconds));
+    }
+    assert_eq!(
+        backoff(delay, Duration::from_secs(15)),
+        Duration::from_secs(1)
+    );
+}
+
+// Brokers may deliver any number of matching messages before SUBACK.
+// Fold them into bounded private slots, never a queue of raw packets.
 async fn subscribe(
     client: &AsyncClient,
     events: &mut EventLoop,
     registration: &Registration,
-) -> Result<Vec<Publish>, DeviceError> {
+    pending: &mut Live,
+    clock: &Clock,
+) -> Result<(), DeviceError> {
     let Event::Incoming(Packet::ConnAck(ack)) = poll(events).await? else {
         return Err(DeviceError::Unavailable);
     };
@@ -157,10 +187,11 @@ async fn subscribe(
         return Err(DeviceError::Forbidden);
     };
     let count = registration.channels.len() + 1;
-    let mut early = Vec::new();
     loop {
         match poll(events).await? {
-            Event::Incoming(Packet::Publish(report)) if early.len() < count => early.push(report),
+            Event::Incoming(Packet::Publish(report)) => {
+                pending.receive(registration, &report, clock())
+            }
             Event::Incoming(Packet::SubAck(reply))
                 if reply.pkid == id
                     && reply.return_codes.len() == count
@@ -169,7 +200,7 @@ async fn subscribe(
                         .iter()
                         .all(|&code| code == SubscribeReasonCode::Success(QoS::AtMostOnce)) =>
             {
-                return Ok(early);
+                return Ok(());
             }
             _ => return Err(DeviceError::Forbidden),
         }

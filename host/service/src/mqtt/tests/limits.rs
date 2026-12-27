@@ -119,7 +119,7 @@ async fn disabled_is_inert_and_a_refused_subscription_exposes_no_partial_catalog
         .configure(None, registration(Capability::Power), config)
         .await
         .unwrap();
-    let mut changes = adapter.active.read().await.as_ref().unwrap().live.clone();
+    let mut changes = adapter.updates().await;
     let session = broker.accept_rejecting(METER).await;
     timeout(Duration::from_secs(5), changes.changed())
         .await
@@ -151,9 +151,10 @@ async fn a_stopped_worker_cannot_keep_serving_fresh_values() {
     let mut updates = device.changes().await;
     device
         .adapter
-        .active
+        .subscription
         .read()
         .await
+        .active
         .as_ref()
         .unwrap()
         .worker
@@ -203,12 +204,17 @@ async fn no_disclosure_before_the_broker_accepts_all_topics() {
         )
         .await
         .unwrap();
-    let mut changes = adapter.active.read().await.as_ref().unwrap().live.clone();
+    let mut changes = adapter.updates().await;
     let mut session = broker.accept_unacked().await;
     session
         .publish(METER, &measurement(20, 42.0, "W"), true)
         .await;
     session.publish(STATUS, &heartbeat(20, true), true).await;
+    // A live update after the two retained packets is still legal before
+    // SUBACK. It must replace the earlier sample, not force a reconnect.
+    session
+        .publish(METER, &measurement(21, 17.0, "W"), false)
+        .await;
     assert_eq!(adapter.discover().await, Err(DeviceError::Unavailable));
     session.ack().await;
     timeout(Duration::from_secs(5), changes.changed())
@@ -219,7 +225,7 @@ async fn no_disclosure_before_the_broker_accepts_all_topics() {
         .hold(target(Capability::Power).endpoint)
         .await
         .unwrap();
-    assert_eq!(held.latest().unwrap().evidence(), watts(42.0));
+    assert_eq!(held.latest().unwrap().evidence(), watts(17.0));
     drop(held);
     adapter.disable(source()).await.unwrap();
     session.assert_read_only().await;
@@ -311,6 +317,46 @@ async fn credential_changes_cannot_relabel_a_retained_reading_or_change_a_topic(
 }
 
 #[tokio::test]
+async fn reenabling_needs_new_evidence_even_after_a_generation_change() {
+    let device = Device::meter().await;
+    device.adapter.disable(source()).await.unwrap();
+    device.time.store(30, Ordering::SeqCst);
+    let mut next = registration(Capability::Power);
+    next.generation = Uuid::from_u128(80).into();
+    next.version.revision = Uuid::from_u128(81).into();
+    let mut endpoint = target(Capability::Power).endpoint;
+    endpoint.generation = next.generation;
+    device
+        .adapter
+        .configure(None, next, connection(&device.broker, "new"))
+        .await
+        .unwrap();
+    let session = device.broker.accept().await;
+    let old = std::mem::replace(&mut *device.session.lock().await, session);
+    old.assert_read_only().await;
+    device.wait_connected().await;
+    device.send(METER, &measurement(20, 42.0, "W"), true).await;
+    device.send(STATUS, &heartbeat(24, true), true).await;
+    assert_eq!(device.hold(endpoint).await.unwrap().latest(), None);
+    device.send(METER, &measurement(29, 11.0, "W"), true).await;
+    device.time.store(31, Ordering::SeqCst);
+    device.send(STATUS, &heartbeat(31, true), false).await;
+    assert_eq!(device.hold(endpoint).await.unwrap().latest(), None);
+    device.send(METER, &measurement(31, 17.0, "W"), false).await;
+    assert_eq!(
+        device
+            .hold(endpoint)
+            .await
+            .unwrap()
+            .latest()
+            .unwrap()
+            .evidence(),
+        watts(17.0)
+    );
+    device.stop().await;
+}
+
+#[tokio::test]
 async fn fresh_heartbeats_do_not_refresh_a_retained_sample() {
     let device = Device::meter().await;
     let original = device.latest().await.unwrap();
@@ -348,7 +394,7 @@ async fn mapping_another_quantity_does_not_invent_a_live_reading() {
         .configure(None, ids, connection(&broker, PASSWORD))
         .await
         .unwrap();
-    let mut changes = device.active.read().await.as_ref().unwrap().live.clone();
+    let mut changes = device.updates().await;
     let mut session = broker.accept_unacked().await;
     assert_eq!(session.topics, [STATUS, METER, "shop/bench/total"]);
     session.publish(STATUS, &heartbeat(20, true), true).await;
@@ -393,6 +439,48 @@ async fn mapping_another_quantity_does_not_invent_a_live_reading() {
         .latest()
         .unwrap();
     assert_eq!(power.evidence(), watts(42.0));
+    check_conflict(&device, &mut session, &mut changes, power, total).await;
     device.disable(source()).await.unwrap();
     session.assert_read_only().await;
+}
+
+async fn check_conflict(
+    device: &Mqtt,
+    session: &mut Session,
+    changes: &mut watch::Receiver<Live>,
+    power: Sample,
+    total: Sample,
+) {
+    // Disagreement about the power sample does not retire energy.
+    session
+        .publish(METER, &measurement(20, 43.0, "W"), false)
+        .await;
+    timeout(Duration::from_secs(5), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    let healthy = device.discover().await.unwrap().unwrap();
+    assert_eq!(
+        healthy.targets().collect::<Vec<_>>(),
+        [target(Capability::Energy)]
+    );
+    assert_eq!(
+        device.hold(power.target().endpoint).await.err(),
+        Some(DeviceError::Ambiguous)
+    );
+    let held = device.hold(total.target().endpoint).await.unwrap();
+    assert_eq!(held.latest(), Some(total));
+    assert_eq!(held.catalog(), &healthy);
+    drop(held);
+    session
+        .publish(METER, &measurement(22, 20.0, "W"), false)
+        .await;
+    timeout(Duration::from_secs(5), changes.changed())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        device.discover().await.unwrap().unwrap().targets().count(),
+        2
+    );
 }

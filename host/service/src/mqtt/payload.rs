@@ -14,8 +14,25 @@ const MAX_PAYLOAD_BYTES: usize = 4096;
 #[serde(deny_unknown_fields)]
 struct Measurement {
     observed_at: String,
+    #[serde(deserialize_with = "number")]
     value: f64,
     unit: String,
+}
+
+// A real zero (including -0.0) is valid telemetry. Don't let a nonzero
+// significand that underflows f64 silently become a zero observation.
+fn number<'de, D: serde::Deserializer<'de>>(input: D) -> Result<f64, D::Error> {
+    use serde::de::Error;
+    let token = <&serde_json::value::RawValue>::deserialize(input)?.get();
+    let value: f64 = serde_json::from_str(token).map_err(D::Error::custom)?;
+    if value == 0.0 {
+        let digits = token.split(['e', 'E']).next().unwrap_or_default();
+        if digits.bytes().any(|b| matches!(b, b'1'..=b'9')) {
+            return Err(D::Error::custom("measurement underflow"));
+        }
+        return Ok(0.0);
+    }
+    Ok(value)
 }
 
 #[derive(Deserialize)]
@@ -81,8 +98,7 @@ pub(super) fn measurement(
 }
 
 fn normalize(unit: Unit, source: &str, value: f64) -> Result<Finite, DeviceError> {
-    // A negative JSON number can underflow to -0.0 even before unit conversion.
-    let nonnegative = value.is_sign_positive();
+    let nonnegative = value >= 0.0;
     let normalized = match (unit, source) {
         (Unit::Celsius, "°C") if value >= -273.15 => value,
         (Unit::Celsius, "°F") if value >= -459.67 => (value - 32.0) / 1.8,
@@ -95,6 +111,9 @@ fn normalize(unit: Unit, source: &str, value: f64) -> Result<Finite, DeviceError
             return Err(DeviceError::InvalidReading);
         }
     };
+    if normalized == 0.0 && value != 0.0 && matches!(source, "mW" | "Wh") {
+        return Err(DeviceError::InvalidReading);
+    }
     Finite::new(normalized).ok_or(DeviceError::InvalidReading)
 }
 
@@ -139,6 +158,10 @@ mod tests {
             (Temperature, "68", "°F", Unit::Celsius, 20.0),
             (Temperature, "-459.67", "°F", Unit::Celsius, -273.15),
             (Temperature, "0", "K", Unit::Celsius, -273.15),
+            (Temperature, "-0", "K", Unit::Celsius, -273.15),
+            (RelativeHumidity, "-0.0", "%", Unit::Percent, 0.0),
+            (Energy, "-0.00E-99", "Wh", Unit::KilowattHours, 0.0),
+            (Power, "-0.0", "W", Unit::Watts, 0.0),
             (RelativeHumidity, "0", "%", Unit::Percent, 0.0),
             (RelativeHumidity, "100", "%", Unit::Percent, 100.0),
             (Power, "42.0", "W", Unit::Watts, 42.0),
@@ -167,6 +190,8 @@ mod tests {
             (Power, "-0.01", "W"),
             (Energy, "-1", "Wh"),
             (Energy, "-1e-999", "kWh"),
+            (Power, "1e-999", "W"),
+            (Power, "5e-324", "mW"),
             (Power, "1e308", "kW"),
             (Energy, "1e309", "kWh"),
             (Power, "NaN", "W"),

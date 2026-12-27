@@ -94,15 +94,7 @@ impl Device {
     }
 
     async fn changes(&self) -> watch::Receiver<Live> {
-        let mut changes = self
-            .adapter
-            .active
-            .read()
-            .await
-            .as_ref()
-            .unwrap()
-            .live
-            .clone();
+        let mut changes = self.adapter.updates().await;
         changes.borrow_and_update();
         changes
     }
@@ -137,15 +129,7 @@ impl Device {
 
     async fn replace(&self, generation: bool) {
         let mut next = registration(Capability::Power);
-        let prior = self
-            .adapter
-            .active
-            .read()
-            .await
-            .as_ref()
-            .unwrap()
-            .registration
-            .version;
+        let prior = self.adapter.version().await;
         next.version.revision = Uuid::new_v4().into();
         if generation {
             next.generation = Uuid::from_u128(60).into();
@@ -168,15 +152,7 @@ impl Device {
     }
 
     async fn stop(self) {
-        let version = self
-            .adapter
-            .active
-            .read()
-            .await
-            .as_ref()
-            .unwrap()
-            .registration
-            .version;
+        let version = self.adapter.version().await;
         self.adapter.disable(version).await.unwrap();
         self.session.into_inner().assert_read_only().await;
         assert_eq!(self.adapter.discover().await, Ok(None));
@@ -187,6 +163,30 @@ impl Device {
             .await
             .unwrap()
             .latest()
+    }
+}
+
+impl Mqtt {
+    async fn updates(&self) -> watch::Receiver<Live> {
+        self.subscription
+            .read()
+            .await
+            .active
+            .as_ref()
+            .unwrap()
+            .live
+            .clone()
+    }
+
+    async fn version(&self) -> SourceVersion {
+        self.subscription
+            .read()
+            .await
+            .active
+            .as_ref()
+            .unwrap()
+            .registration
+            .version
     }
 }
 

@@ -35,15 +35,29 @@ type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 /// One Host registration. Constructing it does not open a socket or start
 /// a timer. Share it via `bind_devices`, not by sharing broker credentials.
 pub struct Mqtt {
-    active: Arc<RwLock<Option<Active>>>,
+    subscription: Arc<RwLock<Subscription>>,
     now: Clock,
 }
 
 impl Default for Mqtt {
     fn default() -> Self {
         Self {
-            active: Arc::default(),
+            subscription: Arc::default(),
             now: Arc::new(Utc::now),
+        }
+    }
+}
+
+#[derive(Default)]
+struct Subscription {
+    active: Option<Active>,
+    retired: Option<DateTime<Utc>>,
+}
+
+impl Subscription {
+    fn retire(&mut self, now: DateTime<Utc>) {
+        if let Some(old) = self.active.take() {
+            self.retired = Some(old.live.borrow().retirement(now));
         }
     }
 }
@@ -75,20 +89,21 @@ impl Mqtt {
         next: Registration,
         connection: Connection,
     ) -> Result<(), DeviceError> {
-        let mut active = self.writer(expected).await?;
-        let mut live = Live::new(&next);
-        if let Some(old) = active.as_ref() {
+        let mut subscription = self.writer(expected).await?;
+        if let Some(old) = subscription.active.as_ref() {
             old.registration
                 .check_change(&next, old.address == connection.address)?;
-            // A retained report already visible to the old credential must
-            // not become new evidence under the replacement.
-            live.retire_previous(&old.live.borrow(), (self.now)());
         }
+        // Re-enable and direct rotation must both reject evidence received
+        // before this change, including reports sent while disabled.
+        let now = (self.now)();
+        subscription.retire(now);
+        let live = Live::new(&next, subscription.retired.map(|at| at.max(now)));
         let registration = Arc::new(next);
         let address = connection.address;
         let (send, live) = watch::channel(live);
         let worker = tokio::spawn(connection.run(registration.clone(), send, self.now.clone()));
-        *active = Some(Active {
+        subscription.active = Some(Active {
             address,
             registration,
             live,
@@ -102,35 +117,35 @@ impl Mqtt {
     /// # Errors
     /// Refuses a stale version or an outstanding source fence.
     pub async fn disable(&self, expected: SourceVersion) -> Result<(), DeviceError> {
-        let mut active = self.writer(Some(expected)).await?;
-        *active = None;
+        self.writer(Some(expected)).await?.retire((self.now)());
         Ok(())
     }
 
     async fn writer(
         &self,
         expected: Option<SourceVersion>,
-    ) -> Result<tokio::sync::RwLockWriteGuard<'_, Option<Active>>, DeviceError> {
-        let active = timeout(HOLD_WAIT, self.active.write())
+    ) -> Result<tokio::sync::RwLockWriteGuard<'_, Subscription>, DeviceError> {
+        let subscription = timeout(HOLD_WAIT, self.subscription.write())
             .await
             .or(Err(DeviceError::Unavailable))?;
-        if active.as_ref().map(|a| a.registration.version) != expected {
+        if subscription.active.as_ref().map(|a| a.registration.version) != expected {
             return Err(DeviceError::SourceChanged);
         }
-        Ok(active)
+        Ok(subscription)
     }
 
-    async fn read(&self) -> Result<OwnedRwLockReadGuard<Option<Active>>, DeviceError> {
-        let active = timeout(HOLD_WAIT, self.active.clone().read_owned())
+    async fn read(&self) -> Result<OwnedRwLockReadGuard<Subscription>, DeviceError> {
+        let subscription = timeout(HOLD_WAIT, self.subscription.clone().read_owned())
             .await
             .or(Err(DeviceError::Unavailable))?;
-        if active
+        if subscription
+            .active
             .as_ref()
             .is_some_and(|a| a.live.has_changed().is_err())
         {
             return Err(DeviceError::Unavailable);
         }
-        Ok(active)
+        Ok(subscription)
     }
 }
 
@@ -138,7 +153,7 @@ impl Provider for Mqtt {
     fn discover(&self) -> Operation<'_, Option<Catalog>> {
         Box::pin(async move {
             let guard = self.read().await?;
-            let Some(active) = guard.as_ref() else {
+            let Some(active) = guard.active.as_ref() else {
                 return Ok(None);
             };
             active
@@ -152,7 +167,7 @@ impl Provider for Mqtt {
     fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
         Box::pin(async move {
             let guard = self.read().await?;
-            let active = guard.as_ref().ok_or(DeviceError::SourceChanged)?;
+            let active = guard.active.as_ref().ok_or(DeviceError::SourceChanged)?;
             let (catalog, sample) =
                 active
                     .live
@@ -170,7 +185,7 @@ impl Provider for Mqtt {
 
 // Holding the registration blocks replacement, not new telemetry.
 struct Held {
-    _registration: OwnedRwLockReadGuard<Option<Active>>,
+    _registration: OwnedRwLockReadGuard<Subscription>,
     catalog: Catalog,
     sample: Option<Sample>,
     now: Clock,

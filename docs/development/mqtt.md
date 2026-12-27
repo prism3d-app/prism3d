@@ -73,13 +73,18 @@ Persist opaque source, generation, device and channel IDs. Rotate the
 configuration revision on every change. Credential rotation on the same
 broker and topics keeps the series, not the last live value. Changing the
 broker, device or mapping requires a new generation and explicit review.
+Keep the same adapter across disable and re-enable: it rejects retained
+reports from before re-enablement. This in-memory cutoff does not survive
+process restart; after an uncertain restore reconcile the generation before
+enabling subscriptions.
 Never reuse a retired revision or generation. Apply the same
 [reverse binding checks](host-configuration-v1.md#home-assistant-forward-source-and-reverse-binding-checks)
 before removal or replacement. Do not infer continuity from topic names.
 
 Each connection starts with a clean session. Subscription is all or nothing:
-early messages are withheld until every exact filter is accepted. Transport
-loss causes an outage; the adapter reconnects with bounded backoff and
+early messages update private slots until every exact filter is accepted.
+Transport loss causes an outage; the adapter reconnects with exponential
+backoff (1–60 seconds, reset after 15 seconds of subscribed uptime) and
 subscribes again. It has no command queue or last will. QoS 0 has no delivery
 guarantee; the live slots are not a journal.
 
@@ -89,7 +94,8 @@ original observation, not the time of delivery. An offline or expired
 heartbeat prevents use of the device's readings. Recovery needs a new
 heartbeat and a measurement newer than the outage, in either delivery order.
 An equal replay cannot refresh the deadline; contradictory values for one
-instant are ambiguous until a newer report. Neither an outage nor malformed
+instant are ambiguous until a newer report. Other healthy channels remain
+discoverable. Neither an outage nor malformed
 input means zero. One physical channel must produce at most one value per
 timestamp.
 
