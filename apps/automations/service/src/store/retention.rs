@@ -32,7 +32,7 @@ impl Store {
         self.check_budget(query, PENDING).await
     }
 
-    pub(crate) async fn check_record_budget(&self, revision: Revision) -> Result<(), Failure> {
+    pub(super) async fn check_record_budget(&self, revision: Revision) -> Result<(), Failure> {
         let query = Query::select()
             .expr(Expr::col("fact").count())
             .from(RECEIPTS)

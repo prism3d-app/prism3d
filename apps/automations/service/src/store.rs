@@ -4,7 +4,7 @@
 use std::{collections::HashMap, num::NonZeroU64};
 
 use prism3d_contracts::{
-    automations_v1::{Error, Fact, Revision, RuleId, Run},
+    automations_v1::{Error, Fact, Revision, RuleId, Run, Trigger},
     snapshots_v1::History,
 };
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
@@ -146,16 +146,25 @@ impl Store {
         row: &Row,
         facts: &[Fact],
     ) -> Result<HashMap<Uuid, NonZeroU64>, Failure> {
+        if facts.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let status = row.state.status;
         let query = Query::select()
             .columns(["fact", "highest"])
             .from(RECEIPTS)
-            .and_where(Expr::col("revision").eq(row.state.status.revision.0))
+            .and_where(Expr::col("revision").eq(status.revision.0))
             .and_where(Expr::col("fact").is_in(facts.iter().map(|fact| fact.id.0)))
             .take();
         let records: Vec<(Uuid, String)> = backend!(&self.pool, |db, dialect| {
             let mut conn = db.acquire().await?;
             fetch!(conn, dialect, query, fetch_all)
         });
+        // Domain pages have one event. Only a new identity needs a slot;
+        // corrections replace an existing receipt even at capacity.
+        if records.is_empty() && !matches!(status.rule.trigger, Trigger::Reading { .. }) {
+            self.check_record_budget(status.revision).await?;
+        }
         records
             .into_iter()
             .map(|(id, revision)| Ok((id, revision.parse()?)))

@@ -118,17 +118,10 @@ impl Automations {
         let after = row.state.checkpoint.ok_or(Error::Invalid)?;
         let progress = row.state.progress;
         let page = input.page(status, after).await?;
-        let known = if page.facts.is_empty() {
-            Default::default()
-        } else {
-            self.store.known(row, &page.facts).await?
-        };
+        let known = self.store.known(row, &page.facts).await?;
         let now = self.access.now();
         let mut evaluations = Vec::new();
         for (index, fact) in page.facts.iter().enumerate() {
-            if matches!(input, Input::Records { .. }) && !known.contains_key(&fact.id.0) {
-                self.store.check_record_budget(status.revision).await?;
-            }
             if known
                 .get(&fact.id.0)
                 .is_some_and(|revision| *revision >= fact.revision)
