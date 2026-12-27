@@ -59,6 +59,14 @@ pub(super) enum Catalog {
     Postgres(sqlx::PgPool),
 }
 
+fn storage_roots(root: &std::path::Path) -> std::collections::BTreeMap<String, std::path::PathBuf> {
+    [
+        ("primary".into(), root.join("objects")),
+        ("archive".into(), root.join("archive")),
+    ]
+    .into()
+}
+
 // CI selects Machines twice. Put Projects and Production on its
 // engine, and the other four owners on the opposite engine.
 async fn databases(
@@ -73,11 +81,10 @@ async fn databases(
     Catalog,
     Vec<Postgres>,
 ) {
-    let managed = root.join("objects");
-    tokio::fs::create_dir(&managed).await.unwrap();
-    let archive = root.join("archive");
-    tokio::fs::create_dir(&archive).await.unwrap();
-    let roots = [("primary".into(), managed), ("archive".into(), archive)].into();
+    let roots = storage_roots(root);
+    for directory in roots.values() {
+        tokio::fs::create_dir(directory).await.unwrap();
+    }
     match engine {
         Engine::Postgres => {
             let db = postgres().await;
@@ -120,6 +127,15 @@ async fn databases(
 
 impl Workshop {
     pub(super) async fn new() -> Self {
+        let workshop = Self::with_live_graph().await;
+        workshop
+            .archive
+            .prune(workshop.installation.storage())
+            .await;
+        workshop
+    }
+
+    pub(super) async fn with_live_graph() -> Self {
         let machines = MachinesDatabase::new().await;
         let files = tempfile::tempdir().unwrap();
         let root = files.path().canonicalize().unwrap();
@@ -204,6 +220,23 @@ impl Workshop {
         self.bind(self.owners()).unwrap()
     }
 
+    pub(super) async fn restart_storage(&mut self) {
+        let root = self.files.path().canonicalize().unwrap();
+        let roots = storage_roots(&root);
+        let storage = match &self.catalog {
+            Catalog::Sqlite(pool) => LocalRegistry::sqlite(pool.clone(), roots).await,
+            Catalog::Postgres(pool) => LocalRegistry::postgres(pool.clone(), roots).await,
+        }
+        .unwrap();
+        let record = self.supervisor.record.read().await;
+        self.installation = Installation::new(
+            storage,
+            self.supervisor.clone(),
+            record.proof.history,
+            record.proof.lineage,
+        );
+    }
+
     pub(super) async fn change_live_data(&self) {
         let changed = owner!(
             &self.production,
@@ -233,20 +266,29 @@ pub(super) struct Client {
 
 impl Client {
     pub(super) fn grant(&self, action: HandoffAction) -> Grant<HandoffScope> {
-        self.issuer.issue(HandoffScope {
-            key: point(),
-            action,
-        })
+        self.grant_for(point(), action)
+    }
+
+    pub(super) fn grant_for(&self, key: SnapshotKey, action: HandoffAction) -> Grant<HandoffScope> {
+        self.issuer.issue(HandoffScope { key, action })
     }
 
     pub(super) async fn open(
         &self,
         artifact: Artifact,
     ) -> Result<Box<dyn SnapshotBytes>, SnapshotError> {
+        self.open_for(point(), artifact).await
+    }
+
+    pub(super) async fn open_for(
+        &self,
+        key: SnapshotKey,
+        artifact: Artifact,
+    ) -> Result<Box<dyn SnapshotBytes>, SnapshotError> {
         self.port
             .open(
-                &self.grant(HandoffAction::Open(artifact)),
-                point(),
+                &self.grant_for(key, HandoffAction::Open(artifact)),
+                key,
                 artifact,
             )
             .await

@@ -21,7 +21,7 @@ use printer_service::database::Engine;
 use prism3d_contracts::snapshots_v1::{
     Artifact, DatabaseFormat, ExternalRequirement, HandoffAction, Header, InstallationSnapshots,
     Manifest, Module, ObjectPin, OwnerImage, OwnerVersion, SchemaVersion, SnapshotBytes,
-    SnapshotError, Status,
+    SnapshotError, SnapshotKey, Status,
 };
 use prism3d_contracts::storage::objects_v1::Content;
 use serde_json::{Value, json};
@@ -79,32 +79,46 @@ async fn a_mixed_workshop_reopens_one_cut_after_queue_inventory_and_archive_writ
 }
 
 async fn capture_during_writes(workshop: &Workshop, client: &Client) -> Box<Manifest> {
-    let grant = client.grant(HandoffAction::Request);
-    let request = client.port.request(&grant, point());
+    cut_before(workshop, client, point(), workshop.change_live_data())
+        .await
+        .0
+}
+
+// Pause after the real Observations image and inventory are selected.
+// The queued writer must not run until the coordinator pins that cut.
+async fn cut_before<T>(
+    workshop: &Workshop,
+    client: &Client,
+    key: SnapshotKey,
+    change: impl Future<Output = T>,
+) -> (Box<Manifest>, T) {
+    let grant = client.grant_for(key, HandoffAction::Request);
+    let request = client.port.request(&grant, key);
     tokio::pin!(request);
     tokio::select! {
         result = &mut request => panic!("capture ended before Observations: {result:?}"),
         () = workshop.archive.entered.notified() => (),
     }
-    let status = client.grant(HandoffAction::Status);
+    let status = client.grant_for(key, HandoffAction::Status);
     assert_eq!(
-        client.port.status(&status, point()).await,
+        client.port.status(&status, key).await,
         Ok(Status::Capturing)
     );
-    let admission = workshop.installation.writer(point().history);
+    let admission = workshop.installation.writer(key.history);
     tokio::pin!(admission);
     assert!(futures::poll!(&mut admission).is_pending());
     let write = async {
         let _guard = admission.await.unwrap();
-        workshop.change_live_data().await;
+        change.await
     };
     workshop.archive.resume.notify_one();
-    let (result, ()) = tokio::join!(request, write);
+    let (result, changed) = tokio::join!(request, write);
     let status = result.unwrap();
     let Status::Ready(manifest) = status else {
         panic!("expected a complete cut, got {status:?}");
     };
-    manifest
+    assert_eq!(manifest.header().key, key);
+    (manifest, changed)
 }
 
 fn check_manifest(manifest: &Manifest, archive: &observations::Archive) {
