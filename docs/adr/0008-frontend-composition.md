@@ -53,7 +53,7 @@ Lit does not apply `static styles` to light DOM. Publish a stylesheet with the e
 
 If an app is not installed, omit its destinations, sections and optional controls. Make no request for it. Where a reference remains, distinguish “not installed” from an outage. If an installed app's manifest, stylesheet, module or API fails, report unavailability only where that app is needed. Keep the shell and unrelated features, including the rest of the printer card, working. After a manifest or module failure, reload the document to get a fresh map and module load. Do not rely on patching the map or retrying a failed import in place.
 
-This is build isolation, not a security sandbox. The host knows what is installed independently of whether an app answers. Loading code does not grant access to data: the owning service checks each request. The loader does not choose how change events travel.
+This is build isolation, not a security sandbox. The host knows what is installed independently of whether an app answers. Loading code does not grant access to data: the owning service checks each request. The loader does not choose how change events travel. It loads our own apps. [Plugins](0003-compile-time-crates.md#plugins) are not decided here, and this isolation is not enough for them.
 
 ### Routes and engines
 
@@ -63,7 +63,7 @@ Today the [proxy](0015-filament-service-process.md) sends `/filament` to the fil
 
 Resolve navigation and API calls under the same Home Assistant Supervisor ingress prefix as the document's assets. Never use a session-specific ingress path as a permanent label address. Embedding the release through Supervisor ingress is not an iframe between apps.
 
-CAD and Slicer are two apps, in every release that includes Projects. [CAD](0033-browser-cad.md) owns the design editor. Slicer owns plate preparation and slicing. Production is bundle-only and owns the queue. Compose the CAD and Slicer tools from small elements such as a viewport, object list and toolbar over [one engine session](#one-worker-per-open-model-session), not iframe panels or one engine per element. Load browser engines on demand in WebAssembly workers, not as pages. [The first slicing job runs on the server](#one-slicer-interface-two-execution-locations). Production's [backend module](0010-running-services.md#the-services) runs inside the bundle executable.
+CAD and Slicer are two apps, in every release that includes Projects. [CAD](0033-browser-cad.md) owns the design editor. Slicer owns plate preparation and slicing. Production is bundle-only and owns the queue. Compose the CAD and Slicer tools from small elements such as a viewport, object list and toolbar over [one engine session](#one-worker-per-open-model-session), not iframe panels or one engine per element. Load browser engines on demand in WebAssembly workers, not as pages. Neither app is offered at phone screen size. [The first slicing job runs on the server](#one-slicer-interface-two-execution-locations). Production's [backend module](0010-running-services.md#the-services) runs inside the bundle executable.
 
 ### One worker per open model session
 
