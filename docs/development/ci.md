@@ -199,20 +199,21 @@ Suite selection and whole-file coverage compare the first parent of GitHub's PR 
 
 ### Selective CodeRabbit reviews
 
-CodeRabbit is advisory, not a required check. After [local preflight](#local-preflight),
-push the changes together and add `review:deep` to the non-draft PR targeting
-`main` when it is ready for feedback. From the PR branch, run `gh pr edit --add-label review:deep`.
-Choose by the risk of the **whole diff**, not the issue, file count or last commit.
+CodeRabbit is advisory, not a required check. Reserve it for complex changes.
+Assess the **whole diff**, not the issue, file count or last commit. What
+non-obvious interaction or failure mode should a second reviewer check?
+If you cannot name one, skip CodeRabbit.
 
-- Request review for changes to permissions, equipment commands, persistent
-  data, migrations, storage, concurrency, recovery, shared contracts, external
-  integrations or release security.
-- Use judgment for complex UI state, refactors, test infrastructure, packaging
-  and CI. For example, a stale response that can reveal another profile's data
-  merits review; a spacing correction does not.
-- Normally skip prose, generated output, visual polish, mechanical renames,
-  routine dependency bumps and straightforward test additions. A risky change
-  in the same PR still qualifies.
+- Review changes where correctness depends on how parts interact, such as
+  permission checks across services, recovery after a partial migration, or
+  a stale response that can reveal another profile's data.
+- A sensitive topic alone does not qualify. Changing how concurrent writes
+  are ordered may warrant review; fixing log capture in a single flaky test
+  does not. Skip other straightforward changes such as prose, visual polish,
+  mechanical renames and routine dependency bumps.
+
+For a qualifying non-draft PR targeting `main`, finish [local preflight](#local-preflight),
+push the changes together and run `gh pr edit --add-label review:deep` from the PR branch.
 
 The [repository configuration](../../.coderabbit.yaml) uses a positive label to
 [opt in](https://docs.coderabbit.ai/pr-reviews/when-reviews-run) with automatic
