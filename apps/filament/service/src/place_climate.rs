@@ -1,5 +1,6 @@
 //! Place sensors. Each device supplies one or more roles at a place. Only dryers accept meters.
 
+pub mod archives;
 pub(crate) mod channels;
 mod projection;
 mod publication;

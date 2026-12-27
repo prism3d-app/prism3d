@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::detector::{Detector, Finished, Sample};
 use super::{Config, Span, Time, Visit, assisted, history, store};
-use crate::place_climate::{MeterScope, Sources};
+use crate::place_climate::{MeterScope, Sources, archives::detector_edges};
 
 pub(crate) async fn watch(pool: Pool, sources: Sources) {
     let mut tick = tokio::time::interval(Duration::from_secs(1));
@@ -240,8 +240,7 @@ async fn record(db: &mut Transaction<'_>, place: Uuid, finished: Finished) -> sq
         spans.is_empty().then_some("unassigned")
     } else {
         suggestions = visits(db, place, start).await?;
-        // If processing was delayed, stock may have moved after the last
-        // good reading. Do not suggest later arrivals for this session.
+        // Delayed processing must not suggest stock that arrived after the last reading.
         suggestions.retain(|visit| visit.started_at <= finished.run.last_reading());
         Some("interrupted")
     };
@@ -306,6 +305,7 @@ async fn save_finished(
                 "suggestions",
                 "last_reading",
                 "meter_revision",
+                "detector_edges",
             ])
             .values_panic([
                 finished.run.id.into(),
@@ -320,6 +320,7 @@ async fn save_finished(
                 store::encode_json(suggestions)?.into(),
                 finished.run.last_reading().into(),
                 finished.run.meter.into(),
+                detector_edges(start, finished.ended_at, finished.run.last_reading())?.into(),
             ]),
         query_with,
         execute

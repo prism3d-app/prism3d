@@ -67,29 +67,54 @@ pub(super) struct Workshop {
     pub owner: Arc<Observations>,
     pub db: common::Database,
     storage: Storage,
+    schedule: Schedule,
 }
 
 impl Workshop {
     pub async fn new() -> Self {
+        // Count only changes during printing, regardless of how many polls
+        // the session needs. All capture purposes are off while paused.
+        Self::start(Schedule::from([(
+            (Phase::Print, Purpose::History),
+            Sampling::OnChange,
+        )]))
+        .await
+    }
+
+    pub async fn archiving() -> Self {
+        Self::start(Schedule::from([
+            ((Phase::Print, Purpose::Archive), Sampling::OnChange),
+            ((Phase::Print, Purpose::History), Sampling::OnChange),
+            ((Phase::Idle, Purpose::History), Sampling::OnChange),
+        ]))
+        .await
+    }
+
+    async fn start(schedule: Schedule) -> Self {
         let db = common::database().await;
         let storage = match db.pool.engine() {
             Engine::Sqlite => Storage::Sqlite(tempfile::tempdir().unwrap()),
             Engine::Postgres => Storage::Postgres(test_support::postgres().await),
         };
         let owner = storage.open().await;
-        let app = serve(&db, &owner, Startup::Fresh).await;
+        let app = serve(&db, &owner, Startup::Fresh, &schedule).await;
         Self {
             app,
             owner,
             db,
             storage,
+            schedule,
         }
+    }
+
+    pub async fn reopen(&self) -> Arc<Observations> {
+        self.storage.open().await
     }
 
     /// Reopen both services after the test has stopped the previous sessions.
     pub async fn restart(&mut self) {
-        self.owner = self.storage.open().await;
-        self.app = serve(&self.db, &self.owner, Startup::Restart).await;
+        self.owner = self.reopen().await;
+        self.app = serve(&self.db, &self.owner, Startup::Restart, &self.schedule).await;
         self.app.state.printer.resume().await.unwrap();
     }
 
@@ -116,7 +141,12 @@ enum Startup {
     Restart,
 }
 
-async fn serve(db: &common::Database, owner: &Arc<Observations>, startup: Startup) -> common::App {
+async fn serve(
+    db: &common::Database,
+    owner: &Arc<Observations>,
+    startup: Startup,
+    schedule: &Schedule,
+) -> common::App {
     let (host, audience) = bind_caller_audience();
     let admin = host.issue(ProfileId::from(Uuid::from_u128(3)));
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
@@ -127,15 +157,12 @@ async fn serve(db: &common::Database, owner: &Arc<Observations>, startup: Startu
         .await
         .unwrap();
     let mut settings = port.settings(&admin).await.unwrap();
-    // Count only changes during printing, regardless of how many polls the
-    // session needs. In particular, all capture purposes are off while paused.
-    let schedule = Schedule::from([((Phase::Print, Purpose::History), Sampling::OnChange)]);
     match startup {
         Startup::Fresh => {
-            settings.configuration.workshop = schedule;
+            settings.configuration.workshop = schedule.clone();
             port.apply(&admin, settings, Utc::now()).await.unwrap();
         }
-        Startup::Restart => assert_eq!(settings.configuration.workshop, schedule),
+        Startup::Restart => assert_eq!(&settings.configuration.workshop, schedule),
     }
     let options = common::Options {
         sessions: Sessions::new(Duration::from_millis(50)).with_history(issuer, port),

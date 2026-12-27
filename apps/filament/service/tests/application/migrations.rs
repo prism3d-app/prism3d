@@ -1,7 +1,7 @@
 //! The fresh inventory baseline is independent of a release's Host and Machines.
 
-use filament_service::Database;
-use sqlx::migrate::MigrateError;
+use filament_service::{Database, place_climate::archives::DryingCapture};
+use sqlx::migrate::{MigrateError, Migrator};
 use uuid::Uuid;
 
 use crate::{owner_sql, support::OwnerDatabase};
@@ -32,15 +32,62 @@ async fn history(db: &Database) -> Vec<(i64, Vec<u8>, bool)> {
 }
 
 #[tokio::test]
+async fn upgrading_keeps_session_history_without_claiming_exact_detector_times() {
+    let inventory = OwnerDatabase::fresh().await;
+    let db = &inventory.pool;
+    let previous = |all: Migrator| Migrator::with_migrations(all.iter().take(3).cloned().collect());
+    match db {
+        Database::Postgres(pool) => {
+            previous(sqlx::migrate!("./migrations/postgres"))
+                .run(pool)
+                .await
+        }
+        Database::Sqlite(pool) => {
+            previous(sqlx::migrate!("./migrations/sqlite"))
+                .run(pool)
+                .await
+        }
+    }
+    .unwrap();
+    seed_inventory(db).await.unwrap();
+    let place = Uuid::from_u128(1);
+    let session = Uuid::from_u128(5);
+    let meter = Uuid::from_u128(6);
+    owner_sql!(db, sqlx::query(
+        "insert into place_channels (place_id,revision,role,source_id,generation,device_id,channel_id,assigned_at)
+         values ($1,$2,'power',$3,$4,$5,$6,'2026-01-01T00:00:00.000000Z')")
+        .bind(place).bind(meter).bind(Uuid::from_u128(7)).bind(Uuid::from_u128(8))
+        .bind(Uuid::from_u128(9)).bind(Uuid::from_u128(10)), execute).unwrap();
+    owner_sql!(db, sqlx::query(
+        "insert into dryer_sessions (id,place_id,meter_revision,detected_start,started_at,last_reading,reason)
+         values ($1,$2,$3,'2026-01-01T00:01:00.000000Z','2026-01-01T00:01:00.000000Z',
+                 '2026-01-01T00:01:30.000000Z','interrupted')")
+        .bind(session).bind(place).bind(meter), execute).unwrap();
+    db.migrate().await.unwrap();
+    let saved: (Uuid, Uuid, bool) = owner_sql!(
+        db,
+        sqlx::query_as("select id,meter_revision,detector_edges is null from dryer_sessions"),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(saved, (session, meter, true));
+    assert_eq!(
+        DryingCapture::resolve(db, session.into()).await.unwrap(),
+        None
+    );
+}
+
+#[tokio::test]
 async fn the_inventory_baseline_creates_one_history_without_registering_peer_tables() {
     let inventory = OwnerDatabase::fresh().await;
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
     let rows = history(pool).await;
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 4);
     assert_eq!((rows[0].0, rows[0].2), (1, true));
     assert_eq!((rows[1].0, rows[1].2), (2, true));
     assert_eq!((rows[2].0, rows[2].2), (3, true));
+    assert_eq!((rows[3].0, rows[3].2), (4, true));
     for name in [
         "place_channels",
         "filament_notices",
