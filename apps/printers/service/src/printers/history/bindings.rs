@@ -12,7 +12,7 @@ use sea_query::{Expr, ExprTrait, OnConflict, Query, SelectStatement};
 use uuid::Uuid;
 
 use crate::{
-    database::{Pool, Transaction, query_pool, query_tx},
+    database::{Pool, Read, Transaction, query_pool, query_read, query_tx},
     printers::store::{Connection, lock_binding},
 };
 
@@ -105,8 +105,8 @@ fn current() -> Expr {
 }
 
 /// Resolve only a unique browser key at this exact current revision.
-pub(in crate::printers) async fn resolve(
-    pool: &Pool,
+pub(in crate::printers) async fn resolve<'a, 't: 'a>(
+    db: impl Into<Read<'a, 't>>,
     id: Uuid,
     revision: Uuid,
     key: &str,
@@ -117,7 +117,8 @@ pub(in crate::printers) async fn resolve(
         .and_where(Expr::col("browser_key").eq(key))
         .limit(2)
         .take();
-    let rows: Vec<Binding> = query_pool!(pool, query, query_as_with, fetch_all)?;
+    let db = db.into();
+    let rows: Vec<Binding> = query_read!(db, query, query_as_with, fetch_all)?;
     match rows.as_slice() {
         [only] => only.scope().map(Some),
         _ => Ok(None),

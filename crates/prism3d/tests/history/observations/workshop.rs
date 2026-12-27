@@ -71,13 +71,21 @@ pub(super) struct Workshop {
 
 impl Workshop {
     pub async fn new() -> Self {
+        Self::start(Startup::Fresh).await
+    }
+
+    pub async fn archiving() -> Self {
+        Self::start(Startup::Archiving).await
+    }
+
+    async fn start(startup: Startup) -> Self {
         let db = common::database().await;
         let storage = match db.pool.engine() {
             Engine::Sqlite => Storage::Sqlite(tempfile::tempdir().unwrap()),
             Engine::Postgres => Storage::Postgres(test_support::postgres().await),
         };
         let owner = storage.open().await;
-        let app = serve(&db, &owner, Startup::Fresh).await;
+        let app = serve(&db, &owner, startup).await;
         Self {
             app,
             owner,
@@ -86,9 +94,13 @@ impl Workshop {
         }
     }
 
+    pub async fn reopen(&self) -> Arc<Observations> {
+        self.storage.open().await
+    }
+
     /// Reopen both services after the test has stopped the previous sessions.
     pub async fn restart(&mut self) {
-        self.owner = self.storage.open().await;
+        self.owner = self.reopen().await;
         self.app = serve(&self.db, &self.owner, Startup::Restart).await;
         self.app.state.printer.resume().await.unwrap();
     }
@@ -113,6 +125,7 @@ impl Workshop {
 
 enum Startup {
     Fresh,
+    Archiving,
     Restart,
 }
 
@@ -131,6 +144,14 @@ async fn serve(db: &common::Database, owner: &Arc<Observations>, startup: Startu
     // session needs. In particular, all capture purposes are off while paused.
     let schedule = Schedule::from([((Phase::Print, Purpose::History), Sampling::OnChange)]);
     match startup {
+        Startup::Archiving => {
+            settings.configuration.workshop = Schedule::from([
+                ((Phase::Print, Purpose::Archive), Sampling::OnChange),
+                ((Phase::Print, Purpose::History), Sampling::OnChange),
+                ((Phase::Idle, Purpose::History), Sampling::OnChange),
+            ]);
+            port.apply(&admin, settings, Utc::now()).await.unwrap();
+        }
         Startup::Fresh => {
             settings.configuration.workshop = schedule;
             port.apply(&admin, settings, Utc::now()).await.unwrap();

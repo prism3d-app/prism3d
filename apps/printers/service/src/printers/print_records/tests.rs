@@ -8,6 +8,8 @@ use crate::database::query_pool;
 use crate::printers::{jobs::Jobs, status::PrinterStatus};
 use crate::test_database::Database;
 
+mod archives;
+
 async fn reader(pool: &Pool, access: MachinesPrintAccess) -> RecordedPrints {
     let stream = Query::select()
         .columns(["source", "generation"])
