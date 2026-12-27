@@ -94,6 +94,7 @@ pub(super) struct Accessory {
     pub(super) delay: Option<Arc<Notify>>,
     pub(super) hold_read: Option<Arc<Notify>>,
     pub(super) status: Option<u16>,
+    pub(super) path_status: Option<Value>,
 }
 
 impl Accessory {
@@ -125,6 +126,7 @@ impl Accessory {
             delay: None,
             hold_read: None,
             status: None,
+            path_status: None,
         }
     }
 
@@ -142,7 +144,11 @@ impl Accessory {
                 response[path] = value.clone();
             }
         }
-        json!({"attributes":response,"events":[]})
+        let mut report = json!({"attributes":response,"events":[]});
+        if let Some(status) = &self.path_status {
+            report["attribute_status"] = status.clone();
+        }
+        report
     }
 
     fn answer(&mut self, command: &str, args: &Value) -> Value {

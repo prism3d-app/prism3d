@@ -370,6 +370,44 @@ async fn unsafe_restored_identifiers_and_in_place_replacements_are_rejected() {
 }
 
 #[tokio::test]
+async fn per_path_failures_do_not_hide_a_healthy_meter_or_authorize_a_relay() {
+    let d = Device::new(Capability::Power).await;
+    d.server.peer.lock().unwrap().attributes["1/145/1"] = json!({"0":1_500_000});
+    let record = d.prepare().await;
+    d.adapter.configure(None, ids(), record).await.unwrap();
+    d.wait(|live| live.online).await;
+    {
+        let mut peer = d.server.peer.lock().unwrap();
+        peer.attributes.as_object_mut().unwrap().remove("1/145/1");
+        peer.path_status = Some(json!({"1/145/1":{"status":134}}));
+    }
+    d.time.store(25, Ordering::SeqCst);
+    d.server
+        .event(json!({"event":"attribute_updated","data":[42,"1/145/1",null]}));
+    d.wait(|live| live.samples[&Capability::Power].observed_at() == at(25))
+        .await;
+    assert_eq!(d.latest().await.evidence(), watts(42.0));
+    let energy = d
+        .hold(target(Capability::Energy).endpoint)
+        .await
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert_eq!(energy.freshness(at(25)), Freshness::Unavailable);
+
+    let w = Workshop::new(
+        Device::start(Capability::Switch).await,
+        assignment(Capability::Switch),
+    );
+    w.fixture.server.peer.lock().unwrap().path_status = Some(json!({"1/6/65529":{"status":126}}));
+    assert_eq!(
+        w.switch(&w.admin, target(Capability::Switch)).await,
+        Err(DeviceError::Unavailable)
+    );
+    assert_eq!(w.fixture.sent(), []);
+}
+
+#[tokio::test]
 async fn malformed_or_missing_attributes_are_not_zero_and_do_not_hide_other_roles() {
     let d = Device::new(Capability::Power).await;
     d.server.peer.lock().unwrap().attributes["1/145/1"] = json!({"0":1_000_000});

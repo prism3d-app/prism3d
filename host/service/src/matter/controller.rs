@@ -163,10 +163,36 @@ impl Session {
             "attribute_paths":["0/40/18", "*/29/0", "*/29/1", "*/1026/0", "*/1029/0",
                 "*/144/8", "*/145/1", "*/6/0", "*/6/65529"]
         });
-        let mut report = self.request("read", args, DEADLINE).await?;
-        if !report["attributes"].is_object() || report.get("attribute_status").is_some() {
-            return Err(DeviceError::Unavailable);
-        }
-        Ok(report["attributes"].take())
+        attributes(self.request("read", args, DEADLINE).await?)
     }
+}
+
+// A per-path failure is not a failure of unrelated measurements. Only
+// tolerate concrete measurement errors: never guess which identity,
+// descriptor, switch or wildcard an incomplete reply might conceal.
+fn attributes(mut report: Value) -> Result<Value, DeviceError> {
+    let mut values = report
+        .get_mut("attributes")
+        .ok_or(DeviceError::Unavailable)?
+        .take();
+    let map = values.as_object_mut().ok_or(DeviceError::Unavailable)?;
+    if let Some(status) = report.get("attribute_status") {
+        for path in status
+            .as_object()
+            .ok_or(DeviceError::InvalidReading)?
+            .keys()
+        {
+            let (endpoint, attribute) = path.split_once('/').ok_or(DeviceError::InvalidReading)?;
+            let id = endpoint
+                .parse::<u16>()
+                .or(Err(DeviceError::InvalidReading))?;
+            if endpoint != id.to_string()
+                || !matches!(attribute, "1026/0" | "1029/0" | "144/8" | "145/1")
+            {
+                return Err(DeviceError::Unavailable);
+            }
+            map.remove(path);
+        }
+    }
+    Ok(values)
 }
