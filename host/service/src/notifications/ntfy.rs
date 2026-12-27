@@ -44,21 +44,17 @@ impl Ntfy {
     fn endpoint(&self) -> Option<Url> {
         let raw = self.server.as_deref().unwrap_or(DEFAULT_SERVER);
         let url = Url::parse(raw).ok()?;
-        if !origin_only(raw, &url)
-            || !url.has_host()
-            || !url.username().is_empty()
-            || url.password().is_some()
-            || url.path() != "/"
-            || url.query().is_some()
-            || url.fragment().is_some()
-            || raw.contains(['@', '\\'])
-            || raw.chars().any(char::is_whitespace)
-        {
-            return None;
-        }
+        let token_ok = self
+            .token
+            .as_ref()
+            .is_none_or(|token| !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()));
+        (valid_origin(raw, &url) && self.single_topic() && token_ok).then_some(url)
+    }
+
+    fn single_topic(&self) -> bool {
         // ntfy topic grammar; reserve its non-topic endpoints.
         let topic = &self.topic;
-        let valid = (1..=64).contains(&topic.len())
+        (1..=64).contains(&topic.len())
             && topic
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
@@ -76,12 +72,7 @@ impl Ntfy {
                     | "pricing"
                     | "emojis"
                     | "v1"
-            );
-        let token_ok = self
-            .token
-            .as_ref()
-            .is_none_or(|token| !token.is_empty() && token.bytes().all(|b| b.is_ascii_graphic()));
-        (valid && token_ok).then_some(url)
+            )
     }
 
     pub async fn send(&self, message: &str) -> Receipt {
@@ -145,15 +136,17 @@ impl Ntfy {
     }
 }
 
-fn origin_only(raw: &str, url: &Url) -> bool {
-    // Reject paths before URL normalization can turn `/topic/..` into `/`.
-    let Some((_, authority)) = raw.split_once("://") else {
+fn valid_origin(raw: &str, url: &Url) -> bool {
+    // Check the original authority, not only the normalized URL: `/topic/..`
+    // becomes `/`, and even empty userinfo can disappear during parsing.
+    let Some((scheme, authority)) = raw.split_once("://") else {
         return false;
     };
-    if authority
-        .strip_suffix('/')
-        .unwrap_or(authority)
-        .contains('/')
+    let authority = authority.strip_suffix('/').unwrap_or(authority);
+    if !scheme.eq_ignore_ascii_case(url.scheme())
+        || !url.has_host()
+        || authority.contains(['@', '\\', '/', '?', '#'])
+        || raw.chars().any(|c| c.is_whitespace() || c.is_control())
     {
         return false;
     }
@@ -200,6 +193,7 @@ mod tests {
             "https://example.test\n",
             "https://example.test/path/..",
             "https:example.test",
+            "https:example.test?redirect=https://other.test",
         ] {
             let target = Ntfy {
                 server: Some(server.into()),
