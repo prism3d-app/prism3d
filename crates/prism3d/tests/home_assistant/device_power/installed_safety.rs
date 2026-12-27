@@ -1,6 +1,23 @@
 use super::*;
 
 #[tokio::test]
+async fn a_busy_host_cannot_serve_a_cached_card_or_authorize_an_outlet() {
+    let mut w = Installed::new(Capability::Switch).await;
+    w.connect().await;
+    w.save(&w.selection().await).await;
+    let card = w.card("plug_state", "off").await;
+    let locked = w.host.pool.begin_fence().await.unwrap();
+    let read = w.admin.get(format!("{}{READINGS}", w.base)).send();
+    let (snapshot, command) = tokio::join!(read, w.switch(&card));
+    assert_eq!(snapshot.unwrap().status(), StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(command.status(), StatusCode::SERVICE_UNAVAILABLE);
+    drop(locked);
+    assert_eq!(w.card("plug_state", "off").await, card);
+    assert!(w.sent().is_empty());
+    startup::stop(&mut w.server).await;
+}
+
+#[tokio::test]
 async fn stale_reports_and_replaced_printers_require_review_not_a_command() {
     let mut w = Installed::new(Capability::Switch).await;
     w.connect().await;
