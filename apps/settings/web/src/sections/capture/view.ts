@@ -1,6 +1,6 @@
 import { html, nothing } from "lit";
 import { phases, purposes } from "./api";
-import { targets } from "./archive-draft";
+import { ruleFor, targets } from "./archive-draft";
 import { archiveEditor, archiveTargets } from "./archive-editor";
 import { archivePicker } from "./archive-picker";
 import { archiveSummary } from "./archive-review";
@@ -126,6 +126,9 @@ export function back(page: Screen, show: View["show"]) {
     case "edit":
       return show({ kind: "home" }, page.draft.trigger);
     case "review":
+      if (page.editor.kind === "archive" && !ruleFor(page.edit, page.editor.target)) {
+        return show(page.editor, "off");
+      }
       return show(page.editor, "review");
     case "phase":
       return show({ kind: "edit", draft: page.draft }, page.phase);

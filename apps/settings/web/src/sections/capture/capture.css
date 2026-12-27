@@ -1,3 +1,8 @@
+settings-capture .settings-page-heading-row:has(> .help-learn) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+
 settings-page .settings-page-capture-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

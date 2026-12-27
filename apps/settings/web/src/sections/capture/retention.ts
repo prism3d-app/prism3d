@@ -118,13 +118,18 @@ export function bufferError(bounds: BufferBounds, options: RetentionOptions): Re
   return null;
 }
 
+function withinLimits({ graph, pre_event }: RetentionRule, options: RetentionOptions) {
+  if (graph && (graph.tiers.length > options.max_tiers || graphError(graph, options))) return false;
+  return !pre_event || !bufferError(pre_event, options);
+}
+
 export function validRetention(edit: Edit, options: RetentionOptions) {
   const profiles = new Set(edit.profiles.map(({ id }) => id));
   const seen = new Set<string>();
-  for (const { graph, pre_event, target } of edit.retention) {
+  for (const rule of edit.retention) {
+    const { target } = rule;
     if (target !== "workshop" && "profile" in target && !profiles.has(target.profile)) return false;
-    if (graph && (graph.tiers.length > options.max_tiers || graphError(graph, options))) return false;
-    if (pre_event && bufferError(pre_event, options)) return false;
+    if (!withinLimits(rule, options)) return false;
     seen.add(targetKey(target));
   }
   return seen.size === edit.retention.length;

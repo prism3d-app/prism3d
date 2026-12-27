@@ -1,6 +1,6 @@
 import { html, nothing } from "lit";
 import type { Edit } from "./api";
-import { type ArchiveEditor, permitted } from "./archive-draft";
+import { type ArchiveEditor, permitted, ruleFor } from "./archive-draft";
 import { archiveReading } from "./archive-picker";
 import { type ArchiveRule, outcomes } from "./archives";
 import { targetLabel } from "./channels";
@@ -19,7 +19,7 @@ function summary(page: ArchiveEditor, rule: ArchiveRule, title: string) {
 
 export function archiveSummary(page: ArchiveEditor, edit: Edit, preview: Preview) {
   const key = targetKey(page.target);
-  const next = edit.archives?.find((rule) => targetKey(rule.target) === key);
+  const next = ruleFor(edit, page.target);
   const assigned = preview.archives?.assigned_after.some((target) => targetKey(target) === key);
   return html`<h3 class="settings-page-card-title">${targetLabel(page.target)}</h3>
     ${page.previous ? summary(page, page.previous, "Previous archive rule") : nothing}

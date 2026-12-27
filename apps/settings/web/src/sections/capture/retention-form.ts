@@ -135,16 +135,22 @@ function sameGraph(a: Graph | undefined, b: Graph | undefined) {
 }
 
 export function changes(draft: Draft, form: Form, custom: boolean, options: RetentionOptions) {
-  const { base, id } = draft;
-  const previous = lookup(base, id);
-  const graph = form.kind === "graph" ? (custom ? graphValue(form) : undefined) : previous?.graph;
-  const bounds = form.kind === "pre_event" ? (custom ? bufferValue(form) : undefined) : previous?.pre_event;
-  const error = (graph && graphError(graph, options)) || (bounds && bufferError(bounds, options));
-  const unchanged =
-    sameGraph(graph, previous?.graph) &&
-    bounds?.seconds === previous?.pre_event?.seconds &&
-    bounds?.max_records === previous?.pre_event?.max_records;
-  return { unchanged, error, retention: () => replace(draft, previous, graph, bounds) };
+  const previous = lookup(draft.base, draft.id);
+  if (form.kind === "graph") {
+    const graph = custom ? graphValue(form) : undefined;
+    return {
+      unchanged: sameGraph(graph, previous?.graph),
+      error: graph && graphError(graph, options),
+      retention: () => replace(draft, previous, graph, previous?.pre_event),
+    };
+  }
+  const bounds = custom ? bufferValue(form) : undefined;
+  const saved = previous?.pre_event;
+  return {
+    unchanged: bounds?.seconds === saved?.seconds && bounds?.max_records === saved?.max_records,
+    error: bounds && bufferError(bounds, options),
+    retention: () => replace(draft, previous, previous?.graph, bounds),
+  };
 }
 
 function replace(draft: Draft, previous?: RetentionRule, graph?: Graph, bounds?: BufferBounds) {

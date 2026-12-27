@@ -171,8 +171,8 @@ test("cancel a picker, a target and a review without changing the profile or sav
   await select("Cancel", "Turn off archives");
   const apply = await screen.findByRole("button", { name: "Apply change" });
   fireEvent.keyDown(apply, { key: "Escape" });
-  const review = await screen.findByRole("button", { name: "Review limits" });
-  expect(document.activeElement).toBe(review);
+  const off = await screen.findByRole("button", { name: "Turn off archives" });
+  expect(document.activeElement === off).toBe(true);
   await click("Cancel");
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Machine atlas" }));
   expect(saves()).toEqual([]);

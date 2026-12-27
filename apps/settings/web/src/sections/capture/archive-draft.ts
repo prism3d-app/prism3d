@@ -66,8 +66,12 @@ export function targets({ draft, options }: ArchiveContext) {
   return [...available.values()];
 }
 
+export function ruleFor(edit: Edit, target: Target) {
+  return edit.archives?.find((rule) => targetKey(rule.target) === targetKey(target));
+}
+
 export function startArchive({ draft, options }: ArchiveContext, target: Target): ArchiveEditor {
-  const previous = draft.base.archives?.find((rule) => targetKey(rule.target) === targetKey(target));
+  const previous = ruleFor(draft.base, target);
   return {
     kind: "archive",
     draft,
@@ -117,18 +121,15 @@ function validReadings(editor: ArchiveEditor) {
   return channels.length > 0 && channels.length <= editor.options.max_channels;
 }
 
-export function archiveEdit(editor: ArchiveEditor, remove: boolean): Edit | keyof typeof errors {
-  const { draft, options, target, previous, limits } = editor;
-  const edit = proposal(draft);
-  const current = edit.archives ?? [];
-  if (remove) return { ...edit, archives: current.filter((row) => row !== previous) };
+function archiveChoice(editor: ArchiveEditor): ArchiveRule | keyof typeof errors {
+  const { draft, options, target, limits } = editor;
   if (!limits.outcomes.length) return "outcomes";
   if (!validReadings(editor)) return "channels";
   const choice = permitted(options, limits.policy);
   if (!choice) return "policy";
   if (!limits.indefinite && !within(limits.days, options.max_retention_days)) return "days";
   if (!within(limits.count, options.max_records)) return "count";
-  const rule: ArchiveRule = {
+  return {
     profile: draft.id,
     target,
     channels: limits.channels,
@@ -137,33 +138,51 @@ export function archiveEdit(editor: ArchiveEditor, remove: boolean): Edit | keyo
     max_records: Number(limits.count),
     retention_days: limits.indefinite ? null : Number(limits.days),
   };
+}
+
+export function archiveEdit(editor: ArchiveEditor, remove: boolean): Edit | keyof typeof errors {
+  const { draft, previous } = editor;
+  const edit = proposal(draft);
+  const current = edit.archives ?? [];
+  if (remove) return { ...edit, archives: current.filter((row) => row !== previous) };
+  const rule = archiveChoice(editor);
+  if (typeof rule === "string") return rule;
   return {
     ...edit,
     archives: previous ? current.map((item) => (item === previous ? rule : item)) : [...current, rule],
   };
 }
 
-function sameRules(left: readonly ArchiveRule[], right: readonly ArchiveRule[]) {
+function sameReadings(left: readonly Reading[], right: readonly Reading[]) {
   return (
     left.length === right.length &&
-    left.every((a, i) => {
-      const b = right[i];
-      return (
-        b &&
-        a.profile === b.profile &&
-        targetKey(a.target) === targetKey(b.target) &&
-        samePolicy(a.policy, b.policy) &&
-        a.retention_days === b.retention_days &&
-        a.max_records === b.max_records &&
-        a.outcomes.join() === b.outcomes.join() &&
-        a.channels.length === b.channels.length &&
-        a.channels.every((channel, i) => {
-          const other = b.channels[i];
-          return other && readingKey(channel) === readingKey(other);
-        })
-      );
+    left.every((channel, i) => {
+      const other = right[i];
+      return other && readingKey(channel) === readingKey(other);
     })
   );
+}
+
+function sameRule(a: ArchiveRule, b: ArchiveRule | undefined) {
+  return (
+    b &&
+    a.profile === b.profile &&
+    targetKey(a.target) === targetKey(b.target) &&
+    samePolicy(a.policy, b.policy) &&
+    a.retention_days === b.retention_days &&
+    a.max_records === b.max_records &&
+    a.outcomes.join() === b.outcomes.join() &&
+    sameReadings(a.channels, b.channels)
+  );
+}
+
+function sameRules(left: readonly ArchiveRule[], right: readonly ArchiveRule[]) {
+  return left.length === right.length && left.every((rule, i) => sameRule(rule, right[i]));
+}
+
+export function unchangedArchive(editor: ArchiveEditor) {
+  const rule = archiveChoice(editor);
+  return typeof rule !== "string" && !!sameRule(rule, editor.previous);
 }
 
 // A changed rule needs the owner's acknowledgement even if sampling stays unchanged.

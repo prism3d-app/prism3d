@@ -8,6 +8,7 @@ import {
   permitted,
   startArchive,
   targets,
+  unchangedArchive,
 } from "./archive-draft";
 import { outcomes } from "./archives";
 import { targetLabel } from "./channels";
@@ -86,7 +87,7 @@ function selectors(view: View, page: ArchiveEditor) {
     ${row(view, "channels", "Selected readings", `${limits.channels.length} selected`, pick("channels"))}
     ${row(view, "policy", "Storage policy", choice?.name ?? "Choose a policy", pick("policy"))}
     ${
-      !choice && (limits.policy || !options.policies.length)
+      !choice && !page.error && (limits.policy || !options.policies.length)
         ? html`<p class="banner" role="alert" data-code="policy">Policy unavailable. No other policy was substituted.
         ${options.policies.length ? "Choose again." : "An approved Storage policy is required."}</p>`
         : nothing
@@ -116,7 +117,7 @@ export function archiveEditor(view: View, page: ArchiveEditor) {
     ${numberField(view, page, "count", "Maximum readings per session")}
     <p class="quiet">Up to ${options.max_retention_days} days after the session ends and ${options.max_records} readings per session, including any pre-event readings.</p>
     <div class="settings-page-capture-actions">
-      ${action("Review limits", "review", () => review(false), true)}
+      ${action("Review limits", "review", () => review(false), true, unchangedArchive(page))}
       ${page.previous ? action("Turn off archives", "off", () => review(true)) : nothing}
       ${action("Cancel", "cancel", view.back)}
     </div>

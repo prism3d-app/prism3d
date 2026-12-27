@@ -97,6 +97,19 @@ function outcome(value: unknown): value is Outcome {
   return label(value) && Object.hasOwn(outcomes, value);
 }
 
+function eligibleOutcomes(owner: Target, values: unknown) {
+  return (
+    listOf(values, outcome) &&
+    values.length > 0 &&
+    new Set(values).size === values.length &&
+    ("machine" in owner || !values.includes("failed"))
+  );
+}
+
+function selected(owner: Target, channels: unknown) {
+  return listOf(channels, reading) && channels.length > 0 && channels.every((item) => applicable(owner, item));
+}
+
 export function archiveRule(value: unknown): value is ArchiveRule {
   if (!record(value)) return false;
   const { profile, target: owner, channels, outcomes, policy: ref, max_records, retention_days } = value;
@@ -106,9 +119,7 @@ export function archiveRule(value: unknown): value is ArchiveRule {
     policy(ref) &&
     positive(max_records) &&
     (retention_days === null || positive(retention_days)) &&
-    listOf(channels, reading) &&
-    channels.length > 0 &&
-    listOf(outcomes, outcome) &&
-    outcomes.length > 0
+    selected(owner, channels) &&
+    eligibleOutcomes(owner, outcomes)
   );
 }

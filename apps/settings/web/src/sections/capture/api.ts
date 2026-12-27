@@ -70,28 +70,40 @@ function seriesOverride(v: unknown): v is Edit["series"][number] {
   return record(v) && series(v["series"]) && listOf(v["schedule"], cell);
 }
 
-// Validate in place: a replacement must include extensions owned by other panels.
-function editable(v: unknown): v is Edit {
+function samplingSettings(v: Record<string, unknown>) {
   return (
-    record(v) &&
-    label(v["revision"]) &&
     listOf(v["workshop"], cell) &&
     listOf(v["profiles"], profile) &&
-    listOf(v["retention"], retentionRule) &&
-    (v["archives"] === undefined || listOf(v["archives"], archiveRule)) &&
     assignments(v["assignments"]) &&
     listOf(v["devices"], deviceOverride) &&
     listOf(v["series"], seriesOverride)
   );
 }
 
-function valid(v: unknown): v is Capture {
+// Validate in place: a replacement must include settings owned by other panels.
+function editable(v: unknown): v is Edit {
   return (
     record(v) &&
+    label(v["revision"]) &&
+    samplingSettings(v) &&
+    listOf(v["retention"], retentionRule) &&
+    (v["archives"] === undefined || listOf(v["archives"], archiveRule))
+  );
+}
+
+function validOptions(v: Record<string, unknown>) {
+  return (
     editable(v["edit"]) &&
     retentionOptions(v["retention_options"]) &&
     validRetention(v["edit"], v["retention_options"]) &&
-    (v["archive_options"] === undefined || archiveOptions(v["archive_options"])) &&
+    (v["archive_options"] === undefined || archiveOptions(v["archive_options"]))
+  );
+}
+
+function valid(v: unknown): v is Capture {
+  return (
+    record(v) &&
+    validOptions(v) &&
     listOf(v["phases"], phase) &&
     listOf(v["purposes"], purpose) &&
     listOf(v["presets"], schedule) &&
