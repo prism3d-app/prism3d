@@ -2,11 +2,14 @@
 //! and new inputs here, before dispatch to any optional recording sink.
 
 pub(crate) mod admin;
+pub(crate) mod choices;
+mod configured;
 mod recorder;
 mod sessions;
 mod stream;
 
-pub use admin::administration;
+pub use admin::{administration, archive_administration};
+pub use configured::ArchiveStart;
 pub(crate) use recorder::Recovered;
 pub use recorder::{CaptureError, Receipt, Recorder};
 pub use sessions::{ArchivePolicy, Provisional, Sealed};
@@ -19,7 +22,7 @@ use prism3d_contracts::{
     observations::{
         capture_v1::{
             Change, Configuration, Consumer, Impact, PHASES, PURPOSES, Phase, PolicyError, Purpose,
-            Revision, RuleImpact, RuleInput, Sampling, Settings,
+            Revision, RuleImpact, RuleInput, Sampling, Settings, archives::Rule,
         },
         measurements_v1::{Observation, ProducerGrant, Series, WriteError, bind_producer},
     },
@@ -33,6 +36,7 @@ use stream::Stream;
 /// the registry, buffer or control clock. A new handle starts with capture off.
 pub struct Capture {
     identity: Arc<dyn Identity>,
+    archives: Vec<choices::SavedRule>,
     settings: Settings,
     applied_at: Option<DateTime<Utc>>,
     streams: HashMap<Series, Stream>,
@@ -45,6 +49,7 @@ impl Capture {
     pub fn new(identity: Arc<dyn Identity>, buffer_limit: NonZeroU16) -> Self {
         Self {
             identity,
+            archives: Vec::new(),
             settings: Settings {
                 revision: Uuid::new_v4().into(),
                 configuration: Configuration::default(),
@@ -79,11 +84,15 @@ impl Capture {
         edit: &Settings,
     ) -> Result<Vec<Impact>, PolicyError> {
         self.identity.authorize(caller, Action::Administer).await?;
-        self.preview_edit(edit)
+        self.preview_edit(edit, None)
     }
 
-    fn preview_edit(&self, edit: &Settings) -> Result<Vec<Impact>, PolicyError> {
-        self.validate(edit)?;
+    fn preview_edit(
+        &self,
+        edit: &Settings,
+        archives: Option<&[Rule]>,
+    ) -> Result<Vec<Impact>, PolicyError> {
+        self.validate(edit, archives)?;
         let mut impacts = Vec::new();
         for (&series, stream) in &self.streams {
             let changes = changes(
@@ -115,7 +124,7 @@ impl Capture {
         at: DateTime<Utc>,
     ) -> Result<Revision, PolicyError> {
         self.identity.authorize(caller, Action::Administer).await?;
-        self.validate(&edit)?;
+        self.validate(&edit, None)?;
         self.install(edit, at)
     }
 
@@ -133,11 +142,12 @@ impl Capture {
         Ok(self.advance())
     }
 
-    fn validate(&self, edit: &Settings) -> Result<(), PolicyError> {
+    fn validate(&self, edit: &Settings, archives: Option<&[Rule]>) -> Result<(), PolicyError> {
         if self.settings.revision != edit.revision {
             return Err(PolicyError::Conflict);
         }
-        validate_configuration(&edit.configuration)
+        validate_configuration(&edit.configuration)?;
+        self.validate_archives(&edit.configuration, archives)
     }
 
     fn advance(&mut self) -> Revision {

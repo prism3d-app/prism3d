@@ -12,6 +12,8 @@ export interface SettingsContext {
   readonly installed: readonly InstalledSettingsOwner[];
   readonly ingressPath: string;
   readonly standaloneFilament: boolean;
+  /** Supplied only when the release mounts Host's capture administration routes. */
+  readonly capture?: boolean;
   readonly climate: boolean;
   readonly invoiceAi: boolean;
 }

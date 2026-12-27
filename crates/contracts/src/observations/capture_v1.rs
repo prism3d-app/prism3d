@@ -1,5 +1,7 @@
 //! Capture choices for normalized measurements, never a polling or control request.
 
+pub mod archives;
+
 use std::{
     collections::{BTreeMap, HashMap},
     num::NonZeroU32,
@@ -17,6 +19,7 @@ pub const VERSION: u16 = 1;
 
 uuid_id!(
     /// Identifies a reusable capture profile, independent of its display name.
+    #[derive(serde::Serialize, serde::Deserialize)]
     ProfileId
 );
 uuid_id!(

@@ -3,6 +3,7 @@
 
 use std::num::NonZeroU32;
 
+use super::SavedRule;
 use prism3d_contracts::observations::{
     capture_v1::{Configuration, Device, Phase, Profile, Purpose, Sampling, Schedule},
     measurements_v1::{Capability, Series},
@@ -19,6 +20,8 @@ enum Document {
         assignments: Vec<(DeviceKey, Uuid)>,
         devices: Vec<(DeviceKey, Vec<Cell>)>,
         series: Vec<SeriesOverride>,
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        archives: Vec<SavedRule>,
     },
 }
 
@@ -106,9 +109,13 @@ fn cells(schedule: &Schedule) -> Vec<Cell> {
         .collect()
 }
 
-pub(super) fn encode(config: &Configuration) -> Result<String, sqlx::Error> {
+pub(super) fn encode(
+    config: &Configuration,
+    archives: &[SavedRule],
+) -> Result<String, sqlx::Error> {
     let document = Document::V1 {
         workshop: cells(&config.workshop),
+        archives: archives.to_vec(),
         profiles: config
             .profiles
             .iter()
@@ -159,13 +166,14 @@ fn schedule(cells: Vec<Cell>) -> Result<Schedule, sqlx::Error> {
     Ok(schedule)
 }
 
-pub(super) fn decode(text: &str) -> Result<Configuration, sqlx::Error> {
+pub(super) fn decode(text: &str) -> Result<(Configuration, Vec<SavedRule>), sqlx::Error> {
     let Document::V1 {
         workshop,
         profiles,
         assignments,
         devices,
         series,
+        archives,
     } = serde_json::from_str(text).map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
     let mut config = Configuration {
         workshop: schedule(workshop)?,
@@ -200,8 +208,9 @@ pub(super) fn decode(text: &str) -> Result<Configuration, sqlx::Error> {
         check_unique(config.series.insert(key, schedule(cells)?))?;
     }
     crate::capture::validate_configuration(&config)
+        .and_then(|()| crate::capture::choices::validate(&config, archives.iter().map(|s| &s.rule)))
         .map_err(|error| sqlx::Error::Decode(Box::new(error)))?;
-    Ok(config)
+    Ok((config, archives))
 }
 
 #[cfg(test)]
@@ -258,9 +267,12 @@ mod tests {
             )]
             .into(),
         };
-        assert_eq!(decode(&document().to_string()).unwrap(), config);
         assert_eq!(
-            serde_json::from_str::<Value>(&encode(&config).unwrap()).unwrap(),
+            decode(&document().to_string()).unwrap(),
+            (config.clone(), vec![])
+        );
+        assert_eq!(
+            serde_json::from_str::<Value>(&encode(&config, &[]).unwrap()).unwrap(),
             document()
         );
     }
@@ -268,12 +280,15 @@ mod tests {
     #[test]
     fn an_empty_policy_round_trips_without_inventing_defaults() {
         let empty = Configuration::default();
-        assert_eq!(decode(&encode(&empty).unwrap()).unwrap(), empty);
+        assert_eq!(
+            decode(&encode(&empty, &[]).unwrap()).unwrap(),
+            (empty, vec![])
+        );
     }
 
     #[test]
     fn a_device_override_stays_with_its_source_generation() {
-        let mut config = decode(&document().to_string()).unwrap();
+        let (mut config, rules) = decode(&document().to_string()).unwrap();
         let device = Device {
             source: Uuid::from_u128(1).into(),
             generation: Uuid::from_u128(6).into(),
@@ -281,7 +296,10 @@ mod tests {
         };
         let schedule = [((Phase::Pause, Purpose::History), Sampling::Off)].into();
         config.devices.insert(device, schedule);
-        assert_eq!(decode(&encode(&config).unwrap()).unwrap(), config);
+        assert_eq!(
+            decode(&encode(&config, &rules).unwrap()).unwrap(),
+            (config, rules)
+        );
     }
 
     #[test]

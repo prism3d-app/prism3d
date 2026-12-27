@@ -25,6 +25,8 @@ mod device_measurement;
 pub mod esphome;
 pub mod events;
 mod identity;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod matter;
 pub mod mqtt;
 pub mod notifications;
 mod pages;

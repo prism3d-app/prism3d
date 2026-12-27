@@ -9,9 +9,11 @@ use prism3d_contracts::{
     observations::{
         capture_v1::{
             Consumer, PURPOSES, Phase, PolicyError, Purpose, Revision, Sampling, Settings,
+            archives::Rule,
         },
         measurements_v1::{Observation, ProducerGrant, ReadError, Series, WriteError},
     },
+    storage::objects_v1::policies::Catalog,
 };
 use tokio::sync::broadcast;
 
@@ -47,6 +49,7 @@ pub enum CaptureError {
 /// Installation-local policy and producer grants. Never distribute this
 /// handle to an individual producer or an untrusted settings client.
 pub struct Recorder {
+    pub(super) catalog: Option<Arc<dyn Catalog>>,
     pub(super) capture: Capture,
     pub(super) store: Store,
     pub(super) epoch: Epoch,
@@ -76,10 +79,12 @@ impl Observations {
             ReadError::Unavailable
         })?;
         let mut capture = Capture::new(identity, buffer_limit);
+        capture.archives = saved.archives;
         capture.settings.configuration = saved.configuration;
         capture.applied_at = saved.applied;
         Ok(Recorder {
             capture,
+            catalog: self.catalog.clone(),
             store: self.store.clone(),
             epoch: saved.epoch,
             pending: None,
@@ -94,6 +99,7 @@ impl Capture {
     fn staged(&self) -> Self {
         Self {
             identity: self.identity.clone(),
+            archives: self.archives.clone(),
             settings: self.settings.clone(),
             applied_at: self.applied_at,
             streams: self.streams.clone(),
@@ -158,6 +164,7 @@ impl Recorder {
             Recovery::Reload(saved) => {
                 self.capture =
                     Capture::new(self.capture.identity.clone(), self.capture.buffer_limit);
+                self.capture.archives = saved.archives;
                 self.capture.settings.configuration = saved.configuration;
                 self.capture.applied_at = saved.applied;
                 self.epoch = saved.epoch;
@@ -197,8 +204,8 @@ impl Recorder {
         at: DateTime<Utc>,
         recheck: impl Future<Output = Result<(), PolicyError>> + Send,
     ) -> Result<Revision, CaptureError> {
-        self.capture.validate(&edit)?;
-        self.commit_edit(edit, at, recheck).await
+        self.capture.validate(&edit, None)?;
+        self.commit_edit(edit, None, at, recheck).await
     }
 
     // Both the trusted installation and Settings validate under exclusive
@@ -206,17 +213,23 @@ impl Recorder {
     pub(super) async fn commit_edit(
         &mut self,
         edit: Settings,
+        archives: Option<Vec<Rule>>,
         at: DateTime<Utc>,
         recheck: impl Future<Output = Result<(), PolicyError>> + Send,
     ) -> Result<Revision, CaptureError> {
         let mut proposed = self.capture.staged();
+        proposed.install_rules(archives, &edit.configuration, at);
         let revision = proposed.install(edit, at)?;
         let windows: Vec<_> = proposed
             .streams
             .iter()
             .map(|(&series, stream)| proposed.window(series, stream.phase, at))
             .collect();
-        let edit = Some((&proposed.settings.configuration, at));
+        let edit = Some((
+            &proposed.settings.configuration,
+            proposed.archives.as_slice(),
+            at,
+        ));
         let staged = self
             .store
             .stage_control(self.epoch, edit, &windows)

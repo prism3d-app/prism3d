@@ -21,9 +21,12 @@ use super::{ArchiveError, ChunkError, ChunkKey, MAX_BYTES, wire};
 // 4096 ten-minute frames allow over a week at four concurrent series.
 pub(crate) const MAX_ENTRIES: usize = 4096;
 
-/// A terminal outcome selected by the capture policy, not upload status.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
-pub enum Outcome {
+pub use prism3d_contracts::observations::capture_v1::archives::Outcome;
+
+// Published plan v1 predates the Settings spelling of these outcomes.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Outcome")]
+enum StoredOutcome {
     Succeeded,
     Failed,
     Interrupted,
@@ -252,6 +255,7 @@ impl Frame {
 #[serde(deny_unknown_fields)]
 pub struct Plan {
     pub session: Session,
+    #[serde(with = "StoredOutcome")]
     pub outcome: Outcome,
     /// Frozen at seal time. Older selections have no automatic expiry.
     #[serde(default, skip_serializing_if = "Option::is_none")]

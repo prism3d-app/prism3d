@@ -16,6 +16,7 @@ use prism3d_contracts::{
         measurements_v1::{ResourceOwner, bind_reader},
     },
     snapshots_v1::History,
+    storage::objects_v1::policies::Catalog,
 };
 use prism3d_observations::{GraphPolicy, Observations, PrinterHistory};
 use sqlx::{ConnectOptions, sqlite::SqliteConnectOptions};
@@ -66,6 +67,7 @@ pub(super) struct Workshop {
     pub app: common::App,
     pub owner: Arc<Observations>,
     pub history: Arc<PrinterHistory>,
+    pub editor: Caller,
     pub db: common::Database,
     storage: Storage,
     schedule: Schedule,
@@ -75,35 +77,50 @@ impl Workshop {
     pub async fn new() -> Self {
         // Count only changes during printing, regardless of how many polls
         // the session needs. All capture purposes are off while paused.
-        Self::start(Schedule::from([(
-            (Phase::Print, Purpose::History),
-            Sampling::OnChange,
-        )]))
+        Self::start(
+            Schedule::from([((Phase::Print, Purpose::History), Sampling::OnChange)]),
+            None,
+        )
         .await
     }
 
     pub async fn archiving() -> Self {
-        Self::start(Schedule::from([
-            ((Phase::Print, Purpose::Archive), Sampling::OnChange),
-            ((Phase::Print, Purpose::History), Sampling::OnChange),
-            ((Phase::Print, Purpose::PreEvent), Sampling::OnChange),
-            ((Phase::Idle, Purpose::History), Sampling::OnChange),
-        ]))
+        Self::archiving_with(None).await
+    }
+
+    pub async fn archiving_with(catalog: Option<Arc<dyn Catalog>>) -> Self {
+        Self::start(
+            Schedule::from([
+                ((Phase::Print, Purpose::Archive), Sampling::OnChange),
+                ((Phase::Print, Purpose::History), Sampling::OnChange),
+                ((Phase::Print, Purpose::PreEvent), Sampling::OnChange),
+                ((Phase::Idle, Purpose::History), Sampling::OnChange),
+            ]),
+            catalog,
+        )
         .await
     }
 
-    async fn start(schedule: Schedule) -> Self {
+    async fn start(schedule: Schedule, catalog: Option<Arc<dyn Catalog>>) -> Self {
         let db = common::database().await;
         let storage = match db.pool.engine() {
             Engine::Sqlite => Storage::Sqlite(tempfile::tempdir().unwrap()),
             Engine::Postgres => Storage::Postgres(test_support::postgres().await),
         };
-        let owner = storage.open().await;
-        let (app, history) = serve(&db, &owner, Startup::Fresh, &schedule).await;
+        let mut owner = storage.open().await;
+        if let Some(catalog) = catalog {
+            owner = Arc::new(
+                Arc::into_inner(owner)
+                    .unwrap()
+                    .with_archive_policies(catalog),
+            );
+        }
+        let (app, history, editor) = serve(&db, &owner, Startup::Fresh, &schedule).await;
         Self {
             app,
             owner,
             history,
+            editor,
             db,
             storage,
             schedule,
@@ -117,7 +134,7 @@ impl Workshop {
     /// Reopen both services after the test has stopped the previous sessions.
     pub async fn restart(&mut self) {
         self.owner = self.reopen().await;
-        (self.app, self.history) =
+        (self.app, self.history, self.editor) =
             serve(&self.db, &self.owner, Startup::Restart, &self.schedule).await;
         self.app.state.printer.resume().await.unwrap();
     }
@@ -150,7 +167,7 @@ async fn serve(
     owner: &Arc<Observations>,
     startup: Startup,
     schedule: &Schedule,
-) -> (common::App, Arc<PrinterHistory>) {
+) -> (common::App, Arc<PrinterHistory>, Caller) {
     let (host, audience) = bind_caller_audience();
     let admin = host.issue(ProfileId::from(Uuid::from_u128(3)));
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
@@ -172,5 +189,5 @@ async fn serve(
         sessions: Sessions::new(Duration::from_millis(50)).with_history(issuer, port.clone()),
         ..Default::default()
     };
-    (common::serve_with(db, options).await, port)
+    (common::serve_with(db, options).await, port, admin)
 }

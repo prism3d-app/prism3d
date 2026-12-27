@@ -8,7 +8,10 @@ use std::{
 };
 
 use prism3d_contracts::observations::{
-    capture_v1::{Configuration, Device, Phase, Profile, Purpose, Sampling, Schedule, Settings},
+    capture_v1::{
+        Configuration, Device, Phase, Profile, Purpose, Sampling, Schedule, Settings,
+        archives::{self, Rule},
+    },
     measurements_v1::{Capability, Series},
 };
 use serde::{Deserialize, Serialize};
@@ -25,6 +28,17 @@ pub(super) struct Edit {
     assignments: Vec<Assignment>,
     devices: Vec<DeviceOverride>,
     series: Vec<SeriesOverride>,
+    #[serde(
+        default,
+        deserialize_with = "archive_rules",
+        skip_serializing_if = "Option::is_none"
+    )]
+    archives: Option<Vec<Rule>>,
+}
+
+// Omission is the old editor. Explicit null is not an instruction to clear.
+fn archive_rules<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Vec<Rule>>, D::Error> {
+    Vec::deserialize(d).map(Some)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -197,7 +211,7 @@ fn insert<K: Eq + Hash, V>(map: &mut HashMap<K, V>, key: K, value: V) -> Result<
     Ok(())
 }
 
-impl TryFrom<Edit> for Settings {
+impl TryFrom<Edit> for archives::Edit {
     type Error = Failure;
 
     fn try_from(edit: Edit) -> Result<Self, Self::Error> {
@@ -234,17 +248,21 @@ impl TryFrom<Edit> for Settings {
             )?;
         }
         Ok(Self {
-            revision: edit.revision.into(),
-            configuration: config,
+            settings: Settings {
+                revision: edit.revision.into(),
+                configuration: config,
+            },
+            archives: edit.archives,
         })
     }
 }
 
-impl From<Settings> for Edit {
-    fn from(settings: Settings) -> Self {
+impl Edit {
+    pub(super) fn new(settings: Settings, archives: Vec<Rule>) -> Self {
         let config = settings.configuration;
         Self {
             revision: settings.revision.into(),
+            archives: (!archives.is_empty()).then_some(archives),
             workshop: cells(config.workshop),
             profiles: config
                 .profiles

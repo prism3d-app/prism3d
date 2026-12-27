@@ -18,7 +18,7 @@ use super::{
 };
 use crate::{
     GraphBinding,
-    capture::{Receipt, Selection},
+    capture::{Receipt, Selection, choices::SavedRule},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -55,6 +55,7 @@ pub(crate) enum Recovery {
 pub(crate) struct Saved {
     pub epoch: Epoch,
     pub configuration: Configuration,
+    pub archives: Vec<SavedRule>,
     pub applied: Option<DateTime<Utc>>,
 }
 
@@ -76,8 +77,8 @@ struct Policy {
 
 impl Policy {
     fn decode(self) -> Result<Saved, sqlx::Error> {
-        let (configuration, applied) = match self.configuration {
-            None => (Configuration::default(), None),
+        let ((configuration, archives), applied) = match self.configuration {
+            None => (Default::default(), None),
             Some(text) => {
                 let at = self
                     .applied_seconds
@@ -90,15 +91,18 @@ impl Policy {
         Ok(Saved {
             epoch: Epoch(self.epoch),
             configuration,
+            archives,
             applied,
         })
     }
 }
 
+type Edit<'a> = (&'a Configuration, &'a [SavedRule], DateTime<Utc>);
+
 async fn claim(
     tx: &mut Transaction,
     expected: Epoch,
-    edit: Option<(&Configuration, DateTime<Utc>)>,
+    edit: Option<Edit<'_>>,
 ) -> Result<Epoch, Error> {
     let next = expected.0.checked_add(1).ok_or(WriteError::Unavailable)?;
     let mut update = Query::update();
@@ -107,9 +111,9 @@ async fn claim(
         .value("epoch", next)
         .and_where(Expr::col("singleton").eq(1))
         .and_where(Expr::col("epoch").eq(expected.0));
-    if let Some((config, at)) = edit {
+    if let Some((config, archives, at)) = edit {
         update
-            .value("configuration", codec::encode(config)?)
+            .value("configuration", codec::encode(config, archives)?)
             .value("applied_seconds", at.timestamp())
             .value("applied_nanos", i64::from(at.timestamp_subsec_nanos()));
     }
@@ -185,7 +189,7 @@ impl Store {
     pub(crate) async fn stage_control(
         &self,
         expected: Epoch,
-        edit: Option<(&Configuration, DateTime<Utc>)>,
+        edit: Option<Edit<'_>>,
         windows: &[Window],
     ) -> Result<Staged, Error> {
         let mut tx = self.begin(Mode::Write).await?;

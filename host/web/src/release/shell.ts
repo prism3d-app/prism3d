@@ -8,6 +8,7 @@ import { showAccessFailure } from "./access-failure";
 import { placePublished, releaseRuntime } from "./document";
 import { LastPages, whenMissing } from "./last-pages";
 import { ShellNotice } from "./notice";
+import { showOpenWork } from "./open-work";
 import { configurePage, followsAddress, pageTitle, takeFocus } from "./page";
 import { opensHere, type ReleaseRoute, releasePath, releaseRoute, requiresProfile } from "./routes";
 import { ScrollMemory } from "./scroll-memory";
@@ -89,6 +90,7 @@ class ReleaseShell {
   }
 
   view(runtime: BrowserRuntime) {
+    showOpenWork(this.#frame, runtime.openWork, this.#manifest, this.#listeners.signal);
     return {
       show: (access: Access) => this.#show(access, runtime),
       failed: (status: FailureStatus, retry: () => void) => this.#failed(status, retry, runtime),
