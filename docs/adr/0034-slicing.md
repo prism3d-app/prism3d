@@ -47,11 +47,13 @@ Slicer is not offered at phone screen size.
 
 ### The plate editor
 
-Both ways of slicing use one plate editor and one toolpath preview, and both run in the browser. The editor aims to match desktop slicers, including painting, modifiers, variable layer height, 3D text and cutting. A person does not need a desktop slicer to prepare a plate.
+Both ways of slicing use one plate editor and one toolpath preview, and both run in the browser. The editor aims to match desktop slicers, including painting, modifiers, variable layer height, 3D text and cutting. A person does not need a desktop slicer to prepare a plate. Where no decision or design says otherwise, editing behaves as it does in desktop slicers.
 
-Editing never changes the original file. An edited plate is saved as its own [derived revision](0023-project-app.md).
+The slicer edits files in Library. Save writes the whole file, with every plate, as a new [revision](0023-project-app.md). Earlier revisions do not change.
 
-Keep what a 3MF already contains. When the chosen slicer cannot use something, say so. Offer a tool only for slicers where a test shows its result in the toolpath.
+A file opened from the person's device is copied into the browser. Save adds that copy to Library, in a project the person chooses or names. There is no link to the file on the device. Until then, unsaved work stays in that browser and is deleted 24 hours after the last change. Tell the person so.
+
+When the editor does not support something in a 3MF, list it on opening. Save removes it from the new revision and names it first. When the chosen slicer cannot use something the editor does support, say so and keep it in the file. Offer a tool only for slicers where a test shows its result in the toolpath.
 
 ### Slicing on the server
 
@@ -95,8 +97,11 @@ A saved plate and a slice record each plugin and its version. A plate whose plug
 
 ### Confirmation
 
-- A test moves a part in the editor and finds it in the new position in the sliced toolpath, with the original file unchanged.
+- A test moves a part in the editor and finds it in the new position in the sliced toolpath, with the earlier revision unchanged.
 - A test slices for a printer other than the one saved in the 3MF and shows that the output is for the chosen printer.
+- A test edits two plates and finds both changes in one saved revision.
+- A test opens a file from the device and shows that nothing is uploaded before Save, and that unsaved work is gone after 24 hours.
+- A test saves a 3MF with an unsupported feature and shows that the person is told before it is removed.
 - A test slices with no printer and no filament inventory.
 - A test makes a browser slice fail and shows that no model is uploaded.
 - A test converts a profile with a setting we do not support and shows that the person is told.
