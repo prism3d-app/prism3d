@@ -181,8 +181,8 @@ macro_rules! legacy_archives {
         seed!($pool);
         for (n, expired) in [(10, false), (20, true)] {
             let id = Uuid::from_u128(n);
-            let encoded = serde_json::to_string(&archives::scheduled(id, None)).unwrap();
-            assert!(!encoded.contains("expires_at"));
+            let mut plan = serde_json::to_value(archives::scheduled(id, None)).unwrap();
+            plan.as_object_mut().unwrap().remove("expires_at");
             let objects = [Uuid::from_u128(n + 1), Uuid::from_u128(n + 2)];
             sqlx::query(
                 "insert into observation_archives (id, kind, session_id, version, plan, objects, expired)
@@ -190,7 +190,7 @@ macro_rules! legacy_archives {
             )
             .bind(id)
             .bind(id)
-            .bind(encoded)
+            .bind(serde_json::to_string(&plan).unwrap())
             .bind(serde_json::to_string(&objects).unwrap())
             .bind(expired)
             .execute($pool)
