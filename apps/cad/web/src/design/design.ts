@@ -60,4 +60,8 @@ export const isBodyId = (value: unknown): value is string => typeof value === "s
 /** The step a body comes from. */
 export const bodyStep = (body: string) => body.slice(0, body.indexOf("/"));
 
-export const randomId: NewId = (prefix) => `${prefix}_${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
+/** `crypto.randomUUID` is missing on a page opened over plain HTTP, as on many home networks. */
+export function randomId(prefix: Parameters<NewId>[0]) {
+  const bytes = crypto.getRandomValues(new Uint8Array(6));
+  return `${prefix}_${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("")}`;
+}
