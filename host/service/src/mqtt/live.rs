@@ -11,7 +11,7 @@ use prism3d_contracts::{
 use rumqttc::{Publish, QoS};
 use uuid::Uuid;
 
-use super::{Catalog, DateTime, DeviceError, Endpoint, Registration, Sample, Utc, payload};
+use super::{Catalog, DateTime, DeviceError, Endpoint, Registration, Sample, Time, Utc, payload};
 
 // Both senders must report at least every 30s. Allow three missed reports.
 const VALID_FOR: TimeDelta = TimeDelta::seconds(90);
@@ -56,22 +56,6 @@ impl Live {
         }
     }
 
-    pub(super) fn retirement(&self, now: DateTime<Utc>) -> DateTime<Utc> {
-        // A backwards Host clock must not make a previously accepted
-        // timestamp eligible again, even after successive rotations.
-        let last = self
-            .slots
-            .values()
-            .filter_map(|slot| slot.current.latest())
-            .map(|sample| sample.observed_at())
-            .max();
-        self.retired
-            .max(self.outage)
-            .max(self.online)
-            .max(last)
-            .map_or(now, |last| last.max(now))
-    }
-
     pub(super) fn staging(&self, registration: &Registration) -> Self {
         let mut next = Self::new(registration, self.retired);
         next.outage = self.outage;
@@ -80,8 +64,7 @@ impl Live {
 
     pub(super) fn disconnected(&mut self, now: DateTime<Utc>) {
         if self.connected || self.outage.is_none() {
-            // Never admit an old retained report after a clock regression.
-            self.offline(self.retirement(now));
+            self.offline(now);
         }
         self.connected = false;
     }
@@ -102,9 +85,9 @@ impl Live {
             .is_none_or(|barrier| at > barrier)
     }
 
-    fn heartbeat(&mut self, bytes: &[u8], now: DateTime<Utc>) {
-        let Ok((at, online)) = payload::availability(bytes, now) else {
-            self.offline(now);
+    fn heartbeat(&mut self, bytes: &[u8], time: Time) {
+        let Ok((at, online)) = payload::availability(bytes, time.wall) else {
+            self.offline(time.now);
             return;
         };
         if !self.accepts(at) || self.online.is_some_and(|latest| latest > at) {
@@ -117,21 +100,16 @@ impl Live {
         }
     }
 
-    pub(super) fn receive(
-        &mut self,
-        registration: &Registration,
-        packet: &Publish,
-        now: DateTime<Utc>,
-    ) {
-        if let Some(expired) = self.expired(now) {
+    pub(super) fn receive(&mut self, registration: &Registration, packet: &Publish, time: Time) {
+        if let Some(expired) = self.expired(time.now) {
             self.offline(expired);
         }
         if packet.qos != QoS::AtMostOnce {
-            self.offline(now);
+            self.offline(time.now);
             return;
         }
         if packet.topic == registration.availability {
-            self.heartbeat(&packet.payload, now);
+            self.heartbeat(&packet.payload, time);
             return;
         }
         // A broker is not trusted to enforce exact filters on our behalf.
@@ -139,10 +117,10 @@ impl Live {
             return;
         };
         let target = registration.target(channel);
-        let sample = match payload::measurement(channel.capability, &packet.payload, now) {
+        let sample = match payload::measurement(channel.capability, &packet.payload, time.wall) {
             Ok((at, evidence)) if self.accepts(at) => sample(target, at, evidence),
             Ok(_) => return,
-            Err(_) => unavailable(target, now),
+            Err(_) => unavailable(target, time.now),
         };
         if let Some(slot) = self.slots.get_mut(&channel) {
             slot.record(sample);

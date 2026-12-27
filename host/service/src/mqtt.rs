@@ -30,20 +30,50 @@ pub use registration::{Mapping, Registration};
 
 // A slow consumer can delay rotation, but never bypass an in-flight source hold.
 const HOLD_WAIT: Duration = Duration::from_secs(5);
-type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
+
+// Wall time validates publisher timestamps. Reads and local failures use
+// the same high-water mark so correcting UTC cannot undo an observed gap.
+struct Clock {
+    wall: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
+    latest: std::sync::Mutex<DateTime<Utc>>,
+}
+
+struct Time {
+    wall: DateTime<Utc>,
+    now: DateTime<Utc>,
+}
+
+impl Clock {
+    fn new(wall: impl Fn() -> DateTime<Utc> + Send + Sync + 'static) -> Arc<Self> {
+        Arc::new(Self {
+            wall: Box::new(wall),
+            latest: std::sync::Mutex::new(DateTime::<Utc>::MIN_UTC),
+        })
+    }
+
+    fn read(&self) -> Time {
+        let wall = (self.wall)();
+        let mut latest = self
+            .latest
+            .lock()
+            .expect("only UTC comparison holds the clock lock");
+        *latest = wall.max(*latest);
+        Time { wall, now: *latest }
+    }
+}
 
 /// One Host registration. Constructing it does not open a socket or start
 /// a timer. Share it via `bind_devices`, not by sharing broker credentials.
 pub struct Mqtt {
     subscription: Arc<RwLock<Subscription>>,
-    now: Clock,
+    clock: Arc<Clock>,
 }
 
 impl Default for Mqtt {
     fn default() -> Self {
         Self {
             subscription: Arc::default(),
-            now: Arc::new(Utc::now),
+            clock: Clock::new(Utc::now),
         }
     }
 }
@@ -51,15 +81,8 @@ impl Default for Mqtt {
 #[derive(Default)]
 struct Subscription {
     active: Option<Active>,
-    retired: Option<DateTime<Utc>>,
-}
-
-impl Subscription {
-    fn retire(&mut self, now: DateTime<Utc>) {
-        if let Some(old) = self.active.take() {
-            self.retired = Some(old.live.borrow().retirement(now));
-        }
-    }
+    // Only the initial enrollment can accept reports from before enablement.
+    previously_enabled: bool,
 }
 
 struct Active {
@@ -96,13 +119,15 @@ impl Mqtt {
         }
         // Re-enable and direct rotation must both reject evidence received
         // before this change, including reports sent while disabled.
-        let now = (self.now)();
-        subscription.retire(now);
-        let live = Live::new(&next, subscription.retired.map(|at| at.max(now)));
+        let cutoff = subscription
+            .previously_enabled
+            .then(|| self.clock.read().now);
+        let live = Live::new(&next, cutoff);
         let registration = Arc::new(next);
         let address = connection.address;
         let (send, live) = watch::channel(live);
-        let worker = tokio::spawn(connection.run(registration.clone(), send, self.now.clone()));
+        let worker = tokio::spawn(connection.run(registration.clone(), send, self.clock.clone()));
+        subscription.previously_enabled = true;
         subscription.active = Some(Active {
             address,
             registration,
@@ -117,7 +142,9 @@ impl Mqtt {
     /// # Errors
     /// Refuses a stale version or an outstanding source fence.
     pub async fn disable(&self, expected: SourceVersion) -> Result<(), DeviceError> {
-        self.writer(Some(expected)).await?.retire((self.now)());
+        let mut subscription = self.writer(Some(expected)).await?;
+        self.clock.read();
+        subscription.active = None;
         Ok(())
     }
 
@@ -159,7 +186,7 @@ impl Provider for Mqtt {
             active
                 .live
                 .borrow()
-                .discover(&active.registration, (self.now)())
+                .discover(&active.registration, self.clock.read().now)
                 .map(Some)
         })
     }
@@ -168,16 +195,16 @@ impl Provider for Mqtt {
         Box::pin(async move {
             let guard = self.read().await?;
             let active = guard.active.as_ref().ok_or(DeviceError::SourceChanged)?;
-            let (catalog, sample) =
-                active
-                    .live
-                    .borrow()
-                    .snapshot(&active.registration, endpoint, (self.now)())?;
+            let (catalog, sample) = active.live.borrow().snapshot(
+                &active.registration,
+                endpoint,
+                self.clock.read().now,
+            )?;
             Ok(Box::new(Held {
                 _registration: guard,
                 catalog,
                 sample,
-                now: self.now.clone(),
+                clock: self.clock.clone(),
             }) as Box<dyn SourceHold>)
         })
     }
@@ -188,7 +215,7 @@ struct Held {
     _registration: OwnedRwLockReadGuard<Subscription>,
     catalog: Catalog,
     sample: Option<Sample>,
-    now: Clock,
+    clock: Arc<Clock>,
 }
 
 impl SourceHold for Held {
@@ -201,7 +228,7 @@ impl SourceHold for Held {
     }
 
     fn now(&self) -> DateTime<Utc> {
-        (self.now)()
+        self.clock.read().now
     }
 
     fn set_switch<'a>(self: Box<Self>, _: SwitchCommand<'a>) -> Operation<'a, SwitchOutcome> {

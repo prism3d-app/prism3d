@@ -29,6 +29,8 @@ pub struct Connection {
     tls: Arc<ClientConfig>,
     username: String,
     password: String,
+    #[cfg(test)]
+    pub(super) staged: Option<Arc<tokio::sync::Semaphore>>,
 }
 
 impl fmt::Debug for Connection {
@@ -79,6 +81,8 @@ impl Connection {
             tls: Arc::new(tls),
             username,
             password,
+            #[cfg(test)]
+            staged: None,
         })
     }
 
@@ -116,13 +120,21 @@ impl Connection {
         self,
         registration: Arc<Registration>,
         updates: watch::Sender<Live>,
-        clock: Clock,
+        clock: Arc<Clock>,
     ) {
         let mut retry = Duration::ZERO;
         loop {
             let (client, mut events) = self.subscriber();
             let mut pending = updates.borrow().staging(&registration);
-            let attempt = subscribe(&client, &mut events, &registration, &mut pending, &clock);
+            let attempt = subscribe(
+                &client,
+                &mut events,
+                &registration,
+                &mut pending,
+                &clock,
+                #[cfg(test)]
+                self.staged.as_deref(),
+            );
             let uptime = if let Ok(Ok(())) = timeout(HANDSHAKE, attempt).await {
                 let started = Instant::now();
                 pending.connected = true;
@@ -133,7 +145,7 @@ impl Connection {
                 Duration::ZERO
             };
             drop((events, client));
-            updates.send_modify(|live| live.disconnected(clock()));
+            updates.send_modify(|live| live.disconnected(clock.read().now));
             retry = backoff(retry, uptime);
             tokio::time::sleep(retry).await;
         }
@@ -171,6 +183,7 @@ async fn subscribe(
     registration: &Registration,
     pending: &mut Live,
     clock: &Clock,
+    #[cfg(test)] staged: Option<&tokio::sync::Semaphore>,
 ) -> Result<(), DeviceError> {
     let Event::Incoming(Packet::ConnAck(ack)) = poll(events).await? else {
         return Err(DeviceError::Unavailable);
@@ -190,7 +203,11 @@ async fn subscribe(
     loop {
         match poll(events).await? {
             Event::Incoming(Packet::Publish(report)) => {
-                pending.receive(registration, &report, clock())
+                pending.receive(registration, &report, clock.read());
+                #[cfg(test)]
+                if let Some(staged) = staged {
+                    staged.add_permits(1);
+                }
             }
             Event::Incoming(Packet::SubAck(reply))
                 if reply.pkid == id
@@ -223,7 +240,7 @@ async fn receive(
     while let Ok(Ok(event)) = timeout(KEEP_ALIVE * 2, poll(events)).await {
         match event {
             Event::Incoming(Packet::Publish(report)) => {
-                updates.send_modify(|live| live.receive(registration, &report, clock()));
+                updates.send_modify(|live| live.receive(registration, &report, clock.read()));
             }
             Event::Incoming(Packet::PingResp) | Event::Outgoing(Outgoing::PingReq) => {}
             _ => break,

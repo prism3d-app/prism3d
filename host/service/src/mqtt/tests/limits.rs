@@ -193,15 +193,14 @@ async fn retirement_waits_for_publication_without_stalling_new_measurements() {
 async fn no_disclosure_before_the_broker_accepts_all_topics() {
     let broker = Broker::start().await;
     let adapter = Mqtt {
-        now: Arc::new(|| at(21)),
+        clock: Clock::new(|| at(21)),
         ..Mqtt::default()
     };
+    let staged = Arc::new(tokio::sync::Semaphore::new(0));
+    let mut config = connection(&broker, PASSWORD);
+    config.staged = Some(staged.clone());
     adapter
-        .configure(
-            None,
-            registration(Capability::Power),
-            connection(&broker, PASSWORD),
-        )
+        .configure(None, registration(Capability::Power), config)
         .await
         .unwrap();
     let mut changes = adapter.updates().await;
@@ -215,6 +214,12 @@ async fn no_disclosure_before_the_broker_accepts_all_topics() {
     session
         .publish(METER, &measurement(21, 17.0, "W"), false)
         .await;
+    timeout(Duration::from_secs(5), staged.acquire_many(3))
+        .await
+        .unwrap()
+        .unwrap()
+        .forget();
+    assert!(!changes.has_changed().unwrap());
     assert_eq!(adapter.discover().await, Err(DeviceError::Unavailable));
     session.ack().await;
     timeout(Duration::from_secs(5), changes.changed())
@@ -357,6 +362,49 @@ async fn reenabling_needs_new_evidence_even_after_a_generation_change() {
 }
 
 #[tokio::test]
+async fn reading_expiry_is_not_reversible_by_clock_correction() {
+    let device = Device::meter().await;
+    device.time.store(110, Ordering::SeqCst);
+    let gap = device.latest().await.unwrap();
+    assert_eq!(gap.observed_at(), at(110));
+    assert_eq!(gap.freshness(at(110)), Freshness::Unavailable);
+    device.time.store(30, Ordering::SeqCst);
+    assert_eq!(device.latest().await, Some(gap));
+    assert_eq!(
+        device.discover().await.unwrap().unwrap().targets().count(),
+        0
+    );
+    device.send(STATUS, &heartbeat(30, true), false).await;
+    device.send(METER, &measurement(30, 18.0, "W"), false).await;
+    assert_eq!(device.latest().await, Some(gap));
+    device.time.store(111, Ordering::SeqCst);
+    device
+        .send(METER, &measurement(111, 17.0, "W"), false)
+        .await;
+    assert_eq!(device.latest().await, Some(gap));
+    device.send(STATUS, &heartbeat(111, true), false).await;
+    assert_eq!(device.latest().await.unwrap().evidence(), watts(17.0));
+    device.stop().await;
+}
+
+#[tokio::test]
+async fn bad_packets_after_clock_regression_cannot_leave_live_evidence() {
+    for topic in [METER, STATUS] {
+        let device = Device::meter().await;
+        device.time.store(10, Ordering::SeqCst);
+        device.send(topic, b"malformed", false).await;
+        device.time.store(21, Ordering::SeqCst);
+        device.send(STATUS, &heartbeat(21, true), false).await;
+        let failed = device.latest().await.unwrap();
+        assert_eq!(failed.observed_at(), at(20));
+        assert_eq!(failed.freshness(at(21)), Freshness::Unavailable);
+        device.send(METER, &measurement(21, 17.0, "W"), false).await;
+        assert_eq!(device.latest().await.unwrap().evidence(), watts(17.0));
+        device.stop().await;
+    }
+}
+
+#[tokio::test]
 async fn fresh_heartbeats_do_not_refresh_a_retained_sample() {
     let device = Device::meter().await;
     let original = device.latest().await.unwrap();
@@ -384,7 +432,7 @@ async fn fresh_heartbeats_do_not_refresh_a_retained_sample() {
 async fn mapping_another_quantity_does_not_invent_a_live_reading() {
     let broker = Broker::start().await;
     let device = Mqtt {
-        now: Arc::new(|| at(30)),
+        clock: Clock::new(|| at(30)),
         ..Mqtt::default()
     };
     let power = mapping(METER, Capability::Power);

@@ -93,11 +93,13 @@ can report stale or unavailable data. Reports expire 90 seconds after the
 original observation, not the time of delivery. An offline or expired
 heartbeat prevents use of the device's readings. Recovery needs a new
 heartbeat and a measurement newer than the outage, in either delivery order.
+The adapter checks publisher timestamps against wall time but remembers the
+latest Host time seen for expiry and local failures. Moving the clock back
+cannot undo an observed outage.
 An equal replay cannot refresh the deadline; contradictory values for one
 instant are ambiguous until a newer report. Other healthy channels remain
-discoverable. Neither an outage nor malformed
-input means zero. One physical channel must produce at most one value per
-timestamp.
+discoverable. Neither an outage nor malformed input means zero. One physical
+channel must produce at most one value per timestamp.
 
 Run `cargo test --locked -p prism3d-host --lib mqtt::`. These cases use the
 real client, a disposable loopback TLS broker and the shared device

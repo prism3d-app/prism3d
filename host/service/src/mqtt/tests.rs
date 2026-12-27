@@ -73,7 +73,7 @@ impl Device {
         let time = Arc::new(AtomicI64::new(20));
         let clock = time.clone();
         let adapter = Mqtt {
-            now: Arc::new(move || at(clock.load(Ordering::SeqCst))),
+            clock: Clock::new(move || at(clock.load(Ordering::SeqCst))),
             ..Mqtt::default()
         };
         adapter
@@ -273,7 +273,9 @@ async fn reconnect_resubscribes_without_replaying_commands_or_reviving_retained_
         .send(METER, &measurement(20, 0.042, "kW"), false)
         .await;
     assert_eq!(device.latest().await, Some(sample));
-    device.time.store(30, Ordering::SeqCst);
+    // Disconnect after a backwards wall-clock correction. The old report
+    // and the last delivery were both later than this corrected time.
+    device.time.store(10, Ordering::SeqCst);
     let mut changes = device.changes().await;
     drop(device.session.into_inner());
     timeout(Duration::from_secs(5), changes.wait_for(|v| !v.connected))
@@ -285,10 +287,13 @@ async fn reconnect_resubscribes_without_replaying_commands_or_reviving_retained_
     device.session = Mutex::new(next);
     device.wait_connected().await;
     let gap = device.latest().await.unwrap();
-    assert_eq!(gap.observed_at(), at(30));
+    assert_eq!(gap.observed_at(), at(25));
     assert_eq!(gap.freshness(at(30)), Freshness::Unavailable);
+    device.time.store(30, Ordering::SeqCst);
     device.send(STATUS, &heartbeat(20, true), true).await;
     device.send(METER, &measurement(20, 42.0, "W"), true).await;
+    assert_eq!(device.latest().await, Some(gap));
+    device.send(STATUS, &heartbeat(30, true), false).await;
     assert_eq!(device.latest().await, Some(gap));
     device.event(Event::Reconnect).await;
     assert_eq!(device.latest().await.unwrap().evidence(), watts(0.0));
