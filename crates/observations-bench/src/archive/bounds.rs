@@ -3,7 +3,7 @@
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::ops::Range;
-use std::path::Path;
+use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, sync_channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -55,16 +55,20 @@ fn trial(
     format: Codec,
     width: i64,
 ) -> Result<(), Error> {
-    let dir = tempfile::tempdir()?;
+    let dir = Arc::new(tempfile::tempdir()?);
     let path = dir.path();
     let range = selection(workload, session.start);
     let index = build_index(workload, session, format, width, |i, interval| {
         let bytes = format.encode(cut(source, interval))?;
-        Ok(stage(&chunk_path(path, i), &bytes)?)
+        Ok(stage(File::create_new(chunk_path(path, i))?, &bytes)?)
     })?;
-    stage(&path.join(INDEX), &serde_json::to_vec(&index)?)?;
+    stage(
+        File::create_new(path.join(INDEX))?,
+        &serde_json::to_vec(&index)?,
+    )?;
     let expected = cut(source, range.clone());
-    let folder = path.to_owned();
+    // Retain the private fixture until both the reader and the timer are done.
+    let folder = Arc::clone(&dir);
     let started = Instant::now();
     let read = timed(READ_TIMEOUT, move || {
         select(&folder, workload, range, DECODED_BYTES)
@@ -109,13 +113,13 @@ fn timed<T: Send + 'static>(
 }
 
 fn select(
-    dir: &Path,
+    dir: &tempfile::TempDir,
     workload: Workload,
     range: Range<i64>,
     budget: u64,
 ) -> Result<Selected, Error> {
     let mut data = Vec::new();
-    let bytes = open(&dir.join(INDEX))?
+    let bytes = uncached(File::open(dir.path().join(INDEX))?)?
         .take(INDEX_BYTES + 1)
         .read_to_end(&mut data)?;
     let index_bytes = u64::try_from(bytes).expect("bounded index");
@@ -128,7 +132,7 @@ fn select(
     }
     let mut remaining = budget;
     let (bytes, chunks, rows) = index.select_with(range, |i| {
-        let file = open(&chunk_path(dir, i))?;
+        let file = uncached(File::open(chunk_path(dir.path(), i))?)?;
         if file.metadata()?.len() != index.chunks[i].bytes {
             return Err(Error::DifferentReadback("frame size"));
         }
@@ -150,10 +154,8 @@ const CACHE_HINT: &str = "f-nocache";
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
 const CACHE_HINT: &str = "none";
 
-fn stage(path: &Path, bytes: &[u8]) -> io::Result<u64> {
-    let mut file = File::create_new(path)?;
-    #[cfg(target_os = "macos")]
-    rustix::fs::fcntl_nocache(&file, true)?;
+fn stage(file: File, bytes: &[u8]) -> io::Result<u64> {
+    let mut file = uncached(file)?;
     file.write_all(bytes)?;
     file.sync_all()?;
     #[cfg(target_os = "linux")]
@@ -161,8 +163,7 @@ fn stage(path: &Path, bytes: &[u8]) -> io::Result<u64> {
     Ok(file.metadata()?.len())
 }
 
-fn open(path: &Path) -> io::Result<File> {
-    let file = File::open(path)?;
+fn uncached(file: File) -> io::Result<File> {
     #[cfg(target_os = "macos")]
     rustix::fs::fcntl_nocache(&file, true)?;
     Ok(file)
@@ -195,14 +196,14 @@ mod tests {
             },
         )
         .unwrap();
-        stage(&path.join(INDEX), &serde_json::to_vec(&index).unwrap()).unwrap();
+        std::fs::write(path.join(INDEX), serde_json::to_vec(&index).unwrap()).unwrap();
         // Two frames, 40 ticks each, power and energy, 16 bytes per record.
         let budget = 2 * 40 * 2 * 16;
-        let read = select(path, workload, range.clone(), budget).unwrap();
+        let read = select(&dir, workload, range.clone(), budget).unwrap();
         assert_eq!((read.chunks, read.decoded, read.rows.len()), (2, budget, 2));
         assert_eq!(read.rows[0].second, boundary);
         assert!(matches!(
-            select(path, workload, range, budget - 1),
+            select(&dir, workload, range, budget - 1),
             Err(Error::Codec(codec::Error::FrameTooLarge))
         ));
     }
@@ -218,14 +219,14 @@ mod tests {
             Ok(99)
         })
         .unwrap();
-        stage(&path.join(INDEX), &serde_json::to_vec(&index).unwrap()).unwrap();
+        std::fs::write(path.join(INDEX), serde_json::to_vec(&index).unwrap()).unwrap();
         assert!(matches!(
-            select(path, Workload::LongPrint, range.clone(), DECODED_BYTES),
+            select(&dir, Workload::LongPrint, range.clone(), DECODED_BYTES),
             Err(Error::DifferentReadback(_))
         ));
-        stage(&chunk_path(path, 0), &[]).unwrap();
+        File::create_new(chunk_path(path, 0)).unwrap();
         assert!(matches!(
-            select(path, workload, range, DECODED_BYTES),
+            select(&dir, workload, range, DECODED_BYTES),
             Err(Error::DifferentReadback(_))
         ));
     }
@@ -238,7 +239,7 @@ mod tests {
             .set_len(INDEX_BYTES + 1)
             .unwrap();
         assert!(matches!(
-            select(dir.path(), Workload::Dryer, 0..1, DECODED_BYTES),
+            select(&dir, Workload::Dryer, 0..1, DECODED_BYTES),
             Err(Error::IndexTooLarge)
         ));
     }
