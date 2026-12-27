@@ -7,6 +7,7 @@ mod monitor;
 mod observations;
 /// In-process release wiring for Filament's current place sensor projection.
 pub mod place_sensors;
+mod provider;
 mod store;
 
 use std::sync::Arc;
@@ -32,6 +33,7 @@ pub use prism3d_home_assistant_protocol::client::notifications::{
     Notification, NotificationResult,
 };
 pub use prism3d_home_assistant_protocol::client::{Connect, Error as ProviderError, Socket};
+pub use provider::HomeAssistantDevices;
 pub use store::{SavedConnection, load as load_manual_connection};
 
 #[derive(Clone)]
