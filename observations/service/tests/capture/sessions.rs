@@ -1,5 +1,6 @@
 use super::*;
 mod coverage;
+mod live;
 use prism3d_contracts::machines::{
     dispatch_v1::MachineBinding,
     print_records_v1::{RecordedPrint, RecordingThreshold},

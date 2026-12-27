@@ -1,6 +1,9 @@
 //! Installation-side adapter for dedicated printer sensors. The release
 //! retains the concrete handle and gives Machines only `PrinterGraphs`.
 
+mod prints;
+pub use prints::{LivePrint, PrintStart};
+
 use std::{
     collections::{HashMap, HashSet},
     num::{NonZeroU16, NonZeroU32},

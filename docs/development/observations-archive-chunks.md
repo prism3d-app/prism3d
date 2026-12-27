@@ -79,6 +79,43 @@ reactivate a retired source to recover an attempt. For a previously
 prepared plan, use its saved expectations; a different selection cannot
 replace it.
 
+### Live printer delivery
+
+Keep the concrete `Arc<PrinterHistory>` from
+[printer composition](observations-measurements-v1.md#selecting-the-printer-history-owner).
+Pass a clone as `PrinterGraphs` to `Sessions::with_history`. The trusted
+release calls `provision_print(&sessions, start)` on that same recorder.
+Build `PrintStart` from the committed Machines attempt, its exact open
+channel scopes and the release's archive policy. Dedicated printer channels
+use the connection revision. Keep the returned `LivePrint` until Machines
+commits the terminal facts, then call
+`seal_print(&sessions, &live, record, outcome, end)` with the qualified
+`RecordedPrint` or `None`. Never infer eligibility from a poll.
+
+Both operations wait for [accepted polls](../../apps/printers/service/src/printers/session/handoff/delivery.rs)
+before reading the sampler. A graph notice cannot confirm delivery: the
+pre-event ring and archive can advance with graphs off. A full queue or
+failed channel taints every window starting at or before the latest loss,
+including its requested prefix. A later window may proceed. A recorded
+outage is not a delivery failure. The current task can attest only from
+its first poll. A replacement cannot finish the original selection or
+attest a prefix reaching into its predecessor, even at the same revision.
+To cover a host clock rollback, new tasks also refuse windows starting
+at or before the latest poll time already seen by this Machines history
+owner. This conservative cutoff includes other printers on the same clock.
+Each settlement waits at most 30 seconds; a timeout refuses the selection
+without cancelling the writer or its admitted commit.
+
+If a poll crosses provisioning, retry `provision_print` with the original
+`PrintStart` facts; there is no handle yet. If it crosses sealing, retry
+`seal_print` with the same `LivePrint`. Never start a replacement recorder.
+Run this work outside printer and configuration locks. The owner checks
+delivery and sampler registration again after selection. Neither the sampler
+nor the printer fence is held for the archive query, compression or
+[publication](#session-publication).
+Only the release with installation writer custody can publish; these calls
+do not activate capture in a package.
+
 ## Session publication
 
 The [archive port](../../observations/service/src/archive/publication.rs)

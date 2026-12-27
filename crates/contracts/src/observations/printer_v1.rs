@@ -1,7 +1,7 @@
 //! Narrow, release-bound port for Machines' own printer sensors. Shared
 //! meters have their own producers and are never retired by this port.
 
-use std::{future::Future, num::NonZeroU32, pin::Pin};
+use std::{future::Future, num::NonZeroU32, pin::Pin, sync::Arc};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use uuid::Uuid;
@@ -13,7 +13,10 @@ use super::{
         Observation, ObservationId, ReadError, Reading, Series, TimeRange, WriteError,
     },
 };
-use crate::machines::MachineId;
+use crate::{
+    ids::uuid_id,
+    machines::{MachineId, dispatch_v1::MachineBinding},
+};
 
 /// Printer channels share one dedicated source namespace. A new connection
 /// revision cannot reuse the previous generation, even at the same address.
@@ -59,6 +62,35 @@ pub struct Graph {
 
 /// A call scoped to the registered adapter.
 pub type Reply<'a, T, E> = Pin<Box<dyn Future<Output = Result<T, E>> + Send + 'a>>;
+
+uuid_id!(
+    /// One live polling task, not reusable on reconnect even at the same revision.
+    PollSession
+);
+
+/// A fully delivered poll prefix, not a graph notification or an archive grant.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PollReceipt {
+    pub session: PollSession,
+    pub delivered: u64,
+}
+
+/// Machines' release-facing delivery check. Separate from the graph writer:
+/// a recorder cannot attest that every poll reached it.
+pub trait PollDelivery: Send + Sync {
+    /// Wait for accepted work on this exact printer and destination. Compare
+    /// receipts around a selection; retry if another poll crossed the read.
+    ///
+    /// # Errors
+    /// Refuse stale sessions, uncertain delivery or any loss since `from`,
+    /// including pre-event inputs, even after a later successful poll.
+    fn settle(
+        &self,
+        target: MachineBinding,
+        destination: Arc<dyn PrinterGraphs>,
+        from: DateTime<Utc>,
+    ) -> Reply<'_, PollReceipt, WriteError>;
+}
 
 /// Only the trusted Machines owner may drive these printer bindings. It
 /// orders edits and removal against polls and checks permission on reads.

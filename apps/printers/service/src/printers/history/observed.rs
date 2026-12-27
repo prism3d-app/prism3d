@@ -22,13 +22,16 @@ use crate::{database::Pool, printers::store::Connection};
 pub(in crate::printers) struct Observed {
     pub(super) issuer: HistoryIssuer,
     pub(super) port: Arc<dyn PrinterGraphs>,
+    // All pollers timestamp on this host. Keep one high-water mark across
+    // stop/resume, without retaining a directory of retired machines.
+    clock: std::sync::Mutex<Option<DateTime<Utc>>>,
     samples: broadcast::Sender<(Uuid, Uuid)>,
     cleanup: Notify,
 }
 
 /// Only queue graph inputs, not a copy of the card, slots or job details.
 pub(in crate::printers) struct Poll {
-    at: DateTime<Utc>,
+    pub(in crate::printers) at: DateTime<Utc>,
     phase: Option<Phase>,
     down: bool,
     readings: Vec<Measurement>,
@@ -58,6 +61,7 @@ impl History {
             observed: Some(Arc::new(Observed {
                 issuer,
                 port,
+                clock: std::sync::Mutex::default(),
                 // Match the fleet relay's bounded capacity. Lag means reset.
                 samples: broadcast::channel(64).0,
                 cleanup: Notify::new(),
@@ -81,13 +85,33 @@ impl History {
 }
 
 impl Observed {
+    pub(in crate::printers) fn offered_through(&self) -> Option<DateTime<Utc>> {
+        *self.clock.lock().expect("printer poll clock")
+    }
+
+    pub(in crate::printers) fn note_offer(&self, at: DateTime<Utc>) {
+        let mut high = self.clock.lock().expect("printer poll clock");
+        *high = (*high).max(Some(at));
+    }
+
+    pub(in crate::printers) fn delivers_to(&self, port: &Arc<dyn PrinterGraphs>) -> bool {
+        Arc::ptr_eq(&self.port, port)
+    }
+
     pub(in crate::printers) fn subscribe(&self) -> broadcast::Receiver<(Uuid, Uuid)> {
         self.samples.subscribe()
     }
 
     /// The session worker holds this printer's fence through the last commit.
     /// No transaction spans the two owner databases.
-    pub(in crate::printers) async fn submit(&self, pool: &Pool, printer: &Connection, poll: Poll) {
+    /// Delivery is independent of graph visibility. Finish the other channels
+    /// and invalidate changed panels even if one channel was refused.
+    pub(in crate::printers) async fn submit(
+        &self,
+        pool: &Pool,
+        printer: &Connection,
+        poll: Poll,
+    ) -> bool {
         let Poll {
             at,
             phase,
@@ -96,14 +120,15 @@ impl Observed {
         } = poll;
         let (scopes, mut changed) = match scopes(pool, printer, at, &readings).await {
             Ok(Some(scopes)) => scopes,
-            Ok(None) => return,
+            Ok(None) => return false,
             Err(error) => {
                 tracing::warn!(printer = %printer.id, %error, "could not bind printer history");
-                return;
+                return false;
             }
         };
         // One immutable poll identity, independently scoped by series.
         let id = Uuid::new_v4().into();
+        let mut delivered = true;
         for scope in scopes {
             let reading = if down {
                 Some(Reading::Unavailable)
@@ -120,6 +145,7 @@ impl Observed {
             match self.port.observe(input).await {
                 Ok(visible) => changed |= visible,
                 Err(error) => {
+                    delivered = false;
                     tracing::warn!(printer = %printer.id, %error, "could not capture printer history");
                 }
             }
@@ -127,6 +153,7 @@ impl Observed {
         if changed {
             let _ = self.samples.send((printer.id, printer.revision));
         }
+        delivered
     }
 
     /// Retired mappings survive process exit and refused cleanup. Acknowledge
