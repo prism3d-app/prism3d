@@ -13,8 +13,8 @@ use prism3d_contracts::observations::{
     archives_v1::{ArchiveAccess, ArchiveReader, RecordedSession, Request, Scope},
     capture_v1::{Consumer, Phase, Purpose, Sampling},
     measurements_v1::{
-        BindingScope, Capability, Finite, Observation, Quality, Reading, Resource, ResourceOwner,
-        Series, TimeRange,
+        BindingScope, Capability, Finite, HistoryReader, Observation, Quality, ReadPurpose,
+        Reading, Resource, ResourceOwner, Series, TimeRange, bind_reader,
     },
 };
 use prism3d_contracts::snapshots_v1::{
@@ -40,6 +40,8 @@ use super::{
     workshop::point,
 };
 
+#[path = "observations/boundaries.rs"]
+mod boundaries;
 #[path = "observations/interrupted.rs"]
 mod interrupted;
 
@@ -92,6 +94,16 @@ fn record() -> RecordedPrint {
 
 struct PrintAccess;
 
+fn print_binding(key: ChunkKey) -> BindingScope {
+    BindingScope {
+        resource: key.binding.resource,
+        revision: key.binding.revision,
+        series: key.binding.series,
+        from: key.range.start(),
+        until: None,
+    }
+}
+
 impl ArchiveAccess for PrintAccess {
     fn authorize<'a>(
         &'a self,
@@ -104,11 +116,8 @@ impl ArchiveAccess for PrintAccess {
                 archive: key.archive.into(),
                 session: RecordedSession::Print(record()),
                 binding: BindingScope {
-                    resource: key.binding.resource,
-                    revision: key.binding.revision,
-                    series: key.binding.series,
-                    from: key.range.start(),
                     until: Some(key.range.end()),
+                    ..print_binding(key)
                 },
             })
         })
@@ -152,13 +161,7 @@ async fn select(owner: &Observations, location: objects::LocationId) -> Sealed {
         }
     }
     recorder.apply(&caller, edit, start).await.unwrap();
-    let scope = BindingScope {
-        resource: key.binding.resource,
-        revision: key.binding.revision,
-        series: s,
-        from: start,
-        until: None,
-    };
+    let scope = print_binding(key);
     let consumer = Consumer {
         scope,
         requirements: vec![],
@@ -303,12 +306,7 @@ impl Archive {
         let linked = archives.finalize(key.archive).await.unwrap();
         drop(observations);
         let observations = open().await;
-        observations
-            .expire_graph(key.binding, GraphExpiry::Clear)
-            .await
-            .unwrap();
         let archives = observations.archives(&port, &grant);
-        check_authorized(&archives).await;
         assert_eq!(archives.published(key.archive).await.unwrap(), linked);
         assert_eq!(linked.plan, plan);
         let [reference] = linked.objects.try_into().unwrap();
@@ -322,6 +320,27 @@ impl Archive {
             resume: Notify::new(),
             owner: observations,
         }
+    }
+
+    pub(super) async fn prune(&self, storage: &LocalRegistry) {
+        let (key, rows) = capture();
+        let (issuer, access) = bind_reader(ResourceOwner::Machines);
+        let history = self.owner.reader(access);
+        let read = issuer
+            .issue(print_binding(key), ReadPurpose::History)
+            .unwrap();
+        assert_eq!(
+            history.latest(&read).await.unwrap().observation,
+            Some(rows[2])
+        );
+        self.owner
+            .expire_graph(key.binding, GraphExpiry::Clear)
+            .await
+            .unwrap();
+        assert_eq!(history.latest(&read).await.unwrap().observation, None);
+        let (grant, access) = bind_owner(self.pin.version.owner);
+        let port = storage.objects(access);
+        check_authorized(&self.owner.archives(&port, &grant)).await;
     }
 
     pub(super) fn participant(self: &Arc<Self>, config: HostImage) -> Participant {
