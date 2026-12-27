@@ -26,6 +26,7 @@ pub use production::LocalProductionSubmitters;
 #[derive(Clone)]
 pub struct LocalIdentity {
     inner: Arc<BoundIdentity>,
+    device_clock: fn() -> chrono::DateTime<chrono::Utc>,
 }
 
 struct BoundIdentity {
@@ -50,6 +51,7 @@ impl LocalIdentity {
                 issuer,
                 audience,
             }),
+            device_clock: chrono::Utc::now,
         }
     }
 

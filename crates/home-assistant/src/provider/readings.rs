@@ -130,6 +130,13 @@ impl Live {
         Catalog::new(version, endpoint.generation, self.slots.keys().copied())
     }
 
+    pub(super) fn samples(&self) -> Vec<Sample> {
+        if self.invalid.is_some() {
+            return Vec::new();
+        }
+        self.slots.values().filter_map(Current::latest).collect()
+    }
+
     pub(super) fn latest(&self, target: Target) -> Option<Sample> {
         self.slots
             .get(&target.endpoint.channel)?

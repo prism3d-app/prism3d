@@ -206,6 +206,7 @@ pub async fn publish(
     let endpoint = sample.target.endpoint;
     let source = provider.hold(endpoint).await?;
     source.catalog().verify(sample.target)?;
+    let _configuration = source.into_publication();
     let observation = Observation {
         series: endpoint.series().ok_or(DeviceError::Unsupported)?,
         id: sample.id,

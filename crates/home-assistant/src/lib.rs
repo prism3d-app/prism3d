@@ -33,7 +33,7 @@ pub use prism3d_home_assistant_protocol::client::notifications::{
     Notification, NotificationResult,
 };
 pub use prism3d_home_assistant_protocol::client::{Connect, Error as ProviderError, Socket};
-pub use provider::HomeAssistantDevices;
+pub use provider::{DevicePoll, HomeAssistantDevices};
 pub use store::{SavedConnection, load as load_manual_connection};
 
 #[derive(Clone)]

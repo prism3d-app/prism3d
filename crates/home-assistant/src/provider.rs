@@ -1,6 +1,7 @@
 //! Host-side, release-wired capability adapter. Discovery and refresh are
 //! serialized, but no source transaction spans an outside discovery request.
 
+mod fence;
 mod readings;
 #[cfg(test)]
 mod tests;
@@ -25,7 +26,7 @@ use tokio::{
     time::{Instant, timeout, timeout_at},
 };
 
-use self::readings::Live;
+use self::{fence::Reservation, readings::Live};
 use crate::{
     client::{
         self,
@@ -40,6 +41,13 @@ const SOURCE_WAIT: Duration = Duration::from_secs(5);
 const CONTROL_WAIT: Duration = Duration::from_secs(10);
 type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
+/// Registry result and live evidence copied under the same source fence.
+/// A failed transport can still produce outage observations for known slots.
+pub struct DevicePoll {
+    pub catalog: Result<Catalog, DeviceError>,
+    pub samples: Vec<Sample>,
+}
+
 /// Share one instance per Host source between all registered device ports.
 /// Host owns the namespace generation across reconnects and token rotation.
 pub struct HomeAssistantDevices {
@@ -48,6 +56,7 @@ pub struct HomeAssistantDevices {
     generation: SourceGeneration,
     clock: Clock,
     probe: Mutex<()>,
+    reservation: Mutex<std::sync::Weak<Reservation>>,
     live: Arc<Mutex<Live>>,
 }
 
@@ -69,6 +78,7 @@ impl HomeAssistantDevices {
             generation,
             clock: Arc::new(Utc::now),
             probe: Mutex::new(()),
+            reservation: Mutex::default(),
             live: Arc::default(),
         }
     }
@@ -101,22 +111,6 @@ impl HomeAssistantDevices {
         }))
     }
 
-    async fn fence(&self, saved: &SavedConnection) -> Result<Fence, DeviceError> {
-        let mut tx = self.pool.begin_fence().await.map_err(database)?;
-        if store::current_source(&mut tx, saved.revision)
-            .await
-            .map_err(database)?
-            != Some(saved.source_id)
-        {
-            return Err(DeviceError::SourceChanged);
-        }
-        let live = self.live.clone().lock_owned().await;
-        Ok(Fence {
-            _transaction: tx,
-            live,
-        })
-    }
-
     /// Poll from the Host refresh owner, including after disconnect. This
     /// never retries a command or treats a failed configuration as absent.
     ///
@@ -124,6 +118,15 @@ impl HomeAssistantDevices {
     /// Returns a source, registry or transport failure; on a failed poll the
     /// live slots for that version record the outage.
     pub async fn refresh(&self) -> Result<Option<Catalog>, DeviceError> {
+        self.poll().await?.map(|poll| poll.catalog).transpose()
+    }
+
+    /// One correlated snapshot for the trusted Host publisher. Never look
+    /// up samples one at a time after releasing the refresh lock.
+    ///
+    /// # Errors
+    /// Refuses an unverifiable source fence. Inspect `catalog` for probe errors.
+    pub async fn poll(&self) -> Result<Option<DevicePoll>, DeviceError> {
         let _probe = timeout(SOURCE_WAIT, self.probe.lock())
             .await
             .or(Err(DeviceError::Unavailable))?;
@@ -133,10 +136,13 @@ impl HomeAssistantDevices {
         let result = Snapshot::read(&saved.credentials).await.map_err(provider);
         let mut fence = bounded(self.fence(&saved)).await?;
         let now = (self.clock)();
-        fence
+        let catalog = fence
             .live
-            .refresh(version(&saved), self.generation, result, now)
-            .map(Some)
+            .refresh(version(&saved), self.generation, result, now);
+        Ok(Some(DevicePoll {
+            catalog,
+            samples: fence.live.samples(),
+        }))
     }
 
     async fn acquire(&self, endpoint: Endpoint) -> Result<Box<dyn SourceHold>, DeviceError> {
@@ -164,7 +170,7 @@ impl HomeAssistantDevices {
                 .map_err(database)?
                 .ok_or(DeviceError::SourceChanged)?;
             let fence = Fence {
-                _transaction: tx,
+                reservation: Reservation::new(&saved, tx),
                 live: self.live.clone().lock_owned().await,
             };
             self.held(endpoint, saved, fence)
@@ -237,7 +243,7 @@ impl Provider for HomeAssistantDevices {
 }
 
 struct Fence {
-    _transaction: Transaction<'static>,
+    reservation: Arc<Reservation>,
     live: OwnedMutexGuard<Live>,
 }
 
@@ -317,6 +323,10 @@ impl Held {
 }
 
 impl SourceHold for Held {
+    fn into_publication(self: Box<Self>) -> Box<dyn Send> {
+        Box::new(self.fence.reservation)
+    }
+
     fn catalog(&self) -> &Catalog {
         &self.catalog
     }

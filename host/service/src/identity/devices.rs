@@ -3,7 +3,8 @@
 
 use std::{sync::Arc, time::Duration};
 
-use chrono::Utc;
+#[cfg(feature = "power-fixture")]
+use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::{
         devices_v1::{
@@ -34,6 +35,15 @@ pub struct LocalHomeAssistant {
 }
 
 impl LocalIdentity {
+    /// Control only the device lifetime margin in loopback tests. Cookie
+    /// verification and credential revocation still use normal sign-in checks.
+    #[cfg(feature = "power-fixture")]
+    #[must_use]
+    pub fn with_device_clock(mut self, clock: fn() -> DateTime<Utc>) -> Self {
+        self.device_clock = clock;
+        self
+    }
+
     /// Bind source configuration and admission to this exact Host database.
     #[must_use]
     pub fn home_assistant_devices(&self, generation: SourceGeneration) -> LocalHomeAssistant {
@@ -88,7 +98,7 @@ impl LocalIdentity {
                     .await
                     .map_err(unavailable)?
                     .ok_or(DeviceError::Forbidden)?;
-                let through = u64::try_from((Utc::now() + SESSION_MARGIN).timestamp())
+                let through = u64::try_from(((self.device_clock)() + SESSION_MARGIN).timestamp())
                     .or(Err(DeviceError::Unavailable))?;
                 if session.exp <= through {
                     return Err(DeviceError::Forbidden);
@@ -126,7 +136,7 @@ impl LocalHomeAssistant {
     #[must_use]
     pub fn with_fixture_clock(
         mut self,
-        clock: Arc<dyn Fn() -> chrono::DateTime<Utc> + Send + Sync>,
+        clock: Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>,
     ) -> Self {
         let provider =
             Arc::into_inner(self.provider).expect("fixture clock set before registration");

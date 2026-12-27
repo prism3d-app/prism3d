@@ -1,13 +1,15 @@
+#[path = "refresh.rs"]
+mod refresh;
+
 use std::{future::Future, num::NonZeroU32, pin::Pin};
 
 use printer_service::power::HistoryError;
 use prism3d_contracts::{
-    host::devices_v1::publish,
     observations::{
         capture_v1::{Consumer, Phase},
         measurements_v1::{
             CoverageGap, GapReason, HistoryGrant, HistoryPoint, HistoryReader, HistorySlice,
-            Latest, Observation, ReadError, TimeRange, WriteOutcome, bind_producer, bind_reader,
+            Latest, Observation, ReadError, TimeRange, WriteOutcome, bind_reader,
         },
     },
     snapshots_v1::History,
@@ -40,6 +42,17 @@ fn interval(row: Assignment) -> TimeRange {
     TimeRange::new(row.from, row.from + TimeDelta::minutes(1)).unwrap()
 }
 
+async fn record(mut refresh: PowerRefresh, row: Assignment, store: &Observations) -> PowerRefresh {
+    refresh
+        .capture(row.endpoint, |access| store.writer(access))
+        .unwrap();
+    let monitor = refresh.start();
+    let report = next_report(&mut monitor.reports()).await;
+    assert_eq!(report.status, Ok(Connection::Connected));
+    assert_eq!(report.writes[&row.endpoint], Ok(WriteOutcome::Committed));
+    monitor.shutdown().await.unwrap()
+}
+
 #[tokio::test]
 async fn same_meter_rebind_never_grants_predecessor_observations() {
     let mut w = Workshop::new(Capability::Power).await;
@@ -47,24 +60,7 @@ async fn same_meter_rebind_never_grants_predecessor_observations() {
     let (_dir, store) = owner(old).await;
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
     w.power = w.power.with_history(issuer, Arc::new(store.reader(access)));
-    let (producer, writer) = bind_producer(old.endpoint.series().unwrap());
-    let sample = w
-        .power
-        .current(&w.admin, old.key())
-        .await
-        .unwrap()
-        .unwrap()
-        .sample;
-    assert_eq!(
-        publish(
-            w.adapter.provider(),
-            sample,
-            &store.writer(writer),
-            &producer
-        )
-        .await,
-        Ok(WriteOutcome::Committed)
-    );
+    w.refresh = record(w.refresh, old, &store).await;
     let before = w
         .power
         .history(&w.admin, old.key(), interval(old), BUDGET)
@@ -151,7 +147,11 @@ async fn capture_off_keeps_live_measurements_and_only_explicit_verified_control(
         .unwrap();
     w.peer
         .change(|core| core.states[1]["last_reported"] = json!(row.from));
-    w.adapter.provider().refresh().await.unwrap();
+    let monitor = w.refresh.start();
+    let report = next_report(&mut monitor.reports()).await;
+    assert_eq!(report.status, Ok(Connection::Connected));
+    assert!(report.writes.is_empty());
+    w.refresh = monitor.shutdown().await.unwrap();
     let live = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
     let Evidence::Measurement { reading, .. } = live.sample.evidence() else {
         panic!("not a meter")
@@ -235,18 +235,7 @@ async fn delayed_history() -> (Workshop, Assignment, Arc<Delayed>, tempfile::Tem
     let mut w = Workshop::new(Capability::Energy).await;
     let row = w.bind(Capability::Energy).await;
     let (dir, store) = owner(row).await;
-    let (producer, writer) = bind_producer(row.endpoint.series().unwrap());
-    let live = w.power.current(&w.admin, row.key()).await.unwrap().unwrap();
-    assert_eq!(
-        publish(
-            w.adapter.provider(),
-            live.sample,
-            &store.writer(writer),
-            &producer
-        )
-        .await,
-        Ok(WriteOutcome::Committed)
-    );
+    w.refresh = record(w.refresh, row, &store).await;
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
     let delayed = Arc::new(Delayed {
         reader: Arc::new(store.reader(access)),

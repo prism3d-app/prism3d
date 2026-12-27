@@ -1,7 +1,20 @@
 //! Real SQLite Host and independent Machines store, with a loopback Core.
 use super::*;
+use prism3d_contracts::{
+    host::devices_v1::Provider,
+    observations::measurements_v1::{
+        MeasurementWriter, Observation, ProducerAccess, ProducerGrant, WriteError, WriteOutcome,
+    },
+};
 use prism3d_identity::cookie::{Session, Way};
 use test_support::HostDatabase;
+use tokio::sync::Notify;
+
+// Keep the signed cookie valid at ingress while testing the device margin
+// against a fixed instant, independent of the Core observation clock.
+fn admission_time() -> DateTime<Utc> {
+    conformance::at(4_102_444_800) // 2100-01-01 UTC
+}
 
 struct Local {
     db: HostDatabase,
@@ -10,6 +23,7 @@ struct Local {
     peer: Peer,
     power: PowerDevices,
     adapter: Arc<LocalHomeAssistant>,
+    refresh: PowerRefresh,
     machine: MachineId,
     second: Arc<AtomicI64>,
 }
@@ -30,7 +44,7 @@ impl Local {
             http: reqwest::Client::new(),
             web_index: None,
         };
-        let identity = Arc::new(LocalIdentity::new(host));
+        let identity = Arc::new(LocalIdentity::new(host).with_device_clock(admission_time));
         sqlx::query("insert into profiles (id,name,workshop_role) values ($1,'Pat','admin')")
             .bind(Uuid::from_u128(10))
             .execute(sql)
@@ -44,14 +58,14 @@ impl Local {
             .execute(sql).await.unwrap();
         let second = Arc::new(AtomicI64::new(100));
         let clock = second.clone();
-        let adapter = Arc::new(
+        let (refresh, adapter) = PowerRefresh::home_assistant(
             identity
                 .home_assistant_devices(Uuid::from_u128(3).into())
                 .with_fixture_clock(Arc::new(move || {
                     conformance::at(clock.load(Ordering::SeqCst))
                 })),
         );
-        let power = port(&machines.pool, adapter.clone(), second.clone());
+        let power = port(&machines.pool, &refresh, second.clone());
         Self {
             db,
             _machines: machines,
@@ -59,6 +73,7 @@ impl Local {
             peer,
             power,
             adapter,
+            refresh,
             machine,
             second,
         }
@@ -69,7 +84,7 @@ impl Local {
             profile_id: Uuid::from_u128(10),
             way: Way::Passkey(Uuid::from_u128(11)),
             version: 0,
-            exp: (Utc::now() + TimeDelta::seconds(seconds))
+            exp: (admission_time() + TimeDelta::seconds(seconds))
                 .timestamp()
                 .try_into()
                 .unwrap(),
@@ -102,6 +117,161 @@ impl Local {
         self.adapter.provider().refresh().await.unwrap();
         row
     }
+}
+
+#[tokio::test]
+async fn sqlite_poll_can_refresh_during_publication_but_rotation_stays_locked() {
+    let mut local = Local::start(Capability::Power).await;
+    let admin = local.caller(3600).await;
+    let row = local.bind(&admin, Capability::Power).await;
+    let pause = Arc::new(Pause::default());
+    local
+        .refresh
+        .capture(row.endpoint, |access| PausedWriter {
+            access,
+            pause: pause.clone(),
+        })
+        .unwrap();
+    let monitor = local.refresh.start();
+    let mut reports = monitor.reports();
+    timeout(Duration::from_secs(5), pause.started.notified())
+        .await
+        .unwrap();
+    let mut writer = local.db.pool.sqlite().unwrap().acquire().await.unwrap();
+    sqlx::query("pragma busy_timeout=0")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let rotate = || {
+        sqlx::query("update home_assistant_connection set revision=$1").bind(Uuid::from_u128(77))
+    };
+    let error = rotate().execute(&mut *writer).await.unwrap_err();
+    assert_eq!(error.as_database_error().unwrap().code().unwrap(), "5");
+
+    local.peer.change(|core| core.fault = Fault::Disconnect);
+    local.second.store(125, Ordering::SeqCst);
+    monitor.changed();
+    let status = timeout(
+        Duration::from_secs(5),
+        reports.wait_for(|r| {
+            r.as_ref()
+                .is_some_and(|r| r.status == Err(DeviceError::Unavailable))
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .clone()
+    .unwrap();
+    assert!(status.pending.contains(&row.endpoint));
+    let slot = local
+        .adapter
+        .provider()
+        .hold(row.endpoint)
+        .await
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert_eq!(slot.observed_at(), conformance::at(125));
+    assert_eq!(slot.freshness(conformance::at(125)), Freshness::Unavailable);
+    assert_separate_admission_times_out(&local.power, &admin, row).await;
+    pause.resume.notify_one();
+    monitor.shutdown().await.unwrap();
+    let live = local
+        .power
+        .current(&admin, row.key())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(live.sample, slot);
+    sqlx::query("pragma busy_timeout=5000")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    assert_eq!(
+        rotate()
+            .execute(&mut *writer)
+            .await
+            .unwrap()
+            .rows_affected(),
+        1
+    );
+}
+
+async fn assert_separate_admission_times_out(
+    power: &PowerDevices,
+    admin: &Caller,
+    row: Assignment,
+) {
+    // A human request cannot borrow the publisher's SQLite reservation.
+    // Advance the admission deadline while the writer is paused.
+    tokio::time::pause();
+    let check = power.current(admin, row.key());
+    tokio::pin!(check);
+    assert!(futures::poll!(&mut check).is_pending());
+    tokio::time::advance(Duration::from_secs(6)).await;
+    assert_eq!(check.await, Err(DeviceError::Unavailable));
+    tokio::time::resume();
+}
+
+#[derive(Default)]
+struct Pause {
+    started: Notify,
+    resume: Notify,
+}
+
+struct PausedWriter {
+    access: ProducerAccess,
+    pause: Arc<Pause>,
+}
+
+impl MeasurementWriter for PausedWriter {
+    fn submit<'a>(
+        &'a self,
+        grant: &'a ProducerGrant,
+        input: Observation,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<WriteOutcome, WriteError>> + Send + 'a>> {
+        Box::pin(async move {
+            self.access.authorize(grant, input.series)?;
+            if input.reading != Reading::Unavailable {
+                self.pause.started.notify_one();
+                self.pause.resume.notified().await;
+            }
+            Ok(WriteOutcome::Committed)
+        })
+    }
+}
+
+#[tokio::test]
+async fn an_unconfigured_source_is_distinct_from_an_outage_or_a_failed_host() {
+    let local = Local::start(Capability::Power).await;
+    let sql = local.db.pool.sqlite().unwrap();
+    sqlx::query("delete from home_assistant_connection")
+        .execute(sql)
+        .await
+        .unwrap();
+    let monitor = local.refresh.start();
+    let mut reports = monitor.reports();
+    assert_eq!(
+        next_report(&mut reports).await.status,
+        Ok(Connection::Unconfigured)
+    );
+    sqlx::query("insert into home_assistant_connection (source_id, revision, url, access_token) values ($1, $2, $3, 'fixture')")
+        .bind(Uuid::from_u128(1)).bind(Uuid::from_u128(2)).bind(&local.peer.address)
+        .execute(sql).await.unwrap();
+    monitor.changed();
+    assert_eq!(
+        next_report(&mut reports).await.status,
+        Ok(Connection::Connected)
+    );
+    sql.close().await;
+    monitor.changed();
+    assert_eq!(
+        next_report(&mut reports).await.status,
+        Err(DeviceError::Unavailable)
+    );
+    monitor.shutdown().await.unwrap();
+    assert!(local.peer.core.lock().unwrap().sent.is_empty());
 }
 
 #[tokio::test]
@@ -185,10 +355,10 @@ async fn an_open_guest_can_monitor_but_not_edit_or_switch_and_loses_access_when_
 #[tokio::test]
 async fn short_sessions_and_rotated_credentials_cannot_issue_a_command() {
     let local = Local::start(Capability::Switch).await;
-    let admin = local.caller(3600).await;
+    let admin = local.caller(61).await;
     let row = local.bind(&admin, Capability::Switch).await;
     let old = target(Capability::Switch);
-    let short = local.caller(30).await;
+    let short = local.caller(60).await;
     assert_eq!(
         local
             .power

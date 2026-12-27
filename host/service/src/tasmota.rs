@@ -20,7 +20,7 @@ use prism3d_contracts::{
     },
     observations::measurements_v1::{ChannelId, DeviceId, SourceGeneration},
 };
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::{Mutex, OwnedMutexGuard, OwnedRwLockReadGuard, RwLock};
 
 pub use http::Connection;
 pub use projection::Poll;
@@ -97,10 +97,15 @@ impl Access {
     }
 }
 
-/// One source fence shared by polling, configuration and device operations.
+/// Replacing a source needs both locks, in this order. Publication keeps the
+/// revision stable but must not exclude another poll or independent channel.
 pub struct Tasmota {
+    revision: Arc<RwLock<()>>,
     state: Arc<Mutex<State>>,
 }
+
+// Allow an authentication check, status probe and command ahead of us.
+const WAIT: Duration = Duration::from_secs(10);
 
 struct State {
     registration: Registration,
@@ -128,6 +133,7 @@ impl Tasmota {
     ) -> Result<Self, DeviceError> {
         purpose.check(&connection)?;
         Ok(Self {
+            revision: Arc::default(),
             state: Arc::new(Mutex::new(State {
                 registration,
                 connection,
@@ -141,9 +147,6 @@ impl Tasmota {
     }
 
     async fn lock(&self) -> Result<OwnedMutexGuard<State>, DeviceError> {
-        // Allow an authentication check, status probe and command ahead of us. A stuck
-        // publisher must not hold a request indefinitely.
-        const WAIT: Duration = Duration::from_secs(10);
         tokio::time::timeout(WAIT, self.state.clone().lock_owned())
             .await
             .or(Err(DeviceError::Unavailable))
@@ -175,6 +178,9 @@ impl Tasmota {
         next: Registration,
         connection: Connection,
     ) -> Result<(), DeviceError> {
+        let _revision = tokio::time::timeout(WAIT, self.revision.write())
+            .await
+            .or(Err(DeviceError::Unavailable))?;
         let mut state = self.lock().await?;
         let old = state.registration;
         if old.version != expected || next.version.revision == old.version.revision {
@@ -224,6 +230,9 @@ impl Provider for Tasmota {
 
     fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
         Box::pin(async move {
+            let revision = tokio::time::timeout(WAIT, self.revision.clone().read_owned())
+                .await
+                .or(Err(DeviceError::Unavailable))?;
             let state = self.lock().await?;
             let kind = endpoint.channel.capability;
             let catalog = state.catalog()?;
@@ -233,6 +242,7 @@ impl Provider for Tasmota {
                 return Err(DeviceError::SourceChanged);
             }
             let hold: Box<dyn SourceHold> = Box::new(Held {
+                revision,
                 state,
                 catalog,
                 kind,
@@ -284,6 +294,7 @@ impl State {
 }
 
 struct Held {
+    revision: OwnedRwLockReadGuard<()>,
     state: OwnedMutexGuard<State>,
     catalog: Catalog,
     kind: Capability,
@@ -306,6 +317,10 @@ impl Held {
 }
 
 impl SourceHold for Held {
+    fn into_publication(self: Box<Self>) -> Box<dyn Send> {
+        Box::new(self.revision)
+    }
+
     fn catalog(&self) -> &Catalog {
         &self.catalog
     }

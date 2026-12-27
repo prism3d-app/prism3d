@@ -88,6 +88,64 @@ adopt an old target or restore command authority.
 
 ## Measurements
 
+### Power refresh
+
+[`PowerRefresh`](../../host/service/src/power.rs) is the release-owned
+publisher for one connection. Pass the configured `LocalHomeAssistant` or
+`Tasmota` by value to `home_assistant` or `tasmota`. Keep the returned shared
+adapter for other consumers and configuration changes. Use the refresh
+owner’s `machines` method as the `PowerDevices::new` registration callback.
+This keeps live reads, control and publication on the same registry.
+
+After Observations activates a generation, call `capture` for each selected
+power or energy endpoint with its writer factory. Repeated selections share
+one grant and one writer. With no selection the worker still updates live
+slots. Only the trusted release can select series. Selection is not a grant
+to read history, and a switch cannot be selected for publication.
+
+`start` consumes the refresh owner and polls immediately, then every 30
+seconds for Core or five seconds for a direct plug. Notify `changed` after
+a configuration commit or reconnect. Hints coalesce, and polls never overlap.
+The latest `reports()` value distinguishes an unconfigured source from a
+failed probe. A poll collects writes that finished during provider I/O before
+dispatching queued inputs. Its report can show both a receipt in `writes`
+and the next attempt in `pending` for the same channel. Health does not wait
+for those writes to finish. A pending write retains its source
+revision, not the live slot lock. Core polls and publishers can share an
+active configuration transaction for the exact same version, never a caller’s
+permission transaction. Tasmota holds a shared lock against replacement.
+
+An outage can commit even when a probe fails. A transient source or writer
+failure keeps the input at the front of that channel’s queue. The next poll
+retries it with the original identity, timestamp and target before recording
+recovery. Recheck the source and generation on every attempt. Never retry
+switch commands. An unchanged, already accepted Core report is not resubmitted.
+Observations remains responsible for durable deduplication.
+
+Each queue holds up to 64 inputs in memory, including any in-flight write.
+At capacity, retain the head, the earliest intervening outage and the newest
+report rather than claiming continuous availability. This can lose intermediate
+readings; it is not a durable journal across process restarts.
+
+Before rotating credentials, removing capture or replacing the worker, await
+`shutdown` and inspect `PowerRefresh::unresolved()` on the returned owner.
+Shutdown waits for commits but cannot turn a refusal into acceptance. Where
+safe, restart the same owner under the original revision to retry transient
+failures. Never relabel queued observations with a new revision. A non-retryable
+refusal (including a retired target) blocks that channel’s history, not live
+polling. Before resuming capture, reconcile the unpublished observations
+returned by `stop_capture` and account for any gap. Do not silently drop them.
+
+On SQLite, the source reservation occupies the Host writer until the history
+submission returns. A separate Machines request must still obtain its own
+permission transaction and fails closed if it cannot do so within five seconds.
+Before activating capture, [#1098](https://github.com/prism3d-app/prism3d/issues/1098)
+must verify permission and reconfiguration latency with the selected writer
+under contention. Do not cancel a possibly committing submission or share
+caller authority to meet that bound. Never run alongside legacy monitoring.
+
+### Recording and access
+
 Normalize once: Celsius, relative humidity on 0–100%, watts or cumulative kWh.
 `Sample` checks unit and range and preserves observation ID, time, quality and
 optional target. The exclusive freshness deadline belongs to the observation,
@@ -193,8 +251,9 @@ external power needs none of these ports. Never try a second provider on error.
 identity. While any legacy assignment remains, no capability binding can
 open, and vice versa. Both stores participate in Host's reverse check.
 Detach before rediscovery; never translate saved names. The released
-workshop still uses the existing routes. Before changing that, wire one
-refresh/publishing owner and reviewed Settings and command targets.
+workshop still uses the existing routes. At cutover, register one
+[power refresh owner](#power-refresh) per connection and use reviewed
+Settings and command targets.
 
 `LocalIdentity` locks the session's profile and exact credential, requiring
 more than one minute of validity for the bounded operation. An explicit Guest
