@@ -457,19 +457,24 @@ async fn restart_drains_an_enabled_start_but_not_the_unselected_end() {
     jobs.observe(pool, &report("001", "complete"))
         .await
         .unwrap();
+    let start = event(pool, "started").await;
+    assert_ne!(event(pool, "finished").await, start);
+    // Inspect the full queue before the worker can retire either event.
+    let query = Query::select()
+        .column("event_id")
+        .from("job_alert_outbox")
+        .take();
+    let queued: Vec<Uuid> = query_pool!(pool, query, query_scalar_with, fetch_all).unwrap();
+    assert_eq!(queued, [Uuid::from(start)]);
     let provider = Arc::default();
     let (_runtime, _) = runtime(&db, &provider).await;
     timeout(Duration::from_secs(5), provider.arrived.notified())
         .await
         .unwrap();
-    let start = event(pool, "started").await;
     assert_eq!(
         *provider.sent.lock().unwrap(),
         [(start, target(1), "Bench".into())]
     );
-    let end = event(pool, "finished").await;
-    let pending = store::next(pool).await.unwrap();
-    assert!(!pending.iter().any(|row| row.event_id == Uuid::from(end)));
 }
 
 #[test]
