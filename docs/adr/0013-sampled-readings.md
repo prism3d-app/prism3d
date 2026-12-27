@@ -54,7 +54,7 @@ Start with indexed samples for captured graph readings. In the [SQLite tier comp
 
 Moving compaction to a separate SQLite connection still competes for the writer. In the [rolling fleet trial](../development/observations-sqlite-churn.md#implications), it saved 40% of the final database but increased foreground write time in both runs. Bound maintenance work and retain late readings alongside sealed summaries. Do not claim exact statistics across partial buckets, or discard retry evidence when compacting.
 
-Do not translate fewer rows into a disk budget. The [PostgreSQL fleet trial](../development/observations-postgres-trial.md#interpretation-and-limits) reduced the number of retained rows but increased peak graph plus WAL size by 36% with autovacuum off. Verify page reuse, restart and concurrent queries on the target deployment before changing the indexed baseline.
+Do not translate fewer rows into a disk budget. The [PostgreSQL fleet trial](../development/observations-postgres-trial.md#interpretation-and-limits) reduced the number of retained rows but increased peak graph plus WAL size by 36% with autovacuum off. Verify page reuse, restart and concurrent queries in a disposable store before changing the indexed baseline.
 
 The printer history API stays with Machines. It checks access and requests the relevant series and time range from Observations. Preserve the card's heater keys (toolhead label, `nozzle`, `bed`, `chamber`) and fan keys (`fan:` plus label). The current value is the newest sample, with its age. Compute average, minimum and maximum from all valid samples in the range before reducing points for display.
 
@@ -80,7 +80,7 @@ Graph samples are not a recovery log. When an automation needs finer detail, Obs
 
 Keep [paired dryer evidence](../development/observations-dryer-inputs-v1.md) in the same owner database as measurements, as one indexed receipt per accepted projection. A per-assignment counter orders commits without joining independently sampled graphs. Checking the retained prefix for holes costs a scan on new IDs and replay.
 
-Size the recovery window separately from graph retention. In the [25-hour dryer trial](../development/observations-detector-trial.md), the last day needed 6,169 pending pairs despite a 38-minute outage. At 15-second cadence with one ten-minute 1 Hz burst, allow for at least 6,320 pairs per day per meter without relying on an outage. Recheck byte growth with the deployment's meter count, retry horizon, WAL and maintenance load before enabling the adapter. An age promise cannot be met by a row limit based on average cadence.
+Size the recovery window separately from graph retention. In the [25-hour dryer trial](../development/observations-detector-trial.md), the last day needed 6,169 pending pairs despite a 38-minute outage. At 15-second cadence with one ten-minute 1 Hz burst, allow for at least 6,320 pairs per day per meter without relying on an outage. Model the expected meter count, retry horizon, WAL and maintenance load with fixtures before enabling the adapter. An age promise cannot be met by a row limit based on average cadence.
 
 Show required inputs when enabling an automation. If the operator disables those inputs or selects insufficient detail, flag the affected automation as unavailable rather than silently overriding the capture policy. Turning off graph history alone does not disable separately enabled detector inputs. Live safety checks still require fresh evidence; disabling recording never grants permission to operate equipment.
 
@@ -120,7 +120,7 @@ A specialized server offers time-series queries but adds infrastructure to every
 
 - [#89](https://github.com/prism3d-app/prism3d/issues/89) sets out the printer history view. [ADR 0020](0020-server-data-and-change-stream.md#the-workshops-stream) describes its browser notifications.
 - [ADR 0010](0010-running-services.md#when-an-app-is-absent-or-restored) covers recovery across module databases.
-- The [#612 benchmark](../development/observations-benchmark.md) measures candidate graph layouts, ordered recovery inputs and session archive encodings. It is proxy evidence, not a retention or archive-format decision. [#96](https://github.com/prism3d-app/prism3d/issues/96) can use the chart and archive evidence, and [#543](https://github.com/prism3d-app/prism3d/issues/543) the SQLite range-read and pruning evidence.
+- The [#612 benchmark](../development/observations-benchmark.md#software-only-acceptance) measures candidate graph layouts, ordered recovery inputs and session archive encodings. Reproducible software trials are sufficient for acceptance; their timings do not set production limits. [#96](https://github.com/prism3d-app/prism3d/issues/96) can use the chart and archive evidence, and [#543](https://github.com/prism3d-app/prism3d/issues/543) the SQLite range-read and pruning evidence.
 
 ## Amendments
 

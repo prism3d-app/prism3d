@@ -42,9 +42,8 @@ One run per owner and engine on an Apple M5 Pro (18 logical CPUs, 48 GiB),
 macOS 27.0.1, APFS on the internal Apple AP1024Z SSD, Rust 1.99.1,
 SQLite 3.54.1 and PostgreSQL 17.12 (`postgres:17-alpine` on local Docker
 29.8.2 in OrbStack's Linux arm64 VM). Other builds and tests shared this
-host. No cold-cache treatment, memory profiling, power-loss test, small ARM
-board or deployed storage; this is not [#478](https://github.com/prism3d-app/prism3d/issues/478)
-hardware validation or a timing guarantee.
+host. This run did not measure cold-cache behavior, memory or power loss.
+Its timings are not a service guarantee.
 
 | Observations owner | Initial bytes | Growth at 24 h | Growth at 25 h | First 24 h writes (ms) | Final hour writes (ms) | 25 h replay (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |

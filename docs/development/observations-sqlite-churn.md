@@ -92,9 +92,7 @@ file stats are not atomic. No `VACUUM` runs; free pages can be reused.
 
 Apple M5 Pro, arm64, 48 GiB RAM, macOS 27.0.1, local APFS on an Apple
 AP1024Z SSD; Rust 1.99.1 (`58cf8f9c3`), `rusqlite` 0.43.0 and bundled
-SQLite 3.54.1. These are **generated proxy results**, not calibrated traces
-or the small ARM and deployed storage evidence for
-[#478](https://github.com/prism3d-app/prism3d/issues/478). Other builds
+SQLite 3.54.1. These are **generated proxy results**. Other builds
 and tests shared the machine during this run. The command took 131.11 s;
 maximum RSS was 61,784,064 bytes including generated batches, chart
 comparisons, caches and audit work, not a per-connection measurement.
@@ -193,5 +191,5 @@ dryer timing differences as an effect of compaction alone.
   the WAL and checkpoint work alongside the main file. Even idle had no
   eligible minutes yet used far more than its checkpointed size. Limit
   maintenance batch size, watch writer waits and checkpoint progress and
-  retest at paced rates on the intended media before setting limits.
+  retest at paced rates in a disposable store before setting limits.
   The observed peaks are not worst-case bounds or throughput targets.

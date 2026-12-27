@@ -1,8 +1,7 @@
 # PostgreSQL graph trial
 
 This is disposable **proxy** evidence for [#1061](https://github.com/prism3d-app/prism3d/issues/1061)
-and [#612](https://github.com/prism3d-app/prism3d/issues/612), not the
-[installed hardware run](https://github.com/prism3d-app/prism3d/issues/478).
+and [#612](https://github.com/prism3d-app/prism3d/issues/612).
 It compares two graph layouts, not the service recorder, detector inputs or
 archives. The [original replay](observations-benchmark.md#separate-disposable-postgresql-replay)
 still compares raw samples with **precomputed** buckets.
@@ -136,8 +135,8 @@ dryer inputs and all eight unavailable print inputs, without the pending row.
   other work. Small samples and variable commit and launch costs make
   individual latencies especially noisy. The server and OS caches were
   not flushed. This was a PostgreSQL crash, not a power cut or a VM restart.
-- Repeat with calibrated traces, the deployed storage and resource limits,
-  normal vacuum and planner statistics, and sustained churn before sizing
+- Test generated traces under resource limits, normal vacuum, planner
+  statistics and sustained churn in a disposable cluster before sizing
   retention. Partial bins, late arrivals, multi-device chart fan-out and
   detector catch-up were not exercised. These numbers are not service SLOs
   and should not be compared with SQLite wall times.

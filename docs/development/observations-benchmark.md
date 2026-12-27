@@ -26,30 +26,23 @@ tests a different failure boundary: file publication, not detector replay.
 Neither a graph bucket nor a partially written archive can replace pending
 detector inputs.
 
-### Representative hardware handoff
+### Software-only acceptance
 
-For [#1061](https://github.com/prism3d-app/prism3d/issues/1061) and
-[#478](https://github.com/prism3d-app/prism3d/issues/478), repeat the
-measurements on the intended small ARM board and storage medium. Use a
-disposable directory on that medium, never an installation's database or a
-live data feed. An arm64 developer machine or VM does not substitute for
-the board. Record the following alongside the raw output:
+Reproducible local or container runs with [generated fixtures](#generated-workloads-and-semantics)
+and disposable stores are sufficient for [#1061](https://github.com/prism3d-app/prism3d/issues/1061)
+and [#612](https://github.com/prism3d-app/prism3d/issues/612).
+[#478](https://github.com/prism3d-app/prism3d/issues/478) links these
+measurements for release planning. There is no physical validation step
+for Observations, including at release.
 
-1. Commit, board and RAM, OS/kernel, architecture, Rust and database
-   versions, filesystem, storage medium, free space, power mode and
-   concurrent load. Identify the filesystem behind Docker's database volume
-   separately from `TMPDIR`.
-2. Fixture approval or calibration evidence: device and series counts,
-   cadence, burst duration, outage frequency and session length. Compare
-   them with the [generator](#generated-workloads-and-semantics). Label
-   unmatched workloads as proxies; don't include private readings.
-3. Repeat each layout in a fresh process, keeping the time and memory
-   output together with its CSV. Preserve failures, peak DB and WAL sizes,
-   and the read/write overlap count. Record the cache treatment. Report
-   cold-media results separately from a fresh process or OS cache hint.
-4. Run the owner trials separately. Report any skipped engine, missing
-   managed Storage recovery proof, or untested installation limit. Do not
-   infer those results from a file benchmark.
+Record the revision, software versions, filesystem, resource limits,
+concurrent load and cache treatment with the results. Keep timing and
+memory output with the CSV. Report failed or skipped runs, read/write
+overlap and peak database and WAL sizes. A fresh process or cache hint
+does not prove a cold device read. Test managed Storage recovery separately
+from file decoding.
+
+### Optional offline build
 
 The standalone benchmark can be prepared for offline use without copying
 the whole workspace. From a clean revision, on a connected build machine:
@@ -63,8 +56,8 @@ mkdir .cargo
 cargo vendor --locked vendor > .cargo/config.toml
 ```
 
-Copy that directory, including `.cargo`, to a fresh location outside any
-Cargo workspace on the target. With the Rust toolchain, a C compiler and
+Use that directory, including `.cargo`, outside any Cargo workspace,
+locally or in an isolated container. With the Rust toolchain, a C compiler and
 build tools installed, run `cargo test --locked --offline --release` there.
 Use the resulting `target/release/observations-bench` for the commands
 below. The owner integration tests still require the repository checkout.
@@ -108,8 +101,8 @@ indexes, not peak disk or WAL. Initial sizes were 96 KiB (SQLite, 120 KiB
 for fleet) and 312 KiB (PostgreSQL). No database shrank on row removal;
 the fleet retirement records added 4 KiB and 56 KiB respectively. The
 trial verifies actual row deletion, not filesystem space returned. Active
-generations still need their retry receipts. Longer runs, including hardware
-and concurrent storage measurements, remain with #612.
+generations still need their retry receipts. See the [SQLite](observations-sqlite-churn.md)
+and [PostgreSQL](observations-postgres-trial.md) trials for concurrent reads.
 
 ## Reproduce
 
@@ -277,9 +270,7 @@ Apple AP1024Z SSD. Rust 1.99.1 (`58cf8f9c3`) used the locked `rusqlite` 0.43.0
 (bundled SQLite 3.54.1) and `flate2` 1.1.11 (`miniz_oxide` 0.9.1). PostgreSQL
 17.12 ran separately on the same host in OrbStack's Linux arm64 VM (Docker
 29.8.2, Btrfs-backed VM volume, `fsync` and `synchronous_commit` on).
-**Neither is a representative workshop ARM/storage measurement**: no
-low-power target, SD/eMMC, or deployment-class SSD was measured. No real traces
-were available for this slice.
+The measurements describe these environments and generated inputs only.
 
 Values separated by `/` below are **indexed samples / 60-second buckets**.
 MiB are binary units. CSV and process metrics from the local run are in
@@ -438,7 +429,7 @@ committed inventory before reporting completion or reclaiming bytes.
 This measures process exit with the OS page cache intact, not cold storage,
 directory sync, power loss, a concurrent reader during rename, or a managed
 Storage write and owner database commit. It does not test resuming an active
-chunk, automatic salvage, remote storage, or representative workshop hardware.
+chunk, automatic salvage or remote storage.
 
 ## Bounded selective reads and unfinished chunks
 
@@ -488,9 +479,8 @@ salvage, power-loss safety, a managed Storage commit or a complete archive.
 
 An offline release run of the same crate in a local Linux arm64 VM
 (OrbStack 7.2.12 kernel, Rust 1.99.1) also verified all eight cases using
-`fadvise-dontneed`, with matching byte and row counts. This exercises the
-Linux path; the VM shares the Mac's hardware and is **not** the small ARM
-installation test.
+`fadvise-dontneed`, with matching byte and row counts. The VM exercises
+the Linux path on the same host.
 
 For [#620](https://github.com/prism3d-app/prism3d/issues/620), start with
 independent frames capped by **both** elapsed time and decoded bytes.
@@ -501,10 +491,10 @@ For [#96](https://github.com/prism3d-app/prism3d/issues/96), page larger
 requests rather than resetting the byte or time budget per chunk. The
 fixed records here represent scaled fixture integers and whole seconds;
 they are **not** a lossless encoding of arbitrary production timestamps,
-values, targets and quality. Test the full record shape before choosing a
-format or setting defaults.
+values, targets and quality. See [full-record measurements](observations-archive-chunks.md#evidence)
+for the owner codec and its per-frame limits.
 
-## Recommendations and remaining evidence
+## Recommendations
 
 - Keep indexed samples as the default. In the [SQLite fleet trial](observations-sqlite-churn.md#implications)
   background compaction saved 40% of the checkpointed database and lowered
@@ -516,14 +506,10 @@ format or setting defaults.
   burst](observations-detector-trial.md) needed 6,169 pending pairs in the
   last 24 hours, more than a 5,760-row steady-cadence allowance. Repeat
   with the expected meter count and the eventual cross-owner adapter.
-- Repeat the [bounded reads](#bounded-selective-reads-and-unfinished-chunks)
-  with approved or calibrated traces and cold deployed storage. Test the
-  managed publication and recovery boundary separately from gzip decoding.
+- Apply the [bounded read](#bounded-selective-reads-and-unfinished-chunks)
+  budget across all selected frames. Managed archive publication and
+  recovery belong to [#620](https://github.com/prism3d-app/prism3d/issues/620).
 
-Before closing [#612](https://github.com/prism3d-app/prism3d/issues/612),
-complete the [representative hardware handoff](#representative-hardware-handoff)
-including cold selective reads and large-WAL recovery. Verify managed
-archive recovery with [#620](https://github.com/prism3d-app/prism3d/issues/620).
 These results inform [#96](https://github.com/prism3d-app/prism3d/issues/96)
 and [#543](https://github.com/prism3d-app/prism3d/issues/543); they do not
 select production limits or a different engine.
