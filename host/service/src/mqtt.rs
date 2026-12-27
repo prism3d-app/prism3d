@@ -24,43 +24,13 @@ use tokio::{
     time::timeout,
 };
 
+use crate::device_measurement::{Clock, Time};
 pub use connection::Connection;
 use live::Live;
 pub use registration::{Mapping, Registration};
 
 // A slow consumer can delay rotation, but never bypass an in-flight source hold.
 const HOLD_WAIT: Duration = Duration::from_secs(5);
-
-// Wall time validates publisher timestamps. Reads and local failures use
-// the same high-water mark so correcting UTC cannot undo an observed gap.
-struct Clock {
-    wall: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
-    latest: std::sync::Mutex<DateTime<Utc>>,
-}
-
-struct Time {
-    wall: DateTime<Utc>,
-    now: DateTime<Utc>,
-}
-
-impl Clock {
-    fn new(wall: impl Fn() -> DateTime<Utc> + Send + Sync + 'static) -> Arc<Self> {
-        Arc::new(Self {
-            wall: Box::new(wall),
-            latest: std::sync::Mutex::new(DateTime::<Utc>::MIN_UTC),
-        })
-    }
-
-    fn read(&self) -> Time {
-        let wall = (self.wall)();
-        let mut latest = self
-            .latest
-            .lock()
-            .expect("only UTC comparison holds the clock lock");
-        *latest = wall.max(*latest);
-        Time { wall, now: *latest }
-    }
-}
 
 /// One Host registration. Constructing it does not open a socket or start
 /// a timer. Share it via `bind_devices`, not by sharing broker credentials.
