@@ -64,6 +64,8 @@ mkdir -p target/observations-evidence
     > target/observations-evidence/archive.csv 2> target/observations-evidence/archive.time
 /usr/bin/time -l target/release/observations-bench archive-recovery \
     > target/observations-evidence/archive-recovery.csv 2> target/observations-evidence/archive-recovery.time
+/usr/bin/time -l target/release/observations-bench archive-bounds \
+    > target/observations-evidence/archive-bounds.csv 2> target/observations-evidence/archive-bounds.time
 cargo test --locked -p observations-bench
 cargo fmt --check -p observations-bench
 cargo clippy --locked -p observations-bench --all-targets -- -D warnings
@@ -374,6 +376,64 @@ directory sync, power loss, a concurrent reader during rename, or a managed
 Storage write and owner database commit. It does not test resuming an active
 chunk, automatic salvage, remote storage, or representative workshop hardware.
 
+## Bounded selective reads and unfinished chunks
+
+`archive-bounds` runs the same ten-minute queries as `archive` on freshly
+written files. It requests `F_NOCACHE` on each write and read on macOS. On
+Linux it requests `POSIX_FADV_DONTNEED` after syncing each file. Other
+platforms report `none`. These hints affect only the disposable files.
+This is a **cold-read proxy**, not proof that pages were evicted or that
+controller, network or device caches were cold.
+
+One two-second deadline covers starting a reader thread, reopening the
+index, reading and decoding **all** intersecting frames and returning the
+result. A timeout fails the command rather than waiting for the worker.
+The index has a separate 64 KiB limit. The request permits at most 1 MiB of
+decompressed frame data before filtering, not 1 MiB per frame. One extra
+byte detects overflow. These are experiment limits, not memory or latency
+guarantees for a service. The benchmark compares the selected timestamps,
+series, values and unavailable markers with the generated input and checks
+the source and unit metadata. It does not time the comparison.
+
+Five release runs on 2026-12-27, Apple M5 Pro, macOS 27.0.1, local APFS,
+Rust 1.99.1, `flate2` 1.1.11. Other builds shared this machine. Bytes read
+include the index, not filesystem allocation. Each print query returned
+2,400 records and each dryer query returned ten, including both outage
+markers. All 40 reads completed within the bounds. The large variation is
+why these timings are not a basis for a production timeout.
+
+| Session | Encoding | Minutes | Frames read | Bytes read | Decoded bytes | Median ms (min–max) | Unfinished bytes |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Print | JSONL/gzip | 10 | 2 | 26,156 | 198,570 | 2.380 (1.615–4.651) | 3,629 |
+| Print | JSONL/gzip | 60 | 1 | 46,727 | 595,770 | 3.183 (2.241–5.702) | 21,276 |
+| Print | fixed16/gzip | 10 | 2 | 25,375 | 76,800 | 1.685 (1.369–6.871) | 3,767 |
+| Print | fixed16/gzip | 60 | 1 | 46,080 | 230,400 | 2.500 (1.690–11.564) | 21,469 |
+| Dryer | JSONL/gzip | 10 | 2 | 2,944 | 748 | 1.953 (1.361–22.138) | 222 |
+| Dryer | JSONL/gzip | 60 | 1 | 1,430 | 7,358 | 0.865 (0.713–2.263) | 917 |
+| Dryer | fixed16/gzip | 10 | 2 | 2,912 | 288 | 1.102 (1.040–4.611) | 189 |
+| Dryer | fixed16/gzip | 60 | 1 | 1,334 | 2,848 | 1.571 (0.817–3.679) | 800 |
+
+The last column comes from a separate child process per row. It syncs two
+complete frames, flushes and syncs half the third interval **without**
+finishing the gzip stream, then exits without running destructors. On
+reopen, all 40 incomplete frames failed with unexpected EOF. No index was
+published. The first two frames matched the fixture exactly: 4,800 or
+28,800 print rows and 160 or 960 dryer rows at ten or sixty minutes. Only
+the benchmark knows the intended prefix. This does not establish automatic
+salvage, power-loss safety, a managed Storage commit or a complete archive.
+
+For [#620](https://github.com/prism3d-app/prism3d/issues/620), start with
+independent frames capped by **both** elapsed time and decoded bytes.
+Compare ten minutes for dense print streams with an hour for sparse
+dryers: the shorter print frames cut selective transfer by about 44%,
+but the larger dryer index alone can outweigh the saved frame bytes.
+For [#96](https://github.com/prism3d-app/prism3d/issues/96), page larger
+requests rather than resetting the byte or time budget per chunk. The
+fixed records here represent scaled fixture integers and whole seconds;
+they are **not** a lossless encoding of arbitrary production timestamps,
+values, targets and quality. Test the full record shape before choosing a
+format or setting defaults.
+
 ## Direction for the next slice
 
 - Start [#613](https://github.com/prism3d-app/prism3d/issues/613) with indexed
@@ -386,14 +446,9 @@ chunk, automatic salvage, remote storage, or representative workshop hardware.
   lag and an expired-cursor case, size time *and* bytes at the expected meter
   count, and exercise Filament's committed cursor/session flow. A graph average
   must never substitute for missing input.
-- Keep independently decodable archive chunks on the shortlist. Ten-minute
-  files narrow the interruption boundary (at full print cadence, 2,400 records
-  instead of 14,400) and reduced bytes for the chosen selective print query,
-  but meant 180 rather than 30 files. The fixed-width representation decoded
-  the dense print faster, but gzip JSONL was slightly smaller. Test both with a
-  time limit and a hard decoded-byte limit, real traces, cold media, and failure
-  during an active chunk. Do not pick a container or archive default
-  from this run.
+- Repeat the [bounded reads](#bounded-selective-reads-and-unfinished-chunks)
+  with approved or calibrated traces and cold deployed storage. Test the
+  managed publication and recovery boundary separately from gzip decoding.
 
 Before closing [#612](https://github.com/prism3d-app/prism3d/issues/612), repeat
 on representative small ARM hardware and deployed storage, use approved traces

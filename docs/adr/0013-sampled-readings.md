@@ -66,6 +66,8 @@ Budget for a whole unpublished capture, not just the last chunk. In the [archive
 
 A capture profile can select a [storage policy](0029-managed-storage.md#automatic-storage-tiering) for its archives. Only finalized archives are eligible for automatic moves. Observations retains the same object ID across tiers, so moving an archive requires neither rewriting the print record nor downsampling the capture.
 
+Bound both the duration and the decoded size of an independent chunk. Apply a shared byte budget and deadline across the chunks needed for one selective read. In the [bounded file trial](../development/observations-benchmark.md#bounded-selective-reads-and-unfinished-chunks), ten-minute chunks reduced selective print transfer but increased it for the sparse dryer. A writer exit left two readable chunks and an unfinished third, not a published session. These fixture timings and simplified encodings do not choose a production format.
+
 Machines owns the [print recording threshold](../development/README.md#print-history-recording-policy). Capturing warm-up readings provisionally does not qualify an attempt as a recorded print. Attach an archive only to a verified session that meets the configured policy. The archive format and default limits are not decided here.
 
 ### Inputs to automations

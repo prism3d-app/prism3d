@@ -44,31 +44,61 @@ impl Codec {
     }
 
     pub(super) fn write(self, path: &Path, rows: &[Sample]) -> Result<u64, Error> {
-        let mut records = BufWriter::new(GzEncoder::new(Vec::new(), Compression::new(6)));
-        for &row in rows {
-            match self {
-                Self::JsonLines => {
-                    serde_json::to_writer(&mut records, &row)?;
-                    records.write_all(b"\n")?;
-                }
-                Self::FixedLe => records.write_all(&fixed_bytes(row)?)?,
-            }
-        }
-        let bytes = records.into_inner().map_err(|e| e.into_error())?.finish()?;
+        let bytes = self.encode(rows)?;
         let mut file = File::create_new(path)?;
         file.write_all(&bytes)?;
         file.sync_all()?;
         Ok(file.metadata()?.len())
     }
 
+    pub(super) fn encode(self, rows: &[Sample]) -> Result<Vec<u8>, Error> {
+        let mut records = BufWriter::new(GzEncoder::new(Vec::new(), Compression::new(6)));
+        self.write_records(&mut records, rows)?;
+        Ok(records.into_inner().map_err(|e| e.into_error())?.finish()?)
+    }
+
+    /// Flush a real in-progress gzip stream, without finishing it or writing its trailer.
+    pub(super) fn open_chunk(self, path: &Path, rows: &[Sample]) -> Result<GzEncoder<File>, Error> {
+        let mut encoder = GzEncoder::new(File::create_new(path)?, Compression::new(6));
+        self.write_records(&mut encoder, rows)?;
+        encoder.flush()?;
+        encoder.get_ref().sync_all()?;
+        Ok(encoder)
+    }
+
+    fn write_records(self, records: &mut impl Write, rows: &[Sample]) -> Result<(), Error> {
+        for &row in rows {
+            match self {
+                Self::JsonLines => {
+                    serde_json::to_writer(&mut *records, &row)?;
+                    records.write_all(b"\n")?;
+                }
+                Self::FixedLe => records.write_all(&fixed_bytes(row)?)?,
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn read(self, path: &Path) -> Result<Vec<Sample>, Error> {
+        let mut remaining = MAX_FRAME_BYTES;
+        self.read_limited(File::open(path)?, &mut remaining)
+    }
+
+    pub(super) fn read_limited(
+        self,
+        file: File,
+        remaining: &mut u64,
+    ) -> Result<Vec<Sample>, Error> {
         let mut bytes = Vec::new();
-        GzDecoder::new(File::open(path)?)
-            .take(MAX_FRAME_BYTES + 1)
+        let limit = MAX_FRAME_BYTES.min(*remaining);
+        GzDecoder::new(file)
+            .take(limit + 1)
             .read_to_end(&mut bytes)?;
-        if u64::try_from(bytes.len()).expect("frame is limited to 4 MiB") > MAX_FRAME_BYTES {
+        let decoded = u64::try_from(bytes.len()).expect("frame is limited to 4 MiB");
+        if decoded > limit {
             return Err(Error::FrameTooLarge);
         }
+        *remaining -= decoded;
         match self {
             Self::JsonLines => Ok(serde_json::Deserializer::from_slice(&bytes)
                 .into_iter::<Sample>()
