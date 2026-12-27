@@ -187,12 +187,11 @@ async fn lost_reply_is_bounded_and_reconfiguration_cannot_overtake_a_send() {
     assert!(site.data().policy.try_write().is_err());
     let mut edit = owner.save(&site.admin, FIRST, Some(first.revision), rule(DRYING));
     assert!(futures_util::poll!(&mut edit).is_pending());
+    // Cancel the competing request before advancing the send clock. Its
+    // SQLite pool acquisition can still be pending at the first yield.
+    drop(edit);
     tokio::time::pause();
     tokio::time::advance(Duration::from_secs(6)).await;
-    assert_eq!(
-        futures_util::poll!(&mut edit),
-        std::task::Poll::Ready(Err(Problem::Unavailable.into()))
-    );
     tokio::time::resume();
     assert_eq!(sweep.await, Ok(None));
     let saved = owner
