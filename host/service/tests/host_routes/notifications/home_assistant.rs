@@ -27,6 +27,16 @@ async fn say(socket: &mut WebSocket, value: Value) {
         .unwrap();
 }
 
+// Core 2026.12.3: tests/components/websocket_api/test_commands.py,
+// test_call_service_not_found and test_call_service_child_not_found.
+fn missing_service(id: u32, name: &str) -> Value {
+    json!({"type":"result","id":id,"success":false,"error":{
+        "code":"not_found","message":format!("Service notify.{name} not found."),
+        "translation_domain":"homeassistant","translation_key":"service_not_found",
+        "translation_placeholders":{"domain":"notify","service":name}
+    }})
+}
+
 async fn socket(mut ws: WebSocket, core: Core) {
     say(&mut ws, json!({"type":"auth_required"})).await;
     let auth = ws.recv().await.unwrap().unwrap();
@@ -57,12 +67,28 @@ async fn socket(mut ws: WebSocket, core: Core) {
             core.calls.send(command).await.unwrap();
             match service.as_str() {
                 "lost" => return,
-                "missing" => {
-                    json!({"type":"result","id":1,"success":false,"error":{"code":"service_not_found"}})
+                "missing" => missing_service(1, "missing"),
+                "mismatched" => missing_service(2, "mismatched"),
+                "wrong_service" => missing_service(1, "another"),
+                "wrong_domain" => {
+                    let mut reply = missing_service(1, "wrong_domain");
+                    reply["error"]["translation_placeholders"]["domain"] = json!("other");
+                    reply
                 }
-                "mismatched" => {
-                    json!({"type":"result","id":2,"success":false,"error":{"code":"service_not_found"}})
+                "other_key" => {
+                    let mut reply = missing_service(1, "other_key");
+                    reply["error"]["translation_key"] = json!("entity_not_found");
+                    reply
                 }
+                "unrelated" => json!({"type":"result","id":1,"success":false,"error":{
+                    "code":"not_found","translation_key":"entity_not_found"
+                }}),
+                "child" => json!({"type":"result","id":1,"success":false,"error":{
+                    "code":"home_assistant_error","translation_domain":"websocket_api",
+                    "translation_key":"child_service_not_found",
+                    "translation_placeholders":{"domain":"notify","service":"child",
+                        "child_domain":"notify","child_service":"missing"}
+                }}),
                 "ambiguous" => {
                     json!({"type":"result","id":1,"success":false,"error":{"code":"unknown_error"}})
                 }
@@ -192,6 +218,11 @@ async fn only_a_correlated_service_refusal_proves_non_delivery() {
     for (service, expected) in [
         ("missing", Receipt::Failed),
         ("mismatched", Receipt::Uncertain),
+        ("wrong_service", Receipt::Uncertain),
+        ("wrong_domain", Receipt::Uncertain),
+        ("other_key", Receipt::Uncertain),
+        ("unrelated", Receipt::Uncertain),
+        ("child", Receipt::Uncertain),
         ("ambiguous", Receipt::Uncertain),
     ] {
         let draft = add(revision, Some(&format!("notify.{service}")));

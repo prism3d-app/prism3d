@@ -30,16 +30,39 @@ struct Reply {
 #[derive(Deserialize)]
 struct Refusal {
     code: String,
+    translation_domain: Option<String>,
+    translation_key: Option<String>,
+    translation_placeholders: Option<Service>,
+}
+
+#[derive(Deserialize)]
+struct Service {
+    domain: String,
+    service: String,
+}
+
+impl Refusal {
+    // Core distinguishes the missing requested service from a child call
+    // which failed after the notification service had already started.
+    fn missing(&self, domain: &str, service: &str) -> bool {
+        self.code == "not_found"
+            && self.translation_domain.as_deref() == Some("homeassistant")
+            && self.translation_key.as_deref() == Some("service_not_found")
+            && self
+                .translation_placeholders
+                .as_ref()
+                .is_some_and(|target| target.domain == domain && target.service == service)
+    }
 }
 
 impl Reply {
-    fn outcome(self) -> Result<NotificationResult, Error> {
+    fn outcome(self, domain: &str, service: &str) -> Result<NotificationResult, Error> {
         if self.kind != "result" || self.id != 1 {
             return Err(Error::UnexpectedReply);
         }
         match (self.success, self.error) {
             (true, None) => Ok(NotificationResult::Accepted),
-            (false, Some(error)) if error.code == "service_not_found" => {
+            (false, Some(error)) if error.missing(domain, service) => {
                 Ok(NotificationResult::ServiceNotFound)
             }
             // A service may have acted before reporting an internal error.
@@ -84,7 +107,9 @@ impl Notification {
         });
         timeout(DEADLINE, async {
             send(&mut socket, request).await?;
-            receive::<Reply>(&mut socket).await?.outcome()
+            receive::<Reply>(&mut socket)
+                .await?
+                .outcome(domain, service)
         })
         .await
         .or(Err(Error::Unreachable))?
