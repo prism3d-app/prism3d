@@ -97,13 +97,17 @@ before reading the sampler. A graph notice cannot confirm delivery: the
 pre-event ring and archive can advance with graphs off. A full queue or
 failed channel taints every window starting at or before the latest loss,
 including its requested prefix. A later window may proceed. A recorded
-outage is not a delivery failure. A retired or replaced task cannot finish
-the original selection even at the same saved revision.
+outage is not a delivery failure. The current task can attest only from
+its first poll. A replacement cannot finish the original selection or
+attest a prefix reaching into its predecessor, even at the same revision.
 
-Compare delivery receipts before and after the owner read. If another poll
-crosses it, retry with the original facts and handle, not a fresh recorder.
-Run this work outside printer and configuration locks. Neither the sampler
-nor the printer fence is held for compression or [publication](#session-publication).
+If a poll crosses provisioning, retry `provision_print` with the original
+`PrintStart` facts; there is no handle yet. If it crosses sealing, retry
+`seal_print` with the same `LivePrint`. Never start a replacement recorder.
+Run this work outside printer and configuration locks. The owner checks
+delivery and sampler registration again after selection. Neither the sampler
+nor the printer fence is held for the archive query, compression or
+[publication](#session-publication).
 Only the release with installation writer custody can publish; these calls
 do not activate capture in a package.
 

@@ -8,7 +8,7 @@ use std::{collections::HashSet, num::NonZeroU32, sync::Arc};
 use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::{
     observations::{
-        capture_v1::Purpose,
+        capture_v1::{Purpose, Revision},
         measurements_v1::{BindingScope, Observation, ProducerAccess, TimeRange},
     },
     storage::objects_v1::LocationId,
@@ -19,7 +19,7 @@ use super::{Recorder, Stream};
 use crate::archive::{
     ArchiveError, Attempt, Chunk, Gap, GapReason, MAX_SPAN, Outcome, Plan, Session,
 };
-use crate::store::selection;
+use crate::store::{Store, policy::Epoch, selection};
 
 // Bound one selection independently of Storage capacity. The measured
 // long-print fixture uses 431,048 rows. This is not a recording default.
@@ -76,22 +76,16 @@ pub struct Sealed {
     chunks: Vec<Chunk>,
 }
 
-/// Owned evidence so compression never needs the live sampler lock.
-pub(crate) struct Selected {
-    id: Uuid,
-    start: DateTime<Utc>,
-    end: DateTime<Utc>,
+/// Snapshot just the selection facts, not a second sampler. The only
+/// borrow is the caller's frozen prefix, never the live recorder.
+pub(crate) struct ArchiveRead<'a> {
+    provisional: &'a Provisional,
+    store: Store,
+    epoch: Epoch,
+    range: TimeRange,
+    scopes: Vec<selection::Channel>,
+    remaining: usize,
     plan: Plan,
-    inputs: Vec<(BindingScope, Vec<Observation>)>,
-}
-
-impl Selected {
-    pub(crate) async fn encode(self) -> Result<Sealed, ArchiveError> {
-        tokio::task::spawn_blocking(move || {
-            frames::encode(self.id, self.start, self.end, self.plan, self.inputs)
-        })
-        .await?
-    }
 }
 
 impl Sealed {
@@ -172,22 +166,25 @@ impl Recorder {
         outcome: Outcome,
         end: DateTime<Utc>,
     ) -> Result<Option<Sealed>, ArchiveError> {
-        match self
-            .select_archive(provisional, confirmed, outcome, end)
-            .await?
-        {
+        match self.archive_read(provisional, confirmed, outcome, end)? {
             None => Ok(None),
-            Some(selected) => selected.encode().await.map(Some),
+            Some(read) => read.seal().await,
         }
     }
 
-    pub(crate) async fn select_archive(
+    /// Changes on every policy edit, registration, retirement and reload.
+    /// Ordinary polls on other printers need not invalidate an owner snapshot.
+    pub(crate) fn archive_revision(&self) -> Revision {
+        self.capture.settings.revision
+    }
+
+    pub(crate) fn archive_read<'a>(
         &self,
-        provisional: &Provisional,
+        provisional: &'a Provisional,
         confirmed: Option<Session>,
         outcome: Outcome,
         end: DateTime<Utc>,
-    ) -> Result<Option<Selected>, ArchiveError> {
+    ) -> Result<Option<ArchiveRead<'a>>, ArchiveError> {
         let Some(session) = confirmed else {
             return Ok(None);
         };
@@ -211,14 +208,44 @@ impl Recorder {
             scopes.push(channel.check(stream, range, &mut gaps)?);
             remaining -= channel.before.len();
         }
-        let evidence = self
-            .store
-            .archive_inputs(self.epoch, &scopes, range, provisional.prefix, remaining)
+        let plan = Plan {
+            session,
+            outcome,
+            expires_at,
+            location: provisional.policy.location,
+            frames: Vec::new(),
+            gaps,
+        };
+        Ok(Some(ArchiveRead {
+            provisional,
+            store: self.store.clone(),
+            epoch: self.epoch,
+            range,
+            scopes,
+            remaining,
+            plan,
+        }))
+    }
+}
+
+impl ArchiveRead<'_> {
+    pub(crate) async fn seal(self) -> Result<Option<Sealed>, ArchiveError> {
+        let Self {
+            provisional,
+            store,
+            epoch,
+            range,
+            scopes,
+            remaining,
+            mut plan,
+        } = self;
+        let evidence = store
+            .archive_inputs(epoch, &scopes, range, provisional.prefix, remaining)
             .await?;
         if evidence.rows.iter().all(Vec::is_empty) {
             return Ok(None);
         }
-        gaps.extend(evidence.gaps);
+        plan.gaps.extend(evidence.gaps);
         let mut inputs = Vec::new();
         for (channel, rows) in provisional.channels.iter().zip(evidence.rows) {
             // A different channel's active recording cannot promote this
@@ -230,23 +257,11 @@ impl Recorder {
             selected.extend(rows);
             inputs.push((channel.scope, selected));
         }
-        let plan = Plan {
-            session,
-            outcome,
-            expires_at,
-            location: provisional.policy.location,
-            frames: Vec::new(),
-            gaps,
-        };
         let id = provisional.id;
         let start = provisional.prefix.map_or(range.start(), TimeRange::start);
-        Ok(Some(Selected {
-            id,
-            start,
-            end,
-            plan,
-            inputs,
-        }))
+        tokio::task::spawn_blocking(move || frames::encode(id, start, range.end(), plan, inputs))
+            .await?
+            .map(Some)
     }
 }
 

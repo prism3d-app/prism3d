@@ -48,6 +48,7 @@ fn request(scopes: &[BindingScope]) -> PrintStart<'_> {
 struct Polls {
     pending: Mutex<Vec<Input>>,
     crossing: Mutex<Option<Input>>,
+    retire_after_delivery: Mutex<Option<BindingScope>>,
     receipt: Mutex<PollReceipt>,
 }
 
@@ -56,6 +57,7 @@ impl Polls {
         Self {
             pending: Mutex::new(vec![bed(2), bed(3), bed(4)]),
             crossing: Mutex::default(),
+            retire_after_delivery: Mutex::default(),
             receipt: Mutex::new(PollReceipt {
                 session: id(91),
                 delivered: 0,
@@ -75,6 +77,13 @@ impl PollDelivery for Polls {
             assert_eq!(target, job().target);
             assert_eq!(from, at(3));
             let pending = std::mem::take(&mut *self.pending.lock().unwrap());
+            let retiring = pending
+                .is_empty()
+                .then(|| self.retire_after_delivery.lock().unwrap().take())
+                .flatten();
+            if let Some(scope) = retiring {
+                destination.retire(scope, at(11)).await?;
+            }
             for input in pending {
                 // No graph change: pre-event only or archive only.
                 assert!(!destination.observe(input).await?);
@@ -224,3 +233,47 @@ async fn crossing(db: &Database) {
 }
 
 both!(crossing, sqlite_live_race, postgres_live_race);
+
+async fn stalled_read(db: &Database) {
+    use std::task::{Context, Waker};
+
+    let port = history(db).await;
+    let polls = Polls::new();
+    let live = port
+        .provision_print(&polls, request(&[bed(2).scope]))
+        .await
+        .unwrap();
+    assert_eq!(port.observe(bed(5)).await, Ok(false));
+    let seal = || port.seal_print(&polls, &live, Some(job()), Outcome::Failed, at(10));
+    // Delivery has no queued work and the sampler is idle. Suspend sealing
+    // at the database read; it cannot make progress until polled again.
+    let mut paused = Box::pin(seal());
+    assert!(
+        paused
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+            .is_pending()
+    );
+    assert_eq!(
+        tokio::time::timeout(std::time::Duration::from_secs(5), port.observe(bed(9)))
+            .await
+            .expect("archive selection blocked poll ingestion"),
+        Ok(false)
+    );
+    polls.receipt.lock().unwrap().delivered += 1;
+    assert!(matches!(paused.await, Err(ArchiveError::Conflict)));
+    let fresh = seal().await.unwrap().unwrap();
+    assert_eq!(rows(&fresh).last().unwrap().observed_at, at(9));
+
+    // The same delivery receipt is insufficient if the registered channel
+    // was retired after the read but before the final sampler check.
+    polls.pending.lock().unwrap().push(bed(10));
+    *polls.retire_after_delivery.lock().unwrap() = Some(bed(2).scope);
+    assert!(matches!(seal().await, Err(ArchiveError::Conflict)));
+}
+
+both!(
+    stalled_read,
+    sqlite_live_stalled_read,
+    postgres_live_stalled_read
+);

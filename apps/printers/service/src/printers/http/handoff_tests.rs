@@ -37,7 +37,13 @@ const WAIT: Duration = Duration::from_secs(10);
 
 struct Pending {
     input: Input,
-    commit: oneshot::Sender<()>,
+    commit: oneshot::Sender<bool>,
+}
+
+impl Pending {
+    fn visible(self) {
+        self.commit.send(true).unwrap();
+    }
 }
 
 struct Stalled(mpsc::Sender<Pending>);
@@ -47,8 +53,7 @@ impl PrinterGraphs for Stalled {
         Box::pin(async move {
             let (commit, wait) = oneshot::channel();
             self.0.send(Pending { input, commit }).await.unwrap();
-            wait.await.map_err(|_| WriteError::Unavailable)?;
-            Ok(true)
+            wait.await.map_err(|_closed| WriteError::Unavailable)
         })
     }
 
@@ -158,14 +163,14 @@ impl Fixture {
         }
     }
 
-    async fn next(&mut self, revision: Uuid, expected: f64) -> oneshot::Sender<()> {
+    async fn next(&mut self, revision: Uuid, expected: f64) -> Pending {
         let pending = timeout(WAIT, self.inputs.recv()).await.unwrap().unwrap();
         assert_eq!(pending.input.scope.revision, revision.into());
         let Some(Reading::Available { value, .. }) = pending.input.reading else {
             panic!("missing bed reading");
         };
         assert_eq!(value.get(), expected);
-        pending.commit
+        pending
     }
 
     fn target(&self) -> MachineBinding {
@@ -240,21 +245,19 @@ async fn a_full_history_queue_never_blocks_controls_or_live_recording_and_recove
     assert_eq!(card.bed_temp, Some(50.0));
     assert!(f.inputs.is_empty());
     assert!(f.samples.is_empty(), "sample notice preceded commit");
-    first.send(()).unwrap();
+    let from = first.input.at;
+    first.visible();
     assert_eq!(
         timeout(WAIT, f.samples.recv()).await.unwrap().unwrap(),
         (id, revision)
     );
     // The first eight pending polls survive, not the two overflowing ones.
     for n in 41..=48 {
-        f.next(revision, f64::from(n)).await.send(()).unwrap();
+        f.next(revision, f64::from(n)).await.visible();
     }
     f.control().await;
-    f.next(revision, 51.0).await.send(()).unwrap();
-    assert_eq!(
-        f.delivered(DateTime::UNIX_EPOCH).await,
-        Err(WriteError::Conflict)
-    );
+    f.next(revision, 51.0).await.visible();
+    assert_eq!(f.delivered(from).await, Err(WriteError::Conflict));
     f.stop().await;
 }
 
@@ -268,18 +271,19 @@ async fn settlement_waits_for_the_whole_queue_without_taking_a_poll_slot_or_the_
     }
     f.recorded().await;
     let sessions = f.state.sessions.clone();
-    let mut delivery = sessions.settle(f.target(), f.port.clone(), DateTime::UNIX_EPOCH);
+    let from = first.input.at;
+    let mut delivery = sessions.settle(f.target(), f.port.clone(), from);
     assert!(futures::poll!(&mut delivery).is_pending());
     assert!(sessions.configuration().try_lock().is_ok());
-    first.send(()).unwrap();
+    first.visible();
     for n in 41..=48 {
         let commit = f.next(revision, f64::from(n)).await;
         assert!(futures::poll!(&mut delivery).is_pending());
-        commit.send(()).unwrap();
+        commit.visible();
     }
     let receipt = timeout(WAIT, delivery).await.unwrap().unwrap();
     assert_eq!(receipt.delivered, 9);
-    assert_eq!(f.delivered(DateTime::UNIX_EPOCH).await, Ok(receipt));
+    assert_eq!(f.delivered(from).await, Ok(receipt));
     f.stop().await;
     assert_eq!(
         f.delivered(DateTime::UNIX_EPOCH).await,
@@ -291,8 +295,9 @@ async fn settlement_waits_for_the_whole_queue_without_taking_a_poll_slot_or_the_
 async fn a_poll_queued_during_the_binding_check_requires_a_fresh_receipt() {
     let mut f = Fixture::new().await;
     let (id, revision) = (f.connection.id, f.connection.revision);
-    f.next(revision, 40.0).await.send(()).unwrap();
-    let from = DateTime::UNIX_EPOCH;
+    let first = f.next(revision, 40.0).await;
+    let from = first.input.at;
+    first.visible();
     let before = f.delivered(from).await.unwrap();
     let sessions = f.state.sessions.clone();
     let guard = sessions.history_fence(id).await;
@@ -304,7 +309,7 @@ async fn a_poll_queued_during_the_binding_check_requires_a_fresh_receipt() {
         timeout(WAIT, checking).await.unwrap(),
         Err(WriteError::Conflict)
     );
-    f.next(revision, 41.0).await.send(()).unwrap();
+    f.next(revision, 41.0).await.visible();
     assert_eq!(
         f.delivered(from).await,
         Ok(PollReceipt {
@@ -323,7 +328,7 @@ async fn a_refused_channel_taints_the_attempt_but_not_a_later_window() {
     let at = failed.input.at;
     drop(failed.commit);
     f.control().await;
-    f.next(revision, 41.0).await.send(()).unwrap();
+    f.next(revision, 41.0).await.visible();
     assert_eq!(f.delivered(at).await, Err(WriteError::Conflict));
     assert_eq!(
         f.delivered(at + chrono::TimeDelta::nanoseconds(1))
@@ -336,9 +341,49 @@ async fn a_refused_channel_taints_the_attempt_but_not_a_later_window() {
 }
 
 #[tokio::test]
+async fn a_resumed_writer_cannot_vouch_for_a_prefix_that_reaches_a_previous_loss() {
+    let mut f = Fixture::new().await;
+    let revision = f.connection.revision;
+    let lost = f.next(revision, 40.0).await;
+    let from = lost.input.at;
+    drop(lost.commit);
+    f.stop().await;
+    f.state.sessions.watch(
+        reqwest::Client::new(),
+        f.state.pool.clone(),
+        f.connection.clone(),
+        None,
+    );
+    let resumed = f.next(revision, 40.0).await;
+    let current = resumed.input.at;
+    resumed.commit.send(false).unwrap();
+    assert_eq!(f.delivered(from).await, Err(WriteError::Conflict));
+    assert_eq!(f.delivered(current).await.unwrap().delivered, 1);
+    f.stop().await;
+}
+
+#[tokio::test]
+async fn a_nonempty_poll_can_settle_without_a_graph_change() {
+    let mut f = Fixture::new().await;
+    let revision = f.connection.revision;
+    let first = f.next(revision, 40.0).await;
+    let from = first.input.at;
+    first.visible();
+    assert_eq!(f.delivered(from).await.unwrap().delivered, 1);
+    assert_eq!(f.samples.try_recv().unwrap(), (f.connection.id, revision));
+    f.control().await;
+    f.next(revision, 41.0).await.commit.send(false).unwrap();
+    assert_eq!(f.delivered(from).await.unwrap().delivered, 2);
+    assert!(f.samples.is_empty());
+    f.stop().await;
+}
+
+#[tokio::test]
 async fn settlement_refuses_another_destination_or_an_unverifiable_binding() {
     let mut f = Fixture::new().await;
-    f.next(f.connection.revision, 40.0).await.send(()).unwrap();
+    let first = f.next(f.connection.revision, 40.0).await;
+    let from = first.input.at;
+    first.visible();
     let other = Arc::new(Stalled(mpsc::channel(1).0));
     assert_eq!(
         f.state
@@ -348,13 +393,10 @@ async fn settlement_refuses_another_destination_or_an_unverifiable_binding() {
         Err(WriteError::Forbidden)
     );
     f.recorded().await;
-    let receipt = f.delivered(DateTime::UNIX_EPOCH).await.unwrap();
+    let receipt = f.delivered(from).await.unwrap();
     assert_eq!(receipt.delivered, 1);
     f.state.pool.close().await;
-    assert_eq!(
-        f.delivered(DateTime::UNIX_EPOCH).await,
-        Err(WriteError::Unavailable)
-    );
+    assert_eq!(f.delivered(from).await, Err(WriteError::Unavailable));
     f.stop().await;
 }
 
@@ -382,7 +424,7 @@ async fn a_label_edit_needs_no_history_fence_or_session_restart() {
     let card = store::printer(&f.state.pool, id).await.unwrap().unwrap();
     assert_eq!(card.name, "Renamed");
     assert_eq!(f.state.sessions.watched_revision(id), Some(revision));
-    first.send(()).unwrap();
+    first.visible();
     f.stop().await;
 }
 
@@ -405,7 +447,7 @@ async fn removal_waits_for_the_admitted_poll_without_holding_the_fleet_gate() {
             .await
             .unwrap()
     );
-    first.send(()).unwrap();
+    first.visible();
     assert_eq!(
         timeout(WAIT, removing).await.unwrap().unwrap(),
         StatusCode::NO_CONTENT
@@ -456,11 +498,11 @@ async fn a_same_address_replacement_cannot_overtake_a_commit_or_inherit_a_pendin
     assert!(futures::poll!(&mut editing).is_pending());
     let mut delivery = state
         .sessions
-        .settle(f.target(), f.port.clone(), DateTime::UNIX_EPOCH);
+        .settle(f.target(), f.port.clone(), first.input.at);
     assert!(futures::poll!(&mut delivery).is_pending());
     assert!(state.sessions.configuration().try_lock().is_ok());
     assert!(f.samples.is_empty());
-    first.send(()).unwrap();
+    first.visible();
     timeout(WAIT, editing).await.unwrap().unwrap();
     assert_eq!(
         timeout(WAIT, delivery).await.unwrap(),
@@ -477,7 +519,7 @@ async fn a_same_address_replacement_cannot_overtake_a_commit_or_inherit_a_pendin
             .await
             .unwrap()
     );
-    f.next(next, 41.0).await.send(()).unwrap();
+    f.next(next, 41.0).await.visible();
     f.stop().await;
     assert_eq!(f.samples.try_recv().unwrap(), (id, next));
     assert!(f.samples.is_empty());
@@ -499,7 +541,7 @@ async fn stopping_the_poller_discards_its_backlog_but_does_not_cancel_an_admitte
     );
     let mut fence = Box::pin(sessions.history_fence(id));
     assert!(futures::poll!(&mut fence).is_pending());
-    first.send(()).unwrap();
+    first.visible();
     drop(timeout(WAIT, fence).await.unwrap());
     f.stop().await;
     assert_eq!(f.samples.try_recv().unwrap(), (id, revision));

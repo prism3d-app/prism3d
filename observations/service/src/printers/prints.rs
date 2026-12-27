@@ -122,25 +122,27 @@ impl PrinterHistory {
         if receipt.session != live.session {
             return Err(ArchiveError::Conflict);
         }
-        let selected = {
+        let (revision, read) = {
             let mut active = self.capture.lock().await;
             active.recover().await.map_err(uncertain)?;
-            active
-                .recorder
-                .select_archive(
-                    &live.provisional,
-                    confirmed.map(Session::print),
-                    outcome,
-                    end,
-                )
-                .await?
+            let read = active.recorder.archive_read(
+                &live.provisional,
+                confirmed.map(Session::print),
+                outcome,
+                end,
+            )?;
+            (active.recorder.archive_revision(), read)
         };
+        let Some(read) = read else { return Ok(None) };
+        let sealed = read.seal().await?;
         if self.settled(polls, live.target, live.from).await? != receipt {
             return Err(ArchiveError::Conflict);
         }
-        match selected {
-            None => Ok(None),
-            Some(selection) => selection.encode().await.map(Some),
+        let mut active = self.capture.lock().await;
+        active.recover().await.map_err(uncertain)?;
+        if active.recorder.archive_revision() != revision {
+            return Err(ArchiveError::Conflict);
         }
+        Ok(sealed)
     }
 }

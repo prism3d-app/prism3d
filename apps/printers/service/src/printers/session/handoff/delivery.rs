@@ -29,6 +29,9 @@ pub(super) struct Delivery {
 #[derive(Default)]
 struct Offered {
     accepted: u64,
+    // A new writer cannot vouch for its predecessor's backlog or losses,
+    // even when a stop and resume kept the same saved revision.
+    first: Option<DateTime<Utc>>,
     // Fail closed for every window that might include a loss. A later
     // successful write, possibly for an older poll, cannot erase it.
     last_loss: Option<DateTime<Utc>>,
@@ -56,6 +59,7 @@ impl Delivery {
     ) -> Result<(), mpsc::error::TrySendError<Poll>> {
         let mut offered = self.offered.lock().expect("printer poll delivery");
         let at = poll.at;
+        offered.first.get_or_insert(at);
         let result = sender.try_send(poll);
         if result.is_ok() {
             offered.accepted += 1;
@@ -75,7 +79,9 @@ impl Delivery {
 
     fn accepted(&self, from: DateTime<Utc>) -> Result<u64, WriteError> {
         let offered = self.offered.lock().expect("printer poll delivery");
-        if offered.last_loss.is_some_and(|loss| loss >= from) {
+        if offered.first.is_none_or(|first| from < first)
+            || offered.last_loss.is_some_and(|loss| loss >= from)
+        {
             return Err(WriteError::Conflict);
         }
         Ok(offered.accepted)
