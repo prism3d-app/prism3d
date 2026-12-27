@@ -147,8 +147,10 @@ Observations instance for expiry and placement:
    Reconcile interrupted work with the original Storage request, not a new
    logical object or a new policy. Storage still checks the grant, policy
    revisions, source and destination. The permit grants no access to bytes.
-3. An explicit expiry racing a held frame conflicts. Scheduled expiry skips
-   busy archives and revisits them on later ticks. The process-local guard
+3. An explicit expiry racing a held frame conflicts. Scheduled expiry and
+   release retry each read up to 258 ordered IDs, then claim the first free
+   archive under the placement lock. Transfers cannot use the last two slots,
+   so even 256 stalled transfers leave room for both queues. The process-local guard
    is not a deployment fence: drain workers before replacement and reacquire
    fresh authority on restart. Physical retirement is a separate decision
    that must still respect every pin and admitted reader.

@@ -9,8 +9,9 @@ use uuid::Uuid;
 use super::ArchiveError;
 use crate::Observations;
 
-// Keep the exclusion list in a maintenance query bounded even if transfers stall.
-const MAX_HELD: usize = 256;
+// Transfers cannot consume the last two slots needed by expiry and release retry.
+const MAX_TRANSFERS: usize = 256;
+pub(super) const MAX_HELD: usize = MAX_TRANSFERS + 2;
 
 /// A release-local exclusion on one immutable archive, not a Storage grant.
 /// Keep it through the protected operation, including late I/O. Reacquire
@@ -36,28 +37,40 @@ pub(crate) struct Placements(Mutex<HashSet<Uuid>>);
 
 pub(super) struct Hold<'a> {
     placements: &'a Placements,
-    id: Uuid,
+    pub(super) id: Uuid,
 }
 
 impl Placements {
-    pub(super) fn hold(&self, id: Uuid) -> Result<Hold<'_>, ArchiveError> {
-        let mut held = self.0.lock().expect("archive placement registry");
-        if held.len() >= MAX_HELD || !held.insert(id) {
-            return Err(ArchiveError::Conflict);
-        }
-        Ok(Hold {
-            placements: self,
-            id,
-        })
+    fn hold(&self, id: Uuid) -> Result<Hold<'_>, ArchiveError> {
+        self.claim([id], MAX_TRANSFERS)?
+            .ok_or(ArchiveError::Conflict)
     }
 
-    pub(super) fn busy(&self) -> Vec<Uuid> {
-        self.0
-            .lock()
-            .expect("archive placement registry")
-            .iter()
-            .copied()
-            .collect()
+    // Choose and hold in one critical section. Even a transfer admitted
+    // after the queue read cannot hide the next available archive.
+    pub(super) fn maintenance(
+        &self,
+        candidates: Vec<Uuid>,
+    ) -> Result<Option<Hold<'_>>, ArchiveError> {
+        self.claim(candidates, MAX_HELD)
+    }
+
+    fn claim(
+        &self,
+        candidates: impl IntoIterator<Item = Uuid>,
+        limit: usize,
+    ) -> Result<Option<Hold<'_>>, ArchiveError> {
+        let mut held = self.0.lock().expect("archive placement registry");
+        if held.len() >= limit {
+            return Err(ArchiveError::Conflict);
+        }
+        Ok(candidates
+            .into_iter()
+            .find(|id| held.insert(*id))
+            .map(|id| Hold {
+                placements: self,
+                id,
+            }))
     }
 }
 
@@ -104,12 +117,27 @@ mod tests {
     #[test]
     fn exhausted_placement_slots_reopen_when_a_permit_drops() {
         let placements = Placements::default();
-        let mut permits: Vec<_> = (0..MAX_HELD)
+        let mut permits: Vec<_> = (0..MAX_TRANSFERS)
             .map(|_| placements.hold(Uuid::new_v4()).unwrap())
             .collect();
         let next = Uuid::new_v4();
         assert!(matches!(placements.hold(next), Err(ArchiveError::Conflict)));
         permits.pop();
         assert!(placements.hold(next).is_ok());
+    }
+
+    #[test]
+    fn maintenance_skips_a_transfer_that_won_after_queue_selection() {
+        let placements = Placements::default();
+        let first = Uuid::from_u128(1);
+        let second = Uuid::from_u128(2);
+        let selected = vec![first, second];
+        let _transfer = placements.hold(first).unwrap();
+        let unlink = placements.maintenance(selected).unwrap().unwrap();
+        assert_eq!(unlink.id, second);
+        assert!(matches!(
+            placements.hold(second),
+            Err(ArchiveError::Conflict)
+        ));
     }
 }

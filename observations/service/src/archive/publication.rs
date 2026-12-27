@@ -11,7 +11,7 @@ use prism3d_contracts::{
 };
 use uuid::Uuid;
 
-use super::{Chunk, ChunkError, Expiry, Frame, MAX_BYTES, Plan, Session};
+use super::{Chunk, ChunkError, Expiry, Frame, MAX_BYTES, Plan, Session, placement::MAX_HELD};
 use crate::{Observations, store::Failure};
 
 /// Finalized owner record. A finalized archive can still have coverage gaps.
@@ -259,16 +259,18 @@ impl Archives<'_> {
     }
 
     async fn expire_one(&self, work: Expiry) -> Result<Option<Uuid>, ArchiveError> {
-        let busy = self.owner.placements.busy();
-        let Some(id) = self.owner.store.next_expiry(work, busy).await? else {
-            return Ok(None);
+        // With a free slot at most MAX_HELD - 1 candidates can be busy.
+        let candidates = self.owner.store.expiry_candidates(work, MAX_HELD).await?;
+        let Some(hold) = self.owner.placements.maintenance(candidates)? else {
+            return match work {
+                Expiry::Explicit(_) => Err(ArchiveError::Conflict),
+                Expiry::Due(_) | Expiry::Retry => Ok(None),
+            };
         };
-        let release = {
-            // Take the same exclusion after selection. Never hold it over
-            // release I/O: the committed tombstone now refuses every move.
-            let _hold = self.owner.placements.hold(id)?;
-            self.owner.store.unlink_archive(id, work).await?
-        };
+        let id = hold.id;
+        let release = self.owner.store.unlink_archive(id, work).await?;
+        // The committed tombstone now refuses every move, even during release I/O.
+        drop(hold);
         if let Some(published) = release {
             for reference in published.objects {
                 self.release(reference).await?;

@@ -32,8 +32,8 @@ async fn read_pin(client: &Client, key: SnapshotKey, pin: ObjectPin) -> Vec<u8> 
 async fn move_archive(w: &Workshop) -> ObjectPin {
     let (request, destination) = retirement::prepare_transfer(w).await;
     let storage = w.installation.storage();
-    w.archive.copy_transfer(storage, request).await;
-    w.archive.switch_transfer(storage, request).await;
+    w.archive.copy_transfer(storage, request).await.unwrap();
+    w.archive.switch_transfer(storage, request).await.unwrap();
     w.archive.check_live(storage).await;
     ObjectPin {
         location: destination,

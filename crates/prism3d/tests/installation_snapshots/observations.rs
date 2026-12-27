@@ -223,24 +223,32 @@ impl Archive {
             .await
     }
 
-    pub(super) async fn copy_transfer(&self, storage: &LocalRegistry, request: TransferRequest) {
+    pub(super) async fn copy_transfer(
+        &self,
+        storage: &LocalRegistry,
+        request: TransferRequest,
+    ) -> Result<(), ArchiveError> {
         let (grant, access) = bind_owner(self.pin.version.owner);
-        let _permit = self.authorize_transfer(request.reference).await.unwrap();
+        let _permit = self.authorize_transfer(request.reference).await?;
         storage
             .objects(access)
             .copy_transfer(&grant, request)
-            .await
-            .unwrap();
+            .await?;
+        Ok(())
     }
 
-    pub(super) async fn switch_transfer(&self, storage: &LocalRegistry, request: TransferRequest) {
+    pub(super) async fn switch_transfer(
+        &self,
+        storage: &LocalRegistry,
+        request: TransferRequest,
+    ) -> Result<(), ArchiveError> {
         let (grant, access) = bind_owner(self.pin.version.owner);
-        let _permit = self.authorize_transfer(request.reference).await.unwrap();
+        let _permit = self.authorize_transfer(request.reference).await?;
         storage
             .objects(access)
             .switch_transfer(&grant, request)
-            .await
-            .unwrap();
+            .await?;
+        Ok(())
     }
 
     pub(super) fn check(&self, bytes: &[u8]) {

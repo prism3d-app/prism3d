@@ -8,6 +8,7 @@ use prism3d_contracts::host::identity_v1::{
 use prism3d_contracts::storage::objects_v1::{
     ByteRange, LocationId, ReleaseRequest, StorageError, bind_owner,
 };
+use prism3d_observations::archive::ArchiveError;
 use prism3d_storage::registry::{
     PlacementPolicy, PolicySubject, ReclaimTarget, TierReclaimTarget, TierRetirement,
     TierTransition, TierTrigger, TransferRequest, TransferStatus,
@@ -147,11 +148,70 @@ async fn a_transfer_in_progress_keeps_its_source_even_with_a_matching_release() 
     w.archive.unlink(storage).await;
     assert!(matches!(
         w.archive.authorize_transfer(request.reference).await,
-        Err(prism3d_observations::archive::ArchiveError::Expired)
+        Err(ArchiveError::Expired)
     ));
     assert_eq!(remove().await, Err(StorageError::Uncertain));
     assert_eq!(charge(&w, original.location).await, 4096);
     assert_eq!(charge(&w, destination).await, 4096);
+}
+
+#[tokio::test]
+async fn a_competing_permit_prevents_copying_a_live_archive() {
+    let w = Workshop::new().await;
+    let _client = w.connect();
+    let (request, _) = prepare_transfer(&w).await;
+    let storage = w.installation.storage();
+    let (grant, access) = bind_owner(w.archive.pin.version.owner);
+    let objects = storage.objects(access);
+    let permit = w
+        .archive
+        .authorize_transfer(request.reference)
+        .await
+        .unwrap();
+    assert!(matches!(
+        w.archive.copy_transfer(storage, request).await,
+        Err(ArchiveError::Conflict)
+    ));
+    assert_eq!(
+        objects.transfer_status(&grant, request).await,
+        Ok(TransferStatus::Reserved)
+    );
+    drop(permit);
+    w.archive.copy_transfer(storage, request).await.unwrap();
+    assert_eq!(
+        objects.transfer_status(&grant, request).await,
+        Ok(TransferStatus::Verified)
+    );
+}
+
+#[tokio::test]
+async fn a_competing_permit_prevents_switching_a_verified_copy() {
+    let w = Workshop::new().await;
+    let _client = w.connect();
+    let (request, _) = prepare_transfer(&w).await;
+    let storage = w.installation.storage();
+    let (grant, access) = bind_owner(w.archive.pin.version.owner);
+    let objects = storage.objects(access);
+    w.archive.copy_transfer(storage, request).await.unwrap();
+    let permit = w
+        .archive
+        .authorize_transfer(request.reference)
+        .await
+        .unwrap();
+    assert!(matches!(
+        w.archive.switch_transfer(storage, request).await,
+        Err(ArchiveError::Conflict)
+    ));
+    assert_eq!(
+        objects.transfer_status(&grant, request).await,
+        Ok(TransferStatus::Verified)
+    );
+    drop(permit);
+    w.archive.switch_transfer(storage, request).await.unwrap();
+    assert_eq!(
+        objects.transfer_status(&grant, request).await,
+        Ok(TransferStatus::Switched)
+    );
 }
 
 #[tokio::test]
@@ -165,7 +225,7 @@ async fn source_and_final_backing_require_separate_decisions_and_refund_each_cha
     let (grant, access) = bind_owner(original.owner);
     let objects = storage.objects(access);
     let retire = |part| objects.reclaim_tier_local(&grant, request, part);
-    w.archive.copy_transfer(storage, request).await;
+    w.archive.copy_transfer(storage, request).await.unwrap();
     let path = w.files.path().join("archive");
     let backing = path
         .read_dir()
@@ -204,7 +264,7 @@ async fn source_and_final_backing_require_separate_decisions_and_refund_each_cha
         )
         .await
         .unwrap();
-    w.archive.switch_transfer(storage, request).await;
+    w.archive.switch_transfer(storage, request).await.unwrap();
     // An admitted ordinary reader can outlive the release ports. Rebinding
     // must not lose the file lock or make the switch a removal decision.
     drop(_client);
