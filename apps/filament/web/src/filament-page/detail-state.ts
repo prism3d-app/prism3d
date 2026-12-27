@@ -10,7 +10,7 @@ export function missingDetail(record: "Color" | "Filament", missing: boolean, er
     ${error ? banner(error, "catalog_unread") : nothing}
     ${
       missing
-        ? html`<div class="empty">
+        ? html`<div class="empty" data-missing>
       <h1 class=${`${scope}-page-title`} tabindex="-1">${record} not found</h1>
       <p>The catalog has no ${record.toLowerCase()} at this address.</p>
     </div>`

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { saysMissing } from "../../../../../../shared/web/__tests__/missing";
 import type { OnePlace } from "../../data/places";
 import { inRack, listed, RACK_C, rack } from "./answers";
 import { dialog, mountDetail, mountPlaces, page, path, type Routes, region, usePlaceFixture } from "./fixture";
@@ -242,6 +243,16 @@ test("the list's Code link reaches the canonical fragment and arrival focuses Pr
   await mountDetail(RACK_C, "#place-code", { [`GET ${rackPath}`]: { body: rack } });
   await heading();
   expect(document.activeElement).toBe(print());
+});
+
+test("a place that is gone says so, and a failed read does not", async () => {
+  await mountDetail(RACK_C, "", { [`GET ${rackPath}`]: { status: 404 } });
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toBe("Place not found."));
+  expect(saysMissing()).toBe(true);
+  document.body.replaceChildren();
+  await mountDetail(RACK_C, "", { [`GET ${rackPath}`]: { status: 500 } });
+  await waitFor(() => expect(screen.getByRole("alert").textContent).toStartWith("Your spools could not be read."));
+  expect(saysMissing()).toBe(false);
 });
 
 test("changing the record aborts a late read and never replaces the current place", async () => {

@@ -1,4 +1,5 @@
 import type { Access } from "../../../../shared/web/src/runtime";
+import { appHref } from "../app-path";
 import type { ReleaseApp, ReleaseManifest } from "../release-manifest";
 
 export interface ReleaseRoute {
@@ -12,6 +13,12 @@ const adminTags = new Set(["printers-timelapses", "printers-plate-check"]);
 /** Has its own document, without the shell. */
 const overlay = "printers-overlay";
 const privateOwners = new Set(["settings", "production", "projects"]);
+
+/** An address of this release, without its ingress prefix. Home Assistant has other pages at the same origin. */
+export function releasePath({ origin, pathname }: URL) {
+  const prefix = appHref("/").slice(0, -1);
+  return origin === location.origin && pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : undefined;
+}
 
 const segments = (path: string) => path.split("/").filter(Boolean);
 const beneath = (path: string, base: string) => path === base || (base !== "/" && path.startsWith(`${base}/`));
@@ -27,12 +34,36 @@ function toRoute(app: ReleaseApp, tag: string, path: string): ReleaseRoute {
   return { owner: app.id, tag, label: destination?.label ?? app.id };
 }
 
-function declared({ apps }: ReleaseManifest, path: string) {
+function published({ apps }: ReleaseManifest, path: string) {
   for (const app of apps) {
-    const exact = app.routes.find((route) => matches(route.path, path));
-    if (exact) return toRoute(app, exact.element, path);
+    const route = app.routes.find((entry) => matches(entry.path, path));
+    if (route) return { app, route };
   }
   return undefined;
+}
+
+function declared(manifest: ReleaseManifest, path: string) {
+  const found = published(manifest, path);
+  return found && toRoute(found.app, found.route.element, path);
+}
+
+/**
+ * The destination that returns to an address, and the search it returns with. A form is never returned to,
+ * nor is an old address outside every destination of an app that has several.
+ */
+export function returnsTo(manifest: ReleaseManifest, path: string, search: string) {
+  const found = published(manifest, path);
+  if (!found || found.route.returns === false) return undefined;
+  const { sidebar } = found.app;
+  const destination = sidebar.length === 1 ? sidebar[0] : sidebar.find((item) => beneath(path, item.path));
+  return destination && { label: destination.label, search: without(search, found.route.returnsWithout ?? []) };
+}
+
+function without(search: string, names: readonly string[]) {
+  const query = new URLSearchParams(search);
+  if (!names.some((name) => query.has(name))) return search;
+  for (const name of names) query.delete(name);
+  return query.size ? `?${query}` : "";
 }
 
 function find(manifest: ReleaseManifest, path: string) {

@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
 import { element } from "../print-uploads";
 
@@ -153,6 +154,7 @@ test.each(["unconfirmed_print", "recorded_print", "library"] as const)(
 test("missing or another profile's upload does not reveal the filename", async () => {
   open(list());
   await screen.findByRole("heading", { name: "This upload isn't available" });
+  expect(saysMissing()).toBe(true);
   expect(screen.getByRole("link", { name: "Back to Workspace" }).getAttribute("href")).toBe("/workspace");
   expect(screen.queryByRole("button", { name: "Recover" })).toBeNull();
 });

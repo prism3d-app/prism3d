@@ -77,7 +77,7 @@ class Inventory extends LitElement {
     const { path, search } = this.#place;
     const route = routeAt(path);
     if (!route) {
-      return html`<div class="empty">
+      return html`<div class="empty" data-missing>
         <h1 tabindex="-1">Page not found</h1>
         <p>There is nothing at this address.</p>
         ${link(MY_SPOOLS, "Go to my spools")}

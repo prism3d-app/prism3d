@@ -48,7 +48,7 @@ export function missing() {
   return frame(
     "detail",
     detailTitle,
-    html`<section class="card projects-print-uploads-panel">
+    html`<section class="card projects-print-uploads-panel" data-missing>
       <h2 class="projects-print-uploads-heading">This upload isn't available</h2>
       <p class="projects-print-uploads-note">It may belong to someone else or may have been removed. Nothing more is shown.</p>
       ${projectLink(WORKSPACE, "Back to Workspace", { className: "projects-print-uploads-action" })}

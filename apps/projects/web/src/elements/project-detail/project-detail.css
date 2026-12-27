@@ -7,6 +7,10 @@ projects-project-detail {
   min-width: 0;
 }
 
+projects-project-detail .projects-project-detail-missing {
+  display: contents;
+}
+
 projects-project-detail .projects-project-detail-input {
   min-width: 0;
   border: 1px solid var(--field);

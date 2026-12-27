@@ -1,6 +1,6 @@
 import { resolve } from "node:path";
 import { defineConfig } from "vite";
-import { importsFor } from "../../shared/web/src/manifest.ts";
+import { importsFor } from "../../shared/web/src/import-map.ts";
 import { readAppBuild } from "./app-build.ts";
 
 const { PRISM3D_BARE_APP: id = "filament" } = process.env;

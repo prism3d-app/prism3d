@@ -1,5 +1,5 @@
 import { helpIndexFile } from "../../shared/web/src/help/publication.ts";
-import { importsFor } from "../../shared/web/src/manifest.ts";
+import { importsFor } from "../../shared/web/src/import-map.ts";
 import type { ReleaseManifest } from "./src/release-manifest.ts";
 
 type InstalledApp = Parameters<typeof importsFor>[0][number];
@@ -20,7 +20,7 @@ export function releaseDocument(apps: readonly InstalledApp[], shared: SharedMod
             label: id === "help" ? "General" : (sidebar[0]?.label ?? id),
           },
         }),
-        routes: routes.flatMap((route) => ("element" in route ? [{ path: route.path, element: route.element }] : [])),
+        routes: routes.filter((route) => "element" in route),
         sidebar,
         settingsSections,
         elements: elements.map(({ tag, module, stylesheet }) => ({ tag, module, stylesheet: `${base}${stylesheet}` })),

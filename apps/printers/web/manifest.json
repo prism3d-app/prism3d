@@ -29,9 +29,9 @@
     "overlay-tokens": "printers.overlay-tokens"
   },
   "routes": [
-    { "path": "/", "element": "printers-workshop" },
+    { "path": "/", "element": "printers-workshop", "returnsWithout": ["prusa", "prusa_id"] },
     { "path": "/timelapses", "element": "printers-timelapses" },
-    { "path": "/plate-check/{id}", "element": "printers-plate-check" },
+    { "path": "/plate-check/{id}", "element": "printers-plate-check", "returns": false },
     { "path": "/overlay", "element": "printers-overlay" }
   ],
   "sidebar": [{ "path": "/", "label": "Printers" }],

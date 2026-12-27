@@ -23,7 +23,7 @@
     "release-updates": "settings.release-updates",
     "storage": "settings.storage"
   },
-  "routes": [{ "path": "/settings", "element": "settings-page" }],
+  "routes": [{ "path": "/settings", "element": "settings-page", "returns": false }],
   "sidebar": [{ "path": "/settings", "label": "Settings" }],
   "settingsSections": [],
   "elements": [{ "tag": "settings-page" }],

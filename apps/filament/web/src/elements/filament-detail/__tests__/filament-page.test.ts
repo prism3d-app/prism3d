@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent } from "@testing-library/dom";
+import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { mount, open, screen, waitFor, within } from "../../../__tests__/fixture";
 import { card, overview, page, polyterra, result, threeDFila } from "../../../catalog/__tests__/fixtures";
 import type { Erratum, Filament } from "../../../data/catalog";
@@ -385,6 +386,7 @@ test("a filament with none has no marks and no list", async () => {
 test("a filament the catalog does not have says so", async () => {
   await mount("filament-filament-detail", {}, { attributes: { "record-id": "gone" } });
   await screen.findByRole("heading", { name: "Filament not found" });
+  expect(saysMissing()).toBe(true);
   expect(screen.getByRole("link", { name: "← Catalog" }).getAttribute("href")).toBe(catalog);
 });
 

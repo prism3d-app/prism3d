@@ -1,0 +1,330 @@
+import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import type { Product } from "../../src/frame/frame";
+import { releaseRuntime } from "../../src/release/document";
+import { openRelease } from "../../src/release/shell";
+import { fakeApi } from "./fake-api";
+import { inComposition } from "./release-document";
+import { releaseFixture } from "./release-fixture";
+import { TestHistory } from "./test-history";
+
+const path = "/api/session/permissions";
+const permissions = `GET ${path}`;
+const admin = { role: "admin", profile: "ada", version: 0, printer_ids: null };
+const html = document.documentElement;
+const prefix = "/api/hassio_ingress/fixture";
+let close: (() => void) | undefined;
+let visits: TestHistory;
+let help: Awaited<ReturnType<typeof articles>>;
+
+/** This assembly has no articles, so the real Help would say that every article is gone. */
+async function articles() {
+  const runtime = await releaseRuntime();
+  const place = runtime.place.bind(runtime);
+  return spyOn(runtime, "place").mockImplementation((owner, tag) => {
+    if (owner !== "help") return place(owner, tag);
+    const article = document.createElement("article");
+    article.dataset["help"] = "";
+    return Promise.resolve(article);
+  });
+}
+
+beforeEach(async () => {
+  visits = new TestHistory();
+  help = await articles();
+});
+
+afterEach(() => {
+  close?.();
+  close = undefined;
+  visits.remove();
+  help.mockRestore();
+  delete html.dataset["filamentHost"];
+  delete html.dataset["ingressPath"];
+});
+
+async function open(address: string, product: Product = "prism3d") {
+  window.history.replaceState(null, "", (html.dataset["ingressPath"] ?? "") + address);
+  const root = document.createElement("div");
+  document.body.append(root);
+  close = await openRelease(root, product);
+}
+
+const tags = {
+  Printers: "printers-workshop",
+  Filament: "filament-inventory",
+  Library: "projects-page",
+  Workspace: "projects-page",
+  Production: "production-page",
+  Help: "[data-help]",
+  Settings: "settings-page",
+};
+type Section = keyof typeof tags;
+
+function placed(tag: string) {
+  return waitFor(() => {
+    const page = document.querySelector<HTMLElement>(`main > ${tag}`);
+    if (!page) throw new Error(`${tag} is not placed`);
+    return page;
+  });
+}
+
+const sidebar = () => document.querySelector<HTMLElement>("prism3d-frame > .sidebar") ?? document.body;
+const destination = (name: Section) => within(sidebar()).getByRole("link", { name });
+const address = () => location.pathname + location.search;
+
+/** Choose a destination in the sidebar. Returns the address it opened. */
+async function choose(name: Section, tag = tags[name]) {
+  fireEvent.click(destination(name));
+  await placed(tag);
+  await waitFor(() => expect(destination(name).getAttribute("aria-current")).toBe("page"));
+  return address();
+}
+
+/** A page moves within its own section. */
+const moveTo = (to: string) => window.history.pushState(null, "", to);
+
+function scrollTo(top: number) {
+  window.scrollTo(0, top);
+  window.dispatchEvent(new Event("scroll"));
+}
+
+function follow(href: string) {
+  const link = document.createElement("a");
+  link.href = href;
+  document.querySelector("main")?.append(link);
+  fireEvent.click(link);
+}
+
+/** Let the shell hear what a page just showed. */
+const settled = () => new Promise((resolve) => setTimeout(resolve));
+
+/** The page answers that its record is gone. */
+function missing(page: HTMLElement) {
+  const notice = document.createElement("p");
+  notice.setAttribute("data-missing", "");
+  page.append(notice);
+}
+
+test("a section opens again where the person left it, and its link keeps the start page", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/filament/places");
+  await placed("filament-inventory");
+  moveTo("/filament/places/K7Q?show=filaments");
+  expect(await choose("Production")).toBe("/production");
+  expect(destination("Filament").getAttribute("href")).toBe("/filament");
+  expect(await choose("Filament")).toBe("/filament/places/K7Q?show=filaments");
+  expect(visits.paths).toEqual(["/filament/places", "/filament/places/K7Q", "/production", "/filament/places/K7Q"]);
+});
+
+test("the open section's own link leads to its start page", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/help/filament/places");
+  await placed(tags.Help);
+  expect(await choose("Help")).toBe("/help");
+  await choose("Production");
+  expect(await choose("Help")).toBe("/help");
+});
+
+test("Help returns to the last article, Settings opens at the top, and Library and Workspace are apart", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/help/filament/places");
+  await placed(tags.Help);
+  expect(await choose("Settings")).toBe("/settings");
+  moveTo("/settings?category=projects");
+  expect(await choose("Help")).toBe("/help/filament/places");
+  expect(await choose("Settings")).toBe("/settings");
+  expect(await choose("Library")).toBe("/library");
+  moveTo("/library/P1");
+  const page = await placed("projects-page");
+  page.dispatchEvent(new CustomEvent("projects-destination", { detail: "Workspace", bubbles: true }));
+  moveTo("/workspace/uploads");
+  expect(await choose("Library")).toBe("/library/P1");
+  expect(await choose("Workspace")).toBe("/workspace/uploads");
+});
+
+test("a link to a page of a section, and Back, open exactly that page", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/help/filament/places");
+  await placed(tags.Help);
+  await choose("Production");
+  follow("/help/filament/labels");
+  await placed(tags.Help);
+  expect(address()).toBe("/help/filament/labels");
+  await choose("Production");
+  visits.go(-3);
+  await placed(tags.Help);
+  expect(address()).toBe("/help/filament/places");
+  await choose("Production");
+  expect(await choose("Help")).toBe("/help/filament/places");
+});
+
+test("Back within a section counts as the last page", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/filament/places");
+  await placed("filament-inventory");
+  moveTo("/filament/places/K7Q");
+  visits.go(-1);
+  await choose("Production");
+  expect(await choose("Filament")).toBe("/filament/places");
+});
+
+test.each([
+  ["Filament", "/filament/places", "/filament/spools/new?custom", "/filament/places"],
+  ["Filament", "/filament/places", "/filament/import", "/filament/places"],
+  [
+    "Filament",
+    "/filament/spools",
+    "/filament/spools/K7Q2M?choose&from=printers",
+    "/filament/spools/K7Q2M?from=printers",
+  ],
+  ["Library", "/library/P1", "/library/import", "/library/P1"],
+  ["Library", "/library/P1", "/projects/workspace", "/library/P1"],
+  ["Workspace", "/workspace/uploads", "/workspace?new=link", "/workspace"],
+  ["Printers", "/timelapses", "/plate-check/7", "/timelapses"],
+  ["Printers", "/timelapses", "/?prusa=connected&prusa_id=1", "/"],
+] as const)("%s at %s, then %s, returns to %s without a form or a one-time action", async (name, first, last, back) => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open(first);
+  await waitFor(() => expect(destination(name)).toBeTruthy());
+  moveTo(last);
+  await choose("Production");
+  expect(await choose(name, back === "/timelapses" ? "printers-timelapses" : undefined)).toBe(back);
+});
+
+test("a section returns to its scroll position, and starts at the top when it is chosen again", async () => {
+  const original = window.ResizeObserver;
+  class Immediate {
+    constructor(private readonly changed: () => void) {}
+    observe() {
+      queueMicrotask(this.changed);
+    }
+    disconnect() {}
+  }
+  Object.assign(globalThis, { ResizeObserver: Immediate });
+  Object.defineProperty(html, "scrollHeight", { configurable: true, value: 5000 });
+  try {
+    fakeApi({ [permissions]: { body: admin } });
+    await open("/filament/spools");
+    await placed("filament-inventory");
+    scrollTo(700);
+    await choose("Production");
+    expect(window.scrollY).toBe(0);
+    await choose("Filament");
+    expect(address()).toBe("/filament/spools");
+    expect(window.scrollY).toBe(700);
+    await choose("Filament");
+    expect(window.scrollY).toBe(0);
+  } finally {
+    Reflect.deleteProperty(html, "scrollHeight");
+    Object.assign(globalThis, { ResizeObserver: original });
+  }
+});
+
+test("the start page takes the place of a page that is gone", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/filament/places/K7Q");
+  await placed("filament-inventory");
+  await choose("Production");
+  await choose("Filament");
+  const returned = await placed("filament-inventory");
+  missing(returned);
+  await waitFor(() => expect(returned.isConnected).toBe(false));
+  await placed("filament-inventory");
+  expect(address()).toBe("/filament/spools");
+  expect(visits.paths.slice(0, 2)).toEqual(["/filament/places/K7Q", "/production"]);
+  expect(visits.paths).toHaveLength(3);
+  await choose("Production");
+  expect(await choose("Filament")).toBe("/filament/spools");
+});
+
+test("a page that says it is gone stays when a link opened it, the person used it, or it has moved on", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/help/filament/places");
+  const linked = await placed(tags.Help);
+  missing(linked);
+  await settled();
+  expect(linked.isConnected).toBe(true);
+
+  await choose("Production");
+  await choose("Help");
+  const used = await placed(tags.Help);
+  fireEvent.keyDown(used, { key: "Tab" });
+  missing(used);
+  await settled();
+  expect(address()).toBe("/help/filament/places");
+
+  await choose("Production");
+  await choose("Help");
+  const moved = await placed(tags.Help);
+  window.history.replaceState(null, "", "/help/filament/labels");
+  missing(moved);
+  await settled();
+  expect(address()).toBe("/help/filament/labels");
+  expect(moved.isConnected).toBe(true);
+});
+
+test("losing access forgets every page, and an outage does not", async () => {
+  const api = fakeApi({ [permissions]: { body: admin } });
+  await open("/help/filament/places");
+  await placed(tags.Help);
+  await choose("Production");
+  const recover = async (status: number) => {
+    api.route(permissions, { status });
+    fireEvent(window, new Event("focus"));
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    api.route(permissions, { body: admin });
+    fireEvent.click(retry);
+    await waitFor(() => expect(destination("Help")).toBeTruthy());
+  };
+  await recover(503);
+  expect(await choose("Help")).toBe("/help/filament/places");
+  await choose("Production");
+  await recover(403);
+  expect(await choose("Help")).toBe("/help");
+});
+
+test("the prompt about unsaved changes comes first, and Leave returns to the last page from the phone menu too", async () => {
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/help/filament/places");
+  await placed(tags.Help);
+  const page = document.createElement("div");
+  await choose("Production");
+  page.setAttribute("data-unsaved", "");
+  document.querySelector("main")?.append(page);
+  fireEvent.click(screen.getByRole("button", { name: "Menu" }));
+  const link = await waitFor(() => {
+    const found = sidebar().querySelector<HTMLElement>("nav a[aria-label=Help]");
+    if (!found) throw new Error("The phone menu has no Help link");
+    return found;
+  });
+  fireEvent.click(link);
+  const leave = await screen.findByRole("button", { name: "Leave without saving" });
+  expect(address()).toBe("/production");
+  link.remove();
+  fireEvent.click(leave);
+  await placed(tags.Help);
+  expect(address()).toBe("/help/filament/places");
+});
+
+test("without the Navigation API, a link still remembers the page it leaves", async () => {
+  visits.remove();
+  fakeApi({ [permissions]: { body: admin } });
+  await open("/filament/places");
+  await placed("filament-inventory");
+  moveTo("/filament/places/K7Q");
+  await choose("Production");
+  expect(await choose("Filament")).toBe("/filament/places/K7Q");
+});
+
+test("under Home Assistant, a section returns beneath the add-on's own prefix", async () => {
+  html.dataset["filamentHost"] = "home-assistant";
+  html.dataset["ingressPath"] = prefix;
+  fakeApi({ [`GET ${prefix}${path}`]: { body: admin } });
+  await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
+    await open("/help/filament/places", "filament");
+    await placed(tags.Help);
+    await choose("Settings");
+    expect(await choose("Help")).toBe(`${prefix}/help/filament/places`);
+  });
+});

@@ -73,7 +73,7 @@ class FilamentSpoolDetail extends LitElement {
       return html`${back}<p role="status" aria-label="Spool access required">You do not have access to this spool.</p>`;
     if (snapshot?.status === "not-installed") return html`${back}<p role="status">Filament is not installed.</p>`;
     if (!this.code || (snapshot?.status === "ready" && snapshot.data === null)) {
-      return html`${back}<div class="empty filament-spool-detail-empty">
+      return html`${back}<div class="empty filament-spool-detail-empty" data-missing>
         <h1 tabindex="-1">Spool not found</h1><p>No spool has the code ${this.code}.</p></div>`;
     }
     if (!snapshot || snapshot.status === "loading")

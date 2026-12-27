@@ -31,7 +31,7 @@ export const element = class FilamentPlaceDetail extends LitElement {
   static override properties = { recordId: { attribute: "record-id" }, search: { type: String } };
   declare recordId: string | undefined;
   declare search: string | undefined;
-  private readonly place = new ResourceController<OnePlace>(this);
+  private readonly place = new ResourceController<OnePlace | null>(this);
   private readonly heading = createRef<HTMLHeadingElement>();
   private readonly print = createRef<HTMLAnchorElement>();
   private readonly viewport = new NarrowViewport(this);
@@ -82,11 +82,16 @@ export const element = class FilamentPlaceDetail extends LitElement {
     const { value, error } = readValue(this.place.value);
     const hidden = value && inPrinter(value.place) && !capabilities().printers;
     return html`${link(PLACES, "← Places")}
-      ${value && !hidden ? keyed(value.place.code, this.content(value, !!error)) : this.emptyRead(!!hidden, !!error)}`;
+      ${value && !hidden ? keyed(value.place.code, this.content(value, !!error)) : this.emptyRead(this.gone(!!hidden), !!error)}`;
   }
 
-  private emptyRead(hidden: boolean, failed: boolean) {
-    if (hidden || !this.recordId) return banner("Place not found.");
+  private gone(hidden: boolean) {
+    const read = this.place.value;
+    return hidden || !this.recordId || (read?.status === "ready" && read.data === null);
+  }
+
+  private emptyRead(gone: boolean, failed: boolean) {
+    if (gone) return html`<p class="banner filament-inventory-banner" role="alert" data-missing>Place not found.</p>`;
     if (failed) return banner("Your spools could not be read. Reload the page to try again.");
     const status = this.place.value?.status;
     const text =

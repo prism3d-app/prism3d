@@ -528,6 +528,12 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   await expect(help).toHaveAttribute("aria-current", "page");
   await expect(help).toHaveAttribute("href", `${member.prefix}/help`);
   const same = samePage(page);
+  const filament = page.getByRole("complementary").getByRole("link", { name: "Filament", exact: true });
+  await filament.click();
+  await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
+  await help.click();
+  await expect(page).toHaveURL(`${member.prefix}/help/filament/find-spool`);
+  await expect(main.getByRole("article")).toBeVisible();
   await help.click();
   await expect(page).toHaveURL(`${member.prefix}/help`);
   await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
@@ -535,7 +541,7 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
     await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
   }
   await expect(main.getByRole("region")).toHaveCount(3);
-  await page.getByRole("complementary").getByRole("link", { name: "Filament", exact: true }).click();
+  await filament.click();
   await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
   await page.goBack();
   await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
