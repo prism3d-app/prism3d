@@ -114,10 +114,13 @@ async fn manual_source_supports_only_the_saved_notification_and_reconciles_a_los
     promote(&db.pool).await;
     let (core, mut calls) = core(None).await;
     let revision = manual(&db.pool, &core).await;
-    assert_eq!(
-        edit(&server, add(Uuid::nil(), None)).await,
-        StatusCode::CONFLICT
-    );
+    refused(
+        &server,
+        add(Uuid::nil(), None),
+        StatusCode::CONFLICT,
+        "notification_destination_changed",
+    )
+    .await;
     let (grant, access) = bind(Caller::Machines);
     let port = Delivery::new(db.pool.clone(), access, None, None);
     for (service, domain, expected, receipt) in [

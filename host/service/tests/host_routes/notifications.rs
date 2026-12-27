@@ -59,6 +59,17 @@ async fn edit(server: &Server, action: Value) -> StatusCode {
         .status()
 }
 
+async fn refused(server: &Server, action: Value, status: StatusCode, code: &str) {
+    let response = request(server, Method::PUT)
+        .json(&action)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), status);
+    let error: Value = response.json().await.unwrap();
+    assert_eq!(error["code"], code);
+}
+
 async fn overview(server: &Server) -> Value {
     let response = request(server, Method::GET).send().await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
@@ -158,7 +169,13 @@ async fn key_replacement_requires_consent_and_fences_the_old_process() {
             .is_some()
     );
     assert_eq!(overview(&server).await["destinations"], json!([]));
-    assert_eq!(edit(&server, add).await, StatusCode::CONFLICT);
+    refused(
+        &server,
+        add,
+        StatusCode::CONFLICT,
+        "notification_key_unavailable",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -177,7 +194,13 @@ async fn disabled_changed_and_removed_references_cannot_dispatch() {
     let enable =
         json!({"action":"enable","enabled":true,"id":first["id"],"revision":first["revision"]});
     assert_eq!(edit(&server, enable.clone()).await, StatusCode::NO_CONTENT);
-    assert_eq!(edit(&server, enable).await, StatusCode::CONFLICT);
+    refused(
+        &server,
+        enable,
+        StatusCode::CONFLICT,
+        "notification_destination_changed",
+    )
+    .await;
     let second = &overview(&server).await["destinations"][0];
     assert_ne!(target(second).revision, disabled.revision);
     assert_eq!(send().await, Err(Error::Changed));
@@ -209,6 +232,33 @@ async fn invalid_destinations_cannot_be_saved_or_echoed() {
         json!({"provider":"home_assistant","service":"switch.turn_on","source_revision":Uuid::nil()}),
         json!({"provider":"home_assistant","service":"notify.mobile.extra","source_revision":Uuid::nil()}),
         json!({"provider":"home_assistant","service":"notify.","source_revision":Uuid::nil()}),
+    ] {
+        let add = json!({"action":"add","name":"Phone","enabled":true,"target":target});
+        refused(
+            &server,
+            add,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "invalid_notification_destination",
+        )
+        .await;
+    }
+    let empty = json!({"action":"add","name":" ","enabled":true,"target":{"provider":"ntfy","topic":"test"}});
+    refused(
+        &server,
+        empty,
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "invalid_notification_destination",
+    )
+    .await;
+    assert_eq!(overview(&server).await["destinations"], json!([]));
+}
+
+#[tokio::test]
+async fn json_rejections_never_echo_private_input() {
+    let db = database().await;
+    let server = settings(&db.pool, key()).await;
+    promote(&db.pool).await;
+    for target in [
         json!({"provider":"home_assistant","token":"private-sentinel","source_revision":Uuid::nil()}),
         json!({"provider":"private-sentinel"}),
     ] {
@@ -221,7 +271,5 @@ async fn invalid_destinations_cannot_be_saved_or_echoed() {
         assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
         assert!(!response.text().await.unwrap().contains("private-sentinel")); // allow-text-assert: no echo of secret input
     }
-    let empty = json!({"action":"add","name":" ","enabled":true,"target":{"provider":"ntfy","topic":"test"}});
-    assert_eq!(edit(&server, empty).await, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(overview(&server).await["destinations"], json!([]));
 }
