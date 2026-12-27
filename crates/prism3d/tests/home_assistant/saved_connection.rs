@@ -213,7 +213,17 @@ async fn a_failed_connection_write_preserves_the_saved_connection_and_redacts_th
     let subscriber = tracing_subscriber::registry().with(log.clone());
     // The test and the app's spawned save run on this current-thread runtime.
     let response = {
+        // With just one registered dispatcher, tracing can cache "never" for all
+        // threads if an unsubscribed thread logs first. Register both interests
+        // so tracing checks the current thread's subscriber for each event.
+        let _unsubscribed = tracing::Dispatch::new(tracing::subscriber::NoSubscriber::default());
         let _subscriber = tracing::subscriber::set_default(subscriber);
+        // Exercise that ordering even when this test runs alone.
+        tokio::task::spawn_blocking(|| {
+            prism3d_http::ApiError::internal("unrelated request", "unrelated error");
+        })
+        .await
+        .unwrap();
         http.put(&settings)
             .json(&json!({"url": ha, "token": ROTATED_TOKEN}))
             .send()
