@@ -1,4 +1,5 @@
 import { expect, type Page, type Worker } from "@playwright/test";
+import type { DesignSession } from "./fixtures/stand-in/web/src/elements/design/session";
 
 const permissions = "**/api/session/permissions";
 
@@ -22,12 +23,12 @@ export function standIn(page: Page) {
       const worker = await starting;
       await expect(design).toHaveAttribute("data-run", /./);
       await page.getByRole("button", { name: "Start work" }).click();
-      await expect(design).toHaveText("Working");
+      await expect(design).toHaveAttribute("data-state", "working");
       return { worker, run: await run(), beats: await beats() };
     },
     /** The page shows the same run, which went on in the meantime. */
     async expectSame(before: { worker: Worker; run: string | null; beats: number }) {
-      await expect(design).toHaveText("Working");
+      await expect(design).toHaveAttribute("data-state", "working");
       expect(await run()).toBe(before.run);
       expect(await beats()).toBeGreaterThan(before.beats);
       expect(page.workers()).toEqual([before.worker]);
@@ -46,15 +47,22 @@ export function standIn(page: Page) {
       await expect(page.getByRole("main").locator(":scope > [role=status]")).toHaveCount(0);
       await expect(design).toHaveCount(0);
     },
+    /** The page's own handle for the session the shell holds. */
+    session: () =>
+      page.evaluateHandle(async (runtimeModule) => {
+        const { runtimeFor }: typeof import("../shared/web/src/runtime") = await import(runtimeModule);
+        // The stand-in app is the only one that holds a session.
+        return runtimeFor(document).openWork.sessions[0] as DesignSession;
+      }, "@prism3d/shared/runtime"),
     held: () =>
       page.evaluate(async (runtimeModule) => {
         const { runtimeFor }: typeof import("../shared/web/src/runtime") = await import(runtimeModule);
-        return runtimeFor(document).openWork.sessions.map(({ name, address, working }) => ({ name, address, working }));
+        return runtimeFor(document).openWork.sessions.map(({ name, address, state }) => ({ name, address, state }));
       }, "@prism3d/shared/runtime"),
   };
 }
 
-export const heldDesign = { name: "Spool holder", address: "/stand-in", working: true };
+export const heldDesign = { name: "Spool holder", address: "/stand-in", state: "working" };
 
 /** Leave a working design, go through every installed section and find it still running. */
 export async function keepsRunning(page: Page) {

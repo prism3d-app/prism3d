@@ -14,8 +14,8 @@ export class DesignSession implements OpenSession {
     this.#worker.addEventListener("message", ({ data }: MessageEvent<Snapshot>) => this.receive(data));
   }
 
-  get working() {
-    return this.snapshot?.working ?? false;
+  get state() {
+    return this.snapshot?.state ?? "open";
   }
 
   send(command: Command) {
@@ -24,7 +24,9 @@ export class DesignSession implements OpenSession {
 
   subscribe(listener: () => void) {
     this.#listeners.add(listener);
-    return () => this.#listeners.delete(listener);
+    return () => {
+      this.#listeners.delete(listener);
+    };
   }
 
   /** A result can already be on its way when the session closes. The test sends one here. */

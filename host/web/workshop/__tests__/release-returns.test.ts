@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { runtimeFor } from "../../../../shared/web/src/runtime";
 import type { Product } from "../../src/frame/frame";
 import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
@@ -334,4 +335,27 @@ test("under Home Assistant, a section returns beneath the add-on's own prefix", 
     await choose("Settings");
     expect(await choose("Help")).toBe(`${prefix}/help/filament/places`);
   });
+});
+
+test("the link to a running session opens its own page, not the last one in its section", async () => {
+  helpApi({ [permissions]: { body: admin } });
+  await open("/help/filament/find-spool");
+  await placed(tags.Help);
+  const session = {
+    name: "Spool holder",
+    address: "/help",
+    state: "open" as const,
+    subscribe: () => () => {},
+    close() {},
+  };
+  const { openWork } = runtimeFor(document);
+  openWork.hold(session);
+  await choose("Production");
+  const link = await within(sidebar()).findByRole("link", { name: "Return to Spool holder · Design open" });
+  fireEvent.click(link);
+  await placed(tags.Help);
+  expect(address()).toBe("/help");
+  await waitFor(() => expect(link.isConnected).toBe(false));
+  expect(openWork.sessions).toEqual([session]);
+  openWork.close(session);
 });
