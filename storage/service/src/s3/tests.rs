@@ -167,6 +167,19 @@ async fn upload_above_the_single_put_ceiling_is_rejected_before_contacting_the_d
 }
 
 #[test]
+fn local_spool_failures_distinguish_exhausted_space_from_an_unattempted_upload() {
+    for errno in [Errno::NOSPC, Errno::DQUOT, Errno::FBIG] {
+        assert_eq!(spool_io(errno.into()), StorageError::Capacity);
+    }
+    // A failed local metadata read precedes the PUT. It is not evidence of
+    // either a full bucket or an uncertain remote write.
+    assert_eq!(
+        before_put_io(Errno::IO.into()),
+        PutFailure::BeforePut(StorageError::Unavailable)
+    );
+}
+
+#[test]
 fn alternate_success_statuses_cannot_acknowledge_the_exact_requested_s3_operation() {
     assert!(require_full_response(200).is_ok());
     assert!(require_full_response(404).is_ok());

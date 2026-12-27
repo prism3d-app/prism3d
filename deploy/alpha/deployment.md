@@ -284,6 +284,45 @@ synthetic proxy, printer service and Filament checks over HTTPS to
 Compose proxy network, not the Tailscale network-mode overlay, with
 telemetry. Neither the collector nor its destination is a sign-in service.
 
+### Storage in releases without Projects
+
+When Projects is installed it hosts the installation’s Storage registry, as
+described under [Database selection](#database-selection). Do not point another
+process at that registry or its roots.
+
+Standalone Filament and a Workshop without Projects can host the registry
+themselves. Keep `PRISM3D_STORAGE_DIR` on private persistent **local** disk.
+Preserve `catalog.sqlite3` and the `local/` directory together, including
+hidden marker files. The default directory beside a local owner database is
+`prism3d-storage/`. If every owner uses PostgreSQL and the release has no
+local volume, mount one and set the directory explicitly. Do not use an
+ephemeral container directory. A release using managed clips shares the
+[clip registry](#managed-timelapses), not a second catalog.
+
+Optional settings for the process hosting Storage without Projects:
+
+- `PRISM3D_STORAGE_ARCHIVE_DIR`: an existing, empty, dedicated directory
+  outside the registry directory, offered as `archive`. For managed clips
+  use `PRISM3D_CLIP_ARCHIVE_DIR` instead. Verify the mount before enrollment.
+- `PRISM3D_STORAGE_S3_DIR`: a private mount with the same `key` and
+  [approved bucket definitions](projects-library.md#connect-a-trusted-s3-compatible-bucket)
+  as `PROJECT_STORAGE_S3_DIR` on Projects. Preserve the key outside the catalog.
+
+Include all registered destinations and the catalog in stopped backups.
+Changing the selected root or replacing a bucket is not a recovery procedure.
+
+If the catalog cannot be locked, opened or migrated, or the trusted bucket
+configuration cannot be loaded, **Settings → Storage** is unavailable. Standalone
+Filament (including Supervisor ingress) and a Workshop without Projects or
+managed clips can still serve unrelated requests. Fix the selected storage
+directory or configuration and restart; the release won’t choose another
+catalog.
+
+Managed clips always require their registry at startup. If the configured S3
+mount fails to load, local clips can still run with Storage Settings unavailable
+only when the catalog confirms there are no pending or enrolled buckets.
+Otherwise, restore the original S3 configuration and key before restarting.
+
 ### Managed timelapses
 
 The Workshop without Projects can keep new recordings and edits in local
@@ -307,8 +346,8 @@ map the `archive` root key to an existing dedicated absolute directory
 outside the Storage directory. Supply the mount and the variable together
 in your deployment override. Include every enrolled root in stopped backups.
 The mapping never creates or enrolls a directory, selects a policy, or
-moves recordings. The alpha does not yet ship the Storage Settings controls
-for enrollment and approval.
+moves recordings. Use Settings → Storage to enroll a destination. Saving a
+reusable storage policy is not approval to move existing recordings.
 
 1. Stop the Workshop and back up its databases before enabling the option.
    Include the entire Storage volume in every subsequent stopped backup.
@@ -340,6 +379,15 @@ Keep the old release, databases, keys and files intact. Evaluate this release
 under a new Compose project or Helm release with fresh databases and separate
 Library storage. Don't reuse old volumes or claims, edit SQLx histories or
 restore an old shared dump into an owner database.
+
+**Storage rollback boundary:** Starting this release applies catalog migrations
+15 and 16 (quotas, warnings and the suggested destination), even before anyone
+opens Settings. A binary that only knows migrations 1–14 cannot reopen that
+catalog. This includes catalogs used by Projects or managed clips, on SQLite
+and PostgreSQL. To keep work accepted after startup, retain the upgraded
+catalog, owner databases and destinations together and use a compatible build
+or a forward fix. Reverting only the image is not a rollback. Restoring the
+complete stopped backup with its matching older release loses later changes.
 
 For ordinary restart or recreation, retain the existing volumes or claims,
 installation keys, and file destinations. Do not use `down -v` on a retained

@@ -37,15 +37,12 @@ class RequiredChecks(unittest.TestCase):
 
     def test_each_owner_selects_just_its_own_codecov_upload(self) -> None:
         steps = load(".github/actions/publish-coverage/action.yml")["runs"]["steps"]
-        uploads = [s for s in steps if "flags" in s.get("with", {})]
+        owner_action = "./.github/actions/upload-coverage-owner"
+        uploads = [s for s in steps if s.get("uses") == owner_action]
         for flag in read_owners():
             with self.subTest(flag=flag):
                 (upload,) = [s["with"] for s in uploads if selects_owner(s["if"], {flag})]
-                name = upload["name"].replace("${{ github.run_id }}", "123").replace("${{ github.run_attempt }}", "2")
-                path = upload["files"].replace("${{ inputs.reports-dir }}", "reports")
-                self.assertEqual(upload["flags"], flag)
-                self.assertEqual(path, f"reports/{flag}.lcov")
-                self.assertEqual(name, f"123-2-{flag}")
+                self.assertEqual(upload["flag"], flag)
 
 
 class EvidenceWorkflows(unittest.TestCase):

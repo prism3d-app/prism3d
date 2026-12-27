@@ -213,13 +213,14 @@ pub async fn start_standalone(
             (name == "DATABASE_URL").then(|| host_database_url.to_owned())
         })
     };
-    start_local(settings, database, config).await
+    start_local(settings, database, config, |_| None).await
 }
 
 async fn start_local(
     settings: &Settings,
     database: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
     config: LocalConfig,
+    storage_path: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<(TcpListener, Router), StartError> {
     if settings.mode != Mode::Standalone {
         return Err("bundled Filament uses Prism3D sign-in".into());
@@ -240,7 +241,7 @@ async fn start_local(
         .map_err(crate::start_error::unread(
             "Cannot load Home Assistant settings",
         ))?;
-    let host = standalone::host(settings, host_pool, config, monitor).await?;
+    let host = standalone::host(settings, host_pool, config, monitor, storage_path).await?;
     tokio::spawn(automatic::watch(state.pool.clone(), sources.clone()));
     Ok((
         listener,
@@ -314,6 +315,7 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartErr
         &lookup,
         || DatabaseConfig::read(|name| lookup(name).ok_or(VarError::NotPresent)),
         || HostDatabaseConfig::from_lookup(&lookup),
+        |name| lookup(name).map(PathBuf::from),
     )
     .await
 }
@@ -321,12 +323,14 @@ pub async fn run(lookup: impl Fn(&str) -> Option<String>) -> Result<(), StartErr
 /// Serve the standalone or Supervisor release selected by the process environment.
 ///
 /// # Errors
-/// Returns a startup diagnostic if configuration, storage, or serving fails.
+/// Returns a startup diagnostic if configuration, a required database, or serving fails.
 pub async fn run_from_env() -> Result<(), StartError> {
     run_with(
         |name| std::env::var(name).ok(),
         || DatabaseConfig::read(|name| std::env::var(name)),
         HostDatabaseConfig::from_env,
+        // Non-Unicode paths must not select the default catalog by accident.
+        |name| std::env::var_os(name).map(PathBuf::from),
     )
     .await
 }
@@ -335,6 +339,7 @@ async fn run_with(
     lookup: impl Fn(&str) -> Option<String>,
     inventory: impl FnOnce() -> Result<DatabaseConfig, DatabaseSettingError>,
     host: impl FnOnce() -> Result<HostDatabaseConfig, StartupError>,
+    storage_path: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<(), StartError> {
     if Mode::parse(lookup("FILAMENT_MODE").as_deref())? == Mode::Bundled {
         return Err(
@@ -345,9 +350,9 @@ async fn run_with(
     let (listener, router) = match settings.mode {
         Mode::Standalone => {
             let config = LocalConfig::read(&lookup)?;
-            start_local(&settings, host, config).await?
+            start_local(&settings, host, config, storage_path).await?
         }
-        Mode::HomeAssistant => return ingress::run(&settings, lookup, host).await,
+        Mode::HomeAssistant => return ingress::run(&settings, lookup, host, storage_path).await,
         Mode::Bundled => return Err("bundled Filament must mount in the workshop".into()),
     };
     serve(listener, router).await

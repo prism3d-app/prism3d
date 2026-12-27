@@ -2,6 +2,7 @@
 //! a missing namespace; it does not exclude bucket replacement or outside mutation.
 
 mod destination;
+mod enrollment;
 #[cfg(test)]
 mod tests;
 pub(crate) mod workspace;
@@ -107,40 +108,6 @@ impl Bucket {
             name: destination.bucket().into(),
             marker,
         }
-    }
-
-    /// Install the marker without replacing or adopting an existing namespace.
-    ///
-    /// Deployment must supply a fresh, dedicated bucket and keep other writers and bucket
-    /// replacement excluded throughout use. Listing is an extra check, not that exclusion.
-    ///
-    /// # Errors
-    ///
-    /// `Conflict` for a nonempty bucket or a known conditional rejection, `Unavailable`
-    /// if emptiness cannot be checked, and `Uncertain` if installation cannot be confirmed.
-    pub(crate) async fn enroll(&self) -> Result<(), PutFailure> {
-        let Ok(listing) = self
-            .client
-            .list_objects_v2()
-            .bucket(&self.name)
-            .max_keys(1)
-            .send()
-            .with_subscriber(tracing::Dispatch::none())
-            .await
-        else {
-            return Err(PutFailure::BeforePut(StorageError::Unavailable));
-        };
-        if !listing.contents().is_empty() || listing.key_count().is_some_and(|count| count > 0) {
-            return Err(PutFailure::BeforePut(StorageError::Conflict));
-        }
-        if listing.is_truncated() != Some(false) || listing.key_count() != Some(0) {
-            return Err(PutFailure::BeforePut(StorageError::Unavailable));
-        }
-        let marker = self.marker.hyphenated().to_string();
-        self.put_new(MARKER_KEY, MARKER_BYTES.into(), marker.into_bytes().into())
-            .await
-            .map_err(PutFailure::AfterAttempt)?;
-        self.confirm_put().await.map_err(PutFailure::AfterAttempt)
     }
 
     /// Verify the exact canonical UUID bytes of the marker, without fallback or initialization.
