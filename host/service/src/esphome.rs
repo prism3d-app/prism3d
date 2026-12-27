@@ -58,6 +58,32 @@ struct Active {
     worker: JoinHandle<()>,
 }
 
+impl Active {
+    // Only credential rotation can keep the generation and skip owner
+    // probes. Derive the policy from the actual mutation, never the caller.
+    fn classify(
+        &self,
+        next: &Registration,
+        connection: &Connection,
+    ) -> Result<SourceChange, DeviceError> {
+        let prior = &self.registration;
+        if prior.version.revision == next.version.revision {
+            return Err(DeviceError::SourceChanged);
+        }
+        if prior.generation != next.generation {
+            return Ok(SourceChange::Replace);
+        }
+        if prior.version.source != next.version.source
+            || prior.routes != next.routes
+            || self.address != connection.address
+            || self.mac != connection.mac
+        {
+            return Err(DeviceError::SourceChanged);
+        }
+        Ok(SourceChange::RotateCredentials)
+    }
+}
+
 impl Drop for Active {
     fn drop(&mut self) {
         // No commands or commits in flight. An old subscriber has no
@@ -147,22 +173,8 @@ impl EspHome {
     ) -> Result<Change<'_>, DeviceError> {
         let source = self.writer(expected).await?;
         let permission = if let Some(old) = source.as_ref() {
-            let prior = &old.registration;
-            let same = prior.version.source == next.version.source
-                && prior.routes == next.routes
-                && old.address == connection.address
-                && old.mac == connection.mac;
-            if prior.version.revision == next.version.revision
-                || (prior.generation == next.generation && !same)
-            {
-                return Err(DeviceError::SourceChanged);
-            }
-            let change = if prior.generation == next.generation {
-                SourceChange::RotateCredentials
-            } else {
-                SourceChange::Replace
-            };
-            admin.check(prior.version, change).await?
+            let change = old.classify(&next, &connection)?;
+            admin.check(old.registration.version, change).await?
         } else {
             admin.permission
         };

@@ -394,6 +394,15 @@ async fn a_configuration_hold_blocks_retirement_without_stalling_live_updates() 
     };
     let mut different = device.node.connection(8);
     different.mac[1] = 9;
+    let reused = registration(device.sensor.clone(), source(), 4);
+    assert_eq!(
+        device
+            .adapter
+            .prepare(admin(), Some(source()), reused, device.node.connection(9))
+            .await
+            .unwrap_err(),
+        DeviceError::SourceChanged
+    );
     let next = registration(device.sensor.clone(), version, 3);
     assert_eq!(
         device
