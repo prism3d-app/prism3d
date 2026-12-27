@@ -1,0 +1,139 @@
+# Device capabilities v1
+
+[`host::devices_v1`](../../crates/contracts/src/host/devices_v1.rs) implements
+the shared boundary in [ADR 0011](../adr/0011-settings.md#device-providers).
+It does not install a device server, adapter or event router. The existing
+Home Assistant paths stay in use until their owners migrate and prove the
+same safeguards. Apply the [version and authority rules](module-contracts.md#version-and-authority).
+
+## Wiring and identity
+
+The release calls `bind_devices` for each permitted domain and Host connection.
+Give that domain only `Devices` and its matching `DeviceGrant`. Host supplies
+the `Authority` for that audience and the `Provider`. Only this port gets the
+owner's `BindingOwner` callback; it passes the Host decision from the current
+permission fence, never a profile or role from a request body. Do not expose
+the callback, raw provider or source hold as an app API.
+
+The bundle can share one provider between Machines and Filament. Standalone
+Filament uses its own registration without Machines. Supervisor ingress still
+verifies the person independently of device health. A healthy unconfigured
+connection makes no external requests and discovery returns `Ok(None)`. An
+empty catalog means configured but no choices. Never treat a failed provider
+as absent, open access, or a reason to try a different source.
+
+| Identity | Meaning |
+| --- | --- |
+| `Endpoint` | Host source ID, device namespace generation, stable device ID, capability and channel ID. Never infer identity from names, addresses or discovery order. Another provider's candidate stays separate. |
+| `Target` | That endpoint plus the exact Host configuration revision. Rotation invalidates old discovery, samples and command targets, not the saved endpoint. Reconnect does not rotate the namespace. |
+| `Assignment` | The owner's resource, endpoint, unique binding revision and observation-time interval `[from, until)`. Only an open interval can serve live state. |
+
+The adapter maps private protocol identifiers to stable opaque IDs. Bound
+discovery before building the catalog. Coalesce only proven retransmissions.
+`Catalog::new` rejects duplicate candidates for one identity. Refuse ambiguous
+or lost ownership even if a previous catalog had a unique match. Never reuse
+an endpoint for replacement equipment. Change device identity or retire the
+generation if continuity is uncertain. Changing the Home Assistant address
+always changes source ID, even on switching back.
+
+## Who checks what
+
+1. **Discovery.** Host checks the original `Caller` for `Administer` before
+   probing and again after the wait. Only Admins configure, pair, revoke,
+   discover and edit. Discovery is neither a hold nor permission to operate.
+2. **Edit.** Submit `BindingEdit` with the reviewed target and expected
+   binding revision (`None` for creation). After outside I/O, `hold_edit`
+   acquires the Admin and authoritative source/registry fences and compares
+   the whole selection. Then the domain locks the resource and role, checks
+   its local policy (including dedicated outlets and dryer eligibility) and
+   calls `EditHold::transition` on that locked row. Use the owner's effective
+   instant and a never-reused revision. Commit both interval changes together,
+   even for the same meter. A detach with an expected revision and no selection
+   closes a dormant binding without contacting its old provider.
+3. **Read.** `current` requires `ViewWorkshop` and owner visibility, including
+   for an open Guest. Resolve only the authorized role, drop the preliminary
+   owner guard, acquire the source fence and recheck the exact owner row and
+   visibility. Discard readings from old configurations or other channels.
+   No sample in the current interval is `None`, not a predecessor reading.
+   A stale answer is for display, never proof of continuity.
+4. **Control.** Only an explicit Machines `set_switch` can produce a
+   `SwitchCommand`. Require current Admin authority, an unchanged binding,
+   exclusive assignment, a fresh available switch report and the exact
+   reviewed target. A meter never qualifies. The adapter rechecks device
+   ownership, target, deadlines and authenticated connection immediately
+   before one bounded on/off handoff. Keep all guards through acknowledgement.
+   A possible send with no answer is `Uncertain`, never a retryable refusal.
+   Reconcile by fresh state. Neither acknowledgement nor replay, reconnect,
+   timers, capture settings or rule evaluation can change the observed state
+   or authorize a send.
+
+`Authority::hold` must verify and exclude changes to the original grant,
+not wrap a previous `Identity::authorize` result. Use the same source fence
+as configuration writers, including the existing [reverse checks on removal
+and replacement](host-configuration-v1.md#home-assistant-forward-source-and-reverse-binding-checks).
+Hold through definitive commit or rollback, even if the request disappears.
+Bound waits and keep the operation alive while work may still commit or send.
+Fail closed on expiry, outage, or a writer outside the fence. After divergent
+restore reconcile authority, bindings and timelines before resuming; never
+adopt an old target or restore command authority.
+
+## Measurements
+
+Normalize once: Celsius, relative humidity on 0–100%, watts or cumulative kWh.
+`Sample` checks unit and range and preserves observation ID, time, quality and
+optional target. The exclusive freshness deadline belongs to the observation,
+not the read. `Current` is one live slot per target. Keep the outage on
+disconnect and until a newer report arrives. Outages win timestamp ties;
+unavailable is neither zero nor off. Start a new slot on configuration change.
+
+For each selected measurement, the trusted publisher calls `publish` **once**,
+not once per assignment. `Endpoint::series` uses the Host source UUID in the
+Observations namespace. Never include credential revision, role or binding
+in that key. Use one release-assigned `ProducerGrant` and `MeasurementWriter`
+per series. `publish` holds the source version through submission. Observations
+separately [fences the active generation and deduplicates](observations-measurements-v1.md#submission).
+Retire old producers before enabling replacements. A delayed distinct input
+can still be recorded without overwriting the live slot. Preserve outage
+evidence; do not synthesize a reading from silence. Switch state has no series.
+
+Only the resource owner can issue history or recovery grants, after current
+permission checks. Narrow `Assignment::scope()` to authorized intervals.
+Never infer predecessor access or detector authority from graph access.
+[Paired dryer evidence](observations-dryer-inputs-v1.md) still requires the
+separate assignment intersection and publication hold. Observations owns
+history and recovery. [Notifications](../adr/0010-running-services.md#events-between-apps)
+are only wake-ups after commit.
+
+## Running the same cases against an adapter
+
+Run `cargo test --locked -p prism3d-contracts --test devices_v1`. The
+[stand-in](../../crates/contracts/tests/devices_v1/adapter.rs) needs no
+network, database, Home Assistant, telemetry collector or hardware.
+
+In a provider crate under `crates/`, an integration test can import the
+[async cases](../../crates/contracts/tests/devices_v1/conformance.rs) directly:
+
+```rust
+#[path = "../../contracts/tests/devices_v1/conformance.rs"]
+pub mod conformance;
+```
+
+Use a fresh `Fixture` per case. Forward `Provider` calls to the adapter under
+test. Drive `event` at the simulated peer or configuration writer, wait for
+processing, and read `sent` from the peer. Seed the opaque IDs in `target`
+and use the fixture clock in `at` (UTC seconds). Do not return the expected
+answers from a substitute adapter.
+
+- `access` takes a single sensor, its kind and independently expected evidence.
+  For the meter cases start at 42 W measured at second 20, no switch.
+  Run `meter_only`, `ambiguous_discovery`, `replacement` and `reconnect`.
+  Duplicate discovery supplies two unresolved candidates. Rotate credentials
+  without changing generation, then replace the generation. Disconnect at
+  30, deliver a late report from 25, and recover with zero watts at 40.
+- `control`, `ownership` and `uncertain` start with an off switch at 20.
+  Change ownership just before handoff, or lose the reply after accepting
+  the command and report on at 40 after an outage at 30.
+
+These cases test the contract, not real lock ordering, adapter timeouts or
+storage durability. Before cutover prove those with the owning integration
+suites, including competing writers, cancellation and restart.
