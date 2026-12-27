@@ -5,6 +5,70 @@ use prism3d_contracts::host::source_bindings_v1::{
 };
 
 #[tokio::test]
+async fn a_legacy_monitor_cannot_claim_a_place_with_a_capability_assignment() {
+    let dryer = super::super::Dryer::new(support::service().await).await;
+    let service = &dryer.service;
+    let place: Uuid = owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select id from places where code = $1").bind(&dryer.code),
+        fetch_one
+    )
+    .unwrap();
+    let peer = Peer::direct(Point {
+        at: Utc::now(),
+        watts: Some(0.),
+        kwh: 1.,
+    });
+    let (caller, audience) = bind_caller_audience();
+    let admin = caller.issue(true);
+    let owner = Arc::new(PlaceChannels::new(service.pool.clone(), Mode::Bundled));
+    let (grant, devices) = bind_devices(
+        ResourceOwner::Filament,
+        Arc::new(Access(audience)),
+        peer.provider.clone(),
+        owner.clone(),
+    );
+    let selection = devices
+        .discover(&grant, &admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .targets()
+        .find(|target| target.endpoint.channel.capability == Capability::Power)
+        .unwrap();
+    let edit = BindingEdit {
+        resource: Resource::Place(place.into()),
+        capability: Capability::Power,
+        expected: None,
+        selection: Some(selection),
+    };
+    owner.edit(&devices, &grant, &admin, edit).await.unwrap();
+    let source: Value = sqlx::query_scalar(
+        "select jsonb_build_object('source', url, 'source_id', source_id) from home_assistant_connection",
+    ).fetch_one(&service.host_pool).await.unwrap();
+    let path = format!("/api/filament/place-climate/{}", dryer.code);
+    let (status, _) = service
+        .send(
+            reqwest::Method::PUT,
+            &path,
+            Some(crate::sensors::binding(&source)),
+        )
+        .await;
+    assert_eq!(status, 409);
+    let (status, _) = service
+        .send(reqwest::Method::PUT, &dryer.path, Some(config()))
+        .await;
+    assert_eq!(status, 409);
+    let claimed: bool = owner_sql!(
+        &service.pool,
+        sqlx::query_scalar("select exists(select 1 from place_climate_bindings)"),
+        fetch_one
+    )
+    .unwrap();
+    assert!(!claimed);
+}
+
+#[tokio::test]
 async fn a_restart_resumes_active_power_and_coverage_loss_never_finishes_it() {
     for error in [DryerReplayError::Gap, DryerReplayError::Expired] {
         let mut rig = Rig::new(false).await;
