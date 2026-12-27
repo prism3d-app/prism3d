@@ -150,15 +150,18 @@ async fn check_monitoring(service: Service, guest: Client) {
         "empty_spool_weight_grams":145, "seller":"Private merchant", "order_number":"Private order",
         "lot":"Private lot", "notes":"Private notes", "price":23.47,"currency":"USD"});
     let code = service.add(form.clone()).await;
+    // The public timestamp contains the same digits as the private price.
     let run = json!({
         "place": null, "spools": [code], "temperature_celsius": 50, "hours": 8,
-        "started_at": "2025-01-02T12:00:00Z", "notes": "Private drying notes"
+        "started_at": "2025-01-02T12:00:23.471Z", "notes": "Private drying notes"
     });
     assert_eq!(service.post("/api/filament/drying", run).await.0, 201);
     let spool = service.get(&format!("/api/filament/spools/{code}")).await;
     assert_eq!(spool["drying"][0]["notes"], "Private drying notes");
     assert_eq!(spool["lot"], "Private lot");
     assert_eq!(spool["bought_as"], "spool");
+    assert_eq!(spool["price"], "23.47");
+    assert_eq!(spool["currency"], "USD");
     let mut ordered = form.clone();
     ordered["on_order"] = json!(true);
     service.add(ordered).await;
@@ -191,6 +194,18 @@ fn listed(answer: &Value) -> &Value {
         .unwrap_or(answer)
 }
 
+// Lists use numeric prices, details use decimal strings. Check the entire
+// response, including nested audit data, without matching parts of timestamps.
+fn exposes_purchase_value(value: &Value) -> bool {
+    match value {
+        Value::Object(fields) => fields.values().any(exposes_purchase_value),
+        Value::Array(items) => items.iter().any(exposes_purchase_value),
+        Value::String(_) => value == "23.47" || value == "USD",
+        Value::Number(_) => value == 23.47,
+        Value::Null | Value::Bool(_) => false,
+    }
+}
+
 async fn check_guest_responses(service: &Service, guest: &Client, code: &str) {
     let detail_path = format!("/{code}");
     for suffix in ["", "/on-order", "/used-up", &detail_path] {
@@ -206,18 +221,25 @@ async fn check_guest_responses(service: &Service, guest: &Client, code: &str) {
             .unwrap();
         let stock = answer.text().await.unwrap();
         let shown: Value = serde_json::from_str(&stock).unwrap();
-        assert_eq!(listed(&shown)["starting_grams"], 1000.0, "{path}");
-        assert!(listed(&shown)["order_number"].is_null(), "{path}");
+        let spool = listed(&shown);
+        assert_eq!(spool["starting_grams"], 1000.0, "{path}");
+        assert!(spool["order_number"].is_null(), "{path}");
+        assert!(spool["price"].is_null(), "{path}");
+        assert!(spool["currency"].is_null(), "{path}");
         if suffix == detail_path {
             let detail = &shown;
             assert!(detail["bought_as"].is_null());
             assert!(detail["lot"].is_null());
+            assert_eq!(
+                detail["drying"][0]["started_at"],
+                "2025-01-02T12:00:23.471Z"
+            );
             assert_eq!(
                 detail["history"][0]["detail"],
                 json!({"grams":1000.0,"remaining_grams":1000.0})
             );
         }
         assert!(!stock.contains("Private"), "{path}"); // allow-text-assert: proves private purchase and edit text is absent from a Guest's answer
-        assert!(!stock.contains("23.47"), "{path}"); // allow-text-assert: proves the private price is absent from a Guest's answer
+        assert!(!exposes_purchase_value(&shown), "{path}");
     }
 }
