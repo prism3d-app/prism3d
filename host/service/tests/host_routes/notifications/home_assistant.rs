@@ -65,39 +65,46 @@ async fn socket(mut ws: WebSocket, core: Core) {
         Some("call_service") => {
             let service = command["service"].as_str().unwrap().to_owned();
             core.calls.send(command).await.unwrap();
-            match service.as_str() {
-                "lost" => return,
-                "missing" => missing_service(1, "missing"),
-                "mismatched" => missing_service(2, "mismatched"),
-                "wrong_service" => missing_service(1, "another"),
-                "wrong_domain" => {
-                    let mut reply = missing_service(1, "wrong_domain");
-                    reply["error"]["translation_placeholders"]["domain"] = json!("other");
-                    reply
-                }
-                "other_key" => {
-                    let mut reply = missing_service(1, "other_key");
-                    reply["error"]["translation_key"] = json!("entity_not_found");
-                    reply
-                }
-                "unrelated" => json!({"type":"result","id":1,"success":false,"error":{
-                    "code":"not_found","translation_key":"entity_not_found"
-                }}),
-                "child" => json!({"type":"result","id":1,"success":false,"error":{
-                    "code":"home_assistant_error","translation_domain":"websocket_api",
-                    "translation_key":"child_service_not_found",
-                    "translation_placeholders":{"domain":"notify","service":"child",
-                        "child_domain":"notify","child_service":"missing"}
-                }}),
-                "ambiguous" => {
-                    json!({"type":"result","id":1,"success":false,"error":{"code":"unknown_error"}})
-                }
-                _ => json!({"type":"result","id":1,"success":true,"result":null}),
-            }
+            let Some(reply) = service_reply(&service) else {
+                return;
+            };
+            reply
         }
         _ => return,
     };
     say(&mut ws, reply).await;
+}
+
+fn service_reply(service: &str) -> Option<Value> {
+    Some(match service {
+        "lost" => return None,
+        "missing" => missing_service(1, "missing"),
+        "mismatched" => missing_service(2, "mismatched"),
+        "wrong_service" => missing_service(1, "another"),
+        "wrong_domain" => {
+            let mut reply = missing_service(1, "wrong_domain");
+            reply["error"]["translation_placeholders"]["domain"] = json!("other");
+            reply
+        }
+        "other_key" => {
+            let mut reply = missing_service(1, "other_key");
+            reply["error"]["translation_key"] = json!("entity_not_found");
+            reply
+        }
+        "unrelated" => json!({"type":"result","id":1,"success":false,"error":{
+            "code":"not_found","translation_key":"entity_not_found"
+        }}),
+        "child" => json!({"type":"result","id":1,"success":false,"error":{
+            "code":"home_assistant_error","translation_domain":"websocket_api",
+            "translation_key":"child_service_not_found",
+            "translation_placeholders":{"domain":"notify","service":"child",
+                "child_domain":"notify","child_service":"missing"}
+        }}),
+        "ambiguous" => {
+            json!({"type":"result","id":1,"success":false,"error":{"code":"unknown_error"}})
+        }
+        _ => json!({"type":"result","id":1,"success":true,"result":null}),
+    })
 }
 
 async fn core(pause: Option<Arc<Notify>>) -> (Server, mpsc::Receiver<Value>) {
