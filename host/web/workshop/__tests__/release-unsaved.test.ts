@@ -98,6 +98,16 @@ test("Back and Forward ask at the editor's own address, and Leave goes where the
   expect(location.pathname).toBe("/library");
 });
 
+test("a prompt that opens again before its close is reported stays open", async () => {
+  await editing();
+  history.go(-1);
+  const dialog = await prompt();
+  fireEvent(dialog, new Event("close"));
+  expect(asked()).toBe(true);
+  answer("Leave without saving");
+  await placed("help-page");
+});
+
 test("only a move that leaves the page asks", async () => {
   const { page, field } = await editing();
   const ignore = (event: Event) => event.preventDefault();

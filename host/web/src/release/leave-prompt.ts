@@ -14,6 +14,8 @@ export class LeavePrompt {
     this.#dialog.setAttribute("aria-labelledby", "leave-prompt-title");
     this.#dialog.setAttribute("aria-describedby", "leave-prompt-detail");
     this.#dialog.addEventListener("close", () => {
+      // The browser reports a close on its next frame. By then the prompt can be open again.
+      if (this.#dialog.open) return;
       this.#dialog.remove();
       stayed();
     });
