@@ -136,14 +136,16 @@ plan. Overflow is a refusal, not unlimited retention. A repeated `prepare`
 cannot move the deadline. Changing graph history or a later capture profile
 does not reschedule an existing archive.
 
-Under the installation writer guard, the trusted release calls
-[`Archives::expire_due(now)`](../../observations/service/src/archive/publication.rs)
-on startup and on maintenance ticks. Supply trusted UTC, not a client or
-sensor timestamp. Bound the number of steps per tick; stop on `None` or
-an error. Do not run during restore or before custody is established.
-There is no background task inside the owner library.
+Under the installation writer guard, the trusted release must service
+**both** [maintenance operations](../../observations/service/src/archive/publication.rs)
+on startup and on maintenance ticks. Reserve a separate bounded number of
+steps for each. For example, call `retry_release()` once, then `expire_due(now)`
+once, even if the retry queue was empty or Storage refused that release.
+Back off a failing queue independently. Stop both on lost custody or
+divergent history. Supply trusted UTC, not a client or sensor timestamp.
+Do not run during restore. There is no background task inside the owner library.
 
-- One step selects at most one linked archive, earliest deadline first,
+- `expire_due(now)` selects at most one linked archive, earliest deadline first,
   including equality at nanosecond precision. Pending and discarded plans
   never qualify. A late finalization is eligible on the next pass. The
   deadline schedules work, not an access check: the committed tombstone,
@@ -152,8 +154,9 @@ There is no background task inside the owner library.
   checks the indexed deadline against the plan before committing. Storage
   I/O runs outside that transaction. Confirm settlement only after all
   exact releases succeed. A failure after unlink cannot restore access.
-- With no newly due link, a step retries one unconfirmed tombstone, even
-  after restart or a backward clock correction. Explicit expiry uses the
+- `retry_release()` retries one unconfirmed tombstone even while new links
+  are due, after restart or after a backward clock correction. `None` from
+  either operation says nothing about the other queue. Explicit expiry uses the
   same receipts. Before contacting Storage, move that obligation to the
   back of the durable retry queue. A persistent failure cannot monopolize
   retries after restart. Concurrent turns may tie; archive ID breaks ties.

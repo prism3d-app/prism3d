@@ -11,7 +11,7 @@ use prism3d_contracts::{
 };
 use uuid::Uuid;
 
-use super::{Chunk, ChunkError, Frame, MAX_BYTES, Plan, Session};
+use super::{Chunk, ChunkError, Expiry, Frame, MAX_BYTES, Plan, Session};
 use crate::{Observations, store::Failure};
 
 /// Finalized owner record. A finalized archive can still have coverage gaps.
@@ -234,37 +234,40 @@ impl Archives<'_> {
     /// # Errors
     /// Refuses an uncommitted selection. Retry Storage errors with the same ID.
     pub async fn expire(&self, id: Uuid) -> Result<(), ArchiveError> {
-        self.expire_one(id, None).await
+        self.expire_one(Expiry::Explicit(id)).await.map(|_| ())
     }
 
-    /// Run one maintenance step with a trusted UTC cutoff. Process one
-    /// finalized archive due at or before `now`, otherwise resume one
-    /// unconfirmed release (including explicit expiry). `None` means idle
-    /// at this snapshot, not that no archive will become due later.
+    /// Process one finalized archive due at or before a trusted UTC cutoff.
+    /// `None` means no new expiry is due. Reserve a separate maintenance
+    /// slot for `retry_release` even while new deadlines keep arriving.
     ///
     /// # Errors
     /// Stop on failed verification or Storage errors. A committed unlink
     /// remains discoverable until every release has been acknowledged.
     pub async fn expire_due(&self, now: DateTime<Utc>) -> Result<Option<Uuid>, ArchiveError> {
-        let Some(id) = self.owner.store.next_expiry(now).await? else {
-            return Ok(None);
-        };
-        self.expire_one(id, Some(now)).await?;
-        Ok(Some(id))
+        self.expire_one(Expiry::Due(now)).await
     }
 
-    async fn expire_one(
-        &self,
-        id: Uuid,
-        cutoff: Option<DateTime<Utc>>,
-    ) -> Result<(), ArchiveError> {
-        let Some(published) = self.owner.store.unlink_archive(id, cutoff).await? else {
-            return Ok(());
+    /// Resume one unconfirmed release in durable queue order. Never unlink
+    /// a live archive. `None` means no release was outstanding at lookup.
+    ///
+    /// # Errors
+    /// A failed release remains queued. Back off independently of new expiry.
+    pub async fn retry_release(&self) -> Result<Option<Uuid>, ArchiveError> {
+        self.expire_one(Expiry::Retry).await
+    }
+
+    async fn expire_one(&self, work: Expiry) -> Result<Option<Uuid>, ArchiveError> {
+        let Some(id) = self.owner.store.next_expiry(work).await? else {
+            return Ok(None);
         };
-        for reference in published.objects {
-            self.release(reference).await?;
+        if let Some(published) = self.owner.store.unlink_archive(id, work).await? {
+            for reference in published.objects {
+                self.release(reference).await?;
+            }
+            self.owner.store.confirm_release(id).await?;
         }
-        self.owner.store.confirm_release(id).await
+        Ok(Some(id))
     }
 
     pub(super) async fn release(&self, reference: ObjectRef) -> Result<(), ArchiveError> {
