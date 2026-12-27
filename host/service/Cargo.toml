@@ -13,6 +13,7 @@ power-fixture = ["prism3d-home-assistant/power-fixture"]
 axum = "0.8"
 base64 = "0.23"
 chrono = { version = "0.4", features = ["serde"] }
+esphome-client = { version = "=0.2.1", default-features = false, features = ["api-1-16"] }
 prism3d-ai = { path = "../../crates/ai" }
 prism3d-contracts = { path = "../../crates/contracts" }
 prism3d-host-db = { path = "../../crates/host-db" }
@@ -27,9 +28,10 @@ sea-query-sqlx = { workspace = true, features = ["postgres-array", "sqlx-postgre
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.11"
+snow = "0.10.3"
 sqlx = { version = "0.9.1", features = ["runtime-tokio", "postgres", "sqlite", "uuid", "migrate"] }
 thiserror = "2"
-tokio = { version = "1.54.1", features = ["macros", "time", "sync", "rt"] }
+tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "time", "sync", "rt"] }
 tracing = "0.1.44"
 tower-http = { version = "0.7", features = ["fs", "set-header"] }
 urlencoding = "2"

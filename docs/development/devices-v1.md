@@ -7,8 +7,9 @@ uses the [Home Assistant adapter](#home-assistant) for [Machines power](#machine
 Filament still owns its separate place bindings and projection.
 Apply the [version and authority rules](module-contracts.md#version-and-authority).
 
-For other sources, see [Tasmota over HTTP](tasmota.md) and
-[MQTT telemetry](mqtt.md). Neither provider needs Home Assistant Core.
+For other sources, see [Tasmota over HTTP](tasmota.md),
+[MQTT telemetry](mqtt.md) and [ESPHome native API](esphome.md).
+None needs Home Assistant Core.
 
 ## Wiring and identity
 
