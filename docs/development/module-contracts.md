@@ -45,6 +45,54 @@ For Machines material/usage/recorded-print feeds and Observations detector input
 
 Before serving writes or catch-up from a divergent restore, the owner must distinguish that history from the previous timeline. Rotate its history generation before accepting writes after a rollback, even if the restored position might later equal the old tail. Do not rotate on ordinary restart. The concrete restore detection/handoff is part of the owner implementation; a generation stored in the same restored database cannot by itself detect rollback. An ahead-of-tail, expired, wrong-source, wrong-generation or unsupported-version checkpoint is not an empty page. Reconcile from verified owner facts with explicit coverage if possible; otherwise preserve prior accounting or holds and flag the gap for review.
 
+### Backend wake-ups
+
+The [release router](../../host/service/src/events.rs) schedules a read, not
+delivery of an event payload. Register only installed consumers. Subscribe
+**before** taking the initial snapshot. Drain the owner at startup, after a
+matching hint and periodically even if no hint arrives. A slow reader does
+not block the writer: a watch coalesces changes, and a lagged broadcast
+reader subscribes at the live edge before catching up. A disconnected
+publisher is not an omitted integration. Keep reading on the periodic
+schedule, reporting failed reads without discarding the checkpoint.
+
+- In Workshop, [Filament](../../apps/filament/service/src/startup.rs) owns the
+  Machines subscription for the life of the mount. Each wake reconciles both
+  material and usage feeds through their existing read-only ports. A usage
+  correction needs no corresponding occupancy change. Standalone Filament
+  never registers this worker.
+- For [measurements](observations-measurements-v1.md#ordered-recovery), keep
+  `Observations::subscribe()` at the trusted release. Pair it with a dedicated
+  `bind_reader` verifier in `Topics::new`. The registered resource owner issues
+  a `Recovery` grant for `measurements`; a display grant cannot subscribe.
+  For [paired dryer inputs](observations-dryer-inputs-v1.md#reader-authority-and-replay),
+  use `subscribe_dryer()`, `bind_dryer_reader` and `dryer` instead. The latter
+  matches the place and both meter assignments, not just the power channel.
+  Neither subscription returns a key or reading. Registration checks grant
+  provenance, not ongoing authority. Keep the subscription in the trusted
+  binding owner, not in a client or rule. Cancel its pending wake and drop
+  it on revocation, expiry or rebinding before notifying the consumer.
+- A subscription does not replace the separate owner read grant.
+  Revalidate the binding, authority and capture policy before using the
+  result. Never derive authorized times, zeros or continuity from a hint.
+  Graph expiry only invalidates a display, not a detector checkpoint.
+  Keep commands on their direct authorized ports. A retry can repeat a
+  **read**, not a start, switch or user notification.
+
+**Scenario for [#604](https://github.com/prism3d-app/prism3d/issues/604).**
+Run `cargo test --locked -p prism3d-host --test events`,
+`cargo test --locked -p prism3d --test observation_events` and
+`cargo test --locked -p filament-service --test owner_boundary`. After the
+first reading, withhold wake-ups for an outage followed by a late zero-watt
+sample. Check that the next scheduled read from position 1 yields the outage
+then the late input, ending at position 3. No sort by observation time,
+graph read or restart at the floor. Repeat with a lagged consumer, a corrected
+usage revision, expired history and a divergent restore. Check stored balances
+and cursors and require review for a gap. The [combined ingress test](../../crates/prism3d/tests/bambu/usage_feed.rs)
+also checks that no equipment command went out. These are disposable owner
+and contract tests, not activation of Observations in a package. [#478](https://github.com/prism3d-app/prism3d/issues/478)
+repeats the scenario with installed producers and consumers.
+
 ## Machines FDM materials v1
 
 [`materials_v1`](../../crates/contracts/src/machines/materials_v1.rs) gives the release-registered Filament background consumer a separate `FilamentMaterialsGrant` (not a usage grant, human permission, or control authority). The Machines adapter checks the binding before reading or revealing availability. Standalone Filament has no such adapter; an installed Machines owner that cannot read returns `Unavailable`. A healthy snapshot may contain zero FDM machines or a machine last seen offline.

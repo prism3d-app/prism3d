@@ -120,6 +120,9 @@ pub struct AppState {
     /// Tailscale's API, asked only while Settings keeps a credential (ADR 0025).
     pub tailscale: tailscale::api::Api,
     pub machines: Option<Arc<machines::Machines>>,
+    // Dropping the last mounted state stops its receiver, even if the
+    // Machines publisher or the owner pool outlives this app.
+    recovery: Option<Arc<tokio::task::JoinSet<()>>>,
     pub(crate) identity: Option<Arc<LocalIdentity>>,
 }
 
@@ -138,6 +141,7 @@ pub fn router(
         changes: changes::Changes::default(),
         tailscale: tailscale::api::Api::new(tailscale::api::DEFAULT_API),
         machines: None,
+        recovery: None,
         identity: None,
     };
     app(state, web_root, Admission::Fixture, Sources::disconnected())

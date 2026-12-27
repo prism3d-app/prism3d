@@ -31,6 +31,32 @@ pub use catalog::write as write_catalog;
 pub use host::{HostDatabase, host_database};
 pub use rustfs::RustfsServer;
 
+/// Keep a paused Tokio clock from advancing automatically while waiting for
+/// database I/O. Tokio inhibits auto-advance while a blocking task is active.
+/// The real-time deadline only bounds a broken test; it must never let a
+/// delayed periodic tick satisfy an assertion.
+///
+/// # Errors
+/// Returns `TimedOut` if the guard expires before the work completes.
+pub async fn without_auto_advance<T>(work: impl Future<Output = T>) -> std::io::Result<T> {
+    const IO_LIMIT: Duration = Duration::from_secs(30);
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let mut guard = tokio::task::spawn_blocking(move || wait.recv_timeout(IO_LIMIT));
+    let (result, stopped) = tokio::select! {
+        result = work => {
+            drop(release);
+            (Some(result), guard.await?)
+        }
+        stopped = &mut guard => (None, stopped?),
+    };
+    // If both futures finished together, reject a result obtained after
+    // the watchdog released Tokio's clock.
+    match (result, stopped) {
+        (Some(value), Err(std::sync::mpsc::RecvTimeoutError::Disconnected)) => Ok(value),
+        _ => Err(std::io::ErrorKind::TimedOut.into()),
+    }
+}
+
 /// An empty database on a disposable Postgres 17. Each caller migrates its own database.
 pub struct Postgres {
     pub url: String,
