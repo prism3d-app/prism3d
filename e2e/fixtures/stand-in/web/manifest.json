@@ -1,0 +1,8 @@
+{
+  "id": "stand-in",
+  "routes": [{ "path": "/stand-in", "element": "stand-in-design" }],
+  "sidebar": [{ "path": "/stand-in", "label": "Stand-in" }],
+  "settingsSections": [],
+  "elements": [{ "tag": "stand-in-design" }],
+  "uses": []
+}

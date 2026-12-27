@@ -3,7 +3,9 @@ import { leavePrompt } from "./leave-prompt";
 import { enroll } from "./owner-passkey";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
+import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
+import { installStandIn } from "./stand-in-app";
 
 const library = "/library";
 const workspace = "/workspace";
@@ -21,6 +23,16 @@ async function openUploadHelp(page: Page) {
   await page.getByRole("article").locator('a[href="/help/projects/print-uploads"]').click();
   await expect(page).toHaveURL("/help/projects/print-uploads");
   await expect(page.getByRole("article")).toBeVisible();
+}
+
+/** A design opened in this release goes on while the person is in its other sections. */
+async function leaveDesignRunning(page: Page) {
+  await installStandIn(page);
+  await page.goto(workspace);
+  const same = samePage(page);
+  const { sections } = await keepsRunning(page);
+  expect(sections).toEqual(["Library", "Workspace", "Help", "Settings"]);
+  same();
 }
 
 /** Help opens the last article again, and Workspace the page it was left at. */
@@ -84,6 +96,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page).toHaveURL(workspace);
   await returnToHelp(page);
   same();
+  await leaveDesignRunning(page);
 
   await page.goto("/projects/workspace/uploads?from=bookmark");
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();

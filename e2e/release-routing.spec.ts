@@ -58,6 +58,8 @@ test("the workflow-enabled Workshop mounts the same Production publication from 
     "/production?from=bookmark",
   );
   await signIn(page);
+  // Printers may still be reading when it appears. Help calls no API.
+  await page.goto("/help");
   const nav = page.getByRole("navigation", { name: "Main" });
   const destination = nav.getByRole("link", { name: "Production", exact: true });
   const url = await publishedUrl(page, "@prism3d/production/page");

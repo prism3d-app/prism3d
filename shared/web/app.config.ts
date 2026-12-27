@@ -146,6 +146,8 @@ export function elementApp(root: string, source: unknown): UserConfig {
   const entries = elementEntries(manifest, root);
   return {
     root,
+    // A worker loads from beside its element, wherever the release or its ingress prefix serves the app.
+    base: "./",
     plugins: [publishApp(dirname(root), manifest, entries)],
     build: {
       cssCodeSplit: true,

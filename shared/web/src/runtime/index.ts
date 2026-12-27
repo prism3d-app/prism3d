@@ -12,6 +12,7 @@ export type {
 } from "./contracts";
 export { RuntimeError } from "./contracts";
 export { ResourceController } from "./lit-controller";
+export type { OpenSession, OpenWork } from "./open-work";
 export { BrowserRuntime, type InstalledApp, installRuntime, type RuntimeOptions, runtimeFor } from "./runtime";
 export { type Access, readAccess, type Session, type SessionResult } from "./session";
 export type { ChangeSource, OpenChanges, RetryStream } from "./streams";
