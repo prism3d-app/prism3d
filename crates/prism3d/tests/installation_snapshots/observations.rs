@@ -23,7 +23,7 @@ use prism3d_contracts::storage::objects_v1::{self as objects, bind_owner};
 use prism3d_host::snapshots::{HostImage, Participant};
 use prism3d_observations::{
     GraphBinding, GraphExpiry, Observations,
-    archive::{Attempt, Chunk, ChunkKey, Outcome, Plan, Session},
+    archive::{Attempt, Chunk, ChunkKey, Outcome, Session},
     capture::{ArchivePolicy, Sealed},
 };
 use prism3d_storage::registry::LocalRegistry;
