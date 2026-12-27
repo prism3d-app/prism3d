@@ -2,7 +2,7 @@ import { defineConfig } from "@playwright/test";
 
 // No bundled global setup or standalone passkey enrollment.
 export default defineConfig({
-  testMatch: "ingress-app.ts",
+  testMatch: ["ingress-app.ts", "ingress-running-session.ts"],
   workers: 1,
   retries: 0,
   timeout: 60_000,

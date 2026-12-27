@@ -177,3 +177,17 @@ test.each(["file", "dir"] as const)("a %s symlink cannot supply Markdown from ou
     errors: [{ problems: [{ code: "listed-without-page", id: "fixture.first" }] }],
   });
 });
+
+test("a worker loads from the app's own assets, wherever the release serves them", async () => {
+  const folder = app({
+    "apps/fixture/web/src/elements/page/page.ts": `${entry}
+      export const open = () => new Worker(new URL("./page.worker.ts", import.meta.url), { type: "module" });`,
+    "apps/fixture/web/src/elements/page/page.worker.ts": "self.postMessage(1);",
+  });
+  const { dist, files } = await publish(folder, manifest);
+  const script = files.find((file) => file.includes("page.worker")) ?? "";
+  const element = readFileSync(join(dist, "elements/fixture-page.js"), "utf8");
+  const address = element.match(/"([^"]*page\.worker[^"]*)"/)?.[1] ?? "";
+  const served = "https://workshop.test/ingress/fixture/assets/";
+  expect(new URL(address, `${served}elements/fixture-page.js`).href).toBe(`${served}${script}`);
+});

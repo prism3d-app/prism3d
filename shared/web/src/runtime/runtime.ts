@@ -9,6 +9,7 @@ import {
   type Resource,
   RuntimeError,
 } from "./contracts";
+import { OpenWork } from "./open-work";
 import { observe, sameValue } from "./queries";
 import type { Session } from "./session";
 import { type OpenChanges, OwnerStreams, openEventSource, type RetryStream, retryEventSource } from "./streams";
@@ -45,6 +46,7 @@ interface Reader {
 export class BrowserRuntime {
   readonly #addresses: AppAddresses;
   readonly #readers = new Set<Reader>();
+  readonly openWork = new OpenWork();
   #lifetime: Lifetime | undefined;
   #identity = hashKey([null]);
 
@@ -71,8 +73,12 @@ export class BrowserRuntime {
     return this.options.placeElement(owner, tag);
   }
 
-  /** The host supplies verified permissions; null detaches all data while access is not established. */
+  /**
+   * The host supplies verified permissions; null detaches all data while access is not established.
+   * Open work outlives that, until the host ends it.
+   */
   setSession(session: Session | null) {
+    if (session) this.openWork.begin();
     const identity = hashKey([session]);
     if (this.#identity === identity) return;
     this.#identity = identity;

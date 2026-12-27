@@ -1,5 +1,5 @@
 import { type Access, type BrowserRuntime, readAccess } from "@prism3d/shared/runtime";
-import { leaveFor } from "../../../shared/web/src/unsaved";
+import { leaveFor, leaving } from "../../../shared/web/src/unsaved";
 import { appHref, appPath, isIngress, loginPath } from "./app-path";
 import { displayProfile } from "./release/requests";
 
@@ -15,6 +15,12 @@ function setAccess(runtime: BrowserRuntime, access: Access | null) {
   runtime.setSession(access && { epoch: 0, access });
 }
 
+/** The person is no longer admitted, so nothing they left open may keep running. */
+function endAccess(runtime: BrowserRuntime) {
+  runtime.openWork.end();
+  setAccess(runtime, null);
+}
+
 export function trackAccess(
   runtime: BrowserRuntime,
   view: { show(access: Access): void; failed(status: FailureStatus, retry: () => void): void; replaced(): void },
@@ -28,7 +34,8 @@ export function trackAccess(
     active?.abort();
     // A local verification outage hides the existing visit until it can be
     // rechecked; unlike a denial it does not establish a new or ended session.
-    if (ingress || status !== 503) setAccess(runtime, null);
+    if (status !== 503) endAccess(runtime);
+    else if (ingress) setAccess(runtime, null);
     if (status === 401 && !ingress) leaveFor(currentLogin());
     view.failed(status, refresh);
   }
@@ -36,7 +43,7 @@ export function trackAccess(
   function show(access: Access) {
     const identity = JSON.stringify(access);
     if (last !== undefined && identity !== last) {
-      setAccess(runtime, null);
+      endAccess(runtime);
       view.replaced();
       location.reload();
       return;
@@ -68,13 +75,17 @@ export function trackAccess(
   const refreshEvents = ["focus", "pageshow", "prism3d:refresh-access"];
   for (const event of refreshEvents) window.addEventListener(event, refresh);
   if (ingress) window.addEventListener("prism3d:ingress-denied", denied);
+  // Signing out, or going to sign-in, does not wait for the next document.
+  const left = () => runtime.openWork.end();
+  window.addEventListener(leaving, left);
   const timer = window.setInterval(refresh, 30_000);
   function dispose() {
     active?.abort();
-    setAccess(runtime, null);
+    endAccess(runtime);
     window.clearInterval(timer);
     for (const event of refreshEvents) window.removeEventListener(event, refresh);
     window.removeEventListener("prism3d:ingress-denied", denied);
+    window.removeEventListener(leaving, left);
     window.removeEventListener("pagehide", close);
   }
   function close(event: PageTransitionEvent) {
