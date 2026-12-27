@@ -8,7 +8,10 @@ use sea_query::{Expr, ExprTrait, OnConflict, Order, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{ARCHIVES, Mode, Store, Transaction};
-use crate::archive::{ArchiveError, ChunkKey, Plan, Prepared, Published, Session};
+use crate::{
+    GraphBinding,
+    archive::{ArchiveError, ChunkKey, Plan, Prepared, Published, Session},
+};
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -62,7 +65,10 @@ impl Row {
     }
 
     fn publication(&self) -> Result<Published, ArchiveError> {
-        let plan = self.plan()?;
+        self.with_plan(self.plan()?)
+    }
+
+    fn with_plan(&self, plan: Plan) -> Result<Published, ArchiveError> {
         let text = self.objects.as_deref().ok_or(ArchiveError::Pending)?;
         let ids: Vec<Uuid> = serde_json::from_str(text)?;
         let mut seen = HashSet::new();
@@ -90,7 +96,7 @@ async fn find(tx: &mut Transaction, id: Uuid) -> Result<Row, ArchiveError> {
 }
 
 impl Store {
-    pub(crate) async fn selection(&self, session: Session) -> Result<Option<Plan>, ArchiveError> {
+    async fn session_row(&self, session: Session) -> Result<Option<Row>, ArchiveError> {
         let (kind, id) = session.identity();
         let query = rows()
             .and_where(Expr::col("kind").eq(kind))
@@ -101,7 +107,13 @@ impl Store {
             fetch!(*conn, builder, query, fetch_optional)
         });
         tx.commit().await?;
-        let Some(row) = row else { return Ok(None) };
+        Ok(row)
+    }
+
+    pub(crate) async fn selection(&self, session: Session) -> Result<Option<Plan>, ArchiveError> {
+        let Some(row) = self.session_row(session).await? else {
+            return Ok(None);
+        };
         let plan = row.plan()?;
         if plan.session != session {
             return Err(ArchiveError::Conflict);
@@ -201,6 +213,31 @@ impl Store {
 
     pub(crate) async fn published(&self, id: Uuid) -> Result<Published, ArchiveError> {
         self.archive(id).await?.publication()
+    }
+
+    // Do not disclose pending or expired state by archive ID alone. Check
+    // the exact session and channel even when the live link is already gone.
+    pub(crate) async fn scoped_publication(
+        &self,
+        id: Uuid,
+        session: Session,
+        binding: GraphBinding,
+    ) -> Result<Option<Published>, ArchiveError> {
+        let Some(row) = self.session_row(session).await? else {
+            return Ok(None);
+        };
+        if row.id != id {
+            return Ok(None);
+        }
+        let plan = row.plan()?;
+        if plan.session != session || !plan.frames.iter().any(|frame| frame.key.binding == binding)
+        {
+            return Ok(None);
+        }
+        if row.expired {
+            return Err(ArchiveError::Expired);
+        }
+        row.with_plan(plan).map(Some)
     }
 
     pub(crate) async fn link_archive(

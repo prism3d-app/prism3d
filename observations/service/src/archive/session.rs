@@ -13,6 +13,8 @@ use prism3d_contracts::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+pub use prism3d_contracts::observations::archives_v1::GapReason;
+
 use super::{ArchiveError, ChunkError, ChunkKey, MAX_BYTES, wire};
 
 // Bound the metadata read separately from the per-frame byte limit.
@@ -148,9 +150,9 @@ impl Session {
     }
 }
 
-/// Missing capture. A measured outage is instead a record in its frame.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-pub enum GapReason {
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "GapReason")]
+enum StoredReason {
     Disabled,
     Capacity,
     Interrupted,
@@ -166,7 +168,11 @@ pub struct Gap {
 }
 
 #[derive(Serialize, Deserialize)]
-struct StoredGap((i64, u32), (i64, u32), GapReason);
+struct StoredGap(
+    (i64, u32),
+    (i64, u32),
+    #[serde(with = "StoredReason")] GapReason,
+);
 
 impl From<Gap> for StoredGap {
     fn from(gap: Gap) -> Self {

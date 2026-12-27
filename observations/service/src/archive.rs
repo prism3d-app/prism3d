@@ -3,11 +3,13 @@
 //! Verifying a chunk establishes neither session completeness nor read access.
 
 mod publication;
+mod reader;
 mod recovery;
 mod session;
 mod wire;
 
 pub use publication::{ArchiveError, Archives, Published};
+pub use reader::ReadLimits;
 pub(crate) use recovery::Prepared;
 pub(crate) use session::MAX_ENTRIES;
 pub use session::{Attempt, Frame, Gap, GapReason, Outcome, Plan, Session};
@@ -159,11 +161,22 @@ impl Chunk {
         expected: Content,
         bytes: &[u8],
     ) -> Result<Vec<Observation>, ChunkError> {
+        Self::decode_bounded(key, expected, bytes, MAX_BYTES).map(|(rows, _)| rows)
+    }
+
+    fn decode_bounded(
+        key: ChunkKey,
+        expected: Content,
+        bytes: &[u8],
+        remaining: usize,
+    ) -> Result<(Vec<Observation>, usize), ChunkError> {
         key.check()?;
         if content(bytes)? != expected {
             return Err(ChunkError::Unverified);
         }
-        let data = unpack(bytes)?;
+        let data = unpack(bytes, remaining.min(MAX_BYTES))?;
+        // Include the trailing newline removed by unpack, before filtering.
+        let decoded = data.len() + 1;
         let mut lines = data.split(|&byte| byte == b'\n');
         if lines.next() != Some(wire::header(key)?.as_slice()) {
             return Err(ChunkError::WrongChunk);
@@ -178,18 +191,18 @@ impl Chunk {
         if rows.is_empty() {
             return Err(ChunkError::Empty);
         }
-        Ok(rows)
+        Ok((rows, decoded))
     }
 }
 
-fn unpack(bytes: &[u8]) -> Result<Vec<u8>, ChunkError> {
+fn unpack(bytes: &[u8], limit: usize) -> Result<Vec<u8>, ChunkError> {
     let mut decoder = GzDecoder::new(bytes);
     let mut data = Vec::new();
     decoder
         .by_ref()
-        .take(MAX_BYTES as u64 + 1)
+        .take(limit as u64 + 1)
         .read_to_end(&mut data)?;
-    if data.len() > MAX_BYTES {
+    if data.len() > limit {
         return Err(ChunkError::Limit);
     }
     if !decoder.into_inner().is_empty() || data.pop() != Some(b'\n') {

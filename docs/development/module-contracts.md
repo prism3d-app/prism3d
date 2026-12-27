@@ -271,6 +271,14 @@ defines per-state capture settings and their impact. The [capture policy](observ
 uses measurement identities and Host Admin authorization. Selection happens
 before optional recording; a selection is neither a receipt nor a live safety check.
 
+## Observations archives v1
+
+[`observations::archives_v1`](../../crates/contracts/src/observations/archives_v1.rs)
+reads one series and time interval from a finalized print or drying archive.
+The [read boundary](observations-archive-chunks.md#authorized-session-reads)
+requires both current Host permission and the registered domain's decision.
+It does not give the consumer a Storage reference or a recovery grant.
+
 ## Storage managed objects v1
 
 [`storage::objects_v1`](../../crates/contracts/src/storage/objects_v1.rs) defines the owner-facing byte lifecycle in [ADR 0029](../adr/0029-managed-storage.md) for [#616](https://github.com/prism3d-app/prism3d/issues/616): exact placement reservation, staging and verification, publication of a readable reference, range reads, release and recovery. [Storage lifecycle and conformance](storage-objects-v1.md) specifies authority, retries, restore and pin semantics. It has no database/image operations; [snapshot pin and read](#installation-snapshots-v1) use a distinct scope. This is not #616's registry, credentials, migrations or adapters, #617's caller/move migration, or #618's quota or reclaim engine. It does not add a network API.

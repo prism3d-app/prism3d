@@ -123,8 +123,8 @@ same installation history as the recorder.
    not delete the session, expire measurements or release a snapshot pin.
 
 Publication cannot infer an omitted series or gap from compressed bytes.
-Wiring the owner events into the release, expiry scheduling and user-facing
-permission checks remain separate from the recorder and Storage operations.
+Wiring owner events, expiry scheduling and user-facing routes into the
+release remain separate from the recorder and Storage operations.
 
 ### Interrupted and discarded writes
 
@@ -147,6 +147,38 @@ reconcile the original write receipts: release each exact published object,
 abandon outstanding candidates and skip never-reserved or already abandoned
 writes. Resume a partial cleanup by repeating the same discard. Storage
 retains its own proofs and is solely responsible for physical reclamation.
+
+## Authorized session reads
+
+Give a consumer only the [v1 reader](../../crates/contracts/src/observations/archives_v1.rs)
+returned by [`Archives::reader`](../../observations/service/src/archive/reader.rs).
+At composition bind one domain, its `ArchiveAccess` verifier, the corresponding
+Host caller audience and work limits. Never accept a verifier, role, binding
+revision or Storage reference from the request.
+
+- Host must allow `ViewWorkshop`. Machines or Filament must independently
+  authorize the caller for the exact recorded session, historical channel,
+  interval and session-wide gap metadata. This includes any warm-up or
+  pre-event time requested. A graph grant or current device assignment
+  cannot establish this history. The release still needs real domain
+  adapters; the tests supply controlled decisions.
+- Observations matches the archive ID, complete recorded print or drying
+  identity and exact binding against the owner journal before returning
+  `Pending` or `Expired`. A different association is `Missing`. Only live
+  references for intersecting frames are opened. Neither graph pruning nor
+  moving the bytes changes the lookup. Recheck permission before each open
+  and before returning data or archive errors. Recheck the live publication
+  after reading. These decisions are not leases: the receiving handler must
+  fence changes through delivery and must not cache a result across callers.
+- A single deadline covers authorization, lookup, transfers and decoding.
+  Charge complete decoded frames, including headers and out-of-range rows,
+  against one byte allowance. A timeout, exhausted allowance or failed
+  verification returns no prefix. A bounded decoder already running at
+  timeout may finish, but its result is discarded.
+- Return rows in delivery order within the half-open request, plus clipped
+  **session-wide** gaps. A gap is not proof that this channel was unavailable.
+  An explicit outage remains a row. The port cannot retrieve a sliced file,
+  move bytes, expire a link or issue a command.
 
 ## Schema 7 recovery
 
@@ -268,8 +300,8 @@ MACHINES_TEST_ENGINE=postgres cargo test --locked -p prism3d --test installation
 The mixed-engine [snapshot tests](../../crates/prism3d/tests/installation_snapshots.rs)
 stage, verify and publish a real chunk through Storage. They compare
 its pinned bytes and reopened observations after a live-reference release
-and verify a live read from the original reference after tier transfer
-and source retirement. The interrupted-stage test uses the selected engine
+and read through the same authorized archive ID after graph pruning and
+again after tier transfer and source retirement. The interrupted-stage test uses the selected engine
 for both the Observations and Storage databases and a local object root.
 The mixed Workshop tests use the opposite engine to Machines for these
 two owners. The owner tests also interrupt verification, publication
