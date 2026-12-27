@@ -23,8 +23,8 @@ use prism3d_contracts::storage::objects_v1::{self as objects, bind_owner};
 use prism3d_host::snapshots::{HostImage, Participant};
 use prism3d_observations::{
     GraphBinding, GraphExpiry, Observations,
-    archive::{Chunk, ChunkKey, Outcome, Plan, Session},
-    capture::{ArchivePolicy, Attempt, Sealed},
+    archive::{Attempt, Chunk, ChunkKey, Outcome, Plan, Session},
+    capture::{ArchivePolicy, Sealed},
 };
 use prism3d_storage::registry::LocalRegistry;
 use tokio::sync::Notify;

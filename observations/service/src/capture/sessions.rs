@@ -15,8 +15,10 @@ use prism3d_contracts::{
 };
 use uuid::Uuid;
 
-use super::{Attempt, Recorder, Stream};
-use crate::archive::{ArchiveError, Chunk, Gap, GapReason, MAX_SPAN, Outcome, Plan, Session};
+use super::{Recorder, Stream};
+use crate::archive::{
+    ArchiveError, Attempt, Chunk, Gap, GapReason, MAX_SPAN, Outcome, Plan, Session,
+};
 
 // Bound one selection independently of Storage capacity. The measured
 // long-print fixture uses 431,048 rows. This is not a recording default.

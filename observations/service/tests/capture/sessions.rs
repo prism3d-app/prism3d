@@ -5,8 +5,8 @@ use prism3d_contracts::machines::{
 };
 use prism3d_observations::{
     GraphExpiry,
-    archive::{ArchiveError, Chunk, Gap, GapReason as Loss, Outcome, Session},
-    capture::{ArchivePolicy, Attempt, Provisional, Sealed},
+    archive::{ArchiveError, Attempt, Chunk, Gap, GapReason as Loss, Outcome, Session},
+    capture::{ArchivePolicy, Provisional, Sealed},
 };
 
 fn job() -> RecordedPrint {

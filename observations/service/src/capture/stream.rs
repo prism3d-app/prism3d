@@ -133,18 +133,11 @@ impl Stream {
         let mut selected = Selection::new();
         for (&purpose, slot) in &mut self.slots {
             let decision = slot.decide(input);
+            slot.note_loss(purpose, input.observed_at, &decision);
             if decision.keep {
                 selected.insert(purpose);
                 self.watermark = self.watermark.max(input.observed_at);
-            } else if purpose == Purpose::Archive {
-                slot.interrupted = true;
             }
-            // Disabled spans have durable control boundaries. Selective
-            // skips and out-of-window arrivals may leave no receipt.
-            if !decision.keep && (slot.mode != Sampling::Off || decision.lost.is_some()) {
-                slot.last_skip = slot.last_skip.max(Some(input.observed_at));
-            }
-            slot.interrupted |= decision.lost.is_some();
             if purpose == Purpose::Detector
                 && let Some(lost) = decision.lost
             {
@@ -188,6 +181,16 @@ struct Decision {
 }
 
 impl Slot {
+    fn note_loss(&mut self, purpose: Purpose, at: DateTime<Utc>, decision: &Decision) {
+        self.interrupted |=
+            decision.lost.is_some() || (!decision.keep && purpose == Purpose::Archive);
+        // Disabled spans have durable control boundaries. Selective
+        // skips and out-of-window arrivals may leave no receipt.
+        if !decision.keep && (self.mode != Sampling::Off || decision.lost.is_some()) {
+            self.last_skip = self.last_skip.max(Some(at));
+        }
+    }
+
     fn new(mode: Sampling, since: DateTime<Utc>) -> Self {
         Self {
             mode,

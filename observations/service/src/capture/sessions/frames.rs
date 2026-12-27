@@ -1,6 +1,9 @@
 //! Preserve order within each series. A late arrival can reopen an older
 //! time window at a new ordinal; it must not reorder previously seen rows.
 
+#[cfg(test)]
+mod tests;
+
 use std::collections::HashSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
