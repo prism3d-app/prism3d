@@ -12,7 +12,7 @@ pub(super) async fn read(pool: &Pool) -> sqlx::Result<Option<SourceVersion>> {
     Ok(current.map(version))
 }
 
-pub(super) async fn read_held(tx: &mut Transaction<'_>) -> sqlx::Result<Option<SourceVersion>> {
+pub(crate) async fn read_held(tx: &mut Transaction<'_>) -> sqlx::Result<Option<SourceVersion>> {
     let query = share_lock(tx, version_query());
     let current = query_tx!(tx, query, query_as_with, fetch_optional)?;
     Ok(current.map(version))

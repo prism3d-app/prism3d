@@ -39,6 +39,16 @@ ready, the complete v1 inventory. It contains no grants or image bytes.
 Treat every journal row in a restored image as historical, not a fresh
 authorization, an active handoff or proof of completed cleanup.
 
+`0004_notifications` adds [shared destinations and receipts](../../../docs/development/module-contracts.md#host-notification-delivery-v1).
+Host seals ntfy settings to their destination ID with the settings key.
+Adopting a replacement key explicitly forgets unreadable ntfy destinations
+in the same transaction as AI credential cleanup. Removing a destination
+does not delete its receipts. They retain only the caller, action ID,
+destination ID and revision, and outcome. Keep this evidence across normal
+restarts; after a divergent restore do not infer that a missing receipt
+means a send never happened. Reconcile with the calling owners before
+resuming dispatch.
+
 ## Recovery handoff
 
 - **[#622](https://github.com/prism3d-app/prism3d/issues/622):** the

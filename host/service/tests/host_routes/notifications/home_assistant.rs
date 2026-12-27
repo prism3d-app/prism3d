@@ -1,0 +1,292 @@
+use axum::extract::{
+    State, WebSocketUpgrade,
+    ws::{Message, WebSocket},
+};
+use axum::{Extension, Json, Router, routing::get};
+use prism3d_contracts::host::{
+    notifications_v1::Receipt, source_bindings_v1::bind_source_bindings,
+};
+use prism3d_host::supervisor_settings_routes;
+use prism3d_identity::ingress::{Ingress, SUPERVISOR};
+use tokio::sync::{Notify, mpsc};
+
+use super::*;
+
+const ADMIN: &str = "33333333333343338333333333333333";
+
+#[derive(Clone)]
+struct Core {
+    calls: mpsc::Sender<Value>,
+    pause: Option<Arc<Notify>>,
+}
+
+async fn say(socket: &mut WebSocket, value: Value) {
+    socket
+        .send(Message::Text(value.to_string().into()))
+        .await
+        .unwrap();
+}
+
+async fn socket(mut ws: WebSocket, core: Core) {
+    say(&mut ws, json!({"type":"auth_required"})).await;
+    let auth = ws.recv().await.unwrap().unwrap();
+    let auth: Value = serde_json::from_slice(&auth.into_data()).unwrap();
+    if !matches!(
+        auth["access_token"].as_str(),
+        Some("fixture" | "manual-fixture")
+    ) {
+        say(&mut ws, json!({"type":"auth_invalid"})).await;
+        return;
+    }
+    if let Some(pause) = core.pause {
+        core.calls.send(auth).await.unwrap();
+        pause.notified().await;
+    }
+    say(&mut ws, json!({"type":"auth_ok"})).await;
+    let Some(Ok(Message::Text(command))) = ws.recv().await else {
+        return;
+    };
+    let command: Value = serde_json::from_str(&command).unwrap();
+    let reply = match command["type"].as_str() {
+        Some("config/auth/list") => json!({"type":"result","id":1,"success":true,"result":[{
+            "id":ADMIN,"is_active":true,"system_generated":false,"is_owner":false,"group_ids":["system-admin"]
+        }]}),
+        Some("ping") => json!({"type":"pong","id":1}),
+        Some("call_service") => {
+            let lost = command["service"] == "lost";
+            core.calls.send(command).await.unwrap();
+            if lost {
+                return;
+            }
+            json!({"type":"result","id":1,"success":true,"result":null})
+        }
+        _ => return,
+    };
+    say(&mut ws, reply).await;
+}
+
+async fn core(pause: Option<Arc<Notify>>) -> (Server, mpsc::Receiver<Value>) {
+    let (calls, received) = mpsc::channel(8);
+    let ws = get(
+        |State(state): State<Core>, upgrade: WebSocketUpgrade| async move {
+            upgrade.on_upgrade(move |ws| socket(ws, state))
+        },
+    );
+    let router = Router::new()
+        .route(
+            "/info",
+            get(|| async { Json(json!({"result":"ok","data":{"supervisor":"2026.10.4"}})) }),
+        )
+        .route("/api/websocket", ws.clone())
+        .route("/core/websocket", ws)
+        .with_state(Core { calls, pause });
+    (Server::start(router).await, received)
+}
+
+async fn manual(pool: &HostPool, server: &Server) -> Uuid {
+    let revision = Uuid::new_v4();
+    fixture_query!(execute,pool,
+        "insert into home_assistant_connection (source_id,url,access_token,revision) values ($1,$2,'manual-fixture',$3)",
+        Uuid::new_v4(), &server.origin, revision
+    ).unwrap();
+    revision
+}
+
+fn add(revision: Uuid, service: Option<&str>) -> Value {
+    json!({"action":"add","name":"Home","enabled":true,"target":{
+        "provider":"home_assistant","service":service,"source_revision":revision
+    }})
+}
+
+#[tokio::test]
+async fn manual_source_supports_only_the_saved_notification_and_reconciles_a_lost_reply() {
+    let db = database().await;
+    let server = settings(&db.pool, None).await;
+    promote(&db.pool).await;
+    let (core, mut calls) = core(None).await;
+    let revision = manual(&db.pool, &core).await;
+    assert_eq!(
+        edit(&server, add(Uuid::nil(), None)).await,
+        StatusCode::CONFLICT
+    );
+    let (grant, access) = bind(Caller::Machines);
+    let port = Delivery::new(db.pool.clone(), access, None, None);
+    for (service, domain, expected, receipt) in [
+        (
+            None,
+            "persistent_notification",
+            "create",
+            Receipt::Delivered,
+        ),
+        (
+            Some("notify.mobile_app_phone"),
+            "notify",
+            "mobile_app_phone",
+            Receipt::Delivered,
+        ),
+        (Some("notify.lost"), "notify", "lost", Receipt::Uncertain),
+    ] {
+        assert_eq!(
+            edit(&server, add(revision, service)).await,
+            StatusCode::NO_CONTENT
+        );
+        let view = overview(&server).await;
+        let row = &view["destinations"][0];
+        assert_eq!(row["provider"], "home_assistant");
+        assert_eq!(row["needs_relink"], false);
+        let destination = target(row);
+        let action = Uuid::new_v4().into();
+        assert_eq!(
+            port.deliver(&grant, action, destination, Content::Printer("Finished"))
+                .await,
+            Ok(receipt)
+        );
+        assert_eq!(
+            calls.try_recv().unwrap(),
+            json!({
+                "type":"call_service","domain":domain,"service":expected,"id":1,"service_data":{"message":"Finished"}
+            })
+        );
+        assert_eq!(
+            edit(
+                &server,
+                json!({"action":"remove","id":row["id"],"revision":row["revision"]})
+            )
+            .await,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            port.receipt(&grant, action, destination).await,
+            Ok(Some(receipt))
+        );
+        assert_eq!(
+            port.deliver(&grant, action, destination, Content::Printer("Finished"))
+                .await,
+            Ok(receipt)
+        );
+        assert!(calls.is_empty());
+    }
+}
+
+#[tokio::test]
+async fn source_rotation_during_authentication_blocks_the_send_and_requires_relink() {
+    let db = database().await;
+    let server = settings(&db.pool, None).await;
+    promote(&db.pool).await;
+    let pause = Arc::new(Notify::new());
+    let (core, mut calls) = core(Some(pause.clone())).await;
+    let revision = manual(&db.pool, &core).await;
+    assert_eq!(
+        edit(&server, add(revision, None)).await,
+        StatusCode::NO_CONTENT
+    );
+    let (grant, access) = bind(Caller::Storage);
+    let port = Delivery::new(db.pool.clone(), access, None, None);
+    let destination = port.destinations(&grant).await.unwrap()[0];
+    let next = || {
+        port.deliver(
+            &grant,
+            Uuid::new_v4().into(),
+            destination,
+            Content::LowSpace,
+        )
+    };
+    let (result, ()) = tokio::join!(next(), async {
+        let auth = tokio::time::timeout(std::time::Duration::from_secs(5), calls.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(auth, json!({"type":"auth","access_token":"manual-fixture"}));
+        fixture_query!(
+            execute,
+            &db.pool,
+            "update home_assistant_connection set revision=$1",
+            Uuid::new_v4()
+        )
+        .unwrap();
+        pause.notify_one();
+    });
+    assert_eq!(result, Ok(Receipt::Failed));
+    assert_eq!(next().await, Ok(Receipt::Failed));
+    assert!(calls.is_empty());
+    assert_eq!(
+        overview(&server).await["destinations"][0]["needs_relink"],
+        true
+    );
+}
+
+#[tokio::test]
+async fn app_uses_verified_ingress_and_the_supervisor_socket_without_local_credentials() {
+    let db = database().await;
+    let (core, mut calls) = core(None).await;
+    let port = reqwest::Url::parse(&core.origin).unwrap().port().unwrap();
+    let ingress = Ingress::fixture(port);
+    let (binding, _) = bind_source_bindings();
+    let routes = supervisor_settings_routes(
+        db.pool.clone(),
+        ingress.clone(),
+        None,
+        Reach::default(),
+        Arc::new(super::super::NoPlaceBindings),
+        binding,
+    )
+    .await
+    .unwrap();
+    let unsigned = Server::start(routes.clone()).await;
+    assert_eq!(
+        request(&unsigned, Method::GET)
+            .header("x-prism3d-role", "admin")
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
+    let mut headers = header::HeaderMap::new();
+    headers.insert("x-remote-user-id", ADMIN.parse().unwrap());
+    headers.insert("x-remote-user-groups", "system-admin".parse().unwrap());
+    headers.insert(
+        "x-ingress-path",
+        "/api/hassio_ingress/fixture".parse().unwrap(),
+    );
+    let verified = ingress.verify(SUPERVISOR.into(), &headers).await.unwrap();
+    let server = Server::start(routes.layer(Extension(verified))).await;
+    let stale = request(&server, Method::GET)
+        .header("x-filament-if-profile", Uuid::nil().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(stale.status(), StatusCode::FORBIDDEN);
+    let view = overview(&server).await;
+    let revision = serde_json::from_value(view["source_revision"].clone()).unwrap();
+    assert_eq!(
+        edit(&server, add(revision, None)).await,
+        StatusCode::NO_CONTENT
+    );
+    let (grant, access) = bind(Caller::Storage);
+    let delivery = Delivery::new(db.pool.clone(), access, None, Some(ingress));
+    let destination = delivery.destinations(&grant).await.unwrap()[0];
+    assert_eq!(
+        delivery
+            .deliver(
+                &grant,
+                Uuid::new_v4().into(),
+                destination,
+                Content::LowSpace
+            )
+            .await,
+        Ok(Receipt::Delivered)
+    );
+    assert_eq!(
+        calls.try_recv().unwrap()["domain"],
+        "persistent_notification"
+    );
+    let tokens: i64 = fixture_query!(
+        &db.pool,
+        query_scalar,
+        fetch_one,
+        "select count(access_token) from home_assistant_connection"
+    )
+    .unwrap();
+    assert_eq!(tokens, 0);
+}

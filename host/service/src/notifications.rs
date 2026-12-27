@@ -1,0 +1,248 @@
+//! Shared delivery for release-registered callers. An attempt is durable before
+//! contacting a provider. No retry on cancellation, crash or ambiguous failure.
+
+mod ntfy;
+mod settings;
+mod store;
+#[cfg(test)]
+mod tests;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use prism3d_contracts::host::notifications_v1::{
+    Access, ActionId, Caller, Content, Destination, Error, Grant, Notifications, Operation, Receipt,
+};
+use prism3d_home_assistant::{Connect, Notification, Socket, load_manual_connection};
+use prism3d_host_db::{Pool, Transaction};
+use prism3d_identity::ingress::Ingress;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+use crate::{SettingsKey, source_configuration};
+use ntfy::Ntfy;
+pub(super) use settings::{ingress_routes, local_routes};
+
+// Bound a single attempt including connection setup and acknowledgement.
+const DEADLINE: Duration = Duration::from_secs(10);
+// Stay within ntfy's default message size; never turn text into a file upload.
+const MAX_MESSAGE: usize = 4096;
+
+/// Check the deployment key and recover all affected Host settings atomically.
+///
+/// # Errors
+/// Returns the database error without adopting the key on failure.
+pub async fn checked_settings_key(
+    pool: &Pool,
+    key: Option<SettingsKey>,
+    replace: bool,
+) -> sqlx::Result<Option<SettingsKey>> {
+    prism3d_ai::key_check::checked_using(pool, key, replace, store::approve_key_change).await
+}
+
+/// Host port for one caller. The Supervisor supplies its runtime connection
+/// only in the App; it is never stored in a destination.
+pub struct Delivery {
+    pool: Pool,
+    access: Access,
+    key: Option<Arc<SettingsKey>>,
+    supervisor: Option<Ingress>,
+}
+
+#[derive(Clone, Copy)]
+struct Attempt {
+    caller: &'static str,
+    action: ActionId,
+    destination: Destination,
+}
+
+impl Attempt {
+    fn new(caller: Caller, action: ActionId, destination: Destination) -> Self {
+        let caller = match caller {
+            Caller::Machines => "machines",
+            Caller::Storage => "storage",
+        };
+        Self {
+            caller,
+            action,
+            destination,
+        }
+    }
+}
+
+fn unavailable(_error: sqlx::Error) -> Error {
+    tracing::error!("could not verify notification state");
+    Error::Unavailable
+}
+
+fn message(caller: Caller, content: Content<'_>) -> Result<&str, Error> {
+    match (caller, content) {
+        (Caller::Machines, Content::Printer(text)) => {
+            if text.trim().is_empty() || text.len() > MAX_MESSAGE || text.contains('\0') {
+                return Err(Error::Invalid);
+            }
+            Ok(text)
+        }
+        (Caller::Storage, Content::LowSpace) => {
+            Ok("Prism3D: Storage space is low. Check Storage settings.")
+        }
+        (Caller::Storage, Content::StorageUnavailable) => {
+            Ok("Prism3D: A Storage destination is unavailable. Check Storage settings.")
+        }
+        (Caller::Storage, Content::Printer(_))
+        | (Caller::Machines, Content::LowSpace | Content::StorageUnavailable) => {
+            Err(Error::Forbidden)
+        }
+    }
+}
+
+impl Delivery {
+    /// Bind to the migrated Host owner and one release-provided verifier.
+    #[must_use]
+    pub fn new(
+        pool: Pool,
+        access: Access,
+        key: Option<Arc<SettingsKey>>,
+        supervisor: Option<Ingress>,
+    ) -> Self {
+        Self {
+            pool,
+            access,
+            key,
+            supervisor,
+        }
+    }
+
+    async fn attempt(&self, attempt: Attempt, message: &str) -> Result<Receipt, Error> {
+        if let Some(receipt) = attempt.receipt(&self.pool).await? {
+            return Ok(receipt);
+        }
+        let mut tx = self.pool.begin_fence().await.map_err(unavailable)?;
+        let target = store::target(&mut tx, attempt.destination).await?;
+        let claimed = attempt.claim(&mut tx).await.map_err(unavailable)?;
+        // This commit orders dispatch against edits. Never keep SQLite's
+        // writer (or a Postgres row lock) while awaiting the remote reply.
+        tx.commit().await.map_err(unavailable)?;
+        if !claimed {
+            return attempt.receipt(&self.pool).await?.ok_or(Error::Unavailable);
+        }
+        let result = timeout(DEADLINE, self.send(attempt.destination, target, message))
+            .await
+            .unwrap_or(Receipt::Uncertain);
+        Ok(attempt.finish(&self.pool, result).await)
+    }
+
+    async fn send(
+        &self,
+        destination: Destination,
+        target: store::Target,
+        message: &str,
+    ) -> Receipt {
+        if let Some(sealed) = target.sealed_ntfy {
+            let Some(ntfy) = self
+                .key
+                .as_ref()
+                .and_then(|key| Ntfy::open(destination.id.into(), key, &sealed))
+            else {
+                return Receipt::Failed;
+            };
+            return ntfy.send(message).await;
+        }
+        let (Some(revision), Some(notification)) = (
+            target.source_revision,
+            Notification::parse(target.notify_service.as_deref()),
+        ) else {
+            return Receipt::Failed;
+        };
+        let Ok(socket) = self.authenticate(revision).await else {
+            return Receipt::Failed;
+        };
+        // A slow handshake may have crossed removal or credential rotation.
+        // Authorize only the original socket, never reload and retarget it.
+        if self.recheck(destination, revision).await.is_err() {
+            return Receipt::Failed;
+        }
+        match notification.send(socket, message).await {
+            Ok(()) => Receipt::Delivered,
+            Err(_) => Receipt::Uncertain,
+        }
+    }
+
+    async fn authenticate(&self, revision: Uuid) -> Result<Socket, Error> {
+        if let Some(ingress) = &self.supervisor {
+            return ingress
+                .core_socket()
+                .await
+                .map_err(|_status| Error::Unavailable);
+        }
+        let saved = load_manual_connection(&self.pool)
+            .await
+            .map_err(unavailable)?
+            .filter(|connection| connection.revision == revision)
+            .ok_or(Error::Changed)?;
+        saved
+            .credentials
+            .socket()
+            .await
+            .map_err(|_provider| Error::Unavailable)
+    }
+
+    async fn recheck(&self, destination: Destination, revision: Uuid) -> Result<(), Error> {
+        let mut tx = self.pool.begin_fence().await.map_err(unavailable)?;
+        if source_revision(&mut tx).await.map_err(unavailable)? != Some(revision) {
+            return Err(Error::Changed);
+        }
+        store::target(&mut tx, destination).await?;
+        tx.commit().await.map_err(unavailable)
+    }
+}
+
+async fn source_revision(tx: &mut Transaction<'_>) -> sqlx::Result<Option<Uuid>> {
+    Ok(source_configuration::read_held(tx)
+        .await?
+        .map(|source| source.revision.into()))
+}
+
+impl Notifications for Delivery {
+    fn destinations<'a>(&'a self, grant: &'a Grant) -> Operation<'a, Vec<Destination>> {
+        Box::pin(async move {
+            self.access.authorize(grant)?;
+            let rows = store::enabled(&self.pool).await.map_err(unavailable)?;
+            Ok(rows
+                .into_iter()
+                .map(|(id, revision)| Destination {
+                    id: id.into(),
+                    revision: revision.into(),
+                })
+                .collect())
+        })
+    }
+
+    fn deliver<'a>(
+        &'a self,
+        grant: &'a Grant,
+        action: ActionId,
+        destination: Destination,
+        content: Content<'a>,
+    ) -> Operation<'a, Receipt> {
+        Box::pin(async move {
+            let caller = self.access.authorize(grant)?;
+            let attempt = Attempt::new(caller, action, destination);
+            self.attempt(attempt, message(caller, content)?).await
+        })
+    }
+
+    fn receipt<'a>(
+        &'a self,
+        grant: &'a Grant,
+        action: ActionId,
+        destination: Destination,
+    ) -> Operation<'a, Option<Receipt>> {
+        Box::pin(async move {
+            let caller = self.access.authorize(grant)?;
+            Attempt::new(caller, action, destination)
+                .receipt(&self.pool)
+                .await
+        })
+    }
+}

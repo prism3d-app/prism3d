@@ -1,6 +1,7 @@
 //! Use the Home Assistant WebSocket API. Keep credentials and protocol errors off the wire
 //! back to the browser.
 
+pub mod notifications;
 pub mod subscription;
 
 use std::future::Future;

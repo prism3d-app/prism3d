@@ -17,23 +17,29 @@ const KEY_CHECK: &str = "ai_settings_key_check";
 /// Keep each cleanup statement under the SQLite bind limit, even on large installations.
 const CLEANUP_BATCH: usize = 256;
 
-/// The settings key to seal with, if any. One that is not the key saved keys were sealed with is
-/// refused, and logged, unless `replace` says to adopt it: the operator has lost the old key for
-/// good, so the providers it sealed keys for are removed and connected again. PostgreSQL holds the
-/// check value's row; SQLite reserves the writer. No credential can be saved between the decision,
-/// cleanup and adoption.
+/// Validate an AI-only store. A release with additional sealed settings
+/// uses `checked_using` to include their recovery in the same transaction.
 ///
 /// # Errors
-/// Returns a database error if the check or cleanup fails, without adopting the key.
+/// Returns a database error without adopting a key if validation fails.
 pub async fn checked(
     pool: &Pool,
     key: Option<SettingsKey>,
     replace: bool,
-) -> Result<Option<SettingsKey>, sqlx::Error> {
-    checked_using(pool, key, replace, approve_ai_change).await
+) -> sqlx::Result<Option<SettingsKey>> {
+    checked_using(pool, key, replace, async |_, _, _| Ok(true)).await
 }
 
-async fn checked_using(
+/// The settings key to seal with, if any. One that is not the key saved keys were sealed with is
+/// refused, and logged, unless `replace` says to adopt it: the operator has lost the old key for
+/// good, so the providers it sealed keys for are removed and connected again. PostgreSQL holds the
+/// check value's row; SQLite reserves the writer. No credential can be saved between the decision,
+/// cleanup and adoption. Host supplies the additional checks for its other
+/// sealed settings. Either refusal rolls back both cleanups.
+///
+/// # Errors
+/// Returns a database error if the check or cleanup fails, without adopting the key.
+pub async fn checked_using(
     pool: &Pool,
     key: Option<SettingsKey>,
     replace: bool,
@@ -47,7 +53,9 @@ async fn checked_using(
         change.commit().await?;
         return Ok(Some(key));
     }
-    if !approve_change(&mut change, &key, replace).await? {
+    if !approve_change(&mut change, &key, replace).await?
+        || !approve_ai_change(&mut change, &key, replace).await?
+    {
         tracing::error!(
             "PRISM3D_SETTINGS_KEY_FILE does not match saved credentials. Restore that file, \
              or set PRISM3D_SETTINGS_KEY_REPLACE=true to remove affected connections. \
@@ -165,7 +173,10 @@ pub(super) async fn keeps_host_keys(pool: &Pool, key: &SettingsKey) -> Result<bo
 
 /// Whether `key` is still the one the database names, checked inside a save. The first save on a
 /// database with no check value yet makes `key` the one.
-pub(super) async fn still_current_host(
+///
+/// # Errors
+/// Returns a database error if the check cannot be established and locked.
+pub async fn still_current_host(
     change: &mut Transaction<'_>,
     key: &SettingsKey,
 ) -> Result<bool, sqlx::Error> {

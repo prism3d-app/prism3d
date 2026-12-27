@@ -19,6 +19,7 @@ pub mod admission;
 mod config;
 pub mod events;
 mod identity;
+pub mod notifications;
 mod pages;
 mod release;
 pub mod snapshots;
@@ -36,8 +37,8 @@ pub use config::{
     read_settings_key, web_root,
 };
 pub use identity::{LocalIdentity, LocalProductionSubmitters, hold_local_filament_administration};
+pub use notifications::checked_settings_key;
 pub use pages::help_documents;
-pub use prism3d_ai::key_check::checked as checked_settings_key;
 pub use prism3d_ai::{Reach, SettingsKey};
 pub use prism3d_home_assistant::HomeAssistantMonitor;
 pub use prism3d_host_db::{Engine as HostEngine, Pool as HostPool, Transaction as HostTransaction};
@@ -96,7 +97,8 @@ pub fn settings_routes(
     ai_reach: Reach,
     home_assistant: HomeAssistantMonitor,
 ) -> Router {
-    prism3d_ai::routes(host.clone(), settings_key, ai_reach)
+    prism3d_ai::routes(host.clone(), settings_key.clone(), ai_reach)
+        .merge(notifications::local_routes(host.clone(), settings_key))
         .merge(prism3d_home_assistant::manual_routes(
             host.clone(),
             home_assistant,
@@ -124,7 +126,11 @@ pub async fn supervisor_settings_routes(
         grant,
     )
     .await?;
-    Ok(prism3d_ai::ingress_routes(pool, settings_key, ai_reach).merge(routes))
+    Ok(
+        prism3d_ai::ingress_routes(pool.clone(), settings_key.clone(), ai_reach)
+            .merge(notifications::ingress_routes(pool, settings_key))
+            .merge(routes),
+    )
 }
 
 /// Mount the Host's shell, health and sign-in routes without any app installed.
