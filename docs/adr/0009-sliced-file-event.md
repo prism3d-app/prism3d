@@ -113,7 +113,7 @@ Review also rejects a print event committed by saving, slicing or uploading, and
 
 ## More Information
 
-[ADR 0008](0008-frontend-composition.md) places the slicer inside the Production app. [ADR 0001](0001-runtime-baseline.md) still stands: Prism3D does not have to originate every print. [ADR 0023](0023-project-app.md#standalone-artifacts-and-print-retention) records what Projects keeps.
+[ADR 0008](0008-frontend-composition.md) makes the slicer its own app, separate from Production. [ADR 0001](0001-runtime-baseline.md) still stands: Prism3D does not have to originate every print. [ADR 0023](0023-project-app.md#standalone-artifacts-and-print-retention) records what Projects keeps.
 
 This record first chose an event committed with the upload and consumed by a print workflow. That is now the second considered option.
 
