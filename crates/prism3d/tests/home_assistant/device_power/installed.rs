@@ -102,16 +102,25 @@ impl Installed {
     }
 
     async fn card(&self, role: &str, expected: &str) -> Value {
-        timeout(Duration::from_secs(8), self.wait_for_card(role, expected))
+        self.card_with(&[(role, expected)]).await
+    }
+
+    async fn card_with(&self, expected: &[(&str, &str)]) -> Value {
+        timeout(Duration::from_secs(8), self.wait_for_card(expected))
             .await
             .unwrap()
     }
 
-    async fn wait_for_card(&self, role: &str, expected: &str) -> Value {
+    async fn wait_for_card(&self, expected: &[(&str, &str)]) -> Value {
         loop {
             let snapshot = read_json(&self.admin, &format!("{}{READINGS}", self.base)).await;
             let card = &snapshot["readings"][0];
-            if card[role]["state"] == expected {
+            // Activation can finish between independent role reads. Check
+            // the whole requested combination in a single HTTP response.
+            if expected
+                .iter()
+                .all(|&(role, state)| card[role]["state"] == state)
+            {
                 assert_eq!(card["printer_id"], json!(self.printer));
                 return card.clone();
             }
@@ -257,7 +266,7 @@ async fn meter_only_and_group_edits_are_atomic_and_an_old_confirmation_is_not_au
     assert_eq!(duplicate.status(), StatusCode::CONFLICT);
     let saved = read_json(&w.admin, &format!("{}{POWER}", w.base)).await;
     assert_eq!(saved, json!({"bindings":[current]}));
-    let card = w.card("plug_state", "off").await;
+    let card = w.card_with(&[("plug_state", "off"), ("power", "42")]).await;
     assert_eq!(card["power"]["state"], "42");
     assert!(w.sent().is_empty());
     assert_eq!(w.detach(&current).await, StatusCode::NO_CONTENT);

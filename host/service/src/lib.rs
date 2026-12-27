@@ -18,8 +18,12 @@ use tower_http::set_header::SetResponseHeaderLayer;
 pub mod admission;
 pub mod capture;
 mod config;
+#[cfg(test)]
+#[path = "../../../crates/contracts/tests/devices_v1/conformance.rs"]
+mod device_conformance;
 pub mod events;
 mod identity;
+pub mod mqtt;
 pub mod notifications;
 mod pages;
 pub mod power;

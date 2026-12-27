@@ -1,7 +1,6 @@
 //! The real adapter talks only to this test's loopback HTTP peer.
 
-#[path = "../../../../crates/contracts/tests/devices_v1/conformance.rs"]
-mod conformance;
+use crate::device_conformance as conformance;
 mod handoff;
 mod refresh;
 
