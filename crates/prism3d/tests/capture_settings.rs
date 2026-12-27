@@ -9,6 +9,8 @@ mod common;
 mod fixture;
 #[path = "capture_settings/retention.rs"]
 mod retention;
+#[path = "capture_settings/sampling.rs"]
+mod sampling;
 
 use std::num::NonZeroU16;
 

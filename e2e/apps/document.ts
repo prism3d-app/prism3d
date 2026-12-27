@@ -24,6 +24,8 @@ const manifest = readReleaseManifest(document);
 const specifier = "@prism3d/shared/runtime";
 const { installRuntime, readAccess }: typeof Runtime = await import(/* @vite-ignore */ specifier);
 const load = elementLoader();
+// A Supervisor fixture may serve the Settings document below an ingress path.
+const ingressPath = route.owner === "settings" ? location.pathname.replace(/\/settings\/?$/, "") : "";
 // Some inventory workflows are enabled by installation metadata, but use only
 // Filament's own slot projection. No Printers publication or server is supplied.
 const peerApis =
@@ -31,6 +33,7 @@ const peerApis =
     ? [{ id: "printers", apiBase: "/api/printers/" }]
     : [];
 const runtime = installRuntime(document, {
+  ingressPath,
   installed: [{ id: "host", apiBase: "/api/" }, ...manifest.apps, ...peerApis],
   // The fleet collection predates the runtime's directory-shaped API base.
   fetch: (path, init) => fetch(path === "/api/printers/" ? "/api/printers" : path, init),
@@ -43,7 +46,7 @@ const runtime = installRuntime(document, {
 
 startAppearance();
 if (route.tag !== "printers-overlay") {
-  const result = await readAccess("", new AbortController().signal);
+  const result = await readAccess(ingressPath, new AbortController().signal);
   if ("access" in result) runtime.setSession({ epoch: 1, access: result.access });
 }
 // Mount the owner's contribution directly, without bringing in the Settings app.
@@ -92,8 +95,8 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
     (screen as SettingsRoute).settingsContext = {
       session,
       installed: manifest.apps,
-      ingressPath: "",
-      standaloneFilament: false,
+      ingressPath,
+      standaloneFilament: query.has("standalone-filament"),
       climate: query.has("climate"),
       capture: query.has("capture"),
       invoiceAi: query.has("invoice-ai"),
