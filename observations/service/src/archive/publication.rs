@@ -34,6 +34,8 @@ pub enum ArchiveError {
     Expired,
     #[error("archive installation history diverged")]
     Diverged,
+    #[error("archive size or ordinal exceeds the platform limit")]
+    OutOfRange(#[from] std::num::TryFromIntError),
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
@@ -118,7 +120,7 @@ impl Archives<'_> {
     pub async fn stage(&self, chunk: &Chunk) -> Result<(), ArchiveError> {
         let key = chunk.key;
         let plan = self.owner.store.archive_plan(key.archive).await?;
-        let index = usize::try_from(key.ordinal).map_err(|_| ArchiveError::Invalid)?;
+        let index = usize::try_from(key.ordinal)?;
         let frame = chunk.frame();
         if plan.frames.get(index) != Some(&frame) {
             return Err(ArchiveError::Conflict);
@@ -177,7 +179,7 @@ impl Archives<'_> {
     /// Fails closed on an unavailable archive, bad ordinal or changed bytes.
     pub async fn read(&self, id: Uuid, ordinal: u32) -> Result<Vec<Observation>, ArchiveError> {
         let published = self.published(id).await?;
-        let index = usize::try_from(ordinal).map_err(|_| ArchiveError::Invalid)?;
+        let index = usize::try_from(ordinal)?;
         let (frame, reference) = published
             .plan
             .frames
@@ -203,7 +205,7 @@ impl Archives<'_> {
             .storage
             .open_range(self.grant, reference, range)
             .await?;
-        let size = usize::try_from(range.length).map_err(|_| ChunkError::Limit)?;
+        let size = usize::try_from(range.length)?;
         let mut bytes = vec![0; size];
         let mut remaining = bytes.as_mut_slice();
         while !remaining.is_empty() {
