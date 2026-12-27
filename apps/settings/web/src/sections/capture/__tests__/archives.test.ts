@@ -168,7 +168,9 @@ test("cancel a picker, a target and a review without changing the profile or sav
   expect(document.activeElement).toBe(screen.getByRole("button", { name: "Print outcomes" }));
   await click("Print outcomes");
   expect(box("Successful").checked).toBe(false);
-  await select("Cancel", "Turn off archives");
+  await click("Cancel");
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Review limits" }).disabled).toBe(true);
+  await click("Turn off archives");
   const apply = await screen.findByRole("button", { name: "Apply change" });
   fireEvent.keyDown(apply, { key: "Escape" });
   const off = await screen.findByRole("button", { name: "Turn off archives" });
@@ -326,4 +328,15 @@ test.each([
 ])("malformed archive choices cannot authorize a save", async (archive_options) => {
   open({ ...data, archive_options });
   await alert("unavailable");
+});
+
+test.each([
+  { ...rule, retention_days: undefined },
+  { ...rule, outcomes: ["failed", "failed"] },
+  { ...rule, target: place, channels: [meter] },
+  { ...rule, channels: [meter] },
+])("invalid stored rules cannot be silently normalized into an editable document", async (invalid) => {
+  const { saves } = open({ ...data, edit: { ...edit, archives: [invalid] } });
+  await alert("unavailable");
+  expect(saves()).toEqual([]);
 });

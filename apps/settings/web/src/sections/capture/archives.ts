@@ -110,6 +110,10 @@ function selected(owner: Target, channels: unknown) {
   return listOf(channels, reading) && channels.length > 0 && channels.every((item) => applicable(owner, item));
 }
 
+function limits(records: unknown, days: unknown) {
+  return positive(records) && (days === null || positive(days));
+}
+
 export function archiveRule(value: unknown): value is ArchiveRule {
   if (!record(value)) return false;
   const { profile, target: owner, channels, outcomes, policy: ref, max_records, retention_days } = value;
@@ -117,8 +121,7 @@ export function archiveRule(value: unknown): value is ArchiveRule {
     label(profile) &&
     target(owner) &&
     policy(ref) &&
-    positive(max_records) &&
-    (retention_days === null || positive(retention_days)) &&
+    limits(max_records, retention_days) &&
     selected(owner, channels) &&
     eligibleOutcomes(owner, outcomes)
   );
