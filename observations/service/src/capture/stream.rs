@@ -9,7 +9,9 @@ use prism3d_contracts::observations::{
     capture_v1::{
         Configuration, Consumer, Eligibility, PURPOSES, Phase, Purpose, RuleInput, Sampling,
     },
-    measurements_v1::{Observation, ProducerAccess, ProducerGrant, Reading, Series, WriteError},
+    measurements_v1::{
+        Observation, ProducerAccess, ProducerGrant, Reading, Series, TimeRange, WriteError,
+    },
 };
 
 /// Destinations selected for this input. Empty means no recording, not
@@ -27,7 +29,7 @@ pub(super) struct Stream {
     pub watermark: DateTime<Utc>,
     pub buffer: Arc<VecDeque<Observation>>,
     // A full ring can still cover the requested prefix.
-    pub evicted_through: Option<DateTime<Utc>>,
+    pub evictions: Omissions,
     pub rules: Vec<RuleInput>,
     slots: BTreeMap<Purpose, Slot>,
 }
@@ -57,7 +59,7 @@ impl Stream {
             registered_at: at,
             watermark: at,
             buffer: Arc::default(),
-            evicted_through: None,
+            evictions: Omissions::default(),
             rules,
             slots: BTreeMap::new(),
         }
@@ -119,8 +121,15 @@ impl Stream {
         self.slots.get(&purpose).map(|slot| slot.interrupted)
     }
 
-    pub(super) fn last_skip(&self, purpose: Purpose) -> Option<DateTime<Utc>> {
-        self.slots.get(&purpose)?.last_skip
+    pub(super) fn skipped(
+        &self,
+        purpose: Purpose,
+        over: TimeRange,
+    ) -> Option<crate::archive::GapReason> {
+        self.slots
+            .get(&purpose)?
+            .skips
+            .loss(over, crate::archive::GapReason::Sampled)
     }
 
     pub fn select(&mut self, input: Observation, limit: NonZeroU16) -> Selection {
@@ -133,7 +142,8 @@ impl Stream {
         let mut selected = Selection::new();
         for (&purpose, slot) in &mut self.slots {
             let decision = slot.decide(input);
-            slot.note_loss(purpose, input.observed_at, &decision);
+            slot.interrupted |=
+                decision.lost.is_some() || (!decision.keep && purpose == Purpose::Archive);
             if decision.keep {
                 selected.insert(purpose);
                 self.watermark = self.watermark.max(input.observed_at);
@@ -148,15 +158,56 @@ impl Stream {
     }
 
     pub fn buffer_selected(&mut self, input: Observation, selected: &Selection, limit: NonZeroU16) {
+        // Update the bounded omission history only after admission, never
+        // for a duplicate, failed write or speculative sampler clone.
+        for purpose in [Purpose::PreEvent, Purpose::Archive] {
+            if let Some(slot) = self.slots.get_mut(&purpose)
+                && !selected.contains(&purpose)
+                && (slot.mode != Sampling::Off || input.observed_at < slot.since)
+            {
+                slot.skips.record(input.observed_at);
+            }
+        }
         if selected.contains(&Purpose::PreEvent) {
             let buffer = Arc::make_mut(&mut self.buffer);
             if buffer.len() == usize::from(limit.get())
                 && let Some(row) = buffer.pop_front()
             {
-                self.evicted_through = self.evicted_through.max(Some(row.observed_at));
+                self.evictions.record(row.observed_at);
             }
             buffer.push_back(input);
         }
+    }
+}
+
+/// Track actual event times, not just the newest skip. Retain at most a
+/// replay page per purpose; older intervals become uncertain, not complete.
+#[derive(Clone, Default)]
+pub(super) struct Omissions {
+    times: Arc<BTreeSet<DateTime<Utc>>>,
+    forgotten: Option<DateTime<Utc>>,
+}
+
+impl Omissions {
+    fn record(&mut self, at: DateTime<Utc>) {
+        let times = Arc::make_mut(&mut self.times);
+        times.insert(at);
+        if times.len() > crate::archive::MAX_RECORDS {
+            self.forgotten = self.forgotten.max(times.pop_first());
+        }
+    }
+
+    pub(super) fn loss(
+        &self,
+        over: TimeRange,
+        reason: crate::archive::GapReason,
+    ) -> Option<crate::archive::GapReason> {
+        if self.times.range(over.start()..over.end()).next().is_some() {
+            return Some(reason);
+        }
+        self.forgotten
+            .filter(|at| *at >= over.start())
+            .map(|_| crate::archive::GapReason::Interrupted)
     }
 }
 
@@ -172,7 +223,7 @@ struct Slot {
     since: DateTime<Utc>,
     baseline: Baseline,
     interrupted: bool,
-    last_skip: Option<DateTime<Utc>>,
+    skips: Omissions,
 }
 
 struct Decision {
@@ -181,23 +232,13 @@ struct Decision {
 }
 
 impl Slot {
-    fn note_loss(&mut self, purpose: Purpose, at: DateTime<Utc>, decision: &Decision) {
-        self.interrupted |=
-            decision.lost.is_some() || (!decision.keep && purpose == Purpose::Archive);
-        // Disabled spans have durable control boundaries. Selective
-        // skips and out-of-window arrivals may leave no receipt.
-        if !decision.keep && (self.mode != Sampling::Off || decision.lost.is_some()) {
-            self.last_skip = self.last_skip.max(Some(at));
-        }
-    }
-
     fn new(mode: Sampling, since: DateTime<Utc>) -> Self {
         Self {
             mode,
             since,
             baseline: Baseline::default(),
             interrupted: false,
-            last_skip: None,
+            skips: Omissions::default(),
         }
     }
 

@@ -30,8 +30,9 @@ owner record. Neither an archive ID nor a recording threshold is a grant.
    a Storage write or make an attempt appear in print history.
 2. Provisioning freezes **only** already selected pre-event readings in
    the requested half-open prefix. Later turnover of the live ring cannot
-   change the prefix. The full prefix and session must fit every registered
-   binding; supplying the same series twice is ambiguous. Rebinding, even
+   change the prefix. Clip each prefix to its binding and registration;
+   mark the unavailable portion interrupted. The session itself must fit
+   every binding. Supplying the same series twice is ambiguous. Rebinding, even
    with the same visible IDs, invalidates the provisional handle.
 3. Continue normal `submit`, `transition` and policy edits, including
    changes without a reading. After delivery settles, call `seal` with the
@@ -59,12 +60,22 @@ for the session itself. The pre-event window cannot exceed one hour.
 If the record budget runs out, retain the admitted prefix in channel order
 and flag the affected session interval as capacity-limited: late arrivals
 make a precise time cutoff unsafe. A policy-off interval is reported even
-in silence. A selective skip also prevents a claim of lossless coverage.
+in silence. Only skips inside the half-open session or requested prefix
+count as sampled gaps. Each live stream keeps up to 4,096 distinct event
+times per omission history, not the skipped readings. If an older interval
+can no longer be proved, report interrupted coverage rather than guessing.
 
 After a recorder restart, re-establish the verified scope and original
 attempt settings before provisioning the original interval again. Retained
 archive rows are recoverable. The old pre-event ring and sampler are not:
-report interrupted coverage before the new registration. For a previously
+report interrupted coverage before the new registration, not a policy-off
+decision. After retirement and generation replacement, supply a new
+provisional selection with the independently verified **closed** historical
+scope. The old handle remains invalid. Sealing requires the exact registered
+resource, binding revision and series in the owner inventory and the
+inactive generation. It retains selected rows but marks the interval
+interrupted because the old sampling history is no longer live. Do not
+reactivate a retired source to recover an attempt. For a previously
 prepared plan, use its saved expectations; a different selection cannot
 replace it.
 
@@ -142,9 +153,13 @@ retains its own proofs and is solely responsible for physical reclamation.
 Schema 7 adds `observations.zero_signs` on both engines. SQLite can store
 `-0.0` as integer zero, and numeric exports can normalize signs. Bit 0
 preserves negative zero for a value, bit 1 for a target. The original
-columns still hold the readings. A legacy row with no sign evidence and
-a zero can serve graphs and replay but cannot safely be sealed as lossless.
-Do not invent its sign. Existing published chunks are unchanged.
+columns still hold the readings. A retry with the opposite recorded sign
+is a conflict. A legacy row with no sign evidence and a zero can serve
+graphs and replay but cannot safely be sealed as lossless. Omit those rows,
+mark the interval from the first to the last affected instant on that
+channel interrupted, and keep the other provable observations.
+If none remain, there is no archive to publish. Existing published chunks
+are unchanged.
 
 **Do not roll back just the executable.** On both engines, opening the
 Observations store migrates it, even with capture disabled. Once migration

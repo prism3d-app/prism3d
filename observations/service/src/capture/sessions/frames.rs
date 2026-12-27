@@ -7,15 +7,12 @@ mod tests;
 use std::collections::HashSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use prism3d_contracts::observations::measurements_v1::{Observation, TimeRange};
+use prism3d_contracts::observations::measurements_v1::{BindingScope, Observation, TimeRange};
 use uuid::Uuid;
 
 use super::{Attempt, Sealed};
-use crate::{
-    GraphBinding,
-    archive::{
-        ArchiveError, Chunk, ChunkError, ChunkKey, MAX_ENTRIES, MAX_RECORDS, MAX_SPAN, Plan,
-    },
+use crate::archive::{
+    ArchiveError, Chunk, ChunkError, ChunkKey, MAX_ENTRIES, MAX_RECORDS, MAX_SPAN, Plan,
 };
 
 pub(super) fn encode(
@@ -23,7 +20,7 @@ pub(super) fn encode(
     start: DateTime<Utc>,
     end: DateTime<Utc>,
     mut plan: Plan,
-    channels: Vec<(GraphBinding, Vec<Observation>)>,
+    channels: Vec<(BindingScope, Vec<Observation>)>,
 ) -> Result<Sealed, ArchiveError> {
     // The selective-read trial favored short windows for dense prints and
     // fewer independent index entries for sparse dryer evidence.
@@ -32,7 +29,8 @@ pub(super) fn encode(
         Attempt::Drying { .. } => MAX_SPAN,
     };
     let mut chunks = Vec::new();
-    for (binding, rows) in channels {
+    for (scope, rows) in channels {
+        let start = start.max(scope.from);
         let mut seen = HashSet::new();
         if rows.iter().any(|row| !seen.insert(row.id)) {
             return Err(ChunkError::InvalidRecord.into());
@@ -48,7 +46,7 @@ pub(super) fn encode(
             let key = ChunkKey {
                 archive: id,
                 ordinal: u32::try_from(chunks.len())?,
-                binding,
+                binding: scope.into(),
                 range,
             };
             let (chunk, taken) = fit(key, &pending[..count])?;

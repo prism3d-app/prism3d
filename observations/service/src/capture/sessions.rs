@@ -19,6 +19,7 @@ use super::{Recorder, Stream};
 use crate::archive::{
     ArchiveError, Attempt, Chunk, Gap, GapReason, MAX_SPAN, Outcome, Plan, Session,
 };
+use crate::store::selection;
 
 // Bound one selection independently of Storage capacity. The measured
 // long-print fixture uses 431,048 rows. This is not a recording default.
@@ -47,9 +48,9 @@ pub struct Provisional {
 
 struct Channel {
     scope: BindingScope,
-    registration: Arc<ProducerAccess>,
+    registration: Option<Arc<ProducerAccess>>,
     before: Vec<Observation>,
-    loss: Option<GapReason>,
+    loss: Option<Gap>,
 }
 
 /// A complete selection decision, possibly with explicit coverage gaps.
@@ -82,6 +83,8 @@ impl Sealed {
 impl Recorder {
     /// Freeze the requested portion of the pre-event ring before warm-up.
     /// Pass only verified bindings and a stable owner attempt identity.
+    /// After retirement supply the independently verified closed binding;
+    /// the owner will require durable registration and an inactive source.
     ///
     /// # Errors
     /// Rejects duplicate channels, unregistered or out-of-scope bindings,
@@ -109,8 +112,16 @@ impl Recorder {
             if scope.resource != attempt.resource() || !seen.insert(scope.series) {
                 return Err(ArchiveError::Invalid);
             }
-            let stream = self.registered(scope, start)?;
-            let channel = Channel::freeze(stream, scope, prefix, remaining)?;
+            let channel = match self.capture.streams.get(&scope.series) {
+                Some(stream) => Channel::freeze(stream, scope, start, prefix, remaining)?,
+                None if scope.until.is_some() && scope.contains(start) => Channel {
+                    scope,
+                    registration: None,
+                    before: Vec::new(),
+                    loss: None,
+                },
+                None => return Err(ArchiveError::Conflict),
+            };
             remaining -= channel.before.len();
             channels.push(channel);
         }
@@ -122,14 +133,6 @@ impl Recorder {
             policy,
             channels,
         })
-    }
-
-    fn registered(&self, scope: BindingScope, at: DateTime<Utc>) -> Result<&Stream, ArchiveError> {
-        self.capture
-            .streams
-            .get(&scope.series)
-            .filter(|s| scope.contains(at) && s.consumers.iter().any(|c| c.scope == scope))
-            .ok_or(ArchiveError::Conflict)
     }
 
     /// Close a half-open attempt interval after all its inputs have settled.
@@ -160,9 +163,8 @@ impl Recorder {
         let mut scopes = Vec::new();
         let mut remaining = usize::try_from(provisional.policy.max_records.get())?;
         for channel in &provisional.channels {
-            let stream = self.registered(channel.scope, provisional.start)?;
-            channel.check(stream, range, provisional.prefix, &mut gaps)?;
-            scopes.push(channel.scope);
+            let stream = self.capture.streams.get(&channel.scope.series);
+            scopes.push(channel.check(stream, range, &mut gaps)?);
             remaining -= channel.before.len();
         }
         let evidence = self
@@ -182,7 +184,7 @@ impl Recorder {
             }
             let mut selected = channel.before.clone();
             selected.extend(rows);
-            inputs.push((channel.scope.into(), selected));
+            inputs.push((channel.scope, selected));
         }
         let plan = Plan {
             session,
@@ -219,34 +221,31 @@ impl Channel {
     fn freeze(
         stream: &Stream,
         scope: BindingScope,
+        start: DateTime<Utc>,
         prefix: Option<TimeRange>,
         remaining: usize,
     ) -> Result<Self, ArchiveError> {
+        if !scope.contains(start) || !stream.consumers.iter().any(|c| c.scope == scope) {
+            return Err(ArchiveError::Conflict);
+        }
         let mut channel = Self {
             scope,
-            registration: stream.access.clone(),
+            registration: Some(stream.access.clone()),
             before: Vec::new(),
             loss: None,
         };
         let Some(over) = prefix else {
             return Ok(channel);
         };
-        if !scope.covers(over) {
-            return Err(ArchiveError::Invalid);
-        }
-        let from = over.start();
-        channel.loss = if stream.registered_at > from {
-            Some(GapReason::Interrupted)
-        } else if stream.evicted_through.is_some_and(|at| at >= from) {
-            Some(GapReason::Capacity)
-        } else if stream
-            .last_skip(Purpose::PreEvent)
-            .is_some_and(|at| at >= from)
-        {
-            Some(GapReason::Sampled)
-        } else {
-            None
+        let from = over.start().max(scope.from).max(stream.registered_at);
+        let Some(over) = TimeRange::new(from, over.end()) else {
+            return Ok(channel);
         };
+        channel.loss = stream
+            .evictions
+            .loss(over, GapReason::Capacity)
+            .or_else(|| stream.skipped(Purpose::PreEvent, over))
+            .map(|reason| Gap { over, reason });
         channel.before = stream
             .buffer
             .iter()
@@ -263,34 +262,30 @@ impl Channel {
 
     fn check(
         &self,
-        stream: &Stream,
+        stream: Option<&Stream>,
         range: TimeRange,
-        prefix: Option<TimeRange>,
         gaps: &mut Vec<Gap>,
-    ) -> Result<(), ArchiveError> {
-        if !Arc::ptr_eq(&self.registration, &stream.access) || !self.scope.covers(range) {
+    ) -> Result<selection::Channel, ArchiveError> {
+        if !self.scope.covers(range) {
             return Err(ArchiveError::Conflict);
         }
-        if let Some((over, reason)) = prefix.zip(self.loss) {
-            gaps.push(Gap { over, reason });
-        }
-        // A restarted recorder can recover durable rows but not proof of
-        // every skipped delivery before it registered again.
-        if let Some(over) = TimeRange::new(range.start(), stream.registered_at.min(range.end())) {
-            gaps.push(Gap {
-                over,
-                reason: GapReason::Interrupted,
-            });
-        }
-        if stream
-            .last_skip(Purpose::Archive)
-            .is_some_and(|at| at >= range.start())
-        {
-            gaps.push(Gap {
-                over: range,
-                reason: GapReason::Sampled,
-            });
-        }
-        Ok(())
+        let registered_at = match (&self.registration, stream) {
+            (None, None) => None,
+            (Some(original), Some(current)) if Arc::ptr_eq(original, &current.access) => {
+                gaps.extend(self.loss);
+                if let Some(reason) = current.skipped(Purpose::Archive, range) {
+                    gaps.push(Gap {
+                        over: range,
+                        reason,
+                    });
+                }
+                Some(current.registered_at)
+            }
+            _ => return Err(ArchiveError::Conflict),
+        };
+        Ok(selection::Channel {
+            scope: self.scope,
+            registered_at,
+        })
     }
 }

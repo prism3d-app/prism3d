@@ -1,4 +1,5 @@
 use super::*;
+mod coverage;
 use prism3d_contracts::machines::{
     dispatch_v1::MachineBinding,
     print_records_v1::{RecordedPrint, RecordingThreshold},
@@ -243,14 +244,19 @@ async fn restart_selection(db: &Database) {
         .unwrap()
         .unwrap();
     assert_eq!(rows(&sealed), [input(1, 6), input(1, 11)]);
-    assert!(sealed.plan().gaps.contains(&Gap {
-        over: range(3, 5),
-        reason: Loss::Interrupted
-    }));
-    assert!(sealed.plan().gaps.contains(&Gap {
-        over: range(5, 10),
-        reason: Loss::Interrupted
-    }));
+    assert_eq!(
+        sealed.plan().gaps,
+        [
+            Gap {
+                over: range(3, 5),
+                reason: Loss::Interrupted
+            },
+            Gap {
+                over: range(5, 10),
+                reason: Loss::Interrupted
+            },
+        ]
+    );
     db.change("delete from observations where position = 1")
         .await;
     let missing = fresh
@@ -352,6 +358,7 @@ async fn precision(db: &Database) {
         ..input(1, 7)
     };
     capture.submit(&grant, negative).await.unwrap();
+    check_sign_retries(&mut capture, &grant, negative).await;
     let sealed = capture
         .seal(&token, Some(Session::print(job())), Outcome::Failed, at(11))
         .await
@@ -364,8 +371,38 @@ async fn precision(db: &Database) {
         .await;
     let unknown = capture
         .seal(&token, Some(Session::print(job())), Outcome::Failed, at(11))
-        .await;
-    assert!(matches!(unknown, Err(ArchiveError::Invalid)));
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(rows(&unknown), [reading]);
+    assert_eq!(
+        unknown.plan().gaps,
+        [Gap {
+            over: TimeRange::new(at(7), DateTime::from_timestamp(7, 1).unwrap()).unwrap(),
+            reason: Loss::Interrupted,
+        }]
+    );
+}
+
+async fn check_sign_retries(capture: &mut Recorder, grant: &ProducerGrant, original: Observation) {
+    assert_eq!(
+        capture.submit(grant, original).await,
+        Ok(Receipt::Duplicate)
+    );
+    for (value, target) in [(0.0, 0.0), (-0.0, -0.0)] {
+        let changed = Observation {
+            reading: Reading::Available {
+                value: Finite::new(value).unwrap(),
+                target: Finite::new(target),
+                quality: Quality::Measured,
+            },
+            ..original
+        };
+        assert_eq!(
+            capture.submit(grant, changed).await,
+            Err(WriteError::Conflict)
+        );
+    }
 }
 
 fn check_bits(decoded: &[Observation]) {
@@ -491,7 +528,7 @@ both!(
 );
 
 #[tokio::test]
-async fn selection_refuses_ambiguous_channels_and_out_of_scope_prefixes() {
+async fn selection_refuses_ambiguous_channels_and_invalid_prefix_limits() {
     let db = Database::Local(tempfile::tempdir().unwrap());
     let (_, mut capture, admin, grant) = start(&db).await;
     let _opened = begin(&mut capture, &admin, &grant).await;
@@ -500,7 +537,7 @@ async fn selection_refuses_ambiguous_channels_and_out_of_scope_prefixes() {
         let selected = capture.provision(id(84), print(), at(5), &scopes, policy());
         assert!(matches!(selected, Err(ArchiveError::Invalid)));
     }
-    for seconds in [0, 6, 3601] {
+    for seconds in [0, 3601] {
         let policy = ArchivePolicy {
             pre_event: Some(chrono::TimeDelta::seconds(seconds)),
             ..policy()

@@ -44,11 +44,19 @@ fn sign(value: Option<f64>, bit: i32) -> i32 {
 impl Record {
     // Pre-schema-7 zeros are still usable for charts and replay. They
     // cannot establish a bit-exact archive through both database formats.
-    pub(super) fn archive(self, series: Series) -> Option<Observation> {
-        if self.zero_signs.is_none() && (self.value == Some(0.0) || self.target == Some(0.0)) {
-            return None;
-        }
-        self.decode(series)
+    pub(super) fn unknown_sign(&self) -> bool {
+        self.zero_signs.is_none() && (self.value == Some(0.0) || self.target == Some(0.0))
+    }
+
+    pub(super) fn agrees_with_signs(&self, input: Observation) -> bool {
+        let (value, target) = match input.reading {
+            Reading::Unavailable => (None, None),
+            Reading::Available { value, target, .. } => {
+                (Some(value.get()), target.map(Finite::get))
+            }
+        };
+        self.zero_signs
+            .is_none_or(|stored| stored == (sign(value, VALUE) | sign(target, TARGET)))
     }
 
     pub(super) fn decode(self, series: Series) -> Option<Observation> {

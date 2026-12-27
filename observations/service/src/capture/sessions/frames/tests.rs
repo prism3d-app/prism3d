@@ -11,10 +11,12 @@ fn dense(rows: impl Iterator<Item = u128>) -> Result<Sealed, ArchiveError> {
         channel: Uuid::from_u128(5).into(),
         capability: Capability::Power,
     };
-    let binding = GraphBinding {
+    let binding = BindingScope {
         resource: Resource::Place(place),
         revision: Uuid::from_u128(6).into(),
         series,
+        from: DateTime::from_timestamp(0, 0).unwrap(),
+        until: None,
     };
     let plan = Plan {
         session: Session::drying(Uuid::from_u128(7), place),

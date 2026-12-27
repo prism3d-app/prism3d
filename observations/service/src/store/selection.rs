@@ -1,5 +1,6 @@
 //! One policy epoch and one repeatable view for all series in an archive.
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::measurements_v1::{BindingScope, Observation, TimeRange};
 use sea_query::{Expr, ExprTrait, Order, Query};
 use uuid::Uuid;
@@ -7,7 +8,7 @@ use uuid::Uuid;
 use super::{
     Journal, Mode, SOURCES, Store, Transaction, coverage, policy, read,
     record::{EVIDENCE, Record},
-    totals,
+    retention, totals,
 };
 use crate::archive::{ArchiveError, Gap, GapReason};
 
@@ -16,8 +17,15 @@ pub(crate) struct Evidence {
     pub gaps: Vec<Gap>,
 }
 
-async fn verify(tx: &mut Transaction, scope: BindingScope) -> Result<(), ArchiveError> {
-    let series = scope.series;
+pub(crate) struct Channel {
+    pub scope: BindingScope,
+    // No current registration: require a retired source and independent
+    // evidence of the exact historical resource binding.
+    pub registered_at: Option<DateTime<Utc>>,
+}
+
+async fn verify(tx: &mut Transaction, channel: &Channel) -> Result<(), ArchiveError> {
+    let series = channel.scope.series;
     let source = Query::select()
         .column("active")
         .from(SOURCES)
@@ -30,7 +38,16 @@ async fn verify(tx: &mut Transaction, scope: BindingScope) -> Result<(), Archive
             fetch!(*conn, builder, totals(series), fetch_one),
         )
     });
-    if active != Some((true,)) || !journal.complete_through(journal.tail) {
+    if active != Some((channel.registered_at.is_some(),)) || !journal.complete_through(journal.tail)
+    {
+        return Err(ArchiveError::Conflict);
+    }
+    if channel.registered_at.is_none()
+        && !matches!(
+            retention::registration(tx, channel.scope.into()).await?,
+            Some((true, _, _))
+        )
+    {
         return Err(ArchiveError::Conflict);
     }
     Ok(())
@@ -66,16 +83,71 @@ async fn selected(
         rows.truncate(*remaining);
     }
     *remaining -= rows.len();
-    rows.into_iter()
-        .map(|r| r.archive(scope.series).ok_or(ArchiveError::Invalid))
-        .collect()
+    let mut selected = Vec::with_capacity(rows.len());
+    // Bound gap metadata even if a legacy channel is mostly zero. Late
+    // arrivals mean the affected interval is not necessarily a prefix.
+    let mut uncertain = None;
+    for row in rows {
+        let unknown = row.unknown_sign();
+        let input = row.decode(scope.series).ok_or(ArchiveError::Invalid)?;
+        if unknown {
+            let start = input.observed_at;
+            let end = start
+                .checked_add_signed(chrono::TimeDelta::nanoseconds(1))
+                .unwrap_or(range.end());
+            let end = std::cmp::min(end, range.end());
+            uncertain = Some(match uncertain {
+                None => (start, end),
+                Some((from, until)) => (std::cmp::min(from, start), std::cmp::max(until, end)),
+            });
+        } else {
+            selected.push(input);
+        }
+    }
+    if let Some((from, until)) = uncertain {
+        gaps.push(Gap {
+            over: TimeRange::new(from, until).ok_or(ArchiveError::Invalid)?,
+            reason: GapReason::Interrupted,
+        });
+    }
+    Ok(selected)
+}
+
+async fn controls(
+    tx: &mut Transaction,
+    channel: &Channel,
+    span: TimeRange,
+    purpose: &'static str,
+    gaps: &mut Vec<Gap>,
+) -> Result<(), ArchiveError> {
+    // Before this registration the recorder has no sampling proof. In
+    // particular a restart boundary stores false even if policy was on.
+    let current = channel.registered_at.unwrap_or(span.end());
+    let from = std::cmp::max(current, channel.scope.from);
+    if let Some(over) = TimeRange::new(span.start(), std::cmp::min(from, span.end())) {
+        gaps.push(Gap {
+            over,
+            reason: GapReason::Interrupted,
+        });
+    }
+    let Some(over) = TimeRange::new(std::cmp::max(from, span.start()), span.end()) else {
+        return Ok(());
+    };
+    let off = coverage::intervals(tx, channel.scope, over, purpose)
+        .await?
+        .ok_or(ArchiveError::Invalid)?;
+    gaps.extend(off.into_iter().map(|gap| Gap {
+        over: gap.over,
+        reason: GapReason::Disabled,
+    }));
+    Ok(())
 }
 
 impl Store {
     pub(crate) async fn archive_inputs(
         &self,
         epoch: policy::Epoch,
-        scopes: &[BindingScope],
+        channels: &[Channel],
         range: TimeRange,
         prefix: Option<TimeRange>,
         mut remaining: usize,
@@ -86,19 +158,13 @@ impl Store {
         }
         let mut rows = Vec::new();
         let mut gaps = Vec::new();
-        for &scope in scopes {
-            verify(&mut tx, scope).await?;
-            let pre = prefix.map(|over| ("pre_event", over));
-            for (purpose, over) in pre.into_iter().chain([("archive", range)]) {
-                let off = coverage::intervals(&mut tx, scope, over, purpose)
-                    .await?
-                    .ok_or(ArchiveError::Invalid)?;
-                gaps.extend(off.into_iter().map(|gap| Gap {
-                    over: gap.over,
-                    reason: GapReason::Disabled,
-                }));
+        for channel in channels {
+            verify(&mut tx, channel).await?;
+            if let Some(over) = prefix {
+                controls(&mut tx, channel, over, "pre_event", &mut gaps).await?;
             }
-            rows.push(selected(&mut tx, scope, range, &mut remaining, &mut gaps).await?);
+            controls(&mut tx, channel, range, "archive", &mut gaps).await?;
+            rows.push(selected(&mut tx, channel.scope, range, &mut remaining, &mut gaps).await?);
         }
         tx.commit().await?;
         Ok(Evidence { rows, gaps })
