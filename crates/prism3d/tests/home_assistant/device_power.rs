@@ -44,11 +44,17 @@ use conformance::target;
 use peer::{Fault, Peer};
 
 async fn next_report(reports: &mut tokio::sync::watch::Receiver<Option<Refresh>>) -> Refresh {
-    timeout(Duration::from_secs(10), reports.changed())
-        .await
-        .unwrap()
-        .unwrap();
-    reports.borrow_and_update().clone().unwrap()
+    timeout(Duration::from_secs(10), async {
+        loop {
+            reports.changed().await.unwrap();
+            let report = reports.borrow_and_update().clone().unwrap();
+            if report.pending.is_empty() {
+                break report;
+            }
+        }
+    })
+    .await
+    .unwrap()
 }
 
 // The shared wire fixture starts with a report predating every assignment.

@@ -1,22 +1,29 @@
 //! One release-owned refresh loop per configured connection. Discovery,
 //! Machines controls and history publication share the same live adapter.
 
-use std::{collections::HashMap, sync::Arc, time::Duration};
+mod publication;
+
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration,
+};
 
 use prism3d_contracts::{
     host::devices_v1::{
         Authority, BindingOwner, Capability, DeviceError, DeviceGrant, Devices, Endpoint, Provider,
-        Sample, bind_device_host, bind_devices, publish,
+        Sample, bind_device_host, bind_devices,
     },
     observations::measurements_v1::{
-        MeasurementWriter, ProducerAccess, ProducerGrant, ResourceOwner, WriteOutcome,
-        bind_producer,
+        MeasurementWriter, ProducerAccess, ResourceOwner, WriteOutcome, bind_producer,
     },
 };
-use tokio::{sync::watch, task::JoinHandle, time::Instant};
+use tokio::{sync::watch, task::JoinHandle};
 
+use self::publication::Destination;
 use crate::{LocalHomeAssistant, tasmota::Tasmota};
 
+#[derive(Clone)]
 enum Source {
     HomeAssistant(Arc<LocalHomeAssistant>),
     Tasmota(Arc<Tasmota>, Arc<dyn Authority>),
@@ -72,12 +79,6 @@ impl Source {
             }
         }
     }
-}
-
-struct Destination {
-    writer: Box<dyn MeasurementWriter>,
-    grant: ProducerGrant,
-    accepted: Option<Sample>,
 }
 
 /// The release chooses the source and selected series, not a request or a
@@ -147,11 +148,7 @@ impl PowerRefresh {
         let series = endpoint.series().ok_or(DeviceError::Unsupported)?;
         self.selected.entry(endpoint).or_insert_with(|| {
             let (grant, access) = bind_producer(series);
-            Destination {
-                writer: Box::new(writer(access)),
-                grant,
-                accepted: None,
-            }
+            Destination::new(grant, writer(access))
         });
         Ok(())
     }
@@ -162,60 +159,13 @@ impl PowerRefresh {
         self.selected.remove(&endpoint);
     }
 
-    async fn refresh(&mut self) -> Refresh {
-        let mut writes = HashMap::new();
-        let Batch { status, samples } = match self.source.poll().await {
-            Ok(batch) => batch,
-            Err(error) => {
-                return Refresh {
-                    status: Err(error),
-                    writes,
-                };
-            }
-        };
-        for sample in samples {
-            let endpoint = sample.target().endpoint;
-            let Some(destination) = self.selected.get_mut(&endpoint) else {
-                continue;
-            };
-            if destination.accepted == Some(sample) {
-                continue;
-            }
-            // Recheck the exact source revision under its writer fence.
-            // One failed channel must not suppress another channel's outage.
-            let result = publish(
-                self.source.provider(),
-                sample,
-                destination.writer.as_ref(),
-                &destination.grant,
-            )
-            .await;
-            if result.is_ok() {
-                destination.accepted = Some(sample);
-            }
-            writes.insert(endpoint, result);
-        }
-        Refresh { status, writes }
-    }
-
     /// Start immediately. Changes and reconnect hints coalesce during a poll.
     /// The loop never overlaps polls or replays missed ticks in a burst.
     #[must_use]
-    pub fn start(mut self) -> PowerMonitor {
-        let (wake, mut changes) = watch::channel(());
+    pub fn start(self) -> PowerMonitor {
+        let (wake, changes) = watch::channel(());
         let (reports, latest) = watch::channel(None);
-        let task = tokio::spawn(async move {
-            while changes.has_changed().is_ok() {
-                changes.borrow_and_update();
-                let next = Instant::now() + self.source.cadence();
-                reports.send_replace(Some(self.refresh().await));
-                tokio::select! {
-                    () = tokio::time::sleep_until(next) => (),
-                    _ = changes.changed() => (),
-                }
-            }
-            self
-        });
+        let task = tokio::spawn(self.run(changes, reports));
         PowerMonitor { task, wake, latest }
     }
 }
@@ -225,13 +175,15 @@ impl PowerRefresh {
 #[derive(Clone, Debug)]
 pub struct Refresh {
     pub status: Result<Connection, DeviceError>,
+    /// Channels with an in-flight write. Health is visible before they finish.
+    pub pending: HashSet<Endpoint>,
     pub writes: HashMap<Endpoint, Result<WriteOutcome, DeviceError>>,
 }
 
 /// Dropping the last sender requests shutdown without cancelling a pending
 /// submission. Join it before replacing the connection or selected series.
 pub struct PowerMonitor {
-    task: JoinHandle<PowerRefresh>,
+    task: JoinHandle<Result<PowerRefresh, tokio::task::JoinError>>,
     wake: watch::Sender<()>,
     latest: watch::Receiver<Option<Refresh>>,
 }
@@ -254,6 +206,6 @@ impl PowerMonitor {
     /// Reports an interrupted worker rather than claiming a clean shutdown.
     pub async fn shutdown(self) -> Result<PowerRefresh, tokio::task::JoinError> {
         drop(self.wake);
-        self.task.await
+        self.task.await?
     }
 }

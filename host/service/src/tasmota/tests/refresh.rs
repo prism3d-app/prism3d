@@ -14,8 +14,20 @@ use crate::power::{Connection as Health, PowerRefresh, Refresh};
 #[derive(Default)]
 struct Journal {
     inputs: StdMutex<Vec<Observation>>,
+    refused: StdMutex<Option<Observation>>,
     entered: Notify,
     resume: Notify,
+}
+
+impl Journal {
+    fn refuse_first(&self, input: Observation) -> Result<(), WriteError> {
+        let mut refused = self.refused.lock().unwrap();
+        if refused.is_none() {
+            *refused = Some(input);
+            return Err(WriteError::Unavailable);
+        }
+        Ok(())
+    }
 }
 
 struct Writer {
@@ -28,6 +40,7 @@ enum Behavior {
     Commit,
     Pause,
     Fail,
+    RefuseFirst,
 }
 
 impl MeasurementWriter for Writer {
@@ -44,6 +57,7 @@ impl MeasurementWriter for Writer {
                     self.journal.resume.notified().await;
                 }
                 Behavior::Fail => return Err(WriteError::Unavailable),
+                Behavior::RefuseFirst => self.journal.refuse_first(input)?,
                 Behavior::Commit => (),
             }
             self.journal.inputs.lock().unwrap().push(input);
@@ -53,11 +67,17 @@ impl MeasurementWriter for Writer {
 }
 
 async fn next(reports: &mut tokio::sync::watch::Receiver<Option<Refresh>>) -> Refresh {
-    timeout(Duration::from_secs(5), reports.changed())
-        .await
-        .unwrap()
-        .unwrap();
-    reports.borrow_and_update().clone().unwrap()
+    timeout(Duration::from_secs(5), async {
+        loop {
+            reports.changed().await.unwrap();
+            let report = reports.borrow_and_update().clone().unwrap();
+            if report.pending.is_empty() {
+                break report;
+            }
+        }
+    })
+    .await
+    .unwrap()
 }
 
 #[tokio::test]
@@ -155,6 +175,106 @@ async fn a_failed_watts_writer_does_not_suppress_energy_or_change_live_state() {
 }
 
 #[tokio::test]
+async fn refused_outage_precedes_recovery_with_its_original_identity() {
+    let plug = Plug::meter().await;
+    plug.peer.lock().unwrap().status = Value::Null;
+    let (mut refresh, _) =
+        PowerRefresh::tasmota(plug.adapter, Arc::new(handoff::Fences::default()));
+    let meter = target(Capability::Power).endpoint;
+    let journal = Arc::new(Journal::default());
+    refresh
+        .capture(meter, |access| Writer {
+            access,
+            journal: journal.clone(),
+            behavior: Behavior::RefuseFirst,
+        })
+        .unwrap();
+    let monitor = refresh.start();
+    let mut reports = monitor.reports();
+    let refused = next(&mut reports).await;
+    assert_eq!(
+        refused.writes[&meter],
+        Err(DeviceError::Submission(WriteError::Unavailable))
+    );
+    let original = journal.refused.lock().unwrap().unwrap();
+    assert_eq!(original.reading, Reading::Unavailable);
+    assert_eq!(original.observed_at, at(21));
+    plug.peer.lock().unwrap().status = report(17.0);
+    plug.time.store(26, Ordering::SeqCst);
+    monitor.changed();
+    let recovered = next(&mut reports).await;
+    assert_eq!(recovered.status, Ok(Health::Connected));
+    monitor.shutdown().await.unwrap();
+    let inputs = journal.inputs.lock().unwrap();
+    assert_eq!(inputs.len(), 2);
+    assert_eq!(inputs[0], original);
+    assert_eq!(inputs[1].observed_at, at(26));
+    assert_ne!(inputs[1].id, original.id);
+    assert!(plug.peer.lock().unwrap().sent.is_empty());
+}
+
+#[tokio::test]
+async fn a_long_backlog_keeps_the_first_outage_before_the_latest_recovery() {
+    let plug = Plug::meter().await;
+    let (mut refresh, _) =
+        PowerRefresh::tasmota(plug.adapter, Arc::new(handoff::Fences::default()));
+    let meter = target(Capability::Power).endpoint;
+    let journal = Arc::new(Journal::default());
+    refresh
+        .capture(meter, |access| Writer {
+            access,
+            journal: journal.clone(),
+            behavior: Behavior::Pause,
+        })
+        .unwrap();
+    let monitor = refresh.start();
+    let mut reports = monitor.reports();
+    timeout(Duration::from_secs(5), journal.entered.notified())
+        .await
+        .unwrap();
+    reports.borrow_and_update();
+    // Keep the first submission at t=21 in flight past the 64-slot bound.
+    for second in 22..=85 {
+        plug.peer.lock().unwrap().status = if second == 24 {
+            Value::Null
+        } else {
+            report(17.0)
+        };
+        plug.time.store(second, Ordering::SeqCst);
+        monitor.changed();
+        timeout(Duration::from_secs(5), reports.changed())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(
+            reports
+                .borrow_and_update()
+                .as_ref()
+                .unwrap()
+                .pending
+                .contains(&meter)
+        );
+    }
+    for _ in 0..2 {
+        journal.resume.notify_one();
+        timeout(Duration::from_secs(5), journal.entered.notified())
+            .await
+            .unwrap();
+    }
+    journal.resume.notify_one();
+    timeout(Duration::from_secs(5), monitor.shutdown())
+        .await
+        .unwrap()
+        .unwrap();
+    let inputs = journal.inputs.lock().unwrap();
+    assert_eq!(inputs.len(), 3);
+    assert_eq!(inputs[0].observed_at, at(21));
+    assert_eq!(inputs[1].observed_at, at(24));
+    assert_eq!(inputs[1].reading, Reading::Unavailable);
+    assert_eq!(inputs[2].observed_at, at(85));
+}
+
+#[tokio::test]
 async fn shutdown_drains_the_write_and_a_replacement_cannot_use_the_retired_grant() {
     let plug = Plug::meter().await;
     let (mut refresh, adapter) =
@@ -175,7 +295,8 @@ async fn shutdown_drains_the_write_and_a_replacement_cannot_use_the_retired_gran
     let shutdown = monitor.shutdown();
     tokio::pin!(shutdown);
     assert!(futures_util::poll!(&mut shutdown).is_pending());
-    assert!(adapter.state.try_lock().is_err());
+    assert!(adapter.revision.try_write().is_err());
+    assert!(adapter.state.try_lock().is_ok());
     journal.resume.notify_one();
     let refresh = shutdown.await.unwrap();
     assert_eq!(journal.inputs.lock().unwrap().len(), 1);
@@ -200,4 +321,68 @@ async fn shutdown_drains_the_write_and_a_replacement_cannot_use_the_retired_gran
     monitor.shutdown().await.unwrap();
     assert_eq!(journal.inputs.lock().unwrap().len(), 1);
     assert!(plug.peer.lock().unwrap().sent.is_empty());
+}
+
+#[tokio::test]
+async fn paused_history_does_not_block_live_polls_or_another_channel() {
+    let plug = Plug::meter().await;
+    plug.peer.lock().unwrap().status["StatusSNS"]["ENERGY"]["Total"] = json!(3.5);
+    let (mut refresh, adapter) =
+        PowerRefresh::tasmota(plug.adapter, Arc::new(handoff::Fences::default()));
+    let power = target(Capability::Power).endpoint;
+    let energy = target(Capability::Energy).endpoint;
+    let journal = Arc::new(Journal::default());
+    for (channel, behavior) in [(power, Behavior::Pause), (energy, Behavior::Commit)] {
+        refresh
+            .capture(channel, |access| Writer {
+                access,
+                journal: journal.clone(),
+                behavior,
+            })
+            .unwrap();
+    }
+    let monitor = refresh.start();
+    let mut reports = monitor.reports();
+    timeout(Duration::from_secs(5), journal.entered.notified())
+        .await
+        .unwrap();
+    let ready = |report: &Option<Refresh>| {
+        report.as_ref().is_some_and(|r| {
+            r.pending.contains(&power)
+                && r.writes.get(&energy) == Some(&Ok(WriteOutcome::Committed))
+        })
+    };
+    let first = timeout(Duration::from_secs(5), reports.wait_for(ready))
+        .await
+        .unwrap()
+        .unwrap()
+        .clone()
+        .unwrap();
+    assert_eq!(first.status, Ok(Health::Connected));
+    assert!(adapter.revision.try_write().is_err());
+    plug.peer.lock().unwrap().status = Value::Null;
+    plug.time.store(26, Ordering::SeqCst);
+    monitor.changed();
+    let offline = timeout(
+        Duration::from_secs(5),
+        reports
+            .wait_for(|r| ready(r) && r.as_ref().unwrap().status == Err(DeviceError::Unavailable)),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .clone()
+    .unwrap();
+    assert!(offline.pending.contains(&power));
+    assert_eq!(journal.inputs.lock().unwrap().len(), 2);
+    let live = adapter.hold(power).await.unwrap().latest().unwrap();
+    assert_eq!(live.freshness(at(26)), Freshness::Unavailable);
+    journal.resume.notify_one();
+    timeout(Duration::from_secs(5), journal.entered.notified())
+        .await
+        .unwrap();
+    journal.resume.notify_one();
+    monitor.shutdown().await.unwrap();
+    assert_eq!(journal.inputs.lock().unwrap().len(), 4);
+    assert!(adapter.revision.try_write().is_ok());
 }

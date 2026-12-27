@@ -107,9 +107,23 @@ to read history, and a switch cannot be selected for publication.
 seconds for Core or five seconds for a direct plug. Notify `changed` after
 a configuration commit or reconnect. Hints coalesce, and polls never overlap.
 The latest `reports()` value distinguishes an unconfigured source from a
-failed probe. Inspect write results separately: an outage may commit even
-when the probe failed. An unchanged, already accepted Core report is not
-resubmitted. Observations remains responsible for durable deduplication.
+failed probe. It reports health immediately, then updates `pending` and
+`writes` as channels finish independently. A pending write retains its source
+revision, not the live slot lock. Core polls and publishers can share an
+active configuration transaction for the exact same version, never a caller’s
+permission transaction. Tasmota holds a shared lock against replacement.
+
+An outage can commit even when a probe fails. A transient source or writer
+failure keeps the input at the front of that channel’s queue. The next poll
+retries it with the original identity, timestamp and target before recording
+recovery. Recheck the source and generation on every attempt. Never retry
+switch commands. An unchanged, already accepted Core report is not resubmitted.
+Observations remains responsible for durable deduplication.
+
+Each queue holds up to 64 inputs in memory, including any in-flight write.
+At capacity, retain the head, the earliest intervening outage and the newest
+report rather than claiming continuous availability. This can lose intermediate
+readings; it is not a durable journal across process restarts.
 
 Always await `shutdown` before replacing the worker. It drains publication
 under the source fence and returns the owner for reconfiguration. Call

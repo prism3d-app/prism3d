@@ -1,6 +1,72 @@
-use prism3d_contracts::observations::measurements_v1::WriteError;
+use prism3d_contracts::observations::measurements_v1::{
+    MeasurementWriter, ProducerGrant, WriteError,
+};
 
 use super::*;
+
+struct FirstRefusal<W> {
+    writer: W,
+    attempts: Arc<std::sync::Mutex<Vec<Observation>>>,
+}
+
+impl<W: MeasurementWriter> MeasurementWriter for FirstRefusal<W> {
+    fn submit<'a>(
+        &'a self,
+        grant: &'a ProducerGrant,
+        input: Observation,
+    ) -> Pin<Box<dyn Future<Output = Result<WriteOutcome, WriteError>> + Send + 'a>> {
+        Box::pin(async move {
+            let first = {
+                let mut attempts = self.attempts.lock().unwrap();
+                attempts.push(input);
+                attempts.len() == 1
+            };
+            if first {
+                return Err(WriteError::Unavailable);
+            }
+            self.writer.submit(grant, input).await
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_refused_core_report_retries_unchanged_and_stops_after_commit() {
+    let mut w = Workshop::new(Capability::Power).await;
+    let row = w.bind(Capability::Power).await;
+    let (_dir, store) = owner(row).await;
+    let (issuer, access) = bind_reader(ResourceOwner::Machines);
+    w.power = w.power.with_history(issuer, Arc::new(store.reader(access)));
+    let attempts = Arc::new(std::sync::Mutex::new(Vec::new()));
+    w.refresh
+        .capture(row.endpoint, |access| FirstRefusal {
+            writer: store.writer(access),
+            attempts: attempts.clone(),
+        })
+        .unwrap();
+    let monitor = w.refresh.start();
+    let mut reports = monitor.reports();
+    let first = next_report(&mut reports).await;
+    assert_eq!(
+        first.writes[&row.endpoint],
+        Err(DeviceError::Submission(WriteError::Unavailable))
+    );
+    let original = attempts.lock().unwrap()[0];
+    assert_eq!(original.observed_at, row.from);
+    w.second.store(120, Ordering::SeqCst);
+    monitor.changed();
+    let retry = next_report(&mut reports).await;
+    assert_eq!(retry.writes[&row.endpoint], Ok(WriteOutcome::Committed));
+    monitor.changed();
+    assert!(next_report(&mut reports).await.writes.is_empty());
+    monitor.shutdown().await.unwrap();
+    assert_eq!(*attempts.lock().unwrap(), [original, original]);
+    let graph = w
+        .power
+        .history(&w.admin, row.key(), interval(row), BUDGET)
+        .await
+        .unwrap();
+    assert_eq!(graph.points, [HistoryPoint::Sample(original)]);
+}
 
 #[tokio::test]
 async fn rotating_during_a_poll_discards_the_response_and_requires_new_evidence() {

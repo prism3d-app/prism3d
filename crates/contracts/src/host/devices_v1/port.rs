@@ -58,7 +58,7 @@ pub trait Provider: Send + Sync {
 }
 
 /// Owned source fence shared with replacement, removal and credential rotation.
-pub trait SourceHold: Send {
+pub trait SourceHold: Send + 'static {
     /// Current source and generation, not the cached discovery response.
     fn catalog(&self) -> &Catalog;
 
@@ -67,6 +67,12 @@ pub trait SourceHold: Send {
 
     /// Read-time clock for freshness, not the timestamp of the last report.
     fn now(&self) -> DateTime<Utc>;
+
+    /// Keep the verified configuration fixed through a measurement commit.
+    /// Adapters may release live slots, never the replacement/rotation fence.
+    fn into_publication(self: Box<Self>) -> Box<dyn Send> {
+        Box::new(self)
+    }
 
     /// Immediately reverify current authenticated device ownership, exact
     /// switch and freshness before one bounded send. No retries. Retain
@@ -179,14 +185,11 @@ pub fn bind_devices(
     provider: Arc<dyn Provider>,
     bindings: Arc<dyn BindingOwner>,
 ) -> (DeviceGrant, Devices) {
-    bind_device_host(
-        owner,
-        Arc::new(Independent {
-            authority,
-            provider,
-        }),
-        bindings,
-    )
+    let host = Independent {
+        authority,
+        provider,
+    };
+    bind_device_host(owner, Arc::new(host), bindings)
 }
 
 /// Bind a connection that verifies authority and source in one session.

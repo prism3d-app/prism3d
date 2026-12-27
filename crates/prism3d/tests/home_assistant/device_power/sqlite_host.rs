@@ -1,7 +1,14 @@
 //! Real SQLite Host and independent Machines store, with a loopback Core.
 use super::*;
+use prism3d_contracts::{
+    host::devices_v1::Provider,
+    observations::measurements_v1::{
+        MeasurementWriter, Observation, ProducerAccess, ProducerGrant, WriteError, WriteOutcome,
+    },
+};
 use prism3d_identity::cookie::{Session, Way};
 use test_support::HostDatabase;
+use tokio::sync::Notify;
 
 // Keep the signed cookie valid at ingress while testing the device margin
 // against a fixed instant, independent of the Core observation clock.
@@ -109,6 +116,105 @@ impl Local {
             .change(|core| core.states[0]["last_reported"] = json!(row.from));
         self.adapter.provider().refresh().await.unwrap();
         row
+    }
+}
+
+#[tokio::test]
+async fn sqlite_poll_can_refresh_during_publication_but_rotation_stays_locked() {
+    let mut local = Local::start(Capability::Power).await;
+    let admin = local.caller(3600).await;
+    let row = local.bind(&admin, Capability::Power).await;
+    let pause = Arc::new(Pause::default());
+    local
+        .refresh
+        .capture(row.endpoint, |access| PausedWriter {
+            access,
+            pause: pause.clone(),
+        })
+        .unwrap();
+    let monitor = local.refresh.start();
+    let mut reports = monitor.reports();
+    timeout(Duration::from_secs(5), pause.started.notified())
+        .await
+        .unwrap();
+    let mut writer = local.db.pool.sqlite().unwrap().acquire().await.unwrap();
+    sqlx::query("pragma busy_timeout=0")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    let rotate = || {
+        sqlx::query("update home_assistant_connection set revision=$1").bind(Uuid::from_u128(77))
+    };
+    let error = rotate().execute(&mut *writer).await.unwrap_err();
+    assert_eq!(error.as_database_error().unwrap().code().unwrap(), "5");
+
+    local.peer.change(|core| core.fault = Fault::Disconnect);
+    local.second.store(125, Ordering::SeqCst);
+    monitor.changed();
+    let status = timeout(
+        Duration::from_secs(5),
+        reports.wait_for(|r| {
+            r.as_ref()
+                .is_some_and(|r| r.status == Err(DeviceError::Unavailable))
+        }),
+    )
+    .await
+    .unwrap()
+    .unwrap()
+    .clone()
+    .unwrap();
+    assert!(status.pending.contains(&row.endpoint));
+    let slot = local
+        .adapter
+        .provider()
+        .hold(row.endpoint)
+        .await
+        .unwrap()
+        .latest()
+        .unwrap();
+    assert_eq!(slot.observed_at(), conformance::at(125));
+    assert_eq!(slot.freshness(conformance::at(125)), Freshness::Unavailable);
+    pause.resume.notify_one();
+    monitor.shutdown().await.unwrap();
+    sqlx::query("pragma busy_timeout=5000")
+        .execute(&mut *writer)
+        .await
+        .unwrap();
+    assert_eq!(
+        rotate()
+            .execute(&mut *writer)
+            .await
+            .unwrap()
+            .rows_affected(),
+        1
+    );
+}
+
+#[derive(Default)]
+struct Pause {
+    started: Notify,
+    resume: Notify,
+}
+
+struct PausedWriter {
+    access: ProducerAccess,
+    pause: Arc<Pause>,
+}
+
+impl MeasurementWriter for PausedWriter {
+    fn submit<'a>(
+        &'a self,
+        grant: &'a ProducerGrant,
+        input: Observation,
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<WriteOutcome, WriteError>> + Send + 'a>> {
+        Box::pin(async move {
+            self.access.authorize(grant, input.series)?;
+            if input.reading != Reading::Unavailable {
+                self.pause.started.notify_one();
+                self.pause.resume.notified().await;
+            }
+            Ok(WriteOutcome::Committed)
+        })
     }
 }
 

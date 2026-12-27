@@ -1,6 +1,7 @@
 //! Host-side, release-wired capability adapter. Discovery and refresh are
 //! serialized, but no source transaction spans an outside discovery request.
 
+mod fence;
 mod readings;
 #[cfg(test)]
 mod tests;
@@ -25,7 +26,7 @@ use tokio::{
     time::{Instant, timeout, timeout_at},
 };
 
-use self::readings::Live;
+use self::{fence::Reservation, readings::Live};
 use crate::{
     client::{
         self,
@@ -55,6 +56,7 @@ pub struct HomeAssistantDevices {
     generation: SourceGeneration,
     clock: Clock,
     probe: Mutex<()>,
+    reservation: Mutex<std::sync::Weak<Reservation>>,
     live: Arc<Mutex<Live>>,
 }
 
@@ -76,6 +78,7 @@ impl HomeAssistantDevices {
             generation,
             clock: Arc::new(Utc::now),
             probe: Mutex::new(()),
+            reservation: Mutex::default(),
             live: Arc::default(),
         }
     }
@@ -106,22 +109,6 @@ impl HomeAssistantDevices {
             source_id,
             revision,
         }))
-    }
-
-    async fn fence(&self, saved: &SavedConnection) -> Result<Fence, DeviceError> {
-        let mut tx = self.pool.begin_fence().await.map_err(database)?;
-        if store::current_source(&mut tx, saved.revision)
-            .await
-            .map_err(database)?
-            != Some(saved.source_id)
-        {
-            return Err(DeviceError::SourceChanged);
-        }
-        let live = self.live.clone().lock_owned().await;
-        Ok(Fence {
-            _transaction: tx,
-            live,
-        })
     }
 
     /// Poll from the Host refresh owner, including after disconnect. This
@@ -183,7 +170,7 @@ impl HomeAssistantDevices {
                 .map_err(database)?
                 .ok_or(DeviceError::SourceChanged)?;
             let fence = Fence {
-                _transaction: tx,
+                reservation: Reservation::new(&saved, tx),
                 live: self.live.clone().lock_owned().await,
             };
             self.held(endpoint, saved, fence)
@@ -256,7 +243,7 @@ impl Provider for HomeAssistantDevices {
 }
 
 struct Fence {
-    _transaction: Transaction<'static>,
+    reservation: Arc<Reservation>,
     live: OwnedMutexGuard<Live>,
 }
 
@@ -336,6 +323,10 @@ impl Held {
 }
 
 impl SourceHold for Held {
+    fn into_publication(self: Box<Self>) -> Box<dyn Send> {
+        Box::new(self.fence.reservation)
+    }
+
     fn catalog(&self) -> &Catalog {
         &self.catalog
     }
