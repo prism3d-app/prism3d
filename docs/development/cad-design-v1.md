@@ -2,7 +2,7 @@
 
 How a CAD design is saved, how it changes, and what the engine must provide, for [#1208](https://github.com/prism3d-app/prism3d/issues/1208). [ADR 0033](../adr/0033-browser-cad.md) holds the decisions behind it.
 
-The design, formulas, commands and undo are built, in `apps/cad/web/src/design/`. The package, the engine and the app are not.
+Built so far, in `apps/cad/web/src/`: the design, formulas, commands and undo in `design/`, and the `.cad` file in `package/`. The engine and the app are not.
 
 Three parts stay separate:
 
@@ -17,12 +17,38 @@ A design is one `.cad` file, a ZIP package. Projects stores it as a `source` fil
 | Path | Content |
 | --- | --- |
 | `design.json` | The design |
-| `result.json` and `result/` | The last good result: a mesh for each body, and the SHA-256 of the `design.json` it came from |
+| `result.json` | The last good result: its bodies, and the SHA-256 of the `design.json` it came from |
+| `result/<sha256>` | The mesh of one or more of those bodies |
 | `files/<sha256>` | Files the design needs to rebuild elsewhere: an imported model, a font or an SVG |
 
 The result lets Library and the slicer show and use a design without starting the engine. It can be rebuilt, so it is never the source of a value. If its digest does not match `design.json`, for example because the newest step fails, say that the result is older than the design.
 
-Treat every file as untrusted. Check the package, each path, each digest and the whole of `design.json` before using any of it. Refuse a file that is damaged, too large, or expands past the limit, and say why. Set the limits with the reader, and test them. Never run or fetch anything a design names.
+Treat every file as untrusted. Check the package, each path, each digest and the whole of `design.json` before using any of it. Refuse a file that is damaged, too large, or expands past the limit, and say why. Never run or fetch anything a design names.
+
+| Limit | Size |
+| --- | --- |
+| The file, and everything in it once expanded | 512 MiB |
+| `design.json` | 32 MiB |
+| `result.json` | 4 MiB |
+| Files in the package | 11,002: the two above, 10,000 meshes and 1,000 others |
+
+A package holds nothing else. Any other path, a path listed twice, a wrong checksum or a file that does not match the digest it is named after makes it damaged. A package that breaks a limit cannot be saved either.
+
+A result that cannot be read is left out and the design still opens, because the result can be built again and the design may be the only copy.
+
+Do not use the browser's own SHA-256 or `crypto.randomUUID` here. Browsers offer them only over HTTPS, and many home networks open Prism3D over plain HTTP.
+
+### `result.json`
+
+```json
+{
+  "version": 1,
+  "design": "<sha256 of design.json>",
+  "bodies": [{ "id": "s_52de/1", "points": 8, "triangles": 12, "mesh": "<sha256>" }]
+}
+```
+
+A mesh is its points and then its triangles, with no header. A point is x, y and z in millimetres, as 32-bit floats. A triangle is the numbers of its three points, counted from 0, as 32-bit whole numbers. Both are stored smallest byte first.
 
 ### `design.json`
 

@@ -1,0 +1,9 @@
+{
+  "name": "@prism3d/cad",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/hashes": "2.5.1",
+    "@zip.js/zip.js": "2.27.0"
+  }
+}
