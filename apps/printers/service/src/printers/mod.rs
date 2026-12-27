@@ -14,6 +14,7 @@ mod hardware;
 mod history;
 mod http;
 mod inputs;
+pub(crate) mod job_alerts;
 mod job_records;
 mod jobs;
 mod materials;

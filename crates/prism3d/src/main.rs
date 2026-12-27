@@ -5,8 +5,10 @@ use std::time::Duration;
 
 use printer_service::{Equipment, Runtime, database::Pool};
 use prism3d::AppState;
+use prism3d_contracts::host::notifications_v1::{Caller, bind};
 use prism3d_host::{
     BundleConfig, HostDatabaseConfig, LocalIdentity, StartupError, WorkshopProfile,
+    notifications::Delivery,
 };
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
@@ -96,7 +98,8 @@ async fn run() -> Result<(), RunError> {
     let host_key =
         prism3d_host::checked_settings_key(&host_pool, config.settings_key.clone(), replace)
             .await
-            .map_err(|error| format!("checking the Host settings key failed: {error}"))?;
+            .map_err(|error| format!("checking the Host settings key failed: {error}"))?
+            .map(Arc::new);
     let machines_key = prism3d::checked_settings_key(&machines, config.settings_key, replace)
         .await
         .map_err(|error| format!("checking the Machines settings key failed: {error}"))?;
@@ -124,16 +127,16 @@ async fn run() -> Result<(), RunError> {
         host.pool.sqlite().or_else(|| machines.sqlite()),
     )
     .await;
-    let printer = initialize_printers(&machines, &host, &identity, clips.as_ref()).await?;
+    let (grant, access) = bind(Caller::Machines);
+    let alerts = Delivery::new(host.pool.clone(), access, host_key.clone(), None);
+    let printer = initialize_printers(&machines, &host, &identity, clips.as_ref())
+        .await?
+        .with_job_alerts(Box::new(alerts), grant);
     let (filament_routes, home_assistant) =
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
             .await?;
-    let settings = prism3d_host::settings_routes(
-        &host,
-        host_key.map(Arc::new),
-        prism3d::AiReach::default(),
-        home_assistant,
-    );
+    let settings =
+        prism3d_host::settings_routes(&host, host_key, prism3d::AiReach::default(), home_assistant);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let settings = settings.merge(storage);
     let state = AppState {
