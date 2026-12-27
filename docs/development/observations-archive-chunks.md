@@ -167,9 +167,16 @@ revision or Storage reference from the request.
   `Pending` or `Expired`. A different association is `Missing`. Only live
   references for intersecting frames are opened. Neither graph pruning nor
   moving the bytes changes the lookup. Recheck permission before each open
-  and before returning data or archive errors. Recheck the live publication
-  after reading. These decisions are not leases: the receiving handler must
-  fence changes through delivery and must not cache a result across callers.
+  and before returning data or archive errors.
+- A slice is a **point-in-time copy**, not a live delivery guarantee or a
+  snapshot pin. After all Storage reads, Observations checks that the same
+  publication is live in a fresh owner view. Expiry visible in that view
+  refuses the read even if Storage let it finish. Expiry after that view,
+  including while the final permission checks run, blocks new reads but
+  does not recall the copy. Permission changes detected by those checks
+  still suppress the result. A handler must enforce caller access through
+  delivery and must not cache the result for another request. A consumer
+  requiring a live link through delivery needs a different contract.
 - A single deadline covers authorization, lookup, transfers and decoding.
   Charge complete decoded frames, including headers and out-of-range rows,
   against one byte allowance. A timeout, exhausted allowance or failed

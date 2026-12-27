@@ -131,6 +131,12 @@ pub enum ReadError {
 /// Read-only port. The release binds the verifier and work limits; the
 /// consumer never receives a background publication or release capability.
 pub trait ArchiveReader: Send + Sync {
+    /// Return a point-in-time copy, not a lease through delivery. The owner
+    /// must observe the same live publication after all Storage reads. Expiry
+    /// visible at that snapshot refuses the read. Later expiry, including
+    /// during the final permission checks, does not revoke the copy. Those
+    /// checks must still succeed. Never reuse a result for another request.
+    ///
     /// # Errors
     /// A failed check, changed decision or unreadable frame refuses the
     /// entire request. Never return an apparently successful prefix.

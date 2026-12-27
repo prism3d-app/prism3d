@@ -122,8 +122,9 @@ impl Reader<'_> {
                 request.range.start() <= row.observed_at && row.observed_at < request.range.end()
             }));
         }
-        // Storage may allow an admitted reader to finish after unlink. This
-        // port must not treat that lease as a still-live session record.
+        // The post-I/O owner snapshot orders this read against expiry.
+        // A Storage lease alone can survive unlink. Later expiry cannot
+        // recall this copy, but the final access checks can still deny it.
         if self.publication(decision.scope).await? != publication {
             return Err(ReadError::Unavailable);
         }
