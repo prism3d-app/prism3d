@@ -220,10 +220,13 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
   const { root, importMap, manifest } = workshop;
   expect(manifest.apps.map(({ id }) => id)).toEqual(["printers", "help", "settings"]);
   const { manifest: printers } = readAppBuild("printers");
+  expect(manifest.apps.find(({ id }) => id === "printers")?.routes).toEqual(
+    printers.routes.filter((route) => "element" in route),
+  );
   expect(printers.routes).toEqual([
-    { path: "/", element: "printers-workshop" },
+    { path: "/", element: "printers-workshop", returnsWithout: ["prusa", "prusa_id"] },
     { path: "/timelapses", element: "printers-timelapses" },
-    { path: "/plate-check/{id}", element: "printers-plate-check" },
+    { path: "/plate-check/{id}", element: "printers-plate-check", returns: false },
     { path: "/overlay", element: "printers-overlay" },
   ]);
   expect(Object.keys(importMap.imports)).toEqual([
