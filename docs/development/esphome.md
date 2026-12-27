@@ -50,7 +50,9 @@ owns shared enrollment and binding screens.
 
 Verify that a selected counter is cumulative, not a daily or interval
 subtotal. Units alone cannot prove this. No subdevices, switches, commands,
-Home Assistant services or generic packet forwarding. The node sends
+Home Assistant services or generic packet forwarding. The provider ignores
+requests for Home Assistant time; use a separate time source if the node
+needs a synchronized clock. The node sends
 all subscribed states; Host retains only the selected measurements.
 
 ## Host enrollment

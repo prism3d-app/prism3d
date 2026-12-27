@@ -1,6 +1,6 @@
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use esphome_client::types::{
-    DisconnectRequest, ListEntitiesSwitchResponse, PingRequest, PingResponse,
+    DisconnectRequest, GetTimeRequest, ListEntitiesSwitchResponse, PingRequest, PingResponse,
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -75,6 +75,24 @@ async fn a_wrong_key_or_cleartext_peer_cannot_revive_a_binding() {
     assert_eq!(device.latest().await, Some(gap));
     device.send(state(3000.0)).await;
     assert_eq!(device.latest().await.unwrap().evidence(), watts(3.0));
+}
+
+#[tokio::test]
+async fn unsolicited_time_requests_do_not_require_core_or_change_the_node_clock() {
+    let node = Node::start().await;
+    let settings = node.connection(8);
+    let (found, ()) = tokio::join!(settings.probe(), async {
+        let mut session = node.handshake(8).await.unwrap();
+        session.send(GetTimeRequest {}).await;
+        session.hello(19).await;
+        session.send(GetTimeRequest {}).await;
+        session.info("02:03:04:05:06:07").await;
+        session.expect(11).await;
+        session.send(entity(Capability::Power)).await;
+        session.done().await;
+    });
+    let [sensor]: [Sensor; 1] = found.unwrap().try_into().unwrap();
+    assert_eq!(sensor.capability(), Some(Capability::Power));
 }
 
 #[tokio::test]

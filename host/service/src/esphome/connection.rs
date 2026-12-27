@@ -190,6 +190,9 @@ async fn next(wire: &mut Wire) -> Result<Message, DeviceError> {
     loop {
         match wire.receive().await.or(Err(DeviceError::Unavailable))? {
             Message::PingRequest(_) => send(wire, PingResponse {}).await?,
+            // A node using homeassistant time can request it even before
+            // HelloResponse. A read-only subscription must not set its clock.
+            Message::GetTimeRequest(_) => {}
             Message::DisconnectRequest(_) => return Err(DeviceError::Unavailable),
             message => return Ok(message),
         }
