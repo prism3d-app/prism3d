@@ -1,6 +1,7 @@
 //! Host-side, release-wired capability adapter. Discovery and refresh are
 //! serialized, but no source transaction spans an outside discovery request.
 
+mod choices;
 mod fence;
 mod readings;
 #[cfg(test)]
@@ -26,6 +27,7 @@ use tokio::{
     time::{Instant, timeout, timeout_at},
 };
 
+pub use self::choices::PowerChoices;
 use self::{fence::Reservation, readings::Live};
 use crate::{
     client::{
@@ -53,7 +55,7 @@ pub struct DevicePoll {
 pub struct HomeAssistantDevices {
     pool: Pool,
     supervisor: Option<Ingress>,
-    generation: SourceGeneration,
+    provisioned: Option<SourceGeneration>,
     clock: Clock,
     probe: Mutex<()>,
     reservation: Mutex<std::sync::Weak<Reservation>>,
@@ -69,17 +71,27 @@ impl HomeAssistantDevices {
         self
     }
 
-    /// Optional local configuration. Construction does not open a socket.
+    /// Manual connection without an externally provisioned generation.
+    /// Use `manual` with a new generation after an uncertain restore.
     #[must_use]
-    pub fn manual(pool: Pool, generation: SourceGeneration) -> Self {
+    pub fn installed(pool: Pool) -> Self {
         Self {
             pool,
             supervisor: None,
-            generation,
+            provisioned: None,
             clock: Arc::new(Utc::now),
             probe: Mutex::new(()),
             reservation: Mutex::default(),
             live: Arc::default(),
+        }
+    }
+
+    /// Optional local configuration with an explicit namespace generation.
+    #[must_use]
+    pub fn manual(pool: Pool, generation: SourceGeneration) -> Self {
+        Self {
+            provisioned: Some(generation),
+            ..Self::installed(pool)
         }
     }
 
@@ -93,22 +105,15 @@ impl HomeAssistantDevices {
         }
     }
 
-    async fn saved(&self) -> Result<Option<SavedConnection>, DeviceError> {
-        let Some(ingress) = &self.supervisor else {
-            return store::load(&self.pool).await.map_err(database);
-        };
-        let (url, source_id, revision) = store::load_managed(&self.pool).await.map_err(database)?;
-        if url != "supervisor" {
-            return Err(DeviceError::SourceChanged);
-        }
-        Ok(Some(SavedConnection {
-            credentials: store::Connection {
-                url,
-                auth: store::Auth::Supervisor(ingress.clone()),
-            },
-            source_id,
-            revision,
-        }))
+    fn generation(&self, saved: &SavedConnection) -> SourceGeneration {
+        // Host changes the source UUID on replacement, not credential rotation.
+        self.provisioned.unwrap_or_else(|| {
+            uuid::Uuid::new_v5(
+                &saved.source_id,
+                b"prism3d/home-assistant/initial-generation/v1",
+            )
+            .into()
+        })
     }
 
     /// Poll from the Host refresh owner, including after disconnect. This
@@ -127,10 +132,7 @@ impl HomeAssistantDevices {
     /// # Errors
     /// Refuses an unverifiable source fence. Inspect `catalog` for probe errors.
     pub async fn poll(&self) -> Result<Option<DevicePoll>, DeviceError> {
-        let _probe = timeout(SOURCE_WAIT, self.probe.lock())
-            .await
-            .or(Err(DeviceError::Unavailable))?;
-        let Some(saved) = bounded(self.saved()).await? else {
+        let Some((_probe, saved)) = self.begin_probe().await? else {
             return Ok(None);
         };
         let result = Snapshot::read(&saved.credentials).await.map_err(provider);
@@ -138,7 +140,7 @@ impl HomeAssistantDevices {
         let now = (self.clock)();
         let catalog = fence
             .live
-            .refresh(version(&saved), self.generation, result, now);
+            .refresh(version(&saved), self.generation(&saved), result, now);
         Ok(Some(DevicePoll {
             catalog,
             samples: fence.live.samples(),
@@ -184,7 +186,9 @@ impl HomeAssistantDevices {
         saved: SavedConnection,
         fence: Fence,
     ) -> Result<Box<dyn SourceHold>, DeviceError> {
-        if endpoint.source != saved.source_id.into() || endpoint.generation != self.generation {
+        if endpoint.source != saved.source_id.into()
+            || endpoint.generation != self.generation(&saved)
+        {
             return Err(DeviceError::SourceChanged);
         }
         let catalog = fence.live.catalog(version(&saved), endpoint)?;

@@ -3,6 +3,9 @@
 
 #[path = "device_power/history.rs"]
 mod history;
+#[cfg(unix)]
+#[path = "device_power/installed.rs"]
+mod installed;
 #[path = "../../../home-assistant/src/provider/tests/peer.rs"]
 mod peer;
 #[path = "device_power/sqlite_host.rs"]

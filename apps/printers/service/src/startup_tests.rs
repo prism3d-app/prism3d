@@ -178,6 +178,17 @@ async fn configured_runtime(pool: &Pool) -> Runtime {
 }
 
 #[tokio::test]
+async fn the_default_viewer_never_fabricates_a_guest_for_an_absent_session() {
+    let identity = IdentityFixture::default();
+    let headers = HeaderMap::new();
+    assert_eq!(
+        identity.current(&headers).await.unwrap(),
+        Some(Access::Guest)
+    );
+    assert!(identity.viewer(&headers).await.unwrap().is_none());
+}
+
+#[tokio::test]
 async fn machines_migrate_twice_without_host_or_production_schema() {
     let db = Database::new().await;
     db.pool.migrate().await.unwrap();
@@ -199,7 +210,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "clip tiering",
             "history bindings",
             "power assignments",
-            "job alerts"
+            "job alerts",
+            "power labels"
         ]
     );
     let tables: Vec<String> = match &db.pool {

@@ -26,7 +26,6 @@ type Adapter = {
   owner: DataOwner;
   path: string;
   decode: (dto: unknown) => Binding;
-  assignment: (link: Link) => object;
   destinations: Resource<Destination[]>;
   retryStartup?: boolean;
 };
@@ -48,9 +47,11 @@ function commonBinding(dto: Record<string, unknown>, target: unknown, type: Sens
   };
 }
 
-const powerAssignment = (link: Link) => ({
+const assignment = (link: Link) => ({
   device_id: link.deviceId,
+  device_name: link.deviceName,
   source: link.source,
+  source_id: link.source_id,
   entities: link.entities,
 });
 
@@ -63,7 +64,6 @@ export const powerAdapter: Adapter = {
     const dto = object(value);
     return commonBinding(dto, dto["printer_id"], "power");
   },
-  assignment: powerAssignment,
   destinations: {
     owner: host,
     key: ["home-assistant", "printer-destinations"],
@@ -102,7 +102,6 @@ export function climateAdapter(printers: boolean): Adapter {
         source: { source: text(dto["source"]), source_id: text(dto["source_id"]) },
       };
     },
-    assignment: (link) => ({ ...powerAssignment(link), source_id: link.source_id, device_name: link.deviceName }),
     destinations: {
       owner: filament,
       key: ["home-assistant", "place-destinations", printers],
@@ -147,13 +146,13 @@ function waitForStartup(signal: AbortSignal) {
   });
 }
 
-export function discoveryResource(visit: string): Resource<Discovery> {
+export function discoveryResource(type: SensorType, visit: string): Resource<Discovery> {
+  const path = type === "power" ? powerAdapter.path : connectionPath;
   return {
     owner: host,
-    key: ["home-assistant", "discovery", visit],
+    key: ["home-assistant", "discovery", type, visit],
     staleTime: 0,
-    read: (context) =>
-      answer(context, `${connectionPath}/devices`, "Could not read devices from Home Assistant.", discoveryFrom),
+    read: (context) => answer(context, `${path}/devices`, "Could not read devices from Home Assistant.", discoveryFrom),
   };
 }
 
@@ -190,7 +189,7 @@ export function bindingMutation(type: SensorType, adapter: Adapter): Mutation<Bi
         () =>
           action.kind === "remove"
             ? noContent(context, path, fallback, { method: "DELETE" })
-            : answer(context, path, fallback, adapter.decode, { method: "PUT", body: adapter.assignment(action.link) }),
+            : answer(context, path, fallback, adapter.decode, { method: "PUT", body: assignment(action.link) }),
         fallback,
       );
     },

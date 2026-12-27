@@ -51,6 +51,7 @@ pub struct Runtime(pub(crate) AppState);
 #[derive(Clone)]
 pub(crate) struct AppState {
     pub(crate) pool: Pool,
+    power: Option<Arc<crate::power::PowerDevices>>,
     pub(crate) job_alerts: Option<Arc<printers::job_alerts::Alerts>>,
     pub(crate) clips: Option<Arc<crate::ClipStorage>>,
     pub(crate) http: reqwest::Client,
@@ -85,6 +86,7 @@ impl Runtime {
         .await?;
         Ok(Self(AppState {
             pool: ports.pool,
+            power: None,
             job_alerts: None,
             clips,
             http: ports.http,
@@ -122,10 +124,25 @@ impl Runtime {
         self.0.changes.invalidate_filament_view();
     }
 
+    /// Select the capability router instead of the legacy entity-name
+    /// control and poll handlers. Never mount both paths in a release.
+    #[must_use]
+    pub fn with_power_devices(mut self, power: crate::power::PowerDevices) -> Self {
+        self.0.power = Some(Arc::new(power));
+        self
+    }
+
     pub fn routes(&self) -> Router {
+        let power = match &self.0.power {
+            Some(devices) => crate::power::http::routes(devices.clone()),
+            // Only the old compatibility harness still exercises the
+            // entity-name routes. Missing release wiring is not a fallback.
+            None if cfg!(feature = "power-fixture") => crate::home_assistant::routes(),
+            None => Router::new(),
+        };
         printers::routes()
             .merge(printers::job_alerts::routes())
-            .merge(crate::home_assistant::routes())
+            .merge(power)
             .route_layer(middleware::from_fn_with_state(
                 self.0.clone(),
                 printers::authorize,

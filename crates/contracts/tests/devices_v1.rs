@@ -191,6 +191,38 @@ fn absent_unavailable_and_revoked_never_substitute_for_each_other() {
 }
 
 #[test]
+fn a_group_edit_rejects_duplicate_slots_or_mixed_resources_and_holds_once() {
+    let w = Workshop::new(meter(), assignment(Capability::Power));
+    let hold = |edits| resolve(w.devices.hold_edits(&w.grant, &w.admin, edits));
+    let power = w.edit();
+    let detach = BindingEdit {
+        capability: Capability::Switch,
+        selection: None,
+        ..power
+    };
+    assert_eq!(hold(vec![]).err(), Some(DeviceError::Unsupported));
+    assert_eq!(hold(vec![power, power]).err(), Some(DeviceError::Ambiguous));
+    let other = BindingEdit {
+        resource: Resource::Machine(Uuid::from_u128(500).into()),
+        ..detach
+    };
+    assert_eq!(hold(vec![power, other]).err(), Some(DeviceError::Ambiguous));
+    let group = hold(vec![power, detach]).unwrap();
+    assert_eq!(group.edits(), &[power, detach]);
+    assert_eq!(
+        group.transition(None, at(21), None),
+        Err(DeviceError::Ambiguous)
+    );
+    assert_eq!(
+        group.transition_for(Capability::Energy, None, at(21), None),
+        Err(DeviceError::Unsupported)
+    );
+    assert_eq!(resolve(w.read()), Err(DeviceError::Unavailable));
+    drop(group);
+    assert!(resolve(w.read()).unwrap().is_some());
+}
+
+#[test]
 fn explicit_rebind_splits_intervals_even_on_the_same_series_under_the_source_hold() {
     let old = assignment(Capability::Power);
     let w = Workshop::new(meter(), old);

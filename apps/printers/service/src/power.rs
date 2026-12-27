@@ -1,7 +1,9 @@
 //! Optional, capability-based printer power. No polling, provider credentials,
 //! automatic commands or dependency from the printer and camera sessions.
 
+pub(crate) mod http;
 pub(crate) mod store;
+pub use http::discovery_version;
 
 use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
@@ -38,6 +40,15 @@ pub struct PowerDevices {
 }
 
 impl PowerDevices {
+    /// Does this installation have reviewed assignments to refresh?
+    /// Legacy entity names never start a capability monitor.
+    ///
+    /// # Errors
+    /// A database failure is not evidence that monitoring is disabled.
+    pub async fn assigned(pool: &Pool) -> Result<bool, DeviceError> {
+        bounded(store::assigned(pool)).await
+    }
+
     /// Have the release bind the Host authority and Machines callback to
     /// its provider. Neither the raw adapter nor a source hold enters Machines.
     #[must_use]
@@ -92,8 +103,12 @@ impl PowerDevices {
         edit: BindingEdit,
     ) -> Result<Transition, DeviceError> {
         let hold = self.devices.hold_edit(&self.grant, caller, edit).await?;
-        let staged = bounded(store::stage(&self.pool, edit, hold, &*self.clock)).await?;
-        staged.commit().await
+        let staged = bounded(store::stage(&self.pool, hold, None, &*self.clock)).await?;
+        staged
+            .commit()
+            .await?
+            .pop()
+            .ok_or(DeviceError::BindingChanged)
     }
 
     /// Find a saved role after restart, including one needing Admin detach.

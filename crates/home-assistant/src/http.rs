@@ -169,6 +169,8 @@ async fn commit_draft(
     if current.generation() != generation {
         return Err(CONNECTION_CHANGED);
     }
+    // Drain before taking the Host writer: a publisher may still need it.
+    let _pause = app.home_assistant.pause_power().await?;
     let tx = admin_write(&app, &headers).await?;
     let revision = store::save(
         tx,
@@ -203,6 +205,7 @@ async fn remove(
     }
     tokio::spawn(async move {
         let mut current = app.home_assistant.lock().await;
+        let _pause = app.home_assistant.pause_power().await?;
         let tx = admin_write(&app, &headers).await?;
         store::remove(
             tx,
