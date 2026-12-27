@@ -1,14 +1,43 @@
 import { afterEach, expect, test } from "bun:test";
 import { screen, waitFor } from "@testing-library/dom";
 import { record } from "../../sign-in/session";
-import { alert, cleanup, click, empty, enter, get, open, post, preview, select, shared, state } from "./fixture";
+import {
+  alert,
+  binding,
+  cleanup,
+  click,
+  empty,
+  enter,
+  get,
+  open,
+  post,
+  preview,
+  select,
+  series,
+  shared,
+  state,
+} from "./fixture";
 
 afterEach(cleanup);
 
 test("editing one profile preserves opaque fields, overrides, assignments and unrelated cells through review and save", async () => {
   const { api, previews, saves } = open(shared);
-  const change = { rules: [{ rule: "one" }, { rule: "two" }] };
-  api.route(post, { body: { ...preview, impacts: [{ changes: [change, change] }], preserved: [{}, {}, {}] } });
+  const change = {
+    phase: "print",
+    purpose: "detector",
+    before: { sampling: "off", origin: "workshop" },
+    after: { sampling: "on_change", origin: { profile: "bench" } },
+    rules: ["one", "two"].map((rule) => ({ rule, binding, before: "disabled", after: "sufficient" })),
+  };
+  const impacts = [{ series, bindings: [binding], changes: [change, { ...change, phase: "idle" }] }];
+  const preserved = ["print", "idle", "pause"].map((phase) => ({
+    series,
+    phase,
+    purpose: "history",
+    sampling: "off",
+    origin: "device",
+  }));
+  api.route(post, { body: { ...preview, impacts, preserved } });
   await click("Bench");
   enter("Profile name", "Renamed");
   await select("Printing", "Graph history", "On change", "Keep change", "Back", "Review changes");

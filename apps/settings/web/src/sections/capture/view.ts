@@ -1,12 +1,16 @@
 import { html, nothing } from "lit";
-import { type Preview, phases, purposes } from "./api";
+import { phases, purposes } from "./api";
 import { action, card, type Screen, type View } from "./controls";
 import { type Draft, describe, differences, original } from "./draft";
 import { byPurpose, cellEditor, create, editor, home } from "./editor";
+import type { Preview } from "./preview";
 
 function review(view: View, draft: Draft, preview: Preview) {
   const previous = original(draft);
   const workshop = draft.id === null;
+  const rules = new Set(
+    preview.impacts.flatMap(({ changes }) => changes.flatMap(({ rules }) => rules.map((r) => r.rule))),
+  );
   return card(
     "Review changes",
     html`
@@ -19,13 +23,13 @@ function review(view: View, draft: Draft, preview: Preview) {
         ${describe(before, workshop)} → ${describe(after, workshop)}
       </div>`,
     )}
-    <p role="status" data-channels=${preview.channels} data-preserved=${preview.preserved}>
-      Registered channels affected: ${preview.channels}. Overrides preserved: ${preview.preserved}.
+    <p role="status" data-channels=${preview.impacts.length} data-preserved=${preview.preserved.length}>
+      Registered channels affected: ${preview.impacts.length}. Overrides preserved: ${preview.preserved.length}.
     </p>
     ${
-      preview.rules
-        ? html`<p class="banner" role="alert" data-rules=${preview.rules}>
-      Rules with affected inputs: ${preview.rules}. Reducing detail may make rules unavailable without disabling them.
+      rules.size
+        ? html`<p class="banner" role="alert" data-rules=${rules.size}>
+      Rules with affected inputs: ${rules.size}. Reducing detail may make rules unavailable without disabling them.
     </p>`
         : nothing
     }
@@ -95,7 +99,7 @@ export function screen(view: View, page: Screen) {
     case "saving":
       return html`<p role="status" data-state="saving">Saving changes…</p>`;
     case "review":
-      return review(view, page.draft, page.preview);
+      return review(view, page.editor.draft, page.preview);
     case "conflict":
     case "unconfirmed":
       return reloadRequired(view, page.kind);

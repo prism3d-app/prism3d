@@ -1,18 +1,20 @@
 import { html, nothing, type TemplateResult } from "lit";
 import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import { settingsHelp } from "../../../manifest.json";
-import type { Capture, Edit, Phase, Preview } from "./api";
+import type { Capture, Edit, Phase } from "./api";
 import type { Choice, Draft } from "./draft";
+import type { Preview } from "./preview";
 
 export type Problem = "name" | "interval" | "invalid" | "failed";
+export type Editor = { kind: "edit"; draft: Draft };
 export type Screen =
   | { kind: "home" | "saved" | "conflict" | "unconfirmed" }
   | { kind: "create"; name: string }
-  | { kind: "edit"; draft: Draft }
+  | Editor
   | { kind: "phase"; draft: Draft; phase: Phase }
   | { kind: "cell"; draft: Draft; choice: Choice }
-  | { kind: "previewing" | "saving"; draft: Draft }
-  | { kind: "review"; draft: Draft; edit: Edit; preview: Preview };
+  | { kind: "previewing" | "saving"; editor: Editor }
+  | { kind: "review"; editor: Editor; edit: Edit; preview: Preview };
 
 export interface View {
   readonly data: Capture;
@@ -21,7 +23,7 @@ export interface View {
   readonly show: (page: Screen, focus?: string) => void;
   readonly fail: (problem: Problem) => void;
   readonly back: () => void;
-  readonly review: (draft: Draft) => void;
+  readonly review: (editor: Editor, edit: Edit) => void;
   readonly apply: () => void;
   readonly reload: () => void;
 }

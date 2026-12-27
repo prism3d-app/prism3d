@@ -12,6 +12,7 @@ import {
   modes,
   newProfile,
   original,
+  proposal,
   sample,
   validName,
 } from "./draft";
@@ -116,6 +117,10 @@ export function editor(view: View, draft: Draft) {
   const workshop = draft.id === null;
   const changed = (!workshop && draft.name.trim() !== previous?.name) || differences(draft).length > 0;
   const rename = (name: string) => view.show({ kind: "edit", draft: { ...draft, name } });
+  const review = () => {
+    if (!validName(draft.name)) return view.fail("name");
+    view.review({ kind: "edit", draft }, proposal(draft));
+  };
   return html`${card(
     workshop ? "Workshop defaults" : (previous?.name ?? "New capture profile"),
     html`
@@ -133,7 +138,7 @@ export function editor(view: View, draft: Draft) {
       ),
     )}
     <div class="settings-page-capture-actions">
-      ${action("Review changes", "review", () => view.review(draft), true, !changed)}
+      ${action("Review changes", "review", review, true, !changed)}
       ${action("Cancel", "cancel", view.back)}
     </div>
   `,

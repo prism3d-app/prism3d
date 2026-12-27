@@ -14,6 +14,16 @@ export const post = `POST ${path}/preview`;
 export const put = `PUT ${path}`;
 export const get = `GET ${path}`;
 export const preview = { revision: "v1", impacts: [], preserved: [] };
+export const device = { source: "s", generation: "g", device: "d" };
+export const series = { channel: "channel", capability: "power", device };
+export const binding = { resource: { place: "dryer" }, revision: "a", from: "2026-01-01T00:00:00Z", until: null };
+export const channel = {
+  series,
+  phase: "idle",
+  bindings: [binding],
+  effective: [{ phase: "print", purpose: "history", sampling: "off", origin: "device" }],
+  rules: [{ rule: "one", binding, required: "every_change", eligibility: "sufficient", interrupted: false }],
+} as const;
 export const empty: Capture = {
   edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [] },
   phases: ["idle", "print"],
@@ -38,22 +48,17 @@ export const shared = {
       { id: "other", name: "Other", schedule: [] },
     ],
     workshop: [{ phase: "idle", purpose: "archive", sampling: { interval_seconds: 20 } }],
-    assignments: [{ device: { source: "s", generation: "g", device: "d" }, profile: "bench" }],
+    assignments: [{ device, profile: "bench" }],
     devices: [
       {
-        device: { source: "s", generation: "g", device: "d" },
+        device,
         schedule: [{ phase: "print", purpose: "history", sampling: "off" }],
       },
     ],
-    series: [
-      {
-        series: { channel: "channel", capability: "power", device: { source: "s", generation: "g", device: "d" } },
-        schedule: [],
-      },
-    ],
+    series: [{ series, schedule: [] }],
     extensions: { archive: { enabled: false } },
   },
-  channels: [{ phase: "idle" }],
+  channels: [channel],
 };
 
 let current: BrowserRuntime | undefined;
