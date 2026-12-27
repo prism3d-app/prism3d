@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readReference } from "../../design/references";
+import type { Point } from "../engine";
 import { type Part, referenceTo } from "../find";
-import type { Point } from "../topology";
 import { type Box, build, engine, type Kind, locate, type Model, partsIn, pick, Refused, type TestStep } from "./model";
 
 const plate = (size: Partial<Box> = {}): TestStep => ({

@@ -1,6 +1,6 @@
 import type { FaceName } from "../design/names";
 import { type Hint, MAX_NAMES, type PartReference } from "../design/references";
-import type { Point, Topology } from "./topology";
+import type { Point, Topology } from "./engine";
 
 /** A face, edge or corner of one of the bodies. */
 export interface Part {

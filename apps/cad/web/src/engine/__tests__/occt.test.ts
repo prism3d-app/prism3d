@@ -65,8 +65,8 @@ describe("combining", () => {
 
   test("gives a face both names when two steps made it together", () => {
     const [body] = engine.combine("keep", a, box("s_same", 0));
-    expect(body && namesOf(body)).toContain("s_aaaa/end");
-    expect(body && namesOf(body)).toContain("s_same/end");
+    const top = body && engine.topology(body).faces.find(({ centre }) => centre[2] === 10);
+    expect(top?.names.toSorted()).toEqual(["s_aaaa/end", "s_same/end"]);
   });
 });
 

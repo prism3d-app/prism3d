@@ -8,57 +8,25 @@ import {
   type Vec3,
 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
-import { type Body, type Curve, type Drawing, type Engine, EngineFailure, type Plane, type Profile } from "./engine";
+import {
+  type Body,
+  type Curve,
+  type Drawing,
+  type Engine,
+  EngineFailure,
+  type Point,
+  type Profile,
+  type Topology,
+} from "./engine";
 import { followed, groups, type Named } from "./history";
-import type { Point, Topology } from "./topology";
+import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
 const HASHES = 2 ** 31 - 1;
-const SAME = 1e-6;
 const operations = { join: BooleanOp.Fuse, cut: BooleanOp.Cut, keep: BooleanOp.Common };
 
-/** Each plane's right, up and own direction. */
-const planes: Readonly<Record<Plane, readonly [Point, Point, Point]>> = {
-  xy: [
-    [1, 0, 0],
-    [0, 1, 0],
-    [0, 0, 1],
-  ],
-  xz: [
-    [1, 0, 0],
-    [0, 0, 1],
-    [0, -1, 0],
-  ],
-  yz: [
-    [0, 1, 0],
-    [0, 0, 1],
-    [1, 0, 0],
-  ],
-};
-
-const vector = ([x, y, z]: Point): Vec3 => ({ x, y, z });
 const point = ({ x, y, z }: Vec3): Point => [x, y, z];
 const isOcct = (error: unknown): error is OcctError => error instanceof Error && error.name === "OcctError";
-
-/** A place on the profile's plane, in space. */
-function onPlane({ plane, offset }: Profile, [right, up]: readonly [number, number]): Vec3 {
-  const [u, v, w] = planes[plane];
-  const at = (axis: 0 | 1 | 2) => u[axis] * right + v[axis] * up + w[axis] * offset;
-  return { x: at(0), y: at(1), z: at(2) };
-}
-
-const middleOf = (curve: Curve): readonly [number, number] =>
-  curve.kind === "circle" ? curve.centre : [(curve.from[0] + curve.to[0]) / 2, (curve.from[1] + curve.to[1]) / 2];
-
-/** One circle, or lines that each start where the one before ended. */
-function isClosed(curves: readonly Curve[]) {
-  if (curves.length === 1) return curves[0]?.kind === "circle";
-  return curves.every((curve, at) => {
-    const before = curves.at(at - 1);
-    if (curve.kind !== "line" || before?.kind !== "line") return false;
-    return Math.hypot(curve.from[0] - before.to[0], curve.from[1] - before.to[1]) < SAME;
-  });
-}
 
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -82,7 +50,7 @@ export class OcctEngine implements Engine {
       const kernel = this.#kernel;
       const edges = profile.curves.map((curve) => keep(this.#edge(profile, curve)));
       const face = keep(kernel.makeFace(keep(kernel.makeWire(edges))));
-      const [x, y, z] = planes[profile.plane][2];
+      const { x, y, z } = directionOf(profile);
       const hashes = kernel.subShapeHashes(face, "face", HASHES);
       const history = kernel.extrudeWithHistory(face, x * length, y * length, z * length, hashes, HASHES);
       const names: FaceName[][] = Array.from({ length: history.resultCounts[0] ?? 0 }, () => []);
@@ -239,7 +207,7 @@ export class OcctEngine implements Engine {
   #edge(profile: Profile, curve: Curve) {
     if (curve.kind === "line")
       return this.#kernel.makeLineEdge(onPlane(profile, curve.from), onPlane(profile, curve.to));
-    return this.#kernel.makeCircleEdge(onPlane(profile, curve.centre), vector(planes[profile.plane][2]), curve.radius);
+    return this.#kernel.makeCircleEdge(onPlane(profile, curve.centre), directionOf(profile), curve.radius);
   }
 
   /** Joining curves into an outline can copy them, so each is known again by its middle. */

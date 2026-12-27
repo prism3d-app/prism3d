@@ -1,9 +1,8 @@
 import { fileURLToPath } from "node:url";
 import type { PartReference } from "../../design/references";
-import type { Body, Engine, Profile } from "../engine";
+import type { Body, Engine, Point, Profile, Topology } from "../engine";
 import { type Found, find, type Part, referenceTo } from "../find";
 import { OcctEngine } from "../occt";
-import type { Point, Topology } from "../topology";
 
 const wasm = fileURLToPath(import.meta.resolve("occt-wasm/dist/occt-wasm.wasm"));
 
