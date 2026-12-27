@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use super::detector::{Finished, Run};
 use super::{Time, store, worker};
-use crate::place_climate::MeterScope;
+use crate::place_climate::MeterSource;
 use crate::{Failure, drying};
 use completion::complete;
 
@@ -64,13 +64,13 @@ pub(super) async fn start(
     pool: &Pool,
     code: &str,
     plan: Plan,
-    meter: MeterScope<'_>,
+    source: MeterSource,
 ) -> Result<Uuid, Failure> {
     let duration = drying::duration_seconds(plan.target_temperature_celsius, plan.target_hours)?;
     let codes = plan.codes()?;
     let mut tx = pool.begin().await?;
     let place = store::lock_dryer(&mut tx, code).await?;
-    let detector = worker::advance(&mut tx, place, meter).await?;
+    let detector = worker::advance(&mut tx, place, source.scope(), worker::Outage::Retry).await?;
     let observed = detector.active();
     if active(&mut tx, place).await?.is_some() || observed.map(|r| r.id) != plan.detected_id {
         return Err(changed());
@@ -190,13 +190,30 @@ pub(super) async fn finish(
     code: &str,
     id: Uuid,
     finish: Finish,
-    meter: MeterScope<'_>,
+    source: MeterSource,
 ) -> Result<(), Failure> {
     let mut tx = pool.begin().await?;
     let place = store::lock_dryer(&mut tx, code).await?;
+    // A stale finish request must not interrupt a different run on a
+    // reader failure. Recheck after recovery, which may itself finish it.
+    let reviewed = active_session(place)
+        .expr(Expr::val(1))
+        .and_where(Expr::col("id").eq(id))
+        .and_where(Expr::col("revision").eq(finish.revision))
+        .take();
+    let current: bool = query_tx!(
+        &mut tx,
+        Query::select().expr(Expr::exists(reviewed)),
+        query_scalar_with,
+        fetch_one
+    )?;
+    if !current {
+        return Err(changed());
+    }
     // Drain pending edges first. If standby already finished the run, the
     // worker owns its boundary; don't overwrite it with the button time.
-    let mut detector = worker::advance(&mut tx, place, meter).await?;
+    let mut detector =
+        worker::advance(&mut tx, place, source.scope(), worker::Outage::Interrupt).await?;
     let clock = clock(tx.engine());
     let times: Option<(Time, Time)> = query_tx!(
         &mut tx,

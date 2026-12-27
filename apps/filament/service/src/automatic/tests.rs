@@ -169,12 +169,13 @@ async fn publish(pool: &PgPool, at: Time, watts: f64) -> sqlx::Result<()> {
     Ok(())
 }
 
-async fn consume(pool: &PgPool, place: Uuid) -> sqlx::Result<Detector> {
+async fn consume(pool: &PgPool, place: Uuid) -> Result<Detector, crate::Failure> {
     let mut tx = Pool::from(pool.clone()).begin().await?;
     let state = worker::advance(
         &mut tx,
         place,
         crate::place_climate::MeterScope::Legacy(Some(SOURCE.into())),
+        worker::Outage::Retry,
     )
     .await?;
     tx.commit().await?;
@@ -183,7 +184,7 @@ async fn consume(pool: &PgPool, place: Uuid) -> sqlx::Result<Detector> {
 
 #[tokio::test]
 async fn power_first_in_a_host_snapshot_still_sees_energy_from_the_same_statement()
--> sqlx::Result<()> {
+-> Result<(), crate::Failure> {
     let pg = test_support::postgres().await;
     let pool = &pg.pool;
     let place = setup(pool).await?;
@@ -219,7 +220,7 @@ async fn power_first_in_a_host_snapshot_still_sees_energy_from_the_same_statemen
 
 #[tokio::test]
 async fn silence_alone_marks_an_active_session_for_review_without_creating_history()
--> sqlx::Result<()> {
+-> Result<(), crate::Failure> {
     let pg = test_support::postgres().await;
     let pool = &pg.pool;
     let place = setup(pool).await?;
@@ -237,8 +238,8 @@ async fn silence_alone_marks_an_active_session_for_review_without_creating_histo
 }
 
 #[tokio::test]
-async fn restart_preserves_each_visit_and_competing_consumers_finish_only_once() -> sqlx::Result<()>
-{
+async fn restart_preserves_each_visit_and_competing_consumers_finish_only_once()
+-> Result<(), crate::Failure> {
     let pg = test_support::postgres().await;
     let pool = &pg.pool;
     let place = setup(pool).await?;

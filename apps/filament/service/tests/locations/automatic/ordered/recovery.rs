@@ -5,6 +5,89 @@ use prism3d_contracts::host::source_bindings_v1::{
 };
 
 #[tokio::test]
+async fn a_partial_drain_rolls_back_the_request_and_leaves_recovery_to_the_worker() {
+    let rig = Rig::new(false).await;
+    rig.enable().await;
+    rig.submit(&[
+        (-130, Some(70.), 10.),
+        (-120, Some(62.), 10.),
+        (-100, Some(1.), 10.125),
+        (-80, Some(0.), 10.125),
+        (-60, Some(0.), 10.125),
+        (-40, Some(0.), 10.125),
+        (-20, Some(0.), 10.125),
+    ])
+    .await;
+    expect(
+        workshop_client("admin")
+            .delete(&rig.server.url)
+            .header("x-fixture-replay", "yes"),
+        409,
+    )
+    .await;
+    assert_eq!(rig.checkpoint().await, (0, false));
+    assert_eq!(rig.sessions().await, json!([]));
+    *rig.server.fault.lock().unwrap() = None;
+    rig.wait(7, false).await;
+    let sessions = rig.sessions().await;
+    assert_eq!(sessions.as_array().unwrap().len(), 1);
+    assert_eq!(sessions[0]["ended_at"], json!(rig.at(-100)));
+}
+
+#[tokio::test]
+async fn unlinking_alone_cannot_move_an_enabled_legacy_detector_onto_an_ordered_stream() {
+    let dryer = super::super::Dryer::new(support::service().await).await;
+    dryer.enable().await;
+    let inventory = &dryer.service.pool;
+    let folder = tempfile::tempdir().unwrap();
+    let history = History {
+        installation: id(10),
+        timeline: id(11),
+    };
+    let observations = Observations::sqlite(&folder.path().join("obs"), history)
+        .await
+        .unwrap();
+    let register = || {
+        let (issuer, access) = bind_dryer_reader(id(12));
+        Sources::ordered(
+            inventory,
+            issuer,
+            Arc::new(observations.dryer_reader(access)),
+            now,
+        )
+    };
+    assert!(matches!(
+        register().await,
+        Err(filament_service::StartError::Refused(_))
+    ));
+    let revision: Uuid = owner_sql!(
+        inventory,
+        sqlx::query_scalar("select revision from place_climate_bindings"),
+        fetch_one
+    )
+    .unwrap();
+    let path = format!(
+        "/api/filament/place-climate/{}?revision={revision}",
+        dryer.code
+    );
+    let (status, _) = dryer
+        .service
+        .send(reqwest::Method::DELETE, &path, None)
+        .await;
+    assert_eq!(status, 204);
+    assert!(matches!(
+        register().await,
+        Err(filament_service::StartError::Refused(_))
+    ));
+    let (status, _) = dryer
+        .service
+        .send(reqwest::Method::DELETE, &dryer.path, None)
+        .await;
+    assert_eq!(status, 204);
+    let _ready = register().await.unwrap();
+}
+
+#[tokio::test]
 async fn a_legacy_monitor_cannot_claim_a_place_with_a_capability_assignment() {
     let dryer = super::super::Dryer::new(support::service().await).await;
     let service = &dryer.service;
@@ -15,7 +98,7 @@ async fn a_legacy_monitor_cannot_claim_a_place_with_a_capability_assignment() {
     )
     .unwrap();
     let peer = Peer::direct(Point {
-        at: Utc::now(),
+        at: now(),
         watts: Some(0.),
         kwh: 1.,
     });
@@ -410,4 +493,65 @@ async fn a_detected_run_and_assisted_plan_finish_as_one_session_on_the_same_mete
     assert_eq!(sessions[0]["peak_temperature_celsius"], Value::Null);
     assert_eq!(sessions[0]["ended_at"], json!(rig.at(-35)));
     assert_eq!(sessions[0]["energy_kwh"], 0.125);
+}
+
+#[tokio::test]
+async fn a_revoked_reader_cannot_trap_an_admin_or_invent_a_finish_when_disabled() {
+    let rig = Rig::new(false).await;
+    let meter = rig.enable().await;
+    rig.submit(&[(-42, Some(52.), 3.), (-32, Some(60.), 3.)])
+        .await;
+    *rig.server.fault.lock().unwrap() = None;
+    rig.wait(2, false).await;
+    *rig.server.fault.lock().unwrap() = Some(DryerReplayError::Forbidden);
+    expect(workshop_client("admin").delete(&rig.server.url), 204).await;
+    let dryer = expect(workshop_client("guest").get(&rig.server.url), 200).await;
+    assert_eq!(dryer["config"], Value::Null);
+    assert_eq!(dryer["sessions"][0]["reason"], "interrupted");
+    assert_eq!(dryer["sessions"][0]["ended_at"], Value::Null);
+    let removed = rig
+        .edit(Capability::Power, Some(meter.revision), false)
+        .await
+        .unwrap();
+    assert_eq!(removed.closed.unwrap().revision, meter.revision);
+}
+
+#[tokio::test]
+async fn a_member_can_finish_a_timer_during_replay_failure_without_replaying_its_tail() {
+    let rig = Rig::new(false).await;
+    rig.enable().await;
+    visits(&rig).await;
+    rig.submit(&[(-65, Some(53.), 10.), (-55, Some(49.), 10.)])
+        .await;
+    *rig.server.fault.lock().unwrap() = None;
+    rig.wait(2, false).await;
+    let start = rig
+        .server
+        .url
+        .replace("automatic-drying", "assisted-drying");
+    let member = workshop_client("member");
+    let activity = rig.sessions().await;
+    let plan = json!({"spools":["A2222"],"target_temperature_celsius":55,"target_hours":3,
+        "detected_id":activity[0]["id"]});
+    let timer = expect(member.post(&start).json(&plan), 201).await;
+    let finish = format!("{start}/{}/finish", timer["id"].as_str().unwrap());
+    let active = rig.sessions().await;
+    *rig.server.fault.lock().unwrap() = Some(DryerReplayError::Unavailable);
+    rig.submit(&[(-37, Some(0.), 11.), (-17, Some(0.), 11.)])
+        .await;
+    expect(
+        member.post(&finish).json(&json!({"revision":Uuid::nil()})),
+        409,
+    )
+    .await;
+    assert_eq!(rig.checkpoint().await, (2, false));
+    let end = json!({"revision":active[0]["revision"],"finished_at":rig.at(-24)});
+    expect(member.post(&finish).json(&end), 204).await;
+    *rig.server.fault.lock().unwrap() = None;
+    assert_eq!(rig.checkpoint().await, (2, true));
+    let completed = rig.sessions().await;
+    assert_eq!(completed.as_array().unwrap().len(), 1);
+    assert_eq!(completed[0]["ended_at"], json!(rig.at(-24)));
+    assert_eq!(completed[0]["detected_end"], Value::Null);
+    assert_eq!(completed[0]["power_interrupted"], true);
 }

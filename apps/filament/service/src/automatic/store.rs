@@ -7,7 +7,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::{Config, Time, Visit, assisted, worker};
-use crate::place_climate::{MeterScope, Sources, dryer_scope};
+use crate::place_climate::{MeterScope, MeterSource, Sources, dryer_scope};
 use crate::{Failure, access::Admin, places};
 
 pub(super) async fn clock_and_meter(
@@ -100,7 +100,12 @@ pub(super) async fn configure(
     let mut tx = authority.begin().await?;
     let meter = source.scope();
     let place = lock_dryer(&mut tx, code).await?;
-    let mut detector = worker::advance(&mut tx, place, meter).await?;
+    let outage = if config.is_none() {
+        worker::Outage::Interrupt
+    } else {
+        worker::Outage::Retry
+    };
+    let mut detector = worker::advance(&mut tx, place, meter, outage).await?;
     if detector.active().is_some() || assisted::active(&mut tx, place).await?.is_some() {
         return Err(Failure::Conflict(
             "Wait until this drying session ends before changing detection.".into(),
@@ -266,8 +271,9 @@ pub(super) async fn load(
     pool: &Pool,
     code: &str,
     admin: bool,
-    meter: MeterScope<'_>,
+    source: MeterSource,
 ) -> Result<Dryer, Failure> {
+    let meter = source.scope();
     let mut tx = pool.read().await?;
     let place = places::known(&mut tx, code).await?;
     let (power_linked, meter_name) = match meter {

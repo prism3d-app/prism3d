@@ -1,12 +1,17 @@
 use std::sync::Arc;
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::host::configuration_v1::{SourceError, SourceGrant, SourceHold, SourceId};
 use prism3d_contracts::observations::dryer_inputs_v1::{DryerInputIssuer, DryerInputReplay};
 use prism3d_home_assistant::place_sensors::PlaceSourceConfiguration;
 use prism3d_host::HostTransaction;
+use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
-use crate::Failure;
+use crate::{
+    Failure, StartError,
+    database::{Pool, query_pool},
+};
 
 /// Exactly one input path per installation and worker.
 #[derive(Clone)]
@@ -22,6 +27,7 @@ enum Registration {
 pub(crate) struct Inputs {
     pub issuer: DryerInputIssuer,
     pub reader: Arc<dyn DryerInputReplay>,
+    pub now: fn() -> DateTime<Utc>,
 }
 
 struct HostSource {
@@ -63,10 +69,42 @@ impl Sources {
     }
 
     /// Select Observations instead of the legacy inbox for this installation.
-    /// Wire only after retiring the previous bindings and producer.
-    #[must_use]
-    pub fn ordered(issuer: DryerInputIssuer, reader: Arc<dyn DryerInputReplay>) -> Self {
-        Self(Registration::Ordered(Arc::new(Inputs { issuer, reader })))
+    /// Supply the migrated inventory, a trusted installation clock and
+    /// exclusive custody of the writer until the new owner is mounted.
+    ///
+    /// # Errors
+    /// Refuses cutover while legacy bindings or enabled detectors remain,
+    /// even if the old monitor has already been unlinked.
+    pub async fn ordered(
+        pool: &Pool,
+        issuer: DryerInputIssuer,
+        reader: Arc<dyn DryerInputReplay>,
+        now: fn() -> DateTime<Utc>,
+    ) -> Result<Self, StartError> {
+        let legacy = Query::select()
+            .expr(Expr::val(1))
+            .from(super::store::BINDINGS)
+            .take();
+        let enabled = Query::select()
+            .expr(Expr::val(1))
+            .from("dryer_settings")
+            .and_where(Expr::col("ordered_inputs").not())
+            .take();
+        let pending: bool = query_pool!(
+            pool,
+            Query::select().expr(Expr::exists(legacy).or(Expr::exists(enabled))),
+            query_scalar_with,
+            fetch_one
+        )
+        .map_err(StartError::Database)?;
+        if pending {
+            return Err("Drain and disable legacy dryers and unlink place sensors before switching to ordered inputs.".into());
+        }
+        Ok(Self(Registration::Ordered(Arc::new(Inputs {
+            issuer,
+            reader,
+            now,
+        }))))
     }
 
     /// Route fixtures have no Host source to read or change.

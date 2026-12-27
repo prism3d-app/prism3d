@@ -2,6 +2,7 @@
 //! host, or running two consumers, cannot project the same observation twice.
 
 mod ordered;
+pub(super) use ordered::Outage;
 
 use crate::database::{Pool, Transaction, query_pool, query_tx};
 use std::time::Duration;
@@ -38,7 +39,7 @@ async fn scan(pool: &Pool, sources: &Sources) -> sqlx::Result<()> {
             }
         };
         let mut tx = pool.begin().await?;
-        match page(&mut tx, place, source.scope()).await {
+        match page(&mut tx, place, source.scope(), Outage::Retry).await {
             Ok(_) => tx.commit().await?,
             Err(error) => tracing::warn!(%error, "could not advance automatic dryer"),
         }
@@ -89,12 +90,15 @@ pub(super) async fn advance(
     db: &mut Transaction<'_>,
     place: Uuid,
     meter: MeterScope<'_>,
-) -> sqlx::Result<Detector> {
-    let (detector, more) = page(db, place, meter).await?;
+    outage: Outage,
+) -> Result<Detector, crate::Failure> {
+    let (detector, more) = page(db, place, meter, outage).await?;
     if more {
         // Only the worker may commit a partial drain. Manual actions and
         // configuration changes must wait for the committed tail.
-        return Err(sqlx::Error::Protocol("dryer recovery in progress".into()));
+        return Err(crate::Failure::Conflict(
+            "Dryer recovery is still in progress. Retry after it catches up.".into(),
+        ));
     }
     Ok(detector)
 }
@@ -103,6 +107,7 @@ async fn page(
     db: &mut Transaction<'_>,
     place: Uuid,
     meter: MeterScope<'_>,
+    outage: Outage,
 ) -> sqlx::Result<(Detector, bool)> {
     let settings = store::settings(db, place, Some(LockType::Update)).await?;
     let Some(settings) = settings else {
@@ -114,7 +119,7 @@ async fn page(
         ));
     }
     if let MeterScope::Ordered(inputs) = meter {
-        return ordered::apply(db, place, settings, inputs).await;
+        return ordered::apply(db, place, settings, inputs, outage).await;
     }
     let mut detector = settings.detector.0;
     let samples = drain_samples(db, place).await?;

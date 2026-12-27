@@ -9,7 +9,7 @@ use std::{
     time::Duration,
 };
 
-use chrono::{DateTime, TimeDelta, Timelike, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use filament_service::{
     Mode, Sources,
     place_climate::{PlaceChannels, PublisherBindings},
@@ -51,6 +51,10 @@ fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()
 }
 
+fn now() -> DateTime<Utc> {
+    DateTime::from_timestamp(1_735_689_600, 0).unwrap()
+}
+
 #[derive(Clone, Copy)]
 struct Point {
     at: DateTime<Utc>,
@@ -80,9 +84,16 @@ impl Authority for Access {
 // The owner contract reports a policy gap or expiry, not a zero-watt input.
 // With the gate open, exercise the real store and checked pages.
 type Fault = Arc<Mutex<Option<DryerReplayError>>>;
+tokio::task_local! {
+    // The fixture can release a replay page to a request while keeping
+    // the independent background worker paused at a known checkpoint.
+    static REQUEST_REPLAY: ();
+}
+
 struct Reader {
     inner: Arc<dyn DryerInputReplay>,
     fault: Fault,
+    answered: Arc<tokio::sync::Notify>,
 }
 
 impl DryerInputReplay for Reader {
@@ -93,12 +104,17 @@ impl DryerInputReplay for Reader {
         limit: NonZeroU32,
     ) -> Pin<Box<dyn Future<Output = Result<DryerInputPage, DryerReplayError>> + Send + 'a>> {
         Box::pin(async move {
-            if let Some(error) = *self.fault.lock().unwrap() {
-                return Err(error);
-            }
-            self.inner
-                .catch_up(grant, after, limit.min(NonZeroU32::new(6).unwrap()))
-                .await
+            let fault = *self.fault.lock().unwrap();
+            let result = match fault {
+                Some(error) if REQUEST_REPLAY.try_with(|_| ()).is_err() => Err(error),
+                _ => {
+                    self.inner
+                        .catch_up(grant, after, limit.min(NonZeroU32::new(6).unwrap()))
+                        .await
+                }
+            };
+            self.answered.notify_one();
+            result
         })
     }
 }
@@ -107,6 +123,7 @@ struct Server {
     task: JoinHandle<Result<(), filament_service::StartError>>,
     url: String,
     fault: Fault,
+    answered: Arc<tokio::sync::Notify>,
 }
 
 impl Drop for Server {
@@ -119,24 +136,40 @@ impl Server {
     async fn start(db: &OwnerDatabase, owner: &Observations) -> Self {
         let (issuer, access) = bind_dryer_reader(id(12));
         let fault = Arc::new(Mutex::new(Some(DryerReplayError::Unavailable)));
+        let answered = Arc::new(tokio::sync::Notify::new());
         let reader = Reader {
             inner: Arc::new(owner.dryer_reader(access)),
             fault: fault.clone(),
+            answered: answered.clone(),
         };
         let settings = support::settings(db, test_support::catalog().to_path_buf());
+        db.pool.migrate().await.unwrap();
+        let sources = Sources::ordered(&db.pool, issuer, Arc::new(reader), now)
+            .await
+            .unwrap();
         let (listener, router) = filament_service::start_fixture_with_machines(
             &settings,
             None,
-            Sources::ordered(issuer, Arc::new(reader)),
+            sources,
             tokio::sync::watch::channel(()).1,
         )
         .await
         .unwrap();
         let address = listener.local_addr().unwrap();
+        let router = router.layer(axum::middleware::from_fn(
+            |request: axum::extract::Request, next: axum::middleware::Next| async move {
+                if request.headers().contains_key("x-fixture-replay") {
+                    REQUEST_REPLAY.scope((), next.run(request)).await
+                } else {
+                    next.run(request).await
+                }
+            },
+        ));
         Self {
             task: tokio::spawn(filament_service::serve(listener, router)),
             url: format!("http://{address}/api/filament/automatic-drying/DRY"),
             fault,
+            answered,
         }
     }
 }
@@ -154,7 +187,6 @@ struct Rig {
     source: SensorBindingGrant,
     server: Server,
     _directory: tempfile::TempDir,
-    origin: DateTime<Utc>,
 }
 
 impl Rig {
@@ -181,9 +213,8 @@ impl Rig {
             execute
         )
         .unwrap();
-        let origin = Utc::now().with_nanosecond(0).unwrap();
         let initial = Point {
-            at: origin - TimeDelta::seconds(600),
+            at: now() - TimeDelta::seconds(600),
             watts: Some(0.),
             kwh: 100.,
         };
@@ -224,7 +255,6 @@ impl Rig {
             source,
             server,
             _directory: directory,
-            origin,
         }
     }
 
@@ -237,7 +267,7 @@ impl Rig {
     }
 
     fn at(&self, second: i64) -> DateTime<Utc> {
-        self.origin + TimeDelta::seconds(second)
+        now() + TimeDelta::seconds(second)
     }
 
     async fn edit(
@@ -361,13 +391,33 @@ impl Rig {
     }
 
     async fn wait(&self, position: u64, review: bool) {
-        tokio::time::timeout(Duration::from_secs(12), async {
+        // Advance only between reads. Advancing during I/O can consume the
+        // worker's timeout before the disposable database has answered.
+        tokio::time::timeout(Duration::from_secs(30), async {
             while self.checkpoint().await != (position, review) {
-                tokio::time::sleep(Duration::from_millis(50)).await;
+                support::advance(Duration::from_secs(1)).await;
+                self.server.answered.notified().await;
+                self.wait_for_commit().await;
             }
         })
         .await
-        .unwrap();
+        .expect("replay stalled");
+    }
+
+    // The reader answers under the worker's settings lock. Wait for the
+    // containing transaction before the next tick.
+    async fn wait_for_commit(&self) {
+        match &self.db.pool {
+            filament_service::Database::Postgres(pg) => {
+                sqlx::query("select place_id from dryer_settings for share")
+                    .execute(pg)
+                    .await
+                    .unwrap();
+            }
+            filament_service::Database::Sqlite(_) => {
+                self.db.pool.begin().await.unwrap().commit().await.unwrap()
+            }
+        }
     }
 
     async fn sessions(&self) -> Value {

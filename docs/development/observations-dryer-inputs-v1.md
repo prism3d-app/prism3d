@@ -39,15 +39,22 @@ The release chooses **one** input mode for the existing Filament worker.
 The packages still use the local inbox below. For an installation using
 ordered inputs instead:
 
-1. Retire legacy bindings and their publisher first. Register
+1. While still on the legacy path, finish assisted timers and allow active
+   sessions to complete or enter review. Stop and join the publisher. Have
+   an Admin disable each detector through the legacy handler (which drains
+   the inbox under the detector lock), then unlink legacy bindings.
+   Unlinking alone leaves settings enabled. Under exclusive release custody
+   `Sources::ordered` checks the migrated inventory and refuses either
+   leftover. If refused, use the old mode to finish the handoff. Register
    [`PlaceChannels`](../../apps/filament/service/src/place_climate/channels.rs)
    as the Filament `BindingOwner` with [devices v1](devices-v1.md). Pass
    `edit` the registered port, grant, original caller and reviewed edit.
    It holds Admin and source authority through the interval change. A place
    cannot mix legacy and capability assignments. `Devices::current` serves
    bound live readings; it does not feed the detector.
-2. Supply `Sources::ordered` with the detector issuer and the corresponding
-   Observations reader. Keep the stable reader ID on restart. The existing
+2. Supply `Sources::ordered` with the inventory pool, detector issuer,
+   corresponding Observations reader and installation UTC clock. Keep
+   the stable reader ID on restart. The existing
    Admin configuration enables the assigned power meter, optionally paired
    with cumulative energy from the same source generation. Disable detection
    before editing either meter. Each assignment retains its own revision.
@@ -63,8 +70,13 @@ ordered inputs instead:
    wall clock mid-backlog. It retains closed visits until the last applied
    observation or the start of a pending run, whichever is earlier. It
    commits the exact checkpoint with the detector, session and visit effects.
-   Unavailable or denied replay advances nothing. A broken history, expired
-   checkpoint or ambiguous observation order stops before the affected page.
+   Unavailable or denied replay advances nothing. Background scans retry;
+   a reviewed manual finish or Admin disable can still interrupt tracking
+   without assuming standby. A manual finish during an outage keeps the
+   checkpoint and flags the input for review instead of replaying the tail.
+   A manual action encountering a partial page returns 409 and rolls back;
+   retry once the worker has caught up. A broken history, expired checkpoint
+   or ambiguous observation order stops before the affected page.
    The private dryer read reports `input_review: true`; an active automatic
    run needs review without a finish time and an assisted timer stays open.
    An Admin can disable or save the detector again to start a new interval.

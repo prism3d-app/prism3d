@@ -202,7 +202,7 @@ impl SourceHold for Held {
     }
 
     fn now(&self) -> DateTime<Utc> {
-        Utc::now()
+        super::now()
     }
 
     fn latest(&self) -> Option<Sample> {

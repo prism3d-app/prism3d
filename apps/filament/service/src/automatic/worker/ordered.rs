@@ -14,13 +14,20 @@ use uuid::Uuid;
 
 use super::{Detector, Sample, Settings, Time, record, save, store};
 use crate::{
-    database::{Transaction, clock, query_tx},
+    database::{Transaction, query_tx},
     place_climate::{Inputs, dryer_scope},
 };
 
 // Keep the inventory writer bounded even after a prolonged absence.
 const PAGE: NonZeroU32 = NonZeroU32::new(128).expect("positive page size");
 const READ_WAIT: Duration = Duration::from_secs(5);
+
+/// An explicit stop must remain possible even if the reader is retired.
+#[derive(PartialEq)]
+pub(in crate::automatic) enum Outage {
+    Retry,
+    Interrupt,
+}
 
 #[derive(sqlx::FromRow)]
 pub(super) struct State {
@@ -97,6 +104,7 @@ pub(super) async fn apply(
     place: Uuid,
     settings: Settings,
     inputs: &Inputs,
+    outage: Outage,
 ) -> sqlx::Result<(Detector, bool)> {
     if settings.input_review {
         return Ok((settings.detector.0, false));
@@ -107,7 +115,9 @@ pub(super) async fn apply(
     let checkpoint = settings.inputs.input_cursor.as_deref();
     let page = match replay(inputs, scope, checkpoint).await {
         Ok(page) => page,
-        Err(error @ (DryerReplayError::Unavailable | DryerReplayError::Forbidden)) => {
+        Err(error @ (DryerReplayError::Unavailable | DryerReplayError::Forbidden))
+            if outage == Outage::Retry =>
+        {
             return Err(sqlx::Error::Decode(Box::new(error)));
         }
         Err(error) => {
@@ -115,12 +125,7 @@ pub(super) async fn apply(
             return review(db, place, settings.detector.0).await;
         }
     };
-    let now = query_tx!(
-        &mut *db,
-        Query::select().expr(clock(db.engine())),
-        query_scalar_with,
-        fetch_one
-    )?;
+    let now = (inputs.now)();
     // The owner guarantees one position per identity. The cursor consumes
     // exactly that prefix, including retries after a lost commit response.
     // Never sort late commits into an already established session.
