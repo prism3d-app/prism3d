@@ -84,6 +84,17 @@ the transaction gap or drop a predicate to fit the portable API.
 | Machines `prusa::store::consent::claim` | The locked update claims a verifier once and returns its pre-update value. |
 | Production `store::Store::{connect, connect_sqlite}` | Check each engine's schema catalog before migrations; verify SQLite entered WAL mode. |
 
+### Automations
+
+The [rule store](../../apps/automations/service/src/store.rs) checks its
+installation and timeline in each rule read snapshot and write transaction.
+SQLite reserves the writer with `BEGIN IMMEDIATE`; PostgreSQL locks the
+singleton identity row for writes and uses repeatable read for related reads.
+Startup inspects each engine's schema catalog before migration. Both engines
+bind the same statements, including optimistic progress tokens and revision
+receipts. UUID keys use native UUIDs or SQLite blobs. Rule documents retain
+UTC instants at their original precision; no SQL sorts by JSON text.
+
 ### Filament on SQLite
 
 The owner seam selects a concrete SQLx pool and uses the matching SeaQuery

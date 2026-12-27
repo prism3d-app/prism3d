@@ -255,6 +255,14 @@ owns delivery, repeat suppression and restart behavior.
 
 [Protected dispatch v1](protected-dispatch-v1.md) specifies Production's exact reservation/confirmed instruction and Machines' stage, review and protected command ports. It fixes the writer fence and order (grant, reservation, current machine, fresh bed review), single-use claim and pre-wire marker, separate status recovery, and no replay or restoration of command authority. Without continuing writer order the system cannot send.
 
+## Workshop rules v1
+
+[`automations_v1::Rules`](../../crates/contracts/src/automations_v1.rs) is the
+Admin-only in-process API for shared revisions, read-only preview and recent
+decisions. [Owner operation and remaining integration](automations-v1.md)
+describes the recovery fences and the separate owner-image v2 port. No
+package installs Automations or publishes a partial snapshot.
+
 ## Installation snapshots v1
 
 [Installation snapshots v1](snapshots-v1.md) specifies Host coordination of a recovery point across installed owners. Each owner contributes a consistent local image and exact managed references. Storage [protects exact versions](storage-objects-v1.md#snapshot-pins) through external copy, tiering and restart, not just a list of mutable paths. Only a complete authorized capture is ready. Release drops only that snapshot's protection, never live owner data.
