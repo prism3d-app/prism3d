@@ -81,7 +81,9 @@ async fn only_a_new_commit_wakes_the_reader() {
     let dir = tempfile::tempdir().unwrap();
     let owner = open(&dir).await;
     tokio::time::pause();
-    test_support::without_auto_advance(check_publication(&owner)).await;
+    test_support::without_auto_advance(check_publication(&owner))
+        .await
+        .expect("publication did not finish with the clock paused");
 }
 
 async fn check_publication(owner: &Observations) {
@@ -111,7 +113,9 @@ async fn a_missing_wake_recovers_the_outage_and_late_commit_from_the_owner_curso
     let dir = tempfile::tempdir().unwrap();
     let owner = open(&dir).await;
     tokio::time::pause();
-    test_support::without_auto_advance(check_recovery(&owner)).await;
+    test_support::without_auto_advance(check_recovery(&owner))
+        .await
+        .expect("recovery did not finish with the clock paused");
 }
 
 async fn check_recovery(owner: &Observations) {

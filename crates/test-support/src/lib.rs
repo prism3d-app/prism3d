@@ -36,22 +36,25 @@ pub use rustfs::RustfsServer;
 /// The real-time deadline only bounds a broken test; it must never let a
 /// delayed periodic tick satisfy an assertion.
 ///
-/// # Panics
-/// If the operation stalls or the guard terminates early.
-pub async fn without_auto_advance<T>(work: impl Future<Output = T>) -> T {
+/// # Errors
+/// Returns `TimedOut` if the guard expires before the work completes.
+pub async fn without_auto_advance<T>(work: impl Future<Output = T>) -> std::io::Result<T> {
     const IO_LIMIT: Duration = Duration::from_secs(30);
-    let (release, wait) = std::sync::mpsc::channel();
+    let (release, wait) = std::sync::mpsc::channel::<()>();
     let mut guard = tokio::task::spawn_blocking(move || wait.recv_timeout(IO_LIMIT));
-    let result = tokio::select! {
-        result = work => result,
-        _ = &mut guard => panic!("test exceeded the clock guard"),
+    let (result, stopped) = tokio::select! {
+        result = work => {
+            drop(release);
+            (Some(result), guard.await?)
+        }
+        stopped = &mut guard => (None, stopped?),
     };
-    release.send(()).expect("test exceeded the clock guard");
-    guard
-        .await
-        .expect("clock guard task")
-        .expect("clock guard release");
-    result
+    // If both futures finished together, reject a result obtained after
+    // the watchdog released Tokio's clock.
+    match (result, stopped) {
+        (Some(value), Err(std::sync::mpsc::RecvTimeoutError::Disconnected)) => Ok(value),
+        _ => Err(std::io::ErrorKind::TimedOut.into()),
+    }
 }
 
 /// An empty database on a disposable Postgres 17. Each caller migrates its own database.

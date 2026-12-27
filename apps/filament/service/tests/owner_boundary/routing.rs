@@ -52,7 +52,9 @@ async fn mounted_receiver_recovers_corrections_without_an_editor_and_stops_on_un
     fixture.source.occupancy(subject.occupied(at(2)));
     fixture.source.usage(subject.print(1, at(2), 76.0));
     tokio::time::pause();
-    without_auto_advance(check_mount(&host, &fixture, &subject, stock)).await;
+    without_auto_advance(check_mount(&host, &fixture, &subject, stock))
+        .await
+        .expect("mounted receiver did not recover on the expected wake");
 }
 
 async fn check_mount(host: &HostDatabase, fixture: &Fixture, subject: &Subject, stock: uuid::Uuid) {
