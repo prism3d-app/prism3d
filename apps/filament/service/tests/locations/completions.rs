@@ -138,6 +138,12 @@ async fn rollback_and_other_dryers_never_allocate_positions_and_replay_survives_
         });
         complete(&db.pool, add(&db.pool, "WET").await, SECOND).await;
         complete(&db.pool, place, FIRST).await;
+        owner_sql!(
+            &db.pool,
+            sqlx::query("update dryer_sessions set ended_at=ended_at, revision=revision"),
+            execute
+        )
+        .unwrap();
         correct(&db.pool, FIRST).await;
         start
     };
@@ -164,6 +170,58 @@ async fn rollback_and_other_dryers_never_allocate_positions_and_replay_survives_
         Ok(event(FIRST, 2, 2, "2026-01-01T00:15:00Z"))
     );
     assert_eq!(lease.next(lease.tail()).await, Ok(None));
+}
+
+#[tokio::test]
+async fn two_writers_commit_distinct_contiguous_positions_despite_equal_end_times() {
+    let (db, place) = setup().await;
+    let (feed, grant) = bind(&db.pool);
+    let hold = run(status(place));
+    let start = open(&feed, &grant, &hold).await.tail();
+    tokio::join!(
+        complete(&db.pool, place, FIRST),
+        complete(&db.pool, place, SECOND)
+    );
+    let lease = open(&feed, &grant, &hold).await;
+    assert_eq!(lease.tail().position, 2);
+    let first = lease.next(start).await.unwrap().unwrap();
+    let second = lease
+        .next(Cursor {
+            position: 1,
+            ..start
+        })
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((first.position.get(), second.position.get()), (1, 2));
+    let mut sessions = [Uuid::from(first.session), Uuid::from(second.session)];
+    sessions.sort();
+    assert_eq!(sessions, [FIRST, SECOND]);
+}
+
+#[tokio::test]
+async fn a_broken_inventory_identity_or_missing_bounds_cannot_establish_an_activation_tail() {
+    let (db, place) = setup().await;
+    let (feed, grant) = bind(&db.pool);
+    let hold = run(status(place));
+    owner_sql!(
+        &db.pool,
+        sqlx::query("update filament_inventory_history set generation=$1").bind(Uuid::nil()),
+        execute
+    )
+    .unwrap();
+    assert_eq!(
+        feed.execution(&grant, &hold).await.err(),
+        Some(Error::Divergent)
+    );
+    fence_divergent_restore(&db.pool).await.unwrap();
+    owner_sql!(
+        &db.pool,
+        sqlx::query("delete from dryer_completion_streams"),
+        execute
+    )
+    .unwrap();
+    assert_eq!(feed.execution(&grant, &hold).await.err(), Some(Error::Gap));
 }
 
 #[tokio::test]
