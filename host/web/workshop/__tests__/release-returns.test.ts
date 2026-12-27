@@ -97,7 +97,7 @@ function follow(href: string) {
 }
 
 /** Let the shell hear what a page just showed. */
-const settled = () => new Promise((resolve) => setTimeout(resolve));
+const settled = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 /** The page answers that its record is gone. */
 function missing(page: HTMLElement) {
