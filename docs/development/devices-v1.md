@@ -158,6 +158,45 @@ Run `cargo test --locked -p prism3d-home-assistant provider::` with
 `HOST_TEST_ENGINE=sqlite` and `HOST_TEST_ENGINE=postgres`. These tests use
 the production Host store and a loopback Core, not a workshop.
 
+## Machines power
+
+[`PowerDevices`](../../apps/printers/service/src/power.rs) is the in-process
+Machines consumer, not a second installed monitor or HTTP route. At release
+composition, give `PowerDevices::new` the Machines pool and Host device
+authority. Its registration callback calls `bind_devices(ResourceOwner::Machines,
+authority, provider, bindings)` for that connection. An installation without
+external power needs none of these ports. Never try a second provider on error.
+
+- An Admin selects power, cumulative energy or a switch independently. `edit`
+  compares the expected revision and stores both sides of the transition in
+  Machines schema 7. Use `key` after restart, then `current` with that exact
+  key. A missing switch role is not a control. A printer connection change
+  invalidates live access and history; the dormant key remains detachable.
+- Only an explicit Admin confirmation calls `set_switch`, supplying the key,
+  exact displayed target and absolute state. The PostgreSQL printer and
+  assignment locks or SQLite writer reservation survive the bounded provider
+  handoff, including cancellation after send. An open switch assignment is
+  unique by endpoint. No grant comes from a reading or graph.
+- Attach the Machines issuer and registered Observations reader with
+  `with_history`. `history` authorizes the current interval only and checks
+  access and assignment again after the read. Capture is independent. The
+  trusted publisher, not this consumer, submits each selected input once.
+
+**Cutover remains separate.** Legacy entity names cannot establish outlet
+identity. While any legacy assignment remains, no capability binding can
+open, and vice versa. Both stores participate in Host's reverse check.
+Detach before rediscovery; never translate saved names. The released
+workshop still uses the existing routes. Before changing that, wire one
+refresh/publishing owner, reviewed Settings and command targets, and Host
+authority covering expiry and open Guest policy. On SQLite the Home
+Assistant source and permission hold must **share** the Host writer
+reservation; taking it twice would block the operation.
+
+Run `cargo test --locked -p prism3d --test home_assistant device_power::`
+with `MACHINES_TEST_ENGINE=sqlite` and `MACHINES_TEST_ENGINE=postgres`.
+These cases use disposable Machines stores, PostgreSQL Host session and
+source fences, a loopback Core and the SQLite Observations owner.
+
 ## Running the same cases against an adapter
 
 Run `cargo test --locked -p prism3d-contracts --test devices_v1`. The

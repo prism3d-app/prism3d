@@ -16,6 +16,7 @@ pub mod material_readings;
 pub mod numbers;
 pub mod permissions;
 mod postgres;
+pub mod power;
 mod printers;
 mod profile_preferences;
 #[cfg(test)]
