@@ -51,6 +51,14 @@ function assignments(v: unknown): v is Edit["assignments"] {
   return keys.size === v.length;
 }
 
+function deviceOverride(v: unknown): v is Edit["devices"][number] {
+  return record(v) && device(v["device"]) && listOf(v["schedule"], cell);
+}
+
+function seriesOverride(v: unknown): v is Edit["series"][number] {
+  return record(v) && series(v["series"]) && listOf(v["schedule"], cell);
+}
+
 // Validate in place: a replacement must include extensions owned by other panels.
 function editable(v: unknown): v is Edit {
   return (
@@ -60,10 +68,8 @@ function editable(v: unknown): v is Edit {
     listOf(v["profiles"], profile) &&
     listOf(v["retention"], record) &&
     assignments(v["assignments"]) &&
-    listOf(v["devices"], record) &&
-    v["devices"].every((row) => device(row["device"]) && listOf(row["schedule"], cell)) &&
-    listOf(v["series"], record) &&
-    v["series"].every((row) => series(row["series"]) && listOf(row["schedule"], cell))
+    listOf(v["devices"], deviceOverride) &&
+    listOf(v["series"], seriesOverride)
   );
 }
 
@@ -117,15 +123,18 @@ interface Submission {
   outcome?: Outcome;
 }
 
-async function result(response: Response, preview: boolean, revision: string): Promise<Outcome> {
-  if (denied(response)) return { kind: "denied" };
-  if (response.status === 409) return { kind: "conflict" };
-  if ([400, 413, 415, 422].includes(response.status)) return { kind: "invalid" };
-  const data = response.ok ? await json(response) : null;
+function confirmation(data: unknown, preview: boolean, revision: string): Outcome {
   if (!record(data) || !label(data["revision"])) return { kind: preview ? "failed" : "unconfirmed" };
   if (!preview) return { kind: "saved" };
   if (data["revision"] !== revision) return { kind: "conflict" };
   return isPreview(data) ? { kind: "review", preview: data } : { kind: "failed" };
+}
+
+async function result(response: Response, preview: boolean, revision: string): Promise<Outcome> {
+  if (denied(response)) return { kind: "denied" };
+  if (response.status === 409) return { kind: "conflict" };
+  if ([400, 413, 415, 422].includes(response.status)) return { kind: "invalid" };
+  return confirmation(response.ok ? await json(response) : null, preview, revision);
 }
 
 const submit: Mutation<Submission, void> = {
