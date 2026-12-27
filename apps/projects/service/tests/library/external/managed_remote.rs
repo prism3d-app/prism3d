@@ -30,14 +30,12 @@ async fn native_working_copy_edits_are_reviewed_on_a_fresh_enrolled_rustfs_bucke
         ByteStream::from_static(b"draft"),
     )
     .await;
-    let scan = case.settled_scan().await;
+    let editor = Uuid::new_v4();
+    let scan = case.settled_scan_as(editor).await;
     let review = approval(&scan, "new", path);
-    let reader = lineage::add_reader(&case).await;
-    response_json(case.external(reader, SCAN, &json!({})).await, 404).await;
-    response_json(case.external(reader, APPLY, &review).await, 404).await;
     assert_eq!(manifest(storage, directory).await, first_manifest);
 
-    let saved = case.apply(&review).await;
+    let saved = response_json(case.external(editor, APPLY, &review).await, 200).await;
     let next_manifest = manifest(storage, directory).await;
     assert!(
         next_manifest["generation"].as_i64().unwrap()

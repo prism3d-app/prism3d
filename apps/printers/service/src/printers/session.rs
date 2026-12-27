@@ -10,15 +10,11 @@ mod recovery;
 mod transfer;
 mod webcams;
 
-use std::collections::HashMap;
-use std::sync::Arc;
-use std::time::Duration;
+use std::{collections::HashMap, sync::Arc, time::Duration};
 
 use crate::database::Pool;
 use sqlx::types::chrono::{DateTime, Utc};
-use tokio::sync::broadcast;
-use tokio::sync::mpsc;
-use tokio::sync::watch;
+use tokio::sync::{broadcast, mpsc, watch};
 use tokio::task::JoinHandle;
 use uuid::Uuid;
 
@@ -42,6 +38,7 @@ use materials::MaterialStatus;
 #[derive(Clone)]
 pub struct Sessions {
     tasks: Tasks,
+    pub(super) job_feeds: super::automation_jobs::Bindings,
     workers: handoff::Workers,
     configuration: Arc<tokio::sync::Mutex<()>>,
     every: Duration,
@@ -69,6 +66,7 @@ impl Sessions {
         let nudges = broadcast::channel(64).0;
         Self {
             tasks: Arc::new(std::sync::Mutex::new(HashMap::new())),
+            job_feeds: Default::default(),
             workers: handoff::Workers::default(),
             configuration: Arc::default(),
             every,
@@ -242,6 +240,7 @@ impl Sessions {
             positions: Positions::default(),
             drying: Drying::default(),
             material_wakes: self.material_wakes.clone(),
+            job_wakes: self.job_feeds.wakes.clone(),
             material_status: None,
             recovery: self.recovery.clone(),
         };
@@ -279,6 +278,7 @@ struct Session {
     positions: Positions,
     drying: Drying,
     material_wakes: watch::Sender<()>,
+    job_wakes: watch::Sender<()>,
     material_status: Option<MaterialStatus>,
     recovery: recovery::Memory,
 }
@@ -296,6 +296,7 @@ impl Session {
             .observed()
             .map(|owner| self.workers.start(&self, owner.clone()));
         let mut jobs = Jobs::new(self.id);
+        jobs.wakes = Some(self.job_wakes.clone());
         let mut previous_failure = None;
         let mut webcams = webcams::Refresh::default();
         loop {

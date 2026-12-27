@@ -1,5 +1,10 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./owner-session";
+import { unmountedCapture } from "./standalone-capture";
+
+test("Printers-only Settings handles a Capture bookmark without probing an uninstalled recorder", async ({ page }) => {
+  await unmountedCapture(page, "Printers");
+});
 
 function saving(page: Page, path: string) {
   return page.waitForResponse(

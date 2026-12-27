@@ -144,7 +144,7 @@ test("Library handoff returns to the saved revision after a later save and check
   await page.goBack();
   await expect(open).toBeFocused();
   await click("Back to My Designs");
-  // Simulate membership loss between visits; do not reuse the prior project or file labels.
+  // Simulate a missing project between visits; do not reuse the prior project or file labels.
   await page.route(api, (route) => route.fulfill({ status: 404 }));
   await card.getByRole("button", { name: "Resume" }).click();
   await expect(page.getByText("Reference unavailable")).toBeVisible();

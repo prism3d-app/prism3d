@@ -114,7 +114,7 @@ export class GroupedIntake {
       <p class=${intakeClass("label")}>Details</p><h3>Where files go</h3>
       ${this.destination(review, disabled)}
       ${plan.files.size ? html`<p>Saving uploads the selected files and any ZIP to the Projects server.</p>` : nothing}
-      <p>Each new file has its own history. Credit and license details are optional.</p>
+      <p>Anyone signed into this workspace can open and edit these files. Each new file has its own history.</p>
       ${changed ? alert("profile_changed", "Your profile changed. Return to Library and start a new review.") : nothing}
       ${saveFeedback(this.save, "Saving to Library…", () => this.refresh(review), review.projectId ? "Refresh project" : "Refresh locations")}
       ${saveActions(this.save, { ...options, changed, ready, submit: () => this.submit(options, plan, ready) })}
@@ -136,11 +136,9 @@ export class GroupedIntake {
 
   private destination(review: Review, disabled: boolean) {
     if (this.save.pinned) return html`<p>Save to <strong>${this.save.pinned.location}</strong></p>`;
-    if (!review.projectId)
-      return html`${this.location.render(disabled)}<p>Only you can access this new project in Library.</p>`;
+    if (!review.projectId) return this.location.render(disabled);
     const current = this.project.current;
-    return html`${current ? html`<p>Save to <strong>${current.project.location_name}</strong></p>` : nothing}
-      <p>You can add files only to a private project.</p>`;
+    return current ? html`<p>Save to <strong>${current.project.location_name}</strong></p>` : nothing;
   }
 
   private rows(review: Review, plan: Plan) {

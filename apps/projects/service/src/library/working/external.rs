@@ -77,7 +77,7 @@ pub(super) fn stale() -> ApiError {
 
 pub(in crate::library) async fn scan(
     State(state): State<Library>,
-    profile: Profile,
+    _profile: Profile,
     path: ProjectPath,
     body: Result<Json<super::Prepare>, JsonRejection>,
 ) -> Result<Json<Scan>, ApiError> {
@@ -85,7 +85,7 @@ pub(in crate::library) async fn scan(
     let Json(_) = body.map_err(|_rejection| ApiError::invalid("Send an empty JSON object."))?;
     // The remote inventory and capture futures must not be embedded in
     // the handler's timeout and subsequent publication state.
-    let review = Box::pin(inspect(&state, profile.0, id, None));
+    let review = Box::pin(inspect(&state, id, None));
     timeout(STORAGE_TIMEOUT, review)
         .await
         .map_err(ApiError::storage_cause(TIMED_OUT))?
@@ -100,7 +100,7 @@ pub(in crate::library) async fn apply(
 ) -> Result<Json<Saved>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let Json(request) = body.map_err(|_rejection| ApiError::invalid("Choose a scanned change."))?;
-    let inspection = Box::pin(inspect(&state, profile.0, id, Some(&request)));
+    let inspection = Box::pin(inspect(&state, id, Some(&request)));
     let review = timeout(STORAGE_TIMEOUT, inspection)
         .await
         .map_err(ApiError::storage_cause(TIMED_OUT))??;
@@ -125,12 +125,10 @@ enum Prepared {
 
 async fn inspect(
     state: &Library,
-    profile: Uuid,
     project: Uuid,
     request: Option<&Apply>,
 ) -> Result<Review, ApiError> {
     let mut tx = state.pool.begin().await?;
-    store::writer_location(&mut tx, profile, project, false).await?;
     let work = Working::load(&mut tx, project).await?;
     if !work.ready {
         return Err(ApiError(
@@ -170,7 +168,6 @@ async fn inspect(
     } else {
         Prepared::Unchanged
     };
-    store::writer_location(&mut tx, profile, project, false).await?;
     work.check_current(&mut tx).await?;
     Ok(Review {
         tx,
@@ -275,9 +272,9 @@ impl Review {
         request: Apply,
     ) -> Result<Saved, ApiError> {
         let project = self.work.id;
-        // Recheck permission and the exact revision baseline under the same
+        // Recheck the exact revision baseline under the same
         // lock as uploads and moves, after all potentially slow storage I/O.
-        store::writer_location(&mut self.tx, profile, project, true).await?;
+        store::writer_location(&mut self.tx, project, true).await?;
         self.work.check_current(&mut self.tx).await?;
         if let Some(revision) = &request.automatic
             && !policies::unchanged(&mut self.tx, project, revision).await?
@@ -309,7 +306,7 @@ impl Review {
             Prepared::Unchanged => existing()?,
             Prepared::Restore(backend, file) => {
                 // Unlike an immutable blob, a restore is visible immediately.
-                // Serialize the final create-only write with moves and revocations.
+                // Serialize the final create-only write with project moves.
                 let path = format!("{}/{}", self.work.directory(), change.path);
                 let hash = change.sha256.as_deref().ok_or_else(stale)?;
                 timeout(

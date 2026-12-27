@@ -255,7 +255,7 @@ pub(in crate::library) async fn record_inputs(
     let Path((project, revision)) = path.map_err(|_rejection| ApiError::not_found())?;
     // Serialize graph changes on this project. Two simultaneous updates
     // must not both pass a cycle check against the same old graph.
-    let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
+    let mut tx = store::lock_writer(&state.pool, project).await?;
     let Json(request) =
         body.map_err(|_rejection| ApiError::invalid("Provide valid revision inputs."))?;
     let inputs = request.validate()?;

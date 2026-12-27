@@ -87,7 +87,7 @@ impl Capture {
         project: Uuid,
         profile: Uuid,
     ) -> Result<Uuid, ApiError> {
-        let shown = store::get(&mut *tx, profile, project)
+        let shown = store::get(&mut *tx, project)
             .await?
             .ok_or_else(ApiError::not_found)?
             .with_presentation();
@@ -161,7 +161,7 @@ pub(super) async fn create(
     body: Result<Json<Capture>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Summary>), ApiError> {
     let Path(project) = path.map_err(|_rejection| ApiError::not_found())?;
-    let mut tx = store::lock_writer(&state.pool, profile.0, project).await?;
+    let mut tx = store::lock_writer(&state.pool, project).await?;
     let Json(request) =
         body.map_err(|_rejection| ApiError::invalid("Provide valid snapshot details."))?;
     let request = request.validate()?;

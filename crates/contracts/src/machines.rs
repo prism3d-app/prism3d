@@ -8,6 +8,7 @@ use crate::ids::uuid_id;
 mod replay_v1;
 mod units_v1;
 
+pub mod automation_jobs_v1;
 pub mod dispatch_v1;
 pub mod materials_v1;
 pub mod print_records_v1;

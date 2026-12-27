@@ -156,16 +156,13 @@ async fn default_changes_and_policies_without_transitions_do_not_move_a_project(
         200,
     )
     .await;
-    assert_eq!(
-        tiers.preview(case.writer, id, UNIX_EPOCH).await,
-        Ok(TierPreview::Stay)
-    );
+    assert_eq!(tiers.preview(id, UNIX_EPOCH).await, Ok(TierPreview::Stay));
     assert_eq!(tiers.run_once(id, UNIX_EPOCH).await, Ok(Outcome::Stay));
     let saved = policy(&m.registry, m.source.into(), None, None).await;
-    let admin = Uuid::new_v4();
-    settings::read(&case.api, admin).await;
     assert_eq!(
-        tiers.approve(admin, id, m.revision(), None, saved).await,
+        tiers
+            .approve(case.writer, Uuid::new_v4(), m.revision(), None, saved)
+            .await,
         Err(StorageError::Missing)
     );
     assert_eq!(
@@ -178,16 +175,7 @@ async fn default_changes_and_policies_without_transitions_do_not_move_a_project(
         .approve(case.writer, id, m.revision(), None, saved)
         .await
         .unwrap();
-    assert_eq!(tiers.assignment(case.writer, id).await, Ok(Some(assigned)));
-    assert_eq!(
-        tiers.preview(admin, id, UNIX_EPOCH).await,
-        Err(StorageError::Missing)
-    );
-    assert_eq!(tiers.status(admin, id).await, Err(StorageError::Missing));
-    assert_eq!(
-        tiers.withdraw(admin, assigned).await,
-        Err(StorageError::Missing)
-    );
+    assert_eq!(tiers.assignment(id).await, Ok(Some(assigned)));
     assert_eq!(tiers.run_once(id, UNIX_EPOCH).await, Ok(Outcome::Stay));
     assert_eq!(
         case.detail(case.writer).await["location_id"],
@@ -245,7 +233,7 @@ async fn age_starts_at_the_newest_retained_revision_and_the_whole_selection_move
         Ok(Outcome::Stay)
     );
     assert_eq!(
-        m.tiers().preview(writer, id, due).await,
+        m.tiers().preview(id, due).await,
         Ok(TierPreview::WouldMove {
             destination: uuid(&m.case.archive).into(),
             versions: 6,
@@ -263,7 +251,7 @@ async fn age_starts_at_the_newest_retained_revision_and_the_whole_selection_move
     let charges = (6 * 4096, 0);
     assert_eq!(m.charges().await, charges);
     m.restart().await;
-    let receipt = m.tiers().status(writer, id).await.unwrap().unwrap();
+    let receipt = m.tiers().status(id).await.unwrap().unwrap();
     assert_eq!(receipt.assignment, approved);
     assert!(receipt.switched);
     assert_eq!(m.tiers().run_once(id, due).await, Ok(Outcome::Switched));
@@ -322,12 +310,7 @@ async fn a_manual_move_is_not_an_automatic_receipt_even_at_the_same_destination(
         .move_to(case.writer, &case.project, &case.archive, 200)
         .await;
     run_one_tick(&m).await;
-    let status = m
-        .tiers()
-        .status(case.writer, m.project())
-        .await
-        .unwrap()
-        .unwrap();
+    let status = m.tiers().status(m.project()).await.unwrap().unwrap();
     assert_eq!(status.blocked_step, Some(Step::Selection));
     assert_eq!(status.assignment, approved);
     assert!(!status.switched);
@@ -378,7 +361,7 @@ async fn insufficient_capacity_or_lost_approval_stops_before_any_copy() {
             reason: StorageError::Capacity,
         })
     );
-    let status = tiers.status(writer, id).await.unwrap().unwrap();
+    let status = tiers.status(id).await.unwrap().unwrap();
     assert_eq!(status.blocked_step, Some(Step::Preview));
     assert_eq!(status.destination, None);
     policy(&m.registry, m.source.into(), None, Some(assigned.policy)).await;
@@ -389,9 +372,9 @@ async fn insufficient_capacity_or_lost_approval_stops_before_any_copy() {
             reason: StorageError::Conflict,
         })
     );
-    tiers.withdraw(writer, assigned).await.unwrap();
-    assert_eq!(tiers.assignment(writer, id).await, Ok(None));
-    assert_eq!(tiers.status(writer, id).await, Ok(None));
+    tiers.withdraw(assigned).await.unwrap();
+    assert_eq!(tiers.assignment(id).await, Ok(None));
+    assert_eq!(tiers.status(id).await, Ok(None));
     assert_eq!(tiers.run_once(id, UNIX_EPOCH).await, Ok(Outcome::Stay));
     assert_eq!(m.charges().await, (0, 0));
     assert_eq!(

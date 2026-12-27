@@ -25,6 +25,33 @@ The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks n
 | Native stream opened under a prefix refreshes an already shown record | `e2e/contracts/filament.browser.ts` holds a browser `EventSource` response until a real publication shows the first stock value, then opens it without a stock notice. The prefixed private HTTP boundary is fixtured. |
 | Forbidden app, host and element imports, invalid templates, manifests, CSS and bundles | `python3 -m tools.ci.lit_build` corrupts only a disposable copy. The cross-app case type-checks the injected re-export of a real Printers type and then requires the named dependency violation. |
 
+## Capture in Settings
+
+The [Settings browser suite](../../e2e/apps/settings/capture-workflow.browser.ts) and
+the [disposable service suite](../../crates/prism3d/tests/capture_settings.rs) follow the
+same meter. Turn graph history off for the reading, reassign its device from Dryers
+to Diagnostics, then reset the reading to inherit. The browser checks the reviewed
+and submitted documents, effective sources, keyboard focus and reopening. It uses
+fixture responses; it does not prove persistence or recording.
+
+Run `cargo test --locked -p prism3d --test capture_settings` with
+`MACHINES_TEST_ENGINE=sqlite` and `MACHINES_TEST_ENGINE=postgres` for the Host
+routes and Observations recorder. Compare the graph and the ordered input for
+the same fixture readings. The [printer history tests](../../crates/prism3d/tests/history/observations.rs)
+use the same capture owner for Settings and simulated printer polls to check live
+updates and print qualification. The [Host admission tests](../../host/service/tests/host_routes/capture.rs)
+cover revocation, including while a read or preview is in flight.
+
+The [mount contract](capture-settings-api.md#mount-once) distinguishes an
+absent installation capability from a mounted but unavailable owner. Only the
+latter offers retry. The [product fixtures](../../e2e/apps/settings/capture-products.browser.ts)
+exercise restricted offers and prefixed navigation. The [standalone and Supervisor
+sandboxes](../../e2e/standalone-capture.ts) check the unmounted case; the
+[Workshop sandbox](../../e2e/composed.browser.ts) follows a Member's link from
+[Capture Help](../../apps/settings/help/capture.md). These checks do not prove
+installed activation or upgrade support; those checks belong to
+[#478](https://github.com/prism3d-app/prism3d/issues/478).
+
 ## Owner migration ledger
 
 Paths in the first column are bundled specs under `e2e/`, including specs since removed. Paths in the second column

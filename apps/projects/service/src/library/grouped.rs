@@ -11,7 +11,7 @@ use axum::extract::multipart::MultipartRejection;
 use axum::extract::{DefaultBodyLimit, Multipart, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::{Json, Router, routing::post};
-use sea_query::{Expr, ExprTrait, JoinType, Query};
+use sea_query::{Expr, ExprTrait, Query};
 use serde::{Deserialize, Serialize};
 use tokio::time::{Instant, timeout, timeout_at};
 use uuid::Uuid;
@@ -220,11 +220,14 @@ impl Request {
         else {
             return Ok(());
         };
-        let location =
-            private_project(tx, self.profile, project_id, location_revision, generation).await?;
-        if location != self.plan.location_id {
-            return Err(conflict());
-        }
+        reviewed_location(
+            tx,
+            project_id,
+            location_revision,
+            generation,
+            Some(self.plan.location_id),
+        )
+        .await?;
         Ok(())
     }
 
@@ -235,10 +238,10 @@ impl Request {
         lease: Lease,
         staged: Staged,
     ) -> Reply {
-        // Match the revision-policy writer: lock project and membership
+        // Match the revision-policy writer: lock the project
         // before workshop settings. Never hold these locks across storage.
         if let Destination::Existing { project_id, .. } = self.plan.destination {
-            store::writer_location(&mut tx, self.profile, project_id, true).await?;
+            store::writer_location(&mut tx, project_id, true).await?;
         }
         settings::lock(&mut tx).await?;
         if let Some(receipt) = self.replay(&mut tx).await? {
@@ -252,42 +255,28 @@ impl Request {
     }
 }
 
-// Membership is not a declaration of rights to share the selection.
-async fn private_project(
+// The source identifies its binding by revision; a destination also names
+// the exact storage location chosen for the copy or import.
+async fn reviewed_location(
     tx: &mut Transaction<'_>,
-    profile: Uuid,
     project: Uuid,
     binding: Uuid,
     generation: i64,
+    expected_location: Option<Uuid>,
 ) -> Result<Uuid, ApiError> {
-    let other_members = Query::select()
-        .expr(1_i32)
-        .from("project_members")
-        .and_where(Expr::col("project_id").eq(project))
-        .and_where(Expr::col("profile_id").ne(profile))
-        .take();
     let query = Query::select()
-        .column(("p", "location_id"))
+        .column("location_id")
         .expr(
-            Expr::col(("p", "location_revision"))
+            Expr::col("location_revision")
                 .eq(binding)
-                .and(Expr::col(("p", "working_generation")).eq(generation))
-                .and(Expr::not_exists(other_members)),
+                .and(Expr::col("working_generation").eq(generation)),
         )
-        .from_as("projects", "p")
-        .join_as(
-            JoinType::InnerJoin,
-            "project_members",
-            "m",
-            Expr::col(("m", "project_id")).equals(("p", "id")),
-        )
-        .and_where(Expr::col(("p", "id")).eq(project))
-        .and_where(Expr::col(("m", "profile_id")).eq(profile))
-        .and_where(Expr::col(("m", "access")).eq("write"))
+        .from("projects")
+        .and_where(Expr::col("id").eq(project))
         .take();
     let (location, current): (Uuid, bool) =
         query_tx!(tx, query, query_as_with, fetch_optional)?.ok_or_else(ApiError::not_found)?;
-    if !current {
+    if !current || expected_location.is_some_and(|expected| expected != location) {
         return Err(conflict());
     }
     Ok(location)

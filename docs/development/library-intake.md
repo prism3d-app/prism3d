@@ -9,17 +9,17 @@ Suppose a person designed `bracket.FCStd`, exported `bracket.step` and `bracket.
 | Person's decision | Stored result | Never infer |
 | --- | --- | --- |
 | Keep a listing for later | Private saved address in My Designs; no project, revision, file or remote preview | Permission to fetch or store a model |
-| Start a project | New writer-private project, its first file and revision, and one Library entry | A listing URL, a printer or a print request |
+| Start a project | New workspace project, its first file and revision, and one Library entry | A listing URL, a printer or a print request |
 | Add a representation or alternate profile | New file with its own first revision, at project level or in a chosen model | An edit parent or conversion from a matching stem |
 | Update a file | New revision of the chosen file from an explicit compatible parent, even on an older branch | The latest save as parent |
 | Record a conversion or arrangement | Exact input revision IDs, separate from the edit parent | That a sibling file or the parent's inputs were used |
-| [Start from an existing save](README.md#start-from-a-saved-revision) | New history with an origin pointing to that exact revision; preserve required credit | Continuing membership in the source project |
+| [Start from an existing save](README.md#start-from-a-saved-revision) | New history with an origin pointing to that exact revision; preserve required credit | A live link to the source's latest save |
 
-An authorized copy between projects must remain readable from the destination's own storage after a move. Reuse blobs within a location, not membership or receipts. A source ID is never a download capability. Do not silently substitute a rebuilt legacy archive for an unavailable original.
+An authorized copy between projects must remain readable from the destination's own storage after a move. Reuse blobs within a location, not receipts. A source ID is never a download capability. Do not silently substitute a rebuilt legacy archive for an unavailable original.
 
 ## First file without a listing
 
-For `bracket.step`, the person chooses the file and destination. The service creates the project, writer membership, initial model, one `exchange` file and its first immutable revision. Keep the original name, byte length and digest. There is no listing, 3MF manifest, plate count, connector or implied license. A missing title can fall back to the filename stem. An absent URL is null, not an empty link or a local filesystem path. If supplied, it must be an HTTP or HTTPS address without credentials.
+For `bracket.step`, the person chooses the file and destination. The service creates the workspace project, initial model, one `exchange` file and its first immutable revision. Keep the original name, byte length and digest. There is no listing, 3MF manifest, plate count, connector or implied license. A missing title can fall back to the filename stem. An absent URL is null, not an empty link or a local filesystem path. If supplied, it must be an HTTP or HTTPS address without credentials.
 
 The result must be a normal Library project: searchable by title, downloadable byte for byte, movable, eligible for snapshots and available to My Designs by exact revision ID. Adding `bracket.stl` later creates another file. Only a person's explicit choice records the STEP revision as its input. These operations need neither a Discover key nor a printer service.
 
@@ -83,4 +83,4 @@ Discovery bookmarks, My Designs entries, revision pins and location changes do n
 | Migration `0014` adds `own_design` and allows snapshots without a listing | Keep existing origins valid, preserve legacy unknowns and support absent listing URLs throughout capture, restore, working manifests and export. Do not weaken the requirement for retained bytes or a valid legacy manifest. |
 | Library presentation, search, cover, downloads and My Designs can encounter a native first file | Show the real kind and a safe fallback when no cover exists. Do not schedule package hydration for opaque files. Offer verified original downloads for native files, and rebuilt downloads only for packages with parts. |
 
-Verify with a pre-upgrade Library and a fresh database, disposable object storage and a managed folder. Exercise the five-file example, two unrelated files with identical names or bytes, a changed destination, simultaneous retries, a lost response, revoked membership, an invalid final ZIP entry and a historical dependency with a legacy review. Check exact downloads before and after moving and restoring. In both deployments, verify that saving a reference sends no request to the source and importing creates neither a personal work item nor a production submission.
+Verify with a fresh database, disposable object storage and a managed folder. Exercise the five-file example, two unrelated files with identical names or bytes, a changed destination, simultaneous retries, a lost response, a revoked session and an invalid final ZIP entry. Check exact downloads before and after moving and restoring. In both deployments, verify that saving a reference sends no request to the source and importing creates neither a personal work item nor a production submission.

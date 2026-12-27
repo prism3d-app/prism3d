@@ -114,11 +114,14 @@ deadlines and a two-second periodic fallback all run the same sweep. A
 disconnected hint source does not prevent recovery. Stop and supervise a
 failed store, not a replacement database.
 
-- Machines supplies scoped, terminal job outcomes; Filament supplies recorded
+- [Machines](module-contracts.md#machines-terminal-jobs-v1) supplies scoped,
+  terminal job outcomes; [Filament](filament-owner-v1.md#recorded-dryer-completions) supplies recorded
   completed sessions. They supply contiguous commit order and one exact
   stream identity and generation, with revision one for the original fact.
   A later revision records a correction, not a new notification. Neither
   Projects' print grant nor a Filament inventory read authorizes this feed.
+  The [drying test](../../crates/prism3d/tests/automation_drying.rs) runs
+  the real Filament, Host and rule owners with fake delivery.
 - A reading rule selects a domain resource, immutable binding revision and
   compatible metric. Require `EveryReading` eligibility from capture v1 and
   a new owner-issued `Recovery` grant for each
@@ -223,11 +226,9 @@ The [#601](https://github.com/prism3d-app/prism3d/issues/601) owner tests
 use fixture grants, feeds and delivery receipts. The
 [release test](../../crates/prism3d/tests/workshop_permissions/automations.rs)
 connects the real local Host and rule owner with fake jobs and delivery.
-The [drying fixture](../../crates/prism3d/tests/automation_drying.rs)
-uses the [Filament completion feed](filament-owner-v1.md#recorded-dryer-completions)
-and fake delivery. Still needed: the scoped
-[Machines feed](https://github.com/prism3d-app/prism3d/issues/1273),
-[binding, capture and replay access](https://github.com/prism3d-app/prism3d/issues/1275),
+The [job test](../../crates/prism3d/tests/automation_jobs.rs) uses the
+Machines feed and fake delivery. Still needed:
+[binding, capture and replay access](https://github.com/prism3d-app/prism3d/issues/1275)
 and [runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
 delivery and the corresponding receipt adapter. The editor, deletion flow and any draft

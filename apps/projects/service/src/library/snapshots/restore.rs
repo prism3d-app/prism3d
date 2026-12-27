@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::{Path, State, rejection::JsonRejection};
 use axum::http::StatusCode;
-use sea_query::{Expr, ExprTrait, JoinType, Query, Returning};
+use sea_query::{Expr, ExprTrait, Query, Returning};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -14,7 +14,6 @@ use crate::library::working;
 mod sqlite;
 
 const RESTORES: &str = "project_snapshot_restores";
-const MEMBERS: &str = "project_members";
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -38,34 +37,23 @@ impl Restore {
         profile: Uuid,
     ) -> Result<Option<Restored>, ApiError> {
         let query = Query::select()
-            .column(("r", "project_id"))
+            .column("project_id")
             .expr(
-                Expr::col(("r", "snapshot_id"))
+                Expr::col("snapshot_id")
                     .eq(snapshot)
-                    .and(Expr::col(("r", "location_revision")).eq(self.location_revision))
-                    .and(Expr::col(("r", "title")).eq(self.title.as_str())),
+                    .and(Expr::col("location_revision").eq(self.location_revision))
+                    .and(Expr::col("title").eq(self.title.as_str())),
             )
-            .expr(Expr::col(("m", "profile_id")).is_not_null())
-            .from_as(RESTORES, "r")
-            .join_as(
-                JoinType::LeftJoin,
-                MEMBERS,
-                "m",
-                Expr::col(("m", "project_id"))
-                    .equals(("r", "project_id"))
-                    .and(Expr::col(("m", "profile_id")).equals(("r", "restored_by"))),
-            )
-            .and_where(Expr::col(("r", "source_project_id")).eq(source))
-            .and_where(Expr::col(("r", "restored_by")).eq(profile))
-            .and_where(Expr::col(("r", "request_id")).eq(self.request_id))
+            .from(RESTORES)
+            .and_where(Expr::col("source_project_id").eq(source))
+            .and_where(Expr::col("restored_by").eq(profile))
+            .and_where(Expr::col("request_id").eq(self.request_id))
             .take();
-        let receipt: Option<(Uuid, bool, bool)> =
-            query_tx!(tx, query, query_as_with, fetch_optional)?;
+        let receipt: Option<(Uuid, bool)> = query_tx!(tx, query, query_as_with, fetch_optional)?;
         match receipt {
             None => Ok(None),
-            Some((_, _, false)) => Err(ApiError::not_found()),
-            Some((_, false, _)) => Err(conflict("This request already restored another project.")),
-            Some((project_id, true, true)) => Ok(Some(Restored { project_id })),
+            Some((_, false)) => Err(conflict("This request already restored another project.")),
+            Some((project_id, true)) => Ok(Some(Restored { project_id })),
         }
     }
 
@@ -93,12 +81,6 @@ impl Restore {
             .take();
         let id: Uuid = query_tx!(tx, query, query_scalar_with, fetch_optional)?
             .ok_or_else(|| conflict("The storage location changed. Refresh before restoring."))?;
-        let query = Query::insert()
-            .into_table(MEMBERS)
-            .columns(["project_id", "profile_id", "access"])
-            .values_panic([Expr::val(id), Expr::val(profile), Expr::val("write")])
-            .take();
-        query_tx!(tx, query, query_with, execute)?;
         let query = Query::insert()
             .into_table(RESTORES)
             .columns([
@@ -157,7 +139,7 @@ pub(super) async fn copy(
     body: Result<Json<Restore>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Restored>), ApiError> {
     let Path((source, snapshot)) = path.map_err(|_rejection| ApiError::not_found())?;
-    let mut tx = store::lock_writer(&state.pool, profile.0, source).await?;
+    let mut tx = store::lock_writer(&state.pool, source).await?;
     summary(&mut tx, source, snapshot).await?;
     let Json(mut request) =
         body.map_err(|_rejection| ApiError::invalid("Provide valid restore details."))?;

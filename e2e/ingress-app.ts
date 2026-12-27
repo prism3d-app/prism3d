@@ -15,12 +15,21 @@ import { publishedUrl, releaseManifest } from "./release-document";
 import { samePage } from "./same-page";
 import { remainingWeight } from "./spool-reading";
 import { invoiceFlow } from "./standalone-ai";
+import { unmountedCapture } from "./standalone-capture";
 import { vendorInvoice } from "./standalone-shell";
 
 const clients = "/api/filament/clients";
 const addresses = "/api/filament/spoolman/addresses";
 const places = "/api/filament/places";
 const settings = "/settings?category=filament";
+
+test("a Capture bookmark without a recorder stays in Filament Settings under Supervisor ingress", async ({ page }) => {
+  const admin = await session(page.request, "admin");
+  const check = await guardIngress(page, admin);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await unmountedCapture(page, "Filament", admin.prefix);
+  await check();
+});
 
 async function sensors(
   page: Page,

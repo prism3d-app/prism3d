@@ -42,7 +42,7 @@ fn rich_fixture_with_model_tail(tail: &[u8]) -> Vec<u8> {
 }
 
 #[tokio::test]
-async fn the_library_reads_embedded_details_and_keeps_the_cover_private() {
+async fn the_library_reads_embedded_details_and_serves_the_cover_to_signed_in_profiles() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
@@ -77,8 +77,7 @@ async fn the_library_reads_embedded_details_and_keeps_the_cover_private() {
     );
     let cover = format!("{detail}/cover");
     response_json(api.get(&cover, None).await, 401).await;
-    response_json(api.get(&cover, Some(Uuid::new_v4())).await, 404).await;
-    let image = api.get(&cover, Some(profile)).await;
+    let image = api.get(&cover, Some(Uuid::new_v4())).await;
     assert_eq!(image.status(), 200);
     assert_eq!(image.headers()["content-type"], "image/png");
     assert_eq!(image.headers()["x-content-type-options"], "nosniff");

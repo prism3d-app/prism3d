@@ -56,7 +56,6 @@ pub(in crate::library) async fn move_totals(pool: &Pool) -> Result<MoveTotals, s
 pub(super) struct Approval {
     pub project_id: Uuid,
     pub operation_id: Uuid,
-    pub profile_id: Uuid,
     policy_id: Uuid,
     policy_revision: Uuid,
     pub source_id: Uuid,
@@ -216,7 +215,6 @@ pub(super) async fn load(
         .columns([
             "project_id",
             "operation_id",
-            "profile_id",
             "policy_id",
             "policy_revision",
             "source_id",
@@ -262,6 +260,7 @@ pub(super) async fn save(
         .and_where(Expr::col("project_id").eq(assignment.subject.0))
         .take();
     query_tx!(tx, previous, query_with, execute).map_err(database)?;
+    // Record the approving actor for attribution, not worker authority.
     let query = Query::insert()
         .into_table(MOVES)
         .columns([

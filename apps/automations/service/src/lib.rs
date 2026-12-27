@@ -3,6 +3,7 @@
 pub mod drying;
 mod evaluate;
 mod input;
+pub mod jobs;
 pub mod ports;
 mod recovery;
 mod store;

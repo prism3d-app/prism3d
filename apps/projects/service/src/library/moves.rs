@@ -41,16 +41,15 @@ pub(super) struct Move {
 
 pub(super) async fn move_project(
     State(state): State<Library>,
-    profile: Profile,
+    _: Profile,
     path: Result<Path<Uuid>, PathRejection>,
     body: Result<Json<Move>, JsonRejection>,
 ) -> Result<Json<store::Project>, ApiError> {
     let Path(id) = path.map_err(|_rejection| ApiError::not_found())?;
     let Json(request) =
         body.map_err(|error| ApiError(error.status(), "Send valid project move JSON."))?;
-    let mut project = store::get(&state.pool, profile.0, id)
+    let mut project = store::get(&state.pool, id)
         .await?
-        .filter(|project| project.can_move)
         .ok_or_else(ApiError::not_found)?;
     if request.needed(project.location_id, project.location_revision)? {
         let lease = state.begin_transfer()?;
@@ -58,17 +57,15 @@ pub(super) async fn move_project(
         transfer::within(
             move_window(state.managed_storage.is_some()),
             "time out moving project",
-            request.transfer(&mut tx, &state, profile.0, id, lease.clone()),
+            request.transfer(&mut tx, &state, id, lease.clone()),
         )
         .await?;
         super::working::commit(&state, tx, id, Some(lease), None).await?;
-        project = store::get(&state.pool, profile.0, id)
+        project = store::get(&state.pool, id)
             .await?
             .ok_or_else(ApiError::not_found)?;
     }
-    Ok(Json(
-        presentation::hydrate(&state, profile.0, project).await,
-    ))
+    Ok(Json(presentation::hydrate(&state, project).await))
 }
 
 fn changed() -> ApiError {
@@ -103,7 +100,6 @@ impl Move {
         &self,
         tx: &mut Transaction<'_>,
         state: &Library,
-        profile: Uuid,
         id: Uuid,
         lease: Lease,
     ) -> Result<(), ApiError> {
@@ -111,11 +107,11 @@ impl Move {
             project: id,
             approved: None,
         };
-        let Some(prepared) = self.copy(tx, state, profile, history, lease).await? else {
+        let Some(prepared) = self.copy(tx, state, history, lease).await? else {
             return Ok(());
         };
         transfer::within(STORAGE_TIMEOUT, "switch project location", async {
-            let (current, revision) = store::writer_location(&mut *tx, profile, id, true).await?;
+            let (current, revision) = store::writer_location(&mut *tx, id, true).await?;
             if self.needed(current, revision)? {
                 self.switch(tx, id, prepared).await?;
             }
@@ -128,14 +124,13 @@ impl Move {
         &self,
         tx: &mut Transaction<'_>,
         state: &Library,
-        profile: Uuid,
         history: records::History<'_>,
         lease: Lease,
     ) -> Result<Option<(Backend, Backend, Copied)>, ApiError> {
         let backends = transfer::within(
             STORAGE_TIMEOUT,
             "reserve move locations",
-            self.prepare(tx, state, profile, history.project),
+            self.prepare(tx, state, history.project),
         )
         .await?;
         let Some((source, destination)) = backends else {
@@ -158,7 +153,7 @@ impl Move {
         Ok(Some((source, destination, copied)))
     }
 
-    // Both paths lock the writer and compare their original binding first.
+    // Both paths lock the project and compare their original binding first.
     async fn switch(
         &self,
         tx: &mut Transaction<'_>,
@@ -177,7 +172,6 @@ impl Move {
         &self,
         tx: &mut Transaction<'_>,
         state: &Library,
-        profile: Uuid,
         id: Uuid,
     ) -> Result<Option<(Backend, Backend)>, ApiError> {
         let mut locations = [self.source_id, self.location_id];
@@ -187,7 +181,7 @@ impl Move {
         }
         // Location reservations protect both backends through commit. Project
         // writers need not wait for storage I/O: lock and compare only at the end.
-        let (current, revision) = store::writer_location(&mut *tx, profile, id, false).await?;
+        let (current, revision) = store::writer_location(&mut *tx, id, false).await?;
         if !self.needed(current, revision)? {
             return Ok(None);
         }
