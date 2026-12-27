@@ -48,6 +48,27 @@ pub struct Workshop {
 }
 
 impl Workshop {
+    pub async fn archive_recorder(&self) -> (Api, Arc<Mutex<Recorder>>) {
+        let identity = self.app.state.identity.clone();
+        let recorder = self
+            .owner
+            .recorder(identity.clone(), NonZeroU16::MIN)
+            .await
+            .unwrap();
+        let recorder = Arc::new(Mutex::new(recorder));
+        let settings = prism3d_observations::capture::archive_administration(recorder.clone());
+        let routes = prism3d_host::capture::local_archive_routes(identity, settings);
+        (self.serve(routes).await, recorder)
+    }
+
+    pub async fn reopen_with(
+        &mut self,
+        catalog: Arc<dyn prism3d_contracts::storage::objects_v1::policies::Catalog>,
+    ) {
+        let owner = Arc::into_inner(self.storage.open().await).unwrap();
+        self.owner = Arc::new(owner.with_archive_policies(catalog));
+    }
+
     pub async fn new() -> Self {
         let db = common::database().await;
         let storage = match db.pool.engine() {

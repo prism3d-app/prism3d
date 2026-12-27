@@ -68,7 +68,7 @@ pub struct Workshop {
 pub struct Owners {
     pub inventory: Database,
     pub observations: Observations,
-    pub storage: LocalRegistry,
+    pub storage: Arc<LocalRegistry>,
 }
 
 impl Owners {
@@ -158,7 +158,7 @@ impl Workshop {
         Owners {
             inventory,
             observations,
-            storage,
+            storage: Arc::new(storage),
         }
     }
 

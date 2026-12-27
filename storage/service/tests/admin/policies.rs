@@ -368,6 +368,76 @@ async fn assert_writers_excluded(database: &common::Database, assignment: Policy
 }
 
 #[tokio::test]
+async fn an_owner_catalog_holds_all_selected_revisions_but_no_unapproved_subjects() {
+    use prism3d_contracts::storage::objects_v1::policies::{Choice, PolicyRef};
+    use std::sync::Arc;
+
+    on_both_engines(async |fixture| {
+        let registry = Arc::new(fixture.connect().await);
+        let (source, archive) = tiers(&registry).await;
+        let (issuer, host) = bind_host();
+        let caller = host.sign_in(&issuer);
+        let admin = registry.admin(&host);
+        let owner = Uuid::new_v4().into();
+        let (grant, access) = bind_owner(owner);
+        let grant = Arc::new(grant);
+        let objects = Arc::new(registry.owned_objects(access));
+        let mut assigned = Vec::new();
+        let mut expected = Vec::new();
+        for (name, initial) in [("A", source), ("B", archive), ("Other", source)] {
+            let saved = admin
+                .save_policy(
+                    &caller,
+                    None,
+                    name,
+                    PlacementPolicy {
+                        initial,
+                        transition: None,
+                    },
+                )
+                .await
+                .unwrap();
+            let subject = PolicySubject(Uuid::new_v4());
+            let a = objects
+                .assign_policy(&grant, subject, None, saved.version)
+                .await
+                .unwrap();
+            assigned.push(a);
+            expected.push(Choice {
+                policy: PolicyRef {
+                    id: saved.version.id,
+                    revision: saved.version.revision,
+                    approval: a.revision,
+                },
+                name: name.to_owned(),
+            });
+        }
+        let subjects = vec![assigned[0].subject, assigned[1].subject];
+        let foreign = objects.policy_catalog(Arc::new(bind_owner(owner).0), subjects.clone());
+        assert_eq!(foreign.choices().await, Err(StorageError::Forbidden));
+        let catalog = objects.policy_catalog(grant.clone(), subjects);
+        assert_eq!(catalog.choices().await.unwrap(), expected[..2]);
+        assert_eq!(
+            catalog.initial(expected[2].policy).await,
+            Err(StorageError::Conflict)
+        );
+        let selected = [expected[0].policy, expected[1].policy];
+        let hold = catalog.hold(&selected).await.unwrap();
+        for &a in &assigned[..2] {
+            assert_writers_excluded(&fixture.database, a).await;
+        }
+        drop(hold);
+        objects.unassign_policy(&grant, assigned[1]).await.unwrap();
+        assert_eq!(
+            catalog.hold(&selected).await.map(drop),
+            Err(StorageError::Conflict)
+        );
+        assert_eq!(catalog.initial(expected[0].policy).await, Ok(source));
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_held_assignment_excludes_edits_and_withdrawal_until_cancellation() {
     on_both_engines(async |fixture| {
         let registry = fixture.connect().await;

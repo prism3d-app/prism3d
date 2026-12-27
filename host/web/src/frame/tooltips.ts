@@ -8,7 +8,9 @@ export class SidebarTooltips {
   constructor(private readonly frame: LitElement) {}
 
   label(id: string, text: string) {
-    if (![this.#hover, this.#focus].some((node) => node?.dataset["sidebarTooltip"] === id)) return nothing;
+    // A control removed under the pointer never hears it leave.
+    const shown = [this.#hover, this.#focus].some((node) => node?.isConnected && node.dataset["sidebarTooltip"] === id);
+    if (!shown) return nothing;
     return html`<span class="sidebar-tooltip" role="tooltip">${text}</span>`;
   }
 
@@ -56,4 +58,11 @@ export class SidebarTooltips {
 
 function tooltipControl(target: EventTarget | null): target is HTMLElement {
   return target instanceof HTMLElement && target.hasAttribute("data-sidebar-tooltip");
+}
+
+/** A fixed label does not move with the scrolled links, so it needs their offset. */
+export function trackScroll({ currentTarget }: Event) {
+  if (currentTarget instanceof HTMLElement) {
+    currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
+  }
 }

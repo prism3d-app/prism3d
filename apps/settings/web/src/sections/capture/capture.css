@@ -1,0 +1,45 @@
+settings-page .settings-page-capture-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-align: start;
+}
+
+settings-page .settings-page-capture-row:hover {
+  background: var(--bg);
+}
+
+settings-page .settings-page-capture-row:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+settings-page .settings-page-capture-arrow {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
+
+settings-page .settings-page-capture-detail {
+  grid-column: 1;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+settings-page .settings-page-capture-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+settings-page .settings-page-capture-change {
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  font: var(--type-body);
+}

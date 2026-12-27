@@ -8,7 +8,8 @@ Filament still owns its separate place bindings and projection.
 Apply the [version and authority rules](module-contracts.md#version-and-authority).
 
 For other sources, see [Tasmota over HTTP](tasmota.md),
-[MQTT telemetry](mqtt.md) and [HomeKit climate sensors](homekit.md).
+[MQTT telemetry](mqtt.md), [Matter](matter.md) and
+[HomeKit climate sensors](homekit.md).
 None of these providers needs Home Assistant Core.
 
 ## Wiring and identity

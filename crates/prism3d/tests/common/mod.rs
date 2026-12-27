@@ -2,6 +2,8 @@
 //! Each test file uses only part of this, so unused items are expected.
 #![allow(dead_code)]
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod archives;
 pub mod equipment;
 pub mod machines;
 pub mod sse;
