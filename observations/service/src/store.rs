@@ -121,6 +121,7 @@ impl Store {
     }
 }
 
+mod archives;
 mod coverage;
 mod dryer;
 pub(crate) mod policy;
@@ -141,6 +142,7 @@ const INPUTS: &str = "dryer_inputs";
 const RETENTION: &str = "graph_retention";
 const POLICY: &str = "capture_policy";
 const WINDOWS: &str = "capture_windows";
+const ARCHIVES: &str = "observation_archives";
 
 fn capability(kind: Capability) -> &'static str {
     match kind {

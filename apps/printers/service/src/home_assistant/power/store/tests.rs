@@ -67,6 +67,56 @@ async fn a_power_binding_probe_reveals_only_committed_presence_for_its_grant_and
 }
 
 #[tokio::test]
+async fn a_capability_binding_blocks_legacy_control_and_new_legacy_assignments() {
+    let db = Database::new().await;
+    insert_printer(&db.pool, PRINTER).await;
+    insert_printer(&db.pool, OTHER_PRINTER).await;
+    let source = SOURCE.into();
+    let insert = Query::insert()
+        .into_table("printer_power_assignments")
+        .columns([
+            "printer_id",
+            "connection_revision",
+            "capability",
+            "source_id",
+            "generation",
+            "device_id",
+            "channel_id",
+            "revision",
+            "from_ns",
+        ])
+        .values_panic([
+            PRINTER.into(),
+            REVISION.into(),
+            "switch".into(),
+            SOURCE.into(),
+            Uuid::from_u128(7).into(),
+            Uuid::from_u128(8).into(),
+            Uuid::from_u128(9).into(),
+            NEW_REVISION.into(),
+            10.into(),
+        ])
+        .take();
+    query_pool!(&db.pool, insert, query_with, execute).unwrap();
+    let Err(error) = stage(&db.pool, source, &binding(OTHER_PRINTER), None).await else {
+        panic!("legacy assignment accepted during cutover")
+    };
+    assert!(matches!(
+        super::super::binding_error(error),
+        crate::error::ApiError::CodedConflict {
+            code: "reviewed_power_assignments",
+            ..
+        }
+    ));
+    let mut tx = begin_guarded(&db.pool).await.unwrap();
+    assert!(
+        has_other_owner(&mut tx, source, SWITCH, OTHER_PRINTER)
+            .await
+            .unwrap()
+    );
+}
+
+#[tokio::test]
 async fn an_assignment_to_a_missing_printer_reports_that_it_is_missing() {
     let db = Database::new().await;
     assert!(matches!(

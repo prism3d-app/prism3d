@@ -2,7 +2,14 @@
 //! and a stable key, never a filename or a browser-supplied Storage reference.
 //! Verifying a chunk establishes neither session completeness nor read access.
 
+mod publication;
+mod recovery;
+mod session;
 mod wire;
+
+pub use publication::{ArchiveError, Archives, Published};
+pub(crate) use recovery::Prepared;
+pub use session::{Frame, Gap, GapReason, Outcome, Plan, Session};
 
 use std::collections::HashSet;
 use std::io::{Read, Write};
@@ -27,7 +34,8 @@ pub const MAX_BYTES: usize = 1024 * 1024;
 
 /// One ordered part of an archive, scoped to exactly one binding and
 /// half-open time range. Ordinals distinguish chunks even at tied timestamps.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(into = "wire::Header", try_from = "wire::Header")]
 pub struct ChunkKey {
     pub archive: Uuid,
     pub ordinal: u32,
@@ -37,6 +45,7 @@ pub struct ChunkKey {
 
 /// Private, immutable bytes ready for a Storage reservation.
 pub struct Chunk {
+    key: ChunkKey,
     bytes: Vec<u8>,
     content: Content,
 }
@@ -113,6 +122,7 @@ impl Chunk {
         encoder.write_all(&data)?;
         let bytes = encoder.finish()?;
         Ok(Self {
+            key,
             content: content(&bytes)?,
             bytes,
         })
@@ -122,6 +132,15 @@ impl Chunk {
     #[must_use]
     pub fn content(&self) -> Content {
         self.content
+    }
+
+    /// The exact expectation to journal before reserving Storage capacity.
+    #[must_use]
+    pub fn frame(&self) -> Frame {
+        Frame {
+            key: self.key,
+            content: self.content,
+        }
     }
 
     #[must_use]

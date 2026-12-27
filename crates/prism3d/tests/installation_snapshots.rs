@@ -1,5 +1,4 @@
-//! The Workshop handoff, not a packaged deployment. Only Observations lacks
-//! a real owner; its test archive still uses Storage's real publication port.
+//! The Workshop handoff with seven real owner images, not a packaged deployment.
 #![cfg(any(target_os = "linux", target_os = "macos"))]
 
 mod common;
@@ -145,7 +144,7 @@ async fn check_images(client: &Client, manifest: &Manifest, machines: Engine, pi
     let expected = [
         (Module::Host, 1, 4, other_group),
         (Module::Storage, 2, 17, other_group),
-        (Module::Observations, 3, 1, SqliteOnlineBackup),
+        (Module::Observations, 3, 6, other_group),
         (Module::Production, 4, 1, machine_group),
         (Module::Filament, 5, 2, other_group),
         (
@@ -221,7 +220,14 @@ async fn check_rows(db: &SqlitePool, module: Module, pin: ObjectPin) {
             object
         ),
         Module::Observations => {
-            assert_eq!(id("select object from archives").await.unwrap(), object)
+            let (job, objects): (Uuid, String) = sqlx::query_as(
+                "select session_id, objects from observation_archives where kind = 'print' and not expired",
+            ).fetch_one(db).await.unwrap();
+            assert_eq!(job, Uuid::from_u128(17));
+            assert_eq!(
+                serde_json::from_str::<Vec<Uuid>>(&objects).unwrap(),
+                [object]
+            );
         }
         Module::Production => assert_eq!(
             number("select count(*) from plate_requests where copies = 5")
@@ -299,7 +305,15 @@ fn check_postgres(data: &[u8], image: OwnerImage, pin: ObjectPin) {
             row("discover_check_attempt"),
             &json!({"last_value": 1, "is_called": false})
         ),
-        Module::Observations => unreachable!("test archive is SQLite"),
+        Module::Observations => {
+            let archive = row("observation_archives");
+            assert_eq!(archive["kind"], "print");
+            assert_eq!(archive["session_id"], json!(Uuid::from_u128(17)));
+            assert_eq!(archive["expired"], false);
+            let ids: Vec<Uuid> =
+                serde_json::from_str(archive["objects"].as_str().unwrap()).unwrap();
+            assert_eq!(ids, [Uuid::from(pin.version.reference.object)]);
+        }
     }
 }
 

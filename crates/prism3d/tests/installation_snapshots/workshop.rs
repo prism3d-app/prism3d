@@ -60,7 +60,7 @@ pub(super) enum Catalog {
 }
 
 // CI selects Machines twice. Put Projects and Production on its
-// engine, and the other three owners on the opposite engine.
+// engine, and the other four owners on the opposite engine.
 async fn databases(
     engine: Engine,
     root: &std::path::Path,
@@ -123,7 +123,7 @@ impl Workshop {
         let machines = MachinesDatabase::new().await;
         let files = tempfile::tempdir().unwrap();
         let root = files.path().canonicalize().unwrap();
-        let (host, production, projects, filament, storage, catalog, databases) =
+        let (host, production, projects, filament, storage, catalog, mut databases) =
             databases(machines.pool.engine(), &root).await;
         let queue = production.open().await;
         production
@@ -140,6 +140,14 @@ impl Workshop {
             .permissions(std::fs::Permissions::from_mode(0o700))
             .tempdir()
             .unwrap();
+        let server = match machines.pool.engine() {
+            Engine::Sqlite => {
+                databases.push(postgres().await);
+                Some(databases.last().unwrap().url.as_str())
+            }
+            Engine::Postgres => None,
+        };
+        let archive = Arc::new(Archive::publish(&storage, &root, server).await);
         Self {
             machines,
             host,
@@ -149,7 +157,7 @@ impl Workshop {
             supervisor: supervisor.clone(),
             images,
             projects: Projects::connect(&projects).await.unwrap(),
-            archive: Arc::new(Archive::publish(&storage, &root).await),
+            archive,
             installation: Installation::new(storage, supervisor, point().history, lineage),
             files,
             catalog,

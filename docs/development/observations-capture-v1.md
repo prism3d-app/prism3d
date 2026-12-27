@@ -141,9 +141,10 @@ for package activation.
 and [Settings](https://github.com/prism3d-app/prism3d/issues/624) are separate
 integrations. No archive format or storage limit is selected here.
 
-The [archive chunk codec](observations-archive-chunks.md) preserves selected
-evidence for verified Storage objects. It does not decide whether an attempt
-qualifies as a recorded print, associate a session or authorize access.
+The [archive journal](observations-archive-chunks.md#session-publication)
+links a sealed selection to a qualified print or drying session after
+reopening the verified Storage objects. It does not decide which inputs
+qualify, whether an attempt counts as a recorded print or who may read it.
 
 Run `cargo test --locked -p prism3d-contracts --test capture_v1` for the public
 choices and `cargo test --locked -p prism3d-observations --test capture` for

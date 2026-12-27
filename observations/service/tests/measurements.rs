@@ -657,7 +657,7 @@ async fn seed_measurements(db: &Fixture, version: i64) {
                 .execute(&mut *$conn)
                 .await
                 .unwrap();
-            sqlx::query("insert into observation_sources values ($1, $2, true)")
+            sqlx::query("insert into observation_sources (source, generation, active) values ($1, $2, true)")
                 .bind(Uuid::from(s.source))
                 .bind(Uuid::from(s.generation))
                 .execute(&mut *$conn)
@@ -719,6 +719,23 @@ async fn upgrade(db: &Fixture) {
     drop(upgraded);
     db.change("drop table dryer_inputs").await;
     db.change("drop table dryer_streams").await;
+    assert!(matches!(
+        db.open(history()).await,
+        Err(StartError::DifferentHistory)
+    ));
+}
+
+async fn upgrade_archives(db: &Fixture) {
+    seed_measurements(db, 5).await;
+    let upgraded = db.open(history()).await.unwrap();
+    assert_eq!(
+        upgraded.active_generation(series().source).await,
+        Ok(Some(series().generation))
+    );
+    drop(upgraded);
+    // Identical missing tables, different migration evidence: never replace
+    // lost live references with an empty inventory on restart.
+    db.change("drop table observation_archives").await;
     assert!(matches!(
         db.open(history()).await,
         Err(StartError::DifferentHistory)
@@ -933,6 +950,11 @@ mod retention;
 mod tiers;
 
 both!(writes, sqlite_fences_retries, postgres_fences_retries);
+both!(
+    upgrade_archives,
+    sqlite_upgrades_archives,
+    postgres_upgrades_archives
+);
 both!(
     upgrade_retention,
     sqlite_upgrades_retention,

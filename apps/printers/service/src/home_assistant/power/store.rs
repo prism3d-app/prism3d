@@ -55,7 +55,12 @@ impl SourceBindings for PowerBindings {
                 .from(BINDINGS)
                 .and_where(Expr::col("source_id").eq(Uuid::from(source)))
                 .take();
-            let statement = Query::select().expr(Expr::exists(binding)).take();
+            let assigned = crate::power::store::open()
+                .and_where(Expr::col("source_id").eq(Uuid::from(source)))
+                .take();
+            let statement = Query::select()
+                .expr(Expr::exists(binding).or(Expr::exists(assigned)))
+                .take();
             match timeout(PROBE_WAIT, async {
                 query_pool!(&self.pool, statement, query_scalar_with, fetch_one)
             })
@@ -146,7 +151,7 @@ pub(super) async fn lock_binding(
     Ok(matched.is_some())
 }
 
-pub(super) async fn begin_guarded(pool: &Pool) -> sqlx::Result<Transaction<'static>> {
+pub(crate) async fn begin_guarded(pool: &Pool) -> sqlx::Result<Transaction<'static>> {
     match pool {
         Pool::Postgres(pool) => {
             // Ownership must be read from a new snapshot after acquiring the advisory lock.
@@ -159,6 +164,18 @@ pub(super) async fn begin_guarded(pool: &Pool) -> sqlx::Result<Transaction<'stat
         // Reserve the writer before checking ownership, including for an unbound outlet.
         Pool::Sqlite(_) => pool.begin().await,
     }
+}
+
+// Serialize admissions to the two incompatible identity schemes. The sentinel
+// cannot name a Home Assistant entity. SQLite already reserved the writer.
+pub(crate) async fn lock_cutover(tx: &mut Transaction<'_>) -> sqlx::Result<()> {
+    lock_outlet(tx, Uuid::nil().into(), "power-cutover").await
+}
+
+pub(crate) async fn legacy_present(tx: &mut Transaction<'_>) -> sqlx::Result<bool> {
+    let bindings = Query::select().expr(1).from(BINDINGS).take();
+    let query = Query::select().expr(Expr::exists(bindings)).take();
+    query_tx!(tx, query, query_scalar_with, fetch_one)
 }
 
 async fn limit_wait(db: &mut PgConnection) -> sqlx::Result<()> {
@@ -210,7 +227,11 @@ pub(super) async fn has_other_owner(
         .and_where(Expr::col("plug_state").eq(entity_id))
         .and_where(Expr::col("printer_id").ne(printer_id))
         .take();
-    let statement = Query::select().expr(Expr::exists(other)).take();
+    // Refuse legacy control too if an inconsistent restore left both schemes
+    // active. Opaque channel identities cannot be compared to entity names.
+    let statement = Query::select()
+        .expr(Expr::exists(other).or(Expr::exists(crate::power::store::open())))
+        .take();
     query_tx!(tx, statement, query_scalar_with, fetch_one)
 }
 
@@ -218,6 +239,7 @@ pub(super) async fn has_other_owner(
 pub(super) enum SaveError {
     PrinterMissing,
     DeviceConflict,
+    ReviewedAssignments,
     BindingChanged,
     Database(sqlx::Error),
 }
@@ -230,6 +252,13 @@ pub(super) async fn stage(
 ) -> Result<Transaction<'static>, SaveError> {
     timeout(SAVE_WAIT, async {
         let mut tx = begin_guarded(pool).await.map_err(SaveError::Database)?;
+        lock_cutover(&mut tx).await.map_err(SaveError::Database)?;
+        let query = Query::select()
+            .expr(Expr::exists(crate::power::store::open()))
+            .take();
+        if query_tx!(&mut tx, query, query_scalar_with, fetch_one).map_err(SaveError::Database)? {
+            return Err(SaveError::ReviewedAssignments);
+        }
         if let Some(entity_id) = &binding.entities.plug_state {
             lock_outlet(&mut tx, source, entity_id)
                 .await
