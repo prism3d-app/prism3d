@@ -19,7 +19,7 @@ use prism3d_contracts::{
 use prism3d_snapshots::{Config, owner_v2::Participant};
 use tokio::{
     sync::{Mutex, OwnedMutexGuard},
-    time::timeout,
+    time::{Instant, timeout_at},
 };
 use uuid::Uuid;
 
@@ -170,7 +170,12 @@ impl Automations {
 }
 
 async fn bounded<T>(operation: impl Future<Output = Result<T, Error>>) -> Result<T, Error> {
-    match timeout(READ_LIMIT, operation).await {
+    let deadline = Instant::now() + READ_LIMIT;
+    match timeout_at(deadline, operation).await {
+        // Tokio polls the operation first, even when the timer is ready.
+        // Reject late success before dispatching a write or disclosing data.
+        // Preserve actual failures, especially store errors for supervision.
+        Ok(Ok(_)) if Instant::now() >= deadline => Err(Problem::Unavailable.into()),
         Ok(result) => result,
         Err(_) => Err(Problem::Unavailable.into()),
     }
@@ -227,5 +232,30 @@ impl Rules for Automations {
             }
             Ok(state.history.into())
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn a_ready_result_cannot_win_against_an_expired_preparation_budget() {
+        let expired = Err(Problem::Unavailable.into());
+        for (seconds, result, expected) in [
+            (4, Ok(42), Ok(42)),
+            (6, Ok(42), expired),
+            (5, Ok(42), expired),
+            (6, Err(Error::Store), Err(Error::Store)),
+        ] {
+            let (release, wait) = tokio::sync::oneshot::channel();
+            let mut read = std::pin::pin!(bounded(async { wait.await.unwrap() }));
+            assert!(futures_util::poll!(&mut read).is_pending());
+            // Do not poll again until both the result and (for late
+            // completions) the timer are ready. No scheduler race or I/O.
+            tokio::time::advance(Duration::from_secs(seconds)).await;
+            release.send(result).unwrap();
+            assert_eq!(read.await, expected);
+        }
     }
 }

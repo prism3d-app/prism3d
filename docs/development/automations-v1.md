@@ -72,8 +72,10 @@ failed store, not a replacement database.
   task that committed a **new** marker can send. Record the result separately;
   interruption before or during I/O leaves uncertainty, not permission to
   retry. Four checks can run concurrently. Read and send budgets are five
-  seconds each. The rule limit is 64; the last 64 decisions per rule remain
-  visible.
+  seconds each. Admission, waiting for a save fence, revalidation and input
+  reads share one deadline. Reject a late result before dispatching the
+  commit; never race an in-flight commit against that timer. The rule limit
+  is 64; the last 64 decisions per rule remain visible.
 
 ## Journal limits
 
