@@ -1,9 +1,10 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openSettings } from "./fixture";
+import { openSettings, retentionOptions } from "./fixture";
 
 const edit = { revision: "start", workshop: [], profiles: [], assignments: [], devices: [], series: [], retention: [] };
 const capture = {
   edit,
+  retention_options: retentionOptions,
   phases: ["idle", "preparation", "print", "pause", "fault", "cooldown"],
   purposes: ["history", "pre_event", "archive", "detector"],
   presets: [

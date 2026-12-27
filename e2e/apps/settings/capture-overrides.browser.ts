@@ -1,5 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
-import { openSettings } from "./fixture";
+import { openSettings, retentionOptions } from "./fixture";
 
 const device = { device: "meter", source: "bench", generation: "new" };
 const retired = { ...device, generation: "old" };
@@ -29,7 +29,17 @@ const edit = {
     { series, schedule: [{ ...history, sampling: "off" }] },
     { series: { ...series, device: retired }, schedule: [] },
   ],
-  archives: [{ profile: "lab", policy: { approval: "original" } }],
+  archives: [
+    {
+      profile: "lab",
+      target: binding.resource,
+      policy: { id: "local", revision: "one", approval: "original" },
+      channels: [{ ...device, capability: "power", channel: series.channel, revision: binding.revision }],
+      outcomes: ["succeeded"],
+      retention_days: null,
+      max_records: 10,
+    },
+  ],
   retention: [],
 };
 const channel = {
@@ -44,6 +54,7 @@ const channel = {
 };
 const data = {
   edit,
+  retention_options: retentionOptions,
   phases: ["idle", "print"],
   purposes: ["history", "detector"],
   presets: [],

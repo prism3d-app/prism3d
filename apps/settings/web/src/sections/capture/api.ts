@@ -1,7 +1,15 @@
 import type { BrowserRuntime, Mutation, Resource, Session } from "@prism3d/shared/runtime";
 import { host, json, listOf, record, SettingsReadError } from "../sign-in/session";
+import { type ArchiveOptions, type ArchiveRule, archiveOptions, archiveRule } from "./archives";
 import { type Channel, channel, type Device, device, deviceKey, type Series, series, seriesKey } from "./channels";
 import { isPreview, type Preview } from "./preview";
+import {
+  type RetentionOptions,
+  type RetentionRule,
+  retentionOptions,
+  retentionRule,
+  validRetention,
+} from "./retention";
 import { type Cell, cell, label, type Phase, type Purpose, phase, purpose } from "./sampling";
 
 export { type Cell, MAX_SECONDS, type Phase, type Purpose, phases, purposes, type Sampling } from "./sampling";
@@ -20,10 +28,13 @@ export interface Edit {
   readonly assignments: readonly { readonly device: Device; readonly profile: ProfileId }[];
   readonly devices: readonly { readonly device: Device; readonly schedule: readonly Cell[] }[];
   readonly series: readonly { readonly series: Series; readonly schedule: readonly Cell[] }[];
-  readonly retention: readonly Readonly<Record<string, unknown>>[];
+  readonly retention: readonly RetentionRule[];
+  readonly archives?: readonly ArchiveRule[];
 }
 export interface Capture {
   readonly edit: Edit;
+  readonly retention_options: RetentionOptions;
+  readonly archive_options?: ArchiveOptions;
   readonly phases: readonly Phase[];
   readonly purposes: readonly Purpose[];
   readonly presets: readonly Schedule[];
@@ -59,24 +70,40 @@ function seriesOverride(v: unknown): v is Edit["series"][number] {
   return record(v) && series(v["series"]) && listOf(v["schedule"], cell);
 }
 
-// Validate in place: a replacement must include extensions owned by other panels.
-function editable(v: unknown): v is Edit {
+function samplingSettings(v: Record<string, unknown>) {
   return (
-    record(v) &&
-    label(v["revision"]) &&
     listOf(v["workshop"], cell) &&
     listOf(v["profiles"], profile) &&
-    listOf(v["retention"], record) &&
     assignments(v["assignments"]) &&
     listOf(v["devices"], deviceOverride) &&
     listOf(v["series"], seriesOverride)
   );
 }
 
+// Validate in place: a replacement must include settings owned by other panels.
+function editable(v: unknown): v is Edit {
+  return (
+    record(v) &&
+    label(v["revision"]) &&
+    samplingSettings(v) &&
+    listOf(v["retention"], retentionRule) &&
+    (v["archives"] === undefined || listOf(v["archives"], archiveRule))
+  );
+}
+
+function validOptions(v: Record<string, unknown>) {
+  return (
+    editable(v["edit"]) &&
+    retentionOptions(v["retention_options"]) &&
+    validRetention(v["edit"], v["retention_options"]) &&
+    (v["archive_options"] === undefined || archiveOptions(v["archive_options"]))
+  );
+}
+
 function valid(v: unknown): v is Capture {
   return (
     record(v) &&
-    editable(v["edit"]) &&
+    validOptions(v) &&
     listOf(v["phases"], phase) &&
     listOf(v["purposes"], purpose) &&
     listOf(v["presets"], schedule) &&
@@ -113,7 +140,7 @@ export function captureResource(expected: Session): Resource<Capture> {
 type Operation = "preview" | "save";
 export type Outcome =
   | { readonly kind: "review"; readonly preview: Preview }
-  | { readonly kind: "denied" | "conflict" | "invalid" | "failed" | "unconfirmed" | "saved" };
+  | { readonly kind: "denied" | "conflict" | "policy" | "invalid" | "failed" | "unconfirmed" | "saved" };
 
 interface Submission {
   readonly operation: Operation;
@@ -132,7 +159,10 @@ function confirmation(data: unknown, preview: boolean, revision: string): Outcom
 
 async function result(response: Response, preview: boolean, revision: string): Promise<Outcome> {
   if (denied(response)) return { kind: "denied" };
-  if (response.status === 409) return { kind: "conflict" };
+  if (response.status === 409) {
+    const body = await json(response);
+    return { kind: record(body) && body["code"] === "archive_policy_unavailable" ? "policy" : "conflict" };
+  }
   if ([400, 413, 415, 422].includes(response.status)) return { kind: "invalid" };
   return confirmation(response.ok ? await json(response) : null, preview, revision);
 }
