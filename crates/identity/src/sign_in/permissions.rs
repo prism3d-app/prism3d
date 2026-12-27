@@ -1,5 +1,6 @@
 //! Workshop policy, independent of project membership and device safety checks.
 //! The existing admission gate is not a substitute for an action check.
+mod background;
 mod grants;
 
 use axum::extract::{Path, State};
@@ -23,6 +24,7 @@ use crate::error::{ApiError, ApiResult, internal};
 pub use crate::PermissionError as Error;
 pub(super) use crate::bootstrap::confirm;
 pub use crate::bootstrap::{nominate, recovery_code, roster};
+pub use background::{BackgroundAdmin, GrantFences, hold_background_admin};
 pub(super) use grants::can_remove;
 pub use grants::{Grant, change};
 pub use policy::hold_sign_in_required;
@@ -269,6 +271,23 @@ pub async fn read_session_access(
     let access = check_grant(snapshot.read(), caller, Action::ViewWorkshop).await?;
     snapshot.finish().await?;
     Ok(access)
+}
+
+/// A queued writer blocks later background readers. Only an authenticated
+/// Admin may join that queue. Release the read snapshot before waiting and
+/// recheck the same session in the mutation transaction after acquisition.
+pub(super) async fn reserve_grant_change(
+    state: &AppState,
+    caller: &Session,
+    target: Uuid,
+) -> sqlx::Result<Option<tokio::sync::OwnedRwLockWriteGuard<()>>> {
+    if !read_session_access(&state.pool, caller)
+        .await?
+        .is_some_and(|access| access.allows(Action::Administer))
+    {
+        return Ok(None);
+    }
+    Ok(Some(state.grant_fences.changing(target).await))
 }
 
 async fn check_grant(

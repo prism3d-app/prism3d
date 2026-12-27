@@ -34,8 +34,9 @@ implements [Access](../../apps/automations/service/src/ports.rs):
   deployment can issue `Live` after reconciling lineage, input coverage and
   action receipts. Neither an empty journal nor a completed scan upgrades
   admission. A stale handle cannot switch to a newly approved mount.
-- Verify the original caller audience and current Admin permission. The
-  returned hold must protect permission through commit or disclosure.
+- Supply the [Host permissions port](#background-authorization) and its
+  registration. The owner retains the interactive permission hold through
+  commit or disclosure, and separately calls `admin` for resource checks.
   Check every historical resource before returning a history page; checking
   only the present rule would expose prior targets. `visible` checks permission
   to see a reference, not whether it can still execute.
@@ -49,14 +50,60 @@ implements [Access](../../apps/automations/service/src/ports.rs):
   lease. Recheck custody under the rule fence and keep it through the
   decision, delivery and result commit. Losing custody stops the sweep
   without writing a rule problem into an unverified database.
-  The release must verify the original enabling grant and retain
-  revocation, binding, capture and destination fences through the send. A
+  Host verifies the original enabling grant. The release receives a scoped
+  `RunHold` and must retain binding, capture and destination fences through the send. A
   replacement never inherits authority. No Automations SQL transaction spans
   a peer call. The trusted adapter must not reenter Automations under a hold.
 - Return only normalized observed facts, never arbitrary payloads. Bind the
   one notification port to this rule, caller scope and configured destination
   ID **and revision**. It accepts an action UUID and typed evidence only.
   No template, URL, arbitrary service, switch or start command is accepted.
+
+## Background authorization
+
+Use [`automation_access_v1::bind`](../../crates/contracts/src/host/automation_access_v1.rs)
+once per Automations registration. Give the verifier to
+[`LocalAutomationPermissions`](../../host/service/src/identity/automations.rs)
+with a dedicated `LocalIdentity` audience and independently verified **Host**
+history. Return that port and the matching grant from `Access::permissions`.
+This is not the Automations database mount, a Production submitter grant
+or a general right to act as an Admin.
+
+For interactive requests Host rechecks the session, exact credential,
+expiry and Admin permission under a short database fence. Do not request
+another Host writer from the resource adapter under this hold. At save the
+owner records only the profile and an opaque equality token scoped to the
+Host installation, timeline, profile access version, rule ID and immutable
+rule revision. Every edit gets a new revision. Never accept these fields as
+authority from a browser. No cookie, passkey, ingress header or permission
+hold is stored with a rule.
+
+On restart, rebind the process-local grant. Each enabled rule must obtain
+a new background hold before reading its input. A closed browser or expired
+login does not invalidate a workshop rule. A missing, suspended or demoted
+enabler, a changed grant (even if Admin again), or a rotated Host history
+stops that rule as `Revoked`. An Admin must explicitly save a new revision
+to start at the then-current tail. Temporary verification failure is
+`Unavailable`, not revocation or permission to send. No other profile is
+substituted.
+
+Use **one local sign-in Host** for the installation and clone it for every
+route and adapter. Its per-profile lock orders a run against People edits,
+profile removal and passkey recovery. Check Admin permission **before**
+queuing a People edit or removal: a queued writer blocks later runs for
+that profile. Wait without reserving SQL, then recheck the original
+session and Admin grant in the mutation transaction. Background admission
+checks the committed profile under a short SQL
+fence, then releases the connection before reading a feed or delivering.
+The profile lock remains through the attempt and settlement, so Host can
+write a receipt even on SQLite. Do not run overlapping Host processes or
+another grant writer outside this registry. Deployment custody must exclude
+those writers and rotate history after divergent restore.
+
+Supervisor ingress verifies a person per request, not a durable grant with
+revocation exclusion. Do not use the local adapter for ingress or infer a
+background grant from the last observed role. Leave rule execution unavailable
+where that guarantee cannot be made.
 
 ## Execution and recovery
 
@@ -173,10 +220,13 @@ evidence establishes lineage and input coverage, and reconcile pending
 actions with current Host receipts. Preserve unresolved attempts for review.
 
 The [#601](https://github.com/prism3d-app/prism3d/issues/601) owner tests
-use fixture grants, feeds and delivery receipts. Still needed before release:
-live enabling-grant and resource fences, scoped Machines and Filament feeds,
-and owner-issued capture and replay access. A point-in-time Host permission
-check cannot fence revocation; a Host database writer cannot span delivery.
+use fixture grants, feeds and delivery receipts. The
+[release test](../../crates/prism3d/tests/workshop_permissions/automations.rs)
+connects the real local Host and rule owner with fake jobs and delivery.
+Still needed: scoped [Machines](https://github.com/prism3d-app/prism3d/issues/1273)
+and [Filament](https://github.com/prism3d-app/prism3d/issues/1274) feeds,
+[binding, capture and replay access](https://github.com/prism3d-app/prism3d/issues/1275),
+and [runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
 delivery and the corresponding receipt adapter. The editor, deletion flow and any draft
 simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).

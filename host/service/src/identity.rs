@@ -1,5 +1,6 @@
 //! Local sign-in as the Host Identity v1 contract, with a separate bundle bridge.
 
+mod automations;
 mod devices;
 mod production;
 
@@ -18,6 +19,7 @@ use prism3d_identity::sign_in::permissions::{self, Access};
 use prism3d_identity::sign_in::{self, AuthenticatedSession, Target};
 use prism3d_identity::{ForwardedIdentity, Host};
 
+pub use automations::LocalAutomationPermissions;
 pub use devices::LocalHomeAssistant;
 pub use production::LocalProductionSubmitters;
 

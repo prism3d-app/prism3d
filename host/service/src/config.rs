@@ -245,6 +245,7 @@ impl LocalSignIn {
         Host {
             product,
             pool,
+            grant_fences: Default::default(),
             session_key: Arc::new(self.session_key),
             public_url,
             providers: Arc::new(self.providers),

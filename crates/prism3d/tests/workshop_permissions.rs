@@ -1,4 +1,6 @@
 //! Exercise the policy against verified sessions, not role headers or a UI.
+#[path = "workshop_permissions/automations.rs"]
+mod automations;
 mod common;
 mod passkey_support;
 

@@ -448,7 +448,7 @@ async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revo
             .unwrap();
         let captured = images::image(&site, &owner, 81).await;
         drop(owner);
-        site.data().policy.write().await.authority.grant = GrantRevision(id(82));
+        *site.data().version.write().await = GrantRevision(id(82));
         let restored = images::copy(&site, captured).await;
         *site.data().deployment.write().await = (recovered(), Admission::Recovery);
         let mut reader = restored.open(&site.host, recovered()).await.unwrap();

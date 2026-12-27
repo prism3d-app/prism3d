@@ -85,6 +85,9 @@ async fn add_with_code(
     passkey: &Passkey,
     label: &str,
 ) -> Result<Option<(Uuid, i64)>, sqlx::Error> {
+    // The one-use code's kind is only authoritative inside the transaction.
+    // Recovery rotates the grant, so reserve the profile before the writer.
+    let _fence = state.grant_fences.changing(profile).await;
     let mut change = state.pool.begin().await?;
     let mut select = Query::select()
         .column("access_version")

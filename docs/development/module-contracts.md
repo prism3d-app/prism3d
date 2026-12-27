@@ -19,6 +19,17 @@
 - **Workshop actions.** `authorize(caller, action)` checks the current policy, credential, expiry, grant version and relevant resource scope. It does not return a role to reinterpret downstream. A guest may view the workshop, not edit inventory or manage jobs. A Member's allowed machines bound assignment/control; operation distinguishes idle, the Member's own submitted job, and an observed job. Host checks workshop authority, not Projects membership, resource ownership facts, bed review or machine readiness. The receiving module gets those facts from their owners; it must not trust a submitted `owner`, `submitter`, or claimed idle state.
 - **Refusal.** No valid admission (including revoked or expired proof, foreign audience or required profile missing) is `NotAdmitted`; insufficient current authority is `Forbidden`; an unverifiable Host or ingress decision is `Unavailable`. Do not downgrade stale proof, denial or outage to Guest. A newly evaluated anonymous request can still be admitted as Guest where existing ingress policy allows it. A current check does not serialize a grant across a separate write or a wire send; the current write/start locks stay in place. Their cross-owner replacements are not defined by this identity read.
 
+## Host automation access v1
+
+[`automation_access_v1`](../../crates/contracts/src/host/automation_access_v1.rs)
+separates interactive Admin holds from scoped background runs. A release
+registers a distinct caller audience and grant pair for Automations.
+The saved profile and rule-scoped grant revision are lookup inputs, never a
+credential or a delegation of interactive Admin authority. Verify the exact
+enabler on each run and retain the hold through the attempt. Resource,
+capture and destination checks remain independent. See
+[background authorization](automations-v1.md#background-authorization).
+
 ## Host source configuration v1
 
 [`configuration_v1`](../../crates/contracts/src/host/configuration_v1.rs) defines a typed interface for reading the source and holding its version through a binding save. [The Host adapter](../../host/service/src/source_configuration.rs) supplies this read for Filament's non-admin binding list and the Machines power-binding precheck. Until the stores separate, [Filament's write](../../apps/filament/service/src/place_climate/store.rs) still locks the source in the shared transaction and the [Machines write](../../apps/printers/service/src/home_assistant/power/mod.rs) retains the provider address and foreign key checks. Neither write yet uses an independent `hold_source` guard. There is no generic settings lookup, secret, URL, environment map, mutation or device command. Host owns the shared source configuration; the consumer still commits its own bindings.

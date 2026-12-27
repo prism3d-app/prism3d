@@ -384,7 +384,7 @@ async fn empty_owner_participates_and_restored_timer_cannot_use_a_revoked_grant(
         owner.reconcile().await.unwrap();
         assert_eq!(site.mails().len(), 2);
         drop(owner);
-        site.data().policy.write().await.authority.grant = GrantRevision(id(35));
+        *site.data().version.write().await = GrantRevision(id(35));
         let restored = copy(&site, captured).await;
         // Deployment approves this mount. Only the restored database can
         // tell us that its own timeline does not match the proposed one.
