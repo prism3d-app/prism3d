@@ -1,0 +1,45 @@
+import type { EvolutionData, OcctKernel, ShapeHandle } from "occt-wasm";
+import type { FaceName } from "../design/names";
+
+/** A shape with the names of its faces, in the order the kernel lists them. */
+export interface Named {
+  readonly shape: ShapeHandle;
+  readonly names: readonly (readonly FaceName[])[];
+}
+
+/** How the kernel marks a face in its lists. */
+const FACE = 4;
+
+/** What became of one face or edge of an input. */
+interface Became {
+  readonly input: number;
+  readonly from: number;
+  /** The faces of the result. */
+  readonly faces: readonly number[];
+}
+
+/** The kernel's lists hold groups of: input, place in it, count, then the kind and place of each result. */
+export function* groups(list: readonly number[]): Generator<Became> {
+  for (let at = 0; at < list.length; ) {
+    const [input = 0, from = 0, count = 0] = list.slice(at, at + 3);
+    const results = list.slice(at + 3, at + 3 + count * 2);
+    yield { input, from, faces: results.filter((_, place) => place % 2 === 1 && results[place - 1] === FACE) };
+    at += 3 + count * 2;
+  }
+}
+
+/** Follow the names of the inputs' faces into the result. Faces that are new have none yet. */
+export function followed(kernel: OcctKernel, inputs: readonly Named[], history: EvolutionData): FaceName[][] {
+  const names = Array.from({ length: history.resultCounts[0] ?? 0 }, () => new Set<FaceName>());
+  const carry = (from: readonly FaceName[] = [], to: number) => {
+    for (const name of from) names[to]?.add(name);
+  };
+  for (const { shape, names: before } of inputs) {
+    // A face that did not change is not in the history. It is -1 here when it did.
+    for (const [from, to] of kernel.subShapesIndexed(history.result, shape, "face").entries()) carry(before[from], to);
+  }
+  for (const { input, from, faces } of groups(history.modifiedIndexed)) {
+    for (const to of faces) carry(inputs[input]?.names[from], to);
+  }
+  return names.map((face) => [...face].sort());
+}

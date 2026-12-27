@@ -2,7 +2,7 @@
 
 How a CAD design is saved, how it changes, and what the engine must provide, for [#1208](https://github.com/prism3d-app/prism3d/issues/1208). [ADR 0033](../adr/0033-browser-cad.md) holds the decisions behind it.
 
-Built so far, in `apps/cad/web/src/`: the design, formulas, commands and undo in `design/`, and the `.cad` file in `package/`. The engine and the app are not.
+Built so far, in `apps/cad/web/src/`: the design, formulas, commands and undo in `design/`, the `.cad` file in `package/`, and the engine in `engine/` for a rectangle, a circle, extruding, combining and rounding. Rebuilding a design's steps and the app are not.
 
 Three parts stay separate:
 
@@ -114,7 +114,7 @@ Cutting and joining are not types. A step that makes a solid says what to do wit
 
 ## Pointing at faces, edges and points
 
-Origins, sketch items, bodies and whole steps can be pointed at today. Faces, edges, corners and items of an imported model wait for the proof below.
+Everything in this table except an item of an imported model can be pointed at today.
 
 An engine numbers faces and edges afresh on each rebuild, so its numbers are never saved. A reference says where the item came from:
 
@@ -123,23 +123,39 @@ An engine numbers faces and edges afresh on each rebuild, so its numbers are nev
 | Origin plane or axis | Its name, such as `xy` or `z` |
 | Something in a sketch | The step and the ID of the line, arc or point |
 | Body | The body's ID |
-| Face | The step that made it, and its part in that step, such as `start`, `end`, or `side` of one sketch line |
-| Edge | The faces it lies between |
-| Corner | The faces that meet there |
+| Face | `face`, the name of the face |
+| Edge | `faces`, the names of the two faces it lies between |
+| Corner | `faces`, the names of the 3 to 16 faces that meet there |
 | Item of an imported model | The `import` step and a description of its shape and place |
 
-One face can become several when a later step cuts it, and two faces can share more than one edge. So a reference also holds a description from when it was picked: the kind of surface or curve, its direction, and its place relative to the other candidates.
+A face's name is the step that made it, its part in that step and, where there are several, the item it came from: `s_52de/end`, or `s_52de/side/line_1` for the wall of one sketch line. A face keeps its name through every later step. It can have more than one name, when two steps made it together.
 
-To find an item again:
+One face can become several when a later step cuts it, and two faces can share more than one edge. So when several items have the same origin, the reference also saves one thing that tells the picked one apart:
 
-1. Collect every item with the saved origin.
-2. If there is one, use it.
-3. If there are several, use the description only when it fits exactly one.
+- `near`: the names of up to 16 faces that it touches and none of the others do.
+- `place`, only when there is no such face: how many items there are, and how many of them come before this one along x, y and z.
+
+```json
+{ "kind": "face", "face": "s_52de/end", "near": ["s_52de/side/left", "s_8c1f/side/left"] }
+```
+
+To find an item again, collect every item with the saved origin. Then:
+
+1. With `near`, use the only one that touches every saved face that is still in the model. At least one must be.
+2. With `place`, use the one with the same count and the same place.
+3. With neither, it was the only one when it was picked. Use it if it still is.
 4. Otherwise the step fails with `missing` or `ambiguous`, and the person picks again.
 
-Never use the nearest match. A person can also choose a rule, such as every edge of a face or every edge that joins smoothly. A rule is saved as the rule, so it follows the shape when it changes.
+Never use the nearest match. Being the only one left is not enough either: when a cut takes away the picked half of a face, the other half is the only one left.
 
-**Prove this before the format is final.** The engine trial traced no faces to the steps that made them. It found an edge again by its place and shape in 18 of 18 resized parts, which says nothing about a face that is split or a step that is moved. The first build tests resizing, splitting, reordering and removing a source item. If an engine cannot supply the origin, change this section rather than let a reference guess.
+Two limits follow from this:
+
+- `place` is measured along the axes of the design. A step that turns a body must measure it along the body's own axes, so [#1220](https://github.com/prism3d-app/prism3d/issues/1220) settles that before it adds `move`.
+- "The same item" means the one beside the same faces. If two cuts that bound a piece change places, the piece that is beside them afterwards may be a different one to a person's eye.
+
+A person can also choose a rule, such as every edge of a face or every edge that joins smoothly. A rule is saved as the rule, so it follows the shape when it changes. The feature that needs the first one adds it.
+
+The tests prove this with the real engine, for flat and round faces made by extruding, cutting and rounding: resizing, splitting, reordering and removing steps, and random edits of a plate with up to three slots. A step type that makes other shapes adds its own cases.
 
 ## Commands
 
@@ -182,13 +198,16 @@ The session keeps earlier states of the design. Undo and redo move through one h
 
 ## The engine
 
-The session owns the design, applies commands and tells the engine what to rebuild. The engine:
+The session owns the design, applies commands, and turns each step into calls to the engine. The engine knows shapes, not steps or formulas. It:
 
-- runs one step at a time, given its checked inputs and the results it depends on, and returns the new bodies or a failure with a reason and the items at fault
-- reports, for each face, the step and part it came from, through every later step
+- extrudes an outline, joins, cuts or overlaps two bodies, and rounds edges. Each feature adds the calls its steps need
+- names every face, and carries the names through every later call. A face without a name is a fault in the engine, never a result
+- lists a body's faces, edges and corners, and which of them touch, so that a reference can be found
 - gives a mesh to draw, with each triangle tied to its face
-- measures, and exports a body
-- releases a result it is told is no longer needed
+- measures a body's volume and center. Other measuring, and exporting, come with their features
+- releases a body it is told is no longer needed
+
+A call returns new bodies and leaves the ones it was given as they were. When a shape cannot be made, it fails with `impossible` or `memory` and the items at fault, if the engine can tell. It checks its input and result first: an open outline, a length of 0 or a shape that is not a sound solid is a failure, not a body.
 
 Its own handles and numbers never leave the worker, and never enter the design, a command or a refusal. The session keeps each step's result and rebuilds from the first step that changed. A result for an older state is discarded.
 
@@ -197,8 +216,9 @@ A stand-in engine with simple exact shapes implements the same interface. It is 
 ## Order of work
 
 1. The design, formulas, commands and undo, with the package reader and writer. No engine.
-2. The engine interface with its stand-in, then the real engine for a rectangular and a round sketch, `extrude` and `round`. This is where references are proved.
-3. The [CAD app](https://github.com/prism3d-app/prism3d/issues/34) opens a design. Each later feature adds its step types.
+2. The engine interface and the real engine for a rectangle, a circle, extruding, combining and rounding, with references proved on it.
+3. The stand-in engine, and the session that rebuilds a design's steps.
+4. The [CAD app](https://github.com/prism3d-app/prism3d/issues/34) opens a design. Each later feature adds its step types.
 
 ## Tests
 

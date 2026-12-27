@@ -2,7 +2,7 @@ import { type Change, type Context, changed, command, placed, replace, without }
 import { brokenSteps } from "./checks";
 import { bodyStep, type Design, isBodyId, isStepId, MAX_BODY_NAMES, MAX_STEPS, type Step } from "./design";
 import { type Leaf, readInput } from "./fields";
-import { type Reference, sameReference, sourceOf } from "./references";
+import { type Reference, sameReference, sourcesOf, stepsNamedBy } from "./references";
 import { invalid, type Outcome, refuse } from "./refusal";
 import { isFlag, isGiven, isLabel, isText, oneOf, optional } from "./shape";
 import type { StepTypes } from "./step-types";
@@ -17,7 +17,8 @@ const references = (leaves: readonly Leaf[]) =>
 /** An ID that something still points at would quietly repair it with the wrong step. */
 function isUsed({ steps }: Design, id: string, types: StepTypes) {
   return steps.some(
-    (step) => step.id === id || references(types.leaves(step)).some(({ reference }) => sourceOf(reference) === id),
+    (step) =>
+      step.id === id || references(types.leaves(step)).some(({ reference }) => stepsNamedBy(reference).includes(id)),
   );
 }
 
@@ -28,9 +29,9 @@ function badReference({ steps }: Design, step: Step, before: readonly Reference[
     steps.findIndex(({ id }) => id === step.id),
   );
   for (const { field, reference } of references(types.leaves(step))) {
-    const source = sourceOf(reference);
-    if (source === undefined || before.some((other) => sameReference(other, reference))) continue;
-    if (earlier.some(({ id, enabled }) => id === source && enabled)) continue;
+    if (before.some((other) => sameReference(other, reference))) continue;
+    const source = sourcesOf(reference).find((wanted) => !earlier.some(({ id, enabled }) => id === wanted && enabled));
+    if (source === undefined) continue;
     const exists = steps.some(({ id }) => id === source);
     return refuse(exists ? { code: "order", field, step: source } : { code: "not-found", field });
   }
