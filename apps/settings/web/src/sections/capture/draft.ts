@@ -56,23 +56,28 @@ export interface Choice {
   readonly seconds: string;
 }
 
-export function choice(draft: Draft, phase: Phase, purpose: Purpose): Choice {
+export function choice(draft: Pick<Draft, "schedule">, phase: Phase, purpose: Purpose): Choice {
   const current = sample(draft.schedule, phase, purpose);
   return typeof current === "object"
     ? { phase, purpose, mode: "interval", seconds: String(current.interval_seconds) }
     : { phase, purpose, mode: current ?? "inherit", seconds: "" };
 }
 
-export function keep(draft: Draft, { phase, purpose, mode, seconds }: Choice): Draft | null {
+export function keep(draft: Draft, current: Choice): Draft | null {
+  const schedule = changeCell(draft.schedule, current);
+  return schedule && { ...draft, schedule };
+}
+
+export function changeCell(cells: readonly Cell[], { phase, purpose, mode, seconds }: Choice) {
   const interval = Number(seconds);
   if (mode === "interval" && (!/^\d+$/.test(seconds) || interval < 1 || interval > MAX_SECONDS)) return null;
   const matches = (cell: Cell) => cell.phase === phase && cell.purpose === purpose;
-  const schedule = draft.schedule.filter((cell) => !matches(cell));
+  const schedule = cells.filter((cell) => !matches(cell));
   if (mode !== "inherit") {
     const sampling = mode === "interval" ? { interval_seconds: interval } : mode;
-    schedule.push({ ...draft.schedule.find(matches), phase, purpose, sampling });
+    schedule.push({ ...cells.find(matches), phase, purpose, sampling });
   }
-  return { ...draft, schedule };
+  return schedule;
 }
 
 export function original(draft: Draft) {

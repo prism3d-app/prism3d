@@ -43,3 +43,30 @@ overrides stay in place. **Apply change** saves the reviewed settings.
 If the settings changed or a save couldn’t be confirmed, reload and check
 what was saved before making a new edit. You’ll need a new review.
 Losing access or changing profiles clears your draft.
+
+## Change one reading or device
+
+Under **Devices**, choose the device, state and purpose for a reading.
+Check the source and generation before editing. A missing reading isn’t
+zero, and a new generation doesn’t take over the old one’s settings.
+
+Choose **This reading** to override just that channel, or **This device**
+to change all its readings that don’t have their own override. For each
+state and purpose, the reading takes priority, then the device, then its
+assigned profile, then the workshop default.
+
+**Off** blocks that purpose even if the profile turns it on later. Choose
+**Inherit**, then **Review changes** to see which value would take over.
+**Reset to inherit** removes just that choice. A more specific override
+can keep a reading unchanged.
+
+## Recover an automation input
+
+An input can be off or lack the detail a rule needs. Review **Ordered
+automation input** for that reading and state. Compare the required detail
+with the proposed setting before you apply it. Graph history isn’t a
+substitute. Capture never changes a rule or increases detail on its own.
+
+If evidence was interrupted, wait for a complete new sequence after the
+reading returns. Re-enabling capture doesn’t fill older gaps. Check the
+binding in Devices and the rule in Automations where those are available.

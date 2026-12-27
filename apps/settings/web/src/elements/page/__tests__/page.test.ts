@@ -59,7 +59,7 @@ const runtime = new BrowserRuntime({
   fetch: async (path) => {
     if (path === "/api/settings/capture") {
       return Response.json({
-        edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [] },
+        edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [], retention: [] },
         phases: ["idle"],
         purposes: ["history"],
         presets: [],

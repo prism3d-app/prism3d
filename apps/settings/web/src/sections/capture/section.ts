@@ -2,8 +2,11 @@ import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 import { type Capture, captureResource, type Edit, type Outcome, send } from "./api";
-import type { Problem, Screen, View } from "./controls";
-import { type Draft, proposal, validName } from "./draft";
+import { deviceKey } from "./channels";
+import type { Editor, Problem, Screen, View } from "./controls";
+import { captureLinks, returnToDevice } from "./device";
+import { matchesOverride } from "./override-review";
+import { currentPreview, type Preview } from "./preview";
 import { denied, readFailure, screen } from "./view";
 import "./capture.css";
 
@@ -37,11 +40,8 @@ export class SettingsCapture extends LocalSettingsSection {
     this.bind();
     const value = this.reader.value;
     this.recordFailure(value?.status === "failed" ? value.error : undefined);
-    if (
-      value?.status === "ready" &&
-      "draft" in this.page &&
-      value.data.edit.revision !== this.page.draft.base.revision
-    ) {
+    const editing = "editor" in this.page ? this.page.editor : this.page;
+    if (value?.status === "ready" && "draft" in editing && value.data.edit.revision !== editing.draft.base.revision) {
       this.pending?.abort();
       this.page = { kind: "conflict" };
       this.focusKey = "alert";
@@ -91,9 +91,14 @@ export class SettingsCapture extends LocalSettingsSection {
 
   private back = () => {
     const page = this.page;
+    if (page.kind === "device") this.show({ kind: "home" }, deviceKey(page.draft.device));
+    if (page.kind === "override") {
+      const { draft, focus } = returnToDevice(page.draft);
+      this.show({ kind: "device", draft }, focus);
+    }
     if (page.kind === "create") this.show({ kind: "home" }, "create");
     if (page.kind === "edit") this.show({ kind: "home" }, page.draft.trigger);
-    if (page.kind === "review") this.show({ kind: "edit", draft: page.draft }, "review");
+    if (page.kind === "review") this.show(page.editor, "review");
     if (page.kind === "phase") this.show({ kind: "edit", draft: page.draft }, page.phase);
     if (page.kind === "cell")
       this.show({ kind: "phase", draft: page.draft, phase: page.choice.phase }, page.choice.purpose);
@@ -104,14 +109,13 @@ export class SettingsCapture extends LocalSettingsSection {
     this.reader.retry();
   };
 
-  private review = (draft: Draft) => {
-    if (!validName(draft.name)) return this.fail("name");
-    void this.submit("preview", draft, proposal(draft));
+  private review = (editor: Editor, edit: Edit) => {
+    void this.submit("preview", editor, edit);
   };
 
   private apply = () => {
     const page = this.page;
-    if (page.kind === "review") void this.submit("save", page.draft, page.edit);
+    if (page.kind === "review") void this.submit("save", page.editor, page.edit);
   };
 
   private canSubmit(edit: Edit) {
@@ -129,26 +133,35 @@ export class SettingsCapture extends LocalSettingsSection {
     return binding === this.binding && binding.session === this.lease()?.session;
   }
 
-  private async submit(operation: "preview" | "save", draft: Draft, edit: Edit) {
+  private async submit(operation: "preview" | "save", editor: Editor, edit: Edit) {
     const binding = this.binding;
     if (!binding || !this.current(binding) || !this.canSubmit(edit)) return;
     const pending = new AbortController();
     this.pending = pending;
-    this.show({ kind: operation === "preview" ? "previewing" : "saving", draft });
+    this.show({ kind: operation === "preview" ? "previewing" : "saving", editor });
     const result = await send(binding.runtime, operation, edit, pending.signal);
     if (this.pending === pending) this.pending = undefined;
     if (pending.signal.aborted || !this.current(binding)) return;
-    this.complete(result, draft, edit);
+    this.complete(result, editor, edit);
   }
 
-  private complete(result: Outcome, draft: Draft, edit: Edit) {
+  private reviewable(editor: Editor, preview: Preview) {
+    const value = this.reader.value;
+    if (value?.status !== "ready" || !currentPreview(value.data, preview)) return false;
+    return editor.kind !== "override" || matchesOverride(value.data, editor.draft, preview);
+  }
+
+  private complete(result: Outcome, editor: Editor, edit: Edit) {
     if (result.kind === "denied") return this.deny();
-    if (result.kind === "review") return this.show({ kind: "review", draft, edit, preview: result.preview }, "heading");
+    if (result.kind === "review") {
+      if (!this.reviewable(editor, result.preview)) return this.show({ kind: "conflict" }, "alert");
+      return this.show({ kind: "review", editor, edit, preview: result.preview }, "heading");
+    }
     if (result.kind === "saved") {
       this.show({ kind: "saved" }, "heading");
       this.reader.retry();
     } else if (result.kind === "invalid" || result.kind === "failed") {
-      this.show({ kind: "edit", draft });
+      this.show(editor);
       this.fail(result.kind);
     } else {
       this.show({ kind: result.kind }, "alert");
@@ -194,6 +207,7 @@ export class SettingsCapture extends LocalSettingsSection {
     const view: View = {
       data: value.data,
       prefix: this.fieldPrefix,
+      links: captureLinks(this.settings),
       problem: this.problem,
       show: this.show,
       fail: this.fail,
