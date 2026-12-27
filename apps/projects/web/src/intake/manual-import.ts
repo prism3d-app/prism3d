@@ -67,7 +67,7 @@ export class ManualImport {
     const { library } = options;
     const changed = this.changedProfile(library);
     const listing = options.results?.find(({ url }) => url === this.draft.source_url.trim());
-    return html`<form class=${`card ${intakeClass("panel")} ${intakeClass("manual")}`} aria-label="Import 3MF"
+    return html`<form class=${`card ${intakeClass("panel")} ${intakeClass("manual")}`} aria-label="Import 3MF" ?data-unsaved=${this.unsaved}
       @submit=${(event: SubmitEvent) => {
         event.preventDefault();
         this.submit(options, listing);
@@ -81,6 +81,10 @@ export class ManualImport {
       ${this.feedback(changed)}
       ${this.actions(options, changed)}
     </form>`;
+  }
+
+  private get unsaved() {
+    return this.source !== undefined || Object.values(this.draft).some(Boolean);
   }
 
   private changedProfile(library: Library) {

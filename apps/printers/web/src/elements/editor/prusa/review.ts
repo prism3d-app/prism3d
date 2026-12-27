@@ -9,6 +9,13 @@ export type Review =
   | { kind: "select"; selected: ReadonlySet<Printer> }
   | { kind: "tested"; checks: Checks }
   | { kind: "names" | "confirm" | "added"; checks: Checks; passed: Passed[]; drafts: Enrollment[] };
+
+/** Printers the person has chosen, tested or named, but not added yet. */
+export function unsavedReview({ review }: { kind: string; review?: Review }) {
+  if (!review || review.kind === "added") return false;
+  return review.kind !== "select" || review.selected.size > 0;
+}
+
 type Options = {
   id: string;
   account: Connection;

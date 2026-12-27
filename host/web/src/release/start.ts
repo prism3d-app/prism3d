@@ -14,11 +14,11 @@ export function releaseRoot() {
   return root;
 }
 
-/** Every release document starts here. It differs only in its product and installed apps. */
-export function startRelease(product: Product) {
+/** Every release document starts here. It differs only in its product and installed apps. Resolves to what ends it. */
+export async function startRelease(product: Product) {
   startAppearance();
   initializeRelease();
-  if (!isIngress() && appPath() === "/login")
-    mountSignIn(releaseRoot(), product === "filament" ? "filament" : "workshop");
-  else void openRelease(releaseRoot(), product);
+  if (isIngress() || appPath() !== "/login") return openRelease(releaseRoot(), product);
+  mountSignIn(releaseRoot(), product === "filament" ? "filament" : "workshop");
+  return undefined;
 }

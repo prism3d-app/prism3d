@@ -20,3 +20,47 @@ main:focus {
   margin: 0;
   font: var(--type-body);
 }
+
+.leave-prompt {
+  box-sizing: border-box;
+  width: min(27rem, 100vw - 2 * var(--space-16));
+  max-width: none;
+  padding: var(--space-24);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.leave-prompt[open] {
+  display: grid;
+  gap: var(--space-16);
+}
+
+.leave-prompt::backdrop {
+  background: color-mix(in srgb, var(--scrim) 45%, transparent);
+}
+
+.leave-prompt > h2 {
+  margin: 0;
+  font: var(--type-card-title);
+}
+
+.leave-prompt > p {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+.leave-prompt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--space-12);
+}
+
+@media (max-width: 719px) {
+  .leave-prompt {
+    padding: var(--space-16);
+  }
+}

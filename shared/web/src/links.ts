@@ -3,11 +3,15 @@ export function followedLink(event: MouseEvent) {
   return plainActivation(event) ? ownWindowAnchor(event.target) : undefined;
 }
 
-/** Open an address the way a link does, so the release shell can open it in the same page. */
+/**
+ * Open an address the way a link does, so the release shell can open it in the same page.
+ * The app has already decided to leave, so nothing asks about unsaved changes.
+ */
 export function openLink(href: string, page = document) {
   const anchor = page.createElement("a");
   anchor.href = href;
   anchor.hidden = true;
+  anchor.dataset["discard"] = "";
   page.body.append(anchor);
   anchor.click();
   anchor.remove();

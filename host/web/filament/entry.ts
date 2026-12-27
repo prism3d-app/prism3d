@@ -4,4 +4,4 @@ import { startRelease } from "../src/release/start";
 
 const icon = document.getElementById("icon");
 if (icon instanceof HTMLLinkElement) icon.href = appHref(iconUrl);
-startRelease(document.documentElement.dataset["filamentHost"] === "bundled" ? "prism3d" : "filament");
+void startRelease(document.documentElement.dataset["filamentHost"] === "bundled" ? "prism3d" : "filament");

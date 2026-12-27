@@ -1,3 +1,4 @@
+import { leaveWithoutAsking } from "../../../../../shared/web/src/unsaved";
 import { newId } from "../screen/id";
 import { type Bookmark, projectPath, type ReturnPoint, WORKSPACE } from "../screen/navigation";
 import { projectsHref } from "../screen/owner";
@@ -129,6 +130,7 @@ export class DesignNavigation {
 
   private leave() {
     if (this.entry || this.view.history.state?.projectEntry) {
+      leaveWithoutAsking(this.view);
       this.view.history.back();
       return false;
     }

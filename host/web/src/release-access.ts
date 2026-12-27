@@ -1,4 +1,5 @@
 import { type Access, type BrowserRuntime, readAccess } from "@prism3d/shared/runtime";
+import { leaveFor } from "../../../shared/web/src/unsaved";
 import { appHref, appPath, isIngress, loginPath } from "./app-path";
 import { displayProfile } from "./release/requests";
 
@@ -28,7 +29,7 @@ export function trackAccess(
     // A local verification outage hides the existing visit until it can be
     // rechecked; unlike a denial it does not establish a new or ended session.
     if (ingress || status !== 503) setAccess(runtime, null);
-    if (status === 401 && !ingress) location.assign(currentLogin());
+    if (status === 401 && !ingress) leaveFor(currentLogin());
     view.failed(status, refresh);
   }
 

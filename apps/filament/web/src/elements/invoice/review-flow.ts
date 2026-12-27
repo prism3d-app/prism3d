@@ -66,6 +66,10 @@ export class ReviewFlow {
     return this.importing?.needsPlaces ?? false;
   }
 
+  get unsaved() {
+    return this.importing?.unsaved ?? true;
+  }
+
   dispose() {
     this.importing?.dispose();
   }
