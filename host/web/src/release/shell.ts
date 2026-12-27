@@ -153,6 +153,7 @@ class ReleaseShell {
   #notice(role: "alert" | "status", text: string) {
     const notice = this.root.ownerDocument.createElement("p");
     notice.setAttribute("role", role);
+    notice.dataset["shellNotice"] = "";
     notice.textContent = text;
     this.#replaceNotice(notice);
     return notice;

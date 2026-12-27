@@ -40,6 +40,51 @@ test("a verified grant change reloads the page and discards the previous editor"
   await expect(page.getByLabel("Printer name")).toHaveCount(0);
 });
 
+test("a failed access check keeps the sidebar, hides the workshop, and Retry returns to the same page", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await signIn(page);
+  const permissions = "**/api/session/permissions";
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(permissions, async (route) => {
+    await held;
+    await route.fulfill({ status: 503 });
+  });
+  await page.goto("/settings");
+  const main = page.getByRole("main");
+  const sidebar = page.getByRole("complementary");
+  const checking = main.getByRole("status");
+  await expect(checking).toHaveText("Checking workshop access…");
+  const checkingRow = await bounds(checking);
+  release();
+  const failure = main.getByRole("alert");
+  const retry = failure.getByRole("button", { name: "Retry" });
+  await expect(retry).toBeVisible();
+  // The message stays where it was, on one row with Retry.
+  expect(await bounds(failure)).toEqual(checkingRow);
+  expect(checkingRow.height).toBe(40);
+  expect((await bounds(retry)).height).toBe(40);
+  await expect(sidebar.getByRole("link")).toHaveCount(1);
+  await expect(sidebar.getByRole("link", { name: "Prism3D on GitHub" })).toBeVisible();
+  await expect(sidebar.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(sidebar.getByRole("radiogroup", { name: "Theme" })).toBeVisible();
+  await sidebar.getByRole("button", { name: "Collapse sidebar" }).click();
+  await expect(sidebar.getByRole("button", { name: "Expand sidebar" })).toBeVisible();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(retry).toBeInViewport({ ratio: 1 });
+  await expect(page.getByRole("button", { name: "Menu", exact: true })).toHaveCount(0);
+  await page.unroute(permissions);
+  await retry.click();
+  await expect(page.getByRole("heading", { name: "Settings", exact: true })).toBeVisible();
+  await expect(failure).toHaveCount(0);
+  await expect(page).toHaveURL("/settings");
+});
+
 test("the sidebar stays put and can reclaim width without changing the fleet", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await longFleet(page);
