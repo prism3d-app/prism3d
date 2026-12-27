@@ -23,6 +23,8 @@ mod config;
 mod device_conformance;
 pub mod events;
 mod identity;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+pub mod matter;
 pub mod mqtt;
 pub mod notifications;
 mod pages;
