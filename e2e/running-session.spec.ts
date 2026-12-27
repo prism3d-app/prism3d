@@ -1,5 +1,4 @@
-import { expect, type Page, test } from "@playwright/test";
-import type { DesignSession } from "./fixtures/stand-in/web/src/elements/design/session";
+import { expect, test } from "@playwright/test";
 import { publishedUrl } from "./release-document";
 import { answerAccess, heldDesign, keepsRunning, restoreAccess, standIn } from "./running-session";
 import { samePage } from "./same-page";
@@ -12,14 +11,6 @@ test.beforeEach(async ({ page }) => {
   await installStandIn(page);
   await page.goto("/help");
 });
-
-/** The page's own handle for the session the shell holds. */
-const heldSession = (page: Page) =>
-  page.evaluateHandle(async (runtimeModule) => {
-    const { runtimeFor }: typeof import("../shared/web/src/runtime") = await import(runtimeModule);
-    // The stand-in app is the only one that holds a session.
-    return runtimeFor(document).openWork.sessions[0] as DesignSession;
-  }, "@prism3d/shared/runtime");
 
 test("a section that cannot load leaves the session running", async ({ page }) => {
   const same = samePage(page);
@@ -46,16 +37,16 @@ test("a session keeps running through every installed section", async ({ page })
 test("closing the session stops its worker and ignores a late result", async ({ page }) => {
   const app = standIn(page);
   const { worker } = await app.start();
-  const session = await heldSession(page);
+  const session = await app.session();
   const closed = worker.waitForEvent("close");
   await page.getByRole("button", { name: "Close design" }).click();
   await closed;
   expect(await app.held()).toEqual([]);
   const late = await session.evaluate((design) => {
-    design.receive({ run: "late", beats: 1, working: true });
-    return { working: design.working, snapshot: design.snapshot ?? null };
+    design.receive({ run: "late", beats: 1, state: "working" });
+    return { state: design.state, snapshot: design.snapshot ?? null };
   });
-  expect(late).toEqual({ working: false, snapshot: null });
+  expect(late).toEqual({ state: "open", snapshot: null });
   await expect(page.getByRole("button", { name: "Open design" })).toBeVisible();
 });
 

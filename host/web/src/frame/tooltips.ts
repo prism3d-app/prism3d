@@ -57,3 +57,10 @@ export class SidebarTooltips {
 function tooltipControl(target: EventTarget | null): target is HTMLElement {
   return target instanceof HTMLElement && target.hasAttribute("data-sidebar-tooltip");
 }
+
+/** A fixed label does not move with the scrolled links, so it needs their offset. */
+export function trackScroll({ currentTarget }: Event) {
+  if (currentTarget instanceof HTMLElement) {
+    currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
+  }
+}

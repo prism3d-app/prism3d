@@ -48,11 +48,13 @@ class Design extends LitElement {
   protected override render() {
     const session = this.#session;
     if (!session) return html`<button type="button" @click=${this.#open}>Open design</button>`;
-    const { run = "", beats = 0, working = false } = session.snapshot ?? {};
+    const { run = "", beats = 0, state = "open" } = session.snapshot ?? {};
     return html`
-      <button type="button" @click=${() => session.send("work")}>Start work</button>
+      <button type="button" @click=${() => session.send("working")}>Start work</button>
+      <button type="button" @click=${() => session.send("open")}>Finish work</button>
+      <button type="button" @click=${() => session.send("stopped")}>Stop with an error</button>
       <button type="button" @click=${this.#close}>Close design</button>
-      <output aria-label="Design" data-run=${run} data-beats=${beats}>${working ? "Working" : "Open"}</output>
+      <output aria-label="Design" data-run=${run} data-beats=${beats} data-state=${state}>${state}</output>
     `;
   }
 }

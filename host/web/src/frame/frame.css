@@ -217,7 +217,8 @@ prism3d-frame > .sidebar {
 
 @media (width < 900px) {
   prism3d-frame {
-    --shell-header-height: 3.75rem;
+    --shell-bar-height: 3.75rem;
+    --shell-header-height: var(--shell-bar-height);
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
   }
@@ -229,7 +230,7 @@ prism3d-frame > .sidebar {
   }
 
   prism3d-frame > .sidebar {
-    height: var(--shell-header-height);
+    height: var(--shell-bar-height);
     padding: 0 var(--space-16);
     border-inline-end: 0;
     border-block-end: 1px solid var(--line);
@@ -273,7 +274,7 @@ prism3d-frame > .sidebar {
     position: absolute;
     inset-block-start: 100%;
     inset-inline: 0;
-    max-height: calc(100dvh - var(--shell-header-height));
+    max-height: calc(100dvh - var(--shell-bar-height));
     overflow-y: auto;
     overscroll-behavior-y: contain;
     margin: 0;

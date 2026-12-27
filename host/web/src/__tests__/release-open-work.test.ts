@@ -29,7 +29,13 @@ async function visit(ingress: string) {
   const runtime = new BrowserRuntime({ installed: [] });
   ({ dispose } = trackAccess(runtime, { show() {}, failed() {}, replaced() {} }, () => false));
   await settle();
-  const design = { name: "Spool holder", address: "/designs/one", working: true, close: mock(() => {}) };
+  const design = {
+    name: "Spool holder",
+    address: "/designs/one",
+    state: "working" as const,
+    subscribe: () => () => {},
+    close: mock(() => {}),
+  };
   runtime.openWork.hold(design);
   async function answer(reply: { status: number } | { body: object }) {
     api.route(permissions, reply);

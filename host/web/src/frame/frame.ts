@@ -4,11 +4,12 @@ import type { Destination } from "../../../../shared/web/src/manifest";
 import { appHref, appPath, isIngress, loginPath } from "../app-path";
 import { type ReleaseManifest, readReleaseManifest, releaseNavigation } from "../release-manifest";
 import { destinationIcons, github, mark, sidebarIcon } from "./icons";
+import { OpenWorkView } from "./open-work";
 import { PhoneMenu } from "./phone-menu";
 import { type Build, filamentBrand, installedBuild, repository, sidebarAbout } from "./sidebar-about";
 import { readCollapsed, saveCollapsed } from "./sidebar-preference";
 import { session } from "./sidebar-session";
-import { SidebarTooltips } from "./tooltips";
+import { SidebarTooltips, trackScroll } from "./tooltips";
 import "./frame.css";
 import "./sidebar-about.css";
 import "./sidebar-help.css";
@@ -47,6 +48,7 @@ export class Prism3dFrame extends LitElement {
 
   readonly #menu = new PhoneMenu(this);
   readonly #tips = new SidebarTooltips(this);
+  readonly openWork = new OpenWorkView(this, this.#tips);
   readonly #id = ++nextId;
   #manifest: ReleaseManifest = { apps: [] };
 
@@ -119,7 +121,9 @@ export class Prism3dFrame extends LitElement {
           ${this.collapsed ? nothing : this.#footer(product, navigation, guest)}
         </div>
         ${this.#widthButton()}
-      </aside>`;
+        ${verified ? this.openWork.announcement() : nothing}
+      </aside>
+      ${verified ? this.openWork.status() : nothing}`;
   }
 
   #menuButton(navId: string, title: string) {
@@ -137,6 +141,7 @@ export class Prism3dFrame extends LitElement {
     return html`
       <nav id=${id} aria-label="Main" class="sidebar-links">
         ${primary.map((item) => this.#link(item, { tip: this.collapsed }))}
+        ${this.openWork.links(this.collapsed)}
         ${guest && !isIngress(page) ? this.#signIn(page) : nothing}
         ${this.#menu.open && settings ? this.#link(settings, { phoneOnly: true }) : nothing}
         ${this.#menu.open && help ? this.#link(help, { phoneOnly: true }) : nothing}
@@ -231,12 +236,6 @@ export class Prism3dFrame extends LitElement {
     this.#tips.dismiss();
     if (!event.defaultPrevented) this.#menu.dismiss();
   };
-}
-
-function trackScroll({ currentTarget }: Event) {
-  if (currentTarget instanceof HTMLElement) {
-    currentTarget.style.setProperty("--sidebar-scroll-offset", `${currentTarget.scrollTop}px`);
-  }
 }
 
 declare global {
