@@ -97,6 +97,16 @@ threshold before removing the last limit. If deployment changes remove it,
 the saved percentage remains visible but cannot be evaluated. A warning does
 not reserve space, move data or depend on notification delivery.
 
+Storage migration 17 adds two nullable action IDs and an independent warning
+revision to `storage_locations`. An episode begins with the first verified
+warning sample. Store its ID before offering the fixed warning to
+[Host delivery](../../docs/development/module-contracts.md#storage-warnings-v1).
+An outage preserves the low-space ID. A verified destination clears its outage
+even if the percentage has no usable limit. Only an above-threshold reading
+or turning the rule off clears low space. Sampling never changes an Admin's
+edit revision. A late probe cannot overwrite a later edit or recovery. The
+location image includes these IDs, not a copy of the Host receipt ledger.
+
 Local writes must fit both the destination quota and the available disk space.
 Storage leaves 64 MiB for database and metadata writes. It subtracts pending
 allocations across owners and roots on the same filesystem, not charges for

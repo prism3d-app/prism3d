@@ -12,6 +12,7 @@ mod root;
 pub mod settings;
 mod snapshot;
 mod store;
+mod warnings;
 mod workspace;
 mod writes;
 
@@ -21,6 +22,7 @@ pub use buckets::{BucketCredentials, BucketCustody, ProtectedBucket, S3Deploymen
 pub use capacity::{Capacity, CapacityEdit, CapacitySettings, LocalSpace};
 pub use locations::{BucketAddress, LocationDetails, LocationKind, Locations};
 pub use policies::{PolicyAssignment, PolicySubject, PolicyVersion, SavedPolicy};
+pub use warnings::WarningWorker;
 pub use workspace::{
     LocalWorkspace, OpenWorkspaceError, PENDING_FILE_PREFIX, ProjectsWorkspace, RemoteEntry,
     RemoteManifest, RemoteWorkspace, Workspace, WorkspaceDirectory, WorkspaceMode,

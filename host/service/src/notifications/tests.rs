@@ -110,6 +110,50 @@ fn ack() -> Response {
     Json(json!({"event":"message","topic":"fixture","id":"fake-123"})).into_response()
 }
 
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn a_mounted_storage_outage_uses_the_shared_sender_without_exposing_the_root() {
+    use crate::storage::Mount;
+
+    let mut fixture = Fixture::start().await;
+    fixture.target(None).await;
+    let disk = tempfile::tempdir().unwrap();
+    let private = disk.path().canonicalize().unwrap().join("private");
+    let mount = Mount::settings_only(None, |name| {
+        (name == "PRISM3D_STORAGE_DIR").then(|| private.clone())
+    })
+    .await
+    .unwrap();
+    tokio::fs::rename(private.join("local"), private.join("disconnected"))
+        .await
+        .unwrap();
+    let pool = fixture.db.pool.clone();
+    let key = Some(fixture.key.clone());
+    mount.start_warnings(pool.clone(), key.clone(), None);
+    mount.clone().start_warnings(pool, key, None);
+    let call = fixture.receive().await;
+    assert_eq!(
+        call.body,
+        json!({
+            "topic":"fixture",
+            "message":"Prism3D: A Storage destination is unavailable. Check Storage settings."
+        })
+    );
+    // Run the same episode through a fresh registration while the original
+    // request is in flight. Even a lost reply cannot authorize another send.
+    let (sender, grant) = fixture.register(Caller::Storage);
+    let worker = prism3d_storage::registry::WarningWorker::new(
+        mount.registry.clone(),
+        Arc::new(sender),
+        grant,
+    );
+    timeout(Duration::from_secs(5), worker.sweep())
+        .await
+        .unwrap();
+    assert!(fixture.calls.is_empty());
+    call.reply.send(ack()).unwrap();
+}
+
 #[tokio::test]
 async fn storage_can_deliver_without_machines_but_cannot_supply_private_text() {
     let mut fixture = Fixture::start().await;

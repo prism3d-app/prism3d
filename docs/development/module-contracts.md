@@ -32,7 +32,8 @@
 is the text delivery port for [ADR 0011](../adr/0011-settings.md#notification-delivery).
 The release makes one `bind` pair per installed caller, gives `Access` to
 [Host](../../host/service/src/notifications.rs) and only the corresponding
-`Grant` and port to the caller. This does not register an automatic sender.
+`Grant` and port to the caller. The [Storage worker](#storage-warnings-v1)
+uses a separate registration from Machines.
 Machines must authorize and render its own text (1–4096 UTF-8 bytes, no NUL
 or blank message). Storage has only two fixed messages; neither accepts
 private content. Sample through [Storage warnings](#storage-warnings-v1).
@@ -285,8 +286,28 @@ Each sample pairs the saved rule with [Storage's decision](../../storage/service
 means low-space warnings are off. `NoLimit` cannot evaluate a saved percentage.
 `Unavailable` reports failed destination verification independently of low
 space. An error, such as an uncertain accounting read or a conflicting edit,
-is neither a measurement nor evidence of recovery. [#9](https://github.com/prism3d-app/prism3d/issues/9)
-owns delivery, repeat suppression and restart behavior.
+is neither a measurement nor evidence of recovery.
+
+For [#9](https://github.com/prism3d-app/prism3d/issues/9), the
+[Storage worker](../../storage/service/src/registry/warnings.rs) samples
+on startup and one minute after each completed sweep. The local Host
+[mount](../../host/service/src/storage/mount.rs) starts it once for Printers
+without Projects and for standalone Filament (local sign-in or Supervisor).
+Never open a second Storage catalog: when Projects owns the registry in
+another process, it does not have this in-process Host port. Those releases
+still need shared release composition. No browser request, clip migration,
+or backup operation starts a sweep.
+
+Storage records independent low-space and unavailable episodes on each
+location. The worker offers **only a currently observed** warning to each
+enabled Host destination, including a newly enabled one. It reuses the
+same action ID until recovery and consults Host receipts before dispatch.
+A failed, pending, uncertain or completed attempt, a changed revision, or a
+failed receipt read is not permission to send again. Storage rechecks the
+episode and location revision after that read; Host checks the destination
+at claim. Neither owner holds a database writer while waiting on the other
+or on external delivery. Do not start these workers on a divergent restore
+until the deployment has reconciled both owners' histories.
 
 ## Host consumer configuration v1
 

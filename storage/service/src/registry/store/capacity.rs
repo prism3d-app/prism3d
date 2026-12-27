@@ -82,6 +82,11 @@ impl Store {
     ) -> Result<LocationRevision, RegistryError> {
         let revision = LocationRevision(Uuid::new_v4());
         let mut update = Query::update();
+        // Off ends a low-space episode even if re-enabled between two samples.
+        // The location revision below invalidates any in-flight observation.
+        if limits.warning_bytes.is_none() && limits.warning_percent.is_none() {
+            update.value("low_space_action", Option::<Uuid>::None);
+        }
         update
             .table(LOCATIONS)
             .value("quota_bytes", limits.quota_bytes)

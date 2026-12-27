@@ -6,11 +6,18 @@ use std::fs::{DirBuilder, File};
 use std::io::{self, ErrorKind};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use prism3d_storage::registry::{Installation, LocalRegistry, RegistryError, deployment};
+use prism3d_contracts::host::notifications_v1::{Caller, bind};
+use prism3d_identity::ingress::Ingress;
+use prism3d_storage::registry::{
+    Installation, LocalRegistry, RegistryError, WarningWorker, deployment,
+};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use tokio::task::JoinSet;
+
+use crate::{HostPool, SettingsKey, notifications::Delivery};
 
 const DIRECTORY: &str = "PRISM3D_STORAGE_DIR";
 const ARCHIVE: &str = "PRISM3D_STORAGE_ARCHIVE_DIR";
@@ -27,6 +34,7 @@ pub struct Mount {
     /// Stable Storage identity, including the initial local destination.
     pub installation: Installation,
     pub(super) settings_available: bool,
+    warnings: Arc<OnceLock<JoinSet<()>>>,
     _lock: Arc<File>,
 }
 
@@ -67,6 +75,27 @@ impl Primary {
 }
 
 impl Mount {
+    /// Start one background consumer per release mount, not per router clone.
+    /// The last mount cancels the worker, including any pending provider wait.
+    pub fn start_warnings(
+        &self,
+        pool: HostPool,
+        key: Option<Arc<SettingsKey>>,
+        supervisor: Option<Ingress>,
+    ) {
+        if !self.settings_available {
+            return;
+        }
+        self.warnings.get_or_init(|| {
+            let (grant, access) = bind(Caller::Storage);
+            let host = Arc::new(Delivery::new(pool, access, key, supervisor));
+            let worker = WarningWorker::new(self.registry.clone(), host, grant);
+            let mut tasks = JoinSet::new();
+            tasks.spawn(worker.run());
+            tasks
+        });
+    }
+
     /// Open Storage for Settings when no installed owner depends on its custody.
     /// Keep the authenticated routes unavailable on failure, never retry with a
     /// different catalog or a reduced deployment.
@@ -163,6 +192,7 @@ impl Mount {
             registry: Arc::new(registry),
             installation,
             settings_available,
+            warnings: Arc::default(),
             _lock: Arc::new(lock),
         })
     }

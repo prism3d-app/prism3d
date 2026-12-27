@@ -96,7 +96,8 @@ async fn run() -> Result<(), RunError> {
     let host_key =
         prism3d_host::checked_settings_key(&host_pool, config.settings_key.clone(), replace)
             .await
-            .map_err(|error| format!("checking the Host settings key failed: {error}"))?;
+            .map_err(|error| format!("checking the Host settings key failed: {error}"))?
+            .map(Arc::new);
     let machines_key = prism3d::checked_settings_key(&machines, config.settings_key, replace)
         .await
         .map_err(|error| format!("checking the Machines settings key failed: {error}"))?;
@@ -121,6 +122,8 @@ async fn run() -> Result<(), RunError> {
         workshop,
         clips.as_ref(),
         identity.clone(),
+        &host.pool,
+        host_key.clone(),
         host.pool.sqlite().or_else(|| machines.sqlite()),
     )
     .await;
@@ -128,12 +131,8 @@ async fn run() -> Result<(), RunError> {
     let (filament_routes, home_assistant) =
         filament_mount::configure(filament, &host, &machines, &identity, &printer, workshop)
             .await?;
-    let settings = prism3d_host::settings_routes(
-        &host,
-        host_key.map(Arc::new),
-        prism3d::AiReach::default(),
-        home_assistant,
-    );
+    let settings =
+        prism3d_host::settings_routes(&host, host_key, prism3d::AiReach::default(), home_assistant);
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let settings = settings.merge(storage);
     let state = AppState {
