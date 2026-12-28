@@ -4,7 +4,7 @@ import type { Outcome } from "../design/refusal";
 import { DrawStore } from "./drawing";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
-import { type Origin, opening, placeOf, reopening } from "./origin";
+import { keepDrawing, type Origin, opening, placeOf, reopening } from "./origin";
 import { LAST_WRITE, Requests } from "./requests";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { type DesignWorker, startWorker } from "./start-worker";
@@ -194,7 +194,7 @@ export class OpenDesign implements OpenSession {
     // The accompanying `shown` is sent immediately after this packet.
     if (message.type === "drawn") return this.drawing.receive(message);
     if (message.type === "shown") {
-      this.#show(this.#afterFailure(message.shown));
+      this.#show(keepDrawing(this.#afterFailure(message.shown), this.#shown, this.drawing.bodies.length > 0));
       this.#follow();
       return this.#settle(undefined);
     }

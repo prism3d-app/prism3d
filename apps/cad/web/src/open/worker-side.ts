@@ -243,9 +243,5 @@ export class WorkerSide {
     tell();
   }
 
-  #draw(bodies: Result["bodies"]) {
-    const message = this.#drawing.next(bodies);
-    // The buffers also back draft persistence and saving. postMessage clones rather than detaches them.
-    if (message) this.options.send(message);
-  }
+  #draw = (bodies: Result["bodies"]) => this.#drawing.publish(bodies, this.options);
 }

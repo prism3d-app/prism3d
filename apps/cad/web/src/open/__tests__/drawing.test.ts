@@ -43,17 +43,11 @@ test("a new worker can publish an empty result over a prior drawing after a retr
   expect(restarted.next(empty)).toBeUndefined();
 });
 
-test("over-budget or malformed packets leave the last useful drawing and can recover", () => {
+test("malformed packets keep the prior drawing; a known oversized result clears it and can recover", () => {
   const publisher = new DrawPublication();
   const store = new DrawStore();
   store.receive(publisher.next([first]));
   const retained = store.bodies;
-  const many = Array.from({ length: 2049 }, (_, i) => ({ id: `s_${i}/1`, mesh }));
-  store.receive(publisher.next(many));
-  expect(store.status).toBe("too-large");
-  expect(publisher.next([...many])).toBeUndefined();
-  expect(store.bodies).toBe(retained);
-
   for (const bodies of [
     [null],
     [{ id: "not a body" }],
@@ -67,7 +61,12 @@ test("over-budget or malformed packets leave the last useful drawing and can rec
   }
   store.receive({ type: "drawn", status: "ready", bodies: null });
   expect(store.status).toBe("invalid");
+  const many = Array.from({ length: 2049 }, (_, i) => ({ id: `s_${i}/1`, mesh }));
+  store.receive(publisher.next(many));
+  expect(store.status).toBe("too-large");
+  expect(publisher.next([...many])).toBeUndefined();
+  expect(store.bodies).toHaveLength(0);
   store.receive(publisher.next([first]));
   expect(store.status).toBe("ready");
-  expect(store.bodies[0]).toBe(retained[0]);
+  expect(store.bodies[0]?.geometry.points).toEqual(retained[0]?.geometry.points);
 });

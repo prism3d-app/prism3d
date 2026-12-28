@@ -105,7 +105,8 @@ function build(design: OpenDesign, isSlow: boolean) {
   const { shown } = design;
   if (shown.stopped) return stopped(design, shown.stopped);
   if (shown.isPaused) return outOfDate(design);
-  return isSlow ? updating(design) : failed(shown);
+  if (isSlow) return updating(design);
+  return failed(design.drawing.status === "ready" ? shown : { ...shown, view: undefined });
 }
 
 /** What the person has to know of the design now, over the view. `isSlow` when a rebuild takes long. */

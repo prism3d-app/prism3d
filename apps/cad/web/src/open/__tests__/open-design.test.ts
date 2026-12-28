@@ -7,7 +7,7 @@ import { EngineFailure } from "../../engine/engine";
 import { digestOfDesign, encode, forged, pyramid } from "../../package/__tests__/fixtures";
 import { type PackageContent, writePackage } from "../../package/package";
 import { OpenDesign } from "../open-design";
-import { WorkerSide } from "../worker-side";
+import { type FromWorker, WorkerSide } from "../worker-side";
 import { type Given, LocalWorker } from "./workers";
 
 const withEngine: Given = { types, start: async () => new OtherEngine() };
@@ -141,13 +141,13 @@ test("a file opens with its saved result in view, and is then built", async () =
   expect(await opened.run(slot("20 mm"))).toMatchObject({ ok: true });
 });
 
-test("restarting a broken worker keeps the newer drawing instead of repainting the saved file", async () => {
+test.each([true, false])("a failed retry retains the last drawing and its metadata (file: %s)", async (file) => {
   let starts = 0;
   const start = async () => {
     if (++starts === 2) throw new EngineFailure("memory");
     return new OtherEngine();
   };
-  const { opened, workers, built } = open({ design: await saved(slotted), given: { types, start } });
+  const { opened, workers, built } = open({ design: file ? await saved(slotted) : slotted, given: { types, start } });
   await opened.opened;
   await built();
   const last = opened.drawing.bodies;
@@ -156,7 +156,36 @@ test("restarting a broken worker keeps the newer drawing instead of repainting t
   opened.retry();
   await waitFor(() => expect(opened.shown.stopped).toBe("memory"));
   expect(opened.drawing.bodies).toBe(last);
+  expect(opened.shown.view).toEqual({ number: 0, bodies: ["s_plate/1"] });
   opened.close();
+});
+
+test("a drawing copy failure still opens the file and publishes the next good model", async () => {
+  const messages: FromWorker[] = [];
+  const faults: unknown[] = [];
+  const failure = new Error("Cannot copy draw buffers");
+  let delivered = 0;
+  const side = new WorkerSide({
+    ...withEngine,
+    types,
+    start: async () => new OtherEngine(),
+    keep: keepDraft,
+    discard: discardSaved,
+    onFault: (error) => faults.push(error),
+    send(message) {
+      if (message.type === "drawn" && message.status === "ready" && ++delivered === 1) throw failure;
+      messages.push(message);
+    },
+  });
+  side.receive({ type: "read", file: await saved(slotted) });
+  await waitFor(() => expect(messages.some((value) => value.type === "shown" && !value.shown.isBuilding)).toBe(true));
+  expect(faults).toEqual([failure]);
+  expect(messages.filter((value) => value.type === "refused")).toEqual([]);
+  expect(messages.filter((value) => value.type === "drawn")).toMatchObject([
+    { status: "unavailable" },
+    { status: "ready", bodies: [{ id: "s_plate/1", mesh: { points: expect.any(Float32Array) } }] },
+  ]);
+  side.receive({ type: "close" });
 });
 
 test("a design with a step this version cannot run can only be viewed, and starts no engine", async () => {

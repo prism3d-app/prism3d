@@ -30,7 +30,23 @@ export const opening = (design: Design): Shown => ({
 /** What to show while another worker opens the design as it was. It counts from 1 again and has nothing to undo. */
 export function reopening(shown: Shown): Shown {
   const state = { ...shown.state, number: 1 };
-  return { ...shown, state, canUndo: false, canRedo: false, isBuilding: true, isPaused: false, stopped: undefined };
+  const view = shown.view && { ...shown.view, number: 0 };
+  return {
+    ...shown,
+    state,
+    view,
+    canUndo: false,
+    canRedo: false,
+    isBuilding: true,
+    isPaused: false,
+    stopped: undefined,
+  };
+}
+
+/** Until the replacement worker builds, the page may still be drawing its predecessor's result. */
+export function keepDrawing(next: Shown, prior: Shown, hasDrawing: boolean): Shown {
+  if (!hasDrawing || prior.view?.number !== 0 || (next.view && next.view.number > 0)) return next;
+  return { ...next, view: prior.view };
 }
 
 /** Where to keep its changes in this browser. */

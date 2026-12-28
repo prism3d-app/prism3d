@@ -81,14 +81,15 @@ export class CadViewport implements ReactiveController {
   }
 
   render() {
-    const status = this.#design?.drawing.status;
-    const notice = this.#failed
-      ? "3D preview is unavailable."
-      : status === "too-large"
-        ? "This model is too large to show here."
-        : status === "invalid"
-          ? "This geometry can’t be shown."
-          : "";
+    const status = this.host.design?.drawing.status;
+    const notice =
+      this.#failed || status === "unavailable"
+        ? "3D preview is unavailable."
+        : status === "too-large"
+          ? "This model is too large to show here."
+          : status === "invalid"
+            ? "The 3D preview could not be updated."
+            : "";
     return html`${this.#view ?? nothing}
       ${notice ? html`<p class="cad-editor-viewport-note" role="status">${notice}</p>` : nothing}`;
   }

@@ -58,12 +58,16 @@ test("one viewport uses the current draw packet and the open panel's size", asyn
     await editor.updateComplete;
     expect(view.insets.left).toBe(0);
     expect(fit).toHaveBeenCalledTimes(1);
-    for (const status of ["too-large", "invalid"]) {
+    for (const [status, bodies] of [
+      ["invalid", 1],
+      ["too-large", 0],
+      ["unavailable", 0],
+    ] as const) {
       design.drawing.receive({ status });
       editor.requestUpdate();
       await editor.updateComplete;
       expect(editor.querySelector(".cad-editor-viewport-note")?.getAttribute("role")).toBe("status");
-      expect(view.bodies).toHaveLength(1);
+      expect(view.bodies).toHaveLength(bodies);
     }
   } finally {
     editor.remove();

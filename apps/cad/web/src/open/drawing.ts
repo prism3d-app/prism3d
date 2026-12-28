@@ -10,7 +10,12 @@ interface DrawBody {
 
 export type Drawn =
   | { readonly type: "drawn"; readonly status: "ready"; readonly bodies: readonly DrawBody[] }
-  | { readonly type: "drawn"; readonly status: "too-large" };
+  | { readonly type: "drawn"; readonly status: "too-large" | "unavailable" };
+
+interface Delivery {
+  readonly send: (message: Drawn) => void;
+  readonly onFault: (error: unknown) => void;
+}
 
 function unchanged(previous: ReadonlyMap<string, Mesh>, rows: readonly DrawBody[]) {
   return (
@@ -25,6 +30,21 @@ export class DrawPublication {
   #last: readonly ResultBody[] | undefined;
   #refused = false;
 
+  publish(bodies: readonly ResultBody[], { send, onFault }: Delivery) {
+    const message = this.next(bodies);
+    if (!message) return;
+    try {
+      // The buffers also back saving and draft persistence. The worker clones, not transfers.
+      send(message);
+    } catch (error) {
+      this.#last = undefined;
+      this.#previous = new Map();
+      this.#refused = false;
+      onFault(error);
+      send({ type: "drawn", status: "unavailable" });
+    }
+  }
+
   next(bodies: readonly ResultBody[]): Drawn | undefined {
     if (bodies === this.#last) return undefined;
     const hasLast = this.#last !== undefined;
@@ -32,6 +52,7 @@ export class DrawPublication {
     if (!fitsScene(bodies.map(({ mesh }) => ({ geometry: mesh })))) {
       if (this.#refused) return undefined;
       this.#refused = true;
+      this.#previous = new Map();
       return { type: "drawn", status: "too-large" };
     }
     const previous = this.#previous;
@@ -58,7 +79,7 @@ function checkedBody(value: unknown, previous: ReadonlyMap<string, ViewBody>): V
 /** The viewport's draw data stay separate from frequently updated design metadata. */
 export class DrawStore {
   #bodies: readonly ViewBody[] = [];
-  #status: "ready" | "invalid" | "too-large" = "ready";
+  #status: Drawn["status"] | "invalid" = "ready";
 
   get bodies() {
     return this.#bodies;
@@ -75,11 +96,12 @@ export class DrawStore {
 
   receive(value: unknown) {
     this.#status = this.#apply(value);
+    if (this.#status === "unavailable" || this.#status === "too-large") this.#bodies = [];
   }
 
   #apply(value: unknown) {
     if (!isRecord(value)) return "invalid";
-    if (value["status"] === "too-large") return "too-large";
+    if (value["status"] === "too-large" || value["status"] === "unavailable") return value["status"];
     const rows: unknown = value["bodies"];
     if (value["status"] !== "ready" || !Array.isArray(rows)) return "invalid";
     const previous = new Map<string, ViewBody>(this.#bodies.map((body) => [body.id, body]));
