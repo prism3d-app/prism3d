@@ -18,6 +18,20 @@ use prism3d_identity::{
 
 pub use database::HostDatabaseConfig;
 
+/// Show the configured local sign-in origin in the trusted deployment console.
+///
+/// `origin` comes from deployment configuration, never from a request. The
+/// announcement does not verify DNS or an operator's external TLS proxy.
+pub fn announce_local_address(origin: &str) {
+    let on_host_only = origin.starts_with("http://");
+    let guidance = if on_host_only {
+        "Use this workshop address only in a browser on this server."
+    } else {
+        "Use this workshop address only after your browser trusts its HTTPS certificate and shows this exact address."
+    };
+    tracing::info!(workshop_origin = %origin, on_host_only, "{guidance}");
+}
+
 /// Why a deployment could not configure or prepare its local Host.
 #[derive(Debug, thiserror::Error)]
 pub enum StartupError {

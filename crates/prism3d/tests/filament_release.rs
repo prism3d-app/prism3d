@@ -316,15 +316,42 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
     drop(reserve);
     let mut child = command
         .env("PRISM3D_BIND", addr.to_string())
+        .env("PRISM3D_PUBLIC_URL", "https://workshop.example:2443")
+        .env("RUST_LOG", "warn,prism3d_host::config=info")
+        .env("NO_COLOR", "1")
         .env("PRISM3D_PRODUCTION_DATABASE_URL", &production.url)
         .env(
             "PRISM3D_HOST_GRANT_HISTORY",
             uuid::Uuid::new_v4().to_string(),
         )
+        .stdout(Stdio::piped())
         .spawn()
         .unwrap();
     let client = Client::builder().no_proxy().build().unwrap();
     wait_ready(&client, &mut child, &format!("http://{addr}/health")).await;
+    let mut log = BufReader::new(child.stdout.take().unwrap()).lines();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while let Some(line) = log.next_line().await.unwrap() {
+            let fields: Vec<_> = line
+                .split_ascii_whitespace()
+                .filter_map(|field| field.split_once('='))
+                .filter(|(key, _)| matches!(*key, "workshop_origin" | "on_host_only"))
+                .collect();
+            if !fields.is_empty() {
+                assert_eq!(
+                    fields,
+                    [
+                        ("workshop_origin", "https://workshop.example:2443"),
+                        ("on_host_only", "false")
+                    ]
+                );
+                return;
+            }
+        }
+        panic!("Prism3D stopped before announcing its sign-in address");
+    })
+    .await
+    .expect("the workshop announces its configured HTTPS origin");
     let status = client
         .get(format!("http://{addr}/api/filament/health"))
         .send()

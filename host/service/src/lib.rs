@@ -44,8 +44,8 @@ mod updates;
 use store::register_supervisor;
 
 pub use config::{
-    BundleConfig, HostDatabaseConfig, LocalConfig, PreparedLocal, StartupError, prepare_local,
-    read_settings_key, web_root,
+    BundleConfig, HostDatabaseConfig, LocalConfig, PreparedLocal, StartupError,
+    announce_local_address, prepare_local, read_settings_key, web_root,
 };
 pub use identity::{
     LocalAutomationPermissions, LocalHomeAssistant, LocalIdentity, LocalProductionSubmitters,

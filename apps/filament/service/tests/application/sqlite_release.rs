@@ -105,6 +105,8 @@ impl Running {
         let mut child = process
             .env("FILAMENT_BIND", bind)
             .env("PRISM3D_PUBLIC_URL", base)
+            .env("RUST_LOG", "warn,prism3d_host::config=info")
+            .env("NO_COLOR", "1")
             .env("PRISM3D_SESSION_KEY", STANDARD.encode([42; 32]))
             .env("PRISM3D_PROVIDERS_FILE", "providers.toml")
             .env("LOCAL_SECRET", "fixture")
@@ -155,6 +157,28 @@ impl Running {
         timeout(REQUEST, self.read_setup_code())
             .await
             .expect("initial setup code")
+    }
+
+    async fn workshop_address(&mut self, expected: &str) {
+        timeout(REQUEST, async {
+            while let Some(line) = self.log.next_line().await.unwrap() {
+                let fields: Vec<_> = line
+                    .split_ascii_whitespace()
+                    .filter_map(|field| field.split_once('='))
+                    .filter(|(key, _)| matches!(*key, "workshop_origin" | "on_host_only"))
+                    .collect();
+                if !fields.is_empty() {
+                    assert_eq!(
+                        fields,
+                        [("workshop_origin", expected), ("on_host_only", "true")]
+                    );
+                    return;
+                }
+            }
+            panic!("Filament stopped before announcing its sign-in address");
+        })
+        .await
+        .expect("standalone Filament announces its local workshop address");
     }
 
     async fn read_setup_code(&mut self) -> String {
@@ -224,12 +248,13 @@ async fn installation(directory: &Path) -> (Issuer, String, String) {
 }
 
 #[tokio::test]
-async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart() {
+async fn sqlite_release_announces_its_on_host_address_and_preserves_sign_in_and_inventory() {
     let directory = tempfile::tempdir().unwrap();
     let directory = directory.path();
     let (_issuer, bind, base) = installation(directory).await;
     let client = browser();
     let mut first = Running::start(directory, &bind, &base, &client).await;
+    first.workshop_address(&base).await;
     for path in [
         "catalog",
         "spools",

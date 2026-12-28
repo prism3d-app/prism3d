@@ -39,6 +39,7 @@ pub async fn host(
     )
     .await?;
     host.identity.login_index = login_index;
+    prism3d_host::announce_local_address(&host.identity.public_url);
     if let Some(code) = host.setup_code {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }

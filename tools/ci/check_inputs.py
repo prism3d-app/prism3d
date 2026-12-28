@@ -15,6 +15,8 @@ CAPTURE_ONLY = (
     "e2e/fixtures/library-label.png",
 )
 
+DISCOVERY_FILES = ("deploy/compose/discovery.yaml", "deploy/compose/discovery.Caddyfile", "e2e/discovery.*")
+
 # Unlike a validator, a render is not a full-plan fallback. Only the actual web diff requests it.
 VISUAL_INPUTS = ("host/web/*", "shared/web/*", "bun.lock", "package.json")
 WEB_TESTS = ("*/__tests__/*", "*.test.ts", "*.test.tsx", "*.spec.ts", "*.spec.tsx", "*.d.ts")
@@ -144,6 +146,13 @@ INPUTS: dict[str, tuple[str, ...]] = {
         "tools/process.py",
     ),
     "tailscale-package": ("compose.yaml", "deploy/compose/tailscale.yaml"),
+    "workshop-discovery": (
+        *DISCOVERY_FILES,
+        "e2e/bun.lock",
+        "e2e/package.json",
+        "e2e/required.ts",
+        "tools/e2e/sandbox.py",
+    ),
     "project-storage": (
         "compose.yaml",
         "deploy/compose/project-s3.yaml",

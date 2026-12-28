@@ -17,7 +17,7 @@ that it is the workshop the operator intended.
 | --- | --- |
 | Managed HTTPS | The operator explicitly opts in once per installation. Automate naming, issuance, local termination and renewal after consent. Show the verified URL only when ready. No manual domain purchase, DNS editing or OAuth registration. |
 | Operator HTTPS | Use the configured exact origin and a certificate already trusted by each browser. The operator owns DNS, ingress and renewal. This can operate on a never-connected LAN. No managed registration. |
-| On-host only | Bind to loopback. Permit the configured `http://localhost:<port>` on that device only. Never advertise it to a phone as the NAS address. Different ports do not isolate cookies or passkey RP IDs; do not share this host between installations. |
+| On-host only | Bind to loopback. Permit the configured `http://localhost:<port>` on that device only. Never advertise it to a phone as the server's address. Different ports do not isolate cookies or passkey RP IDs; do not share this host between installations. |
 
 Without a configured mode, stay local and show the choices in the console.
 On a private LAN address the optional HTTP listener serves only static directions:
@@ -25,6 +25,11 @@ On a private LAN address the optional HTTP listener serves only static direction
 No code entry, provider selection, QR, workshop identity, credential cookies,
 scripts that initiate pairing, or automatic redirect. No LAN session traffic there.
 Supply the trusted link to other people directly, e.g. in an invitation.
+
+The Compose discovery listener and startup `workshop_origin` field provide
+directions and the configured address. The field is not a TLS readiness result;
+the browser still verifies the origin. The console QR and managed provisioning
+are not part of this entry path yet.
 
 The browser must verify the certificate chain, time and exact host. Require
 the configured origin on authentication requests; never construct it from a
@@ -63,7 +68,7 @@ before the first outbound request, independently of hosted sign-in:
    Bind the local proxy to the intended network, not a public interface.
 3. The local certificate manager owns its ACME account and requests only
    that host's certificate. The naming service accepts scoped DNS-01 challenge
-   updates for that name only. Keep DNS zone credentials off the NAS. Clean up
+   updates for that name only. Keep DNS zone credentials off the workshop server. Clean up
    challenge records. Verify the returned certificate and key locally before
    atomically activating them. Never install a custom root in the browser.
 4. The local manager schedules renewal using the CA renewal window, otherwise
@@ -84,7 +89,7 @@ before the first outbound request, independently of hosted sign-in:
 
 | Event | Required result |
 | --- | --- |
-| Fresh offline installation | Offer operator-managed trust or on-host access. A phone with only a bare IP and no pre-existing trust cannot securely bootstrap a remote NAS. Do not collect the setup code. |
+| Fresh offline installation | Offer operator-managed trust or on-host access. A phone with only a bare IP and no pre-existing trust cannot securely bootstrap a remote server. Do not collect the setup code. |
 | DNS-01 unavailable, quota exhausted or untrusted clock | Stay pending. Show the operator the cause, next retry and alternative modes; do not offer an unverified address. |
 | Private DNS answers filtered or name unavailable | Check local resolution at the console and from the client network. Offer a trusted local resolver or operator HTTPS. Do not disable rebinding protection globally. Browser TLS errors can occur before app code runs. |
 | DHCP change | Update the verified address binding, not the origin. Until resolution converges, certificate and name checks still apply. Do not change the RP ID or sign users in by IP. |

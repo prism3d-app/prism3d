@@ -181,3 +181,13 @@ fn urls_are_https_or_loopback() {
     assert!(public_origin("https://workshop.example:bad").is_none());
     assert!(public_origin("https://workshop.example:99999").is_none());
 }
+
+#[test]
+fn a_workshop_origin_cannot_hide_nonprinting_characters() {
+    for control in ['\n', '\r', '\t'] {
+        assert_eq!(
+            public_origin(&format!("https://workshop{control}.example")),
+            None
+        );
+    }
+}

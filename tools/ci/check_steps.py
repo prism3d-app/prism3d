@@ -41,6 +41,9 @@ pipx run mypy==2.5.0""",
 PACKAGE = {
     "workshop-package": (Step("Check Workshop Compose and Helm", "python3 -m tools.packaging.workshop"),),
     "filament-package": (Step("Check standalone Filament Compose and Helm", "python3 -m tools.packaging.filament"),),
+    "workshop-discovery": (
+        Step("Check the isolated workshop discovery listener", "python3 -B -m tools.e2e.sandbox discovery"),
+    ),
     "tailscale-package": (
         Step(
             "Check the Tailscale Compose file",
