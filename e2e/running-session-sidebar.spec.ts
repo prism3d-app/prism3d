@@ -126,11 +126,11 @@ test("signing out removes the nested shortcut and ends its session before the ne
   await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
   try {
     await closed;
-    await expect(link).toHaveCount(0);
   } finally {
     answer.resolve();
   }
   await expect(app.sidebar.getByRole("button", { name: "Sign out" })).toHaveCount(0);
+  await expect(link).toHaveCount(0);
 });
 
 test("narrowing the window keeps the design running, and widening it brings the design back; its status stays under the header", async ({
