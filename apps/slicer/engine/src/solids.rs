@@ -110,21 +110,7 @@ pub async fn solids(
             return Err(SolidError::InvalidThickness);
         }
     }
-    let mut budget = Budget::default();
-    let mut bottom = Microns(0);
-    for (i, (section, layer)) in sections.iter().zip(layers).enumerate() {
-        if section.top != layer.top
-            || section.bottom != layer.bottom
-            || layer.top <= layer.bottom
-            || layer.bottom != bottom
-        {
-            return Err(SolidError::Mismatch);
-        }
-        check(Progress::Layers { done: 0, total }, &mut checkpoint).await?;
-        budget.validate(i + 1, &layer.interior)?;
-        budget.validate(i + 1, &section.regions)?;
-        bottom = layer.top;
-    }
+    let mut budget = validate_stack(sections, layers, &mut checkpoint).await?;
     let mut result = Vec::with_capacity(total);
     for done in 0..total {
         let progress = Progress::Layers { done, total };
@@ -148,14 +134,7 @@ pub async fn solids(
             &mut checkpoint,
         )
         .await?;
-        let mut plan = classify(
-            done,
-            sections,
-            &layers[done],
-            interior,
-            settings,
-            &mut budget,
-        )?;
+        let mut plan = classify(done, sections, layers, interior, settings, &mut budget)?;
         hatch::fill(
             &mut plan,
             settings.beads,
@@ -171,6 +150,35 @@ pub async fn solids(
     Ok(result)
 }
 
+// Neighbour comparisons can look ahead to the last layer. Check the
+// entire stack before using any of its coordinates in polygon operations.
+async fn validate_stack(
+    sections: &[Section],
+    layers: &[WallLayer],
+    checkpoint: &mut impl AsyncFnMut(Progress) -> ControlFlow<()>,
+) -> Result<Budget, SolidError> {
+    let mut budget = Budget::default();
+    let mut bottom = Microns(0);
+    let progress = Progress::Layers {
+        done: 0,
+        total: layers.len(),
+    };
+    for (i, (section, layer)) in sections.iter().zip(layers).enumerate() {
+        if section.top != layer.top
+            || section.bottom != layer.bottom
+            || layer.top <= layer.bottom
+            || layer.bottom != bottom
+        {
+            return Err(SolidError::Mismatch);
+        }
+        check(progress, checkpoint).await?;
+        budget.validate(i + 1, &layer.interior)?;
+        budget.validate(i + 1, &section.regions)?;
+        bottom = layer.top;
+    }
+    Ok(budget)
+}
+
 async fn check(
     progress: Progress,
     checkpoint: &mut impl AsyncFnMut(Progress) -> ControlFlow<()>,
@@ -184,11 +192,12 @@ async fn check(
 fn classify(
     i: usize,
     sections: &[Section],
-    layer: &WallLayer,
+    layers: &[WallLayer],
     interior: Vec<Region>,
     settings: SolidSettings,
     budget: &mut Budget,
 ) -> Result<SolidLayer, SolidError> {
+    let layer = &layers[i];
     let input = &layer.interior;
     let required = polygon::difference(input, &interior);
     budget.work(&required)?;
