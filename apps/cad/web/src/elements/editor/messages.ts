@@ -91,8 +91,8 @@ function stopped(design: OpenDesign, reason: keyof typeof stoppedMessage) {
     </div>`;
 }
 
-function failed(shown: Shown) {
-  const step = firstFailed(shown);
+function failed({ shown, drawing }: OpenDesign) {
+  const step = firstFailed(shown, drawing.bodies.length > 0);
   if (!step) return nothing;
   return html`
     <div class="cad-editor-message" role="status" aria-label="Failed step">
@@ -105,7 +105,7 @@ function build(design: OpenDesign, isSlow: boolean) {
   const { shown } = design;
   if (shown.stopped) return stopped(design, shown.stopped);
   if (shown.isPaused) return outOfDate(design);
-  return isSlow ? updating(design) : failed(shown);
+  return isSlow ? updating(design) : failed(design);
 }
 
 /** What the person has to know of the design now, over the view. `isSlow` when a rebuild takes long. */

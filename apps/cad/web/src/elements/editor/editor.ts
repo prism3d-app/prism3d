@@ -3,6 +3,7 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import { bodyCount, downloadHref } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
+import { hiddenNote } from "./bodies";
 import { messages } from "./messages";
 import { panel } from "./panel";
 import { SlowBuild } from "./slow-build";
@@ -26,9 +27,10 @@ function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
   return isFromDevice ? "From this device" : "Only in this browser";
 }
 
-function modelNote(shown: Shown, isSlow: boolean) {
-  if (shown.view && (isSlow || shown.isPaused)) return "Last built model";
-  return shown.view && shown.failures.size ? "Last good model" : bodyCount(shown);
+function modelNote({ shown, drawing }: OpenDesign, isSlow: boolean) {
+  const isDrawn = drawing.bodies.length > 0;
+  if (isDrawn && (isSlow || shown.isPaused)) return "Last built model";
+  return isDrawn && shown.failures.size ? "Last good model" : bodyCount(shown);
 }
 
 function status({ saved, isSaved }: OpenDesign) {
@@ -72,11 +74,14 @@ export class CadEditor extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     this.ownerDocument.addEventListener("keydown", this.#key);
+    this.addEventListener("viewport-motion", this.#motion);
     this.#watch();
   }
 
   override disconnectedCallback() {
     this.ownerDocument.removeEventListener("keydown", this.#key);
+    this.removeEventListener("viewport-motion", this.#motion);
+    this.removeAttribute("data-moving");
     this.#unwatch?.();
     super.disconnectedCallback();
   }
@@ -110,6 +115,13 @@ export class CadEditor extends LitElement {
 
   #togglePanel = () => {
     this.hasPanel = !this.hasPanel;
+  };
+
+  #look = () => this.requestUpdate();
+
+  /** The panel fades while the camera moves. */
+  #motion = (event: Event) => {
+    if (event instanceof CustomEvent) this.toggleAttribute("data-moving", event.detail === true);
   };
 
   #save = () => this.dispatchEvent(new CustomEvent("cad-save", { bubbles: true }));
@@ -174,11 +186,11 @@ export class CadEditor extends LitElement {
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         ${this.#viewport.render()}
-        ${hasPanel ? panel(shown) : nothing} ${messages(design, isSlow, this.#edit)}
+        ${hasPanel ? panel(shown, design.drawing, this.#look) : nothing} ${messages(design, isSlow, this.#edit)}
       </section>
       <footer class="cad-editor-status">
-        <p class="cad-editor-selection">No selection</p>
-        <p class="cad-editor-note">${modelNote(shown, isSlow)}</p>
+        <p class="cad-editor-selection">Nothing selected</p>
+        <p class="cad-editor-note">${[modelNote(design, isSlow), hiddenNote(shown, design.drawing)].filter(Boolean).join(" · ")}</p>
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>
