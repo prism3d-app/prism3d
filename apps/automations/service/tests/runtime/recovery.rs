@@ -421,6 +421,23 @@ async fn timeout_or_a_mismatched_journal_cannot_settle_a_run() {
     assert_eq!(site.db.counts().await, (1, 1, 1, 1));
 }
 
+async fn expect_unsettled(reader: &mut Automations, action: ActionId, replacement: Destination) {
+    assert_eq!(
+        reader.reconcile_receipts(&Offline, None).await,
+        Ok(ReceiptPage {
+            lookup_errors: vec![(action, Problem::Unavailable.into())],
+            ..end(0, 1)
+        })
+    );
+    let wrong = Ledger(vec![(action, replacement, OutcomeOfDelivery::Delivered)]);
+    assert_eq!(reader.reconcile_receipts(&wrong, None).await, Ok(end(0, 1)));
+    let pending = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Uncertain)]);
+    assert_eq!(
+        reader.reconcile_receipts(&pending, None).await,
+        Ok(end(0, 1))
+    );
+}
+
 #[tokio::test]
 async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revocation() {
     for site in Workshop::both().await {
@@ -458,20 +475,7 @@ async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revo
         let restored = images::copy(&site, captured).await;
         *site.data().deployment.write().await = (recovered(), Admission::Recovery);
         let mut reader = restored.open(&site.host, recovered()).await.unwrap();
-        assert_eq!(
-            reader.reconcile_receipts(&Offline, None).await,
-            Ok(ReceiptPage {
-                lookup_errors: vec![(action, Problem::Unavailable.into())],
-                ..end(0, 1)
-            })
-        );
-        let wrong = Ledger(vec![(action, new, OutcomeOfDelivery::Delivered)]);
-        assert_eq!(reader.reconcile_receipts(&wrong, None).await, Ok(end(0, 1)));
-        let pending = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Uncertain)]);
-        assert_eq!(
-            reader.reconcile_receipts(&pending, None).await,
-            Ok(end(0, 1))
-        );
+        expect_unsettled(&mut reader, action, new).await;
         let runs = reader.history(&site.admin, FIRST).await.unwrap();
         assert_eq!(runs[0].rule, gated(JOB));
         assert_eq!(
