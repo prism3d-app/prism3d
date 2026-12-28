@@ -101,19 +101,46 @@ test.each([
 });
 
 test.each([
-  ["prism3d", undefined, "CAD · Prism3D"],
-  ["projects", ["projects", "cad", "help", "settings"], "CAD · Projects"],
-] as const)("%s opens CAD, which has no sidebar entry", async (product, installed, title) => {
-  fakeApi({ [permissions]: { body: user } });
-  await inComposition(releaseFixture(installed), async () => {
-    await open("/workspace/cad", product);
-    await placed("cad-page");
-    expect(document.title).toBe(title);
-    const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("button", { name: "Workspace" })).toBeTruthy();
-    expect(within(nav).queryByRole("link", { current: "page" })).toBeNull();
-  });
-});
+  ["prism3d", "CAD", "cad-page", "/workspace/cad", "CAD · Prism3D", undefined],
+  ["projects", "CAD", "cad-page", "/workspace/cad", "CAD · Projects", ["projects", "cad", "help", "settings"]],
+  [
+    "projects",
+    "Slicer",
+    "slicer-page",
+    "/workspace/slicer",
+    "Slicer · Projects",
+    ["projects", "slicer", "help", "settings"],
+  ],
+] as const)(
+  "%s marks the installed %s editor destination current",
+  async (product, label, tag, path, title, installed) => {
+    fakeApi({ [permissions]: { body: user } });
+    await inComposition(releaseFixture(installed), async () => {
+      await open(path, product);
+      await placed(tag);
+      expect(document.title).toBe(title);
+      const nav = screen.getByRole("navigation", { name: "Main" });
+      const link = within(nav).getByRole("link", { name: label, current: "page" });
+      expect(link.getAttribute("href")).toBe(path);
+    });
+  },
+);
+
+test.each([
+  ["Slicer", "CAD", ["projects", "cad", "help", "settings"]],
+  ["CAD", "Slicer", ["projects", "slicer", "help", "settings"]],
+] as const)(
+  "without %s, standalone Projects still links to the installed %s editor",
+  async (missing, label, installed) => {
+    fakeApi({ [permissions]: { body: user } });
+    await inComposition(releaseFixture(installed), async () => {
+      await open("/workspace/library", "projects");
+      expect((await groupLink("Workspace", label)).getAttribute("href")).toBe(`/workspace/${label.toLowerCase()}`);
+      const nav = within(screen.getByRole("navigation", { name: "Main" }));
+      expect(nav.queryAllByRole("link", { name: missing, hidden: true })).toEqual([]);
+    });
+  },
+);
 
 test("standalone Projects names itself and marks its page standalone", async () => {
   fakeApi({ [permissions]: { body: user } });

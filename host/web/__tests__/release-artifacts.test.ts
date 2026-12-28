@@ -281,10 +281,14 @@ test("standalone Projects publishes Workspace destinations without other worksho
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/workspace/library",
     "/workspace/discover",
+    "/workspace/cad",
     "/workspace/slicer",
     "/help",
     "/settings",
   ]);
+  expect(
+    manifest.apps.flatMap(({ sidebar }) => sidebar.filter(({ desktopOnly }) => desktopOnly).map(({ path }) => path)),
+  ).toEqual(["/workspace/cad", "/workspace/slicer"]);
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",

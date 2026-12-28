@@ -1,10 +1,9 @@
-import { expect, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, test } from "@playwright/test";
 import { cadPath, expectNoCadOnPhone, startBlankDesign } from "./cad-page";
 import { leavePrompt } from "./leave-prompt";
 import { enroll } from "./owner-passkey";
 import { expectDefaultLocalLibrary, expectPrivateSlicer } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
-import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
 import { expectLogin, expectUnauthorized } from "./sign-in";
@@ -12,7 +11,6 @@ import { checkStandaloneTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { openStep } from "./slicer-page";
 import { previewEarlierToolpath } from "./slicer-toolpath";
-import { installStandIn, standInCad } from "./stand-in-app";
 
 const library = "/workspace/library";
 const discover = "/workspace/discover";
@@ -33,17 +31,31 @@ async function openUploadHelp(page: Page) {
   await expect(page.getByRole("article")).toBeVisible();
 }
 
-/** A design opened in this release goes on while the person is in its other sections. */
-async function leaveDesignRunning(page: Page) {
-  await installStandIn(page, "", "cad");
-  await page.goto(library);
+/** Returning through Workspace shows the open design without restarting its worker. */
+async function leaveDesignRunning(page: Page, nav: Locator) {
+  const libraryBookmark = page.url();
   const same = samePage(page);
-  const { sections } = await keepsRunning(page, "CAD");
-  expect(sections).toEqual(["Library", "Discover", "Slicer", "Help", "Settings"]);
-  await expect(page).toHaveURL(standInCad);
+  const cad = await workspaceLink(nav, "CAD");
+  await cad.click();
+  await expect(page).toHaveURL(cadPath);
+  await expect(page).toHaveTitle("CAD · Projects");
+  await startBlankDesign(page);
+  const workers = page.workers();
+  expect(workers).toHaveLength(1);
+
+  await (await workspaceLink(nav, "Library")).click();
+  await expect(page).toHaveURL(libraryBookmark);
+  const design = page.getByRole("region", { name: "Design", exact: true });
+  await expect(design).toHaveCount(0);
+  await expect(cad).not.toHaveAttribute("aria-current");
+  expect(page.workers()).toEqual(workers);
+
+  await cad.click();
+  await expect(page).toHaveURL(cadPath);
+  await expect(cad).toHaveAttribute("aria-current", "page");
+  await expect(design).toHaveAttribute("aria-busy", "false");
+  expect(page.workers()).toEqual(workers);
   same();
-  // The next document has the installed CAD again.
-  await page.unrouteAll();
 }
 
 async function checkStorageHelp(page: Page) {
@@ -88,7 +100,7 @@ async function enterWorkspace(page: Page) {
 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
-  await expect.poll(() => destinations(nav)).toEqual([library, discover, "/workspace/slicer"]);
+  await expect.poll(() => destinations(nav)).toEqual([library, discover, cadPath, "/workspace/slicer"]);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual([
     "projects",
     "cad",
@@ -128,7 +140,6 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await page.getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL("/help/projects/print-uploads");
   same();
-  await leaveDesignRunning(page);
 
   await page.goto("/workspace/uploads?from=bookmark");
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
@@ -137,10 +148,8 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page.getByRole("heading", { name: "Library", level: 1, exact: true })).toBeVisible();
   await expect(await workspaceLink(nav, "Library")).toHaveAttribute("aria-current", "page");
 
-  await page.goto(cadPath);
-  await expect(page).toHaveTitle("CAD · Projects");
+  await leaveDesignRunning(page, nav);
   const size = page.viewportSize();
-  await startBlankDesign(page);
   await expectNoCadOnPhone(page, library);
   if (size) await page.setViewportSize(size);
 
@@ -214,7 +223,7 @@ async function underPrefix(page: Page) {
   const next = nav.getByRole("link", { name: "Discover", exact: true });
   await expect
     .poll(() => destinations(nav))
-    .toEqual([`${prefix}${library}`, `${prefix}${discover}`, `${prefix}/workspace/slicer`]);
+    .toEqual([`${prefix}${library}`, `${prefix}${discover}`, `${prefix}${cadPath}`, `${prefix}/workspace/slicer`]);
   await next.click();
   await expect(page).toHaveURL(`${prefix}${discover}`);
   await expect(next).toHaveAttribute("aria-current", "page");
@@ -231,7 +240,10 @@ async function underPrefix(page: Page) {
   await page.goBack();
   await expect(empty).toBeVisible();
   await expect(page).toHaveURL(`${prefix}${library}`);
-  await page.goto(`${prefix}${cadPath}`);
+  const cad = await workspaceLink(nav, "CAD");
+  await cad.click();
+  await expect(page).toHaveURL(`${prefix}${cadPath}`);
+  await expect(cad).toHaveAttribute("aria-current", "page");
   const kernel = await startBlankDesign(page);
   expect(kernel.startsWith(`${prefix}/projects/assets/apps/cad/`)).toBe(true);
   await page.goto(`${prefix}/workspace/slicer`);

@@ -64,13 +64,14 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
   await expect
     .poll(() => destinations(nav))
-    .toEqual(["/workspace/library", "/workspace/discover", "/workspace/slicer"]);
+    .toEqual(["/workspace/library", "/workspace/discover", "/workspace/cad", "/workspace/slicer"]);
 
   for (const [label, path, heading, group] of [
     ["All printers", "/", "Printers", "Printers"],
     ["My spools", "/filament/spools", "My spools", "Filament"],
     ["Library", "/workspace/library", "Library", "Workspace"],
     ["Discover", "/workspace/discover", "Discover", "Workspace"],
+    ["CAD", "/workspace/cad", "CAD", "Workspace"],
     ["Slicer", "/workspace/slicer", "Slicer", "Workspace"],
     ["Print queue", "/printers/queue", "Print queue", "Printers"],
     ["Help", "/help", "Help", null],
