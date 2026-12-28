@@ -166,8 +166,9 @@ function nearestEdge(sight: Sight, at: Pixel, outline: readonly OutlineSegment[]
     if (!edge.sharp) continue;
     const snap = withinReach(projectEdge(sight, at, edge));
     if (!snap) continue;
-    if (nearest && Math.abs(snap.distance - nearest.distance) <= EDGE_TIE_PX) tied = true;
-    else if (!nearest || snap.distance < nearest.distance) {
+    const improvement = (nearest?.distance ?? Infinity) - snap.distance;
+    if (Math.abs(improvement) <= EDGE_TIE_PX) tied = true;
+    else if (improvement > 0) {
       nearest = snap;
       tied = false;
     }
