@@ -318,6 +318,22 @@ Running out of memory, or a fault in the engine or a step type, is not a failed 
 
 A step that makes a body names it after itself: `s_52de/1`. A body keeps its ID through later steps. What the pieces are called when a step leaves one body in several is settled by [#1215](https://github.com/prism3d-app/prism3d/issues/1215), whose cuts are the first that can do it. The pieces must not trade IDs when the design changes.
 
+### Budget
+
+The [reference part](../../e2e/apps/cad/detailed.ts) is a plate with rounded corners and 48 holes, each with a rounded rim: 51 steps and about 46,000 triangles. [A test](../../e2e/apps/cad/budget.browser.ts) builds it with the real engine in every supported browser and fails above these limits. It takes the quickest of three, because a busy computer says nothing about CAD.
+
+| What | Limit | Measured on an Apple M5 Pro |
+| --- | --- | --- |
+| Rebuild after a change to the first step | 5 s | 0.6 to 1.1 s |
+| Rebuild after a change to the last step | 1 s | 0.14 to 0.25 s |
+| Engine memory | 256 MB | 128 MB, which it starts with |
+| Longest time the page does not answer, during a calculation of 500 ms | 250 ms | |
+
+The time limits leave room for a computer several times slower. A feature that needs more must make its step quicker, not raise the limit.
+
+- Beyond the [size of the file](#the-file) and the number of steps, no design is refused for being large. It gets slower: the same plate with 192 holes took 10 s for every step, and 1.1 s for the last one.
+- Nearly all of that time goes to cutting the holes one by one, because each cut goes through the whole body again. A step that makes many alike, such as `pattern`, must cut them in one call.
+
 ## Order of work
 
 1. The design, formulas, commands and undo, with the package reader and writer. No engine.

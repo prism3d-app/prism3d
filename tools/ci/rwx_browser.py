@@ -10,6 +10,9 @@ from tools.process import ToolError
 
 CHROMIUM = "cd e2e || exit 1\nbun install --frozen-lockfile\nbunx playwright install --with-deps chromium"
 
+# Only CAD's tests run in every supported browser, so no other task waits for these.
+OTHER_BROWSERS = "(cd e2e && bunx playwright install --with-deps firefox webkit)"
+
 
 def _playwright(app: str, config: str, *options: str) -> str:
     suite = f"browser-{app}-{config.removesuffix('.config.ts').replace('.', '-')}"
@@ -35,6 +38,8 @@ def _app_task(app: str) -> dict[str, object]:
         "e2e",
     ]
     commands = ['bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build']
+    if app == "cad":
+        commands.insert(0, OTHER_BROWSERS)
     if app == "production":
         commands.append("PRISM3D_BARE_APP=production bun run --filter @prism3d/host build")
     commands.append(_playwright(app, "apps.config.ts"))
@@ -53,7 +58,7 @@ def _app_task(app: str) -> dict[str, object]:
     return {
         "key": f"browser-{app}",
         "use": ["web-dependencies", "e2e-dependencies", "captain"],
-        # Chromium's host packages come from mutable APT repositories.
+        # The browsers' host packages come from mutable APT repositories.
         "cache": False,
         "filter": inputs,
         "env": {"PRISM3D_BROWSER_APP": app},

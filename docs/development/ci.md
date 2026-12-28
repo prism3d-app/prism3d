@@ -142,7 +142,7 @@ Use `python3 -m tools.ci.local_plan` to preview PR tasks without installers or t
 - `lint`: actionlint, scoped Biome using the one root configuration, behavioral test tooling and type checking, the Filament and Spoolman API document checks, and ast-grep's named timeout and [data-owner query checks](owner-queries.md). Each step runs on its own inputs
 - `rust-lint` and `rust-<lane>`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside owner and integration Rust jobs. `coverage` combines their selected LLVM coverage inputs.
 - `web-<owner>` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
-- `browser-<app>`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. Filament also checks manual placement in the reusable bare host
+- `browser-<app>`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. CAD also runs in Firefox and WebKit. Filament also checks manual placement in the reusable bare host
 - `visual-report`: [compare web changes](#visual-changes) with the exact main commit the pull request was tested against
 - `image-*`: build the [selected sandbox images](#rwx-image-builds) after selection, in parallel with owner checks.
 - `<suite>-<engine>`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after its image dependencies succeed. The [wider release suites](#temporary-local-only-e2e) remain local
@@ -1262,10 +1262,18 @@ bun run --cwd apps/settings/web build
 bun run --cwd apps/help/web build
 (cd e2e && PRISM3D_BROWSER_APP=help bunx playwright test -c apps.config.ts)
 
+bun run --cwd apps/cad/web build
+(cd e2e && bunx playwright install firefox webkit)
+(cd e2e && PRISM3D_BROWSER_APP=cad bunx playwright test -c apps.config.ts)
+
 bun run --cwd apps/production/web build
 PRISM3D_BARE_APP=production bun run --filter @prism3d/host build
 (cd e2e && PRISM3D_BROWSER_APP=production bunx playwright test -c apps.config.ts)
 ```
+
+CAD's tests run in Chromium, Firefox and WebKit, which is Safari's engine. Add `--project=chromium` for one of them.
+Tag a test `@chromium` when it needs something that only Chromium's test tools have, such as counting what is left in
+memory, or when it compares with Figma, which one browser is enough for.
 
 The conformance runs above use the same browser assertions for owner builds and stand-ins. To also use actual
 owner HTTP responses and native event streams in a fresh packaged sandbox:

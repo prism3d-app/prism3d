@@ -192,7 +192,8 @@ class BrowserTasksTest(unittest.TestCase):
                         suites.append(invocation[7])
                         actual[index] = ["e2e", "", *invocation[8:]]
                 self.assertEqual(len(set(suites)), len(suites))
-                self.assertEqual(actual, [build, *expected[app]])
+                browsers = [["e2e", "", "bunx", "playwright", "install", "--with-deps", "firefox", "webkit"]]
+                self.assertEqual(actual, [*(browsers if app == "cad" else []), build, *expected[app]])
 
     def test_filament_browser_alone_includes_shared_inputs_settings_and_invoice_fixtures(self) -> None:
         _, task = browser_tasks(select(["e2e/apps/filament/invoice.browser.ts"], {}))

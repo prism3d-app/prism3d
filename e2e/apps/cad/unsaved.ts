@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import type * as Open from "../../../apps/cad/web/src/open/open-design";
 import type { SavedDesign } from "../../../apps/cad/web/src/open/saved-design";
 
-const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
+export const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
 export const files = {
   handle: served("../../../apps/cad/web/src/open/open-design.ts"),
   worker: served("part.worker.ts"),
