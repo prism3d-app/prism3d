@@ -47,7 +47,8 @@ export interface Mesh {
   /** Sparse source data such as per-triangle paint or color, keyed by the retained triangle number. */
   readonly attributes: ReadonlyMap<string, FaceValues>;
   readonly bounds: readonly [Float32Array, Float32Array];
-  readonly skipped: number;
+  /** Zero-based source face indices in ascending order. Volume ranges count even the collapsed faces. */
+  readonly skippedFaces: Uint32Array;
 }
 
 // An XML mesh declares no vertex or triangle count. Grow typed buffers rather than retaining a JS object per point.
@@ -82,7 +83,7 @@ export function meshReader(path: string, budget: Budget, scale: number, paint: F
   const attributes = faceAttributes(path, paint);
   const min = new Float32Array(3).fill(Infinity);
   const max = new Float32Array(3).fill(-Infinity);
-  let skipped = 0;
+  const skipped: number[] = [];
 
   function point(tag: QualifiedTag, name: string, offset: number) {
     const index = integer(tag, name, path);
@@ -112,7 +113,7 @@ export function meshReader(path: string, budget: Budget, scale: number, paint: F
       const b = point(tag, "v2", 3);
       const c = point(tag, "v3", 6);
       if (!hasArea(corners, 0)) {
-        skipped++;
+        skipped.push(triangles.count + skipped.length);
         return;
       }
       includeCorners();
@@ -124,7 +125,7 @@ export function meshReader(path: string, budget: Budget, scale: number, paint: F
       return {
         points: points.values(),
         triangles: triangles.values(),
-        skipped,
+        skippedFaces: Uint32Array.from(skipped),
         attributes: attributes.columns,
         bounds: [min, max],
       };
