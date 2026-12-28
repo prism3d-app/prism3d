@@ -3,6 +3,7 @@
 
 mod preset;
 mod result;
+mod three_mf;
 
 use std::{
     ffi::OsString,
@@ -27,8 +28,6 @@ pub use preset::Preset;
 
 const VERSION: &str = "2.5.5";
 const NOT_INSTALLED: Failure = Failure::Unavailable(Unavailable::NotInstalled);
-const INPUT_NAME: &str = "plate.stl";
-
 /// A verified OrcaSlicer runtime and its immutable release-selected catalog.
 pub struct Orca {
     sandbox: Sandbox,
@@ -85,17 +84,23 @@ impl Engine<VerifiedInput> for Orca {
                 .catalog
                 .select(&plate.target, &plate.settings)
                 .map_err(Failure::Unavailable)?;
-            if plate.encoding != Encoding::Stl {
-                return Err(Failure::InvalidInput);
-            }
             report(Progress::try_from(5)?);
-            let args = invocation_args();
+            let encoding = plate.encoding;
+            let name = match encoding {
+                Encoding::Stl => "plate.stl",
+                Encoding::ThreeMf => "plate.3mf",
+            };
+            let args = invocation_args(name);
             let output = self
                 .sandbox
                 .run_prepared(plate.input, &args, async |input, scratch| {
-                    tokio::fs::symlink(input, scratch.join(INPUT_NAME))
-                        .await
-                        .or(Err(Failure::DiskFull))?;
+                    let path = scratch.join(name);
+                    match encoding {
+                        Encoding::Stl => tokio::fs::symlink(input, path)
+                            .await
+                            .or(Err(Failure::DiskFull))?,
+                        Encoding::ThreeMf => three_mf::stage(input, path).await?,
+                    }
                     preset.stage(scratch).await
                 })
                 .await
@@ -107,7 +112,7 @@ impl Engine<VerifiedInput> for Orca {
     }
 }
 
-fn invocation_args() -> Vec<OsString> {
+fn invocation_args(input: &'static str) -> Vec<OsString> {
     // Profile names, overrides, project metadata and uploaded filenames
     // never enter argv. Do not arrange or rotate the already prepared plate.
     [
@@ -126,7 +131,7 @@ fn invocation_args() -> Vec<OsString> {
         "--slice",
         "1",
         "--",
-        INPUT_NAME,
+        input,
     ]
     .map(OsString::from)
     .into()

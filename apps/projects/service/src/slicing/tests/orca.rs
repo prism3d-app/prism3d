@@ -9,6 +9,7 @@ use slicer_service::{
 use test_support::slicer::box_stl;
 
 const MODEL: &str = "Prism3D offline fixture";
+const SECOND_MODEL: &str = "Prism3D alternate fixture";
 const MACHINE: &[u8] = br#"{
     "type":"machine", "from":"system", "name":"Offline 0.4", "printer_model":"Prism3D offline fixture",
     "printer_technology":"FFF", "nozzle_diameter":["0.4"], "machine_start_gcode":"", "machine_end_gcode":"",
@@ -22,10 +23,23 @@ const PROCESS: &[u8] = br#"{
 const FILAMENT: &[u8] = br#"{
     "type":"filament", "from":"system", "name":"Offline PLA", "filament_type":["PLA"]
 }"#;
+const SECOND_MACHINE: &[u8] = br#"{
+    "type":"machine", "from":"system", "name":"Alternate 0.6", "printer_model":"Prism3D alternate fixture",
+    "printer_technology":"FFF", "nozzle_diameter":["0.6"], "machine_start_gcode":"", "machine_end_gcode":"",
+    "printable_area":["0x0","180x0","180x180","0x180"], "printable_height":"180",
+    "use_relative_e_distances":"0"
+}"#;
+const SECOND_PROCESS: &[u8] = br#"{
+    "type":"process", "from":"system", "name":"Alternate 0.28",
+    "layer_height":"0.28", "enable_prime_tower":"0", "skirt_loops":"0", "brim_type":"no_brim"
+}"#;
+const SECOND_FILAMENT: &[u8] = br#"{
+    "type":"filament", "from":"system", "name":"Alternate PLA", "filament_type":["PLA"]
+}"#;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires the pinned native OrcaSlicer runtime and an offline Linux container"]
-async fn projects_slices_verified_stl_with_real_orca_without_offering_u1() {
+async fn projects_slices_verified_plates_with_real_orca_without_offering_u1() {
     let f = projects().await;
     let api = &f.api;
     wait_for(api, "installed").await;
@@ -38,13 +52,12 @@ async fn projects_slices_verified_stl_with_real_orca_without_offering_u1() {
         json!({"unavailable":"unsupported_printer"})
     );
     check_cancellation(api).await;
-    check_unsupported_encoding(api).await;
+    check_prepared_3mf(api).await;
 
     let job = Uuid::new_v4();
     submit_plates(
         api,
-        job,
-        &source,
+        plan(job, source.clone()),
         Encoding::Stl,
         &[(FIRST, b"invalid"), (SECOND, &box_stl(3))],
     )
@@ -75,16 +88,28 @@ async fn projects() -> Fixture {
         "/opt/orca-proof".into(),
         "/run/slicer".into(),
         256,
-        vec![Preset {
-            target: Target {
-                maker: Maker::Other,
-                model: MODEL.into(),
-                nozzle_microns: 400.try_into().unwrap(),
+        vec![
+            Preset {
+                target: Target {
+                    maker: Maker::Other,
+                    model: MODEL.into(),
+                    nozzle_microns: 400.try_into().unwrap(),
+                },
+                machine: MACHINE,
+                process: PROCESS,
+                filament: FILAMENT,
             },
-            machine: MACHINE,
-            process: PROCESS,
-            filament: FILAMENT,
-        }],
+            Preset {
+                target: Target {
+                    maker: Maker::Other,
+                    model: SECOND_MODEL.into(),
+                    nozzle_microns: 600.try_into().unwrap(),
+                },
+                machine: SECOND_MACHINE,
+                process: SECOND_PROCESS,
+                filament: SECOND_FILAMENT,
+            },
+        ],
     )
     .await
     .unwrap();
@@ -105,8 +130,7 @@ fn plan(job: Uuid, source: Value) -> Value {
 
 async fn submit_plates(
     api: &Router,
-    job: Uuid,
-    source: &Value,
+    plan: Value,
     encoding: Encoding,
     parts: &[(Uuid, &[u8])],
 ) -> Job {
@@ -117,7 +141,7 @@ async fn submit_plates(
                 "checksum":<[u8;32]>::from(Sha256::digest(bytes))})
         })
         .collect();
-    let description = json!({"request":plan(job, source.clone()),"plates":plates}).to_string();
+    let description = json!({"request":plan,"plates":plates}).to_string();
     let names: Vec<_> = parts.iter().map(|(id, _)| id.to_string()).collect();
     let mut fields = vec![("plan", description.as_bytes(), None)];
     fields.extend(
@@ -170,7 +194,13 @@ async fn download(api: &Router, job: Uuid, plate: Uuid) -> (StatusCode, Vec<u8>)
 async fn check_cancellation(api: &Router) {
     let job = Uuid::new_v4();
     let source = json!({"device":Uuid::new_v4()});
-    let accepted = submit_plates(api, job, &source, Encoding::Stl, &[(FIRST, &box_stl(160))]).await;
+    let accepted = submit_plates(
+        api,
+        plan(job, source.clone()),
+        Encoding::ThreeMf,
+        &[(FIRST, &prepared_3mf(160, false))],
+    )
+    .await;
     // Observe the real executable, not the queued state or the launcher.
     let child = tokio::time::timeout(Duration::from_secs(10), async {
         loop {
@@ -201,23 +231,55 @@ async fn check_cancellation(api: &Router) {
     assert_eq!(download(api, job, FIRST).await.0, StatusCode::NOT_FOUND);
 }
 
-async fn check_unsupported_encoding(api: &Router) {
+async fn check_prepared_3mf(api: &Router) {
     let job = Uuid::new_v4();
     let source = json!({"device":Uuid::new_v4()});
-    // Even valid geometry must not reach the tool under an unproven encoding.
-    submit_plates(
+    let mut selected = plan(job, source.clone());
+    selected["printer"]["target"]["model"] = json!(SECOND_MODEL);
+    selected["printer"]["target"]["nozzle_microns"] = json!(600);
+    let (_, body) = request(
         api,
-        job,
-        &source,
-        Encoding::ThreeMf,
-        &[(FIRST, &box_stl(3))],
+        json_request("/api/slicer/availability", selected.clone()),
     )
     .await;
     assert_eq!(
-        settled(api, job, &source).await.plates[0].state,
+        serde_json::from_slice::<Value>(&body).unwrap()["availability"],
+        json!({"unavailable":"unsupported_settings"})
+    );
+    selected["settings"]["profiles"] = json!({
+        "printer":"Alternate 0.6", "process":"Alternate 0.28",
+        "filaments":["Alternate PLA"], "overrides":{}
+    });
+    submit_plates(
+        api,
+        selected,
+        Encoding::ThreeMf,
+        &[
+            (FIRST, &prepared_3mf(3, true)),
+            (SECOND, &prepared_3mf(3, false)),
+        ],
+    )
+    .await;
+    let completed = settled(api, job, &source).await;
+    assert_eq!(
+        completed.plates[0].state,
         State::Failed(Failure::InvalidInput)
     );
-    assert!(orca_process().await.is_none());
+    assert_eq!(download(api, job, FIRST).await.0, StatusCode::NOT_FOUND);
+    let State::Sliced(result) = &completed.plates[1].state else {
+        panic!(
+            "prepared 3MF did not slice: {:?}",
+            completed.plates[1].state
+        );
+    };
+    let (status, bytes) = download(api, job, SECOND).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result.checksum.0, <[u8; 32]>::from(Sha256::digest(&bytes)));
+    let gcode = String::from_utf8(bytes).unwrap();
+    assert!(gcode.contains("; printer_settings_id = Alternate 0.6"));
+    assert!(gcode.contains("; print_settings_id = Alternate 0.28"));
+    assert!(!gcode.contains("G28"));
+    check_placement(&gcode);
 }
 
 async fn orca_process() -> Option<PathBuf> {
@@ -247,6 +309,10 @@ fn check_toolpath(gcode: &str) {
             .lines()
             .any(|line| line == "; print_settings_id = Offline 0.20")
     );
+    check_placement(gcode);
+}
+
+fn check_placement(gcode: &str) {
     let extrusions = gcode
         .lines()
         .filter(|line| line.starts_with("G1 X") && line.contains(" E"));
@@ -274,4 +340,57 @@ fn check_toolpath(gcode: &str) {
         observed = true;
     }
     assert!(observed);
+}
+
+fn prepared_3mf(height: u8, vendor_settings: bool) -> Vec<u8> {
+    use std::{fmt::Write as _, io::Write as _};
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    let mut model = String::from(
+        r#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter"><resources><object id="1" type="model"><mesh><vertices>"#,
+    );
+    for z in [0, height] {
+        for (x, y) in [(0, 0), (10, 0), (10, 8), (0, 8)] {
+            write!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#).unwrap();
+        }
+    }
+    model.push_str("</vertices><triangles>");
+    for [a, b, c, d] in [
+        [0, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+    ] {
+        write!(
+            model,
+            r#"<triangle v1="{a}" v2="{b}" v3="{c}"/><triangle v1="{a}" v2="{c}" v3="{d}"/>"#
+        )
+        .unwrap();
+    }
+    model.push_str(
+        r#"</triangles></mesh></object></resources><build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 33 27 0"/></build></model>"#,
+    );
+    let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        ("[Content_Types].xml", br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#.as_slice()),
+        ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="start" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>"#.as_slice()),
+        ("3D/3dmodel.model", model.as_bytes()),
+    ] {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    if vendor_settings {
+        zip.start_file(
+            "Metadata/project_settings.config",
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(
+            br#"{"printer_model":"Not selected","machine_start_gcode":"; fixture-note"}"#,
+        )
+        .unwrap();
+    }
+    zip.finish().unwrap().into_inner()
 }

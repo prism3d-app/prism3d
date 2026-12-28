@@ -34,7 +34,7 @@ The Projects-path trial additionally builds the `project-service` binary
 tests (`cargo test --locked -p project-service --bin project-service --no-run`).
 Put the same checkout's `slicer-launch` at `/usr/local/bin/slicer-launch` and
 run the test executable with
-`--ignored --exact slicing::tests::orca::projects_slices_verified_stl_with_real_orca_without_offering_u1`.
+`--ignored --exact slicing::tests::orca::projects_slices_verified_plates_with_real_orca_without_offering_u1`.
 Give the disposable Projects fixture enough `/tmp` space for Storage's
 normal reservation check (the trial used a separate 1 GiB tmpfs). Never
 replace or enlarge the 256 MiB child scratch to make the fixture pass.
@@ -132,12 +132,16 @@ not establish redistribution readiness.
   never authority, nor can it supply CLI arguments, paths, scripts or hooks.
   Load resolved machine, process and one filament JSON as-is. A preset with
   hooks, scripts, plugins or unresolved inheritance is not a candidate.
-- Start with a single STL part. Pass the same verified bytes under a stable
-  read lease. Support prepared 3MF only after proving that the chosen profiles
-  control the result, embedded hooks and settings cannot execute, and plate
-  geometry and material assignments are preserved. The server consumes whole
-  prepared plates; it does not split a project, translate settings or substitute
-  a different printer, profile or engine.
+- Support STL and a narrow prepared 3MF format: a single plate in millimeters
+  made of core mesh objects, with build-item transforms and one selected
+  filament. This is not a desktop-project import path. Reject vendor settings
+  (including saved printer targets), embedded hooks, auxiliary files,
+  non-mesh resources, external references and materials rather than dropping
+  them or letting Orca interpret them. Validate under explicit input and
+  expansion limits; write a fresh, private 3MF from the validated parts so the
+  CLI cannot reinterpret the original ZIP directory or relationships.
+  The server does not split a project, translate settings or choose a
+  different printer, profile or engine.
 - Stream a regular, bounded result through the existing length and digest
   checks. Use fixed progress milestones if the CLI has no verified reporting
   channel; map only recognized diagnostics to typed failures or normalized
@@ -145,17 +149,19 @@ not establish redistribution readiness.
   output. Cancellation, resource failure and timeout discard partial work;
   a following valid job must still succeed.
 
-The offline ARM64 Projects trial exercised cancellation after observing the
-direct executable, reaping without publication, and recovery through the
-same jobs API. A malformed STL failed without discarding a successful
-sibling. The downloaded file matched its recorded digest and length, and
-the extrusion moves stayed at the fixture's submitted X/Y placement.
+The offline ARM64 Projects trial exercised cancellation of a prepared 3MF
+after observing the direct executable, reaping without publication, and
+recovery through the same jobs API. A malformed STL and a 3MF with vendor
+settings each failed without discarding a successful sibling. The 3MF
+result used the requested second test model, nozzle and preset tuple and
+kept the build item's X/Y translation. Downloaded bytes matched their
+recorded digests. Neither synthetic model is a supported printer.
 
-The Storage read lease names a private object by ID; Orca chooses the
-input reader by filename extension. The adapter creates `plate.stl` in
-private scratch, an alias to the same leased file. The CLI gets neither a
-browser-supplied filename nor a copy of the input, and the file rule does not
-grant access to the containing Storage directory.
+The Storage read lease names a private object by ID; Orca chooses the input
+reader by filename extension. For STL the adapter supplies `plate.stl`, an
+alias to the same leased file, without granting access to its parent.
+For prepared 3MF the checked representation goes into `plate.3mf` in private
+scratch. The original verified input remains the job's source of truth.
 
 ## Separate follow-ups
 
