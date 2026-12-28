@@ -1,20 +1,11 @@
 import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, nothing, type ReactiveController, type TemplateResult } from "lit";
-import { repeat } from "lit/directives/repeat.js";
-import { type Recipient, recipients, validTemplate } from "../../settings/job-alerts";
-import {
-  DEFAULT_MESSAGE,
-  type PowerEdit,
-  type PrinterPower,
-  powerAlerts,
-  savePowerAlert,
-  WATTS,
-} from "../../settings/power-alerts";
+import { type Recipient, recipients } from "../../settings/job-alerts";
+import { type PowerEdit, type PrinterPower, powerAlerts, savePowerAlert } from "../../settings/power-alerts";
 import { SettingUnavailable } from "../../settings/preferences";
-import { banner, type SettingsElement } from "../../settings/view";
+import type { SettingsElement } from "../../settings/view";
+import { type Panel, powerPanel, reviewError } from "./power-alert-panels";
 import * as view from "./power-alert-view";
-
-type Panel = "edit" | "message" | "preview" | "review";
 
 export class PowerAlertEditor implements ReactiveController {
   private readonly policies: ResourceController<readonly PrinterPower[] | null>;
@@ -123,21 +114,11 @@ export class PowerAlertEditor implements ReactiveController {
     if (error.status === 401) this.signIn();
   }
 
-  private open(printer: PrinterPower) {
-    const saved = printer.policy;
+  private open = (printer: PrinterPower) => {
     this.result = undefined;
-    this.draft = {
-      printer: printer.id,
-      revision: saved?.revision ?? null,
-      enabled: saved?.enabled ?? false,
-      binding: saved?.binding ?? "",
-      source_revision: saved?.source_revision ?? "",
-      threshold: saved ? String(saved.threshold) : "",
-      destinations: saved?.destinations ?? [],
-      message: saved?.message ?? DEFAULT_MESSAGE,
-    };
+    this.draft = view.draftFor(printer);
     this.go("edit", "card");
-  }
+  };
 
   private close = () => {
     if (this.busy) return;
@@ -215,50 +196,21 @@ export class PowerAlertEditor implements ReactiveController {
 
   private renderReady(printers: readonly PrinterPower[], refreshing: boolean) {
     const draft = this.draft;
-    if (!draft) return this.overview(printers);
+    if (!draft) return this.card("Printer power alerts", view.overview(printers, this.result === "saved", this.open));
     const printer = printers.find(({ id }) => id === draft.printer);
-    const changed = !this.busy && (printer?.policy?.revision ?? null) !== draft.revision;
-    if (!printer || changed || this.result === "conflict")
-      return this.recover("The alert, meter or destinations changed. Reload and review them again.");
-    if (this.result === "unconfirmed")
-      return this.recover("Could not confirm the save. Reload to check the current settings.");
-    return this.editor(printer, draft, refreshing);
-  }
-
-  private overview(printers: readonly PrinterPower[]) {
-    return this.card(
-      "Printer power alerts",
-      html`
-      ${this.result === "saved" ? html`<p role="status">Power alert saved.</p>` : nothing}
-      ${
-        printers.length
-          ? repeat(
-              printers,
-              ({ id }) => id,
-              (printer) => html`
-        <div class="printers-settings-alert-row">
-          <strong>${printer.name}</strong><span class="printers-settings-note">${view.summary(printer)}</span>
-          ${view.action(`Edit power alert for ${printer.name}`, () => this.open(printer), printer.id, false, !printer.meter && !printer.policy)}
-        </div>`,
-            )
-          : html`<p>Add a printer and assign a watt meter before setting up an alert.</p>`
-      }`,
-    );
-  }
-
-  private editor(printer: PrinterPower, draft: view.Draft, refreshing: boolean) {
-    const editor = this.editContext(printer, draft, refreshing);
-    const config = view.configuration(draft, printer, editor.list);
-    const blocked = editor.busy || (draft.enabled ? !config : !printer.policy?.enabled);
-    switch (this.panel) {
-      case "review":
-        return this.review(editor, { id: draft.printer, revision: draft.revision, configuration: config }, blocked);
-      case "message":
-      case "preview":
-        return this.messageEditor(printer.name);
-      case "edit":
-        return this.editCard(editor, blocked);
-    }
+    const error = reviewError(draft, printer, this.result, this.busy);
+    if (error || !printer) return this.recover(error ?? "This printer is no longer available.");
+    return powerPanel(this.panel, this.editContext(printer, draft, refreshing), {
+      card: this.card,
+      go: (panel, focus) => this.go(panel, focus),
+      close: this.close,
+      reloadDestinations: this.destinations.value?.status === "failed" ? () => this.destinations.retry() : undefined,
+      message: this.message,
+      setMessage: this.setMessage,
+      saving: this.busy,
+      invalid: this.result === "invalid",
+      save: (input) => void this.save(input),
+    });
   }
 
   private editContext(printer: PrinterPower, draft: view.Draft, refreshing: boolean): view.Editor {
@@ -274,92 +226,23 @@ export class PowerAlertEditor implements ReactiveController {
     };
   }
 
-  private editCard(editor: view.Editor, blocked: boolean) {
-    return html`${this.card(
-      "Printer power alerts",
-      html`
-      ${view.editFields(editor)}
-      <div class="printers-settings-alert-actions">
-        ${view.action("Review", () => this.go("review"), "review", true, blocked)}
-        ${view.action("Cancel", this.close, "cancel")}
-        ${this.destinations.value?.status === "failed" ? view.action("Reload destinations", () => this.destinations.retry(), "reload-destinations") : nothing}
-      </div>`,
-    )}
-      ${
-        editor.draft.enabled
-          ? view.delivery(editor, () => {
-              this.message = editor.draft.message;
-              this.go("message", "message");
-            })
-          : nothing
-      }`;
-  }
-
-  private review(editor: view.Editor, input: PowerEdit, blocked: boolean) {
-    return this.card(
-      "Review power alert",
-      html`
-      ${view.review(editor)}
-      ${blocked && !this.busy ? banner("Review the current meter and enabled destinations before saving.") : nothing}
-      ${this.result === "invalid" ? banner("Check the threshold, message and selected destinations.") : nothing}
-      ${this.busy ? html`<p role="status">Saving power alert…</p>` : nothing}
-      <div class="printers-settings-alert-actions">
-        ${view.action("Save alert", () => void this.save(input), "save", true, blocked)}
-        ${view.action("Edit", () => this.go("edit", "review"), "edit", false, this.busy)}
-      </div>`,
-    );
-  }
-
-  private messageEditor(printer: string) {
-    if (this.panel === "preview")
-      return this.card(
-        "Preview only",
-        html`
-      <p>${view.preview(this.message, printer)}</p><p class="quiet">Sample watts. Nothing was sent.</p>
-      <div class="printers-settings-alert-actions">
-        ${view.action(
-          "Apply to draft",
-          () => {
-            this.change({ message: this.message });
-            this.go("edit", "message-open");
-          },
-          "apply",
-          true,
-        )}
-        ${view.action("Edit", () => this.go("message", "message"), "message-edit")}
-      </div>`,
-      );
-    return this.card(
-      "Power alert message",
-      html`
-      ${view.messageField(this.id, this.message, (message) => {
-        this.message = message;
-        this.host.requestUpdate();
-      })}
-      <div class="printers-settings-alert-actions">
-        ${view.action("Preview", () => this.go("preview"), "preview", true, !validTemplate(this.message, WATTS))}
-        ${view.action("Cancel", () => this.go("edit", "message-open"), "message-cancel")}
-      </div>`,
-    );
-  }
+  private setMessage = (message: string) => {
+    this.message = message;
+    this.host.requestUpdate();
+  };
 
   private recover(text: string) {
     return this.card(
       "Printer power alerts",
-      html`${banner(text)}
-      ${view.action(
-        "Reload power alerts",
-        () => {
-          this.close();
-          this.refresh();
-        },
-        "reload",
-      )}`,
+      view.recovery(text, () => {
+        this.close();
+        this.refresh();
+      }),
     );
   }
 
-  private card(title: string, content: TemplateResult) {
+  private card = (title: string, content: TemplateResult) => {
     return html`<section id="printer-power-alerts" tabindex="-1" class="settings-page-card printers-settings-power-alert-card"
       aria-labelledby=${this.id} @keydown=${this.escape}>${view.heading(this.id, title)}${content}</section>`;
-  }
+  };
 }

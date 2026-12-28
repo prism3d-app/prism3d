@@ -1,9 +1,16 @@
 import { html, nothing } from "lit";
 import { live } from "lit/directives/live.js";
+import { repeat } from "lit/directives/repeat.js";
 import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import { settingsHelp } from "../../../manifest.json";
 import { type Recipient, type Selection, TEMPLATE_BYTES, unavailable, validTemplate } from "../../settings/job-alerts";
-import { type Configuration, type PrinterPower, validThreshold, WATTS } from "../../settings/power-alerts";
+import {
+  type Configuration,
+  DEFAULT_MESSAGE,
+  type PrinterPower,
+  validThreshold,
+  WATTS,
+} from "../../settings/power-alerts";
 import { banner, settingsHeading } from "../../settings/view";
 import { destinationChoices, recipientNames } from "./alert-cards";
 
@@ -16,6 +23,19 @@ export interface Draft {
   readonly threshold: string;
   readonly destinations: readonly Selection[];
   readonly message: string;
+}
+
+export function draftFor({ id, policy }: PrinterPower): Draft {
+  return {
+    printer: id,
+    revision: policy?.revision ?? null,
+    enabled: policy?.enabled ?? false,
+    binding: policy?.binding ?? "",
+    source_revision: policy?.source_revision ?? "",
+    threshold: policy ? String(policy.threshold) : "",
+    destinations: policy?.destinations ?? [],
+    message: policy?.message ?? DEFAULT_MESSAGE,
+  };
 }
 
 export function heading(id: string, title = "Printer power alerts") {
@@ -61,12 +81,33 @@ export function preview(text: string, printer: string) {
   return text.replace(WATTS, "268").replace("{printer}", () => (label.trim() ? label : "Printer"));
 }
 
-export function summary(printer: PrinterPower) {
+function summary(printer: PrinterPower) {
   const { policy, meter } = printer;
   if (!policy?.enabled) return meter ? "Off" : "No assigned watt meter";
   if (meter?.binding === policy.binding && meter.source_revision === null) return "Waiting for the watt meter";
   if (!meterMatches(policy, printer)) return "Paused · Review the current watt meter";
   return `Above ${policy.threshold} W · ${meter?.fresh ? meter.name : "Waiting for fresh measured watts"}`;
+}
+
+export function overview(printers: readonly PrinterPower[], saved: boolean, open: (printer: PrinterPower) => void) {
+  return html`
+    ${saved ? html`<p role="status">Power alert saved.</p>` : nothing}
+    ${
+      printers.length
+        ? repeat(
+            printers,
+            ({ id }) => id,
+            (printer) => html`<div class="printers-settings-alert-row">
+        <strong>${printer.name}</strong><span class="printers-settings-note">${summary(printer)}</span>
+        ${action(`Edit power alert for ${printer.name}`, () => open(printer), printer.id, false, !printer.meter && !printer.policy)}
+      </div>`,
+          )
+        : html`<p>Add a printer and assign a watt meter before setting up an alert.</p>`
+    }`;
+}
+
+export function recovery(text: string, reload: () => void) {
+  return html`${banner(text)}${action("Reload power alerts", reload, "reload")}`;
 }
 
 export function action(name: string, click: () => void, key: string, primary = false, disabled = false) {

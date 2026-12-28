@@ -208,34 +208,25 @@ class PrintersSettings extends SettingsElement {
     if (omitted(read)) return nothing;
     const current = answer(read);
     const id = `${this.uid}-policy`;
-    const failed = read?.status === "failed" || this.edits.state("policy").verify;
-    const busy = failed || !!this.edits.state("policy").pending;
-    return cards.card(
-      "print-history",
-      "Workshop",
+    const failed = read?.status === "failed" || !!this.edits.state("policy").verify;
+    const feedback = failed
+      ? this.edits.readError(
+          "policy",
+          this.policy,
+          "Could not read the current recording threshold. Try again before making changes.",
+        )
+      : this.edits.feedback("policy");
+    return cards.recordingCard({
       id,
-      html`
-      <p class="printer-settings-controls printers-settings-controls"><a class="link-chip"
-        href=${this.href("/printers/timelapses?view=settings")}>Timelapse capture settings</a></p>
-      ${
-        failed
-          ? this.edits.readError(
-              "policy",
-              this.policy,
-              "Could not read the current recording threshold. Try again before making changes.",
-            )
-          : this.edits.feedback("policy")
-      }
-      ${
-        current
-          ? cards.policyControls(id, current, busy, (value) => {
-              if (!busy) this.editPolicy(current, value as Policy["threshold"]);
-            })
-          : !failed
-            ? html`<p role="status">Loading the recording threshold…</p>`
-            : nothing
-      }`,
-    );
+      href: this.href("/printers/timelapses?view=settings"),
+      current,
+      failed,
+      feedback,
+      pending: !!this.edits.state("policy").pending,
+      change: (threshold) => {
+        if (current) this.editPolicy(current, threshold);
+      },
+    });
   }
 
   protected override render() {

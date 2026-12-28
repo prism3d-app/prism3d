@@ -184,7 +184,10 @@ async fn save(
         result
     })
     .await
-    .map_err(|_| UNAVAILABLE)?
+    .map_err(|error| {
+        tracing::warn!(%error, "power alert policy commit interrupted");
+        UNAVAILABLE
+    })?
     .map_err(internal("commit power alert"))?;
     Ok(private(saved))
 }
@@ -246,7 +249,10 @@ async fn check_destinations(alerts: &Alerts, config: &Configuration) -> ApiResul
         .host
         .destinations(&sender.grant)
         .await
-        .map_err(|_| UNAVAILABLE)?;
+        .map_err(|error| {
+            tracing::warn!(%error, "could not check power alert destinations");
+            UNAVAILABLE
+        })?;
     if !config
         .destinations
         .iter()
