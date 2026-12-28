@@ -1,6 +1,6 @@
+import { type Check, readShape } from "@prism3d/shared/cad/shape";
 import type { Design, Maker, NewId } from "./design";
 import { accept, invalid, type Outcome, refuse } from "./refusal";
-import { type Check, readShape } from "./shape";
 import type { StepTypes } from "./step-types";
 
 export interface Context {

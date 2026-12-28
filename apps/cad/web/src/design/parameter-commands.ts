@@ -1,10 +1,10 @@
+import { isNote, isText, oneOf, optional } from "@prism3d/shared/cad/shape";
 import { changed, command, placed, replace, without } from "./change";
 import { type Design, isParameterId, MAX_PARAMETERS, type Parameter } from "./design";
 import { rewriteFormulas } from "./fields";
 import { namesIn, renameIn } from "./formula/evaluate";
 import { isParameterName, sameName } from "./formula/parameters";
 import { invalid, refuse } from "./refusal";
-import { isNote, isText, oneOf, optional } from "./shape";
 import type { StepTypes } from "./step-types";
 
 const isKind = oneOf("length", "angle", "number");
