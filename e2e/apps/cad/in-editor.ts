@@ -20,7 +20,7 @@ export async function changeInEditor(page: Page, blocks: readonly Block[], size:
     async ({ handle, worker, blocks, size, waits }) => {
       const { OpenDesign }: typeof Open = await import(handle);
       const steps = blocks.map(({ name, type, size }, at) => ({
-        id: `s_${at + 1}`,
+        id: `s_${(at + 1).toString(36).padStart(4, "0")}`,
         type,
         version: 1,
         name,
