@@ -18,8 +18,8 @@ use crate::{AppState, Mode, Settings, StartError};
 use crate::{access::LocalAuthority, start_error::unread};
 
 pub struct LocalHost {
-    identity: Host,
-    settings: Router,
+    pub(crate) identity: Host,
+    pub(crate) settings: Router,
 }
 
 pub async fn host(

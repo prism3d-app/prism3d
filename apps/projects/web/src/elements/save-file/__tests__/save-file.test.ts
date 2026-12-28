@@ -128,6 +128,7 @@ test("it saves to a project the person can edit, after it says where", async () 
     {
       projectId: "p1",
       projectTitle: "Weather station",
+      fileId: "f1",
       revisionId: "r1",
       revision: 1,
       fileName: "Case.cad",

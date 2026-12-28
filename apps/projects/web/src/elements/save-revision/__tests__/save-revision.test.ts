@@ -9,6 +9,7 @@ const files = "/api/projects/library/p1/files";
 const from = {
   projectId: "p1",
   projectTitle: "Weather station",
+  fileId: "f1",
   revisionId: "r3",
   revision: 3,
   fileName: "Sensor case.cad",
@@ -36,7 +37,8 @@ function sentForm(body: unknown) {
   if (!(body instanceof FormData)) throw new TypeError("Expected a form");
   const file = body.get("file");
   if (!(file instanceof File)) throw new TypeError("Expected a file");
-  return { id: String(body.get("save_id")), parent: body.get("parent_revision_id"), file };
+  const lock = body.get("lock_session_id");
+  return { id: String(body.get("save_id")), lock, parent: body.get("parent_revision_id"), file };
 }
 
 type Routes = NonNullable<Parameters<typeof projectsFixture>[0]>;
@@ -86,6 +88,7 @@ const { revisionId: _, revision: __, ...rest } = from;
 
 test("it saves at once as the next revision of the one it was made from", async () => {
   const { api, view, events, given } = setUp();
+  view.lockSession = "s1";
   void view.save();
   void view.save();
   await heading("Saving revision…");
@@ -95,7 +98,7 @@ test("it saves at once as the next revision of the one it was made from", async 
   await waitFor(() => expect(events).toHaveLength(1));
   expect(events).toEqual([{ ...rest, revisionId: "r4", revision: 4, file: given[0] }]);
   const [sent, ...others] = api.sent("POST", files).map(({ body }) => sentForm(body));
-  expect([sent?.parent, sent?.file.name, others.length]).toEqual(["r3", "Sensor case.cad", 0]);
+  expect([sent?.parent, sent?.lock, sent?.file.name, others.length]).toEqual(["r3", "s1", "Sensor case.cad", 0]);
 });
 
 test("a revision that has a newer one asks before it starts a branch", async () => {

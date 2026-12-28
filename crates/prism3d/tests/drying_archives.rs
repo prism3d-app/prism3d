@@ -188,7 +188,7 @@ async fn ingest_with(
         id: id(6),
         generation: id(7),
     });
-    let publisher = PublisherBindings::new(owners.inventory.clone(), access);
+    let publisher = PublisherBindings::new(owners.inventory.clone(), access, fixture::detector());
     let before = publisher.current(&source).await.unwrap();
     let scope = before.dryers()[0];
     let (producer, access) = bind_dryer_writer(&source);

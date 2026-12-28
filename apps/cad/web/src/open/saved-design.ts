@@ -5,6 +5,7 @@ import type { Refused, Shown } from "./worker-side";
 export interface SavedDesign {
   readonly projectId: string;
   readonly projectTitle: string;
+  readonly fileId: string;
   readonly revisionId: string;
   readonly revision: number;
   readonly fileName: string;

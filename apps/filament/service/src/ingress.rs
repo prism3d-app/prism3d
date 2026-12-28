@@ -26,7 +26,7 @@ use crate::{
 use crate::{
     host_database::prepare_host,
     start_error::unread,
-    startup::{prepare, sensor_ports},
+    startup::{legacy_sources, prepare, sensor_bindings},
 };
 
 #[derive(Clone)]
@@ -88,13 +88,14 @@ async fn start_with_database(
         .transpose()
         .map_err(|_not_an_address| "FILAMENT_INTEGRATION_BIND must be an ip:port address")?;
     let host = prepare_host(settings, &database()?).await?;
-    let (listener, state) = prepare(settings).await?;
+    let sources = legacy_sources(&host);
+    let (listener, state) = prepare(settings, &sources).await?;
     let index = web::standalone_index(&settings.web_root).await?;
     let key = checked_settings_key(&host, key, replace)
         .await
         .map_err(unread("Cannot check the App settings key"))?
         .map(Arc::new);
-    let (sources, sensors, bindings) = sensor_ports(&host, &state.pool);
+    let (sensors, bindings) = sensor_bindings(&state.pool);
     let shared = supervisor_settings_routes(
         host.clone(),
         verifier.clone(),
@@ -144,6 +145,21 @@ struct Human {
     verifier: Ingress,
     host: HostPool,
     index: Option<Arc<str>>,
+}
+
+pub(crate) async fn ordered(
+    state: AppState,
+    sources: Sources,
+    host: HostPool,
+    verifier: Ingress,
+    root: &std::path::Path,
+) -> Result<Router, StartError> {
+    let human_gate = Human {
+        verifier,
+        host,
+        index: web::standalone_index(root).await?,
+    };
+    Ok(human(state, human_gate, Router::new(), sources, root))
 }
 
 fn human(

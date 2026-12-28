@@ -5,13 +5,9 @@ use prism3d_contracts::host::configuration_v1::{SourceError, SourceGrant, Source
 use prism3d_contracts::observations::dryer_inputs_v1::{DryerInputIssuer, DryerInputReplay};
 use prism3d_home_assistant::place_sensors::PlaceSourceConfiguration;
 use prism3d_host::HostTransaction;
-use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
-use crate::{
-    Failure, StartError,
-    database::{Pool, query_pool},
-};
+use crate::{Failure, StartError, database::Pool};
 
 /// Exactly one input path per installation and worker.
 #[derive(Clone)]
@@ -25,6 +21,9 @@ enum Registration {
 }
 
 pub(crate) struct Inputs {
+    pub inventory: Pool,
+    pub capture: super::DetectorCapture,
+    pub publishers: super::monitor::Publishers,
     pub issuer: DryerInputIssuer,
     pub reader: Arc<dyn DryerInputReplay>,
     pub now: Box<dyn Fn() -> DateTime<Utc> + Send + Sync>,
@@ -64,8 +63,31 @@ impl MeterSource {
 
 impl Sources {
     /// Wire the configured Host source without giving Filament the Host database.
+    /// Call [`Self::check_inventory`] before starting its monitor.
     pub fn from_release(port: Arc<dyn PlaceSourceConfiguration>, grant: SourceGrant) -> Self {
         Self(Registration::Legacy(Arc::new(HostSource { port, grant })))
+    }
+
+    /// Check the migrated inventory under exclusive release custody, before
+    /// starting a publisher or worker. This cannot join an old publisher.
+    ///
+    /// # Errors
+    /// Refuses an unreadable inventory or saved work belonging to the other feed.
+    pub async fn check_inventory(&self, pool: &Pool) -> Result<(), StartError> {
+        let (pending, refusal) = match &self.0 {
+            Registration::Ordered(_) => (
+                super::store::legacy_inputs(pool).await,
+                "Finish legacy timers, drain and disable detectors and unlink all place sensors before switching to ordered inputs.",
+            ),
+            Registration::Legacy(_) | Registration::Disconnected => (
+                super::store::ordered_inputs(pool).await,
+                "Finish ordered timers, drain and disable detectors and detach all place channels before switching to the local inbox.",
+            ),
+        };
+        if pending.map_err(StartError::Database)? {
+            return Err(refusal.into());
+        }
+        Ok(())
     }
 
     /// Select Observations instead of the legacy inbox for this installation.
@@ -73,38 +95,31 @@ impl Sources {
     /// exclusive custody of the writer until the new owner is mounted.
     ///
     /// # Errors
-    /// Refuses cutover while legacy bindings or enabled detectors remain,
-    /// even if the old monitor has already been unlinked.
+    /// Refuses legacy state as described in [`Self::check_inventory`].
     pub async fn ordered(
         pool: &Pool,
         issuer: DryerInputIssuer,
         reader: Arc<dyn DryerInputReplay>,
+        capture: super::DetectorCapture,
         now: impl Fn() -> DateTime<Utc> + Send + Sync + 'static,
     ) -> Result<Self, StartError> {
-        let legacy = Query::select()
-            .expr(Expr::val(1))
-            .from(super::store::BINDINGS)
-            .take();
-        let enabled = Query::select()
-            .expr(Expr::val(1))
-            .from("dryer_settings")
-            .and_where(Expr::col("ordered_inputs").not())
-            .take();
-        let pending: bool = query_pool!(
-            pool,
-            Query::select().expr(Expr::exists(legacy).or(Expr::exists(enabled))),
-            query_scalar_with,
-            fetch_one
-        )
-        .map_err(StartError::Database)?;
-        if pending {
-            return Err("Drain and disable legacy dryers and unlink place sensors before switching to ordered inputs.".into());
-        }
-        Ok(Self(Registration::Ordered(Arc::new(Inputs {
+        let sources = Self(Registration::Ordered(Arc::new(Inputs {
+            inventory: pool.clone(),
+            capture,
+            publishers: Default::default(),
             issuer,
             reader,
             now: Box::new(now),
-        }))))
+        })));
+        sources.check_inventory(pool).await?;
+        Ok(sources)
+    }
+
+    pub(super) fn ordered_inputs(&self) -> Option<&Inputs> {
+        match &self.0 {
+            Registration::Ordered(inputs) => Some(inputs),
+            _ => None,
+        }
     }
 
     /// Route fixtures have no Host source to read or change.

@@ -11,6 +11,27 @@ use prism3d_contracts::{
 };
 use uuid::Uuid;
 
+use super::{Batch, DryerError};
+
+impl Batch {
+    pub(super) fn verify_coverage(
+        &self,
+        scope: DryerInputScope,
+        previous: Option<&Projection>,
+    ) -> Result<(), DryerError> {
+        if self.outages_lost
+            || self.prior_outages.iter().any(|outage| {
+                outage.target().endpoint.series() == Some(scope.binding().power().series)
+                    && scope.contains(outage.observed_at())
+                    && previous.is_none_or(|p| p.input.id() != Uuid::from(outage.id()).into())
+            })
+        {
+            return Err(DryerError::UnscopedOutage);
+        }
+        Ok(())
+    }
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Projection {
     pub scope: DryerInputScope,
@@ -95,7 +116,7 @@ impl Projection {
     }
 }
 
-fn unique(samples: &[Sample], series: Series) -> Result<Option<Sample>, DeviceError> {
+pub(super) fn unique(samples: &[Sample], series: Series) -> Result<Option<Sample>, DeviceError> {
     let mut matches = samples
         .iter()
         .filter(|s| s.target().endpoint.series() == Some(series));

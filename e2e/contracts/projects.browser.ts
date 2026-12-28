@@ -22,6 +22,7 @@ test("choosing a project and then a file gives the page that exact revision", as
     {
       projectId: "station",
       projectTitle: "Weather station",
+      fileId: "design-1",
       revisionId: "revision-2",
       revision: 2,
       fileName: "Sensor case.cad",

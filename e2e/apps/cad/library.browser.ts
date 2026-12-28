@@ -22,7 +22,7 @@ test.beforeEach(async ({ page }) => {
   const answers: Readonly<Record<string, object>> = {
     "/api/session/permissions": { role: "member", profile: "maker", version: 1, printer_ids: null },
     [library]: { projects: [{ id: "station", title: "Weather station" }] },
-    [`${library}/station/files`]: { files: [{ revisions }] },
+    [`${library}/station/files`]: { files: [{ id: "f1", revisions }] },
   };
   await page.route("**/api/**", (route) => {
     const json = answers[new URL(route.request().url()).pathname];
@@ -84,3 +84,39 @@ test("a design that is gone from Library never opens", async ({ page }) => {
   await expect(page.getByRole("link", { name: "Download" })).toHaveCount(0);
   expect(page.workers()).toEqual([]);
 });
+
+for (const [width, height] of [
+  [1140, 960],
+  [956, 720],
+] as const) {
+  test(`the keyboard starts editing once someone else has finished, at ${width}`, async ({ page }) => {
+    const lock = { held_by: "jordan", expires_at: "2026-12-28T12:00:00Z" };
+    let holder: typeof lock | null = lock;
+    await page.clock.install();
+    await page.setViewportSize({ width, height });
+    const body = await designFile();
+    await page.route("**/revisions/*/original", (route) => route.fulfill({ body }));
+    await page.route("**/api/people/jordan/name", (route) => route.fulfill({ json: { name: "Jordan Lee" } }));
+    await page.route("**/files/f1/lock", (route) => route.fulfill({ json: { holder } }));
+    await page.route("**/files/f1/lock/*", (route) =>
+      holder ? route.fulfill({ status: 409, json: holder }) : route.fulfill({ json: { holder: lock } }),
+    );
+    await fromLibrary(page);
+    const message = page.getByRole("status", { name: "Editing" });
+    await expect(message).toContainText("Read only · Jordan Lee is editing Sensor case.");
+    const newer = [...revisions, { id: "r3", file_name: "Sensor case.cad" }];
+    await page.route(`**${library}/station/files`, (route) =>
+      route.fulfill({ json: { files: [{ id: "f1", revisions: newer }] } }),
+    );
+    holder = null;
+    await page.clock.runFor(16_000);
+    await expect(message).toContainText("Jordan Lee has finished editing. Revision 3 is the newest.");
+    await expect(page.getByText("Weather station / Revision 2", { exact: true })).toBeVisible();
+    const start = message.getByRole("button", { name: "Start editing" });
+    await start.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("Weather station / Revision 3", { exact: true })).toBeVisible();
+    await expect(message).toHaveCount(0);
+    await expect(page.getByRole("heading", { level: 1, name: "CAD" })).toBeFocused();
+  });
+}

@@ -46,7 +46,7 @@ test("the list shows each unsaved design, and asks the page to open or discard i
 });
 
 test("changes to a design in Library say which revision they are of", async () => {
-  const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r3", revision: 3 };
+  const saved = { projectId: "p1", projectTitle: "Weather station", fileId: "f1", revisionId: "r3", revision: 3 };
   await keep({ ...guide, editedAt: Date.now(), saved: { ...saved, fileName: "Cable guide.cad" } });
   const { view } = await open();
   await view.findByText("Weather station / Revision 3 · Edited just now");

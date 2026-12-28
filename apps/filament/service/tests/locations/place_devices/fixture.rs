@@ -43,7 +43,7 @@ pub(super) struct Workshop {
     _database: HostDatabase,
 }
 
-pub(super) fn headers(profile: u128) -> HeaderMap {
+pub(crate) fn headers(profile: u128) -> HeaderMap {
     let cookie = way_cookie(
         &[7; 32],
         Way::Passkey(Uuid::from_u128(profile + 1)),
@@ -55,7 +55,12 @@ pub(super) fn headers(profile: u128) -> HeaderMap {
     headers
 }
 
-async fn person(pool: &HostPool, identity: &LocalIdentity, n: u128, role: &str) -> Caller {
+pub(crate) async fn person(
+    pool: &HostPool,
+    identity: &LocalIdentity,
+    n: u128,
+    role: &str,
+) -> Caller {
     let profile = Uuid::from_u128(n);
     let passkey = Uuid::from_u128(n + 1);
     host_write!(

@@ -11,6 +11,7 @@ use thiserror::Error;
 
 use crate::cut::{EXTENT, MAX_LAYERS};
 use crate::{Extrusion, Microns, Path, Point, Progress, Region, Role, Section, polygon};
+pub(crate) use narrow::strip;
 pub use settings::{WallSettings, WallSettingsError};
 
 /// The outcome for material too narrow for the requested walls.
@@ -317,8 +318,7 @@ struct Budget {
     last_yield: usize,
 }
 
-// Allow the busiest section from the contour stage, and bound the cost of
-// repeated offsets and segment comparisons independently of output size.
+// Bound repeated offsets and segment comparisons separately from output size.
 const MAX_PLANE_POINTS: usize = 65_536;
 const MAX_WORK: usize = 20_000_000;
 // A crowded plate can take much longer than an ordinary layer. Offer
