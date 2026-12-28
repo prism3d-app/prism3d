@@ -16,7 +16,7 @@ If **Add** is disabled and you see **Encryption key unavailable**, ask the opera
 
 Beside **Default for Discover**, choose **Change**. If a summary opens, choose **Choose default** or **Change default**. Select an available provider and **Save**. **No default** starts with the first provider you can use.
 
-Saving doesn’t submit a search. On your next visit to **Library → Discover**, check **Search with**. Switching there lasts only for that visit.
+Saving doesn’t submit a search. On your next visit to **Workspace → Discover**, check **Search with**. Switching there lasts only for that visit.
 
 ## If a hosted connection stops working
 

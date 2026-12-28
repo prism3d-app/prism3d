@@ -14,6 +14,8 @@ type Route = PageRoute | { readonly path: string; readonly legacy: true };
 export interface Destination {
   readonly path: string;
   readonly label: string;
+  readonly group?: "workspace" | "printers" | "filament";
+  readonly desktopOnly?: boolean;
 }
 
 export interface PublishedElement {
@@ -92,8 +94,13 @@ function route(value: unknown): value is Route {
 
 function destination(value: unknown): value is Destination {
   if (!object(value)) return false;
-  const { path: routePath, label } = value;
-  return path(routePath) && text(label);
+  const { path: routePath, label, group, desktopOnly } = value;
+  return (
+    path(routePath) &&
+    text(label) &&
+    (group === undefined || group === "workspace" || group === "printers" || group === "filament") &&
+    (desktopOnly === undefined || typeof desktopOnly === "boolean")
+  );
 }
 
 function element(value: unknown): value is { readonly tag: string } {

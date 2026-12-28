@@ -34,7 +34,8 @@ export async function guestNavigation(page: Page) {
   const settings = await page.request.get(deepLink, { maxRedirects: 0 });
   expect(settings.status()).toBe(303);
   expect(settings.headers()["location"]).toBe(`/login?next=${encodeURIComponent(deepLink)}`);
-  await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace|Settings)$/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Printers|Workspace|Library|Discover|Settings)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
   await expect(page.getByText("In printers", { exact: true })).toHaveCount(0);
   const about = page.getByRole("button", { name: "About Filament" });
   await about.press("Enter");
@@ -138,7 +139,8 @@ export async function adminSettings(page: Page) {
   same();
   await checkSettingsGuides(page);
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
-  await expect(page.getByRole("link", { name: /^(Printers|Library|Workspace)$/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
   const categories = await personalSettings(page);
   const filament = categories.getByRole("link", { name: "Filament" });
   await expect(page.getByRole("heading", { name: "Filament API clients" })).toBeVisible();

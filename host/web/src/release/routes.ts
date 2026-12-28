@@ -1,7 +1,7 @@
 import type { PageRoute } from "../../../../shared/web/src/manifest";
 import type { Access } from "../../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
-import type { ReleaseApp, ReleaseManifest } from "../release-manifest";
+import { ownerNeedsProfile, type ReleaseApp, type ReleaseManifest } from "../release-manifest";
 
 export interface ReleaseRoute {
   readonly owner: string;
@@ -13,7 +13,6 @@ export interface ReleaseRoute {
 const adminTags = new Set(["printers-timelapses", "printers-plate-check"]);
 /** Has its own document, without the shell. */
 const overlay = "printers-overlay";
-const privateOwners = new Set(["settings", "production", "projects"]);
 
 /** An address of this release, without its ingress prefix. Home Assistant has other pages at the same origin. */
 export function releasePath({ origin, pathname }: URL) {
@@ -100,10 +99,10 @@ export function opensHere(manifest: ReleaseManifest, path: string, access: Acces
   const route = declared(manifest, path);
   if (!route || route.tag === overlay) return false;
   if (adminTags.has(route.tag)) return access.role === "admin";
-  return access.role !== "guest" || !privateOwners.has(route.owner);
+  return access.role !== "guest" || !ownerNeedsProfile(route.owner);
 }
 
 /** Private pages need a signed-in profile even in a workshop that lets guests look around. */
 export function requiresProfile(manifest: ReleaseManifest, path: string) {
-  return privateOwners.has(find(manifest, path)?.owner ?? "");
+  return ownerNeedsProfile(find(manifest, path)?.owner ?? "");
 }

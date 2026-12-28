@@ -5,6 +5,10 @@ title: Find your way around Prism3D
 
 Use the sidebar to switch apps. On a phone, open **Menu** at the top of the screen.
 
+Open **Workspace** to find **Library** and **Discover**. Opening the group does not leave
+the current page. With a keyboard, use Enter or Space to open it, Tab to reach a link,
+and Escape to close the group. At phone width, editor links are hidden.
+
 ## Find a missing destination
 
 If the sidebar shows only icons, choose **Expand sidebar** at the bottom to see **Help** and **Settings**.

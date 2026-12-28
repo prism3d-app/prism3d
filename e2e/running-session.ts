@@ -1,11 +1,13 @@
 import { expect, type Page, type Worker } from "@playwright/test";
 import type { DesignSession } from "./fixtures/stand-in/web/src/elements/design/session";
+import { expandWorkspace, workspaceLink } from "./shell-navigation";
 
 const permissions = "**/api/session/permissions";
 
 /** The stand-in app's page, and the worker behind the design it holds open. */
 export function standIn(page: Page) {
   const sidebar = page.getByRole("complementary");
+  const nav = sidebar.getByRole("navigation", { name: "Main" });
   const link = sidebar.getByRole("link", { name: "Stand-in", exact: true });
   const design = page.getByRole("status", { name: "Design" });
   const run = () => design.getAttribute("data-run");
@@ -35,13 +37,17 @@ export function standIn(page: Page) {
     },
     /** Every other section this release installs, by its sidebar name. */
     async sections() {
+      await expandWorkspace(nav);
       const names = await sidebar
         .locator("a[data-destination]")
         .evaluateAll((links: HTMLElement[]) => links.map(({ dataset }) => dataset["destination"] ?? ""));
       return names.filter((name) => name !== "Stand-in");
     },
     async visit(section: string) {
-      const opened = sidebar.getByRole("link", { name: section, exact: true });
+      const opened =
+        section === "Library" || section === "Discover"
+          ? await workspaceLink(nav, section)
+          : sidebar.getByRole("link", { name: section, exact: true });
       await opened.click();
       await expect(opened).toHaveAttribute("aria-current", "page");
       await expect(page.getByRole("main").locator(":scope > [role=status]")).toHaveCount(0);

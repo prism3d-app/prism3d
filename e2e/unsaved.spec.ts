@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { leavePrompt } from "./leave-prompt";
 import { samePage } from "./same-page";
+import { workspaceButton, workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 const draftName = "Bench printer";
@@ -17,11 +18,20 @@ async function addingPrinter(page: Page) {
   return { name, same };
 }
 
-test("the sidebar asks before it leaves, and Stay returns to the same field", async ({ page }) => {
+test("Workspace opens over an unsaved draft, and only the Library link asks before leaving", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   const { name, same } = await addingPrinter(page);
   const { prompt, stay, leave, answer } = leavePrompt(page);
-  const library = page.getByRole("complementary").getByRole("link", { name: "Library", exact: true });
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const trigger = workspaceButton(nav);
+  await expect(trigger).toHaveAttribute("aria-expanded", "false");
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("aria-expanded", "true");
+  await expect(prompt).toHaveCount(0);
+  await expect(name).toHaveValue(draftName);
+  await expect(page).toHaveURL("/");
+
+  const library = nav.getByRole("link", { name: "Library", exact: true });
   await library.click();
   await expect(stay).toBeFocused();
   await expect(prompt).toHaveCSS("width", "432px");
@@ -94,7 +104,7 @@ test("the phone menu asks too, and nothing asks once the changes are cleared", a
   const { prompt, answer } = leavePrompt(page);
   const openLibrary = async () => {
     await page.getByRole("button", { name: "Menu", exact: true }).click();
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Library", exact: true }).click();
+    await (await workspaceLink(page.getByRole("navigation", { name: "Main" }), "Library")).click();
   };
   await openLibrary();
   await expect(prompt).toHaveCSS("width", "358px");

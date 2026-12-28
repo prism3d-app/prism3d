@@ -192,3 +192,18 @@ test("a page outside the sidebar subtree can point to an existing destination, n
     "Route /search refers to undeclared sidebar destination /fixture",
   );
 });
+
+test("an installed destination can join a navigation group and be desktop-only", () => {
+  const manifest = declaration();
+  const sidebar = [{ path: "/fixture", label: "Fixture", group: "workspace", desktopOnly: true }] as const;
+  expect(readAppManifest({ ...manifest, sidebar }).sidebar).toEqual(sidebar);
+});
+
+test.each([{ group: "unknown" }, { desktopOnly: "yes" }, { group: null }])(
+  "a sidebar destination refuses malformed metadata: %j",
+  (fault) => {
+    const manifest = declaration();
+    const sidebar = [{ path: "/fixture", label: "Fixture", ...fault }];
+    expect(manifestProblem(() => readAppManifest({ ...manifest, sidebar }))).toEqual({ code: "invalid-shape" });
+  },
+);
