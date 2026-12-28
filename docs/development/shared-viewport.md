@@ -38,6 +38,20 @@ The page draws the plate outline and grid as lines, uses the plate bounds for Fi
 motion, collapse and keyboard behavior. An accepted file can still contain a plate too large
 to draw; its part list and imported settings remain usable.
 
+## Opening from Library
+
+Projects owns `projects-choose-file`, which takes an extension set and a branch-tip or full-history
+choice. The same authenticated Library listing filters projects server-side with `?extension=3mf,step`
+(up to 16 plain extensions). CAD offers branch tips; Slicer offers saved revisions for 3MF, STL,
+STEP/STP and CAD. The chooser publishes a `SavedRevision` with the exact project and revision IDs,
+not a mutable “latest” reference. Toolpaths are not editable inputs, and 3MF is examined for editable
+geometry only after receiving the selected archive.
+
+Slicer reads the authorized `/original` for that revision as a one-visit resource, aborts if the open
+is cancelled, and gives the exact bytes to the existing model worker. Neither denial nor a missing
+original falls back to a different revision or to a rebuilt archive. This path doesn't upload,
+acquire an edit lock or change the project.
+
 ## Browser evidence
 
 Build CAD, install the E2E workspace, and run the `editor-viewport.browser.ts` and

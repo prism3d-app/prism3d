@@ -1,13 +1,15 @@
+import type { SavedRevision } from "@prism3d/shared/library";
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
+import { MODEL_EXTENSIONS, TOOLPATH_EXTENSIONS } from "../../open/kinds";
 import { ModelReader, type OpenModel } from "../../open/open-model";
+import { failed, openedIdentity, opening, sources } from "./file-cards";
+import { LibraryChoice } from "./library-choice";
 import { panelKey } from "./panels";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
-import { refusal } from "./refusal";
-import picture from "./spool-holder.svg?url&no-inline";
 import "./page.css";
 import "./viewport.css";
 
@@ -17,10 +19,12 @@ export class SlicerPage extends LitElement {
   #reader: ModelReader | undefined;
   #unsubscribe: (() => void) | undefined;
   #focusNext = false;
+  #focusLibrary = false;
   #shown: OpenModel["shown"] | undefined;
   #plates: ReturnType<typeof platesFor> | undefined;
   #small: MediaQueryList | undefined;
   readonly #viewport = new PlateViewport();
+  readonly #library = new LibraryChoice();
   readonly #size = new ScreenSize(this, () => this.toggleAttribute("data-fill", !this.#size.isPhone));
 
   get #runtime() {
@@ -48,10 +52,12 @@ export class SlicerPage extends LitElement {
     this.#unsubscribe?.();
     this.#reader?.leave();
     this.#reader = undefined;
+    this.#library.clear();
     if (this.#plates) this.#plates.update = undefined;
     this.#plates = undefined;
     this.#shown = undefined;
     this.#focusNext = false;
+    this.#focusLibrary = false;
     this.#viewport.disconnect();
     this.removeAttribute("data-moving");
     this.#small?.removeEventListener("change", this.#responsive);
@@ -85,7 +91,9 @@ export class SlicerPage extends LitElement {
     }
     if (!this.#focusNext) return;
     this.#focusNext = false;
-    this.querySelector<HTMLElement>("button,a")?.focus();
+    const preferred = this.#focusLibrary && this.querySelector<HTMLElement>("[data-from-library]");
+    this.#focusLibrary = false;
+    (preferred || this.querySelector<HTMLElement>("button,a"))?.focus();
   }
 
   #responsive = () => {
@@ -121,11 +129,32 @@ export class SlicerPage extends LitElement {
 
   #choose = () => this.querySelector("input")?.click();
 
+  #chooseLibrary = () => {
+    if (this.#size.isPhone || !this.#runtime.apiBase("projects")) return;
+    this.#focusNext = true;
+    void this.#library.show(this.#runtime, () => this.requestUpdate());
+  };
+
+  #cancelLibrary = () => {
+    this.#library.clear();
+    this.#focusLibrary = true;
+    this.#back();
+  };
+
+  #chosenLibrary = (event: CustomEvent<SavedRevision>) => {
+    const saved = this.#library.chosen(event, this.#runtime);
+    if (!saved || this.#size.isPhone) return;
+    this.#library.clear();
+    this.#focusNext = true;
+    this.#reader?.openLibrary(this.#runtime, saved);
+  };
+
   #chosen = ({ currentTarget }: Event) => {
     if (!(currentTarget instanceof HTMLInputElement)) return;
     const [file] = currentTarget.files ?? [];
     currentTarget.value = "";
     if (!file || this.#size.isPhone) return;
+    this.#library.clear();
     this.#focusNext = true;
     this.#reader?.open(file.name, file);
   };
@@ -133,78 +162,24 @@ export class SlicerPage extends LitElement {
   #back = () => {
     this.#focusNext = true;
     this.#reader?.cancel();
+    this.requestUpdate();
   };
 
-  #cancel() {
-    return html`<button type="button" data-action="secondary" @click=${this.#back}>Cancel</button>`;
-  }
-
-  #source() {
-    return html`
-      <section class="slicer-page-card" aria-label="Open in Slicer">
-        <img class="slicer-page-picture" src=${picture} alt="" width="218" height="139">
-        <h2 class="slicer-page-title">Open in Slicer</h2>
-        <p class="slicer-page-note slicer-page-intro">Open a 3MF with its plates, or start a new plate with an STL, STEP or CAD part.</p>
-        <button type="button" data-action="secondary" @click=${this.#choose}>From this device</button>
-      </section>`;
-  }
-
-  #opening(name: string) {
-    return html`
-      <section class="slicer-page-card">
-        <h2 class="slicer-page-heading">Opening ${name}…</h2>
-        <p class="slicer-page-note">Reading geometry…</p>
-        <progress class="slicer-page-progress" aria-label="Opening ${name}"></progress>
-        <p class="slicer-page-caption">You can cancel while the file opens.</p>
-        ${this.#cancel()}
-      </section>`;
-  }
-
-  #primaryRecovery(model: OpenModel) {
-    const { status } = model.shown;
-    if (status === "failed") {
-      return html`<button type="button" data-action="primary"
-        @click=${() => this.#reader?.open(model.name, model.file)}>Try again</button>`;
-    }
-    if ((status === "no-result" || status === "out-of-date") && this.#runtime.apiBase("cad")) {
-      return html`<a class="link-chip" href=${appHref("/workspace/cad", this.ownerDocument)}>Open in CAD</a>`;
-    }
-    return nothing;
-  }
-
-  #recovery(model: OpenModel) {
-    const primary = this.#primaryRecovery(model);
-    return html`
-      <div class="slicer-page-actions">
-        ${primary}
-        <button type="button" data-action=${primary === nothing ? "primary" : "secondary"} @click=${this.#choose}>Choose another file</button>
-        ${primary === nothing ? this.#cancel() : nothing}
-      </div>`;
-  }
-
   #body(model: OpenModel | undefined) {
-    if (!model) return this.#source();
+    if (this.#library.active)
+      return this.#library.render(this.#cancelLibrary, this.#chooseLibrary, this.#chosenLibrary);
+    if (!model || model.shown.status === "closed") {
+      return sources(this.#choose, this.#runtime.apiBase("projects") ? this.#chooseLibrary : undefined);
+    }
     const { name, shown } = model;
-    if (shown.status === "closed") return this.#source();
-    if (shown.status === "opening") return this.#opening(name);
+    if (shown.status === "opening") return opening(name, shown.receiving === true, this.#back);
     if (shown.status === "ready") return this.#plates?.render(this.#viewport.render(this.#plates.preview));
-    const message = refusal(shown);
-    return html`
-      <section class="slicer-page-card" role="alert" data-error=${shown.status}>
-        <h2 class="slicer-page-error">${message.title ?? name}</h2>
-        ${message.title ? html`<p class="slicer-page-note">${name}</p>` : nothing}
-        <p class="slicer-page-note">${message.detail}</p>
-        ${this.#recovery(model)}
-      </section>`;
-  }
-
-  #identity(name: string) {
-    return html`
-      <div class="slicer-page-identity">
-        <span class="slicer-page-name">${name}</span>
-        <span class="slicer-page-caption">Browser copy / Not in Library</span>
-      </div>
-      <button type="button" data-action="secondary" @click=${this.#back}>Open…</button>`;
+    return failed(model, shown, {
+      retry: () => this.#reader?.open(name, model.source),
+      choose: model.library ? this.#chooseLibrary : this.#choose,
+      back: this.#back,
+      cadHref: this.#runtime.apiBase("cad") ? appHref("/workspace/cad", this.ownerDocument) : undefined,
+    });
   }
 
   #phone() {
@@ -235,10 +210,10 @@ export class SlicerPage extends LitElement {
     if (this.#size.isPhone) return this.#phone();
     const model = this.#reader?.current;
     return html`
-      <input hidden type="file" aria-label="Device file" accept=".3mf,.stl,.step,.stp,.cad,.gcode,.bgcode" @change=${this.#chosen}>
+      <input hidden type="file" aria-label="Device file" accept=${[...MODEL_EXTENSIONS, ...TOOLPATH_EXTENSIONS].map((extension) => `.${extension}`).join(",")} @change=${this.#chosen}>
       <header class="slicer-page-bar">
         <h1 class="slicer-page-heading">Slicer</h1>
-        ${model?.shown.status === "ready" ? this.#identity(model.name) : nothing}
+        ${model?.shown.status === "ready" ? openedIdentity(model, this.#back) : nothing}
       </header>
       ${this.#body(model)}`;
   }

@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import type { ChooseFiles } from "@prism3d/shared/library";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import type { SavedFile } from "../../../project-files/saved-file";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
@@ -53,10 +54,14 @@ const history = {
   },
 };
 
-function choose(routes: Parameters<typeof projectsFixture>[0], options?: Parameters<typeof projectsFixture>[1]) {
+function choose(
+  routes: Parameters<typeof projectsFixture>[0],
+  options?: Parameters<typeof projectsFixture>[1],
+  choice: ChooseFiles = { extensions: ["cad"], noun: "CAD design" },
+) {
   const api = projectsFixture(routes, options);
   const events: unknown[] = [];
-  const view = api.mount("projects-choose-file", element, { extension: "cad", noun: "CAD design" });
+  const view = api.mount("projects-choose-file", element, { choice });
   view.addEventListener("projects-file-chosen", (event) => {
     if (event instanceof CustomEvent) events.push(event.detail satisfies SavedFile);
   });
@@ -65,6 +70,36 @@ function choose(routes: Parameters<typeof projectsFixture>[0], options?: Paramet
 }
 
 const buttons = () => screen.getAllByRole("button").map((button) => button.textContent?.replaceAll(/\s+/g, " ").trim());
+
+test("a multi-type consumer gets explicitly selectable older revisions and no unrelated files", async () => {
+  const { events, api } = choose(
+    {
+      [library]: list(station),
+      [filesOf("p1")]: {
+        body: {
+          files: [
+            ...history.body.files,
+            file("f4", revision("r6", null, 6, "Cover.3MF")),
+            file("f5", revision("r7", null, 7, "Cap.stp")),
+            file("f6", revision("r8", null, 7, "Fixture.gcode")),
+          ],
+        },
+      },
+    },
+    undefined,
+    { extensions: ["3mf", "cad", "stp"], noun: "Slicer model", history: true },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Weather station" }));
+  fireEvent.click(await screen.findByRole("button", { name: /Sensor case\.cad Revision 1/ }));
+  expect(events).toEqual([expect.objectContaining({ revisionId: "r1", fileId: "f1", projectId: "p1" })]);
+  expect(screen.getByRole("button", { name: /Cover\.3MF/ })).toBeDefined();
+  expect(screen.getByRole("button", { name: /Cap\.stp/ })).toBeDefined();
+  expect(screen.queryByRole("button", { name: /gcode|scad/ })).toBeNull();
+  expect(api.requests.map(({ path, query }) => path + query)).toEqual([
+    "/api/projects/library?extension=3mf%2Ccad%2Cstp",
+    "/api/projects/library/p1/files",
+  ]);
+});
 
 test("it asks for the projects that have such a file, and search narrows them by title", async () => {
   const { api } = choose({ [library]: list(station, lamp) });

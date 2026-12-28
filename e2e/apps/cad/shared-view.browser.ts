@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { bodyId, type Transform } from "../../../shared/web/src/viewport";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
-import { canCheckPixels } from "./viewport-support";
+import { canCheckPixels } from "../../viewport-support";
 import type * as Timing from "./viewport-timings";
 
 const surface = (page: Page) => page.locator("viewport-view");

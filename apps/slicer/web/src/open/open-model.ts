@@ -1,4 +1,6 @@
-import type { OpenSession, OpenWork } from "@prism3d/shared/runtime";
+import type { SavedRevision } from "@prism3d/shared/library";
+import type { BrowserRuntime, OpenSession, OpenWork } from "@prism3d/shared/runtime";
+import { type LibraryError, type LibraryModel, readLibraryModel, sameLibraryAccess } from "./library";
 import { usablePreview } from "./preview";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
 
@@ -6,6 +8,9 @@ type ModelWorker = Pick<Worker, "postMessage" | "addEventListener" | "terminate"
 const startWorker = (): ModelWorker =>
   new Worker(new URL("./model.worker.ts", import.meta.url), { type: "module", name: "slicer" });
 type Page = Exclude<FromWorker, { type: "opened" }>;
+export type OpenResult = Opened | { readonly status: LibraryError };
+type Source = Blob | LibraryModel;
+const isLibrary = (source: Source): source is LibraryModel => "saved" in source;
 
 /** The runtime owns the session, including while it is reading. The page can leave a ready session running. */
 export class ModelReader {
@@ -18,11 +23,15 @@ export class ModelReader {
     return this.work.find((session): session is OpenModel => session instanceof OpenModel);
   }
 
-  open(name: string, file: Blob, start = startWorker) {
+  open(name: string, file: Source, start = startWorker) {
     this.cancel();
     const session = new OpenModel(name, file, start, this.kernelBase);
     this.work.hold(session);
     return session;
+  }
+
+  openLibrary(runtime: BrowserRuntime, saved: SavedRevision) {
+    return this.open(saved.fileName, { saved, runtime, session: runtime.session });
   }
 
   cancel() {
@@ -42,18 +51,45 @@ export class OpenModel implements OpenSession {
   readonly #waiting = new Map<number, (answer?: Page) => void>();
   #worker: ModelWorker | undefined;
   #next = 0;
-  #shown: Opened | { readonly status: "opening" } | { readonly status: "closed" } = { status: "opening" };
-  #settle: (result: Opened | undefined) => void = () => {};
-  readonly opened = new Promise<Opened | undefined>((resolve) => {
+  readonly #read = new AbortController();
+  #shown: OpenResult | { readonly status: "opening"; readonly receiving?: true } | { readonly status: "closed" } = {
+    status: "opening",
+  };
+  #settle: (result: OpenResult | undefined) => void = () => {};
+  readonly opened = new Promise<OpenResult | undefined>((resolve) => {
     this.#settle = resolve;
   });
 
   constructor(
     readonly name: string,
-    readonly file: Blob,
+    readonly source: Source,
     start = startWorker,
     kernelBase?: string,
   ) {
+    if (isLibrary(source)) {
+      this.#shown = { status: "opening", receiving: true };
+      void this.#receive(source, start, kernelBase);
+    } else this.#start(source, start, kernelBase);
+  }
+
+  get library() {
+    return isLibrary(this.source) ? this.source : undefined;
+  }
+
+  async #receive(source: LibraryModel, start: () => ModelWorker, kernelBase: string | undefined) {
+    const file = await readLibraryModel(source, this.#read.signal);
+    if (this.#read.signal.aborted) return;
+    if (!sameLibraryAccess(source)) return this.#show({ status: "library-access" });
+    if (typeof file === "string") {
+      this.#show(file === "too-large" ? { status: "too-large" } : { status: file });
+      return;
+    }
+    this.#shown = { status: "opening" };
+    this.#changed();
+    this.#start(file, start, kernelBase);
+  }
+
+  #start(file: Blob, start: () => ModelWorker, kernelBase: string | undefined) {
     try {
       const worker = start();
       this.#worker = worker;
@@ -68,7 +104,7 @@ export class OpenModel implements OpenSession {
       };
       worker.addEventListener("error", failed);
       worker.addEventListener("messageerror", failed);
-      worker.postMessage({ type: "open", name, file, ...(kernelBase && { kernelBase }) } satisfies ToWorker);
+      worker.postMessage({ type: "open", name: this.name, file, ...(kernelBase && { kernelBase }) } satisfies ToWorker);
     } catch (error) {
       this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
     }
@@ -114,10 +150,15 @@ export class OpenModel implements OpenSession {
     });
   }
 
-  #show(result: Opened) {
-    this.#shown = result;
-    this.#settle(result);
-    if (result.status !== "ready") this.#stop();
+  #show(result: OpenResult) {
+    const library = this.library;
+    this.#shown = library && !sameLibraryAccess(library) ? { status: "library-access" } : result;
+    this.#settle(this.#shown);
+    if (this.#shown.status !== "ready") this.#stop();
+    this.#changed();
+  }
+
+  #changed() {
     for (const listener of this.#listeners) listener();
   }
 
@@ -129,6 +170,7 @@ export class OpenModel implements OpenSession {
   }
 
   close() {
+    this.#read.abort();
     this.#shown = { status: "closed" };
     this.#listeners.clear();
     this.#settle(undefined);

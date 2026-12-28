@@ -61,6 +61,40 @@ async function visit() {
 
 const button = (name: string) => screen.getByRole("button", { name });
 
+test("choosing from the published Library keeps provenance and a damaged file's exact download", async () => {
+  const chooser = document.createElement("div");
+  chooser.className = "fixture-chooser";
+  runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    placeElement: async () => chooser,
+    fetch: async () => new Response("damaged"),
+  });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
+  await visit();
+  fireEvent.click(button("From Library"));
+  await waitFor(() => expect(chooser.isConnected).toBe(true));
+  const send = (fileName: string) =>
+    chooser.dispatchEvent(
+      new CustomEvent("projects-file-chosen", {
+        bubbles: true,
+        detail: { fileName, projectId: "p1", projectTitle: "Bench", fileId: "f1", revisionId: "older", revision: 2 },
+      }),
+    );
+  send("Toolpath.gcode");
+  expect(chooser.isConnected).toBe(true);
+  send("Bracket.stp");
+  await waitFor(() => expect(worker.message).toMatchObject({ type: "open", name: "Bracket.stp" }));
+  worker.finish({ status: "damaged" });
+  await waitFor(() => expect(screen.getByRole("alert").dataset["error"]).toBe("damaged"));
+  expect(screen.getByRole("link", { name: "Download this revision" }).getAttribute("href")).toBe(
+    "/api/projects/library/p1/revisions/older/original",
+  );
+  fireEvent.click(button("Choose another file"));
+  await waitFor(() => expect(chooser.isConnected).toBe(true));
+  chooser.dispatchEvent(new CustomEvent("projects-choose-cancel", { bubbles: true }));
+  await waitFor(() => expect(document.activeElement).toBe(button("From Library")));
+});
+
 function select(file?: File) {
   const input = screen.getByLabelText("Device file");
   fireEvent.change(input, { target: { files: file ? [file] : [] } });

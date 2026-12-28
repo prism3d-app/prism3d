@@ -97,6 +97,16 @@ slicer-page .slicer-page-actions {
   justify-content: center;
 }
 
+slicer-page .slicer-page-library {
+  display: grid;
+  overflow: auto;
+  background: var(--bg);
+}
+
+slicer-page .slicer-page-chooser {
+  padding-block: var(--space-12);
+}
+
 slicer-page .slicer-page-plate {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

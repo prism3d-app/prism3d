@@ -8,6 +8,7 @@ import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
 import { checkStandaloneTarget } from "./slice-target";
+import { openEarlierFromLibrary } from "./slicer-library";
 import { openStep } from "./slicer-page";
 import { installStandIn, standInCad } from "./stand-in-app";
 
@@ -96,13 +97,16 @@ async function enterWorkspace(page: Page) {
 }
 
 test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
+  browserName,
   page,
-}) => {
+}, info) => {
   const nav = await enterWorkspace(page);
   const same = samePage(page);
   await (await workspaceLink(nav, "Slicer")).click();
   await expect(page).toHaveURL("/workspace/slicer");
   await openStep(page);
+  await page.getByRole("button", { name: "Open…" }).click();
+  await openEarlierFromLibrary(page, browserName, info);
   await page.getByRole("button", { name: "Open…" }).click();
   await openUploadHelp(page);
   await (await workspaceLink(nav, "Library")).click();

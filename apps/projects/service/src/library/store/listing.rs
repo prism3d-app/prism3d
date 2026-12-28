@@ -1,5 +1,7 @@
 //! Shared read projection for the Library and import receipts.
-use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement};
+use sea_query::{
+    Asterisk, Condition, Expr, ExprTrait, Func, JoinType, Order, Query, SelectStatement,
+};
 use uuid::Uuid;
 
 use super::Project;
@@ -94,14 +96,18 @@ fn library_selection(engine: Engine) -> SelectStatement {
 }
 
 /// Every revision of a file keeps its extension, so the file's own name is enough.
-fn holds(engine: Engine, extension: &str) -> Expr {
+fn holds(engine: Engine, extensions: &[String]) -> Expr {
+    let mut matches = Condition::any();
+    for extension in extensions {
+        matches = matches.add(
+            expressions::folded(engine, Expr::col("file_name")).like(format!("%.{extension}")),
+        );
+    }
     let files = Query::select()
         .expr(Expr::val(1))
         .from("project_files")
         .and_where(Expr::col("project_id").equals(("library", "id")))
-        .and_where(
-            expressions::folded(engine, Expr::col("file_name")).like(format!("%.{extension}")),
-        )
+        .cond_where(matches)
         .take();
     Expr::exists(files)
 }
@@ -135,11 +141,11 @@ fn last_activity(engine: Engine) -> Expr {
 /// Most recently updated first. With an extension, only projects that have such a file.
 pub(in crate::library) async fn list(
     pool: &Pool,
-    extension: Option<&str>,
+    extensions: &[String],
 ) -> Result<Vec<Project>, sqlx::Error> {
     let engine = pool.engine();
     let query = library_selection(engine)
-        .and_where_option(extension.map(|extension| holds(engine, extension)))
+        .and_where_option((!extensions.is_empty()).then(|| holds(engine, extensions)))
         .order_by_expr(last_activity(engine), Order::Desc)
         .order_by(("library", "created_at"), Order::Desc)
         .order_by(("library", "id"), Order::Asc)
