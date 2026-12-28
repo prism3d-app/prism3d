@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { ViewportPoint } from "@prism3d/shared/viewport";
 import type { Point } from "../../engine/engine";
-import { pickAt } from "../pick";
+import { partsAt, pickAt } from "../pick";
 import { drawn, hole, looking, partAt, partsOf, plate } from "./models";
 
 const models = drawn([plate, hole]);
@@ -61,6 +61,35 @@ describe("what is under the pointer", () => {
   test("is nothing on a model that came from a saved result", () => {
     const saved = models.map(({ id, mesh, isHidden }) => ({ id, mesh, isHidden }));
     expect(pickAt(saved, top, mouse(300, 300))).toBeUndefined();
+  });
+
+  test("a tool can pick the face at an edge, or refuse anything but an edge", () => {
+    const frontMiddle = beside([20, 0, 5]);
+    const topNearEdge = mouse(300, 396);
+    expect(pickAt(models, top, topNearEdge, "face")).toEqual(partAt(models, "face", topMiddle));
+    expect(pickAt(models, corner, frontMiddle, "edge")).toBeUndefined();
+    expect(pickAt(models, top, topNearEdge, "edge")).toEqual(partAt(models, "edge", [20, 0, 10]));
+    expect(pickAt(models, top, topNearEdge, "body")).toEqual({ body: "s_plate/1", kind: "body", index: 0 });
+    expect(pickAt(models, top, topNearEdge, "corner")).toBeUndefined();
+  });
+
+  test("the menu offers faces along the entire line of sight, front to back", () => {
+    const lid = drawn([{ ...plate, id: "s_lids", z: 20 }], ["s_lids/1"]);
+    expect(partsAt([...models, ...lid], top, mouse(300, 300))).toEqual([
+      partAt(lid, "face", [20, 10, 30]),
+      partAt(lid, "face", [20, 10, 20]),
+      partAt(models, "face", topMiddle),
+      partAt(models, "face", [topMiddle[0], topMiddle[1], 0]),
+    ]);
+    expect(partsAt(models, top, mouse(300, 400))).toContainEqual(partAt(models, "edge", [20, 0, 10]));
+    expect(partsAt(models, top, mouse(200, 400))).toContainEqual(partAt(models, "corner", [0, 0, 10]));
+    expect(
+      partsAt(
+        models.map((model) => ({ ...model, isHidden: true })),
+        top,
+        mouse(300, 300),
+      ),
+    ).toEqual([]);
   });
 });
 

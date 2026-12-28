@@ -78,6 +78,33 @@ test("a body that is not drawn cannot be hidden", async () => {
   design.close();
 });
 
+test("the Bodies list opens to faces and edges and selects them using the view's selection", async () => {
+  const { design, editor, page, button, press } = await edit();
+  await press("Case");
+  const picked = () => design.drawing.selection.picked.map(({ kind }) => kind);
+  expect(picked()).toEqual(["body"]);
+  expect(button("Case").getAttribute("aria-pressed")).toBe("true");
+  await press("Expand Case");
+  expect(button("Collapse Case").getAttribute("aria-expanded")).toBe("true");
+  await press("Top face");
+  expect(picked()).toEqual(["face"]);
+  await press("Expand Top face");
+  await press("Front top edge");
+  expect(picked()).toEqual(["edge"]);
+  expect(button("Front top edge").getAttribute("aria-pressed")).toBe("true");
+  await press("Collapse Top face");
+  expect(page.queryByRole("button", { name: "Front top edge", hidden: true })).toBeNull();
+  editor.requestParts("edge");
+  await editor.updateComplete;
+  expect(button("Top face").hasAttribute("disabled")).toBe(true);
+  await press("Hide Case");
+  expect(picked()).toEqual([]);
+  expect(button("Top face").hasAttribute("disabled")).toBe(true);
+  await press("Collapse Case");
+  expect(page.queryByRole("button", { name: "Top face", hidden: true })).toBeNull();
+  design.close();
+});
+
 test("the editor knows when the camera moves, until it is closed", async () => {
   const { design, editor } = await edit();
   const move = (detail: unknown) => {

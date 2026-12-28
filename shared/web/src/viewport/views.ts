@@ -38,3 +38,19 @@ export function compass(camera: Camera) {
     <circle class="viewport-view-axis-label" cx="36" cy="35" r="2.5"/>
   </svg>`;
 }
+
+export function viewControlsHelp() {
+  return html`<dialog class="viewport-view-dialog" aria-label="View controls">
+    <h2 class="viewport-view-heading">View controls</h2>
+    <p class="viewport-view-intro">Camera moves never edit the model.</p>
+    <dl class="viewport-view-instructions">
+      <dt>Mouse</dt><dd class="viewport-view-description">Drag to orbit. Middle-drag to pan. Scroll to zoom.</dd>
+      <dt>Trackpad</dt><dd class="viewport-view-description">Drag to orbit. Slide two fingers to pan. Pinch to zoom.</dd>
+      <dt>Keyboard</dt><dd class="viewport-view-description">Focus the view. Arrows orbit, Shift + arrows pan, and + / − zoom. V opens Views.</dd>
+      <dt>Views and fit</dt><dd class="viewport-view-description">0 resets to 3D. 1 Top, 2 Front, 3 Right, 4 Back, 5 Left, 6 Bottom. Z fits at the current angle.</dd>
+    </dl>
+    <form method="dialog" class="viewport-view-close">
+      <button type="submit" data-action="primary">Close</button>
+    </form>
+  </dialog>`;
+}
