@@ -5,6 +5,7 @@ pub(crate) mod admin;
 pub(crate) mod choices;
 mod configured;
 mod recorder;
+mod recovery;
 pub(crate) mod retention;
 mod sessions;
 mod stream;
@@ -13,6 +14,7 @@ pub use admin::{administration, archive_administration};
 pub use configured::ArchiveStart;
 pub(crate) use recorder::Recovered;
 pub use recorder::{CaptureError, Receipt, Recorder};
+pub use recovery::recovery;
 pub use sessions::{ArchivePolicy, Provisional, Sealed};
 
 use std::{collections::HashMap, num::NonZeroU16, sync::Arc};

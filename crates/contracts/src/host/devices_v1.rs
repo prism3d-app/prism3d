@@ -14,6 +14,7 @@ use crate::observations::measurements_v1::{
 mod bindings;
 mod port;
 mod readings;
+pub mod recovery;
 mod session;
 
 pub use bindings::{Assignment, BindingEdit, BindingKey, EditHold, Transition};

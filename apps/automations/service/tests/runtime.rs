@@ -241,7 +241,7 @@ impl Admin for Held {
             let (source, records) = match status.rule.trigger {
                 Trigger::Job { .. } => (id(9), &data.jobs),
                 Trigger::DryingCompleted { .. } => (id(10), &data.sessions),
-                Trigger::Reading { .. } => return Ok(self.readings(status.id)),
+                Trigger::Reading { .. } => return Ok(self.readings(status.id).await),
             };
             let facts = records.lock().unwrap().clone();
             Ok(Input::Records {
@@ -311,7 +311,7 @@ fn binding() -> m::BindingScope {
 }
 
 impl Held {
-    fn readings(&self, rule: RuleId) -> Input {
+    async fn readings(&self, rule: RuleId) -> Input {
         let scope = binding();
         let (issuer, access) = m::bind_reader(m::ResourceOwner::Filament);
         let reader = self.0.0.observations.reader(access);
@@ -325,6 +325,8 @@ impl Held {
             interrupted: self.1.interrupted,
         };
         Input::Measurements(Box::new(Measurements {
+            binding: Arc::new(RwLock::new(())).read_owned().await,
+            window: prism3d_contracts::observations::capture_v1::recovery::Window(id(30)),
             tail: m::Cursor {
                 scope,
                 history: id(7).into(),

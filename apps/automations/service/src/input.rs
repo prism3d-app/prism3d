@@ -4,12 +4,11 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
-    automations_v1::{Error, Evidence, Fact, FactId, Metric, Problem, Resource, Status, Trigger},
+    automations_v1::{Error, Evidence, Fact, FactId, Problem, Status, Trigger},
+    host::devices_v1::BindingKey,
     observations::{
-        capture_v1::{Eligibility, RuleInput},
-        measurements_v1::{
-            self as measurements, Capability, Cursor, Quality, Reading, ReplayError,
-        },
+        capture_v1::recovery::Window,
+        measurements_v1::{self as measurements, Cursor, Quality, Reading, ReplayError},
     },
 };
 use serde::{Deserialize, Serialize};
@@ -25,6 +24,11 @@ enum Stream {
     Records(Feed),
     // The saved rule already names the resource, binding revision and metric.
     Measurements {
+        // Pre-fence documents lack evidence of continuous capture. Decode
+        // them with a sentinel that cannot match any admitted window so
+        // only this rule stops, without hiding other rules or receipts.
+        #[serde(default)]
+        window: Uuid,
         source: Uuid,
         generation: Uuid,
         device: Uuid,
@@ -48,47 +52,26 @@ pub(crate) struct Page {
     pub more: bool,
 }
 
-fn compatible(resource: Resource, metric: Metric, cursor: Cursor) -> bool {
-    let owner = match resource {
-        Resource::Printer(machine) => measurements::Resource::Machine(machine.0.into()),
-        Resource::Location(place) => measurements::Resource::Place(place.0.into()),
-    };
-    let capability = match metric {
-        Metric::Celsius => Capability::Temperature,
-        Metric::HumidityPercent => Capability::RelativeHumidity,
-        Metric::Watts => Capability::Power,
-        Metric::KilowattHours => Capability::Energy,
-    };
-    owner == cursor.scope.resource && capability == cursor.scope.series.capability
-}
-
-fn measurement(status: Status, policy: RuleInput, tail: Cursor) -> Result<Stream, Error> {
-    let Trigger::Reading {
-        resource,
-        binding,
-        metric,
-        ..
-    } = status.rule.trigger
-    else {
-        return Err(Problem::Missing.into());
-    };
+fn measurement(status: Status, source: &Measurements) -> Result<Stream, Error> {
+    let Window(window) = source.window;
+    let tail = source.tail;
     let scope = tail.scope;
-    if !compatible(resource, metric, tail)
-        || scope.revision != binding.0.into()
-        || policy.binding != scope
-        || Some(policy.requirement) != status.rule.required_capture(status.id)
-    {
+    if !BindingKey::reading(status.rule.trigger).is_some_and(|key| key.matches(scope)) {
         return Err(Problem::Missing.into());
     }
-    match policy.eligibility {
-        Eligibility::Disabled => return Err(Problem::CaptureDisabled.into()),
-        Eligibility::TooCoarse => return Err(Problem::Insufficient.into()),
-        Eligibility::Sufficient => {}
-    }
-    if policy.interrupted || tail.version != measurements::VERSION {
+    let requirement = status
+        .rule
+        .required_capture(status.id)
+        .ok_or(Error::Invalid)?;
+    source
+        .policy
+        .every_reading(scope, requirement)
+        .map_err(crate::readings::capture_problem)?;
+    if window.is_nil() || tail.version != measurements::VERSION {
         return Err(Problem::Gap.into());
     }
     Ok(Stream::Measurements {
+        window,
         source: scope.series.source.into(),
         generation: scope.series.generation.into(),
         device: scope.series.device.into(),
@@ -113,7 +96,7 @@ impl Input {
                 })
             }
             Self::Measurements(source) => Ok(Checkpoint {
-                stream: measurement(status, source.policy, source.tail)?,
+                stream: measurement(status, source)?,
                 position: Position(source.tail.position),
             }),
         }
@@ -207,7 +190,7 @@ fn fact(observation: measurements::Observation) -> Fact {
     }
 }
 
-fn replay_problem(error: ReplayError) -> Problem {
+pub(crate) fn replay_problem(error: ReplayError) -> Problem {
     match error {
         ReplayError::Read(measurements::ReadError::Forbidden) => Problem::Revoked,
         ReplayError::Read(measurements::ReadError::Absent) => Problem::Missing,
