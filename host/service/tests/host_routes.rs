@@ -274,7 +274,7 @@ async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_edit
 }
 
 #[tokio::test]
-async fn the_sign_in_return_keeps_one_canonical_project_bookmark_and_its_query() {
+async fn signing_back_in_keeps_the_exact_project_bookmark() {
     let database = database().await;
     member(&database.pool, &[]).await;
     let server = Server::start(host_routes(
@@ -282,6 +282,19 @@ async fn the_sign_in_return_keeps_one_canonical_project_bookmark_and_its_query()
         Path::new("no-web-build"),
     ))
     .await;
+    let session = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let signed_out = server
+        .client
+        .post(format!("{}/logout", server.origin))
+        .headers(session.clone())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+    let cookie = signed_out.headers()[header::SET_COOKIE].to_str().unwrap();
+    assert!(cookie.starts_with("prism3d_session=;"));
+    assert!(cookie.contains("Max-Age=0"));
+
     let bookmark = "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938f%66?from=saved+link&view=files%23notes";
     let response = server.get(&format!("/login/return{bookmark}")).await;
     assert_eq!(response.status(), StatusCode::SEE_OTHER);
@@ -294,7 +307,7 @@ async fn the_sign_in_return_keeps_one_canonical_project_bookmark_and_its_query()
     let signed_in = server
         .client
         .get(format!("{}{login}", server.origin))
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .headers(session)
         .send()
         .await
         .unwrap();
