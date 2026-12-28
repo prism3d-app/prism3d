@@ -1,0 +1,351 @@
+//! Durable decisions. In particular, progress and late results belong to an
+//! attempt, not just a plate ID that might also appear in the next run.
+
+use std::collections::HashSet;
+
+use chrono::{DateTime, TimeDelta, Utc};
+use prism3d_contracts::slicer_v1::{
+    Failure, Input, Maker, PlateId, Progress, Settings, Summary, Target,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+
+use crate::{Error, ports::Authority};
+
+/// Temporary copies expire from the end of a job, not from the upload.
+pub const RETENTION: TimeDelta = TimeDelta::hours(24);
+// Keep one submission and each result within a bounded in-memory transfer.
+pub(crate) const INPUT_BYTES: usize = 32 * 1024 * 1024;
+pub(crate) const OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+// Bound the worker's uninterrupted run of plates and the size of the status document.
+pub(crate) const PLATES: usize = 16;
+
+macro_rules! id {
+    ($name:ident, $doc:literal) => {
+        #[doc = $doc]
+        #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+        pub struct $name(pub Uuid);
+    };
+}
+
+id!(
+    JobId,
+    "One submission, reused only for an identical lost-reply retry."
+);
+id!(ProjectId, "An exact Library project.");
+id!(
+    RevisionId,
+    "An exact Library revision, never the head of a file."
+);
+id!(PrinterId, "A connected printer, only in the full release.");
+id!(
+    DraftId,
+    "The browser's private, persistent handle for a local file."
+);
+id!(
+    Attempt,
+    "A run generation. Old tabs cannot cancel a later retry."
+);
+
+/// File identity for re-opening a job and checking current access.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Source {
+    Device(DraftId),
+    Library {
+        project: ProjectId,
+        revision: RevisionId,
+    },
+}
+
+/// The browser cannot ask the server to run the browser engine.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Server {
+    BambuStudio,
+    PrusaSlicer,
+    OrcaSlicer,
+}
+
+impl Server {
+    pub(crate) fn default_for(maker: Maker) -> Self {
+        match maker {
+            Maker::BambuLab => Self::BambuStudio,
+            Maker::Prusa => Self::PrusaSlicer,
+            Maker::Other => Self::OrcaSlicer,
+        }
+    }
+
+    pub(crate) fn validate(self, settings: &Settings) -> Result<(), Error> {
+        let profiles = match (self, settings) {
+            (Self::BambuStudio, Settings::BambuStudio(p))
+            | (Self::PrusaSlicer, Settings::PrusaSlicer(p))
+            | (Self::OrcaSlicer, Settings::OrcaSlicer(p)) => p,
+            _ => return Err(Error::Invalid),
+        };
+        if profiles.filaments.is_empty()
+            || profiles.filaments.len() > 16
+            || [&profiles.printer, &profiles.process]
+                .into_iter()
+                .chain(&profiles.filaments)
+                .any(|value| !valid_name(value))
+        {
+            return Err(Error::Invalid);
+        }
+        Ok(())
+    }
+}
+
+// Names are catalog selectors, never paths or command lines.
+fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty() && name.len() <= 256 && !name.contains(char::is_control)
+}
+
+/// A connected target must match the authoritative Machines description.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Printer {
+    pub connected: Option<PrinterId>,
+    pub target: Target,
+}
+
+impl Printer {
+    pub(crate) fn validate(&self) -> Result<(), Error> {
+        valid_name(&self.target.model)
+            .then_some(())
+            .ok_or(Error::Invalid)
+    }
+}
+
+/// Metadata for an exact request. The selected engine must match the settings tag.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub id: JobId,
+    pub source: Source,
+    pub printer: Printer,
+    pub choice: Option<Server>,
+    pub settings: Settings,
+}
+
+/// Integrity evidence, not an access token.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Checksum(pub [u8; 32]);
+
+impl Checksum {
+    pub(crate) fn of(bytes: &[u8]) -> Self {
+        Self(Sha256::digest(bytes).into())
+    }
+}
+
+/// Encoding of the submitted whole plate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Encoding {
+    ThreeMf,
+    Stl,
+}
+
+impl Encoding {
+    pub(crate) fn input(self, bytes: Vec<u8>) -> Input {
+        match self {
+            Self::ThreeMf => Input::ThreeMf(bytes),
+            Self::Stl => Input::Stl(bytes),
+        }
+    }
+}
+
+/// One selected plate, not an entire multi-printer plan.
+pub struct Upload {
+    pub plate: PlateId,
+    pub encoding: Encoding,
+    pub bytes: Vec<u8>,
+}
+
+/// Summary and exact digest of one published file.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct ResultFile {
+    pub summary: Summary,
+    pub checksum: Checksum,
+}
+
+/// An edit invalidates the old input. A manual cancellation is retryable.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    Waiting,
+    Running(Progress),
+    Sliced(ResultFile),
+    Failed(Failure),
+    Cancelled,
+    Edited,
+}
+
+impl State {
+    pub(crate) fn pending(&self) -> bool {
+        matches!(self, Self::Waiting | Self::Running(_))
+    }
+}
+
+/// Durable status of one immutable plate input.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct PlateStatus {
+    pub id: PlateId,
+    pub encoding: Encoding,
+    pub checksum: Checksum,
+    pub restarted: bool,
+    pub state: State,
+}
+
+/// Job status is derived, so it cannot diverge from the individual plates.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Phase {
+    Waiting,
+    Running,
+    Sliced,
+    Mixed,
+    Failed,
+    Cancelled,
+}
+
+/// One submitter's private job. A retry never mutates the request.
+#[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct Job {
+    pub request: Request,
+    pub server: Server,
+    pub version: String,
+    pub attempt: Attempt,
+    pub submitted: DateTime<Utc>,
+    pub expires: Option<DateTime<Utc>>,
+    pub plates: Vec<PlateStatus>,
+}
+
+impl Job {
+    /// The progress screen can always inspect successful plates in a mixed run.
+    #[must_use]
+    pub fn phase(&self) -> Phase {
+        let mut sliced = 0;
+        let mut failed = 0;
+        let mut waiting = false;
+        for plate in &self.plates {
+            match plate.state {
+                State::Waiting => waiting = true,
+                State::Running(_) => return Phase::Running,
+                State::Sliced(_) => sliced += 1,
+                State::Failed(_) => failed += 1,
+                State::Cancelled | State::Edited => {}
+            }
+        }
+        if waiting {
+            Phase::Waiting
+        } else if sliced == self.plates.len() {
+            Phase::Sliced
+        } else if failed == self.plates.len() {
+            Phase::Failed
+        } else if sliced + failed == 0 {
+            Phase::Cancelled
+        } else {
+            Phase::Mixed
+        }
+    }
+
+    pub(crate) fn finish(&mut self, now: DateTime<Utc>) {
+        if self.expires.is_none() && !self.plates.iter().any(|p| p.state.pending()) {
+            self.expires = Some(now + RETENTION);
+        }
+    }
+
+    pub(crate) fn change(&mut self, command: Change, now: DateTime<Utc>) -> Result<(), Error> {
+        match command {
+            Change::Cancel => {
+                for plate in self.plates.iter_mut().filter(|p| p.state.pending()) {
+                    plate.state = State::Cancelled;
+                }
+            }
+            Change::Edit(id) => {
+                let plate = self.plate(id)?;
+                if !matches!(plate.state, State::Sliced(_)) {
+                    plate.state = State::Edited;
+                }
+            }
+            Change::Retry => {
+                if self.expires.is_none()
+                    || self.plates.iter().any(|plate| {
+                        matches!(
+                            plate.state,
+                            State::Failed(Failure::Unavailable(
+                                prism3d_contracts::slicer_v1::Unavailable::VersionChanged
+                            ))
+                        )
+                    })
+                {
+                    return Err(Error::Conflict);
+                }
+                for plate in self
+                    .plates
+                    .iter_mut()
+                    .filter(|p| matches!(p.state, State::Cancelled | State::Failed(_)))
+                {
+                    plate.state = State::Waiting;
+                    plate.restarted = false;
+                }
+                if !self.plates.iter().any(|p| p.state.pending()) {
+                    return Err(Error::Conflict);
+                }
+                self.expires = None;
+                self.attempt = Attempt(Uuid::new_v4());
+            }
+        }
+        self.finish(now);
+        Ok(())
+    }
+
+    pub(crate) fn plate(&mut self, id: PlateId) -> Result<&mut PlateStatus, Error> {
+        self.plates
+            .iter_mut()
+            .find(|p| p.id == id)
+            .ok_or(Error::Missing)
+    }
+}
+
+/// Commands always name the observed attempt.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Change {
+    Cancel,
+    Edit(PlateId),
+    Retry,
+}
+
+#[derive(Serialize, Deserialize)]
+pub(crate) struct Record {
+    pub authority: Authority,
+    pub job: Job,
+}
+
+pub(crate) fn describe(request: &Request, uploads: &[Upload]) -> Result<Vec<PlateStatus>, Error> {
+    request.printer.validate()?;
+    if !(1..=PLATES).contains(&uploads.len()) {
+        return Err(Error::Invalid);
+    }
+    let mut ids = HashSet::new();
+    let mut budget = INPUT_BYTES;
+    uploads
+        .iter()
+        .map(|upload| {
+            if !ids.insert(upload.plate) || upload.bytes.is_empty() {
+                return Err(Error::Invalid);
+            }
+            budget = budget.checked_sub(upload.bytes.len()).ok_or(Error::Limit)?;
+            Ok(PlateStatus {
+                id: upload.plate,
+                encoding: upload.encoding,
+                checksum: Checksum::of(&upload.bytes),
+                restarted: false,
+                state: State::Waiting,
+            })
+        })
+        .collect()
+}

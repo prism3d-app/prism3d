@@ -1350,7 +1350,7 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
-| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, test support and benchmark targets |
+| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer, test support and benchmark targets |
 
 Only the LLVM mappings and execution profiles travel to the coverage task, which combines the
 selected lanes' counters before exporting LCOV. [RWX](../../tools/ci/rwx_owners.py) runs all
