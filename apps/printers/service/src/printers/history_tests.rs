@@ -276,6 +276,7 @@ pub(super) fn status(job: Option<&str>, printed: Option<f64>, nozzle: f64) -> Pr
         job_name: job.map(|_| "benchy.gcode".to_string()),
         job_id: None,
         job_progress: None,
+        verified_printing: false,
         print_duration: printed,
         filament_flowed: false,
         remaining_seconds: None,

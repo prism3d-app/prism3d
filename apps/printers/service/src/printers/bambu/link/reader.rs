@@ -83,17 +83,32 @@ impl Reports {
             self.observation.mode == DeveloperMode::On,
             received,
         );
-        if let (Some(old), Some(next)) = (self.data.get_mut("print"), update.get("print"))
-            && changed_job(old, next)
-            && let Some(fields) = old.as_object_mut()
-        {
-            // Even pushall replies can omit fields. Never carry preparation
-            // evidence from a cancelled print into the next one.
-            for key in ["layer_num", "stg_cur", "stg"] {
-                fields.remove(key);
-            }
+        if let (Some(old), Some(next)) = (self.data.get_mut("print"), update.get("print")) {
+            retire_job_evidence(old, next);
         }
         report::merge(&mut self.data, update);
+    }
+}
+
+fn retire_job_evidence(old: &mut Value, next: &Value) {
+    let replace = changed_job(old, next);
+    let stale_progress = !report::verified_printing(&old["gcode_state"], &old["layer_num"])
+        && report::verified_printing(
+            next.get("gcode_state").unwrap_or(&old["gcode_state"]),
+            next.get("layer_num").unwrap_or(&old["layer_num"]),
+        );
+    let Some(fields) = old.as_object_mut() else {
+        return;
+    };
+    if stale_progress || replace {
+        fields.remove("mc_percent");
+    }
+    if replace {
+        // Even pushall replies can omit fields. The new print must supply
+        // its own preparation and fault evidence.
+        for key in ["layer_num", "stg_cur", "stg", "print_error", "hms"] {
+            fields.remove(key);
+        }
     }
 }
 
@@ -164,6 +179,46 @@ pub(super) async fn read(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entering_the_first_layer_needs_its_own_progress_and_a_replacement_needs_its_own_fault() {
+        let mut reports = Reports::default();
+        reports.keep(
+            serde_json::json!({"print": {
+                "gcode_state": "PREPARE", "subtask_id": "one", "layer_num": 0, "mc_percent": 88,
+                "print_error": 50364418
+            }}),
+            true,
+            None,
+            Instant::now(),
+        );
+        reports.keep(
+            serde_json::json!({"print": {"gcode_state": "RUNNING", "layer_num": 1}}),
+            false,
+            None,
+            Instant::now(),
+        );
+        let active = report::parse(&reports.data);
+        assert!(active.verified_printing);
+        assert_eq!(active.job_progress, None);
+        reports.keep(
+            serde_json::json!({"print": {"mc_percent": 30}}),
+            false,
+            None,
+            Instant::now(),
+        );
+        assert_eq!(report::parse(&reports.data).job_progress, Some(0.3));
+        reports.keep(
+            serde_json::json!({"print": {"subtask_id": "two", "gcode_state": "RUNNING"}}),
+            false,
+            None,
+            Instant::now(),
+        );
+        let successor = report::parse(&reports.data);
+        assert!(!successor.verified_printing);
+        assert_eq!(successor.job_progress, None);
+        assert!(successor.errors.is_empty());
+    }
 
     #[test]
     fn a_new_job_needs_its_own_layer_and_stage_even_if_the_previous_job_never_printed() {

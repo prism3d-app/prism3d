@@ -20,6 +20,7 @@ async fn select_destination(http: &Client, base: &str) {
     let selected = &configured["destinations"][0];
     let alerts = format!("{base}/api/printers/job-alerts");
     let mut policy = read_json(http, &alerts).await;
+    policy.as_object_mut().unwrap().remove("photo_destinations");
     policy["destinations"] = json!([{"id":selected["id"], "revision":selected["revision"]}]);
     policy["started"] = json!("S/{printer}");
     let reply = http.put(&alerts).json(&policy).send().await.unwrap();

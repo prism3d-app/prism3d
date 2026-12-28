@@ -211,6 +211,26 @@ impl Delivery {
 
 struct Port(Arc<Delivery>);
 
+impl prism3d_contracts::host::notification_attachments_v1::Attachments for Port {
+    fn photo_destinations<'a>(
+        &'a self,
+        _: &'a Grant,
+    ) -> prism3d_contracts::host::notifications_v1::Operation<'a, Vec<Destination>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn deliver_with_photo<'a>(
+        &'a self,
+        _: &'a Grant,
+        _: ActionId,
+        _: Destination,
+        _: &'a str,
+        _: prism3d_contracts::host::notification_attachments_v1::Photo<'a>,
+    ) -> prism3d_contracts::host::notifications_v1::Operation<'a, Receipt> {
+        panic!("power alerts never use the photo operation")
+    }
+}
+
 impl Notifications for Port {
     fn destinations<'a>(
         &'a self,

@@ -46,6 +46,7 @@ pub struct Sessions {
     history: History,
     plate_images: Pictures,
     finish_photos: Pictures,
+    alert_photos: super::job_alerts::photo::Photos,
     cameras: Option<Cameras>,
     photo_every: Duration,
     bambu_trust: BambuTrust,
@@ -74,6 +75,7 @@ impl Sessions {
             history: History::default(),
             plate_images: Pictures::announcing(nudges.clone()),
             finish_photos: Pictures::announcing(nudges.clone()),
+            alert_photos: Default::default(),
             cameras: None,
             photo_every: finish_photo::EVERY,
             bambu_trust: BambuTrust::default(),
@@ -166,6 +168,7 @@ impl Sessions {
     }
 
     fn end(&self, id: Uuid) {
+        self.alert_photos.forget(id);
         if let Some(handle) = self.tasks.lock().expect("printer sessions").remove(&id) {
             handle.task.abort();
         }
@@ -236,6 +239,7 @@ impl Sessions {
             plate_images: self.plate_images.clone(),
             fetched: Fetched::default(),
             finish_photos: self.finish_photos.clone(),
+            alert_photos: self.alert_photos.clone(),
             cameras: self.cameras.clone(),
             finish: Finish::new(self.photo_every),
             positions: Positions::default(),
@@ -274,6 +278,7 @@ struct Session {
     plate_images: Pictures,
     fetched: Fetched,
     finish_photos: Pictures,
+    alert_photos: super::job_alerts::photo::Photos,
     cameras: Option<Cameras>,
     finish: Finish,
     positions: Positions,
@@ -309,7 +314,11 @@ impl Session {
             previous_failure = failure;
             let update = polled.unwrap_or_else(|_| PrinterStatus::unavailable());
             // Retire the previous job's pictures before the new status can be read.
-            let finished = self.settle_photos(&update);
+            let photo_job = jobs.alert_photo_job(&update);
+            if photo_job.is_none() {
+                self.alert_photos.forget(self.id);
+            }
+            let finished = self.settle_photos(&update, photo_job);
             self.keep(queue.as_ref(), &update, observed_at).await;
             let pending = match store::record(&self.pool, &self.printer, &update).await {
                 // The printer was removed or pointed elsewhere while this poll ran, so this
@@ -321,6 +330,7 @@ impl Session {
                 }
                 Err(error) => {
                     tracing::warn!(printer = %self.id, %error, "printer status was not saved");
+                    self.alert_photos.forget(self.id);
                     self.positions.forget_report();
                     self.drying.interrupt();
                     self.finish.unsaved(finished.map(|(_, image)| image));
@@ -371,17 +381,6 @@ impl Session {
         tasks
             .get(&id)
             .is_some_and(|handle| handle.task.id() == task)
-    }
-
-    /// Removes this session's entry, unless a newer session for the printer already replaced it.
-    fn forget(&self) {
-        let mut tasks = self.tasks.lock().expect("printer sessions");
-        if Self::is_current(&tasks, self.id) {
-            tasks.remove(&self.id);
-            self.history.forget(self.id);
-            self.plate_images.forget(self.id);
-            self.finish_photos.forget(self.id);
-        }
     }
 }
 

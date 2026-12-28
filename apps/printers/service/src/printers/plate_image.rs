@@ -132,6 +132,7 @@ mod tests {
             job_name: name.map(str::to_string),
             job_id: None,
             job_progress: None,
+            verified_printing: false,
             print_duration: None,
             filament_flowed: false,
             remaining_seconds: None,

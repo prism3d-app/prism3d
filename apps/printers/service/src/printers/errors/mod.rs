@@ -297,6 +297,7 @@ mod tests {
             job_name: None,
             job_id: None,
             job_progress: None,
+            verified_printing: false,
             print_duration: None,
             filament_flowed: false,
             remaining_seconds: None,

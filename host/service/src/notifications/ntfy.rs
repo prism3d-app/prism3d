@@ -52,6 +52,10 @@ impl Ntfy {
         (valid_origin(raw, &url) && self.single_topic() && token_ok).then_some(url)
     }
 
+    pub(super) fn accepts_photo(&self) -> bool {
+        self.endpoint().is_some_and(|url| supports_upload(&url))
+    }
+
     fn single_topic(&self) -> bool {
         // ntfy topic grammar; reserve its non-topic endpoints.
         let topic = &self.topic;

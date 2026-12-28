@@ -12,6 +12,18 @@ use crate::printers::store::{self, Connection};
 use crate::printers::usage::OccupancyStamps;
 
 impl Session {
+    /// Removes this session's entry, unless a newer session already replaced it.
+    pub(super) fn forget(&self) {
+        let mut tasks = self.tasks.lock().expect("printer sessions");
+        if Self::is_current(&tasks, self.id) {
+            tasks.remove(&self.id);
+            self.history.forget(self.id);
+            self.plate_images.forget(self.id);
+            self.finish_photos.forget(self.id);
+            self.alert_photos.forget(self.id);
+        }
+    }
+
     /// Use the same observation time as the job journal. A replaced session
     /// must not create a channel or submit a late poll after a binding edit.
     pub(super) async fn keep(
@@ -58,7 +70,18 @@ impl Session {
                 return None;
             }
             let stamps = self.record_materials(update, observed_at).await;
-            self.track(jobs, update, &stamps).await;
+            if self.track(jobs, update, &stamps).await
+                && let Some(job) = jobs.alert_photo_job(update)
+            {
+                self.alert_photos.observe(
+                    self.id,
+                    job,
+                    observed_at,
+                    finished.as_ref().map(|(_, candidate)| candidate),
+                );
+            } else {
+                self.alert_photos.forget(self.id);
+            }
             if let Some((job, candidate)) = finished
                 && store::still_current(&self.pool, self.id, candidate.revision).await
             {
@@ -68,7 +91,12 @@ impl Session {
         self.fetch_plate_image(update, inbox).await
     }
 
-    async fn track(&self, jobs: &mut Jobs, update: &PrinterStatus, stamps: &OccupancyStamps) {
+    async fn track(
+        &self,
+        jobs: &mut Jobs,
+        update: &PrinterStatus,
+        stamps: &OccupancyStamps,
+    ) -> bool {
         let accepted = match jobs
             .observe_with_occupancy(&self.pool, update, stamps)
             .await
@@ -76,7 +104,7 @@ impl Session {
             Ok(active) => active,
             Err(error) => {
                 tracing::warn!(printer = %self.id, %error, "printer job was not recorded");
-                return;
+                return false;
             }
         };
         if let Some(job) = accepted
@@ -97,10 +125,15 @@ impl Session {
                 calibration,
             );
         }
+        true
     }
 }
 
 impl Sessions {
+    pub(in crate::printers) fn alert_photos(&self) -> crate::printers::job_alerts::photo::Photos {
+        self.alert_photos.clone()
+    }
+
     /// Select Observations instead of the installed Machines sample store.
     /// The release must bind the pair before initializing this registry.
     #[must_use]
