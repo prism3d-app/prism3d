@@ -1,3 +1,4 @@
+export type { ClipPlane, ViewAppearance } from "./appearance";
 export { type Camera, type Insets, type Sight, type StandardView, sightOf, VIEWS } from "./camera";
 export type { ViewportBox, ViewportClick, ViewportPoint } from "./events";
 export {

@@ -3,6 +3,7 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, type ReactiveController } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import type { CadEditor } from "./editor";
+import type { CadInspection } from "./inspection";
 import "./viewport.css";
 
 /** Keeps editor placement and the open design's draw snapshots out of the shared viewer. */
@@ -14,8 +15,15 @@ export class CadViewport implements ReactiveController {
   #failed = false;
   #hasFit = false;
 
-  constructor(private readonly host: CadEditor) {
+  constructor(
+    private readonly host: CadEditor,
+    private readonly inspection: CadInspection,
+  ) {
     host.addController(this);
+  }
+
+  get view() {
+    return this.#view;
   }
 
   hostUpdated() {
@@ -47,8 +55,12 @@ export class CadViewport implements ReactiveController {
         this.#view.label = "3D model";
         this.#view.boxSelection = true;
         this.#view.partContext = true;
+        this.#view.tools = this.inspection.tools;
         const region = this.host.querySelector(".cad-editor-view");
-        this.#observer = new ResizeObserver(() => this.#insets());
+        this.#observer = new ResizeObserver(() => {
+          this.#insets();
+          this.inspection.reframe();
+        });
         if (region) this.#observer.observe(region);
         this.host.requestUpdate();
       },
@@ -71,6 +83,7 @@ export class CadViewport implements ReactiveController {
   #update(view: ViewportView, design: OpenDesign) {
     this.#insets();
     view.bodies = design.drawing.bodies;
+    view.appearance = this.inspection.appearance;
     if (this.#hasFit || !view.bodies.length) return;
     this.#hasFit = true;
     // Fit once for a newly opened design, not again on a rebuild, undo, or progress update.

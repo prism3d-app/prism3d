@@ -72,6 +72,7 @@ export class Scene {
   readonly #boxes = new WeakMap<Geometry, Bounds>();
   #visible: readonly DrawBody[] = [];
   #retained: ReadonlySet<Geometry> = new Set();
+  #tintable: ReadonlySet<Geometry> = new Set();
   #bounds: Bounds | null = null;
 
   get visible() {
@@ -84,6 +85,10 @@ export class Scene {
 
   get retained() {
     return this.#retained;
+  }
+
+  get tintable() {
+    return this.#tintable;
   }
 
   replace(bodies: readonly ViewBody[]): SceneResult {
@@ -107,6 +112,7 @@ export class Scene {
     }
     this.#visible = visible;
     this.#retained = new Set(bodies.map(({ geometry }) => geometry));
+    this.#tintable = new Set(visible.flatMap(({ geometry, transform }) => (transform ? [] : [geometry])));
     this.#bounds = bounds;
     return "ready";
   }

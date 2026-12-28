@@ -1,6 +1,8 @@
+import { NO_SECTION, SECTION_GLSL, type Section, sectionAt, type ViewAppearance } from "./appearance";
 import { type Camera, projection } from "./camera";
-import type { Geometry, Marks, Tint, Vector } from "./geometry";
+import { type Marks, subtract, type Tint, type Vector } from "./geometry";
 import { pipeline } from "./gpu";
+import { Meshes } from "./meshes";
 import type { DrawBody, Scene } from "./scene";
 import { type Strokes, startStrokes } from "./strokes";
 
@@ -22,6 +24,7 @@ uniform bool unlit;
 uniform float opacity;
 in vec3 position;
 out vec4 pixel;
+${SECTION_GLSL}
 void main() {
   // The supplied draw data needs no normals or app-specific tessellation metadata.
   float light = 1.0;
@@ -29,44 +32,19 @@ void main() {
     vec3 normal = normalize(cross(dFdx(position), dFdy(position)));
     light = 0.64 + 0.36 * max(0.0, dot(normal, normalize(vec3(0.3, -0.6, 1.0))));
   }
-  pixel = vec4(color * light, opacity);
+  if (sectionDistance(position) > 0.0) discard;
+  pixel = vec4(color * light * opacity, opacity);
 }`;
 
 const BODY: Vector = [1, 0.58, 0.26];
 const HIGHLIGHT: Vector = [0.37, 0.83, 1];
+const CUT: Vector = [0.14, 0.16, 0.18];
+const SEE_THROUGH_OPACITY = 0.22;
+const ZERO: Vector = [0, 0, 0];
 const PLAIN = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 
-interface DrawBuffer {
-  readonly array: WebGLVertexArrayObject;
-  readonly points: WebGLBuffer;
-  readonly indices: WebGLBuffer | null;
-  readonly count: number;
-}
-
-function upload(gl: WebGL2RenderingContext, { points, triangles }: Geometry): DrawBuffer | null {
-  const array = gl.createVertexArray();
-  const vertex = gl.createBuffer();
-  const indices = triangles ? gl.createBuffer() : null;
-  if (!array || !vertex || (triangles && !indices)) {
-    gl.deleteVertexArray(array);
-    gl.deleteBuffer(vertex);
-    gl.deleteBuffer(indices);
-    return null;
-  }
-  gl.bindVertexArray(array);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vertex);
-  gl.bufferData(gl.ARRAY_BUFFER, points, gl.STATIC_DRAW);
-  gl.enableVertexAttribArray(0);
-  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
-  if (triangles) {
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, indices);
-    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, triangles, gl.STATIC_DRAW);
-  }
-  return { array, points: vertex, indices, count: triangles?.length ?? points.length / 3 };
-}
-
 export function startRenderer(canvas: HTMLCanvasElement) {
-  const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
+  const gl = canvas.getContext("webgl2", { antialias: true, alpha: true, premultipliedAlpha: true });
   if (!gl) return null;
   const program = pipeline(gl, VERTEX, FRAGMENT);
   const strokes = program && startStrokes(gl);
@@ -75,13 +53,8 @@ export function startRenderer(canvas: HTMLCanvasElement) {
 }
 
 export class Renderer {
-  readonly #buffers = new Map<Geometry, DrawBuffer>();
-  readonly #clip;
-  readonly #model;
-  readonly #origin;
-  readonly #color;
-  readonly #unlit;
-  readonly #opacity;
+  readonly #meshes;
+  readonly #at;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -91,95 +64,133 @@ export class Renderer {
     gl.enable(gl.DEPTH_TEST);
     // A tint lies exactly where the triangles it covers are.
     gl.depthFunc(gl.LEQUAL);
-    // The canvas stays as solid as the body under the tint.
-    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
-    this.#clip = gl.getUniformLocation(program, "clip");
-    this.#model = gl.getUniformLocation(program, "model");
-    this.#origin = gl.getUniformLocation(program, "origin");
-    this.#color = gl.getUniformLocation(program, "color");
-    this.#unlit = gl.getUniformLocation(program, "unlit");
-    this.#opacity = gl.getUniformLocation(program, "opacity");
+    this.#meshes = new Meshes(gl);
+    const at = (name: string) => gl.getUniformLocation(program, name);
+    this.#at = {
+      clip: at("clip"),
+      section: at("section"),
+      model: at("model"),
+      origin: at("origin"),
+      color: at("color"),
+      unlit: at("unlit"),
+      opacity: at("opacity"),
+    };
   }
 
-  #release({ array, points, indices }: DrawBuffer) {
-    this.gl.deleteVertexArray(array);
-    this.gl.deleteBuffer(points);
-    this.gl.deleteBuffer(indices);
+  #material(matrix: Float32Array, origin: Vector, color: Vector, unlit: boolean) {
+    const { gl } = this;
+    const at = this.#at;
+    gl.uniformMatrix3fv(at.model, false, matrix);
+    gl.uniform3f(at.origin, ...origin);
+    gl.uniform3f(at.color, ...color);
+    gl.uniform1i(at.unlit, unlit ? 1 : 0);
   }
 
   #draw(body: DrawBody, target: Vector) {
     const { gl } = this;
-    const buffer = this.#buffers.get(body.geometry);
+    const buffer = this.#meshes.get(body.geometry);
     if (!buffer) return;
-    const origin = body.transform?.[3] ?? [0, 0, 0];
-    const [r, g, b] = body.highlighted ? HIGHLIGHT : (body.color ?? BODY);
-    gl.uniformMatrix3fv(this.#model, false, body.matrix);
-    gl.uniform3f(this.#origin, origin[0] - target[0], origin[1] - target[1], origin[2] - target[2]);
-    gl.uniform3f(this.#color, r, g, b);
-    gl.uniform1i(this.#unlit, body.geometry.lines ? 1 : 0);
+    const color = body.highlighted ? HIGHLIGHT : (body.color ?? BODY);
+    this.#material(body.matrix, subtract(body.transform?.[3] ?? ZERO, target), color, !!body.geometry.lines);
     gl.bindVertexArray(buffer.array);
     if (buffer.indices) gl.drawElements(gl.TRIANGLES, buffer.count, gl.UNSIGNED_INT, 0);
     else gl.drawArrays(body.geometry.lines ? gl.LINES : gl.TRIANGLES, 0, buffer.count);
   }
 
-  #tint({ geometry, first, count, color: [r, g, b], opacity }: Tint, [x, y, z]: Vector) {
+  #tint({ geometry, first, count, color, opacity }: Tint, target: Vector) {
     const { gl } = this;
-    const buffer = this.#buffers.get(geometry);
+    const buffer = this.#meshes.get(geometry);
     if (!buffer?.indices) return;
-    gl.uniformMatrix3fv(this.#model, false, PLAIN);
-    gl.uniform3f(this.#origin, -x, -y, -z);
-    gl.uniform3f(this.#color, r, g, b);
-    gl.uniform1i(this.#unlit, 1);
-    gl.uniform1f(this.#opacity, opacity);
+    this.#material(PLAIN, subtract(ZERO, target), color, true);
+    gl.uniform1f(this.#at.opacity, opacity);
     gl.bindVertexArray(buffer.array);
     gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, first * 3 * Uint32Array.BYTES_PER_ELEMENT);
   }
 
-  #tints(tints: readonly Tint[], target: Vector) {
-    if (!tints.length) return;
-    this.gl.enable(this.gl.BLEND);
-    for (const tint of tints) this.#tint(tint, target);
-    this.gl.disable(this.gl.BLEND);
+  #tints(scene: Scene, tints: readonly Tint[], target: Vector) {
+    for (const tint of tints) {
+      if (scene.tintable.has(tint.geometry)) this.#tint(tint, target);
+    }
   }
 
-  update(scene: Scene, marks: Marks) {
-    for (const [geometry, buffer] of this.#buffers) {
-      if (scene.retained.has(geometry)) continue;
-      this.#release(buffer);
-      this.#buffers.delete(geometry);
+  #caps(target: Vector) {
+    const { gl } = this;
+    if (!this.#meshes.caps.size) return;
+    gl.uniform4f(this.#at.section, ...NO_SECTION);
+    gl.uniform1f(this.#at.opacity, 1);
+    this.#material(PLAIN, subtract(ZERO, target), CUT, true);
+    for (const geometry of this.#meshes.caps) {
+      const buffer = this.#meshes.get(geometry);
+      if (!buffer) continue;
+      gl.bindVertexArray(buffer.array);
+      gl.drawElements(gl.TRIANGLES, buffer.count, gl.UNSIGNED_INT, 0);
     }
-    let uploaded = this.strokes.update(marks.strokes);
-    if (uploaded === null) return false;
-    for (const { geometry } of scene.visible) {
-      if (this.#buffers.has(geometry)) continue;
-      const buffer = upload(this.gl, geometry);
-      if (!buffer) return false;
-      this.#buffers.set(geometry, buffer);
-      uploaded = true;
+  }
+
+  #solid(scene: Scene, marks: Marks, target: Vector, section: Section) {
+    const { gl } = this;
+    gl.uniform4f(this.#at.section, ...section);
+    gl.uniform1f(this.#at.opacity, 1);
+    for (const body of scene.visible) this.#draw(body, target);
+    if (marks.tints.length) {
+      // The canvas stays as solid as the body under the tint.
+      gl.blendFuncSeparate(gl.ONE, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
+      gl.enable(gl.BLEND);
+      this.#tints(scene, marks.tints, target);
+      gl.disable(gl.BLEND);
     }
+    this.#caps(target);
+  }
+
+  #seeThrough(scene: Scene, marks: Marks, target: Vector, section: Section) {
+    const { gl } = this;
+    this.#caps(target);
+    gl.uniform4f(this.#at.section, ...section);
+    gl.uniform1f(this.#at.opacity, SEE_THROUGH_OPACITY);
+    // Both sides are drawn. Test against opaque caps only (caps win ties), so near faces cannot hide far ones.
+    gl.depthFunc(gl.LESS);
+    gl.depthMask(false);
+    // Screen the premultiplied RGB: 1 - (1 - drawn) * (1 - incoming).
+    // Like accumulated opacity, it is order-independent, even for intersecting bodies.
+    gl.blendFuncSeparate(gl.ONE_MINUS_DST_COLOR, gl.ONE, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.BLEND);
+    for (const body of scene.visible) if (!body.geometry.lines) this.#draw(body, target);
+    this.#tints(scene, marks.tints, target);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    gl.depthFunc(gl.LEQUAL);
+    // With no depth writes from transparent faces, lines and mark strokes remain visible.
+    gl.uniform1f(this.#at.opacity, 1);
+    for (const body of scene.visible) if (body.geometry.lines) this.#draw(body, target);
+  }
+
+  update(scene: Scene, marks: Marks, caps: ViewAppearance["caps"]) {
+    const strokes = this.strokes.update(marks.strokes);
+    if (strokes === null) return false;
+    const meshes = this.#meshes.update(scene, caps);
+    if (meshes === null) return false;
     // Check allocation errors only on upload; getError can synchronize with the GPU.
-    return !uploaded || this.gl.getError() === this.gl.NO_ERROR;
+    return (!strokes && !meshes) || this.gl.getError() === this.gl.NO_ERROR;
   }
 
-  draw(scene: Scene, marks: Marks, camera: Camera, width: number, height: number) {
+  draw(scene: Scene, marks: Marks, appearance: ViewAppearance, camera: Camera, width: number, height: number) {
     const { gl } = this;
     const { canvas } = gl;
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     const { target, scale } = camera;
-    const clip = projection(camera, [width, height], scene.bounds);
+    const clip = projection(camera, [width, height], scene.bounds, this.#meshes.capBounds);
+    const section = sectionAt(appearance.clip, target);
     gl.useProgram(this.program);
-    gl.uniformMatrix4fv(this.#clip, false, clip);
-    gl.uniform1f(this.#opacity, 1);
-    for (const body of scene.visible) this.#draw(body, target);
-    this.#tints(marks.tints, target);
-    this.strokes.draw(marks.strokes, { clip, target, width, height, scale });
+    gl.uniformMatrix4fv(this.#at.clip, false, clip);
+    if (appearance.seeThrough) this.#seeThrough(scene, marks, target, section);
+    else this.#solid(scene, marks, target, section);
+    this.strokes.draw(marks.strokes, { clip, section, target, width, height, scale });
     gl.bindVertexArray(null);
   }
 
   dispose() {
-    for (const buffer of this.#buffers.values()) this.#release(buffer);
-    this.#buffers.clear();
+    this.#meshes.dispose();
     this.strokes.dispose();
     this.gl.deleteProgram(this.program);
   }

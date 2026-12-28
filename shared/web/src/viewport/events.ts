@@ -1,3 +1,5 @@
+import type { Camera } from "./camera";
+
 /** Where a pointer is, in CSS pixels from the left and top of the canvas. */
 export interface ViewportPoint {
   readonly x: number;
@@ -21,6 +23,8 @@ export interface ViewportBox {
 
 declare global {
   interface HTMLElementEventMap {
+    /** The current camera after navigation or fitting, also sent on mount. */
+    "viewport-camera": CustomEvent<Camera>;
     /** True while the camera moves. */
     "viewport-motion": CustomEvent<boolean>;
     "viewport-point": CustomEvent<ViewportPoint | undefined>;

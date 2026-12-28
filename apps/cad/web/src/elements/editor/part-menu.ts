@@ -2,6 +2,7 @@ import { html, nothing, type ReactiveController } from "lit";
 import type { DrawStore } from "../../open/drawing";
 import { type Model, type Picked, wholeBody } from "../../select/parts";
 import type { CadEditor } from "./editor";
+import type { CadInspection } from "./inspection";
 import { selectionNames } from "./selected";
 import "./part-menu.css";
 
@@ -34,7 +35,10 @@ export class PartMenu implements ReactiveController {
   #open: OpenMenu | undefined;
   #needsFocus = false;
 
-  constructor(private readonly host: CadEditor) {
+  constructor(
+    private readonly host: CadEditor,
+    private readonly inspection: CadInspection,
+  ) {
     host.addController(this);
   }
 
@@ -159,6 +163,7 @@ export class PartMenu implements ReactiveController {
       }
       ${this.#action("Hide", (drawing) => drawing.setHidden(body, true))}
       ${this.#action("Show only this", (drawing) => drawing.showOnly(body))}
+      ${this.inspection.canStartAt(hits[0]) ? this.#action("Section here", () => this.inspection.startAt(hits[0])) : nothing}
       ${
         choices.length
           ? html`<div class="cad-editor-menu-line" role="separator"></div>

@@ -1,3 +1,4 @@
+import { NO_APPEARANCE, type ViewAppearance } from "./appearance";
 import {
   type Camera,
   fit,
@@ -44,6 +45,7 @@ export class Viewport {
   #renderer: Renderer | null = null;
   #camera = HOME;
   #marks = NO_MARKS;
+  #appearance = NO_APPEARANCE;
   #insets: Insets | (() => Insets) = {};
   #frame: number | undefined;
   #needsUpload = true;
@@ -118,6 +120,13 @@ export class Viewport {
     this.#schedule();
   }
 
+  setAppearance(appearance: ViewAppearance) {
+    if (appearance === this.#appearance) return;
+    if (appearance.caps !== this.#appearance.caps) this.#needsUpload = true;
+    this.#appearance = appearance;
+    this.#schedule();
+  }
+
   setView(view: StandardView) {
     this.#move(standardView(this.#camera, view));
   }
@@ -177,14 +186,14 @@ export class Viewport {
     this.#pendingFit?.();
     if (!this.#renderer) return;
     sizeBuffer(canvas, width, height);
-    if (this.#needsUpload && !this.#renderer.update(this.#scene, this.#marks)) {
+    if (this.#needsUpload && !this.#renderer.update(this.#scene, this.#marks, this.#appearance.caps)) {
       this.#renderer.dispose();
       this.#renderer = null;
       this.events.status?.("unavailable");
       return;
     }
     this.#needsUpload = false;
-    this.#renderer.draw(this.#scene, this.#marks, this.#camera, width, height);
+    this.#renderer.draw(this.#scene, this.#marks, this.#appearance, this.#camera, width, height);
   };
 
   dispose() {
@@ -196,6 +205,7 @@ export class Viewport {
     this.#renderer = null;
     this.#scene.replace([]);
     this.#marks = NO_MARKS;
+    this.#appearance = NO_APPEARANCE;
     this.#pendingFit = undefined;
   }
 }

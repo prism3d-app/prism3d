@@ -1,4 +1,5 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
+import { NO_APPEARANCE, type ViewAppearance } from "./appearance";
 import { type Camera, HOME, type Insets, type StandardView } from "./camera";
 import { viewportInputEvents } from "./events";
 import { type Bounds, type Marks, NO_MARKS, type ViewBody } from "./geometry";
@@ -6,12 +7,14 @@ import { icon } from "./icons";
 import type { DragMode } from "./input";
 import type { SceneResult } from "./scene";
 import { type RenderStatus, Viewport } from "./viewport";
-import { compass, viewButtons, viewControlsHelp } from "./views";
+import { compass, viewControlsHelp, viewOptions } from "./views";
 
 export class ViewportView extends LitElement {
   static override properties = {
     bodies: { attribute: false },
     marks: { attribute: false },
+    appearance: { attribute: false },
+    tools: { attribute: false },
     insets: { attribute: false },
     fitBounds: { attribute: false },
     boxSelection: { type: Boolean, attribute: "box-selection" },
@@ -21,6 +24,9 @@ export class ViewportView extends LitElement {
 
   declare bodies: readonly ViewBody[];
   declare marks: Marks;
+  declare appearance: ViewAppearance;
+  /** App-owned controls beside Views. The owner keeps their behavior and accessible labels. */
+  declare tools: HTMLElement | undefined;
   declare insets: Insets;
   declare fitBounds: Bounds | undefined;
   declare boxSelection: boolean;
@@ -38,6 +44,7 @@ export class ViewportView extends LitElement {
     super();
     this.bodies = [];
     this.marks = NO_MARKS;
+    this.appearance = NO_APPEARANCE;
     this.insets = {};
     this.boxSelection = false;
     this.partContext = false;
@@ -73,6 +80,7 @@ export class ViewportView extends LitElement {
       camera: (camera) => {
         this.#camera = camera;
         this.requestUpdate();
+        this.dispatchEvent(new CustomEvent("viewport-camera", { bubbles: true, composed: true, detail: camera }));
       },
       status: (status) => {
         this.#status = status;
@@ -88,6 +96,7 @@ export class ViewportView extends LitElement {
       this.requestUpdate();
     }
     if (mounting || changed.has("marks")) this.#view.setMarks(this.marks);
+    if (mounting || changed.has("appearance")) this.#view.setAppearance(this.appearance);
     if (mounting) {
       this.#view.setDragMode(this.#mode);
       this.#view.reset();
@@ -225,14 +234,9 @@ export class ViewportView extends LitElement {
         <div class="viewport-view-chooser" @focusout=${this.#viewBlur} @keydown=${this.#viewKey}>
           <button type="button" class="chip viewport-view-views-button" aria-expanded=${this.#views}
             @click=${() => (this.#views ? this.#closeViews(true) : this.#openViews())}>Views</button>
-          ${
-            this.#views
-              ? html`<div class="viewport-view-options" role="group" aria-label="Standard views">
-              ${viewButtons(this.#camera, this.#choose)}
-            </div>`
-              : nothing
-          }
+          ${this.#views ? viewOptions(this.#camera, this.#choose) : nothing}
         </div>
+        ${this.tools ? html`<div class="viewport-view-tools">${this.tools}</div>` : nothing}
       </div>
       ${viewControlsHelp()}`;
   }
