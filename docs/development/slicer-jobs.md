@@ -3,8 +3,8 @@
 [`slicer-service`](../../apps/slicer/service/src/lib.rs) runs inside the
 [Projects program](../../apps/projects/service/src/slicing.rs) in both
 Workspace and the bundle. No production slicer ships yet. The controlled
-engines live only in tests. Until the Machines check is wired, a connected
-printer ID is refused rather than treated as a model-only target.
+engines live only in tests. [Connected selections](#connected-selections)
+are checked independently of engine availability.
 Run `cargo test --locked -p slicer-service` with Docker available for
 disposable PostgreSQL. The same suite runs against local SQLite files. On Linux
 install `libseccomp-dev` and `pkg-config` before building. The isolation tests
@@ -84,6 +84,32 @@ in a Home Assistant app until the app supplies a trusted identity for each
 request, storage for private jobs, background execution after disconnects,
 and the same kernel, scratch and memory guarantees. No background session or
 Home Assistant token belongs in the launcher.
+
+## Connected selections
+
+Omit `connected` for a model-only slice. In the Workshop, a selection like
+`{"connected":"f06c8d7b-f657-4db0-a476-1558771070e2","target":{"maker":"other","model":"snapmaker-u1","nozzle_microns":600}}`
+uses the shared printer UUID and exact Machines catalog **ID**, not the
+printer's display name. The maker is `bambu_lab`, `prusa` or `other`.
+An offline printer is still visible. An addressless history row, an unknown
+or generic model without a verified maker and a personal-only Prusa Connect
+binding are not eligible. A linked printer uses its shared local identity.
+
+After Host admission, Projects sends only the UUID, maker and model to the
+[private Machines check](../../apps/printers/service/src/printers/slice_target.rs).
+It compares the saved shared fleet entry, not a live reading or a print grant.
+The selected nozzle stays in the job; a reported mismatch never denies slicing.
+No printer, credentials, cookie or plate bytes are needed for the check.
+Only a `204` admits the selection. Slicer returns `404 not_found` for missing
+or hidden entries, `422 invalid` for a mismatch and `503 dependency` if it
+cannot verify the target (including standalone). Never silently remove the ID.
+
+Check on preference reads and Admin changes, availability, before accepting
+plate bytes, again after upload and on explicit retry. Check ownership before
+retrying a stored target. A later loss of visibility does not cancel accepted
+work or prevent its owner from viewing, cancelling, downloading or saving it
+with the usual source and destination checks. Neither the worker nor a
+model-only request needs Machines. See [package wiring](../../deploy/alpha/deployment.md#server-slicing-requirements).
 
 ## Isolating a command-line tool
 

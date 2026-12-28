@@ -47,6 +47,7 @@ pub(super) struct Setup {
     registry: Arc<LocalRegistry>,
     initial: LocationId,
     selection: Selection,
+    machines: Option<PathBuf>,
 }
 
 enum Selection {
@@ -121,11 +122,12 @@ impl Setup {
             registry,
             initial,
             selection: Selection::from_environment(root),
+            machines: std::env::var_os("PRISM3D_SLICE_TARGET_DIR").map(PathBuf::from),
         }
     }
 
     pub fn mount(
-        self,
+        mut self,
         router: Router,
         library: SliceLibrary,
         engines: Engines,
@@ -143,16 +145,17 @@ impl Setup {
             .route(ROOT, any(dispatch))
             .route("/api/slicer/{*path}", any(dispatch))
             .with_state(guard);
+        let access = Arc::new(Workspace {
+            library,
+            audience,
+            machines: self.machines.take(),
+        });
         let task = match &self.selection {
             Selection::Unavailable(reason) => {
                 status.send_replace(Service::Down(reason));
                 None
             }
-            _ => Some(tokio::spawn(self.supervise(
-                Arc::new(Workspace { library, audience }),
-                engines,
-                status,
-            ))),
+            _ => Some(tokio::spawn(self.supervise(access, engines, status))),
         };
         (router.merge(routes), task)
     }

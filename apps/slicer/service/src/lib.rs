@@ -302,12 +302,14 @@ impl Jobs {
     ) -> Result<(Hold, Request), Error> {
         let record = self.current(id).await?;
         let request = &record.job.request;
-        let hold = if retry {
-            self.admit(caller, request).await?
-        } else {
-            self.hold(caller, Scope::File(request.source)).await?
-        };
+        // A target refusal or outage must not reveal someone else's job.
+        let mut hold = self.hold(caller, Scope::File(request.source)).await?;
         hold.verify(record.owner)?;
+        if retry {
+            drop(hold);
+            hold = self.admit(caller, request).await?;
+            hold.verify(record.owner)?;
+        }
         Ok((hold, record.job.request))
     }
 

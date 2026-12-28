@@ -27,6 +27,16 @@ temporary area reports `unavailable` with a reason. Neither case prevents
 Library startup. Disable the module with `PRISM3D_SLICER=disabled` in Compose
 or `projects.slicer=false` in Helm.
 
+In full Prism3D, Machines checks connected printer selections over
+`targets.sock` in `PRISM3D_SLICE_TARGET_DIR` (`/run/slice-targets`).
+Keep this private directory at mode `0700`, writable only by `prism3d`,
+mounted read-only in `projects` and absent from the proxy. This is separate
+from the opposite-direction staging mount and works without Print queue.
+If verification fails, check both mounts and the Workshop log, then retry.
+The listener retries a failed bind every five seconds. After removing a
+running socket, restart `prism3d` to recreate it. Standalone Workspace
+omits the mount and setting. Model-only requests need neither.
+
 The following requirements apply only to server slicing, not Library,
 the rest of Workspace or browser slicing.
 

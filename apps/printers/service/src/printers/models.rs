@@ -28,6 +28,15 @@ impl Model {
     pub(super) fn is_snapmaker_u1(&self) -> bool {
         self.id == "snapmaker-u1"
     }
+
+    pub(super) fn maker(&self) -> Option<prism3d_contracts::slicer_v2::Maker> {
+        use prism3d_contracts::slicer_v2::Maker;
+        self.brand.map(|brand| match brand {
+            BAMBU_LAB => Maker::BambuLab,
+            PRUSA => Maker::Prusa,
+            _ => Maker::Other,
+        })
+    }
 }
 
 pub const OTHER: &str = "other-moonraker";

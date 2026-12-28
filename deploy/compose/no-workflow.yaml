@@ -26,6 +26,7 @@ services:
       - prism3d_database:/var/lib/prism3d/database
       - prism3d_settings:/var/lib/prism3d/settings
       - workshop_ingress:/run/prism3d/ingress
+      - slice_targets:/run/slice-targets
   projects:
     environment:
       # An explicit empty value overrides the directory even when this overlay
@@ -34,6 +35,7 @@ services:
     volumes: !override
       - projects_storage:/var/lib/project-storage
       - project_search_socket:/run/project-search:ro
+      - slice_targets:/run/slice-targets:ro
 volumes:
   project_staging: !reset null
   production_data: !reset null
