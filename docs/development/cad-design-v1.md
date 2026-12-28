@@ -47,10 +47,10 @@ A result that cannot be read is left out and the design still opens, because the
 
 A design that is not in Library is kept in IndexedDB as the same `.cad` file, with the profile that made it. [`drafts/`](../../apps/cad/web/src/drafts/drafts.ts) stores and lists them.
 
-- The worker writes it, not the page: first the design as soon as it changes, then again with its shapes once they are built. A design that was never changed is not written.
-- Closing a design lets its worker finish the last write, for at most 10 seconds.
+- The worker writes it, not the page: first the design as soon as it changes, with the last good shapes, then again with its own once they are built. A design that was never changed is not written.
+- **Open…** waits for the last write, for at most 10 seconds, and asks before it closes a design that could not be kept. When something else closes the design, such as signing out, its worker still gets that time.
 - A write replaces only what the same open design wrote, or what it was opened from. Otherwise another tab has changed it, and both are kept.
-- When a write fails, the editor says so. Closing the design or the tab then asks first.
+- The tab asks before it closes from the moment something changes until that change is kept. When a write fails, the editor says so until a later write works.
 
 ### Reading a shape without rebuilding
 

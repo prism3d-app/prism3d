@@ -12,6 +12,9 @@ import "./page.css";
 /** A file and where it is from, or why there is none. */
 type Read = (Origin & { readonly file: Blob }) | NonNullable<FileStatus["reason"]>;
 
+/** An unsaved design already has the name of a design, and any other file ends in `.cad`. */
+const titleOf = ({ name, isDraft }: FileStatus) => (isDraft ? name : name.replace(/(?<=.)\.cad$/i, ""));
+
 const isDesign = (session: OpenSession): session is OpenDesign => session instanceof OpenDesign;
 
 /**
@@ -123,11 +126,7 @@ export class CadPage extends LitElement {
     if (!isAllowed()) return tell(undefined);
     if (typeof given === "string") return tell({ ...status, reason: given });
     const { file, ...origin } = given;
-    const design = new OpenDesign(
-      status.isDraft ? status.name : status.name.replace(/(?<=.)\.cad$/i, ""),
-      file,
-      origin,
-    );
+    const design = new OpenDesign(titleOf(status), file, origin);
     const reason = await design.opened;
     // Another visit can have opened one in the meantime.
     if (!reason && isAllowed() && !this.#work.find(isDesign)) return this.#work.hold(design);
