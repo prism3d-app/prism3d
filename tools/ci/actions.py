@@ -6,14 +6,12 @@ import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
-from tools.ci import rust_shards
+from tools.ci import rust_shards, web_checks
 from tools.ci.changes import FULL, Selection, merge_selection
 from tools.ci.check_steps import LINT
 from tools.ci.coverage import reports
 from tools.ci.coverage.owners import read_owners, select
 from tools.ci.pr_merge import tested_merge
-from tools.ci.rwx_browser import CAD_BROWSERS, app_commands
-from tools.ci.rwx_owners import release_commands
 from tools.e2e import images
 from tools.process import ToolError, exit_status, output, run
 
@@ -37,7 +35,7 @@ def browser_cells(plan: Selection) -> list[dict[str, str]]:
     return [
         {"app": app, "engine": engine, "name": browser_name(app, engine)}
         for app in sorted(plan.browser)
-        for engine in (CAD_BROWSERS if app == "cad" else ("chromium",))
+        for engine in web_checks.engines(app)
     ]
 
 
@@ -115,8 +113,8 @@ def receipt(name: str) -> None:
     (Path(os.environ["RUNNER_TEMP"]) / name).write_text(os.environ["GITHUB_SHA"] + "\n")
 
 
-def verify(plan: Selection, jobs: Mapping[str, str], receipts: Path, sha: str) -> None:
-    required = {
+def required_jobs(plan: Selection) -> dict[str, bool]:
+    return {
         "changes": True,
         "tooling": bool(plan.tool_jobs),
         "rust-checks": bool(plan.rust_lint),
@@ -126,7 +124,10 @@ def verify(plan: Selection, jobs: Mapping[str, str], receipts: Path, sha: str) -
         **images.jobs(plan.sandboxes),
         "visual-report": plan.visual,
     }
-    require_jobs(required, jobs)
+
+
+def verify(plan: Selection, jobs: Mapping[str, str], receipts: Path, sha: str) -> None:
+    require_jobs(required_jobs(plan), jobs)
     expected_files = {*(f"browser-{cell['name']}" for cell in browser_cells(plan)), *plan.sandboxes}
     if expected_files or receipts.exists():
         reports.entries(receipts, expected_files)
@@ -162,14 +163,12 @@ def dispatch(argv: Sequence[str]) -> None:
         case ["browser"]:
             app = os.environ["PRISM3D_BROWSER_APP"]
             engine = os.environ["CI_BROWSER_ENGINE"]
-            for command in app_commands(app, captain=False, engine=engine):
-                run(["bash", "-eo", "pipefail", "-c", command])
+            web_checks.browser(app, engine)
             receipt("browser-" + browser_name(app, engine))
         case ["web-release"]:
             main = os.environ["GITHUB_EVENT_NAME"] in ("push", "workflow_dispatch")
             plan = FULL if main else merge_selection(os.environ)
-            for command in release_commands(plan, main=main, captain=False, root="$RUNNER_TEMP/web-inputs"):
-                run(["bash", "-eo", "pipefail", "-c", command])
+            web_checks.release(plan, Path(os.environ["RUNNER_TEMP"]) / "web-inputs", main=main)
         case ["receipt", name]:
             receipt(name)
         case ["gate"]:

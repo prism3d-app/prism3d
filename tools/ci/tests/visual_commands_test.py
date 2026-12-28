@@ -1,4 +1,4 @@
-"""Exercise the RWX visual plan, including the handoff between its generated commands."""
+"""Exercise the Actions visual plan and the handoff between the three render commands."""
 
 import json
 import os
@@ -6,19 +6,13 @@ import shutil
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import Any
 
 from tools.ci.changes import select
-from tools.ci.rwx import tasks_for
-from tools.ci.rwx_evidence import fingerprint
 from tools.e2e.visual import SCREENS
 from tools.process import ROOT, output, run
+from tools.workflows import load, step
 
 CARD = "apps/printers/web/src/elements/card/card.css"
-
-
-def visual_plan(paths: list[str], base: str = "first-parent") -> dict[str, Any]:
-    return {str(t["key"]): t for t in tasks_for(select(paths, {}), base) if str(t["key"]).startswith("visual-")}
 
 
 class VisualSelection(unittest.TestCase):
@@ -32,11 +26,7 @@ class VisualSelection(unittest.TestCase):
             "bun.lock",
         ):
             with self.subTest(path=path):
-                tasks = visual_plan(["README.md", path])
-                self.assertEqual(set(tasks), {"visual-source", "visual-base", "visual-report"})
-                self.assertEqual(tasks["visual-base"]["use"], ["visual-source", "bun"])
-                self.assertEqual(tasks["visual-report"]["use"], ["web-dependencies", "visual-base"])
-                self.assertIs(tasks["visual-report"]["cache"], False)
+                self.assertTrue(select(["README.md", path], {}).visual)
 
     def test_a_web_owner_or_browser_job_without_a_web_edit_does_not_request_a_render(self) -> None:
         for paths in (
@@ -49,24 +39,7 @@ class VisualSelection(unittest.TestCase):
             ["crates/contracts/src/machines/usage_v1.rs", "site/src/pages/index.astro"],
         ):
             with self.subTest(paths=paths):
-                self.assertEqual(visual_plan(paths), {})
-
-    def test_cached_render_depends_on_base_browser_and_fixtures_not_candidate_styles(self) -> None:
-        task = visual_plan([CARD])["visual-base"]
-        self.assertTrue(task.get("cache", True))
-        baseline = fingerprint(task, [])
-        self.assertNotEqual(fingerprint(visual_plan([CARD], "next-base")["visual-base"], []), baseline)
-        self.assertEqual(fingerprint(task, [f"100644 blob a\t{CARD}", "100644 blob b\t.git/HEAD"]), baseline)
-        for path in (
-            "e2e/bun.lock",
-            "tools/e2e/visual.py",
-            "e2e/apps/printers/visual.capture.ts",
-            "apps/filament/web/src/my-spools/__tests__/fixtures.ts",
-            "host/web/src/release-manifest.ts",
-            "target/visual/main.zip",
-        ):
-            with self.subTest(path=path):
-                self.assertNotEqual(fingerprint(task, [f"100644 blob a\t{path}"]), baseline)
+                self.assertFalse(select(paths, {}).visual)
 
 
 # Only stand in for the external tools. The wrapper, git archive, staged runner and report writer are real.
@@ -118,7 +91,7 @@ class VisualCommands(unittest.TestCase):
         git = ["git", "-c", "user.name=Test", "-c", "user.email=test@example.com"]
         run([*git, "commit", "--no-gpg-sign", "-qm", "Base"], cwd=self.root)
         self.sha = output(["git", "rev-parse", "HEAD"], cwd=self.root).strip()
-        self.tasks = visual_plan([CARD], self.sha)
+        self.job = load(".github/workflows/ci.yml")["jobs"]["visual-report"]
         self.binary("bun", "#!/bin/sh\nexit 0\n")
         self.binary("bunx", "#!/bin/sh\nexit 0\n")
         self.binary("e2e/node_modules/.bin/playwright", PLAYWRIGHT)
@@ -131,18 +104,15 @@ class VisualCommands(unittest.TestCase):
         path.chmod(0o755)
 
     def execute(self, stage: str, expected: int = 0) -> None:
-        task = self.tasks[f"visual-{stage}"]
-        env = {**os.environ, **task["env"], "PATH": f"{self.root}:{os.environ['PATH']}"}
-        result = run(["bash", "-ec", task["run"]], cwd=self.root, env=env, check=False, capture=True)
+        env = {**os.environ, "MAIN_SHA": self.sha, "PATH": f"{self.root}:{os.environ['PATH']}"}
+        result = run(["bash", "-ec", stage], cwd=self.root, env=env, check=False, capture=True)
         self.assertEqual(result.returncode, expected, result.stderr)
 
     def test_a_changed_merge_succeeds_and_packages_only_the_review_directory(self) -> None:
         self.fixture.write_text("16px")
-        self.execute("source")
-        self.execute("base")
-        self.execute("report")
-        (artifact,) = self.tasks["visual-report"]["outputs"]["artifacts"]
-        self.assertEqual(artifact["key"], "visual-report")
+        self.execute(step(self.job, name="Render the tested merge and its exact first parent")["run"])
+        artifact = self.job["steps"][-1]["with"]
+        self.assertEqual(artifact["name"], "visual-report-${{ github.sha }}")
         folder = self.root / artifact["path"]
         self.assertEqual({p.name for p in folder.iterdir()}, {"before", "after", "report.json"})
         report = json.loads((folder / "report.json").read_text())
@@ -154,16 +124,16 @@ class VisualCommands(unittest.TestCase):
         self.assertEqual(change["properties"][0]["description"], "card padding 12px → 16px")
 
     def test_wrong_base_and_failed_capture_block_the_report_until_recovery(self) -> None:
-        self.execute("source")
-        self.execute("base")
+        self.execute("sh e2e/run-visual.sh export")
+        self.execute("sh e2e/run-visual.sh base")
         receipt = self.work / "before/commit"
         receipt.write_text("wrong")
-        self.execute("report", expected=1)
+        self.execute("sh e2e/run-visual.sh report", expected=1)
         receipt.write_text(self.sha)
         self.binary("e2e/node_modules/.bin/playwright", "#!/bin/sh\nexit 2\n")
-        self.execute("report", expected=1)
+        self.execute("sh e2e/run-visual.sh report", expected=1)
         report = self.work / "report/report.json"
         self.assertFalse(report.exists())
         self.binary("e2e/node_modules/.bin/playwright", PLAYWRIGHT)
-        self.execute("report")
+        self.execute("sh e2e/run-visual.sh report")
         self.assertEqual(json.loads(report.read_text())["changes"], [])

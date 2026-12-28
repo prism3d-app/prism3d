@@ -1,22 +1,22 @@
 import json
 import os
-import resource
+import sys
 import unittest
 from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci.coverage.from_rwx import RWX_URL
+from tools.ci import actions_artifacts
 from tools.ci.tests.site_workflow_test import selected
 from tools.ci.visual_review import __main__ as workflow
-from tools.ci.visual_review import comment, evidence, github
+from tools.ci.visual_review import actions, comment, github
 from tools.ci.visual_review.github import Document, MergeHead
 from tools.ci.visual_review.rules import Finding, Note, Reason, Review, Verdict, classify
 from tools.ci.visual_review.tests.evidence_test import PR
 from tools.ci.visual_review.tests.rules_test import COLOR, UNCHANGED
-from tools.process import ToolError
-from tools.workflows import load
+from tools.process import ToolError, run
+from tools.workflows import load, step
 
 REPO = "prism3d-app/prism3d"
 PULL: Document = {
@@ -27,24 +27,23 @@ PULL: Document = {
     "mergeable": True,
     "head": {"repo": {"full_name": REPO}, "sha": PR.head, "ref": "change"},
 }
-RUN = {
+RUN: Document = {
+    "id": PR.run_id,
+    "run_attempt": 1,
+    "status": "completed",
+    "path": actions_artifacts.CI_WORKFLOW,
+    "repository": {"full_name": REPO},
     "head_sha": PR.head,
     "head_branch": "change",
     "head_repository": {"full_name": REPO},
     "event": "pull_request",
     "conclusion": "success",
 }
-STATUS = {
-    "id": 31,
-    "creator": {"login": "rwx-integration[bot]"},
-    "state": "success",
-    "target_url": f"https://cloud.rwx.com/prism3d/runs/{PR.run_id}",
-    "context": "RWX: Prism3D",
-}
 REPLY = {"user": {"login": "writer", "type": "User"}, "body": f"/visual intended {COLOR.key}"}
 ADVISORY = f"commits/{PR.merge}/check-runs?check_name=Visual%20review&filter=all&per_page=100"
 PUBLISHED = f"commits/{PR.merge}/check-runs?check_name=Visual%20review%20published&filter=all&per_page=100"
-STATUSES = f"commits/{PR.head}/statuses?per_page=100&page=1"
+RUNS = f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={PR.head}&per_page=100"
+RECEIPT = f"actions/runs/{PR.run_id}/artifacts?name=tested-merge-{PR.merge}&per_page=100"
 PULLS = f"commits/{PR.head}/pulls?per_page=100"
 TESTED = MergeHead(PR.number, PR.head, PR.merge)
 
@@ -62,39 +61,26 @@ class Workflow(unittest.TestCase):
                 GITHUB_EVENT_NAME="workflow_run",
                 PR_NUMBER="17",
                 PR_HEAD=PR.head,
+                PR_MERGE=PR.merge,
+                PR_RUN=str(PR.run_id),
+                PR_ATTEMPT="1",
                 GITHUB_OUTPUT=str(self.output),
                 GITHUB_EVENT_PATH=str(self.event),
             )
         )
-        self.enterContext(patch.object(resource, "setrlimit"))
+        self.event.write_text(json.dumps({"workflow_run": RUN}))
         self.reads: dict[str, Document | list[Document]] = {
             "pulls/17": PULL,
             PULLS: [PULL],
-            STATUSES: [STATUS],
+            RUNS: {"total_count": 1, "workflow_runs": [RUN]},
+            RECEIPT: {"artifacts": [{"name": f"tested-merge-{PR.merge}", "expired": False}]},
             "issues/17/comments?per_page=100&page=1": [],
             "collaborators/writer/permission": {"permission": "write"},
             ADVISORY: {"check_runs": []},
             PUBLISHED: {"check_runs": []},
         }
         self.writes: list[tuple[str, str, Document]] = []
-        self.run_prs = {PR.run_id: PR.number}
         self.enterContext(patch.object(github, "send", self.send))
-        self.enterContext(patch.object(evidence, "rwx", self.run_metadata))
-
-    def run_metadata(self, *args: str) -> str:
-        command, run_id, flag = args
-        self.assertEqual((command, flag), ("results", "--json"))
-        number = self.run_prs[run_id]
-        return json.dumps(
-            {
-                "RepositorySlug": REPO,
-                "DefinitionPath": ".rwx/benchmark.yml",
-                "Trigger": "github.pull_request",
-                "CommitSha": PR.head,
-                "RunID": run_id,
-                "Init": {"pr-number": str(number), "head-sha": PR.head, "merge-sha": f"refs/pull/{number}/merge"},
-            }
-        )
 
     def send(self, path: str, method: str = "GET", payload: Document | None = None) -> Document | list[Document]:
         if payload is None:
@@ -145,8 +131,10 @@ class Workflow(unittest.TestCase):
         )
         review = jobs["publish"]["steps"][-1]["env"]
         self.assertEqual({name: value for name, value in review.items() if "secrets." in value}, {})
-        with patch.dict(os.environ, GITHUB_REF="refs/pull/17/merge"):
-            self.assertEqual(workflow.main(["publish"]), 1)
+        with patch.dict(os.environ, GITHUB_REF="refs/pull/17/merge"), patch.object(sys, "argv", ["actions", "publish"]):
+            with self.assertRaises(ToolError):
+                actions.main()
+            self.assertEqual(workflow.main(["discover"]), 1)
         self.assertEqual(self.writes, [])
 
     def test_main_can_publish_from_a_pr_run_or_manual_dispatch(self) -> None:
@@ -183,14 +171,20 @@ class Workflow(unittest.TestCase):
         self.reads[PULLS] = [PULL, fork | {"number": 18}, fork | {"number": 19}]
         self.assertIsNone(github.discover("workflow_run", event))
 
-    def test_failed_cancelled_or_non_pr_requests_do_not_start_review(self) -> None:
+    def test_fork_semgrep_discovery_ignores_failed_cancelled_or_non_pr_requests(self) -> None:
+        config = load(".github/workflows/semgrep-fork.yml")
+        request = load(".github/workflows/visual-review-request.yml")
+        self.assertEqual(config["on"]["workflow_run"], {"workflows": [request["name"]], "types": ["completed"]})
+        lookup = step(config["jobs"]["discover"], step_id="lookup")
         for change in (
             {"conclusion": "failure"},
             {"conclusion": "cancelled"},
             {"event": "push"},
             {"head_repository": None},
         ):
-            self.assertIsNone(github.discover("workflow_run", {"workflow_run": RUN | change}))
+            self.event.write_text(json.dumps({"workflow_run": RUN | change}))
+            run(["bash", "-ec", lookup["run"]], capture=True)
+            self.assertFalse(self.output.exists())
 
     def test_manual_refresh_selects_an_open_pr_and_rejects_other_inputs(self) -> None:
         event = {"inputs": {"pr_number": "17"}}
@@ -201,35 +195,25 @@ class Workflow(unittest.TestCase):
         with self.assertRaises(ToolError):
             github.discover("workflow_dispatch", {"inputs": {"pr_number": "17/../18"}})
 
-    def test_newest_real_status_wins_and_a_forged_target_never_becomes_a_link(self) -> None:
-        self.reads[STATUSES] = [STATUS | {"creator": {"login": "other"}}]
-        self.assertIsNone(evidence.target(TESTED))
-        self.reads[STATUSES] = [STATUS | {"state": "pending"}, STATUS]
-        self.assertIsNone(evidence.target(TESTED))
-        self.reads[STATUSES] = [STATUS | {"target_url": "https://invalid.example/" + PR.run_id}, STATUS]
-        self.assertIsNone(evidence.target(TESTED))
+    def test_visual_review_accepts_a_failed_ci_run_only_with_the_current_merge_receipt(self) -> None:
+        failed = RUN | {"conclusion": "failure"}
+        self.event.write_text(json.dumps({"workflow_run": failed}))
+        self.reads[RUNS] = {"total_count": 1, "workflow_runs": [failed]}
+        self.reads[RECEIPT] = {"artifacts": [{"name": f"tested-merge-{'0' * 40}", "expired": False}]}
+        actions.discover()
+        self.assertFalse(self.output.exists())
+        self.reads[RECEIPT] = {"artifacts": [{"name": f"tested-merge-{PR.merge}", "expired": False}]}
+        actions.discover()
+        self.assertEqual(
+            dict(line.split("=", 1) for line in self.output.read_text().splitlines()),
+            {"number": "17", "head": PR.head, "merge": PR.merge, "run": "123", "attempt": "1"},
+        )
 
-    def test_a_status_for_a_different_pr_on_the_same_sha_does_not_hide_this_prs_run(self) -> None:
-        other = "e" * 32
-        self.run_prs[other] = 18
-        self.reads[STATUSES] = [STATUS | {"target_url": RWX_URL + other, "state": "pending"}, STATUS]
-        self.assertEqual(evidence.target(TESTED), PR)
-        self.run_prs[other] = 17
-        self.assertIsNone(evidence.target(TESTED))
-
-    def test_a_shared_head_searches_past_a_full_page_of_another_prs_statuses(self) -> None:
-        other = "e" * 32
-        self.run_prs[other] = 18
-        page2 = f"commits/{PR.head}/statuses?per_page=100&page=2"
-        self.reads[STATUSES] = [STATUS | {"target_url": RWX_URL + other}] * 100
-        self.reads[page2] = [STATUS]
-        with patch.object(evidence, "rwx", wraps=self.run_metadata) as metadata:
-            self.assertEqual(evidence.target(TESTED), PR)
-            self.assertEqual([entry.args[1] for entry in metadata.call_args_list], [other, PR.run_id])
-
-    def test_a_full_page_with_a_pending_run_for_this_pr_does_not_read_older_pages(self) -> None:
-        self.reads[STATUSES] = [STATUS | {"state": "pending"}] * 100
-        self.assertIsNone(evidence.target(TESTED))
+    def test_incomplete_run_listing_does_not_authorize_publication(self) -> None:
+        self.reads[RUNS] = {"total_count": 101, "workflow_runs": [RUN] * 100}
+        with self.assertRaises(ToolError):
+            actions.discover()
+        self.assertFalse(self.output.exists())
 
     def test_only_a_standalone_reply_from_a_current_writer_can_neutralize_that_one_difference(self) -> None:
         entries = [REPLY]
@@ -259,8 +243,8 @@ class Workflow(unittest.TestCase):
     def test_rules_failure_posts_a_red_verdict_and_a_successful_receipt_after_the_comment(self) -> None:
         self.reads["issues/17/comments?per_page=100&page=1"] = [REPLY | {"body": github.MARKER, "id": 41}]
         failed = Review((Finding(COLOR, Reason.UNEXPLAINED),))
-        with patch.object(evidence, "review", return_value=failed):
-            self.assertEqual(workflow.main(["publish"]), 0)
+        with patch.object(actions, "review", return_value=failed), patch.object(sys, "argv", ["actions", "publish"]):
+            actions.main()
         self.assertEqual(
             [(method, path) for method, path, _ in self.writes],
             [("POST", "check-runs"), ("POST", "issues/17/comments"), ("POST", "check-runs")],
@@ -281,60 +265,36 @@ class Workflow(unittest.TestCase):
                 raise ToolError("comment write failed")
             return self.send(path, method, payload)
 
-        with patch.object(github, "send", send), patch.object(evidence, "review", return_value=Review()):
-            self.assertEqual(workflow.main(["publish"]), 1)
+        with (
+            patch.object(github, "send", send),
+            patch.object(actions, "review", return_value=Review()),
+            self.assertRaises(ToolError),
+        ):
+            actions.publish()
         self.assertEqual([payload["name"] for _, _, payload in self.writes], [github.CHECK])
 
-    def test_pr_open_waits_for_rwx_even_if_no_status_exists_yet(self) -> None:
-        self.reads[STATUSES] = []
-
-        def complete(_: float) -> None:
-            self.reads[STATUSES] = [STATUS | {"state": "failure"}]
-
-        with patch.object(workflow, "sleep", complete), patch.object(evidence, "review", return_value=Review()):
-            self.assertEqual(workflow.main(["publish"]), 0)
-        self.assertEqual(self.writes[-1][2]["name"], github.PUBLISHED)
-
-    def test_wait_timeout_fails_without_a_publication_receipt(self) -> None:
-        self.reads[STATUSES] = [STATUS | {"state": "pending"}, STATUS]
-        with patch.object(workflow, "monotonic", side_effect=[0, workflow.WAIT_SECONDS]):
-            self.assertEqual(workflow.main(["publish"]), 1)
+    def test_missing_receipt_blocks_publication_until_it_recovers(self) -> None:
+        receipt = self.reads[RECEIPT]
+        self.reads[RECEIPT] = {"artifacts": []}
+        with patch.object(actions, "review") as review:
+            actions.publish()
+            review.assert_not_called()
         self.assertEqual(self.writes, [])
-
-    def test_unreadable_terminal_run_metadata_blocks_publication_until_it_recovers(self) -> None:
-        with (
-            patch.object(evidence, "rwx", side_effect=ValueError),
-            patch.object(workflow, "monotonic", side_effect=[0, workflow.WAIT_SECONDS]),
-        ):
-            self.assertEqual(workflow.main(["publish"]), 1)
-        self.assertEqual(self.writes, [])
-        with patch.object(evidence, "review", return_value=Review(note=Note.REPORT)):
-            self.assertEqual(workflow.main(["publish"]), 0)
+        self.reads[RECEIPT] = receipt
+        with patch.object(actions, "review", return_value=Review(note=Note.REPORT)):
+            actions.publish()
         verdict, _, receipt = (payload for _, _, payload in self.writes)
         self.assertEqual((verdict["conclusion"], receipt["conclusion"]), ("neutral", "success"))
 
-    def test_rwx_retry_during_review_never_publishes_the_superseded_result(self) -> None:
-        old = Review((Finding(COLOR, Reason.UNEXPLAINED),))
-        new = Review()
-        retry = replace(PR, run_id="0" * 32)
-        with (
-            patch.object(evidence, "target", side_effect=[PR, None, retry, retry]),
-            patch.object(evidence, "review", side_effect=[old, new]) as review,
-            patch.object(workflow, "sleep"),
-        ):
-            self.assertEqual(workflow.main(["publish"]), 0)
-        self.assertEqual([call.args[0] for call in review.call_args_list], [PR, retry])
-        conclusions = [payload["conclusion"] for _, path, payload in self.writes if path == "check-runs"]
-        self.assertEqual(conclusions, ["success", "success"])
+    def test_retry_during_review_never_publishes_the_superseded_result(self) -> None:
+        def retry(pr: github.Target, _intended: dict[str, str]) -> Review:
+            self.assertEqual(pr, PR)
+            self.reads[RUNS] = {"total_count": 1, "workflow_runs": [RUN | {"run_attempt": 2}]}
+            return Review((Finding(COLOR, Reason.UNEXPLAINED),))
 
-    def test_a_waiting_request_does_not_publish_for_a_new_head(self) -> None:
-        self.reads[STATUSES] = [STATUS | {"state": "pending"}]
-
-        def push(_: float) -> None:
-            self.reads["pulls/17"] = PULL | {"head": PULL["head"] | {"sha": "0" * 40}}
-
-        with patch.object(workflow, "sleep", push):
-            self.assertEqual(workflow.main(["publish"]), 0)
+        with patch.object(actions, "review", side_effect=retry) as review:
+            actions.publish()
+        review.assert_called_once()
         self.assertEqual(self.writes, [])
 
     def test_reruns_patch_the_actions_check_and_bot_comment_even_on_a_later_page(self) -> None:
@@ -345,8 +305,8 @@ class Workflow(unittest.TestCase):
         check = {"app": {"slug": "github-actions"}, "external_id": "visual-review-17", "id": 63}
         self.reads[ADVISORY] = {"check_runs": [check | {"id": 53, "app": {"slug": "other"}}, check]}
         self.reads[PUBLISHED] = {"check_runs": [check | {"id": 64, "external_id": "visual-review-published-17"}]}
-        with patch.object(evidence, "review", return_value=Review()):
-            workflow.publish(17, PR.head)
+        with patch.object(actions, "review", return_value=Review()):
+            actions.publish()
         self.assertEqual(
             [(method, path) for method, path, _ in self.writes],
             [("PATCH", "check-runs/63"), ("PATCH", "issues/comments/52"), ("PATCH", "check-runs/64")],

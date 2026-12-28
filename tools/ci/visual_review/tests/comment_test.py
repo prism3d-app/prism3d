@@ -21,6 +21,11 @@ def accordions(body: str) -> list[ElementTree.Element]:
 
 
 class Comment(unittest.TestCase):
+    def test_artifact_link_points_to_the_tested_actions_run_and_names_its_merge_report(self) -> None:
+        link = comment.artifacts(PR)
+        self.assertEqual(link.split("`")[1], f"visual-report-{PR.merge}")
+        self.assertEqual(link.split("](")[1].split(")")[0], "https://github.com/prism3d-app/prism3d/actions/runs/123")
+
     def test_visible_overview_counts_all_three_verdicts_by_capture_with_failures_first(self) -> None:
         review = Review(
             (
@@ -40,7 +45,7 @@ class Comment(unittest.TestCase):
     def test_each_capture_has_one_closed_accordion_with_its_own_screenshots_and_findings(self) -> None:
         phone_picture = replace(PHONE, element="", name="image")
         review = Review((Finding(COLOR, Reason.FIGMA), Finding(phone_picture, Reason.UNEXPLAINED)))
-        _, phone, desktop = accordions(comment.body(PR, review))
+        phone, desktop = accordions(comment.body(PR, review))
         self.assertEqual((phone.attrib, desktop.attrib), ({}, {}))
         self.assertEqual(phone.findtext("summary"), "🔴 Fail · fleet/phone-dark")
         self.assertEqual(desktop.findtext("summary"), "🟢 Pass · fleet/desktop-light")
@@ -73,7 +78,7 @@ class Comment(unittest.TestCase):
         self.assertEqual(
             table(body)[2:], [("fleet/desktop-light", "1", "400", "0"), ("fleet/phone-dark", "1", "0", "0")]
         )
-        _, desktop, phone = accordions(body)
+        desktop, phone = accordions(body)
         self.assertEqual(
             [(section[0].tail or "").split("```")[1].strip() for section in (desktop, phone)],
             [f"/visual intended {COLOR.key}", f"/visual intended {PHONE.key}"],

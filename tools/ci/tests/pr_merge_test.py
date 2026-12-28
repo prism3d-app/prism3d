@@ -17,7 +17,6 @@ from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
 from tools.ci.coverage.owners import read_owners
 from tools.ci.coverage.tests.codecov_test import LATER, SINCE, Clock, commit_report, upload_page
 from tools.ci.pr_merge import MergeCheckoutError
-from tools.ci.rwx import generate
 from tools.process import ROOT, ToolError, output, run
 from tools.workflows import load
 
@@ -144,7 +143,7 @@ class PullRequestMerge(unittest.TestCase):
                 )
                 self.assertIn("workshop", json.loads(plan["image-groups"]))
 
-    def test_rwx_collects_only_printers_and_its_peers_without_contacting_codecov(self) -> None:
+    def test_actions_selects_only_printers_and_its_peers_without_contacting_codecov(self) -> None:
         path = "apps/printers/service/src/printers/history.rs"
         self.git("switch", "-qc", "printers", self.base)
         self.write_source(path)
@@ -152,11 +151,11 @@ class PullRequestMerge(unittest.TestCase):
         checkout, env = self.merge_checkout("printers", head)
         with (
             chdir(checkout),
-            patch.dict(os.environ, env),
+            patch.dict(os.environ, env | {"GITHUB_EVENT_NAME": "pull_request"}),
             patch("urllib.request.urlopen", side_effect=AssertionError("selection used the network")),
         ):
-            generate({**env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)})
-        plan = {key: json.loads(value) for key, value in self.read_outputs().items()}
+            actions.selection()
+        plan = {key: json.loads(value) for key, value in self.read_outputs().items() if key != "base"}
         self.assertEqual(plan["service-owners"], ["printers"])
         self.assertEqual(plan["rust-lint"], ["printers", "prism3d"])
         self.assertEqual(plan["rust-lanes"], ["filament-machines", "printers", "prism3d"])
@@ -214,34 +213,18 @@ class PullRequestMerge(unittest.TestCase):
             with self.subTest(path=path.name):
                 self.assertNotIn("github", load(str(path.relative_to(ROOT))).get("on", {}))
 
-    def test_pr_and_main_use_identical_baseline_jobs_on_the_real_first_parent(self) -> None:
-        settings = {**self.env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)}
-        checks = self.root / "checks.yml"
-        with chdir(self.checkout):
-            generate(settings)
-            pr = {task["key"]: task for task in json.loads(checks.read_text())}
-            self.assertEqual(pr["coverage"]["use"], ["selection"])
-            self.assertEqual(pr["main-coverage"]["use"], ["main-source", "rust-tools"])
-            self.assertEqual(pr["main-web-dependencies"]["use"], ["main-source", "bun"])
-            self.assertEqual(pr["main-rust-host"]["use"], ["main-source", "rust-tools"])
-            self.assertEqual(pr["main-web-settings"]["use"], ["main-web-dependencies"])
-            self.assertEqual(pr["main-web-help"]["use"], ["main-web-dependencies"])
-            self.assertIn("WEB_HELP", pr["main-coverage"]["env"])
-            for key in ("visual-source", "visual-base", "visual-report"):
-                self.assertEqual(pr[key]["env"], {"MAIN_SHA": self.base})
-            self.assertEqual((self.root / "instrument").read_text(), "yes")
-            source = pr["main-source"]
-            run(["bash", "-ec", source["run"]], env={**os.environ, **settings, **source["env"]}, capture=True)
-            self.assertEqual(output(["git", "rev-parse", "HEAD"]).strip(), self.base)
-            self.assertEqual(Path(PATH).read_text(), "export const count = 1;\n")
-            push = {**settings, "PR_NUMBER": "main"}
+    def test_main_selects_every_owner_only_for_the_exact_trusted_checkout(self) -> None:
+        self.git("switch", "-q", "main")
+        env = self.env | {"GITHUB_EVENT_NAME": "push", "GITHUB_REF": "refs/heads/main"}
+        with chdir(self.source), patch.dict(os.environ, env):
             with self.assertRaises(ToolError):
-                generate(push)
-            generate({**push, "HEAD_SHA": self.base, "GITHUB_SHA": self.base})
-            main = {task["key"]: task for task in json.loads(checks.read_text())}
-            self.assertNotIn("visual-report", main)
-            self.assertEqual(main, {key: task for key, task in pr.items() if key.startswith("main-")})
-            self.assertEqual(len([key for key in main if key.startswith("main-rust-")]), len(SERVICES) + 1)
+                actions.selection()
+            with patch.dict(os.environ, GITHUB_SHA=self.base):
+                actions.selection()
+            plan = self.read_outputs()
+            self.assertCountEqual(json.loads(plan["web-owners"]), WEB)
+            self.assertCountEqual(json.loads(plan["service-owners"]), SERVICES)
+            self.assertCountEqual(json.loads(plan["coverage-owners"]), read_owners().keys())
 
     def test_new_web_owner_is_built_and_packed_only_on_the_tested_merge(self) -> None:
         self.git("switch", "-q", "main")
@@ -253,14 +236,12 @@ class PullRequestMerge(unittest.TestCase):
         self.write_source("codecov.yml", (ROOT / "codecov.yml").read_text())
         self.write_source("apps/help/web/src/page.ts", "export const count = 1;\n")
         checkout, env = self.merge_checkout("help", self.commit("Add Help"))
-        with chdir(checkout):
-            generate({**env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)})
-        tasks = {task["key"]: task for task in json.loads((self.root / "checks.yml").read_text())}
-        self.assertIn("apps/help/web", tasks["web-help"]["filter"])
-        self.assertIn("WEB_HELP", tasks["coverage"]["env"])
-        self.assertNotIn("main-web-help", tasks)
-        self.assertNotIn("WEB_HELP", tasks["main-coverage"]["env"])
-        self.assertIn("WEB_SETTINGS", tasks["main-coverage"]["env"])
+        with chdir(checkout), patch.dict(os.environ, env | {"GITHUB_EVENT_NAME": "pull_request"}):
+            actions.selection()
+        plan = self.read_outputs()
+        self.assertEqual(plan["base"], self.base)
+        self.assertIn("help", json.loads(plan["web-owners"]))
+        self.assertIn("help-web", json.loads(plan["coverage-owners"]))
 
     def test_docs_only_selects_only_the_docs_check_without_asking_codecov_for_the_exact_base(self) -> None:
         self.git("switch", "-qc", "docs", self.base)

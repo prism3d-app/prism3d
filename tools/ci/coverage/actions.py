@@ -8,17 +8,17 @@ from tempfile import TemporaryDirectory
 from time import sleep
 from zipfile import BadZipFile, ZipFile
 
+from tools.ci import REPOSITORY
 from tools.ci import actions_artifacts as artifacts
 from tools.ci.actions import emit
 from tools.ci.coverage import codecov, pr_publish
-from tools.ci.coverage.from_rwx import REPOSITORY
+from tools.ci.coverage.gate import evaluate
 from tools.ci.coverage.owners import Owner, owners_at, read_owners, select
 from tools.ci.coverage.reports import validated
-from tools.ci.coverage.rwx import evaluate
 from tools.ci.visual_review import github
 from tools.process import ToolError, exit_status
 
-MAX_REPORT_BYTES = pr_publish.MAX_REPORT_BYTES
+MAX_REPORT_BYTES = 256 * 1024 * 1024
 
 
 def unpack(artifact: github.Document, root: Path, owners: list[Owner] | None = None) -> list[Owner]:
@@ -195,7 +195,7 @@ def current_target(target: github.Document) -> github.MergeHead | None:
 
 
 def publication_target(merge: github.MergeHead, base: str) -> str:
-    return pr_publish.publication_target(merge, {**os.environ, "PR_BASE": base})
+    return pr_publish.publication_target(merge, base, os.environ)
 
 
 def prepare(target: github.Document) -> None:

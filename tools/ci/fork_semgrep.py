@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 from enum import StrEnum
 from pathlib import Path
 
-from tools.ci.coverage.from_rwx import REPOSITORY
+from tools.ci import REPOSITORY
 from tools.ci.visual_review import github
 from tools.ci.visual_review.github import MergeHead, PullHead
 from tools.process import ToolError, exit_status, output, run

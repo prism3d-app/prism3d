@@ -9,10 +9,10 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 from zipfile import ZipFile, ZipInfo
 
+from tools.ci import REPOSITORY
 from tools.ci import actions_artifacts as artifacts
 from tools.ci.coverage import actions as coverage
 from tools.ci.coverage import codecov
-from tools.ci.coverage.from_rwx import REPOSITORY
 from tools.ci.visual_review import github
 from tools.process import ToolError
 from tools.workflows import load
@@ -63,6 +63,41 @@ class ArtifactIdentity(unittest.TestCase):
     def test_push_and_wrong_workflow_do_not_start_pr_publication(self) -> None:
         for event in (RUN | {"event": "push"}, RUN | {"path": artifacts.MAIN_WORKFLOW}):
             self.assertIsNone(artifacts.requested("workflow_run", {"workflow_run": event}))
+
+    def test_only_exact_main_workflow_runs_can_supply_the_baseline(self) -> None:
+        main = RUN | {
+            "path": artifacts.MAIN_WORKFLOW,
+            "event": "push",
+            "head_branch": "main",
+            "head_repository": {"full_name": REPOSITORY},
+        }
+        candidates = [
+            main | {"path": artifacts.CI_WORKFLOW},
+            main | {"event": "pull_request"},
+            main | {"head_sha": MERGE},
+            main | {"repository": {"full_name": FORK}},
+            main | {"head_repository": {"full_name": FORK}},
+            main | {"head_branch": "other"},
+            main,
+        ]
+        response = {"total_count": len(candidates), "workflow_runs": candidates}
+        with patch.object(github, "request", side_effect=[response, {"total_count": 0, "workflow_runs": []}]):
+            self.assertEqual(coverage.main_runs(HEAD), [main])
+
+    def test_missing_baseline_has_a_deadline_and_read_errors_are_not_retried(self) -> None:
+        with (
+            patch.object(coverage, "main_runs", return_value=[]) as runs,
+            patch.object(coverage, "sleep") as delay,
+            self.assertRaises(ToolError),
+        ):
+            coverage.main_artifact(HEAD)
+        self.assertEqual((runs.call_count, delay.call_count), (7, 6))
+        with (
+            patch.object(github, "request", side_effect=ToolError("access denied")) as read,
+            self.assertRaises(ToolError),
+        ):
+            coverage.main_artifact(HEAD)
+        read.assert_called_once()
 
     def test_base_lookup_waits_for_the_exact_push_artifact_not_codecov_or_another_branch(self) -> None:
         other = RUN | {"head_branch": "feature"}

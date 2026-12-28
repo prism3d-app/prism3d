@@ -76,7 +76,7 @@ jobs:
         if: matrix.job == 'lint' && needs.changes.outputs.lint-bun == 'true'
       - run: bun install --frozen-lockfile
         if: matrix.job == 'lint' && needs.changes.outputs.lint-bun == 'true'
-      - run: python3 -B -m tools.ci.rwx_checks "$JOB" --no-captain
+      - run: python3 -B -m tools.ci.checks "$JOB"
 
   rust-checks:
     needs: changes
@@ -151,9 +151,7 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.base.sha }}
           persist-credentials: false
-      # Until the migration lands, the old default-branch status publisher owns this upload.
       - name: Verify this run's LCOV and index the tested merge
-        if: hashFiles('tools/ci/coverage/actions.py') != ''
         id: reports
         env:
           GITHUB_TOKEN: ${{ github.token }}
