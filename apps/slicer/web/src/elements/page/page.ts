@@ -105,21 +105,25 @@ export class SlicerPage extends LitElement {
       </section>`;
   }
 
-  #recovery(model: OpenModel) {
+  #primaryRecovery(model: OpenModel) {
     const { status } = model.shown;
-    const cad = (status === "no-result" || status === "out-of-date") && this.#runtime.apiBase("cad");
-    const retry = status === "failed";
+    if (status === "failed") {
+      return html`<button type="button" data-action="primary"
+        @click=${() => this.#reader?.open(model.name, model.file)}>Try again</button>`;
+    }
+    if ((status === "no-result" || status === "out-of-date") && this.#runtime.apiBase("cad")) {
+      return html`<a class="link-chip" href=${appHref("/workspace/cad", this.ownerDocument)}>Open in CAD</a>`;
+    }
+    return nothing;
+  }
+
+  #recovery(model: OpenModel) {
+    const primary = this.#primaryRecovery(model);
     return html`
       <div class="slicer-page-actions">
-        ${cad ? html`<a class="link-chip" href=${appHref("/workspace/cad", this.ownerDocument)}>Open in CAD</a>` : nothing}
-        ${
-          retry
-            ? html`<button type="button" data-action="primary"
-          @click=${() => this.#reader?.open(model.name, model.file)}>Try again</button>`
-            : nothing
-        }
-        <button type="button" data-action=${cad || retry ? "secondary" : "primary"} @click=${this.#choose}>Choose another file</button>
-        ${cad || retry ? nothing : this.#cancel()}
+        ${primary}
+        <button type="button" data-action=${primary === nothing ? "primary" : "secondary"} @click=${this.#choose}>Choose another file</button>
+        ${primary === nothing ? this.#cancel() : nothing}
       </div>`;
   }
 

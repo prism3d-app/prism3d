@@ -1,3 +1,4 @@
+import type { Project } from "../import/plates";
 import { type Model, type Refused, readModel } from "./read-model";
 
 export type ToWorker =
@@ -64,17 +65,19 @@ function summary(model: Model): Opened {
 
 function markedItems(model: Model) {
   if (model.format === "step") return model.marked;
-  const marked = new Set<number>();
-  if (model.format === "stl" && model.warnings.length) marked.add(0);
-  if (model.format !== "3mf") return marked;
+  if (model.format === "3mf") return markedBuildItems(model.project);
+  return new Set(model.format === "stl" && model.warnings.length ? [0] : []);
+}
+
+function markedBuildItems({ source, warnings }: Project) {
   // Paint lives on a mesh in a particular document, not necessarily the build object.
   const paint = new Set<string>();
   const modifiers = new Set<number>();
-  for (const row of model.warnings) {
+  for (const row of warnings) {
     if (row.kind === "paint") paint.add(`${row.path}:${row.object}`);
     if (row.kind === "modifier" && row.object !== null) modifiers.add(row.object);
   }
-  const { source } = model.project;
+  const marked = new Set<number>();
   for (const item of source.items) {
     if (
       modifiers.has(item.id) ||

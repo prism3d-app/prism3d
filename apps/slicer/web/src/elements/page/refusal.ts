@@ -14,7 +14,8 @@ const tooLarge = {
 };
 
 const saveAgain = {
-  detail: "This design needs to be saved again before it can be sliced. In CAD, choose the file from this device and save it.",
+  detail:
+    "This design needs to be saved again before it can be sliced. In CAD, choose the file from this device and save it.",
 };
 
 const cards: Record<Exclude<Refused["status"], "invalid-solid">, Card> = {

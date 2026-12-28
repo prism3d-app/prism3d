@@ -67,14 +67,18 @@ function localPublications(surface: AssetSurface, apps: ReturnType<typeof releas
       ? appFiles(app.artifacts).map(({ file, path }) => ({ fileName: `assets/${app.folder}${file}`, path }))
       : [],
   );
-  // The two independent builds must agree before Workspace can point both workers at CAD's kernel.
-  const cad = files.find(
-    ({ fileName }) => fileName.startsWith("assets/apps/cad/assets/occt-wasm-") && fileName.endsWith(".wasm"),
-  );
-  const slicer = files.find(
-    ({ fileName }) => fileName.startsWith("assets/apps/slicer/assets/occt-wasm-") && fileName.endsWith(".wasm"),
-  );
-  if (!cad && !slicer) return files;
+  if (surface !== "/projects/assets/") return files;
+  return shareCadKernel(files);
+}
+
+// The two independent builds must agree before Workspace can point both workers at CAD's kernel.
+function shareCadKernel(files: readonly { fileName: string; path: string }[]) {
+  const kernel = (app: string) =>
+    files.find(
+      ({ fileName }) => fileName.startsWith(`assets/apps/${app}/assets/occt-wasm-`) && fileName.endsWith(".wasm"),
+    );
+  const cad = kernel("cad");
+  const slicer = kernel("slicer");
   if (
     !cad ||
     !slicer ||
