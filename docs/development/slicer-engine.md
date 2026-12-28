@@ -40,8 +40,10 @@ bottom and top, islands of material with any holes, and the endpoints of any gap
 
 Pass the sections, `WallSettings` and a checkpoint to `walls`. The returned `WallPlan`
 has one `WallLayer` for each input layer and a list of changes to details across layers.
-Each extrusion has a width, an outer or inner wall role and either an open stroke or a
-closed circuit. It does not choose a seam, travel move, material, speed or printer.
+Each extrusion is one continuous open stroke or closed circuit with an outer or inner
+wall role. `Extrusion::segments()` gives the start, end and bead width of each move in
+order. `widths` includes the closing move of a circuit; the points do not repeat its
+start. The step does not choose a seam, travel move, material, speed or printer.
 `interior` is the remaining area for solid and sparse fill, not the original cross section.
 
 - Set nozzle diameter (0.1–2 mm), nominal width (at most 4 mm) and wall count (1–32).
@@ -63,18 +65,25 @@ closed circuit. It does not choose a seam, travel move, material, speed or print
   that expanding it restores the area and holes. Simple straight and bent ribs can
   follow that ribbon. A narrow annulus follows the opening, offset outwards by
   half a line plus two micrometres for rounding.
-- For networks and changing widths, sample every edge, including every hole.
+- For a uniform network of horizontal and vertical walls, shift the edges inwards
+  by half the thickness on a doubled grid. Split at every projected corner and
+  require exactly two oppositely directed edges on each occupied interval. Each
+  such interval is one centre line, regardless of length. A reversed edge or an
+  unmatched interval rules out this shortcut.
+- For other networks and changing widths, sample every edge, including every hole.
   Use the Voronoi edges between opposing sides inside the material as an
   approximation of the medial axis. Snap their endpoints to micrometres,
   trace outwards from junctions and ends, then visit remaining cycles.
   Measure width locally against the supporting edges, not the distance between
-  sample points. Group adjacent widths within 10 µm unless they cross a threshold.
-  The sampling pitch is half the minimum feature size, clamped to 10–100 µm.
+  sample points. The sampling pitch is half the minimum feature size, clamped
+  to 10–100 µm. Trace each branch continuously through bends and width changes.
+  A change in line count starts new paths, as does a gap in printable material.
 - With a 0.4 mm nozzle a 0.09 mm rib is skipped with a warning, a 0.15 mm rib gets a
   0.34 mm line with a note, and a 0.34 mm rib keeps its width. Before widening, check
   the footprint against holes, other islands and earlier strokes. Keep original-width
-  strokes first, then consider widened strokes in XY order. Skip an unsafe widening
-  with a distinct warning. If no wall survives, fail rather than return an empty plan.
+  strokes first, then consider widened strokes in XY order. Restore branch order
+  and join accepted widenings to their neighbours. Skip an unsafe widening with
+  a distinct warning. If no wall survives, fail rather than return an empty plan.
 - A change names its first position and inclusive one-based layer range. Match it once
   to the nearest location with the same change on the preceding layer, within one minimum
   feature size. Ties break by XY. A break in the run starts a new group.
@@ -123,8 +132,11 @@ Wall planning checks for cancellation before each layer and between islands or d
 after 1,024 units of geometry work. It limits one polygon input
 to 65,536 points, caps each temporary diagram at 65,536 samples, and charges up to
 128 million points and geometry comparisons across
-the plan. It retains at most 24 million output points, one million paths and interior rings,
-and 300,000 grouped detail changes. A failure returns no partial plan.
+the plan. It retains at most 16 million points (up to 192 MB for XY and widths),
+one million paths and interior rings, and 300,000 grouped detail changes. Consecutive
+layers with exactly equal regions share the same wall and interior slices. Charge
+their storage once, but check the input and cancellation, advance Z and extend
+detail runs on every layer. A failure returns no partial plan.
 
 ## Checks
 
@@ -152,6 +164,31 @@ platform's `time` utility. The same Rust suite runs under Wasmtime with
 and `wasmtime run target/wasm32-wasip1/release/deps/sections-*.wasm textured_barrel`
 in a clean build. WASI lets the test harness accept a filter and print results;
 it's not the browser target.
+
+### Wall planning at print sizes
+
+The [organiser tests](../../apps/slicer/engine/tests/walls/sizes.rs) start with
+sections, not meshes. Each repeats the same outline at 0.2 mm layer height with
+a 0.4 mm nozzle, 0.42 mm nominal width and two requested walls. The size is cell
+pitch times cell count; the last outside wall adds its thickness. The tests check
+each grid span once, with no stop at a bend. A 0.8 mm divider gets a pair of
+0.4 mm lines from neighbouring loops.
+
+Release builds on macOS arm64 with Rust 1.99.1 and Wasmtime 52.0.1. Run each
+filter separately as above under `/usr/bin/time -l`. Times are the Rust harness's
+elapsed seconds, including fixture construction and assertions, excluding process
+startup. Memory is peak process RSS in MiB, including the input and, for WASI,
+the runtime. The WASI runs also capped linear memory at 128 MiB with
+`-W max-memory-size=134217728 -W trap-on-grow-failure=y`.
+
+| Filter | Cells | Wall (mm) | Layers | Paths/layer | Native s / MiB | WASI s / MiB |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| `organiser_200_single` | 4×4 | 0.6 | 250 | 36 | <0.01 / 3.6 | <0.01 / 18.2 |
+| `small_grid_60` | 12×12 | 0.5 | 250 | 308 | <0.01 / 6.1 | 0.01 / 18.8 |
+| `organiser_60` | 4×4 | 0.6 | 250 | 36 | <0.01 / 3.6 | <0.01 / 18.0 |
+| `box_80` | 2×2 | 0.6 | 250 | 8 | <0.01 / 3.2 | <0.01 / 18.2 |
+| `organiser_200_paired` | 4×4 | 0.8 | 250 | 17 | <0.01 / 3.6 | <0.01 / 18.1 |
+| `tall_grid_200` | 40×40 | 0.5 | 500 | 3,276 | 0.05 / 55.8 | 0.06 / 65.8 |
 
 These tests compare section geometry with known model dimensions. They do not
 compare printer files or establish printer support; server slicer comparisons belong

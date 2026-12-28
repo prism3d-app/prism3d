@@ -1,4 +1,5 @@
 mod coverage;
+mod sizes;
 
 use std::ops::ControlFlow;
 
@@ -54,7 +55,8 @@ fn wall_centres_preserve_outside_and_hole_sizes_and_leave_an_interior() {
             (Role::InnerWall, 4400, 15_600),
         ]) {
             assert!(matches!(line.path, Path::Closed(_)));
-            assert_eq!((line.role, line.width), (role, Microns(400)));
+            assert_eq!(line.role, role);
+            assert_eq!(line.widths, [Microns(400); 4]);
             assert_eq!(line.path.points().first(), Some(&point(low, low)));
             assert!(line.path.points().contains(&point(high, high)));
         }
@@ -82,7 +84,7 @@ fn thresholds_are_inclusive_and_only_adjustments_are_reported() {
         .iter()
         .map(|wall| {
             assert!(matches!(wall.path, Path::Open(_)));
-            wall.width.0
+            wall.widths[0].0
         })
         .collect();
     widths.sort_unstable();
@@ -133,7 +135,7 @@ fn a_tall_rib_is_one_note_and_a_separate_skipped_detail_is_one_warning() {
     );
     for layer in result.layers {
         let rib = layer.walls.last().unwrap();
-        assert_eq!(rib.width, Microns(340));
+        assert_eq!(rib.widths, [Microns(340)]);
         assert_eq!(rib.path.points().len(), 2);
         assert!(rib.path.points().iter().all(|p| p.y.0.abs_diff(75) <= 1));
     }
@@ -167,7 +169,7 @@ fn a_hollow_thin_wall_widens_outwards_keeping_the_opening_clear() {
     assert_eq!(result.details[0].change, DetailChange::Widened);
     let line = &result.layers[0].walls[0];
     assert_eq!(line.path, Path::Closed(rectangle(-22, -22, 5044).to_vec()));
-    assert_eq!(line.width, Microns(340));
+    assert_eq!(line.widths, [Microns(340); 4]);
 }
 
 #[test]
@@ -336,7 +338,7 @@ fn a_thin_curved_tube_has_one_closed_line_outside_its_hole() {
     let result = plan(&[layer(vec![region])], settings()).unwrap();
     assert_eq!(result.layers[0].walls.len(), 1);
     let line = &result.layers[0].walls[0];
-    assert_eq!(line.width, Microns(340));
+    assert_eq!(line.widths, vec![Microns(340); line.path.points().len()]);
     assert!(matches!(line.path, Path::Closed(_)));
     let left = line.path.points().iter().map(|p| p.x.0).min().unwrap();
     assert!(left.abs_diff(-5170) <= 10);
@@ -352,7 +354,7 @@ fn rotated_ribs_get_one_centred_line_along_their_length() {
     }
     let result = plan(&[layer(vec![diagonal])], settings()).unwrap();
     let line = &result.layers[0].walls[0];
-    assert_eq!(line.width, Microns(340));
+    assert_eq!(line.widths, [Microns(340)]);
     let centres = line.path.points();
     for p in centres {
         assert!((3 * p.y.0 - 4 * p.x.0 - 375).abs() < 10);
@@ -379,7 +381,7 @@ fn a_relaxed_width_threshold_can_keep_a_thin_rib_at_its_original_width() {
         .with_thresholds(Microns(80), Microns(140))
         .unwrap();
     let result = plan(&[layer(vec![rib(0, 0, 150)])], custom).unwrap();
-    assert_eq!(result.layers[0].walls[0].width, Microns(150));
+    assert_eq!(result.layers[0].walls[0].widths, [Microns(150)]);
     assert!(result.details.is_empty());
 }
 
@@ -410,7 +412,7 @@ fn a_single_widened_dot_has_a_nonzero_stroke() {
     };
     let result = plan(&[layer(vec![dot])], settings()).unwrap();
     let bead = &result.layers[0].walls[0];
-    assert_eq!(bead.width, Microns(340));
+    assert_eq!(bead.widths, [Microns(340)]);
     assert_eq!(bead.path.points().len(), 2);
     assert_ne!(bead.path.points()[0], bead.path.points()[1]);
     assert_eq!(result.details[0].change, DetailChange::Widened);

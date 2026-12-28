@@ -1,13 +1,15 @@
 //! Deterministic, printer-independent geometry for Prism3D Slicer.
 
 mod cut;
+mod extrusion;
 mod join;
 mod polygon;
 mod walls;
 
+pub use extrusion::{Extrusion, Path, Role};
 pub use walls::{
-    Detail, DetailChange, Extrusion, Level, Path, Role, WallError, WallLayer, WallPlan,
-    WallSettings, WallSettingsError, walls,
+    Detail, DetailChange, Level, WallError, WallLayer, WallPlan, WallSettings, WallSettingsError,
+    walls,
 };
 
 use std::ops::ControlFlow;

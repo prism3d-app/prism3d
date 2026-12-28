@@ -18,6 +18,7 @@ pub(super) struct Candidate {
     at: Point,
     stroke: Option<Extrusion>,
     change: Option<DetailChange>,
+    continues: bool,
 }
 
 impl Candidate {
@@ -28,6 +29,7 @@ impl Candidate {
             at,
             stroke: None,
             change: Some(change),
+            continues: false,
         }
     }
 
@@ -46,12 +48,9 @@ impl Candidate {
             island,
             feature: at,
             at,
-            stroke: Some(Extrusion {
-                role: Role::OuterWall,
-                width,
-                path,
-            }),
+            stroke: Some(Extrusion::uniform(Role::OuterWall, path, width)),
             change: (width > thickness).then_some(DetailChange::Widened),
+            continues: false,
         }
     }
 }
@@ -86,7 +85,7 @@ pub(super) fn candidates(
         return Ok(());
     }
     let start = out.len();
-    trace::network(&feature, island, settings, budget, out)?;
+    trace::network(&feature, thickness, island, settings, budget, out)?;
     for candidate in &mut out[start..] {
         candidate.feature = at;
     }
@@ -224,6 +223,14 @@ pub(super) struct Details {
 const MAX_DETAILS: usize = 300_000;
 
 impl Details {
+    pub(super) fn repeat(&mut self, layer: usize, budget: &mut Budget) -> Result<(), WallError> {
+        budget.charge(self.previous.len())?;
+        for &index in self.previous.values() {
+            self.changes[index].last_layer = layer;
+        }
+        Ok(())
+    }
+
     pub(super) fn new(drift: Microns) -> Self {
         Self {
             changes: Vec::new(),
@@ -235,17 +242,18 @@ impl Details {
     pub(super) fn resolve(
         &mut self,
         layer: usize,
-        mut candidates: Vec<Candidate>,
+        candidates: Vec<Candidate>,
         islands: &[Region],
         walls: &mut Vec<Extrusion>,
         budget: &mut Budget,
     ) -> Result<(), WallError> {
-        candidates.sort_by_key(|c| (c.change == Some(DetailChange::Widened), c.at));
+        let mut order: Vec<_> = candidates.iter().enumerate().collect();
+        order.sort_by_key(|(_, c)| (c.change == Some(DetailChange::Widened), c.at));
+        let mut accepted = vec![false; candidates.len()];
         let mut current = BTreeMap::new();
-        let first = walls.len();
         let mut clearance = clearance::Clearance::new(islands);
-        for candidate in candidates {
-            let Some(stroke) = candidate.stroke else {
+        for (index, candidate) in order {
+            let Some(stroke) = &candidate.stroke else {
                 self.record(
                     layer,
                     candidate.at,
@@ -255,13 +263,7 @@ impl Details {
                 continue;
             };
             if candidate.change == Some(DetailChange::Widened)
-                && !clearance.fits(
-                    &stroke,
-                    candidate.island,
-                    candidate.feature,
-                    &walls[first..],
-                    budget,
-                )?
+                && !clearance.fits(stroke, candidate.island, candidate.feature, budget)?
             {
                 self.record(
                     layer,
@@ -280,9 +282,10 @@ impl Details {
                 )?;
             }
             budget.retain_paths(1, stroke.path.points().len())?;
-            clearance.keep(candidate.feature, &stroke);
-            walls.push(stroke);
+            clearance.keep(candidate.feature, stroke);
+            accepted[index] = true;
         }
+        trace::emit(candidates, accepted, walls);
         self.previous = current;
         Ok(())
     }

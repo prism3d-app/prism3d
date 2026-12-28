@@ -4,50 +4,13 @@ mod narrow;
 mod settings;
 
 use std::ops::ControlFlow;
+use std::sync::Arc;
 
 use thiserror::Error;
 
 use crate::cut::{EXTENT, MAX_LAYERS};
-use crate::{Microns, Point, Progress, Region, Section, polygon};
+use crate::{Extrusion, Microns, Path, Point, Progress, Region, Role, Section, polygon};
 pub use settings::{WallSettings, WallSettingsError};
-
-/// Why a line is extruded, independently of its print speed or material.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum Role {
-    /// The exposed edge of the part or a hole.
-    OuterWall,
-    /// A subsequent pass inside an exposed wall.
-    InnerWall,
-}
-
-/// Ordered extrusion centres. Closed loops do not repeat their first point.
-#[derive(Debug, Eq, PartialEq)]
-pub enum Path {
-    /// A complete circuit.
-    Closed(Vec<Point>),
-    /// A stroke from its first point to its last.
-    Open(Vec<Point>),
-}
-
-impl Path {
-    /// Return the centres in extrusion order.
-    pub fn points(&self) -> &[Point] {
-        match self {
-            Self::Closed(points) | Self::Open(points) => points,
-        }
-    }
-}
-
-/// A continuous line of material with a uniform bead width.
-#[derive(Debug, Eq, PartialEq)]
-pub struct Extrusion {
-    /// Purpose of this path.
-    pub role: Role,
-    /// Requested bead width.
-    pub width: Microns,
-    /// Centre line, without travel moves.
-    pub path: Path,
-}
 
 /// The outcome for material too narrow for the requested walls.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -104,9 +67,15 @@ pub struct WallLayer {
     /// Print height.
     pub top: Microns,
     /// Exterior walls before interior passes.
-    pub walls: Vec<Extrusion>,
+    pub walls: Arc<[Extrusion]>,
     /// Material left for solid or sparse fill.
-    pub interior: Vec<Region>,
+    pub interior: Arc<[Region]>,
+}
+
+#[derive(Default)]
+struct Placement {
+    walls: Vec<Extrusion>,
+    interior: Vec<Region>,
 }
 
 /// The output of wall placement for a single mesh.
@@ -153,7 +122,7 @@ pub async fn walls(
     if total > MAX_LAYERS {
         return Err(WallError::Limit);
     }
-    let mut layers = Vec::with_capacity(total);
+    let mut layers = Vec::<WallLayer>::with_capacity(total);
     let mut details = narrow::Details::new(settings.minimum_feature);
     let mut budget = Budget::default();
     for (done, section) in sections.iter().enumerate() {
@@ -162,12 +131,21 @@ pub async fn walls(
             return Err(WallError::Cancelled);
         }
         budget.validate(section, done + 1)?;
-        let mut layer = WallLayer {
-            bottom: section.bottom,
-            top: section.top,
-            walls: Vec::new(),
-            interior: Vec::new(),
-        };
+        // Placement depends only on XY and the settings shared by this plan.
+        // Keep Z, cancellation and the run of located warnings layer-specific.
+        if let Some(previous) = layers.last()
+            && sections[done - 1].regions == section.regions
+        {
+            details.repeat(done + 1, &mut budget)?;
+            layers.push(WallLayer {
+                bottom: section.bottom,
+                top: section.top,
+                walls: Arc::clone(&previous.walls),
+                interior: Arc::clone(&previous.interior),
+            });
+            continue;
+        }
+        let mut layer = Placement::default();
         let mut narrow = Vec::new();
         for (island, region) in section.regions.iter().enumerate() {
             budget.checkpoint(progress, &mut checkpoint).await?;
@@ -190,7 +168,12 @@ pub async fn walls(
             &mut layer.walls,
             &mut budget,
         )?;
-        layers.push(layer);
+        layers.push(WallLayer {
+            bottom: section.bottom,
+            top: section.top,
+            walls: layer.walls.into(),
+            interior: layer.interior.into(),
+        });
     }
     if layers.iter().all(|layer| layer.walls.is_empty()) {
         return Err(WallError::Empty);
@@ -250,7 +233,7 @@ fn is_clipped_tip(feature: &Region, corners: &std::collections::BTreeMap<Point, 
     original.next() == Some(&true) && original.next().is_none() && feature.holes.is_empty()
 }
 
-impl WallLayer {
+impl Placement {
     fn loops(
         &mut self,
         wide: &[Region],
@@ -276,11 +259,9 @@ impl WallLayer {
             let rings = paths
                 .into_iter()
                 .flat_map(|r| std::iter::once(r.boundary).chain(r.holes));
-            self.walls.extend(rings.map(|ring| Extrusion {
-                role,
-                width: settings.width,
-                path: Path::Closed(ring),
-            }));
+            self.walls.extend(
+                rings.map(|ring| Extrusion::uniform(role, Path::Closed(ring), settings.width)),
+            );
             inset += settings.width.0;
         }
         let interior = polygon::offset(wide, Microns(-inset));
@@ -307,8 +288,8 @@ const MAX_WORK: usize = 128_000_000;
 // A crowded plate can take much longer than an ordinary layer. Offer
 // checkpoints between islands and details too, not just at each new Z.
 const CHUNK: usize = 1024;
-// 192 MB of XY data plus at most 1M path headers and their allocation overhead.
-const MAX_POINTS: usize = 24_000_000;
+// 192 MB of XY and bead widths plus at most 1M path headers and allocations.
+const MAX_POINTS: usize = 16_000_000;
 const MAX_PATHS: usize = 1_000_000;
 
 impl Budget {

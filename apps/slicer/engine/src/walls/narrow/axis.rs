@@ -1,6 +1,8 @@
 //! Approximate the medial axis of a narrow polygon by sampling every edge.
 //! Keep the finite Voronoi arcs between opposing sides of the material.
 
+mod orthogonal;
+
 use num_traits::ToPrimitive;
 use spade::{DelaunayTriangulation, HasPosition, Point2, Triangulation};
 
@@ -85,15 +87,23 @@ pub(super) struct Span {
 
 pub(super) fn spans(
     region: &Region,
+    thickness: Microns,
     settings: WallSettings,
     budget: &mut Budget,
 ) -> Result<Vec<Span>, WallError> {
+    // For constant-width right-angle networks we can recover the exact
+    // graph at a cost that depends on corner count, not total edge length.
+    if let Some(spans) = orthogonal::collapse(region, thickness) {
+        budget.charge(spans.len())?;
+        return Ok(spans);
+    }
     // Sample at least twice across the smallest retained detail. The pitch
     // floor bounds the diagram on profiles with unusually small thresholds.
     let pitch = (settings.minimum_feature.0 / 2).clamp(10, 100);
     let sites = sample(region, pitch, budget)?;
     let graph =
         DelaunayTriangulation::<Site>::bulk_load_stable(sites).map_err(WallError::Triangulation)?;
+    let edges = region.rings().map(Vec::len).sum();
     let mut spans = Vec::new();
     for edge in graph.undirected_voronoi_edges() {
         let [a, b] = edge.as_delaunay_edge().vertices().map(|v| *v.data());
@@ -106,7 +116,7 @@ pub(super) fn spans(
         let Some(span) = medial(start, end, a, b, settings.width) else {
             continue;
         };
-        budget.charge(region.rings().map(Vec::len).sum())?;
+        budget.charge(edges)?;
         if contains(region, span.from, span.to) {
             spans.push(span);
         }

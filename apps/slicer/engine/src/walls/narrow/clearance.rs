@@ -17,12 +17,13 @@ fn bounds(points: &[Point], radius: i32) -> IntRect {
 }
 
 fn bead(line: &Extrusion) -> IntRect {
-    bounds(line.path.points(), (line.width.0 + 1) / 2)
+    let maximum = line.widths.iter().map(|w| w.0).max().unwrap_or_default();
+    bounds(line.path.points(), (maximum + 1) / 2)
 }
 
 pub(super) struct Clearance<'a> {
     islands: Vec<(IntRect, &'a Region)>,
-    accepted: Vec<(Point, IntRect)>,
+    accepted: Vec<(Point, IntRect, &'a Extrusion)>,
 }
 
 impl<'a> Clearance<'a> {
@@ -36,8 +37,8 @@ impl<'a> Clearance<'a> {
         }
     }
 
-    pub(super) fn keep(&mut self, feature: Point, stroke: &Extrusion) {
-        self.accepted.push((feature, bead(stroke)));
+    pub(super) fn keep(&mut self, feature: Point, stroke: &'a Extrusion) {
+        self.accepted.push((feature, bead(stroke), stroke));
     }
 
     pub(super) fn fits(
@@ -45,7 +46,6 @@ impl<'a> Clearance<'a> {
         stroke: &Extrusion,
         owner: usize,
         feature: Point,
-        accepted: &[Extrusion],
         budget: &mut Budget,
     ) -> Result<bool, WallError> {
         let footprint = bead(stroke);
@@ -55,31 +55,42 @@ impl<'a> Clearance<'a> {
                 continue;
             }
             // Contact with a hole boundary is allowed, but not intrusion.
-            let clearance = stroke.width.0 + i32::from(index != owner);
+            // Only minimum-width runs are submitted for widening.
+            let clearance = stroke.widths[0].0 + i32::from(index != owner);
             let rings = island.rings().skip(usize::from(owner == index));
             if conflicts(&stroke.path, rings, clearance, budget)? {
                 return Ok(false);
             }
         }
-        for (other, (source, rect)) in accepted.iter().zip(&self.accepted) {
+        for (source, rect, other) in &self.accepted {
             // Paths of a single connected feature must meet at junctions.
             // Hole clearance was checked independently above.
             if feature == *source || !rect.is_intersect_border_include(&footprint) {
                 continue;
             }
-            let separation = stroke.width.0 + other.width.0 + 1;
-            if too_close(
-                &stroke.path,
-                other.path.points(),
-                matches!(other.path, Path::Closed(_)),
-                separation,
-                budget,
-            )? {
+            if beads_touch(stroke, other, budget)? {
                 return Ok(false);
             }
         }
         Ok(true)
     }
+}
+
+fn beads_touch(
+    stroke: &Extrusion,
+    other: &Extrusion,
+    budget: &mut Budget,
+) -> Result<bool, WallError> {
+    for (a, b, width) in stroke.segments() {
+        budget.charge(other.widths.len())?;
+        if other
+            .segments()
+            .any(|(c, d, w)| overlap(a, b, c, d, width.0 + w.0 + 1))
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn conflicts<'a>(
@@ -89,7 +100,7 @@ fn conflicts<'a>(
     budget: &mut Budget,
 ) -> Result<bool, WallError> {
     for ring in rings {
-        if too_close(path, ring, true, clearance, budget)? {
+        if too_close(path, ring, clearance, budget)? {
             return Ok(true);
         }
     }
@@ -107,7 +118,6 @@ fn edges(points: &[Point], closed: bool) -> impl Iterator<Item = (Point, Point)>
 fn too_close(
     path: &Path,
     points: &[Point],
-    closed: bool,
     twice_distance: i32,
     budget: &mut Budget,
 ) -> Result<bool, WallError> {
@@ -118,7 +128,7 @@ fn too_close(
         .ok_or(WallError::Limit)?;
     budget.charge(cost)?;
     for (a, b) in edges(path.points(), matches!(path, Path::Closed(_))) {
-        for (c, d) in edges(points, closed) {
+        for (c, d) in edges(points, true) {
             if overlap(a, b, c, d, twice_distance) {
                 return Ok(true);
             }

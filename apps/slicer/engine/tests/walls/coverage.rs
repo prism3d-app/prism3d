@@ -67,7 +67,18 @@ fn measure(name: &str, regions: Vec<Region>, omitted: f64) -> WallPlan {
     let bead = output
         .walls
         .iter()
-        .map(|w| length(&w.path) * f64::from(w.width.0))
+        .map(|w| {
+            let pts = w.path.points();
+            let count = pts.len() - usize::from(matches!(w.path, Path::Open(_)));
+            assert_eq!(w.widths.len(), count);
+            (0..count)
+                .map(|i| {
+                    let (a, b) = (pts[i], pts[(i + 1) % pts.len()]);
+                    f64::from(b.x.0 - a.x.0).hypot(f64::from(b.y.0 - a.y.0))
+                        * f64::from(w.widths[i].0)
+                })
+                .sum::<f64>()
+        })
         .sum::<f64>()
         / 1e6;
     let fill = output.interior.iter().map(area).sum::<f64>() / 1e6;
@@ -166,11 +177,16 @@ fn two_narrower_beads_fit_an_eight_tenths_wall() {
         result.layers[0]
             .walls
             .iter()
-            .all(|w| w.width == Microns(400))
+            .all(|w| w.widths == [Microns(400); 4])
     );
     let ring = measure("0.8 tube", vec![square_frame(800)], 0.0);
     assert_eq!(ring.layers[0].walls.len(), 2);
-    assert!(ring.layers[0].walls.iter().all(|w| w.width == Microns(400)));
+    assert!(
+        ring.layers[0]
+            .walls
+            .iter()
+            .all(|w| w.widths == [Microns(400); 4])
+    );
 }
 
 #[test]
@@ -192,9 +208,53 @@ fn a_short_nonuniform_island_that_cannot_be_traced_gets_a_warning() {
 fn local_width_changes_over_a_tapered_rib() {
     let tapered = polygon(&[(0, 0), (10000, 0), (10000, 600), (0, 400)]);
     let result = measure("taper", vec![tapered], 0.0);
-    let widths = result.layers[0].walls.iter().map(|w| w.width.0);
+    assert_eq!(result.layers[0].walls.len(), 1);
+    let widths = result.layers[0].walls[0].widths.iter().map(|w| w.0);
     assert!(widths.clone().min().unwrap() <= 430);
     assert!(widths.max().unwrap() >= 570);
+}
+
+#[test]
+fn widened_and_original_sections_of_one_rib_share_one_path() {
+    let taper = || polygon(&[(0, 0), (10000, 0), (10000, 500), (0, 200)]);
+    let result = plan(&[layer(vec![taper()])], super::settings()).unwrap();
+    assert_eq!(result.details.len(), 1);
+    assert_eq!(result.details[0].change, DetailChange::Widened);
+    let lines = &result.layers[0].walls;
+    assert_eq!(lines.len(), 1);
+    let line = &lines[0];
+    assert_eq!(line.segments().count() + 1, line.path.points().len());
+    assert_eq!(line.widths[0], Microns(340));
+    assert!(line.widths.last().unwrap().0 > 480);
+    assert!(line.path.points()[0].x.0 < 200);
+
+    // Only the widened end is unsafe when a neighbour is 40 µm away.
+    let neighbour = super::rib(0, -540, 500);
+    let limited = plan(&[layer(vec![neighbour, taper()])], super::settings()).unwrap();
+    assert_eq!(
+        limited.details[0].change,
+        DetailChange::InsufficientClearance
+    );
+    assert_eq!(limited.layers[0].walls.len(), 2);
+    let remaining = &limited.layers[0].walls[1];
+    assert!(remaining.path.points()[0].x.0 > 4000);
+    assert!(remaining.widths.last().unwrap().0 > 480);
+}
+
+#[test]
+fn a_taper_below_the_threshold_starts_at_printable_material() {
+    let taper = polygon(&[(0, 0), (10000, 0), (10000, 500), (0, 50)]);
+    let result = plan(&[layer(vec![taper])], super::settings()).unwrap();
+    assert_eq!(result.layers[0].walls.len(), 1);
+    let stroke = &result.layers[0].walls[0];
+    assert!(stroke.path.points()[0].x.0 > 1000);
+    assert_eq!(stroke.widths[0], Microns(340));
+    assert!(
+        result
+            .details
+            .iter()
+            .any(|d| d.change == DetailChange::BelowMinimum)
+    );
 }
 
 #[test]
@@ -280,9 +340,11 @@ fn a_taper_crossing_the_two_line_threshold_uses_both_counts() {
     let tapered = polygon(&[(0, 0), (12_000, 0), (12_000, 800), (0, 500)]);
     let result = measure("one-to-two taper", vec![tapered], 0.0);
     let lines = &result.layers[0].walls;
-    assert!(lines.iter().any(|w| w.width.0 >= 500 && w.width.0 < 680));
-    assert!(lines.iter().any(|w| w.width.0 >= 340 && w.width.0 < 400));
-    assert!(lines.iter().all(|w| w.width.0 < 680));
+    assert_eq!(lines.len(), 3);
+    let widths = lines.iter().flat_map(|w| &w.widths);
+    assert!(widths.clone().any(|w| w.0 >= 500 && w.0 < 680));
+    assert!(widths.clone().any(|w| w.0 >= 340 && w.0 < 400));
+    assert!(widths.clone().all(|w| w.0 < 680));
 }
 
 #[test]
@@ -307,7 +369,13 @@ fn widening_a_tee_does_not_delete_its_stem_at_the_junction() {
         result.details
     );
     let paths = &result.layers[0].walls;
-    assert!(paths.iter().all(|w| w.width == Microns(340)));
+    assert_eq!(paths.len(), 3);
+    assert!(
+        paths
+            .iter()
+            .flat_map(|w| &w.widths)
+            .all(|&w| w == Microns(340))
+    );
     let total = paths.iter().map(|line| length(&line.path)).sum::<f64>();
     assert!(total > 19_000.0, "only {total} µm of centre line");
 }
