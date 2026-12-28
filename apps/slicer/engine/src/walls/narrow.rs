@@ -81,8 +81,7 @@ pub(super) fn candidates(
         out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
         return Ok(());
     }
-    let regular =
-        ribbon::compact(&feature, thickness, settings) || uniform(&feature, &spine, thickness);
+    let regular = uniform(&feature, &spine, thickness, settings);
     if settings.lines(thickness) > 1 && regular {
         let centre = ribbon::centre(&feature, &spine);
         if ribbon::passes(&feature, (thickness, centre), island, settings, budget, out)? {
@@ -130,9 +129,12 @@ pub(super) fn branches(
     Ok(())
 }
 
-// An exact shortcut for a constant-width ribbon: re-expanding the last
-// surviving inset must recover the original shape, including its holes.
-fn uniform(feature: &Region, spine: &[Region], thickness: Microns) -> bool {
+// When the last inset hasn't collapsed to a point, re-expanding it
+// must recover the original shape, including its holes.
+fn uniform(feature: &Region, spine: &[Region], thickness: Microns, settings: WallSettings) -> bool {
+    if compact(feature, thickness, settings) {
+        return true;
+    }
     let restored = polygon::offset(spine, Microns(thickness.0 - 1));
     let [restored] = restored.as_slice() else {
         return false;

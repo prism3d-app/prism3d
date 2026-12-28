@@ -138,6 +138,18 @@ struct Diagram {
 }
 
 impl Diagram {
+    // Classify before clipping. A wide-shell cut must not decide
+    // whether a corner is a point or part of a flat end cap.
+    fn into_branches(mut self, minimum: f64) -> Vec<Chord> {
+        let continues = self
+            .spans
+            .iter()
+            .any(|c| !c.tip && c.start.max(c.end) >= minimum);
+        self.spans
+            .retain(|c| !c.tip || c.projects(minimum, continues));
+        self.spans
+    }
+
     fn trace(
         &mut self,
         mut arc: Arc,
@@ -246,16 +258,7 @@ pub(super) fn diagram(
         }
     }
     budget.charge(work - budget.work)?;
-    // Classify before clipping. A wide-shell cut must not decide
-    // whether a corner is a point or part of a flat end cap.
-    let continues = diagram
-        .spans
-        .iter()
-        .any(|c| !c.tip && c.start.max(c.end) >= minimum);
-    diagram
-        .spans
-        .retain(|c| !c.tip || c.projects(minimum, continues));
-    Ok(diagram.spans)
+    Ok(diagram.into_branches(minimum))
 }
 
 impl Chord {
