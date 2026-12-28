@@ -65,15 +65,17 @@ export class DrawPublication {
   }
 }
 
+function isDrawMesh(value: unknown): value is Mesh {
+  return isRecord(value) && value["points"] instanceof Float32Array && value["triangles"] instanceof Uint32Array;
+}
+
 function checkedBody(value: unknown, previous: ReadonlyMap<string, ViewBody>): ViewBody | null {
   if (!isRecord(value) || !isBodyId(value["id"])) return null;
   const id = value["id"];
   const mesh = value["mesh"];
   if (mesh === undefined) return previous.get(id) ?? null;
-  if (!isRecord(mesh) || !(mesh["points"] instanceof Float32Array) || !(mesh["triangles"] instanceof Uint32Array)) {
-    return null;
-  }
-  return { id: bodyId(id), geometry: { points: mesh["points"], triangles: mesh["triangles"] } };
+  // Structured clone preserves shared mesh objects within a packet; keep that identity for GPU reuse.
+  return isDrawMesh(mesh) ? { id: bodyId(id), geometry: mesh } : null;
 }
 
 function checkedBodies(rows: readonly unknown[], prior: readonly ViewBody[]) {

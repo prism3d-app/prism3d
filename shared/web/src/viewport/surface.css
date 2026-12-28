@@ -15,7 +15,7 @@ viewport-view .viewport-view-canvas {
 }
 
 viewport-view .viewport-view-canvas:focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--on-scrim);
   outline-offset: calc(-1 * var(--space-4));
 }
 

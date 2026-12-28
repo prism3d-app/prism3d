@@ -43,6 +43,14 @@ test("a new worker can publish an empty result over a prior drawing after a retr
   expect(restarted.next(empty)).toBeUndefined();
 });
 
+test("two saved bodies with the same mesh share one draw geometry after delivery", () => {
+  const store = new DrawStore();
+  const publication = new DrawPublication();
+  store.receive(structuredClone(publication.next([first, { ...second, mesh }])));
+  expect(store.bodies).toHaveLength(2);
+  expect(store.bodies[0]?.geometry).toBe(store.bodies[1]?.geometry);
+});
+
 test("malformed packets keep the prior drawing; a known oversized result clears it and can recover", () => {
   const publisher = new DrawPublication();
   const store = new DrawStore();
