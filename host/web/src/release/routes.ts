@@ -90,6 +90,11 @@ function find(manifest: ReleaseManifest, path: string) {
     const home = app.sidebar.find((item) => beneath(path, item.path))?.path;
     const route = app.routes.find((entry) => entry.path === home);
     if (route) return toRoute(app, route, path);
+    // An app's entry can sit above its first section, as /filament does.
+    const entry = app.routes.find(
+      ({ path: start, sidebarPath }) => sidebarPath && beneath(sidebarPath, start) && beneath(path, start),
+    );
+    if (entry) return toRoute(app, entry, path);
   }
   return undefined;
 }

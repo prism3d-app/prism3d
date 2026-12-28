@@ -130,8 +130,8 @@ export async function expectLiveSlotSpool(page: Page) {
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { name: slotSpoolColor, exact: true })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Main" });
-  const inventory = nav.getByRole("link", { name: "Filament", exact: true });
-  await expect(inventory).toHaveAttribute("href", "/filament");
+  const inventory = nav.getByRole("link", { name: "My spools", exact: true });
+  await expect(inventory).toHaveAttribute("href", "/filament/spools");
   await expect(inventory).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("button", { name: "Workspace", exact: true })).toHaveAttribute("aria-expanded", "false");
   return { printer, code, path };

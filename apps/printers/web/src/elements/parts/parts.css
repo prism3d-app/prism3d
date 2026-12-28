@@ -1,0 +1,4 @@
+printers-parts {
+  display: grid;
+  gap: var(--space-16);
+}

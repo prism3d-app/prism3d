@@ -6,18 +6,26 @@ use super::Session;
 
 pub(super) async fn list(db: &mut Transaction<'_>, place: Uuid) -> sqlx::Result<Vec<Session>> {
     let engine = db.engine();
-    let peak = Query::select()
-        .expr(Func::max(Expr::col("celsius")))
-        .from("assisted_temperatures")
-        .and_where(Expr::col("session_id").equals(("d", "id")))
-        .take();
+    let peak = |table: &'static str| {
+        Query::select()
+            .expr(Func::max(Expr::col("celsius")))
+            .from(table)
+            .and_where(Expr::col("session_id").equals(("d", "id")))
+            .take()
+    };
     let active = Expr::col(("d", "active"));
     let status = CaseStatement::new()
         .case(active.clone(), "active")
         .case(Expr::col(("d", "reason")).is_null(), "recorded")
         .finally("review");
     let temperature = CaseStatement::new()
-        .case(active.clone(), peak)
+        .case(
+            active
+                .clone()
+                .and(Expr::col(("d", "ordered_start_submicro")).is_not_null()),
+            peak("assisted_channel_temperatures"),
+        )
+        .case(active.clone(), peak("assisted_temperatures"))
         .finally(Expr::col(("d", "peak_temperature_celsius")));
     let spools = CaseStatement::new()
         .case(active, active_visits(engine))

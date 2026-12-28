@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@prism3d/shared": "workspace:*"
+    "@prism3d/shared": "workspace:*",
+    "occt-wasm": "catalog:"
   }
 }

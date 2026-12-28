@@ -1,6 +1,31 @@
 use super::*;
 use crate::sensors;
+use filament_service::{Mode, place_climate::PlaceDevices};
+use prism3d_contracts::host::devices_v1::DeviceError;
 use std::time::Duration;
+
+#[tokio::test]
+async fn supervisor_admission_is_not_a_device_fence_even_with_a_healthy_provider() {
+    let app = app().await;
+    let admin = browser(ADMIN);
+    let permissions = format!("{}{PERMISSIONS}", app.url);
+    let discovery = format!("{}/api/settings/home-assistant/devices", app.url);
+    for online in [true, false] {
+        app.sensors.online.store(online, Ordering::SeqCst);
+        let profile = body(admin.get(&permissions), 200).await;
+        assert_eq!(profile["profile"], "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb");
+        expect(admin.get(&discovery), if online { 200 } else { 503 }).await;
+        let registration = PlaceDevices::local(app.db.pool.clone(), Mode::HomeAssistant, |_| {
+            panic!("Supervisor cannot fall back to a local grant")
+        });
+        assert_eq!(registration.err(), Some(DeviceError::Unavailable));
+    }
+    app.sensors.online.store(true, Ordering::SeqCst);
+    app.active.store(false, Ordering::SeqCst);
+    let denied = expect(admin.get(&permissions), 403).await;
+    assert_eq!(denied.headers()["x-filament-access"], "denied");
+    expect(admin.get(&discovery), 403).await;
+}
 
 async fn wait_for_status(client: &Client, url: &str, expected: &str) {
     tokio::time::timeout(Duration::from_secs(5), async {

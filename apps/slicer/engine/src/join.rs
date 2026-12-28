@@ -8,7 +8,8 @@ use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::i_float::int::point::IntPoint;
 
 use crate::cut::Segment;
-use crate::{Limit, Microns, Point, Region, Section, SectionError, SectionWarning};
+use crate::polygon;
+use crate::{Limit, Microns, Point, Section, SectionError, SectionWarning};
 
 mod orientation;
 mod sweep;
@@ -83,16 +84,10 @@ pub(super) fn section(
     // Consistently wound solids add rather than cancel where they overlap.
     // A through-hole has the opposite winding to its surrounding material.
     let shapes = overlay.overlay(OverlayRule::Subject, FillRule::NonZero);
-    let mut regions = Vec::new();
-    for shape in shapes {
-        output.reserve(&shape)?;
-        let mut rings = shape.into_iter().map(canonical_ring);
-        let boundary = rings.next().expect("overlay islands have an exterior");
-        let mut holes: Vec<_> = rings.collect();
-        holes.sort_unstable();
-        regions.push(Region { boundary, holes });
+    for shape in &shapes {
+        output.reserve(shape)?;
     }
-    regions.sort_unstable_by(|a, b| a.boundary.cmp(&b.boundary));
+    let regions = polygon::regions(shapes);
     Ok(Section {
         bottom,
         top,
@@ -175,21 +170,4 @@ fn trace(edges: &mut Edges, start: Point) -> Vec<IntPoint> {
             return ring;
         }
     }
-}
-
-fn canonical_ring(ring: Vec<IntPoint>) -> Vec<Point> {
-    let mut points = ring
-        .into_iter()
-        .map(|p| Point {
-            x: Microns(p.x),
-            y: Microns(p.y),
-        })
-        .collect::<Vec<_>>();
-    let (first, _) = points
-        .iter()
-        .enumerate()
-        .min_by_key(|(_, p)| *p)
-        .expect("a polygon has vertices");
-    points.rotate_left(first);
-    points
 }

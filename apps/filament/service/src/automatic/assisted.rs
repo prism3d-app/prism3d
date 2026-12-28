@@ -77,6 +77,10 @@ pub(super) async fn start(
     }
     let spools = drying::in_use(&mut tx, &codes).await?;
     let detected_start = observed.map(Run::started);
+    // Only a timer started on the ordered path accepts channel evidence.
+    // Inventory timestamps otherwise truncate a claimed run's exact start.
+    let submicro = matches!(source, MeterSource::Ordered(_))
+        .then(|| detected_start.map_or(0, |at| i64::from(at.timestamp_subsec_nanos() % 1000)));
     let id = plan.detected_id.unwrap_or_else(Uuid::new_v4);
     let clock = clock(tx.engine());
     let (id, start): (Uuid, Time) = query_tx!(
@@ -91,6 +95,7 @@ pub(super) async fn start(
                 "target_temperature_celsius",
                 "target_seconds",
                 "detected_start",
+                "ordered_start_submicro",
             ])
             .values_panic([
                 id.into(),
@@ -100,6 +105,7 @@ pub(super) async fn start(
                 plan.target_temperature_celsius.into(),
                 duration.into(),
                 detected_start.into(),
+                submicro.into(),
             ])
             .returning(Query::returning().columns(["id", "started_at"])),
         query_as_with,

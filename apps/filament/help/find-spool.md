@@ -5,6 +5,8 @@ title: Find a spool
 
 Open **Filament** and choose **My spools**. The **Catalog** lists kinds of filament, while **My spools** lists the individual spools in your inventory.
 
+Each section remembers where you left it during your visit. If you open a spool, switch to **Places**, then choose **My spools**, the same spool opens again. When you return to the spool list from its detail page, your search and filters are still there.
+
 If you are starting with an empty inventory, [add a spool](help:filament.add-spool). Guests can browse stock but cannot change it.
 
 ## Search your inventory

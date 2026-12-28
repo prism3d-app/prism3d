@@ -1,5 +1,6 @@
 {
   "id": "printers",
+  "label": "Printers",
   "help": [
     "printers.fleet",
     "printers.connect",
@@ -30,11 +31,18 @@
   },
   "routes": [
     { "path": "/", "element": "printers-workshop", "returnsWithout": ["prusa", "prusa_id"] },
-    { "path": "/timelapses", "element": "printers-timelapses" },
-    { "path": "/plate-check/{id}", "element": "printers-plate-check", "returns": false },
+    { "path": "/printers/maintenance", "element": "printers-maintenance" },
+    { "path": "/printers/parts", "element": "printers-parts" },
+    { "path": "/printers/timelapses", "element": "printers-timelapses" },
+    { "path": "/plate-check/{id}", "element": "printers-plate-check", "sidebarPath": "/", "returns": false },
     { "path": "/overlay", "element": "printers-overlay" }
   ],
-  "sidebar": [{ "path": "/", "label": "Printers" }],
+  "sidebar": [
+    { "path": "/", "label": "All printers", "group": "printers", "order": 0 },
+    { "path": "/printers/maintenance", "label": "Maintenance", "group": "printers", "order": 2, "access": "member" },
+    { "path": "/printers/parts", "label": "Parts & supplies", "group": "printers", "order": 3, "access": "member" },
+    { "path": "/printers/timelapses", "label": "Timelapses", "group": "printers", "order": 4, "access": "admin" }
+  ],
   "settingsSections": ["printers-settings", "printers-connected-account", "printers-streaming-overlays"],
   "elements": [
     { "tag": "printers-workshop" },
@@ -50,6 +58,8 @@
     { "tag": "printers-prusa" },
     { "tag": "printers-overlay" },
     { "tag": "printers-plate-check" },
+    { "tag": "printers-maintenance" },
+    { "tag": "printers-parts" },
     { "tag": "printers-timelapses" },
     { "tag": "printers-settings" },
     { "tag": "printers-connected-account" },

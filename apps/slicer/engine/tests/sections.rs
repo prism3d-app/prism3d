@@ -1,4 +1,5 @@
 mod fixtures;
+mod walls;
 
 use std::ops::ControlFlow;
 use std::task::{Context, Poll, Waker};
