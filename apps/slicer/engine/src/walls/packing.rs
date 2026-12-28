@@ -1,6 +1,6 @@
 //! Fit the cross section of a ribbon, counting lines from *both* faces.
 
-use super::{Budget, Microns, Point, Region, WallError, WallSettings, polygon};
+use super::{Microns, Point, Region, WallSettings};
 use std::collections::BTreeMap;
 
 // A corner clipped by the 90° opening join is not a new feature.
@@ -50,23 +50,17 @@ pub(super) fn tapered(core: &[Region], settings: WallSettings) -> bool {
 // A disconnected sliver of fill which disappears within the count
 // hysteresis is better laid as continuous walls. A whole unbroken strip
 // only has to meet the normal minimum, even at exactly that width.
-pub(super) fn stabilize_fill(
-    core: &mut Vec<Region>,
-    settings: WallSettings,
-    budget: &mut Budget,
-) -> Result<(), WallError> {
+pub(super) fn stabilize_fill(core: &mut Vec<Region>, settings: WallSettings) {
+    // With an even minimum, the integer opening took one micron too
+    // little from each face. A one-micron core would leave 339, not 340.
+    let residual = 2 - settings.minimum_line.0 % 2;
     let room = 2 * i32::from(settings.count) * settings.maximum_line().0 - 2 * settings.opening().0;
-    let margin = Microns(-room.min(settings.width.0 / 6).max(0) / 2);
-    let mut retained = Vec::new();
-    for part in core.drain(..) {
-        let test = polygon::offset(std::slice::from_ref(&part), margin);
-        budget.work(&test)?;
-        if !test.is_empty() {
-            retained.push(part);
-        }
-    }
-    *core = retained;
-    Ok(())
+    let minimum = if core.len() > 1 {
+        residual.max(room.min(settings.width.0 / 6))
+    } else {
+        residual
+    };
+    core.retain(|part| part.fits(Microns(minimum)));
 }
 
 impl WallSettings {

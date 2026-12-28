@@ -56,7 +56,9 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   the section, within 0.05 mm, excluding deliberately altered details.
 - To locate material that can hold two complete shells and printable fill,
   shrink and re-expand by the requested wall depth plus half the minimum line,
-  rounding down just inside the threshold. Ignore rounding slivers up to 4 µm
+  rounding down just inside the threshold. Check the remaining width on a
+  doubled grid so a 0.339 mm strip does not pass a 0.34 mm minimum.
+  Ignore rounding slivers up to 4 µm
   thick and isolated clipped tips at acute convex corners of a thick part.
   Never discard a detached island this way.
 - Elsewhere choose the nearest whole number of nominal lines across the local
@@ -138,8 +140,9 @@ checks 0.35–3 mm in 0.05 mm steps on an 80 mm rib, square tube and 360-edge
 round tube, each at 0° and 17° and counts 1–4. Require 97–103% material
 including fill. Independently sweep the paths at double resolution and
 compare the union with the input: measure uncovered material, overlap
-and spill separately. Check the taper and the 1.3 mm rib/block join every
-0.05 mm across the changing runs. These are geometric estimates, not a
+and spill separately. Check the taper every 0.05 mm. Check the 1.3 mm
+rib/block join every micron for 1 mm on either side of the cut, requiring
+no gap or overlap. These are geometric estimates, not a
 simulation of deposited plastic.
 
 The [independent geometry checks](../../apps/slicer/engine/src/walls/narrow/axis/tests.rs)

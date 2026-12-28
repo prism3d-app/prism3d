@@ -183,20 +183,9 @@ fn inset(
     width: Microns,
     budget: &mut Budget,
 ) -> Result<(Microns, Vec<Region>), WallError> {
-    let twice = |ring: &Vec<Point>| {
-        ring.iter()
-            .map(|p| Point {
-                x: Microns(2 * p.x.0),
-                y: Microns(2 * p.y.0),
-            })
-            .collect()
-    };
-    let doubled = Region {
-        boundary: twice(&feature.boundary),
-        holes: feature.holes.iter().map(twice).collect(),
-    };
+    let doubled = feature.doubled();
     let mut low = 0;
-    let mut high = 2 * width.0;
+    let mut high = 2 * width.0 + 1;
     let mut spine = Vec::new();
     while low + 1 < high {
         let distance = (low + high) / 2;

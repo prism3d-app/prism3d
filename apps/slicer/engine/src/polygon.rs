@@ -46,6 +46,27 @@ impl Region {
         std::iter::once(&self.boundary).chain(&self.holes)
     }
 
+    pub(crate) fn doubled(&self) -> Self {
+        let twice = |ring: &Vec<Point>| {
+            ring.iter()
+                .map(|p| Point {
+                    x: Microns(2 * p.x.0),
+                    y: Microns(2 * p.y.0),
+                })
+                .collect()
+        };
+        Self {
+            boundary: twice(&self.boundary),
+            holes: self.holes.iter().map(twice).collect(),
+        }
+    }
+
+    // A strip exactly W microns across survives erosion by W-1 on
+    // a doubled grid. Whole-micron radii cannot distinguish W from W-1.
+    pub(crate) fn fits(&self, width: Microns) -> bool {
+        width.0 <= 1 || !offset(&[self.doubled()], Microns(1 - width.0)).is_empty()
+    }
+
     fn shape(&self) -> IntShape<i32> {
         self.rings()
             .map(|ring| ring.iter().map(|p| IntPoint::new(p.x.0, p.y.0)).collect())

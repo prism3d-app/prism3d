@@ -260,9 +260,20 @@ fn a_rib_joins_the_printable_interior_of_a_block() {
     assert!(result.details.is_empty());
     assert_eq!(l.interior.len(), 1);
     let b = measure(&part, l);
+    sections::rib_join(l);
     sections::check(l, 10_005..39_000, |_| (4350., 5650.));
     eprintln!("rib on block: {b:?}");
     assert!(b.gap < 0.01 && b.overlap < 0.01 && b.spill < 0.01, "{b:?}");
+}
+
+#[test]
+fn a_minimum_line_of_fill_is_left_between_two_pairs_of_walls() {
+    for t in [2019, 2020, 2021] {
+        let [rib, square, _] = cases(t);
+        for shape in [rib, square] {
+            verify(&shape, 2, t);
+        }
+    }
 }
 
 #[test]

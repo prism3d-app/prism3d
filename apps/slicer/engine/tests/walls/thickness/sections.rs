@@ -1,7 +1,7 @@
 //! Sweep perpendicular to the test ribbons every 50 microns. A good
 //! whole-part area cannot compensate for one missing or doubled pass.
 
-use super::{IntPoint, WallLayer, footprint, shape};
+use super::{IntPoint, IntShapes, WallLayer, footprint, shape};
 
 fn cross(x: f64, a: IntPoint<i32>, b: IntPoint<i32>) -> Option<f64> {
     if (f64::from(a.x) > x * 2.) == (f64::from(b.x) > x * 2.) {
@@ -31,15 +31,39 @@ fn intervals(swept: &[i_overlay::i_shape::int::shape::IntShape<i32>], x: f64) ->
     out
 }
 
+fn deposited(layer: &WallLayer) -> IntShapes<i32> {
+    let mut swept = layer.interior.iter().map(shape).collect::<Vec<_>>();
+    for w in layer.walls.iter() {
+        footprint(w, &mut swept);
+    }
+    swept
+}
+
+// Across this straight join, every interval must end exactly where
+// the next begins. Check both faces of the cut down to the micron.
+pub(super) fn rib_join(layer: &WallLayer) {
+    let swept = deposited(layer);
+    for x in 9000..11_000 {
+        let (mut edge, end) = if x < 10_000 {
+            (0., 10_000.)
+        } else {
+            (4350., 5650.)
+        };
+        let slices = intervals(&swept, f64::from(x) + 0.25);
+        for &(low, high) in &slices {
+            assert_eq!(low, edge, "x={x}: {slices:?}");
+            edge = high;
+        }
+        assert_eq!(edge, end, "x={x}: {slices:?}");
+    }
+}
+
 pub(super) fn check(
     layer: &WallLayer,
     range: std::ops::Range<i32>,
     limits: impl Fn(f64) -> (f64, f64),
 ) {
-    let mut swept = layer.interior.iter().map(shape).collect::<Vec<_>>();
-    for w in layer.walls.iter() {
-        footprint(w, &mut swept);
-    }
+    let swept = deposited(layer);
     let mut worst = (0., 0.);
     for sample in range.step_by(50) {
         let x = f64::from(sample) + 0.25;

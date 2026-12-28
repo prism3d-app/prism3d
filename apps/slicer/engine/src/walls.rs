@@ -224,9 +224,7 @@ fn separate(
     let radius = settings.opening().0;
     let mut core = polygon::offset(input, Microns(-radius));
     budget.work(&core)?;
-    if core.len() > 1 {
-        packing::stabilize_fill(&mut core, settings, budget)?;
-    }
+    packing::stabilize_fill(&mut core, settings);
     let wide = polygon::wall_offset(&core, Microns(radius));
     budget.work(&wide)?;
     let mut remainder = polygon::difference(input, &wide);
@@ -285,8 +283,7 @@ impl Placement {
             inset += settings.width.0;
         }
         let mut interior = offset(wide, Microns(-inset));
-        let half = Microns(-(settings.minimum_line.0 - 1) / 2);
-        interior.retain(|r| !polygon::offset(std::slice::from_ref(r), half).is_empty());
+        interior.retain(|r| r.fits(settings.minimum_line));
         budget.retain(&interior)?;
         self.interior.extend(interior);
         Ok(())
