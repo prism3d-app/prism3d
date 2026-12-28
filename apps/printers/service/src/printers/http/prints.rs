@@ -32,6 +32,10 @@ pub(super) fn routes(sessions: &Sessions) -> Router<AppState> {
         .route("/api/printers/prints", get(list))
         .route("/api/printers/{id}/prints/current", get(current))
         .route("/api/printers/{id}/prints/{job}", get(recorded))
+        .route(
+            "/api/printers/{id}/prints/{job}/graph",
+            get(super::graphs::print::graph),
+        )
         .layer(middleware::map_response(private))
 }
 

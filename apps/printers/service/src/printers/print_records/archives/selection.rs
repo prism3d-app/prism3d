@@ -21,6 +21,8 @@ use crate::{
 pub(in crate::printers) enum Select {
     Current,
     Recorded(Uuid),
+    /// An exact open attempt, or that very job after qualification.
+    Graph(Uuid),
 }
 
 #[derive(Serialize)]
@@ -171,6 +173,9 @@ impl PrintArchives {
         let filter = match selection {
             Select::Current => Expr::col("ended_at").is_null(),
             Select::Recorded(job) => Expr::col("id").eq(job).and(qualified()),
+            Select::Graph(job) => Expr::col("id")
+                .eq(job)
+                .and(Expr::col("ended_at").is_null().or(qualified())),
         };
         let query = selectable(&tx)
             .and_where(Expr::col("printer_id").eq(printer))

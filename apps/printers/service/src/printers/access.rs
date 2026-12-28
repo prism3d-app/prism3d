@@ -33,6 +33,7 @@ pub(crate) async fn authorize(
                 | "/api/printers/prints"
                 | "/api/printers/{id}/prints/current"
                 | "/api/printers/{id}/prints/{job}"
+                | "/api/printers/{id}/prints/{job}/graph"
                 | "/api/printers/{id}/finish-photo"
                 | "/api/printers/{id}/plate-image"
                 | "/api/printers/{id}/camera/stream"

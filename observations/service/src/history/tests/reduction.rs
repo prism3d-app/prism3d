@@ -18,7 +18,13 @@ fn a_mean_keeps_tied_measurements_together_but_not_a_tied_recovery() {
         graph.points[0],
         HistoryPoint::Mean {
             over: TimeRange::new(at(0), at(1) + TimeDelta::nanoseconds(1)).unwrap(),
-            value: Finite::new(3.0).unwrap(),
+            summary: Summary {
+                count: 3_u64.try_into().unwrap(),
+                min: Finite::new(0.0).unwrap(),
+                max: Finite::new(6.0).unwrap(),
+                mean: Finite::new(3.0).unwrap(),
+            },
+            resolution: None,
             last_target: None,
         }
     );
@@ -58,7 +64,13 @@ fn tied_readings_do_not_waste_slots_before_or_after_a_dense_run() {
             graph.points[index],
             HistoryPoint::Mean {
                 over: TimeRange::new(at(tied), at(tied) + TimeDelta::nanoseconds(1)).unwrap(),
-                value: Finite::new(20.0).unwrap(),
+                summary: Summary {
+                    count: 4_u64.try_into().unwrap(),
+                    min: Finite::new(20.0).unwrap(),
+                    max: Finite::new(20.0).unwrap(),
+                    mean: Finite::new(20.0).unwrap(),
+                },
+                resolution: None,
                 last_target: None,
             }
         );
