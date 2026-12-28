@@ -59,29 +59,35 @@ test("rechecking the source cancels an in-flight archive and ignores its late an
   await view.waitForState("denied");
 });
 
-test("revalidating the same run keeps its channel, table and keyboard position", async () => {
-  const pending = Promise.withResolvers<Response>();
-  let checking = false;
-  const view = recorded((url) => {
-    if (!checking) return undefined;
-    if (url.pathname.endsWith(firstJob)) return pending.promise;
-    // A card notice should not redownload a completed recording.
-    if (url.pathname.endsWith("/archive")) return status(503);
-    return undefined;
-  });
-  await view.choose(first);
-  await view.choose("View archive");
-  await view.waitForState("verified");
-  await view.choose("Table");
-  checking = true;
-  view.stream().dispatchEvent(changed());
-  await settle();
-  expect(view.state()).toBe("loading");
-  pending.resolve(Response.json({ ...run(), channels: [bed] }));
-  await view.waitForState("verified");
-  expect(view.screen.queryByRole("img")).toBeNull();
-  expect(view.doc.activeElement === view.button("Chart")).toBe(true);
-});
+test.each(["Chart", "Back", "Print history", "Bed samples"])(
+  "the verified table restores focus to %s after revalidation",
+  async (name) => {
+    const pending = Promise.withResolvers<Response>();
+    let checking = false;
+    const view = recorded((url) => {
+      if (!checking) return undefined;
+      if (url.pathname.endsWith(firstJob)) return pending.promise;
+      // A card notice should not redownload a completed recording.
+      if (url.pathname.endsWith("/archive")) return status(503);
+      return undefined;
+    });
+    await view.choose(first);
+    await view.choose("View archive");
+    await view.waitForState("verified");
+    await view.choose("Table");
+    const control = () =>
+      name === "Bed samples" ? view.screen.getByRole<HTMLElement>("region", { name }) : view.button(name);
+    control().focus();
+    checking = true;
+    view.stream().dispatchEvent(changed());
+    await settle();
+    expect(view.state()).toBe("loading");
+    pending.resolve(Response.json({ ...run(), channels: [bed] }));
+    await view.waitForState("verified");
+    expect(view.screen.queryByRole("img")).toBeNull();
+    expect(view.doc.activeElement === control()).toBe(true);
+  },
+);
 
 test("a channel in a retained graph keeps focus across a successful binding check", async () => {
   const pending = Promise.withResolvers<Response>();

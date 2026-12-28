@@ -92,9 +92,9 @@ function pageControls(history: RecordedHistory, pages: number) {
   if (pages <= 1) return nothing;
   const { layout } = history;
   return html`<div class="printers-history-options">
-    <button type="button" class="chip" ?disabled=${layout.page === 0} @click=${() => layout.move(layout.page - 1)}>Previous readings</button>
+    <button type="button" class="chip" data-focus="previous" ?disabled=${layout.page === 0} @click=${() => layout.move(layout.page - 1)}>Previous readings</button>
     <span role="status">${layout.page + 1} of ${pages}</span>
-    <button type="button" class="chip" ?disabled=${layout.page >= pages - 1} @click=${() => layout.move(layout.page + 1)}>Next readings</button>
+    <button type="button" class="chip" data-focus="next" ?disabled=${layout.page >= pages - 1} @click=${() => layout.move(layout.page + 1)}>Next readings</button>
   </div>`;
 }
 
@@ -144,8 +144,8 @@ export function recordedDetail(history: RecordedHistory, detail: Detail) {
       }
     </div>
     <div class="printers-history-options">
-      ${archive ? html`<button type="button" data-action="secondary" @click=${history.switchSource}>Back</button>` : nothing}
-      <button type="button" data-action="secondary" @click=${history.list}>Print history</button>
+      ${archive ? html`<button type="button" data-focus="back" data-action="secondary" @click=${history.switchSource}>Back</button>` : nothing}
+      <button type="button" data-focus="list" data-action="secondary" @click=${history.list}>Print history</button>
     </div>
   </section>
   <aside class="printers-history-card">${sourceNote(history, detail)}</aside>`;

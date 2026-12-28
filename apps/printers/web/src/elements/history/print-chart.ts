@@ -148,7 +148,7 @@ function tableView(
   const targets = hasTargets(graph);
   const measuredOnly = graph.points.every((item) => "quality" in item && item.quality === "measured");
   const columns = { unit: graph.unit, includeDate, targets, measuredOnly };
-  return html`<div class=${table ? "printers-history-print-table" : "printers-history-visually-hidden"}
+  return html`<div class=${table ? "printers-history-print-table" : "printers-history-visually-hidden"} data-focus="samples"
       tabindex=${table ? "0" : nothing} role=${table ? "region" : nothing} aria-label=${table ? `${name} samples` : nothing}>
     <table class="printers-history-samples">
       <caption class="printers-history-visually-hidden">${name} history</caption>
