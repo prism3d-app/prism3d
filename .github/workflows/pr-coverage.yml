@@ -1,11 +1,12 @@
 name: Publish PR coverage
-
 on:
-  status:
+  workflow_run:
+    workflows: [Repository]
+    types: [completed]
   workflow_dispatch:
     inputs:
       pr_number:
-        description: Open PR to main whose RWX coverage should be published
+        description: Open PR to main whose Actions coverage should be published
         required: true
         type: string
 
@@ -13,54 +14,37 @@ permissions: {}
 
 jobs:
   collect:
-    # GitHub's status trigger does not support filtering at the event level.
     if: >-
       github.repository == 'prism3d-app/prism3d' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'status' &&
-      github.event.state == 'success' &&
-      github.event.context == 'RWX: Prism3D' &&
-      github.event.sender.login == 'rwx-integration[bot]'))
+      (github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.conclusion == 'success'))
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    environment: main-coverage
+    timeout-minutes: 20
     permissions:
+      actions: read
       contents: read
       pull-requests: read
-      statuses: read
-    concurrency:
-      group: pr-coverage-collect-${{ github.event.target_url || inputs.pr_number }}
-      cancel-in-progress: false
     outputs:
       number: ${{ steps.reports.outputs.number }}
-      head: ${{ steps.reports.outputs.head }}
-      merge: ${{ steps.reports.outputs.merge }}
-      base: ${{ steps.reports.outputs.base }}
       owners: ${{ steps.reports.outputs.owners }}
-      receipt: ${{ steps.reports.outputs.receipt }}
+      target: ${{ steps.reports.outputs.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - name: Install RWX CLI 3.39.0
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL https://github.com/rwx-cloud/rwx/releases/download/v3.39.0/rwx-linux-x86_64 -o rwx
-          echo '2fac8e7137415b0a9ca504cba2014f17b4f395bb1b530f911fae7688b5773441  rwx' | sha256sum -c -
-          sudo install -m 0755 rwx /usr/local/bin/rwx
-      - name: Verify and collect RWX PR coverage
+      - name: Verify and collect Actions PR coverage
         id: reports
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
-        run: python3 -B -m tools.ci.coverage.pr_publish collect
+        run: python3 -B -m tools.ci.coverage.actions collect
       - name: Transfer validated LCOV to the publish job
-        if: steps.reports.outputs.merge != ''
+        if: steps.reports.outputs.target != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pr-coverage-${{ steps.reports.outputs.merge }}
+          name: validated-pr-coverage
           path: ${{ runner.temp }}/pr-coverage
           if-no-files-found: error
           retention-days: 7
@@ -68,13 +52,13 @@ jobs:
 
   publish:
     needs: collect
-    if: needs.collect.outputs.merge != ''
+    if: needs.collect.outputs.target != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: read
       contents: read
       pull-requests: read
-      statuses: read
       id-token: write
     concurrency:
       group: pr-coverage-publish-${{ needs.collect.outputs.number }}
@@ -88,17 +72,13 @@ jobs:
         id: fresh
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ needs.collect.outputs.number }}
-          PR_HEAD: ${{ needs.collect.outputs.head }}
-          PR_MERGE: ${{ needs.collect.outputs.merge }}
-          PR_BASE: ${{ needs.collect.outputs.base }}
-          RWX_RECEIPT: ${{ needs.collect.outputs.receipt }}
-        run: python3 -B -m tools.ci.coverage.pr_publish prepare
+          PR_TARGET: ${{ needs.collect.outputs.target }}
+        run: python3 -B -m tools.ci.coverage.actions prepare
       - name: Read validated LCOV from this workflow run
         if: steps.fresh.outputs.target != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: pr-coverage-${{ needs.collect.outputs.merge }}
+          name: validated-pr-coverage
           path: ${{ runner.temp }}/pr-coverage
           digest-mismatch: error
       - name: Publish the verified PR coverage

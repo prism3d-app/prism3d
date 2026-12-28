@@ -82,10 +82,7 @@ and removes its own containers, tags and volumes on exit. Leave that variable un
 local commands above. When comparing timings, include archive upload, download and load,
 not just Bake and Playwright.
 
-The required [RWX image builds](../docs/development/ci.md#rwx-image-builds) provide local BuildKit
-caches rather than the Actions cache. Both providers run the same sandbox against fresh state.
-
 The two jobs run in parallel with separate projects and databases. `composed-sqlite` maps to
-the local `composed` sandbox. RWX's `workshop-receipts` task requires a result for each
-engine on the tested merge. Actions verifies the two `ci-result-*` artifacts independently.
+the local `composed` sandbox. Repository verifies each engine's `ci-result-*` artifact on the
+tested merge independently.
 Neither a mixed run nor a previous commit's receipt can replace a missing engine.

@@ -408,12 +408,15 @@ class TreeIndex(unittest.TestCase):
 
 
 class Workflow(unittest.TestCase):
-    def test_rwx_access_and_oidc_are_in_different_trusted_jobs(self) -> None:
+    def test_actions_artifact_validation_and_oidc_are_in_different_trusted_jobs(self) -> None:
         workflow = load(".github/workflows/pr-coverage.yml")
-        self.assertEqual(set(workflow["on"]), {"status", "workflow_dispatch"})
+        self.assertEqual(
+            workflow["on"]["workflow_run"],
+            {"workflows": [load(".github/workflows/repository.yml")["name"]], "types": ["completed"]},
+        )
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {})
-        self.assertEqual(jobs["collect"]["environment"], "main-coverage")
+        self.assertNotIn("environment", jobs["collect"])
         self.assertNotIn("id-token", jobs["collect"]["permissions"])
         self.assertNotIn("environment", jobs["publish"])
         self.assertEqual(jobs["publish"]["permissions"]["id-token"], "write")
@@ -421,5 +424,5 @@ class Workflow(unittest.TestCase):
             self.assertEqual(job["steps"][0]["with"], {"ref": "${{ github.sha }}", "persist-credentials": False})
         download = step(jobs["publish"], name="Read validated LCOV from this workflow run")
         self.assertEqual(download["with"]["digest-mismatch"], "error")
-        self.assertEqual(download["with"]["name"], "pr-coverage-${{ needs.collect.outputs.merge }}")
+        self.assertEqual(download["with"]["name"], "validated-pr-coverage")
         self.assertNotIn("run-id", download["with"])

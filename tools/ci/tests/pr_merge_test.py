@@ -9,7 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci.changes import SERVICES, Selection
+from tools.ci import actions
+from tools.ci.changes import SERVICES, WEB, Selection
 from tools.ci.changes import main as select_suites
 from tools.ci.coverage.codecov import Upload, check
 from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
@@ -93,6 +94,55 @@ class PullRequestMerge(unittest.TestCase):
                 visual=True,
             ).outputs(),
         )
+
+    def test_actions_selects_app_contract_and_shared_inputs_from_the_tested_merge(self) -> None:
+        checkouts: list[tuple[Path, dict[str, str], set[str], set[str]]] = [
+            (self.checkout, self.env, {"settings"}, set())
+        ]
+        for branch, path, web, rust in (
+            (
+                "contract",
+                "crates/contracts/src/machines/materials_v1.rs",
+                {"filament", "printers"},
+                {"filament", "printers", "shared", "prism3d"},
+            ),
+            ("shared-web", "shared/web/src/common.ts", set(WEB), set()),
+        ):
+            self.git("switch", "-qc", branch, self.base)
+            self.write_source(path)
+            checkout, env = self.merge_checkout(branch, self.commit(branch))
+            checkouts.append((checkout, env, web, rust))
+
+        for checkout, env, web, rust in checkouts:
+            with (
+                self.subTest(checkout=checkout.name),
+                chdir(checkout),
+                patch.dict(os.environ, env | {"GITHUB_EVENT_NAME": "pull_request"}),
+            ):
+                Path(env["GITHUB_OUTPUT"]).unlink(missing_ok=True)
+                actions.selection()
+                plan = self.read_outputs()
+                self.assertEqual(plan["base"], self.base)
+                self.assertEqual(json.loads(plan["web-owners"]), sorted(web))
+                self.assertEqual(json.loads(plan["rust-lanes"]), sorted(rust))
+                self.assertEqual(
+                    json.loads(plan["rust-cells"]),
+                    [
+                        "filament-inventory",
+                        "filament-core",
+                        "printers",
+                        "prism3d-printers",
+                        "prism3d-devices",
+                        "prism3d-workshop",
+                        "shared",
+                        "slicer-engine",
+                        "slicer-orca",
+                        "slicer-service",
+                    ]
+                    if rust
+                    else [],
+                )
+                self.assertIn("workshop", json.loads(plan["image-groups"]))
 
     def test_rwx_collects_only_printers_and_its_peers_without_contacting_codecov(self) -> None:
         path = "apps/printers/service/src/printers/history.rs"

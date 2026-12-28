@@ -1,0 +1,55 @@
+name: CI Rust
+description: Set up the pinned Rust and LLVM used by all CI coverage producers.
+inputs:
+  coverage:
+    description: Install cargo-llvm-cov and LLVM tools.
+    default: "false"
+  build:
+    description: Install native dependencies for the workspace and its tests.
+    default: "false"
+  snapshot:
+    description: Seed the coverage dependency cache on trusted Main only, without running tests.
+    default: "false"
+runs:
+  using: composite
+  steps:
+    # rust-cache fingerprints every installed compiler, not just the active toolchain.
+    - name: Isolate the pinned coverage toolchain
+      if: inputs.coverage == 'true'
+      shell: bash
+      run: printf 'RUSTUP_HOME=%s/rust-coverage-toolchains\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+    - name: Select Rust 1.101.0
+      shell: bash
+      run: |
+        echo 'RUSTUP_TOOLCHAIN=1.101.0' >> "$GITHUB_ENV"
+        rustup toolchain install 1.101.0 --profile minimal --no-self-update
+    - name: Install matching LLVM tools
+      if: inputs.coverage == 'true'
+      shell: bash
+      run: rustup component add llvm-tools-preview
+    - uses: taiki-e/install-action@b4a0145386adfac90a0e85917a881f5755a52721 # v2.90.15
+      if: inputs.coverage == 'true'
+      with:
+        tool: cargo-llvm-cov@0.9.4
+    - name: Reuse instrumented Rust dependencies
+      id: deps
+      if: inputs.coverage == 'true' && inputs.build == 'true'
+      uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      with:
+        shared-key: rust-coverage
+        workspaces: . -> target/llvm-cov-target
+        cache-bin: false
+        lookup-only: ${{ inputs.snapshot }}
+        save-if: >-
+          ${{ inputs.snapshot == 'true' && github.repository == 'prism3d-app/prism3d'
+          && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') }}
+    - name: Install native test dependencies
+      if: inputs.build == 'true' && (inputs.snapshot != 'true' || steps.deps.outputs.cache-hit != 'true')
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libseccomp-dev cmake ffmpeg
+    - name: Build the dependency snapshot on a miss
+      if: inputs.snapshot == 'true' && steps.deps.outputs.cache-hit != 'true'
+      shell: bash
+      run: python3 -B -m tools.ci.actions rust-snapshot

@@ -28,7 +28,7 @@ Two files predate this layout and stay where they are until the catalog build re
 
 | Area | Holds |
 | --- | --- |
-| `tools/ci/` | PR checks: affected-owner selection, the RWX planner and commands, migration numbers, attribution, owner test runners, the [ratchet](#ratchet), and coverage under `tools/ci/coverage/` |
+| `tools/ci/` | PR checks: affected-owner selection, runner commands, migration numbers, attribution, owner test runners, the [ratchet](#ratchet), and coverage under `tools/ci/coverage/` |
 | `tools/design/` | Generating the token stylesheet and `tokens.md` from the committed [Figma export](../design/figma-export.md), and checking that they are current |
 | `tools/e2e/` | Running a browser suite against its own disposable Compose sandbox |
 | `tools/packaging/` | Checks of the Compose and Helm packages under `deploy/` |
@@ -79,7 +79,7 @@ Each line records one Lit usage, Figma master, variant, part and property, then 
 The [owner suites](testing.md#component-mappings) reject both new differences and stale lines:
 correct the implementation or remove exactly the lines it fixed. Do not regenerate a baseline.
 `python3 -m tools.design.components check --base origin/main` validates the spec and rejects even
-a replacement entry against the base budget. RWX uses the tested merge's first parent.
+a replacement entry against the base budget. CI uses the tested merge's first parent.
 
 The style rules run in `source` on production CSS and the static parts of Lit `css` templates in `.ts` and `.tsx` under `apps/*/web`, `host/web` and `shared/web`. Tests and fixtures are not production styles. The [token generator](../design/figma-export.md) owns `shared/web/foundation-tokens.css` and `--bg` in `shared/web/appearance-canvas.css`. The rest of the canvas is checked.
 
@@ -123,28 +123,30 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 
 ## Today
 
-`main` requires [RWX: Prism3D](#rwx-primary-check) from RWX Integration, plus attribution and
-Semgrep from GitHub Actions and the [Visual review published](#visual-review) receipt. RWX
-runs the PR matrix and enforces coverage. Actions
+GitHub Actions runs the PR matrix and enforces coverage in [Repository](#repository-check).
+After the [provider cutover](#provider-cutover), `Protect main` requires **Repository** from
+GitHub Actions in place of **RWX: Prism3D**. Attribution, Semgrep, and the
+[Visual review published](#visual-review) receipt are unchanged. Actions also measures and
 [publishes Main coverage](#main-publication-on-actions).
 
 `main` requires the separate `Check PR and commit attribution` check. It runs on PR opens, reopens, edits and pushes. It flags common agent credits and signatures in the description and commits unique to the PR, skipping fenced code examples. Keep human co-author trailers and factual notes about tools used for validation. [CodeRabbit reviews](#selective-coderabbit-reviews) leave the PR description alone.
 
-The [RWX planner](../../tools/ci/rwx.py) selects tasks from the tested merge. For `scripts`,
+The [selector](../../tools/ci/changes.py) selects jobs from the tested merge. For `scripts`,
 `lint` and `package`, [check inputs](../../tools/ci/check_inputs.py) map paths to checks and
 [check steps](../../tools/ci/check_steps.py) define the commands in execution order.
 The [runner](../../tools/ci/rwx_checks.py) prepares dependencies and stops at the first failure.
-Use `python3 -m tools.ci.local_plan` to preview PR tasks without installers or the Main baseline.
+Use `python3 -m tools.ci.local_plan` to preview the selected checks without installers or the
+Main baseline. The preview also prints the legacy RWX task names during the cutover.
 
 - `selection`: selects checks before setting up any application toolchain. `migrations` checks migration numbers across the checkout when migration inputs or the validator change. `docs` checks [what the docs point at](#docs-check) when a Markdown file, the justfile or a `package.json` changes
 - `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, the source [ratchet](#ratchet), and the check that the design tokens are [generated from the Figma export](../design/figma-export.md)
 - `package`: only the applicable [package checks](#package-checks): Workshop or Filament Compose and Helm, Tailscale, the catalog override build, Projects Storage boundaries, and private SearXNG transport. No job runs the telemetry check or the Helm sandbox
 - `lint`: actionlint, scoped Biome using the one root configuration, behavioral test tooling and type checking, the Filament and Spoolman API document checks, and ast-grep's named timeout and [data-owner query checks](owner-queries.md). Each step runs on its own inputs
-- `rust-lint` and `rust-<lane>`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside owner and integration Rust jobs. `coverage` combines their selected LLVM coverage inputs.
+- `rust-checks` and `Rust (<cell>)`: selected packages' formatting, Clippy and [ratchet](#ratchet) run alongside [Rust owner and integration shards](#rust-owner-checks). `assemble` combines their LLVM inputs before the coverage gate.
 - `web-<owner>` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
-- `browser-<app>`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. CAD also runs in Firefox and WebKit. Filament also checks manual placement in the reusable bare host
+- `Browser (<app>)`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. CAD runs in separate Chromium, Firefox and WebKit jobs, each with its own completion receipt. Filament also checks manual placement in the reusable bare host
 - `visual-report`: [compare web changes](#visual-changes) with the exact main commit the pull request was tested against
-- `image-*`: build the [selected sandbox images](#rwx-image-builds) after selection, in parallel with owner checks.
+- `Images`: build the [selected sandbox images](#e2e-build-cache) after selection, in parallel with owner checks.
 - `<suite>-<engine>`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after its image dependencies succeed. The [wider release suites](#temporary-local-only-e2e) remain local
 - `screenshots`: capture [documentation screenshots](#documentation-screenshots) in a fresh SQLite Workshop and report stale images.
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The same-repository job skips Dependabot pull requests, which GitHub counts as a pass. The [fork workflow](#fork-pull-requests) publishes the required check separately.
@@ -183,7 +185,7 @@ Independent policy workflows are not part of this selector. Selection uses both 
 | Web owner runner, Lit build checks or web LCOV tooling | Web owners, the shared release build and coverage. No Rust, browser or package jobs. |
 | Shared coverage tooling, publishing action, Main coverage workflow or `codecov.yml` | Both languages' coverage producers and coverage, without browsers or packages. |
 | `tools/e2e/sandbox.py` | All six owner jobs and the composed Workshop, not the app browsers that run Playwright directly. Changes to Python tests of the sandbox or coverage tools run tooling tests, not the suites those tools manage. |
-| RWX planner, selector or check definitions | Exercise all jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
+| Repository workflow, selector or check definitions | Exercise all applicable jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
 
 Selections combine across the whole PR. The applicable tooling checks still run in each case.
 Selection never queries Codecov. A late Main report cannot add unrelated lint, builds or tests.
@@ -250,7 +252,7 @@ bun run build:site
 bun test site/__tests__
 ```
 
-RWX runs those checks via the [lint steps](../../tools/ci/check_steps.py)
+Repository runs those checks via the [lint steps](../../tools/ci/check_steps.py)
 on [site inputs](../../tools/ci/check_inputs.py), including help, manifests, shared styles,
 the full release's sidebar order and both Filament OpenAPI documents. The developer
 reference builds one page per operation under `/developers/api/{api}/{operationId}/`.
@@ -602,57 +604,61 @@ To exercise the preview locally, use the same environment for the build and brow
 
 Rebuild without those variables for the default output.
 
-## RWX primary check
+## Repository check
 
-[`benchmark.yml`](../../.rwx/benchmark.yml) runs on PRs to `main`.
-`RWX: Prism3D` is the whole-run status, including the uncached [coverage gate](#coverage)
-when the plan selects owners. A push to `main` runs `RWX: Prism3D Main coverage` to prepare
-the [coverage baseline](#required-on-rwx). There is no deployment or release trigger.
-Changing the check name requires a coordinated
-update to the `Protect main` ruleset; keep it bound to RWX Integration, not any status of that name.
-New commits supersede older runs of the same PR, not other PRs or Main baselines.
+[`repository.yml`](../../.github/workflows/repository.yml) uses GitHub-hosted Ubuntu runners,
+read-only permissions and no secrets. It cancels superseded runs of the same PR. The depth-two
+checkout must be GitHub's tested merge with the PR head as its second parent. Selection compares
+the merge against its first parent before setting up any application tools.
 
-RWX fetches the public `refs/pull/<number>/merge` at depth two. The **head** in the event must be
-the merge's second parent. The [selector](../../tools/ci/changes.py) compares the
-merge to its first parent without a coverage lookup. A missing or stale merge
-fails selection rather than testing the branch tip. Inspect the `merge` artifact (merge, base, head)
-and `selection` before comparing timings: a base update can change the tested tree.
+The final **Repository** check recomputes that plan, requires each selected job to succeed and
+each unselected job to skip, and checks the exact list of browser and sandbox completion receipts
+for the merge. A missing matrix cell, failed or cancelled job, unexpected skip, or wrong-commit
+receipt is not a pass. No PR run writes a shared cache or publishes coverage. Test results are
+in GitHub Actions logs and artifacts; Actions does not send them to Captain.
 
-The uncached [planner](../../tools/ci/rwx.py) emits only selected jobs. A docs-only PR runs no
-application installer or test. Owner tests, lint, tooling, packages and browsers run independently
-where their prerequisites permit. Web tasks include the shared runtime, manifests, lockfile and
-owner files. Rust tasks still include **all Rust workspace sources** for Cargo target discovery,
-plus external fixtures. Thus a Rust edit can invalidate more than one selected Rust task. RWX's
-content cache can reuse successful tasks across commits; no task exports a writable tool cache to
-Actions. A fresh coverage task checks selected LLVM and Bun inputs, packs owner reports and validates
-them. RWX evaluates those reports directly without a PR upload credential. No PR coverage artifact crosses providers.
-The [composed sandbox](#rwx-image-builds) reuses build layers, not test results.
+### Ten-minute PR target
 
-On each tested merge, [owner evidence](../../tools/ci/rwx_evidence.py) binds the generated task
-definition to the Git paths, modes and blob IDs covered by its input filters. This includes the
-toolchain definition, lockfiles, test runner and fixture definitions. Engine passes share one
-Rust task; changes to those passes invalidate the whole task. The job PostgreSQL and RustFS images
-are digest-pinned. The shared fallback tests and Chromium test suites run fresh because their PostgreSQL
-tag or system packages can move. RWX also keys the inherited tool and dependency files.
+Measure from the PR run's `created_at` through the **last required check** on that tested merge,
+including queues, assembly, the Repository gate and **Visual review published**. Do not count
+the later advisory Codecov upload as merge latency. Compare first attempts separately for
+narrow web, service, and broad/shared changes. Record cold builds, snapshot hits, waits for
+the exact Main baseline, failures and retries separately. Check total runner minutes as well
+as wall time before adding more parallel jobs.
 
-Only a successful owner command records its input fingerprint and the SHA-256 of each raw output.
-The uncached coverage task checks the current plan and every restored file before combining them.
-Missing, changed, extra or symlinked inputs fail the comparison. These receipts check consistency
-within RWX, not the trustworthiness of a PR or its code. They are not signatures or authorization
-to import artifacts into Actions. Use the current run's coverage verdict, never a cached status.
+The [historical full run](https://github.com/prism3d-app/prism3d/actions/runs/51803016425)
+took 13:27 including synchronous publication. Even with a dependency cache, `prism3d` took
+10:32 and Filament 8:57. Those are measurements of the old workflow, not a prediction for
+today's tree. To see when the current attempt's jobs started and finished:
+
+```sh
+gh api "repos/prism3d-app/prism3d/actions/runs/$RUN_ID/jobs?per_page=100" \
+  --jq '.jobs[] | [.name, .started_at, .completed_at, .conclusion] | @tsv'
+```
+
+### Provider cutover
+
+1. Keep **RWX: Prism3D** required while the migration PR runs both providers. Verify **Repository**
+   passes on the migration PR, including the Actions coverage verdict and required job set.
+2. Land through a pull request. Verify **Publish Main coverage** produces an artifact from Actions
+   on the landed SHA. On a current PR verify **Repository**, **Visual review published**, and, for
+   an eligible change, Codecov publication. Validate the same check sources on an approved fork PR.
+3. In the [Protect main ruleset](https://github.com/prism3d-app/prism3d/settings/rules/28871781),
+   replace **RWX: Prism3D** (RWX Integration) with **Repository** (GitHub Actions) in one save.
+   Keep attribution, Semgrep and **Visual review published** required. Refresh open PRs whose
+   current merges do not have the Actions check yet.
+4. Disable the Prism3D PR and push triggers in RWX or disconnect this repository from RWX, then
+   cancel outstanding runs that are no longer needed. Check that a new PR update and a push to
+   `main` no longer start RWX compute. Only then retire `.rwx/benchmark.yml`, its legacy runner
+   code and the environment's `RWX_ACCESS_TOKEN`. Keep the `main-coverage` environment for visual
+   review's model identity. Do not disable RWX while its check is required.
 
 ### Fork pull requests
 
-Forks use the same RWX selection, tests and coverage gate as same-repository PRs. In
-[RWX's repository settings](https://www.rwx.com/docs/open-source), enable **runs on forks** for
-Prism3D and verify that fork runs cannot access privileged vaults, caches or deployment
-credentials. Leave **public runs** off for rollout: it exposes new runs' tasks, logs and artifacts
-to anyone with the URL and is not required for GitHub checks. An RWX
-organization member must review the exact candidate, including workflow, build and dependency
-changes, before starting its queued run. Repeat that review on a new head. In GitHub's
-**Settings → Actions → General**, require workflow approval for **all outside collaborators**
-and leave the default token read-only. Review the changes before approving Actions; that approval
-does not start RWX.
+Forks use the same Actions selection, tests and coverage gate as same-repository PRs. In GitHub's
+**Settings → Actions → General**, require workflow approval for **all outside collaborators** and
+leave the default token read-only. Review the exact candidate, including workflow, build and
+dependency changes, before approving it.
 
 The [fork Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch.
 It matches the request to an open PR using the source repository, branch and exact head. It fetches
@@ -666,86 +672,9 @@ skipped scan cannot pass the gate.
 The existing `semgrep.yml` job is named `Semgrep fork handoff` on forks so its skip cannot
 satisfy `semgrep/ci`.
 
-After the workflows land, verify a docs-only fork PR and a small UI fork PR from a non-member
-account. Verify that GitHub recognizes attribution and RWX and both merge-scoped checks,
-`semgrep/ci` and `Visual review published`, for the current PR. If the test merge changes, rerun
-the request and RWX for that merge. If visual review times out waiting for approval or RWX, run it
-again after RWX completes. Do not remove ruleset requirements to make the pilot pass.
-
-### Captain results
-
-Only the RWX test tasks install Captain (`rwx/install-captain 1.2.0`, CLI `v2.9.2`).
-[RWX supplies authentication](https://www.rwx.com/docs/captain/ci-platforms/rwx); do not add a token,
-vault or Actions secret. Captain uploads from RWX are included under standard pricing. The test
-tasks still cost runner time, including installation, parsing and upload.
-The public fetch does not run `git/clone`. The reporter supplies its `RWX_GIT_*` metadata from
-the verified PR head (not the merge SHA), event branch and public repository. As with `git/clone`,
-these labels do not affect cache keys. Use the same branch as the pushed head for a CLI comparison.
-
-The [reporter](../../tools/ci/rwx_results.py) runs **after** each selected invocation, even on a
-test failure. `captain run` checks a completed file, never runs a test. It writes one
-`prism3d-<suite>.json` to [RWX test results](https://www.rwx.com/docs/test-results) and sends that
-suite to Captain. Each invocation gets its own task link, even when multiple engines run in the same
-task. There is no separate uploader on a cache hit. Attribute results on a hit to
-`CacheHitFromTaskID`, not the new run. The uncached coverage comparison never reads or sends tests.
-
-- Stable `cargo test` keeps Cargo's flags, engine passes and LLVM inputs. The
-  [adapter](../../tools/ci/rust_results.py) matches `Running` headers to verified executables,
-  checks each libtest summary (including ignored tests) and writes RWX v1, not nightly JSON.
-  Identity includes lane, engine, package, target kind, target and full test name, never the build
-  hash. `default` means the lane has no engine switch. Binary timings stay in the log. Stable
-  libtest does not expose per-test timings, so durations are **null**, not a measured zero.
-- Bun owner, release and release-document tests use the validated temporary JUnit before cleanup.
-  Release artifacts and selected tooling tests also emit JUnit. Repeated table titles in the same
-  file get declaration-order row suffixes; changing row order can change their history.
-- Each Playwright invocation has its own suite and temporary JSON, including isolated apps, bare
-  host, conformance projects, each `<owner>-sqlite` and `<owner>-postgres` pair, `composed-sqlite`,
-  `composed-postgres` and `screenshots`.
-  The normal console output, failure evidence
-  and sandbox teardown remain available. Project names distinguish owner and stand-in cases.
-- RWX uses `unittest-xml-reporting==3.2.0` via pipx for the workflow's unittest arguments,
-  including the same discovery root and pattern. There are no pytest or Vitest lanes.
-
-Only identity, relative file, project, outcome and measured duration go into the new report. Keep
-test names public: never put credentials or private data in them. Do not upload raw XML, JSON,
-captured output, failure text, session state or attachments. Missing, malformed or ambiguous results
-and upload errors warn without replacing the test status. Existing checks such as Bun file selection
-and LCOV validation still fail normally. No retries, quarantine or partitioning are configured.
-
-To reproduce locally with Captain `v2.9.2` on `PATH`, **outside RWX**, add `--captain` to a
-`rust_owners test` or `web_owners run` command. For example:
-
-```sh
-python3 -B -m tools.ci.web_owners release target/local-release --captain
-python3 -B -m tools.ci.rwx_results unittest unittest-discover python3 -B -m unittest discover -s tools -t . -p '*_test.py'
-```
-
-Local runs use `captain parse results` only. Compare the reported test count and identity SHA-256
-with the corresponding executing task's log, and `TestCount` in `rwx results RUN_ID --json`.
-The digest covers sorted project, file and name triples, not timing or outcome. To roll back all
-reporting, revert the integration PR. No provider or required check settings need to change.
-If a test producer is green but has zero results, inspect the Captain warning on its original
-execution (Production may have no Bun tests). A cache hit cannot repair a missing report.
-
-### Reproduce a comparison
-
-`rwx lint --warnings-as-errors .rwx/benchmark.yml` checks the definition without starting a run.
-The selected checkout must contain the RWX planner. For a manual comparison, use the **tested
-merge SHA** and **PR head SHA** from the same RWX `merge` artifact (first and third fields).
-
-Only run a reviewed, trusted candidate with approval for the RWX organization and compute cost.
-Use a clean, pushed checkout: `rwx run` can upload local changes, including untracked files.
-
-```sh
-rwx run .rwx/benchmark.yml --init merge-sha="$MERGE_SHA" --init head-sha="$HEAD_SHA"
-```
-
-Keep the pinned RWX compiler and Bun versions fixed. Compare cold and warm runs, a
-review edit, an unrelated base update and a real dependency change. Record which tasks actually ran,
-dependency versus test-result hits, time to first task, wall time, runner size and billed compute.
-Use `rwx results RUN_ID --json` and `CacheHitFromTaskID` to distinguish a hit from skipped work.
-Cached tasks may report the original execution's duration. Do not disable the RWX trigger while
-the status is required.
+Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check attribution,
+**Repository**, `semgrep/ci` and **Visual review published** on the current PR. If GitHub changes
+the tested merge, start a new run on that merge; retrying an old run doesn't update its checkout.
 
 ## Local preflight
 
@@ -884,7 +813,7 @@ file serves the Mock Service Worker handlers. It is not a substitute for
 - Arguments go to Playwright: `sh e2e/run.sh people.spec.ts --grep "invite"`. Give two runs from the same checkout different `--output` directories. The [screenshot wrapper](#documentation-screenshots) always runs the whole capture set in its pinned browser container and accepts only `--write` locally.
 
 `sh e2e/run-components.sh` shares the sandbox turn and uses the isolated app hosts, not Compose.
-Pass owner names to narrow it, for example `sh e2e/run-components.sh printers settings`. RWX
+Pass owner names to narrow it, for example `sh e2e/run-components.sh printers settings`. Repository
 already runs each `figma.browser.ts` with that app's browser tests. A spec or budget edit selects
 all five mapped apps. This check needs neither a Figma account nor a rendered image.
 
@@ -976,53 +905,30 @@ The JSON beside each PNG records computed styles and bounding boxes in CSS pixel
 element ID. A missing mapped element has `null` properties. Changing the list of targets
 in a scenario changes both sides of the comparison.
 
-The local command renders both trees every time. On a pull request, [RWX](#rwx-primary-check)
+The local command renders both trees every time. On a pull request, [Repository](#repository-check)
 selects the comparison for changes under `apps/*/web`, `host/web`, `shared/web` or to the root
 `package.json` or `bun.lock`. It skips docs, unit tests and declarations. A change to a service,
 an app's help pages, `site/`, browser scenarios or CI tooling alone doesn't select it, even if
 the same change selects web owners or the full test matrix.
 
-1. `visual-source` exports the tested merge's first parent, not a moving branch or the event base.
-2. `visual-base` builds and renders that export. Its [RWX cache key](https://www.rwx.com/docs/caching)
-   includes the base SHA, exported web files, Bun and Node installation, capture code, fixtures
-   and Playwright lockfile. Ordinary candidate app edits don't invalidate it. It caches Chromium
-   and its system packages **with** the captures so both renders use the same environment. It
-   doesn't export a writable tool cache or need a secret.
-3. `visual-report` inherits that container filesystem, verifies the base SHA and always renders
-   the tested merge afresh. The task must produce the report, not an empty diff. It has no verdict.
-
-Follow **RWX: Prism3D** on the PR head to the run. With an authenticated RWX CLI and its run ID:
-
-```sh
-rwx artifacts download "$RUN_ID" --task selection merge --output merge.txt
-rwx artifacts download "$RUN_ID" --task visual-report visual-report --auto-extract --output visual-report
-```
-
-Check the `merge` tuple (tested merge, base, PR head) against the head under review and
-`visual-report/report.json`'s `base`. Use only that run's directory artifact, subject to normal RWX
-retention. A missing or expired artifact isn't an empty report. The `selection` artifact records
-`visual=false` when no render was requested. Treat PR output as untrusted data.
+`visual-report` exports the tested merge's first parent, verifies its SHA, then builds and
+renders both trees on the same runner with the same Chromium and capture harness. It retains
+`visual-report-<tested-merge-SHA>` for seven days in the **Repository** run's artifacts. The job
+must produce a report when selected; it has no verdict. A missing or expired artifact isn't an
+empty report. Treat PR output as untrusted data.
 
 #### Visual review
 
-The [request workflow](../../.github/workflows/visual-review-request.yml) runs on PR open, reopen
-and new commits to the PR. It has no token permissions, checkout or secrets. The
-[reviewer](../../.github/workflows/visual-review.yml) starts from its completion or by manual
-dispatch. It does not subscribe to comments or repository-wide commit statuses. Both reviewer
-jobs check out `refs/heads/main` without persisted credentials. Neither checks out or runs the PR.
+The [reviewer](../../.github/workflows/visual-review.yml) starts when **Repository** completes
+or by manual dispatch. Both jobs check out `refs/heads/main` without persisted credentials.
+Neither checks out or runs the PR.
 
-The read-only job identifies an open PR to `main` by its source repository, branch and exact head.
-Writers serialize per PR and wait up to 45 minutes for the newest `RWX: Prism3D` status from
-`rwx-integration[bot]` for that PR to go terminal. They use RWX metadata to distinguish PRs that
-share a head, checking newer statuses first across up to ten pages. An unverified or pending run
-does not allow fallback past it. They stop if the PR closes or its head changes.
-An evidence failure after the reviewer verifies which terminal RWX run belongs to the PR can
-produce a neutral advisory. If the reviewer cannot identify that run, it times out without
-publishing a comment or receipt. Before rerunning the reviewer, check that RWX finished and
-restore read access to its run metadata or rerun RWX for the PR.
-The writer reuses the `main`-only `main-coverage` environment because it already holds
-`RWX_ACCESS_TOKEN` (`run:read`). No repository-wide secret or new environment is needed.
-GitHub's workflow token reads contents, issues and statuses and writes pull requests
+The read-only job matches an open PR by source repository, branch and exact head, and
+requires the latest completed Repository attempt to have the receipt for the current merge.
+Writers serialize per PR and recheck freshness before writing. A build, coverage or browser
+failure doesn't prevent review of a valid report, but a superseded run can't publish.
+The writer keeps the `main`-only `main-coverage` environment for the optional model's OIDC subject;
+it needs no RWX credential. GitHub's workflow token reads Actions, contents and issues and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
 **Visual review** check on GitHub's current test merge. A fail verdict is advisory. After both
 writes succeed, **Visual review published** records publication on the same merge, not the shared
@@ -1030,25 +936,19 @@ head. A failed publication or a different tested merge does not get a successful
 GitHub checks still attach to commits, not PR conversations; if two PRs share the same test
 merge SHA, verify the marked comment is present on the PR being merged.
 
-For rollout, first land both workflows on `main`. Verify the advisory verdict, PR comment and
-successful publication check on a same-repository PR. Refresh any open PRs whose current heads
-don't have the new check yet, then add **Visual review published** from **GitHub Actions** to
-`Protect main`'s required status checks. Don't require **Visual review** or either workflow's job.
-
-The [reader](../../tools/ci/visual_review/evidence.py) verifies the run's repository,
-definition, trigger, PR inputs, task results, merge tuple and GitHub parents. It compares
-the tested merge with its exact first parent, not a moving `main`. Even when an unrelated
-task failed, a successful visual task can be reviewed. Only bounded regular files are read
-from the tar, in memory. The reviewer compares the report with its captures; it doesn't trust
+The [reader](../../tools/ci/visual_review/actions.py) verifies the workflow's identity, current
+merge, both parents and artifact digest. It compares the merge with its exact first parent, not
+a moving `main`. Only bounded regular files are read from the ZIP, in memory. The reviewer
+compares the report with its captures; it doesn't trust
 the descriptions, extract PR paths or interpret images. This checks consistency, not the
 honesty of the producer. The comment shows the advisory verdict and a table of findings by
 screen and capture profile. Expand a capture to see the measurements, explanations, any
-intended-change commands, and the before/after screenshot paths. Download `visual-report`
-from the authenticated RWX run to open those paths; the images aren't republished.
+intended-change commands, and the before/after screenshot paths. Download the visual report
+from the linked Actions run to open those paths; the images aren't republished.
 
 [Rules](../../tools/ci/visual_review/rules.py), in order:
 
-1. **Pass** for `visual=false` without a web source change, no differences, or only
+1. **Pass** for no visual inputs, no differences, or only
    Figma-explained differences. For a changed `shared/web/figma-tokens.json`, a same-name
    token must move between the two measured values. Compare profile-specific opaque RGB for
    `color`, `background-color` and `border-color`, and text-style `font-size`, `line-height`
@@ -1079,7 +979,7 @@ Fail takes precedence over neutral and pass. Unverifiable evidence (including an
 artifact) gives **neutral** with a reason, never a clean bill of health. It still counts as
 published once the check and comment are visible. Retry the workflow after recovering evidence;
 a superseded request must not publish against a stale head.
-If RWX didn't render files that `main` counts as visual, check whether the PR itself
+If Repository didn't render files that `main` counts as visual, check whether the PR itself
 changes the selector. The reviewer uses the trusted selector from `main`.
 
 ##### Enable the visual judge
@@ -1115,9 +1015,8 @@ that expires within minutes ([workload identity federation](https://platform.cla
    | `VISUAL_REVIEW_ORGANIZATION` | The Anthropic organization's ID |
    | `VISUAL_REVIEW_WORKSPACE` | The workspace's ID (`wrkspc_…`). Required if the rule covers more than one workspace. |
 
-   Leave `RWX_ACCESS_TOKEN` in the `main-coverage` environment unchanged. The publish
-   job's `id-token: write` permission lets it ask GitHub for the signed token. The RWX
-   subprocess can't ask for one and doesn't receive the GitHub token.
+   The publish job's `id-token: write` permission lets it ask GitHub for the signed token.
+   The unprivileged render job cannot request one.
 3. Link **one** issue in this repository to the PR through GitHub's **Development**
    section or a closing keyword such as `Closes #123`. The reviewer uses GitHub's
    `closingIssuesReferences`, not arbitrary mentions or URLs in prose. It skips the
@@ -1146,7 +1045,7 @@ Each request has fixed instructions and a response schema, the configured model,
   unsupported or oversized patches skip that group instead of sending a partial diff.
 - The PR description and linked issue title/body, each limited to the first 4 KiB
   including an ellipsis if clipped. No comments, other files, full artifact, logs,
-  environment or GitHub/RWX credentials. Keep private information out of PRs and fixtures.
+  environment or GitHub credentials. Keep private information out of PRs and fixtures.
 
 The [judge](../../tools/ci/visual_review/judge.py) budgets **four attempts and 4 MiB
 of raw PNGs per workflow run**, including retries. Each capture gets one request with
@@ -1284,18 +1183,21 @@ PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
   --project=filament-owner --project=printers-owner
 ```
 
-Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green `RWX: Prism3D` check is not evidence that any of the wider local suites ran.
+Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green **Repository** check is not evidence that any of the wider local suites ran.
 
 Hosted Workshop jobs run in parallel and require both engines to finish the same scenarios.
 Each job verifies the full six-store Workshop, including spool and Discover settings after
 application restarts. It runs the same reduced-release checks without Projects (three stores)
 and without the workflow (five stores) in separate projects using the matched image builds.
-RWX checks both completion values against the selection checkout. A mixed-engine package is not
+Repository checks both completion receipts against the selection checkout. A mixed-engine package is not
 a substitute for either lane. Owner suites keep their own disposable databases.
 
 ## E2E build cache
 
-[RWX image builds](#rwx-image-builds) use BuildKit caches for the selected services, not a GitHub Actions cache. The Dockerfile's `rust-cache` target lets you check all four builds locally: the three services and the disposable Projects identity Host.
+The [cache warmer](../../.github/workflows/e2e-cache.yml) writes BuildKit layers from trusted
+pushes to `main`. PRs read that cache and build only the selected services. The Dockerfile's
+`rust-cache` target lets you check all four builds locally: the three services and the disposable
+Projects identity Host.
 
 To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the corresponding `RUN cargo build` steps. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
 
@@ -1317,31 +1219,11 @@ CI loads the exact candidate's images locally, then hands them to the same isola
 
 To compare CI timings, record the image build, combined sandbox and browser setup, Playwright and teardown steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
 
-### RWX image builds
-
-When a real sandbox is selected, [RWX](../../tools/e2e/rwx_images.py) prepares local BuildKit caches
-from the same Dockerfiles as Compose. `image-rust-source` builds dependencies from the workspace
-manifests and lockfile. Each selected binary imports that cache independently. The Filament pair
-shares `image-filament-rust`; Projects shares `image-project-rust` and `image-projects-fixture-rust`,
-without building the Workshop binary. `image-web` and, when needed, `image-mocks` start independently. These
-tasks depend on the resolved Rust or Bun base image digest, not the PR SHA, browser fixtures or
-unit test results. Keep their input filters aligned with Dockerfile `COPY` instructions.
-The Printers jobs omit `image-project-rust` and share one `printers-web` output for the
-Printers-only mount. Neither job waits for Projects, even when the composed suite also runs.
-
-`image-cli` supplies checksum-verified Compose and Buildx plugins for the final assembly because the
-runner's stock Compose lacks `build --print`. Each engine runs Compose `build --print`
-and Bake on the full checkout via the [hosted sandbox runner](../../tools/e2e/hosted.py).
-BuildKit checks the current inputs and can
-rebuild on a miss, including when the Dockerfile starts using a file absent from a filter. The
-resulting tags belong to that task. The sandbox uses those images with `--no-build`,
-starts fresh databases and runs Playwright again. No Docker daemon, workshop volumes, credentials
-or Playwright results are restored.
-
-For a scenario-only edit, check `CacheHitFromTaskID` for the selected image producers and `CACHED` on
-the Rust and web builds in the fresh Bake log. A Projects service edit should rerun its binary
-producer, not the Workshop binary or web build. Changing a workspace manifest invalidates the
-shared Rust build and all selected binary producers. Compare elapsed time including cache transfers.
+The [image producer](../../tools/e2e/images.py) reads the real Compose build plan and
+deduplicates identical targets, without collapsing the regular and USB Workshop images.
+Each sandbox fetches its producer's immutable artifact IDs within the same run and verifies
+the expected build tags before testing. Sandboxes use `--no-build`, fresh databases and fresh
+Playwright runs. No Docker daemon, workshop volume, credential or test result is restored.
 
 ## Rust owner checks
 
@@ -1349,6 +1231,26 @@ shared Rust build and all selected binary producers. Compare elapsed time includ
 actual Cargo test executable inventory before running it. New tests in a package stay with that owner;
 an unassigned package fails planning instead of disappearing. The lint job checks the same selected
 packages and their production budgets. It runs in parallel so a service's tests do not wait for lint.
+
+On both Main and PRs, [Actions](../../tools/ci/rust_shards.py) divides the selected owners into
+parallel jobs. The `prism3d` harness has three groups: printer protocols and controls, devices
+and automation, and the remaining Workshop tests. Filament separates inventory, locations and
+public API tests from its core job. Each group runs on **both** database engines without
+exchanging binaries. The remaining group includes new integration targets from Cargo metadata.
+Removing a named target requires updating the split.
+
+The shared owner has four jobs: shared infrastructure, `slicer-engine`, `slicer-service` and
+`slicer-orca`. Only the last job runs the offline native Orca proof, including the Projects
+test binary. These are execution boundaries, not new coverage flags: any shared selection
+still needs all four jobs. The LLVM merger derives the expected shard directories from
+the selected owners and rejects missing, empty or extra shard inputs.
+
+**Rust dependency snapshot** runs independently on `main`. It checks for the cache before building
+the workspace's instrumented library test dependencies with `--no-run`. Only that job saves the
+snapshot. The [Rust setup action](../../.github/actions/ci-rust/action.yml) shares the pinned
+compiler and coverage profile with the test jobs. The cache excludes workspace crates and
+coverage evidence. On a miss or eviction, test jobs compile normally without waiting for the
+snapshot. The [Docker image cache](#e2e-build-cache) is separate.
 
 | Owner | Packages |
 | --- | --- |
@@ -1361,13 +1263,11 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
 | Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine and service, test support and benchmark targets |
 
-When the shared Rust lane runs on a PR, `slicer-wasm` also links the
-[Slicer engine tests](slicer-engine.md#checks) for `wasm32-unknown-unknown`. When updating
-the standalone Rust version in `.rwx/benchmark.yml`, update the matching target archive
-and checksum in `tools/ci/rwx_owners.py`.
+When the shared Rust lane runs on a PR, `slicer-engine` also links the
+[Slicer engine tests](slicer-engine.md#checks) for `wasm32-unknown-unknown` with the pinned Rust.
 
 Only the LLVM mappings and execution profiles travel to the coverage task, which combines the
-selected lanes' counters before exporting LCOV. [RWX](../../tools/ci/rwx_owners.py) runs all
+selected lanes' counters before exporting LCOV. Actions runs all
 owners on Main with the same package scopes, features, engine selectors and pinned toolchain as
 the PR lanes. This is owner coverage, not an additional `cargo test --workspace` pass with
 workspace-wide feature unification. The `shared` lane exercises the local Testcontainers fallback.
@@ -1406,7 +1306,7 @@ also checks the mixed-engine Workshop alongside the PostgreSQL comparison. Neith
 the [package persistence check](#package-checks).
 
 For normal development use `cargo test`. To reproduce a PR owner lane with `llvm-tools-preview` and the
-[CI version of cargo-llvm-cov](../../.rwx/benchmark.yml):
+[CI version of cargo-llvm-cov](../../.github/actions/ci-rust/action.yml):
 
 ```sh
 (
@@ -1517,13 +1417,12 @@ by scope: that experiment ran Library alone, not the full Projects owner.
 
 ## Coverage
 
-### Required on RWX
+### Required in Repository
 
-The uncached [coverage-gate](../../tools/ci/coverage/rwx.py) uses the verified two-parent
-checkout and this run's `owner-reports` artifacts from `coverage` (tested merge) and
-`main-coverage` (first parent). It applies the ignore rules and targets in `codecov.yml`.
-A missing selected report, a changed production file without coverage, invalid counts,
-or a threshold failure fails the RWX run.
+The [coverage job](../../tools/ci/coverage/actions.py) uses the verified two-parent checkout and
+this run's `pr-coverage-<merge SHA>`. It applies the existing ignore rules and targets in
+`codecov.yml`. A missing selected report, a changed production file without coverage, invalid
+counts, or a threshold failure fails **Repository**.
 
 - Patch: at least 95% of measured lines added or changed in production files against the merge's
   first parent. Compare renamed files to their original blobs. No changed executable lines means
@@ -1533,31 +1432,22 @@ or a threshold failure fails the RWX run.
 - [Whole-file floors](#whole-file-coverage): check every changed production file, including renames.
   If a previous measurement is needed, use only the exact tested base.
 
-On a push, `main-source` checks out the pushed SHA. On a coverage PR, the same jobs run in
-parallel with the selected PR owners, starting from the merge's first parent in a separate
-workspace. RWX reuses successful `main-rust-*` and `main-web-*` tasks by their filtered source,
-commands, tools and dependencies. A cold cache rebuilds those measurements on RWX. No lookup
-of a previous run, upload credential or Actions/Codecov wait is needed. Baseline tests don't
-report duplicate Captain results. Docs-only PRs run neither coverage graph.
-
-`main-coverage` packs all owners afresh, with the checked-out commit and SHA-256 checksums.
-For carryforward or a relative floor the gate checks that SHA, every owner and every checksum
-before reading the measurements. These checks detect inconsistent artifacts, not malicious PR
-code. If a baseline isn't ready, inspect the `main-*` jobs in the **same RWX run**. Retry failed
-producers or assembly on the same tree. Never substitute the latest available report. An Actions
-upload failure affects Main publication, not the merge decision.
+For carryforward or a relative floor, the gate reads `main-coverage-<first-parent SHA>` from
+the **Publish Main coverage** run on that exact commit. It requires every owner and
+checks the artifact digest before reading the measurements. It can start as soon as those
+reports are retained, without waiting for Codecov or Repowise. A docs-only PR does not fetch
+a baseline or measure coverage. If the baseline is missing, recover the producers for that
+push. If the current `main` artifact expired, dispatch **Publish Main coverage** on `main` to
+refresh it. Never substitute a report from a different commit.
 
 ### Advisory PR comments on Codecov
 
-[Publish PR coverage](../../.github/workflows/pr-coverage.yml) reuses RWX's measured LCOV; it
-does not run tests or decide whether a PR can merge. GitHub's `status` event starts the
-collector only for a successful `RWX: Prism3D` status from `rwx-integration[bot]`. The
-publisher runs from `main` for same-repository and fork PRs, without polling while tests run.
-The collector uses the existing `main-coverage` environment's read-only RWX credential to
-resolve the notified run to its PR number and verify that it is still the newest run for the
-PR's current head. It requires fresh `coverage` and `coverage-gate` tasks. A run with no
-selected coverage needs no report. A pending, cancelled, failed, superseded or stale run
-does not publish coverage.
+[Publish PR coverage](../../.github/workflows/pr-coverage.yml) reuses Repository's measured LCOV;
+it doesn't run tests or decide whether a PR can merge. A successful **Repository** completion
+starts the trusted workflow for both same-repository and fork PRs. The collector matches the
+workflow, latest run attempt, exact PR head and current tested merge, then requires a successful
+coverage job. An intentional skip needs no report; a pending, cancelled, failed, superseded or
+stale run does not publish.
 
 The collector matches the tested merge and both parents against GitHub, then passes only
 validated owner LCOV to a separate GitHub OIDC job. That job checks out only trusted workflow
@@ -1567,48 +1457,26 @@ Codecov's native PR comment needs coverage on the **PR head SHA**. The publisher
 SHA only if the head has the identical tested tree and its merge base is the tested first
 parent. If either differs, the publisher uploads to the tested merge SHA instead of
 misattributing coverage. For a native PR comment in that case, update the PR branch from
-`main` and rerun RWX. For partial uploads, the collector waits for complete coverage on that
+`main` and rerun Repository on the new merge. For partial uploads, the collector waits for complete coverage on that
 exact first parent so that unselected flags can carry forward.
 
-The publisher rechecks the open PR's merge and the exact RWX success status before uploading
-and again before requesting evaluation. The collector records which newer statuses belong to
-other PRs sharing the same head. An unrecognized newer status blocks publication until the
-collector can verify a fresh request. Codecov posts the advisory comment
-according to `codecov.yml`; unchanged coverage can suppress it. RWX remains the required
-coverage gate, and PR coverage is not sent to Repowise.
+The publisher rechecks the open PR's merge and successful Repository attempt before uploading
+and again before requesting evaluation. Codecov posts the advisory comment according to
+`codecov.yml`; unchanged coverage can suppress it. PR coverage is not sent to Repowise.
 
 If an upload fails for the current merge, retry the failed job while the LCOV artifact is
-available. A successful RWX retry can start a fresh publisher without a new push. To
-republish without rerunning RWX, use **Run workflow** on `main` with the PR number; it reads
-the latest completed run and doesn't wait for one still in progress. If GitHub generated a
-different test merge, rerun RWX first. After enabling this workflow on `main`, confirm that
-Codecov comments on a PR with changed measured coverage and that `RWX: Prism3D` remains the
-required check.
+available. To republish without rerunning Repository, use **Run workflow** on `main` with the
+PR number. If GitHub generated a different test merge, start a new Repository run for that
+merge first.
 
 ### Main publication on Actions
 
-RWX is the only producer of Main coverage. The push runs each Rust and web owner separately,
-including the release harness, and assembles all flags in `main-coverage/owner-reports`.
+The push runs each Rust and web owner separately through the same measurement workflow used on
+PRs, including the release harness, and retains all validated LCOV owner reports for 30 days.
 [Publish Main coverage](../../.github/workflows/main-coverage.yml) uses GitHub OIDC for
 [Codecov](https://app.codecov.io/gh/prism3d-app/prism3d) and [Repowise](https://repowise.dev/repo/prism3d-app/prism3d).
-It does not build the application or run tests. A Repowise upload failure warns without failing CI.
-
-For the required PR verdict, inspect `coverage-gate` and the `coverage` task's `owner-reports`
-artifact in RWX. A Main upload is not a measured PR result, and neither is a Repowise estimate.
-
-**Setup:** restrict the `main-coverage` GitHub environment to workflows running on branch `main`
-(no tags or PR refs).
-Store `RWX_ACCESS_TOKEN` there as an environment secret, not a repository secret. Use an
-[RWX service account](https://www.rwx.com/docs/service-accounts) with only `run:read`, no
-inherited write grants. Rotate the token before expiry. Only the download step uses it;
-the download job cannot request an OIDC token and the upload job cannot read that environment.
-
-**Verify RWX Main coverage** [waits for the exact pushed SHA](../../tools/ci/coverage/from_rwx.py)
-in `.rwx/benchmark.yml`. It requires a successful GitHub push run on `main`, not a PR's first-parent
-baseline, CLI run or targeted task. It checks the commit, checksums and complete owner set before
-retaining just the LCOV files for 30 days. No fallback to an older commit or duplicate test run.
-If verification fails, check environment access and the linked RWX push. Recover the failed
-producer on that SHA first, then retry the failed Actions jobs.
+Only the publisher has OIDC permission. A Repowise upload failure warns without failing CI.
+A Main upload is not measured PR coverage, and neither is a Repowise estimate.
 
 **Publish coverage** downloads and revalidates those reports for the exact push SHA and workflow run.
 After an upload or evaluation request fails, rerun the failed coverage job, not all jobs. Main reuses
@@ -1654,7 +1522,7 @@ Do not lower the thresholds in `codecov.yml` to land a change. Add the test.
 
 ### Whole-file coverage
 
-RWX evaluates each changed production file separately. A well-tested file cannot compensate for a poorly tested one. The 95% project and patch checks still apply.
+The coverage gate evaluates each changed production file separately. A well-tested file cannot compensate for a poorly tested one. The 95% project and patch checks still apply.
 
 | File on the PR base | Minimum on the PR head |
 | --- | --- |

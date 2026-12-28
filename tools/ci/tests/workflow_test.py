@@ -27,8 +27,8 @@ class RequiredChecks(unittest.TestCase):
         for name in ("attribution", "semgrep"):
             self.assertIn("pull_request", load(f".github/workflows/{name}.yml")["on"])
         main = load(".github/workflows/main-coverage.yml")
-        self.assertEqual(main["on"], {"push": {"branches": ["main"]}})
-        self.assertIn("pull_request", load(".rwx/benchmark.yml")["on"]["github"])
+        self.assertEqual(main["on"]["push"], {"branches": ["main"]})
+        self.assertEqual(load(".github/workflows/repository.yml")["on"]["pull_request"]["branches"], ["main"])
 
     def test_no_planned_owner_is_missing_a_runner_or_coverage_flag(self) -> None:
         self.assertEqual(SERVICES, set(OWNER_PACKAGES))

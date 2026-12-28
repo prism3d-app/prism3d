@@ -11,19 +11,44 @@ from tools.process import ToolError
 CHROMIUM = "cd e2e || exit 1\nbun install --frozen-lockfile\nbunx playwright install --with-deps chromium"
 
 # Only CAD's tests run in every supported browser, so no other task waits for these.
+CAD_BROWSERS = ("chromium", "firefox", "webkit")
 OTHER_BROWSERS = "(cd e2e && bunx playwright install --with-deps firefox webkit)"
 
 
-def _playwright(app: str, config: str, *options: str) -> str:
+def _playwright(app: str, config: str, *options: str, captain: bool = True) -> str:
     suite = f"browser-{app}-{config.removesuffix('.config.ts').replace('.', '-')}"
     command = ("bunx", "playwright", "test", "-c", config, "--workers=2", *options)
+    if not captain:
+        return f"(cd e2e && {shlex.join(command)})"
     return shlex.join(("python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite, *command))
 
 
-def _app_task(app: str) -> dict[str, object]:
+def app_commands(app: str, *, captain: bool, engine: str | None = None) -> list[str]:
     if app not in APPS:
         raise ToolError(f"unknown browser app: {app}")
+    if engine is not None and engine not in (CAD_BROWSERS if app == "cad" else ("chromium",)):
+        raise ToolError(f"Unsupported browser for {app}: {engine}")
 
+    commands = ['bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build']
+    if app == "cad" and engine is None:
+        commands.insert(0, OTHER_BROWSERS)
+    if app == "production":
+        commands.append("PRISM3D_BARE_APP=production bun run --filter @prism3d/host build")
+    options = [f"--project={engine}"] if app == "cad" and engine else []
+    commands.append(_playwright(app, "apps.config.ts", *options, captain=captain))
+    if app == "filament":
+        commands.extend(
+            ["bun run --filter @prism3d/host build", _playwright(app, "bare-host.filament.config.ts", captain=captain)]
+        )
+    if app == "settings":
+        commands.append(_playwright(app, "contracts.config.ts", "--project=*-settings-stand-in", captain=captain))
+    elif app in ("filament", "printers", "projects"):
+        commands.append(_playwright(app, "contracts.config.ts", f"--project={app}-*", captain=captain))
+    return commands
+
+
+def _app_task(app: str) -> dict[str, object]:
+    commands = app_commands(app, captain=True)
     inputs = [
         *PYTHON,
         "tools/ci/rwx_results.py",
@@ -37,24 +62,14 @@ def _app_task(app: str) -> dict[str, object]:
         *web_sources(app),
         "e2e",
     ]
-    commands = ['bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build']
-    if app == "cad":
-        commands.insert(0, OTHER_BROWSERS)
-    if app == "production":
-        commands.append("PRISM3D_BARE_APP=production bun run --filter @prism3d/host build")
-    commands.append(_playwright(app, "apps.config.ts"))
     if app == "printers":
         # The inventory also reports Production, which has no mapped controls or isolated route.
         inputs.append("apps/production/web/manifest.json")
     if app == "filament":
         inputs.append("crates/filament/tests/fixtures/invoices")
-        commands.extend(["bun run --filter @prism3d/host build", _playwright(app, "bare-host.filament.config.ts")])
-    if app == "settings":
-        commands.append(_playwright(app, "contracts.config.ts", "--project=*-settings-stand-in"))
-    elif app in ("filament", "printers", "projects"):
+    if app in ("filament", "printers", "projects"):
         # The contribution tests mount the real Settings publication alongside the owner or stand-in.
         inputs.extend(web_sources("settings"))
-        commands.append(_playwright(app, "contracts.config.ts", f"--project={app}-*"))
     return {
         "key": f"browser-{app}",
         "use": ["web-dependencies", "e2e-dependencies", "captain"],

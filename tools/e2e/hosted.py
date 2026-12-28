@@ -1,4 +1,4 @@
-"""Prepare Compose builds and run the selected disposable browser sandbox on RWX."""
+"""Prepare Compose builds and run the selected disposable browser sandbox in CI."""
 
 import os
 import sys

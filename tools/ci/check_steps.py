@@ -1,8 +1,8 @@
-"""Ordered commands for the RWX tool jobs. Each step runs in a separate shell."""
+"""Ordered commands for the CI tool jobs. Each step runs in a separate shell."""
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from tools.process import ToolError
 
@@ -12,13 +12,16 @@ class Step:
     name: str
     command: str
     directory: str = "."
+    plain: str = ""
 
 
-def reported(framework: str, arguments: str) -> str:
+def reported(name: str, framework: str, arguments: str, *, before: str = "", after: str = "") -> Step:
     """Keep Captain's suite identifiers stable across changes to the runner."""
     command = "bun test" if framework == "Bun" else "python3 -B -m unittest"
     key = re.sub("[^a-z0-9]+", "-", arguments.split(maxsplit=1)[0].lower())
-    return f"python3 -B -m tools.ci.rwx_results {framework} {framework.lower()}-{key} {command} {arguments}"
+    plain = f"{command} {arguments}"
+    captain = f"python3 -B -m tools.ci.rwx_results {framework} {framework.lower()}-{key} {plain}"
+    return Step(name, before + captain + after, plain=before + plain + after)
 
 
 SCRIPTS = {
@@ -37,7 +40,7 @@ git ls-files -z -- '*.sh' .agents/prepare .agents/setup | xargs -0 shellcheck"""
 pipx run ruff==0.17.4 format --check tools
 pipx run mypy==2.5.0""",
         ),
-        Step("Test the tooling", reported("unittest", "discover -s tools -t . -p '*_test.py'")),
+        reported("Test the tooling", "unittest", "discover -s tools -t . -p '*_test.py'"),
     ),
     "source": (Step("Keep file sizes and ratcheted rules within their budget", "python3 -m tools.ci.ratchet source"),),
     "tokens": (Step("Keep the design tokens generated from the Figma export", "python3 -m tools.design.tokens check"),),
@@ -83,7 +86,7 @@ export PATH="$RUNNER_TEMP:$PATH"
 
 LINT = {
     "workflows": (Step("Check workflows", f'docker run --rm -v "$PWD:/repo" --workdir /repo {ACTIONLINT} -color'),),
-    "biome-config": (Step("Test the custom Biome rules", reported("unittest", "tools.ci.tests.biome_plugins_test")),),
+    "biome-config": (reported("Test the custom Biome rules", "unittest", "tools.ci.tests.biome_plugins_test"),),
     "timeouts": (
         Step(
             "Check named Rust timeout policy",
@@ -101,9 +104,11 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
     ),
     "help": (Step("Check the help pages every app ships (ADR 0030)", "bun run check:help"),),
     "site": (
-        Step(
+        reported(
             "Check, build and test the static site",
-            "bun run check:site\nbun run build:site\n" + reported("Bun", "site/__tests__"),
+            "Bun",
+            "site/__tests__",
+            before="bun run check:site\nbun run build:site\n",
         ),
     ),
     "api": (
@@ -111,20 +116,22 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
             "Lint the public filament API's and the Spoolman-compatible API's documents (ADR 0021, ADR 0014)",
             "bun run api:lint",
         ),
-        Step(
+        reported(
             "Test the API documents' lint rules, and the Spoolman document against Spoolman and its clients",
-            reported("Bun", "apps/filament/service/api"),
+            "Bun",
+            "apps/filament/service/api",
         ),
-        Step(
+        reported(
             "Reject breaking changes to the versioned public APIs",
-            API_COMPATIBILITY
-            + reported("unittest", "tools.ci.tests.openapi_compatibility_test")
-            + "\npython3 -m tools.ci.openapi_compatibility --base HEAD^1",
+            "unittest",
+            "tools.ci.tests.openapi_compatibility_test",
+            before=API_COMPATIBILITY,
+            after="\npython3 -m tools.ci.openapi_compatibility --base HEAD^1",
         ),
     ),
-    "catalog-script": (Step("Test the catalog build script", reported("Bun", "scripts")),),
+    "catalog-script": (reported("Test the catalog build script", "Bun", "scripts"),),
     "browser-tooling": (
-        Step("Test browser tooling", reported("Bun", "e2e/benchmarks e2e/apps/__tests__")),
+        reported("Test browser tooling", "Bun", "e2e/benchmarks e2e/apps/__tests__"),
         Step("Type-check the behavioral tests", "bun install --frozen-lockfile\nbunx tsc --noEmit -p .", "e2e"),
     ),
 }
@@ -132,11 +139,11 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 JOBS: dict[str, Mapping[str, tuple[Step, ...]]] = {"scripts": SCRIPTS, "package": PACKAGE, "lint": LINT}
 
 
-def selected_steps(job: str, checks: set[str], web: bool) -> list[Step]:
+def selected_steps(job: str, checks: set[str], web: bool, *, captain: bool = True) -> list[Step]:
     steps = [step for check, group in JOBS[job].items() if check in checks for step in group]
     if job == "lint" and (web or checks & BIOME_INPUTS):
         # Lint the union of selected paths once, after actionlint and before any Bun tests.
         steps.insert(1 if "workflows" in checks else 0, BIOME)
     if not steps:
-        raise ToolError(f"No checks for selected RWX task {job}")
-    return steps
+        raise ToolError(f"No checks for selected CI job {job}")
+    return steps if captain else [replace(step, command=step.plain) if step.plain else step for step in steps]

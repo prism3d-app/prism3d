@@ -122,19 +122,21 @@ class Workflow(unittest.TestCase):
     def test_trusted_checkouts_only_and_no_write_or_environment_access_during_lookup(self) -> None:
         config = load(".github/workflows/visual-review.yml")
         self.assertEqual(set(config["on"]), {"workflow_run", "workflow_dispatch"})
-        request = load(".github/workflows/visual-review-request.yml")
-        self.assertEqual(config["on"]["workflow_run"], {"workflows": [request["name"]], "types": ["completed"]})
+        repository = load(".github/workflows/repository.yml")
+        self.assertEqual(config["on"]["workflow_run"], {"workflows": [repository["name"]], "types": ["completed"]})
         jobs = config["jobs"]
         for job in jobs.values():
             self.assertEqual(job["steps"][0]["with"], {"ref": "refs/heads/main", "persist-credentials": False})
         self.assertNotIn("environment", jobs["discover"])
-        self.assertEqual(jobs["discover"]["permissions"], {"contents": "read", "pull-requests": "read"})
+        self.assertEqual(
+            jobs["discover"]["permissions"], {"actions": "read", "contents": "read", "pull-requests": "read"}
+        )
         self.assertEqual(jobs["publish"]["environment"], "main-coverage")
         self.assertEqual(
             jobs["publish"]["permissions"],
             {
                 "contents": "read",
-                "statuses": "read",
+                "actions": "read",
                 "issues": "read",
                 "checks": "write",
                 "pull-requests": "write",
@@ -142,10 +144,7 @@ class Workflow(unittest.TestCase):
             },
         )
         review = jobs["publish"]["steps"][-1]["env"]
-        self.assertEqual(
-            {name: value for name, value in review.items() if "secrets." in value},
-            {"RWX_ACCESS_TOKEN": "${{ secrets.RWX_ACCESS_TOKEN }}"},
-        )
+        self.assertEqual({name: value for name, value in review.items() if "secrets." in value}, {})
         with patch.dict(os.environ, GITHUB_REF="refs/pull/17/merge"):
             self.assertEqual(workflow.main(["publish"]), 1)
         self.assertEqual(self.writes, [])

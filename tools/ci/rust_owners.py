@@ -286,18 +286,24 @@ def orca_binaries(binaries: dict[str, Target | None]) -> tuple[Path, Path]:
     return launcher, direct
 
 
-@contextmanager
-def instrumented_tests(
-    command: list[str], targets: Sequence[Target], directory: Path
-) -> Iterator[tuple[dict[str, str], dict[str, Target | None]]]:
-    """Build and verify one Cargo scope, exporting its maps only after the caller's tests pass."""
-    directory.mkdir(parents=True)
+def coverage_environment() -> dict[str, str]:
+    """Use the same instrumentation and Cargo target directory for snapshots and test builds."""
     env = test_environment(os.environ)
     env["CARGO_TARGET_DIR"] = str(Path("target/llvm-cov-target").resolve())
     settings = output(["cargo", "llvm-cov", "show-env"], env=env)
     for item in shlex.split(settings):
         key, _, value = item.partition("=")
         env[key] = value
+    return env
+
+
+@contextmanager
+def instrumented_tests(
+    command: list[str], targets: Sequence[Target], directory: Path
+) -> Iterator[tuple[dict[str, str], dict[str, Target | None]]]:
+    """Build and verify one Cargo scope, exporting its maps only after the caller's tests pass."""
+    directory.mkdir(parents=True)
+    env = coverage_environment()
     env["LLVM_PROFILE_FILE"] = str(directory / "%p-%m.profraw")
 
     binaries = build_tests(command, targets, env)

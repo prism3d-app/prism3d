@@ -271,6 +271,7 @@ class Changes(unittest.TestCase):
     def test_coverage_tools_only_select_the_producers_they_exercise(self) -> None:
         for path, service, web in (
             ("tools/ci/rust_owners.py", SERVICES, set()),
+            ("tools/ci/rust_shards.py", SERVICES, set()),
             ("tools/ci/rust_postgres.py", SERVICES, set()),
             ("tools/ci/rust_fixtures.py", SERVICES, set()),
             ("tools/ci/web_owners.py", set(), WEB),

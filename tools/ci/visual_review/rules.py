@@ -74,10 +74,10 @@ class Finding:
 
 
 class Note(Enum):
-    SKIPPED = "No web sources changed, so RWX did not request a render."
+    SKIPPED = "No visual inputs changed, so CI did not request a render."
     RUN = "Could not verify this head's RWX run or its selection task."
     MERGE = "Could not verify the tested merge, both parents and changed files."
-    SELECTION = "RWX did not render files that main counts as visual."
+    SELECTION = "CI did not render files that main counts as visual."
     REPORT = "The visual report is missing, expired, inconsistent or too large."
     EXPORT = "Could not read the tested Figma token diff."
 
