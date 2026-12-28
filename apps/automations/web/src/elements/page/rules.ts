@@ -130,6 +130,10 @@ class AutomationsRules extends LitElement {
     const error = failure(list);
     if (error) return html`${warning(error)}${action("Try again", () => this.#list.retry())}`;
     if (list?.status !== "ready" || !list.data.ok) return html`<p role="status">Loading automations…</p>`;
+    return this.#workspace(list.data.value.List);
+  }
+
+  #workspace(data: Workshop) {
     const history = this.#screen.kind === "history";
     return html`<div class="automations-page-stack" .inert=${!!this.#pending} aria-busy=${!!this.#pending}
       @keydown=${this.#escape}>
@@ -139,7 +143,7 @@ class AutomationsRules extends LitElement {
       </div>
       ${this.#error ? warning(this.#error) : nothing}
       ${this.#deleted ? html`<p role="status" data-result="deleted">Automation deleted. Its run history was deleted too.</p>` : nothing}
-      <div class="automations-page-grid">${this.#body(list.data.value.List)}</div>
+      <div class="automations-page-grid">${this.#body(data)}</div>
     </div>`;
   }
 

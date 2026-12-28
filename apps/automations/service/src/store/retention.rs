@@ -127,13 +127,7 @@ pub(super) fn writes(
     entry: Journal,
 ) -> Result<Vec<Write>, Failure> {
     let state = &row.state;
-    let mut changes = Vec::new();
-    if let Some(batch) = super::receipts(state.status.revision.0, facts) {
-        changes.push(Write::Insert(batch));
-        if matches!(state.status.rule.trigger, Trigger::Reading { .. }) {
-            changes.push(Write::Prune(old_measurements(state)));
-        }
-    }
+    let mut changes = record_inputs(state, facts);
     match entry {
         Journal::Revision(previous) => {
             changes.push(Write::Insert(revision(state, previous)?));
@@ -154,6 +148,17 @@ pub(super) fn writes(
         changes.extend(remove(state.status.id));
     }
     Ok(changes)
+}
+
+fn record_inputs(state: &State, facts: &[Fact]) -> Vec<Write> {
+    let Some(batch) = super::receipts(state.status.revision.0, facts) else {
+        return Vec::new();
+    };
+    let mut changes = vec![Write::Insert(batch)];
+    if matches!(state.status.rule.trigger, Trigger::Reading { .. }) {
+        changes.push(Write::Prune(old_measurements(state)));
+    }
+    changes
 }
 
 fn revision(state: &State, previous: Option<Revision>) -> Result<InsertStatement, Failure> {

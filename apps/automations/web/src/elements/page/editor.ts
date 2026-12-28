@@ -136,6 +136,12 @@ function triggerFields(trigger: Rule["trigger"], change: (next: Rule["trigger"])
     )}`;
 }
 
+function validDuration(seconds: number) {
+  // Match the owner's one-day maximum sustained interval.
+  const maxSeconds = 24 * 60 * 60;
+  return Number.isInteger(seconds) && seconds >= 0 && seconds <= maxSeconds;
+}
+
 function valid(editor: Editor) {
   if (!editor.name.trim() || !editor.notify) return false;
   const { trigger, condition } = editor;
@@ -143,9 +149,11 @@ function valid(editor: Editor) {
   if (!("Reading" in trigger)) return true;
   if (condition?.binding === trigger.Reading.binding) return false;
   const threshold = trigger.Reading.threshold;
-  if (!threshold) return true;
-  const { secs } = threshold.sustained;
-  return Number.isFinite(threshold.above) && Number.isInteger(secs) && secs >= 0 && secs <= 86400;
+  return !threshold || validThreshold(threshold);
+}
+
+function validThreshold(threshold: { above: number; sustained: { secs: number } }) {
+  return Number.isFinite(threshold.above) && validDuration(threshold.sustained.secs);
 }
 
 function notifyLabel(choices: Choices, notify: Editor["notify"]) {
@@ -161,19 +169,29 @@ export function form(
 ) {
   const { id, expected, name, trigger, notify, condition: test, stage } = editor;
   if (stage !== "form" && stage !== "review") return picker(choices, editor, stage, update);
-  const open = (stage: Stage) => update({ ...editor, stage });
   const rule: Rule | null = notify && { trigger, notify, condition: test, mode: "Disabled" };
   const issue = rule && problem(choices, rule);
-  if (stage === "review" && rule)
-    return card(
-      "Review automation",
-      html`
+  if (stage !== "review" || !rule) return fields(choices, editor, update, close, issue);
+  return card(
+    "Review automation",
+    html`
     <p>${name}</p>${summary(choices, rule)}${issue ? warning(issue) : nothing}
     <div class="automations-page-actions">
       ${action("Validate", () => validate({ id, expected, name, rule }), true, !!issue)}
-      ${action("Edit", () => open("form"))}
+      ${action("Edit", () => update({ ...editor, stage: "form" }))}
     </div>`,
-    );
+  );
+}
+
+function fields(
+  choices: Choices,
+  editor: Editor,
+  update: Update,
+  close: () => void,
+  issue: Entry["status"]["problem"],
+) {
+  const { expected, name, trigger, notify, condition: test } = editor;
+  const open = (stage: Stage) => update({ ...editor, stage });
   return card(
     expected ? "Edit automation" : "New automation",
     html`
