@@ -15,10 +15,11 @@ async function listedUploads(page: Page): Promise<unknown> {
   return artifacts;
 }
 
-test("a sliced file can be uploaded, discarded, recovered and pinned from Workspace", async ({ page }) => {
+test("a sliced file can be uploaded, discarded, recovered and pinned at its private upload address", async ({
+  page,
+}) => {
   const name = `bracket-plate-${Date.now()}.gcode`;
-  await page.goto("/workspace/designs");
-  await page.getByRole("link", { name: "Print uploads", exact: true }).click();
+  await page.goto("/workspace/uploads");
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("button", { name: "Upload a file" }).click();

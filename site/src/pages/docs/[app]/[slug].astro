@@ -20,7 +20,7 @@ const related: Record<string, string[]> = {
   "printers.connect": ["printers.print-history", "help.troubleshooting"],
   "printers.monitor": ["printers.print-history", "printers.cameras-view"],
   "filament.add-spool": ["filament.labels", "filament.places"],
-  "projects.import": ["projects.revisions", "projects.my-designs"],
+  "projects.import": ["projects.revisions"],
 };
 const tasks = (related[page.id] ?? []).map((id) => {
   const target = articles.find((item) => item.id === id);

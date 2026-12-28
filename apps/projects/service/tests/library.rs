@@ -8,10 +8,6 @@ mod database;
 mod artifacts;
 #[path = "library/credit.rs"]
 mod credit;
-#[path = "library/design_links.rs"]
-mod design_links;
-#[path = "library/designs.rs"]
-mod designs;
 #[path = "library/external.rs"]
 mod external;
 #[path = "library/from_revision.rs"]

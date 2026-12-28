@@ -6,9 +6,7 @@ const WORKSPACE = "/workspace";
 export const LIBRARY = `${WORKSPACE}/library`;
 export const DISCOVER = `${WORKSPACE}/discover`;
 export const IMPORT_PROJECT = `${LIBRARY}/import`;
-export const DESIGNS = `${WORKSPACE}/designs`;
 export const UPLOADS = `${WORKSPACE}/uploads`;
-export const ADD_DESIGN = "add-design";
 
 const PROJECTS = `${LIBRARY}/projects`;
 const projectDetails = new RegExp(`^${PROJECTS}/([^/]+)$`);
@@ -18,7 +16,6 @@ export const isLibraryList = (path: string) => path === WORKSPACE || path === LI
 // Discover keeps the Library chips and their return behavior until they are separated.
 export const inLibrary = (path: string) => isLibraryList(path) || path === DISCOVER || path.startsWith(`${LIBRARY}/`);
 export const inUploads = (path: string) => path === UPLOADS || uploadDetails.test(path);
-export const inPersonalWork = (path: string) => path === DESIGNS || inUploads(path);
 
 function logicalPath(pathname: string, page: Document) {
   const prefix = projectsIngress(page);

@@ -90,15 +90,6 @@ async fn a_step_file_starts_a_shared_project_without_a_listing_or_a_3mf() {
     assert_eq!(file["model_id"], history["models"][0]["id"]);
     assert_eq!(file["revisions"][0]["origin"], "own_design");
     assert_eq!(file["revisions"][0]["id"], case.imported["revision_id"]);
-    assert_eq!(case.api.queue(writer).await["items"], json!([]));
-    let target = json!({"project_id": id, "revision_id": case.imported["revision_id"]});
-    let experiment = json!({
-        "request_id": Uuid::new_v4(),
-        "details": {"title": "Try a deeper bracket"},
-        "target": target
-    });
-    case.api.create_design(writer, &experiment, 201).await;
-    assert_eq!(case.api.queue(writer).await["items"][0]["target"], target);
     let manifest = response_json(
         case.api
             .get(&format!("/{id}/project.json"), Some(writer))

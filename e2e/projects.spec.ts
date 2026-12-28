@@ -45,13 +45,9 @@ test("the Workspace root opens Library without changing its address", async ({ p
   await expect(page).toHaveURL("/workspace");
 });
 
-test("a protected My Designs bookmark returns after sign-in and keeps mobile history", async ({ page }) => {
-  const bookmark = "/workspace/designs?from=bookmark";
-  await page.goto(bookmark);
-  await page.getByRole("link", { name: "Continue with Sandbox" }).click();
-  await expect(page).toHaveURL(bookmark);
-  await expect(page.getByRole("heading", { name: "Workspace", level: 1 })).toBeVisible();
-  await page.reload();
+test("mobile Library has one project entry point and no retired personal list", async ({ page }) => {
+  await signIn(page);
+  await page.goto("/workspace");
   await page.setViewportSize({ width: 390, height: 844 });
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const main = page.getByRole("navigation", { name: "Main" });
@@ -59,24 +55,11 @@ test("a protected My Designs bookmark returns after sign-in and keeps mobile his
   await expect(await workspaceLink(main, "Library")).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(menu).toBeFocused();
-  const browse = page.getByRole("link", { name: "Browse Library" });
-  await browse.click();
-  await expect(page).toHaveURL("/workspace/library");
-  await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
-  await page.goBack();
-  await expect(page).toHaveURL(bookmark);
-  await expect(browse).toBeFocused();
-  await page.goForward();
   await expect(page.getByRole("heading", { name: "Library", level: 1 })).toBeVisible();
-  const designs = page.getByRole("main").getByRole("link", { name: "My Designs", exact: true });
-  await expect(designs).toHaveAttribute("href", "/workspace/designs");
-  await designs.click();
-  await expect(page).toHaveURL("/workspace/designs");
-  await expect(page.getByRole("link", { name: "Print uploads", exact: true })).toHaveAttribute(
-    "href",
-    "/workspace/uploads",
-  );
-  await expect(main).toBeHidden();
+  await expect(page.getByRole("link", { name: "My Designs", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Print uploads", exact: true })).toHaveCount(0);
+  expect((await page.request.get("/workspace/designs", { maxRedirects: 0 })).status()).toBe(404);
+  expect((await page.request.get("/api/projects/designs")).status()).toBe(404);
 });
 
 test("Discover and its settings use the existing Prism3D sign-in", async ({ page }) => {

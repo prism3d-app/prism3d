@@ -10,7 +10,7 @@ Keep the workshop landing on All printers. **Workspace** follows **Printers** an
 
 The [workspace access rule](../adr/0023-project-app.md#workspace-library-access-transition)
 applies to Library in both releases. Tell people before saving that the workspace can
-open and edit the files. My Designs and Print uploads are still personal; a Library
+open and edit the files. Print uploads are still personal; a Library
 bookmark grants neither guest access nor authority to print.
 
 ### Saved links and return paths
@@ -23,8 +23,7 @@ bookmark grants neither guest access nor authority to print.
 | `/workspace/library/import` | Import a project |
 | `/workspace/library/projects/{id}` | The requested project, not the list |
 | `/workspace/cad` | CAD |
-| `/workspace/designs` | My Designs link in Library, until the separate list is removed |
-| `/workspace/uploads` | Print uploads link in My Designs, until moved to Print queue |
+| `/workspace/uploads` | Direct private uploads address, pending the Print queue move in #1289 |
 | `/workspace/uploads/{id}` | The requested print upload, only for the person who uploaded it |
 
 The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. CAD has no sidebar link until [#1306](https://github.com/prism3d-app/prism3d/issues/1306). Install Slicer before publishing its `/workspace/slicer` address. Do not treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
@@ -33,15 +32,9 @@ Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=
 
 The sidebar and phone menu remember Library and Discover independently by their published destination paths. Returning to Library restores the exact project address and scroll position, including a revision anchor when one was selected. Choosing the current destination opens its start page. Context links and Back/Forward are not sidebar returns. Do not remember import or personal-work forms, and clear addresses and scroll positions when the profile loses access or changes.
 
-### My Designs
+### One Library
 
-- A full Library can coexist with [an empty personal list](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7486). Offer **Add a design** and **Browse Library**. Opening or importing a project never adds work automatically.
-- Start with an idea, a URL or **Add to My Designs** from Library. Saving a URL does not fetch it. Let a person distinguish multiple experiments on the same project by their own titles and notes. Make the selected model, revision or snapshot clear.
-- Keep manual order independent of priority (**High**, **Normal**, **Low**). Editing priority must not move an item; moving it must not change its priority. Provide keyboard and touch controls that do not require dragging.
-- On a [work item](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7515), choose **Idea**, **Design**, **Preparing**, **Testing** or **Ready**. Allow skipping stages and going back. Keep notes, stage, optional printer type and material preferences, and resume context private. Preferences do not assign a machine or reserve a spool.
-- Keep **Set aside** and **Resume** distinct from **Complete** and **Reopen**. All four actions and **Remove** affect only the personal item. A design can be ready for production without being complete.
-- Resume the chosen work, not the latest project revision. If access has changed, show the reference as unavailable without displaying cached project details. Check this with two profiles sharing a project and after switching profiles.
-- Show preparation progress in context when available. Do not add a separate workflow or slicing queue tab. Sending a plate to production is a separate choice from saving or completing a design and never starts the printer.
+Start ideas and saved links in Library, and attach files to the same project when ready. Do not make a second personal item, migrate the old list, or use it as a source of access. The [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7506) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7507) revisions and branches frames show experiments in context. Start from an exact earlier revision without rewriting its source. A revision or snapshot bookmark reopens that exact selection, not the latest save; a bookmark is not an access grant. Shared project organization and personal notes are separate work.
 
 ### Print uploads
 

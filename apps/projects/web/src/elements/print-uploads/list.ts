@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import { DESIGNS, projectLink, UPLOADS, uploadAddress } from "../../screen/navigation";
+import { projectLink, UPLOADS, uploadAddress } from "../../screen/navigation";
 import { type Attempt, type PrintUpload, UploadRefused } from "./api";
 import { status } from "./status";
 import { action, aside, detailTitle, frame, listTitle, uploadBanner } from "./views";
@@ -51,7 +51,7 @@ export function missing() {
     html`<section class="card projects-print-uploads-panel" data-missing>
       <h2 class="projects-print-uploads-heading">This upload isn't available</h2>
       <p class="projects-print-uploads-note">It may belong to someone else or may have been removed. Nothing more is shown.</p>
-      ${projectLink(DESIGNS, "Back to Workspace", { className: "projects-print-uploads-action" })}
+      ${projectLink(UPLOADS, "Back to Print uploads", { className: "projects-print-uploads-action" })}
     </section>`,
   );
 }

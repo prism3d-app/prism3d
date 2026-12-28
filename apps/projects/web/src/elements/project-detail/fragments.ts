@@ -1,4 +1,5 @@
 import type { ProjectFile, ProjectHistory } from "../../project-files/file-api";
+import type { Project } from "../../screen/library";
 
 type Kind = "model" | "revision" | "snapshot";
 export type Fragment = { kind: Kind; id: string; anchor: string };
@@ -40,8 +41,11 @@ export function revisionFile(files: readonly ProjectFile[], id: string) {
   return files.find((file) => file.revisions.some((revision) => revision.id === id));
 }
 
-export function fragmentAvailable(fragment: Fragment, history: ProjectHistory | undefined) {
+export function fragmentAvailable(fragment: Fragment, history: ProjectHistory | undefined, project: Project) {
   if (fragment.kind === "model") return history?.models?.some(({ id }) => id === fragment.id) ?? false;
-  if (fragment.kind === "revision") return !!history && !!revisionFile(history.files, fragment.id);
+  if (fragment.kind === "revision") {
+    if (project.file_count === undefined) return project.revision_id === fragment.id;
+    return !!history && !!revisionFile(history.files, fragment.id);
+  }
   return Number.isSafeInteger(history?.generation);
 }

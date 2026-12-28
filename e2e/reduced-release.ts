@@ -48,9 +48,8 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
   await expectSelection();
   if (projects) {
     await (await workspaceLink(nav, "Library")).click();
-    await page.getByRole("main").getByRole("link", { name: "My Designs", exact: true }).click();
-    await expect(page).toHaveURL("/workspace/designs");
-    await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
+    await expect(page).toHaveURL("/workspace/library");
+    await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
     await expectSelection();
   } else {
     await expect(workspaceButton(nav)).toHaveCount(0);

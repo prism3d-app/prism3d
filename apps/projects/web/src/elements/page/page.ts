@@ -1,11 +1,9 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import {
-  DESIGNS,
   DISCOVER,
   IMPORT_PROJECT,
   inLibrary,
-  inPersonalWork,
   inUploads,
   isLibraryList,
   LIBRARY,
@@ -22,18 +20,17 @@ type Placement = { tag: string; inputs: Record<string, unknown> };
 
 function placement({ path, point, importContext: context, arrived }: Visit, filter: string): Placement | undefined {
   if (inUploads(path)) return { tag: "projects-print-uploads", inputs: { path, point, arrived } };
-  if (path === DESIGNS) return { tag: "projects-my-designs", inputs: { point, context } };
   if (path === DISCOVER) return { tag: "projects-discover", inputs: { arrived } };
   if (isLibraryList(path)) return { tag: "projects-library", inputs: { filter, arrived, point } };
   if (path === IMPORT_PROJECT) return { tag: "projects-import-project", inputs: { arrived, context } };
   const id = projectId(path);
-  return id ? { tag: "projects-project-detail", inputs: { point, arrived, projectId: id } } : undefined;
+  return id ? { tag: "projects-project-detail", inputs: { arrived, projectId: id } } : undefined;
 }
 
 /** Only standalone Projects also opens at its root. In the full app that is Printers. */
 function ownsAddress(page: Document, standalone: boolean) {
   const path = projectPath(page.location.pathname, page);
-  return inLibrary(path) || inPersonalWork(path) || (standalone && (path === "" || path === "/index.html"));
+  return inLibrary(path) || inUploads(path) || (standalone && (path === "" || path === "/index.html"));
 }
 
 /** The page owns only the visit and which owner element is placed for it. */
@@ -125,7 +122,7 @@ class ProjectsPage extends LitElement {
   #announce() {
     if (!this.#visit) return;
     const path = this.#visit.path;
-    const destination = path === DISCOVER ? "Discover" : inPersonalWork(path) ? "Workspace" : "Library";
+    const destination = path === DISCOVER ? "Discover" : inUploads(path) ? "Print uploads" : "Library";
     this.ownerDocument.title = `${destination} · ${this.standalone ? "Projects" : "Prism3D"}`;
     this.dispatchEvent(new Event("projects-destination", { bubbles: true }));
   }
@@ -141,7 +138,7 @@ class ProjectsPage extends LitElement {
   protected override render() {
     const path = this.#visit?.path ?? LIBRARY;
     return html`${
-      inPersonalWork(path) || path === DISCOVER
+      inUploads(path) || path === DISCOVER
         ? nothing
         : html`<h1 class="projects-page-title">Library</h1>${librarySections(false, "projects-page-chip")}`
     }

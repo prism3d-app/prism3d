@@ -149,7 +149,7 @@ test("a place deleted meanwhile gives way to the start page, and a form is not o
   same();
 });
 
-test("My Designs and Print uploads do not replace Library's section return or canonical link", async ({ page }) => {
+test("an unfinished Library intake does not replace the section return or canonical link", async ({ page }) => {
   await signIn(page);
   const bookmark = "/workspace/library?from=bookmark";
   await page.goto(bookmark);
@@ -157,10 +157,8 @@ test("My Designs and Print uploads do not replace Library's section return or ca
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
   const main = page.getByRole("main");
-  await main.getByRole("link", { name: "My Designs", exact: true }).click();
-  await expect(page).toHaveURL("/workspace/designs");
-  await main.getByRole("link", { name: "Print uploads", exact: true }).click();
-  await expect(page).toHaveURL("/workspace/uploads");
+  await main.getByRole("link", { name: "Add to Library", exact: true }).click();
+  await expect(page).toHaveURL("/workspace/library/import");
 
   await sidebar.getByRole("link", { name: "Help", exact: true }).click();
   const library = await workspaceLink(nav, "Library");

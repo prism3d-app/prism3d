@@ -25,7 +25,7 @@ impl Reason {
             | "/workspace/library"
             | "/workspace/discover"
             | "/workspace/library/import" => Self::Library,
-            "/workspace/designs" | "/workspace/uploads" => Self::Workspace,
+            "/workspace/uploads" => Self::Workspace,
             "/workspace/cad" => Self::Cad,
             _ if detail(path, "/workspace/library/projects/") => Self::Library,
             _ if detail(path, "/workspace/uploads/") => Self::Workspace,
@@ -165,7 +165,7 @@ mod tests {
             "/workspace",
             "/workspace/discover",
             "/workspace/library",
-            "/workspace/designs",
+            "/workspace/uploads",
             "/",
         ] {
             assert_eq!(Reason::of(next, Product::Filament), Reason::Filament);
@@ -190,9 +190,8 @@ mod tests {
     }
 
     #[test]
-    fn names_the_workspace_for_designs_and_uploads() {
+    fn names_the_workspace_for_uploads() {
         for next in [
-            "/workspace/designs?add=clip",
             "/workspace/uploads",
             "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         ] {
@@ -219,6 +218,7 @@ mod tests {
             "/projects/workspace",
             "/library",
             "/workspace/cad/more",
+            "/workspace/designs?add=clip",
             "/workspace/slicer",
             "/workspace/library/projects/",
             "/workspace/uploads/one/more",

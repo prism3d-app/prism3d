@@ -60,7 +60,7 @@ execution holds or publish submissions.
 ## Shipped behavior and fresh baselines
 
 The packaged release has no submission, staging, confirmation or start
-caller. Projects' compatibility socket and My Designs are unchanged.
+caller. Projects' compatibility socket is unchanged.
 
 Machines records physical prints regardless of whether the queue is installed.
 The observer does not read old acknowledgements, and `recorded_prints`

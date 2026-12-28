@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { ADD_DESIGN, DESIGNS, LIBRARY, navigateProjects, projectId, projectPath, signInHref } from "../navigation";
+import { LIBRARY, navigateProjects, projectId, projectPath, referenceAddress, signInHref } from "../navigation";
 import { RouteMemory, type Visit, visit } from "../route-memory";
 import { cleanupProjectsFixture, projectsFixture } from "./fixture";
 
@@ -29,28 +29,14 @@ test.each(["/workspace", "/workspace/library"])(
   },
 );
 
-test("a cancelled My Designs handoff restores the detail action without overwriting the Library return", () => {
-  const memory = new RouteMemory();
-  const library = page(LIBRARY, "initial");
-  const detail = page("/workspace/library/projects/bracket", "1");
-  const workspace = page(DESIGNS, "2");
-  memory.filter = "Bracket";
-  memory.move(library, detail, 300, { trigger: detail.path, importContext: undefined });
-  memory.move(detail, workspace, 100, { trigger: ADD_DESIGN, importContext: undefined });
-  memory.move(workspace, detail, 0);
-  expect(detail.point).toEqual({ trigger: ADD_DESIGN, top: 100, filter: "Bracket" });
-  memory.move(detail, library, 0);
-  expect(library.point).toEqual({ trigger: detail.path, top: 300, filter: "Bracket" });
-});
-
 test("a scope change clears remembered link, focus and filter; checking the same scope does not", () => {
   const memory = new RouteMemory();
-  const workspace = page(DESIGNS, "one");
+  const workspace = page(referenceAddress, "one");
   const bookmark = { url: "https://models.example/listing", title: "Personal link" };
   const library = page(LIBRARY, "initial");
   memory.scope(library, "ada");
   memory.filter = "private filter";
-  memory.move(library, workspace, 40, { trigger: DESIGNS, importContext: { bookmark } });
+  memory.move(library, workspace, 40, { trigger: referenceAddress, importContext: { bookmark } });
   memory.scope(workspace, "ada");
   expect(workspace.importContext).toEqual({ bookmark });
   memory.scope(workspace, "bob");
@@ -76,11 +62,11 @@ test("a detail address with invalid percent encoding does not identify a project
   expect(projectId("/workspace/library/projects/%xyz")).toBeNull();
 });
 
-test("the Designs handoff stores only an opaque ID in history", () => {
+test("the Discover reference handoff stores only an opaque ID in history", () => {
   const prefix = "/api/hassio_ingress/test";
   projectsFixture({}, { ingressPath: prefix });
-  navigateProjects(DESIGNS, true, { bookmark: { url: "https://models.example/", title: "My link" } });
-  expect(window.location.pathname).toBe(`${prefix}/workspace/designs`);
+  navigateProjects(referenceAddress, true, { bookmark: { url: "https://models.example/", title: "My link" } });
+  expect(window.location.pathname + window.location.search).toBe(`${prefix}${referenceAddress}`);
   expect(Object.keys(window.history.state)).toEqual(["projectEntry"]);
   expect(visit(document, true).entry).toBe(window.history.state.projectEntry);
 });

@@ -333,8 +333,7 @@ for (const width of [1440, 390]) {
     await map.evaluate((image: HTMLImageElement) => image.decode());
     await expect(map).toBeInViewport({ ratio: 1 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
-    await article.locator('a[href="/docs/projects/my-designs/"]').click();
-    await expect(page).toHaveURL("/docs/projects/my-designs/");
+    await expect(article.getByText(/Link to revision/)).toBeVisible();
   });
 }
 

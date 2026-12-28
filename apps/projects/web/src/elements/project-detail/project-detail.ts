@@ -1,15 +1,7 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Project } from "../../screen/library";
-import {
-  ADD_DESIGN,
-  DESIGNS,
-  LIBRARY,
-  projectLink,
-  type ReturnPoint,
-  restoreReturnFocus,
-  signInHref,
-} from "../../screen/navigation";
+import { LIBRARY, projectLink, signInHref } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
 import { projectDescription, projectKind, projectSource } from "../../screen/project-presentation";
 import { projectAsset } from "../../screen/ui";
@@ -28,13 +20,11 @@ class ProjectDetail extends LitElement {
   static override properties = {
     projectId: { attribute: "project-id" },
     arrived: { type: Boolean },
-    point: { attribute: false },
     runtime: { attribute: false },
   };
 
   declare projectId: string | undefined;
   declare arrived: boolean;
-  declare point: ReturnPoint | undefined;
   declare runtime: BrowserRuntime | undefined;
 
   private readonly visit: DetailVisit = new DetailVisit(this);
@@ -47,7 +37,6 @@ class ProjectDetail extends LitElement {
   private readonly failedCovers = new Set<string>();
   private access: "hidden" | "read" | "write" = "hidden";
   private focusHeading = false;
-  private restored: ReturnPoint | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -74,7 +63,6 @@ class ProjectDetail extends LitElement {
     this.publication.reset();
     this.placement.reset();
     this.failedCovers.clear();
-    this.restored = undefined;
     this.focusHeading = this.arrived && !this.details.fragment;
   }
 
@@ -106,10 +94,6 @@ class ProjectDetail extends LitElement {
     this.publication.updated();
     this.visit.poll();
     if (this.focusHeading && focusId(this, this.headingId)) this.focusHeading = false;
-    if (this.visit.record && this.point?.trigger === ADD_DESIGN && this.restored !== this.point) {
-      this.restored = this.point;
-      restoreReturnFocus(this, this.point);
-    }
     this.details.updated();
   }
 
@@ -227,16 +211,11 @@ class ProjectDetail extends LitElement {
 
   private attribution(project: Project) {
     const source = projectSource(project.source_url);
-    const action = projectLink(`${DESIGNS}?add=${encodeURIComponent(project.id)}`, "Add to My Designs", {
-      className: "projects-project-detail-action",
-      returnKey: ADD_DESIGN,
-      page: this.ownerDocument,
-    });
     return html`
       <div class="projects-project-detail-tags">
         ${project.revision_id !== null || source.href ? html`<span class="projects-project-detail-tag">${source.name}</span>` : nothing}
         <span class="projects-project-detail-tag">${projectKind(project)}</span></div>
-      ${this.heading(project.title, action, project.creator ? `by ${project.creator}` : undefined)}
+      ${this.heading(project.title, nothing, project.creator ? `by ${project.creator}` : undefined)}
       ${
         source.href
           ? html`<a class="external-link" href=${source.href} target="_blank" rel="noreferrer">
