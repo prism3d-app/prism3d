@@ -19,6 +19,7 @@ mod presentation;
 mod settings;
 mod slots;
 mod snapshots;
+mod start;
 mod storage;
 mod store;
 mod transfer;
@@ -147,6 +148,7 @@ fn public_routes() -> Router<Library> {
                 .layer(DefaultBodyLimit::max(4096)),
         )
         .route("/api/projects/library", get(list))
+        .merge(start::routes())
         .merge(grouped::routes())
         .route(
             "/api/projects/library/receipts/{import_id}",
