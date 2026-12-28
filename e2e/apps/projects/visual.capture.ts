@@ -4,7 +4,7 @@ import { expect } from "@playwright/test";
 import type { Design } from "../../../apps/projects/web/src/designs/model";
 import type { FileRevision, ProjectHistory } from "../../../apps/projects/web/src/project-files/file-api";
 import type { Project } from "../../../apps/projects/web/src/screen/library";
-import { readPublishedApp } from "../../../shared/web/src/manifest";
+import type { PublishedApp } from "../../../shared/web/src/manifest";
 import { required } from "../../required";
 import { capture, fixedWorkshop } from "../../visual";
 import { answerDestinations, answerRead, designsApi, importHeaders, libraryApi, test } from "./fixtures";
@@ -14,7 +14,7 @@ fixedWorkshop();
 // The same capture runs against the base and the candidate. Use the routes of the build being served.
 const host = required(process.env["PRISM3D_VISUAL_HOST"], "isolated host directory");
 const manifest = resolve(host, "../apps/projects/web/dist/manifest.json");
-const publication = readPublishedApp(JSON.parse(readFileSync(manifest, "utf8")));
+const publication: Pick<PublishedApp, "routes" | "sidebar"> = JSON.parse(readFileSync(manifest, "utf8"));
 function destination(label: string) {
   const item = publication.sidebar.find((entry) => entry.label === label);
   return required(item, `${label} destination`).path;
