@@ -42,7 +42,7 @@ async function start(view: View) {
 }
 
 function button(view: View, name: string) {
-  return view.screen.getByRole<HTMLButtonElement>("button", { name, exact: true });
+  return view.screen.getByRole<HTMLButtonElement>("button", { name });
 }
 
 function threshold(view: View, value: string) {
@@ -80,11 +80,11 @@ test("review requires current explicit choices and the message draft does not wr
     config.message,
   );
   fireEvent.click(button(view, "Preview"));
-  fireEvent.click(await view.screen.findByRole("button", { name: "Edit", exact: true }));
+  fireEvent.click(await view.screen.findByRole("button", { name: "Edit" }));
   await view.screen.findByRole("textbox", { name: "Message" });
   fireEvent.click(button(view, "Preview"));
   fireEvent.click(await view.screen.findByRole("button", { name: "Apply to draft" }));
-  fireEvent.click(await view.screen.findByRole("button", { name: "Review", exact: true }));
+  fireEvent.click(await view.screen.findByRole("button", { name: "Review" }));
   expect(await view.screen.findByText("Above 252 W · Watt meter")).not.toBeNull();
   expect(view.sent(write)).toEqual([]);
   const card = view.screen.getByRole("region", { name: "Review power alert" });

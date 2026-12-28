@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     routing::{get, put},
 };
-use prism3d_contracts::host::devices_v1::{Capability, DeviceError, Freshness};
+use prism3d_contracts::host::devices_v1::{Capability, DeviceError, Freshness, MeterHold};
 use sea_query::LockType;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::{Alerts, Configuration, Policy, measured, store};
 use crate::{
     app::AppState,
+    database::Transaction,
     error::{ApiError, ApiResult, internal, unread_body},
     permissions::Action,
     power::{
@@ -156,47 +157,14 @@ async fn save(
         configuration,
     }) = body.map_err(unread_body)?;
     let alerts = app.power_alerts.as_ref().ok_or(UNAVAILABLE)?;
-    let (mut tx, _authority, after) = if let Some(config) = &configuration {
-        let caller = session(&app, &headers).await?;
-        if !config.valid() {
-            return Err(ApiError::CodedRefusal {
-                code: "invalid_power_alert",
-                reason: "Enter a threshold, a plain-text message and at least one enabled destination.",
-            });
-        }
-        check_destinations(alerts, config).await?;
-        let meter = store::assignment(&app.pool, id, config.binding)
-            .await
-            .map_err(internal("check reviewed meter"))?
-            .ok_or(CHANGED)?;
-        let hold = devices
-            .devices
-            .hold_admin_meter(&devices.grant, &caller, meter.endpoint)
-            .await
-            .map_err(failure)?;
-        if config.source_revision != Uuid::from(hold.target.revision) {
-            return Err(CHANGED);
-        }
-        let after = hold.now.timestamp_nanos_opt().ok_or(UNAVAILABLE)?;
-        let mut tx = app
-            .pool
-            .begin_read_committed()
-            .await
-            .map_err(internal("begin power alert edit"))?;
-        lock_printer(&mut tx, id).await?;
-        if crate::power::store::meter(&mut tx, id, config.binding)
-            .await
-            .map_err(failure)?
-            != Some(meter)
-        {
-            return Err(CHANGED);
-        }
-        (tx, Box::new(hold) as Box<dyn Send>, after)
+    let (mut tx, authority) = if let Some(config) = &configuration {
+        let (tx, hold) = enable(&app, &devices, alerts, &headers, id, config).await?;
+        (tx, Box::new(hold) as Box<dyn Send>)
     } else {
         // Disable without reaching the meter or Host's destination registry.
         let (mut tx, admin) = app.admin_write(&headers).await?;
         lock_printer(&mut tx, id).await?;
-        (tx, Box::new(admin) as Box<dyn Send>, 0)
+        (tx, Box::new(admin) as Box<dyn Send>)
     };
     let old = store::locked(&mut tx, id)
         .await
@@ -204,12 +172,15 @@ async fn save(
     if old.as_ref().map(|p| p.revision) != revision || (old.is_none() && configuration.is_none()) {
         return Err(CHANGED);
     }
+    // Do not use the earlier source snapshot's time as the edit boundary:
+    // a reading may have arrived while we were waiting for the writer.
+    let after = (devices.clock)().timestamp_nanos_opt().ok_or(UNAVAILABLE)?;
     let saved = store::save(&mut tx, id, old, configuration, after)
         .await
         .map_err(internal("save power alert"))?;
     tokio::spawn(async move {
         let result = tx.commit().await;
-        drop(_authority);
+        drop(authority);
         result
     })
     .await
@@ -218,7 +189,51 @@ async fn save(
     Ok(private(saved))
 }
 
-async fn lock_printer(tx: &mut crate::database::Transaction<'_>, id: Uuid) -> ApiResult<()> {
+async fn enable(
+    app: &AppState,
+    devices: &PowerDevices,
+    alerts: &Alerts,
+    headers: &HeaderMap,
+    id: Uuid,
+    config: &Configuration,
+) -> ApiResult<(Transaction<'static>, MeterHold)> {
+    let caller = session(app, headers).await?;
+    if !config.valid() {
+        return Err(ApiError::CodedRefusal {
+            code: "invalid_power_alert",
+            reason: "Enter a threshold, a plain-text message and at least one enabled destination.",
+        });
+    }
+    check_destinations(alerts, config).await?;
+    let meter = store::assignment(&app.pool, id, config.binding)
+        .await
+        .map_err(internal("check reviewed meter"))?
+        .ok_or(CHANGED)?;
+    let hold = devices
+        .devices
+        .hold_admin_meter(&devices.grant, &caller, meter.endpoint)
+        .await
+        .map_err(failure)?;
+    if config.source_revision != Uuid::from(hold.target.revision) {
+        return Err(CHANGED);
+    }
+    let mut tx = app
+        .pool
+        .begin_read_committed()
+        .await
+        .map_err(internal("begin power alert edit"))?;
+    lock_printer(&mut tx, id).await?;
+    if crate::power::store::meter(&mut tx, id, config.binding)
+        .await
+        .map_err(failure)?
+        != Some(meter)
+    {
+        return Err(CHANGED);
+    }
+    Ok((tx, hold))
+}
+
+async fn lock_printer(tx: &mut Transaction<'_>, id: Uuid) -> ApiResult<()> {
     crate::power::store::lock_printer(tx, id.into(), LockType::Update)
         .await
         .map(|_| ())

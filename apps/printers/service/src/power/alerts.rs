@@ -10,7 +10,7 @@ mod worker;
 use std::{sync::Arc, time::Duration};
 
 use prism3d_contracts::{
-    host::devices_v1::{DeviceError, Evidence, Freshness, MeterSource, Sample},
+    host::devices_v1::{Assignment, DeviceError, Evidence, Freshness, MeterSource, Sample},
     observations::measurements_v1::{Quality, Reading, Unit},
 };
 use serde::{Deserialize, Serialize};
@@ -121,6 +121,24 @@ fn measured(sample: Sample) -> Option<f64> {
     }
 }
 
+fn candidate(
+    policy: &Policy,
+    assignment: Assignment,
+    samples: &[Sample],
+) -> Option<(Sample, i64, f64)> {
+    let mut matching = samples
+        .iter()
+        .copied()
+        .filter(|sample| sample.target().endpoint == assignment.endpoint);
+    let sample = matching.next()?;
+    let at = sample.observed_at().timestamp_nanos_opt()?;
+    let valid = matching.next().is_none()
+        && Uuid::from(sample.target().revision) == policy.source_revision
+        && at > policy.after_ns
+        && sample.observed_at() >= assignment.from;
+    Some((sample, at, measured(sample)?)).filter(|_| valid)
+}
+
 impl Inputs {
     /// Ingest only measurements from this poll. Missing or refused evidence
     /// leaves the durable episode untouched; don't infer recovery from a gap.
@@ -145,26 +163,9 @@ impl Inputs {
         let Some(assignment) = store::meter(&self.pool, policy).await? else {
             return Ok(());
         };
-        let mut matching = samples
-            .iter()
-            .copied()
-            .filter(|sample| sample.target().endpoint == assignment.endpoint);
-        let Some(sample) = matching.next() else {
+        let Some((sample, at, watts)) = candidate(policy, assignment, samples) else {
             return Ok(());
         };
-        if matching.next().is_some()
-            || Uuid::from(sample.target().revision) != policy.source_revision
-        {
-            return Ok(());
-        }
-        let (Some(watts), Some(at)) =
-            (measured(sample), sample.observed_at().timestamp_nanos_opt())
-        else {
-            return Ok(());
-        };
-        if at <= policy.after_ns || sample.observed_at() < assignment.from {
-            return Ok(());
-        }
         let hold = match self.source.hold(assignment.endpoint).await {
             Ok(hold) => hold,
             Err(DeviceError::SourceChanged | DeviceError::BindingChanged) => return Ok(()),

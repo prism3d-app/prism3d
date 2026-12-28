@@ -40,30 +40,37 @@ export function validThreshold(value: number) {
   return Number.isFinite(value) && value >= 0;
 }
 
-function policy(value: unknown): Policy {
-  if (!record(value)) throw new Error("Invalid power alert");
-  const { printer_id, revision, binding, source_revision, threshold, message, enabled } = value;
+function config(value: Record<string, unknown>): Configuration {
+  const { binding, source_revision, threshold, message } = value;
   if (
-    !uuid(printer_id) ||
-    !uuid(revision) ||
     !uuid(binding) ||
     !uuid(source_revision) ||
     typeof threshold !== "number" ||
     !validThreshold(threshold) ||
     !text(message) ||
-    !validTemplate(message, WATTS) ||
-    typeof enabled !== "boolean" ||
-    !Array.isArray(value["destinations"])
+    !validTemplate(message, WATTS)
   )
     throw new Error("Invalid power alert");
-  const destinations = value["destinations"].map(selection);
+  return { binding, source_revision, threshold, destinations: targets(value["destinations"]), message };
+}
+
+function targets(value: unknown) {
+  if (!Array.isArray(value)) throw new Error("Missing destinations");
+  const destinations = value.map(selection);
   if (
     !destinations.length ||
     destinations.length > MAX_RECIPIENTS ||
     new Set(destinations.map(({ id }) => id)).size !== destinations.length
   )
     throw new Error("Invalid destinations");
-  return { printer_id, revision, binding, source_revision, threshold, destinations, message, enabled };
+  return destinations;
+}
+
+function policy(value: unknown): Policy {
+  if (!record(value)) throw new Error("Invalid power alert");
+  const { printer_id, revision, enabled } = value;
+  if (!uuid(printer_id) || !uuid(revision) || typeof enabled !== "boolean") throw new Error("Invalid power policy");
+  return { printer_id, revision, enabled, ...config(value) };
 }
 
 function meter(value: unknown): Meter | null {
@@ -123,10 +130,20 @@ function matches(saved: Policy, config: Configuration) {
   );
 }
 
+function confirmed(saved: Policy, { id, revision, configuration }: PowerEdit) {
+  return (
+    saved.printer_id === id &&
+    saved.revision !== revision &&
+    saved.enabled === !!configuration &&
+    (!configuration || matches(saved, configuration))
+  );
+}
+
 export const savePowerAlert: Mutation<PowerEdit, Result> = {
   owner: printers,
   record: () => powerAlerts.key,
-  async write({ id, revision, configuration }, context) {
+  async write(input, context) {
+    const { id, revision, configuration } = input;
     const response = await context.request(`${PATH}/${id}`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
@@ -137,14 +154,7 @@ export const savePowerAlert: Mutation<PowerEdit, Result> = {
     if (response.status === 422) return { status: "invalid" };
     if (!response.ok) return { status: "unconfirmed" };
     const saved = policy(await response.json());
-    if (
-      saved.printer_id !== id ||
-      saved.revision === revision ||
-      saved.enabled !== !!configuration ||
-      (configuration && !matches(saved, configuration))
-    )
-      return { status: "unconfirmed" };
-    return { status: "saved", policy: saved };
+    return confirmed(saved, input) ? { status: "saved", policy: saved } : { status: "unconfirmed" };
   },
   effects(result, _, cache) {
     if (result.status === "saved") cache.invalidate(powerAlerts.key);

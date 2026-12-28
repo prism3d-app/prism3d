@@ -111,6 +111,50 @@ async fn unclaimed_work_waits_for_startup_evidence_but_never_follows_a_rebind() 
 }
 
 #[tokio::test]
+async fn a_rotated_source_withdraws_queued_intent_and_requires_exact_review() {
+    let mut f = Fixture::new().await;
+    f.save(Some(f.config(&[1]))).await;
+    f.report(280.0).await;
+    let old = f.meter.sample(f.target, reading(0.0, Quality::Measured));
+    f.target = f.meter.rotate(f.target.endpoint);
+    f.inputs.observe(vec![old]).await;
+    assert!(f.drain().await);
+    assert!(f.delivery.sent().is_empty());
+    f.report(0.0).await;
+    f.save(Some(f.config(&[2]))).await;
+    f.report(280.0).await;
+    assert!(!f.drain().await); // No repeat from a replacement source.
+    f.report(250.0).await;
+    f.report(280.0).await;
+    assert!(f.drain().await);
+    assert_eq!(f.delivery.sent()[0].1, recipient(2).destination());
+}
+
+#[tokio::test]
+async fn an_edit_during_meter_verification_withdraws_inflight_intent() {
+    let f = Fixture::new().await;
+    f.save(Some(f.config(&[1]))).await;
+    let high = f.meter.sample(f.target, reading(275.0, Quality::Measured));
+    f.inputs.observe(vec![high, high]).await;
+    assert!(!f.drain().await); // Ambiguous batch, not a qualifying observation.
+    f.meter.wait.store(true, Ordering::SeqCst);
+    let reconfigure = async {
+        f.meter.entered.notified().await;
+        f.save(Some(f.config(&[2]))).await;
+        f.meter.resume.notify_one();
+    };
+    tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(reconfigure, f.inputs.observe(vec![high]));
+    })
+    .await
+    .unwrap();
+    assert!(!f.drain().await);
+    f.report(275.0).await;
+    assert!(f.drain().await);
+    assert_eq!(f.delivery.sent()[0].1, recipient(2).destination());
+}
+
+#[tokio::test]
 async fn failed_changed_and_uncertain_sends_never_repeat_within_an_episode() {
     let f = Fixture::new().await;
     f.save(Some(f.config(&[1]))).await;
@@ -233,6 +277,40 @@ async fn admin_api_validates_exact_review_and_turns_off_without_meter_access() {
         .unwrap();
     assert!(!policy.enabled);
     assert!(f.delivery.sent().is_empty());
+    assert_eq!(f.meter.commands.load(Ordering::SeqCst), 0);
+    server.abort();
+}
+
+#[tokio::test]
+async fn revocation_during_destination_validation_cannot_enable_an_alert() {
+    let f = Fixture::new().await;
+    let (base, identity, server) = f.api().await;
+    identity.admin.store(true, Ordering::SeqCst);
+    identity.verified_session.store(true, Ordering::SeqCst);
+    f.delivery.mode.store(5, Ordering::SeqCst);
+    let client = reqwest::Client::new();
+    let save = client.put(format!("{base}/{}", f.printer)).json(&json!({
+        "revision": null, "configuration": {
+            "binding": f.binding, "source_revision": Uuid::from(f.target.revision), "threshold": 250,
+            "message": "{printer}: {watts} W", "destinations": [recipient(1)]
+        }
+    })).send();
+    let revoke = async {
+        f.delivery.arrived.notified().await;
+        identity.admin.store(false, Ordering::SeqCst);
+        f.delivery.resume.notify_one();
+    };
+    let (response, ()) =
+        tokio::time::timeout(Duration::from_secs(5), async { tokio::join!(save, revoke) })
+            .await
+            .unwrap();
+    assert_eq!(response.unwrap().status(), 403);
+    assert!(
+        store::policy(&f.inputs.pool, f.printer)
+            .await
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(f.meter.commands.load(Ordering::SeqCst), 0);
     server.abort();
 }

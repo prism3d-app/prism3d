@@ -41,6 +41,9 @@ pub(super) struct Meter {
     slot: Mutex<Slot>,
     pub(crate) commands: Arc<AtomicUsize>,
     pub(crate) unreadable: AtomicBool,
+    pub(crate) wait: AtomicBool,
+    pub(crate) entered: Notify,
+    pub(crate) resume: Notify,
 }
 
 impl Meter {
@@ -60,6 +63,9 @@ impl Meter {
                 }),
                 commands: Arc::default(),
                 unreadable: AtomicBool::new(false),
+                wait: AtomicBool::new(false),
+                entered: Notify::new(),
+                resume: Notify::new(),
             },
             target,
         )
@@ -86,6 +92,17 @@ impl Meter {
     pub(crate) fn tick(&self) {
         self.slot.lock().unwrap().now += TimeDelta::seconds(3);
     }
+
+    pub(crate) fn rotate(&self, endpoint: Endpoint) -> Target {
+        let version = SourceVersion {
+            source: endpoint.source,
+            revision: Uuid::new_v4().into(),
+        };
+        let mut slot = self.slot.lock().unwrap();
+        slot.latest = None;
+        slot.catalog = Catalog::new(version, endpoint.generation, [endpoint.channel]).unwrap();
+        slot.catalog.targets().next().unwrap()
+    }
 }
 
 impl Provider for Meter {
@@ -97,6 +114,10 @@ impl Provider for Meter {
         Box::pin(async move {
             if self.unreadable.load(Ordering::SeqCst) {
                 return Err(DeviceError::Unavailable);
+            }
+            if self.wait.swap(false, Ordering::SeqCst) {
+                self.entered.notify_one();
+                self.resume.notified().await;
             }
             let slot = self.slot.lock().unwrap().clone();
             if !slot
@@ -188,7 +209,13 @@ impl Notifications for Port {
         &'a self,
         _: &'a Grant,
     ) -> prism3d_contracts::host::notifications_v1::Operation<'a, Vec<Destination>> {
-        Box::pin(async { Ok([1, 2, 3].map(|id| recipient(id).destination()).to_vec()) })
+        Box::pin(async {
+            if self.0.mode.load(Ordering::SeqCst) == 5 {
+                self.0.arrived.notify_one();
+                self.0.resume.notified().await;
+            }
+            Ok([1, 2, 3].map(|id| recipient(id).destination()).to_vec())
+        })
     }
 
     fn deliver<'a>(

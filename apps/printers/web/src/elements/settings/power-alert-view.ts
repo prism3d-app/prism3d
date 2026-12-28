@@ -41,14 +41,16 @@ export function configuration(
     !meterMatches(draft, current) ||
     !draft.threshold.trim() ||
     !validThreshold(threshold) ||
-    !list ||
-    !draft.destinations.length ||
-    unavailable(draft, list).length ||
+    !hasDestinations(draft, list) ||
     !validTemplate(draft.message, WATTS)
   )
     return null;
   const { binding, source_revision, destinations, message } = draft;
   return { binding, source_revision, destinations, message, threshold };
+}
+
+function hasDestinations(draft: Draft, list: readonly Recipient[] | undefined) {
+  return list && draft.destinations.length > 0 && unavailable(draft, list).length === 0;
 }
 
 export function preview(text: string, printer: string) {

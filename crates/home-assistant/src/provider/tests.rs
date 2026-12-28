@@ -128,6 +128,48 @@ async fn meter() -> Installation {
     Installation::new(Capability::Power).await
 }
 
+#[tokio::test]
+async fn a_meter_source_distinguishes_startup_and_outage_from_retirement() {
+    let setup = meter().await;
+    let adapter = Arc::new(HomeAssistantDevices::manual(
+        setup.db.pool.clone(),
+        Uuid::from_u128(3).into(),
+    ));
+    let source = prism3d_contracts::host::devices_v1::MeterSource::new(adapter.clone());
+    let endpoint = target(Capability::Power).endpoint;
+    let refusal = |result: Result<_, _>| result.err();
+    assert_eq!(
+        refusal(source.hold(endpoint).await),
+        Some(DeviceError::Unavailable)
+    );
+    assert_eq!(
+        refusal(source.hold(target(Capability::Switch).endpoint).await),
+        Some(DeviceError::Unsupported)
+    );
+    setup.peer.change(|core| core.fault = Fault::Disconnect);
+    assert_eq!(adapter.refresh().await, Err(DeviceError::Unavailable));
+    assert_eq!(
+        refusal(source.hold(endpoint).await),
+        Some(DeviceError::Unavailable)
+    );
+    setup.peer.change(|core| core.fault = Fault::Healthy);
+    adapter.refresh().await.unwrap();
+    assert_eq!(
+        source.hold(endpoint).await.unwrap().target,
+        target(Capability::Power)
+    );
+    setup.peer.change(|core| {
+        core.registry.clear();
+        core.states.clear();
+    });
+    adapter.refresh().await.unwrap();
+    assert_eq!(
+        refusal(source.hold(endpoint).await),
+        Some(DeviceError::SourceChanged)
+    );
+    assert!(setup.sent().is_empty());
+}
+
 async fn outlet() -> Installation {
     Installation::new(Capability::Switch).await
 }

@@ -70,14 +70,24 @@ export class PowerAlertEditor implements ReactiveController {
       this.refresh();
     }
     this.visible = visible;
+    this.watchDestinations();
+    this.checkAccess();
+  }
+
+  private watchDestinations() {
     const choosing = this.draft?.enabled === true;
-    if (choosing !== this.choosingDestinations) {
-      this.choosingDestinations = choosing;
-      this.destinations.use(choosing ? this.runtime : undefined, choosing ? recipients : undefined);
-    }
+    if (choosing === this.choosingDestinations) return;
+    this.choosingDestinations = choosing;
+    this.destinations.use(choosing ? this.runtime : undefined, choosing ? recipients : undefined);
+  }
+
+  private checkAccess() {
+    if (this.denied) return;
     for (const value of [this.policies.value, this.destinations.value]) {
-      if (value?.status === "failed" && value.error instanceof SettingUnavailable && !this.denied)
+      if (value?.status === "failed" && value.error instanceof SettingUnavailable) {
         this.deny(value.error);
+        return;
+      }
     }
   }
 
@@ -159,16 +169,24 @@ export class PowerAlertEditor implements ReactiveController {
     try {
       const result = await this.runtime.mutate(savePowerAlert, input);
       if (this.draft !== draft) return;
-      this.busy = false;
-      if (result.status === "saved") this.close();
-      this.result = result.status;
+      this.saved(result.status);
     } catch (error) {
       if (this.draft !== draft) return;
-      this.busy = false;
-      if (error instanceof SettingUnavailable) this.deny(error);
-      else this.result = "unconfirmed";
+      this.saveFailed(error);
     }
     this.host.requestUpdate();
+  }
+
+  private saved(status: NonNullable<PowerAlertEditor["result"]>) {
+    this.busy = false;
+    if (status === "saved") this.close();
+    this.result = status;
+  }
+
+  private saveFailed(error: unknown) {
+    this.busy = false;
+    if (error instanceof SettingUnavailable) this.deny(error);
+    else this.result = "unconfirmed";
   }
 
   private escape = (event: KeyboardEvent) => {
@@ -180,24 +198,31 @@ export class PowerAlertEditor implements ReactiveController {
   };
 
   render() {
+    if (!this.session || this.denied) return nothing;
     const reading = this.policies.value;
-    if (!this.session || this.denied || reading?.status === "not-installed" || reading?.status === "signed-out")
-      return nothing;
-    if (reading?.status === "failed") return this.recover("Could not read printer power alerts.");
-    if (reading?.status !== "ready")
-      return this.card("Printer power alerts", html`<p>Loading printer power alerts…</p>`);
-    if (!reading.data) return nothing;
-    if (!this.draft) return this.overview(reading.data);
-    const printer = reading.data.find(({ id }) => id === this.draft?.printer);
-    if (
-      !printer ||
-      (!this.busy && (printer.policy?.revision ?? null) !== this.draft.revision) ||
-      this.result === "conflict"
-    )
+    switch (reading?.status) {
+      case "not-installed":
+      case "signed-out":
+        return nothing;
+      case "failed":
+        return this.recover("Could not read printer power alerts.");
+      case "ready":
+        return reading.data ? this.renderReady(reading.data, !!reading.refreshing) : nothing;
+      default:
+        return this.card("Printer power alerts", html`<p>Loading printer power alerts…</p>`);
+    }
+  }
+
+  private renderReady(printers: readonly PrinterPower[], refreshing: boolean) {
+    const draft = this.draft;
+    if (!draft) return this.overview(printers);
+    const printer = printers.find(({ id }) => id === draft.printer);
+    const changed = !this.busy && (printer?.policy?.revision ?? null) !== draft.revision;
+    if (!printer || changed || this.result === "conflict")
       return this.recover("The alert, meter or destinations changed. Reload and review them again.");
     if (this.result === "unconfirmed")
       return this.recover("Could not confirm the save. Reload to check the current settings.");
-    return this.editor(printer, this.draft, reading.refreshing === true);
+    return this.editor(printer, draft, refreshing);
   }
 
   private overview(printers: readonly PrinterPower[]) {
@@ -222,16 +247,34 @@ export class PowerAlertEditor implements ReactiveController {
   }
 
   private editor(printer: PrinterPower, draft: view.Draft, refreshing: boolean) {
-    const recipients = this.destinations.value;
-    const list = recipients?.status === "ready" ? recipients.data : undefined;
-    const working = this.busy || refreshing || Boolean(recipients?.status === "ready" && recipients.refreshing);
-    const editor = { id: this.id, printer, draft, list, busy: working, change: this.change };
-    const config = view.configuration(draft, printer, list);
-    const blocked = working || (draft.enabled ? !config : !printer.policy?.enabled);
-    if (this.panel === "review") {
-      return this.review(editor, { id: draft.printer, revision: draft.revision, configuration: config }, blocked);
+    const editor = this.editContext(printer, draft, refreshing);
+    const config = view.configuration(draft, printer, editor.list);
+    const blocked = editor.busy || (draft.enabled ? !config : !printer.policy?.enabled);
+    switch (this.panel) {
+      case "review":
+        return this.review(editor, { id: draft.printer, revision: draft.revision, configuration: config }, blocked);
+      case "message":
+      case "preview":
+        return this.messageEditor(printer.name);
+      case "edit":
+        return this.editCard(editor, blocked);
     }
-    if (this.panel === "message" || this.panel === "preview") return this.messageEditor(printer.name);
+  }
+
+  private editContext(printer: PrinterPower, draft: view.Draft, refreshing: boolean): view.Editor {
+    const recipients = this.destinations.value;
+    const ready = recipients?.status === "ready" ? recipients : undefined;
+    return {
+      id: this.id,
+      printer,
+      draft,
+      list: ready?.data,
+      busy: this.busy || refreshing || !!ready?.refreshing,
+      change: this.change,
+    };
+  }
+
+  private editCard(editor: view.Editor, blocked: boolean) {
     return html`${this.card(
       "Printer power alerts",
       html`
@@ -239,13 +282,13 @@ export class PowerAlertEditor implements ReactiveController {
       <div class="printers-settings-alert-actions">
         ${view.action("Review", () => this.go("review"), "review", true, blocked)}
         ${view.action("Cancel", this.close, "cancel")}
-        ${recipients?.status === "failed" ? view.action("Reload destinations", () => this.destinations.retry(), "reload-destinations") : nothing}
+        ${this.destinations.value?.status === "failed" ? view.action("Reload destinations", () => this.destinations.retry(), "reload-destinations") : nothing}
       </div>`,
     )}
       ${
-        draft.enabled
+        editor.draft.enabled
           ? view.delivery(editor, () => {
-              this.message = draft.message;
+              this.message = editor.draft.message;
               this.go("message", "message");
             })
           : nothing
