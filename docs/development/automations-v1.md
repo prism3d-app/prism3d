@@ -3,9 +3,45 @@
 [`automations-service`](../../apps/automations/service/src/lib.rs) implements
 [the in-process rule API](../../crates/contracts/src/automations_v1.rs).
 It is a library, not another server, a scheduler in a browser, or a device
-adapter. No release starts it yet. Run `cargo test --locked -p automations-service`
+adapter. Installed releases do not start the worker yet. Run `cargo test --locked -p automations-service`
 with Docker available. The external client uses disposable PostgreSQL, SQLite
 files, real Observations replay, and stand-ins for trusted release ports.
+
+## Release composition
+
+Create one [Automations installation](../../crates/prism3d/src/automations.rs)
+per release. `Installation::open` takes a lazy registration. Projects skips
+it entirely. Printers registers Machines inputs, Filament registers Filament
+inputs, and Workshop registers both against a single owner database and
+snapshot participant. A product that omits a domain excludes its rules
+from the list and refuses direct access with `Missing`. This is not a
+permission fallback: a failed authorization check still fails the request.
+
+When a selected domain cannot supply its live feed, keep its registered
+reference checks. A current Admin who passes the owner and destination
+checks can still list, inspect saved history and disable a rule. The
+reference grant supplies neither new evidence nor an empty checkpoint:
+preview, enablement and execution return `Unavailable`. Other feeds
+continue normally. Reopen the runtime to replace a registration, not to
+retry an ordinary read.
+
+Supply the same local Host audience as the caller, independently verified
+Host and owner histories, and the registered owners' actual gates and
+notification sources. `Delivery::admin` supplies request-local checks for
+historical references and enabled destinations. `Delivery::bind` receives
+the exact background grant and must return a fenced notification port.
+Neither may detach a task that can act after its grant is released.
+Only give the API `Runtime::rules()`. Keep the supervision, snapshot and
+receipt methods private to the release.
+
+Await `Runtime::run(shutdown)` once. Startup catches up from the durable
+checkpoints. The three subscriptions forward only wake-ups, not series,
+places or jobs. Lag also wakes the worker. A closed subscription retires
+its own wait without disabling the others or the periodic fallback.
+Shutdown and cancellation drop the pending work rather than detaching it.
+If delivery had already started, the committed uncertain marker prevents
+resending. Propagate fatal errors to supervision and recheck deployment
+custody before restart.
 
 ## Admission
 
@@ -140,14 +176,12 @@ Under the Host hold the adapter tries the domain gate without waiting,
 then verifies the exact current assignment for the caller. It releases
 the short domain SQL lock **before** consulting Observations. A fresh
 `Recovery` proof authorizes the binding-visible tail and another authorizes
-the page. The reader holds the recorder mutex through disclosure, commit
-or delivery and settlement. Interactive reads refuse contention instead
-of waiting on a Settings edit that may need Host. Background reads queue
-within the worker's read budget. This also serializes producer writes
-behind the attempt; never call back into the recorder from delivery.
-Before activation prove bounded producer progress under stalled delivery,
-including publication under Host, source or domain fences. Do not wait
-on the recorder while holding a fence needed by delivery or settlement.
+the page. Acquire the recorder without waiting under Host or domain
+holds. The reader retains a lease on the selected series through disclosure,
+commit or delivery and settlement, not the recorder mutex. Unrelated
+producers can still publish. An incompatible edit or a write to the held
+series must release competing locks and retry after the attempt; never
+skip a sample or infer continuity from a failed submission.
 If an input acknowledgement is lost, the [standalone producer](observations-capture-v1.md#durable-selection)
 retries the original receipt. Until then replay reports `Unavailable`;
 a read cannot settle a producer write.
@@ -292,9 +326,12 @@ The [#601](https://github.com/prism3d-app/prism3d/issues/601) owner tests
 use fixture grants, feeds and delivery receipts. The
 [release test](../../crates/prism3d/tests/workshop_permissions/automations.rs)
 connects the real local Host and rule owner with fake jobs and delivery.
-The [job test](../../crates/prism3d/tests/automation_jobs.rs) uses the
-Machines feed and fake delivery. Still needed:
-[runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
+The [job test](../../crates/prism3d/tests/automation_jobs.rs) distinguishes
+a registered offline observer from an incomplete handoff. The
+[combined release tests](../../crates/prism3d/tests/automation_readings/combined.rs)
+run all three inputs through one owner with fake delivery. Run
+`cargo test --locked -p prism3d --test automation_readings --test automation_jobs --test automation_drying --test automation_recovery`
+with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`.
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
 delivery and the corresponding receipt adapter. The editor, deletion flow and any draft
 simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).

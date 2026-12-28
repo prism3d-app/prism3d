@@ -17,7 +17,7 @@ use prism3d_contracts::{
 };
 use tokio::sync::broadcast;
 
-use super::{Capture, Selection, retention};
+use super::{Capture, Selection, Stream, retention};
 use crate::{
     Observations,
     store::{
@@ -105,18 +105,9 @@ impl Capture {
         Ok(saved.epoch)
     }
 
-    // Stage only control edits this way. Per-reading selection copies one
-    // stream's bounded sampler state, not the registry or buffer contents.
-    fn staged(&self) -> Self {
-        Self {
-            identity: self.identity.clone(),
-            archives: self.archives.clone(),
-            settings: self.settings.clone(),
-            applied_at: self.applied_at,
-            streams: self.streams.clone(),
-            fallback: self.fallback.clone(),
-            buffer_limit: self.buffer_limit,
-        }
+    // A policy edit or reload replaces all windows together.
+    pub(super) fn check_write(&mut self) -> Result<(), WriteError> {
+        self.streams.values_mut().try_for_each(Stream::check_write)
     }
 
     fn window(&self, series: Series, phase: Phase, at: DateTime<Utc>) -> Window {
@@ -185,6 +176,7 @@ impl Recorder {
                 }
             }
             Recovery::Reload(saved) => {
+                self.capture.check_write()?;
                 self.epoch = self.capture.restore(*saved).map_err(|cause| {
                     tracing::warn!(%cause, "cannot recover saved capture settings");
                     WriteError::Unavailable
@@ -238,7 +230,7 @@ impl Recorder {
         at: DateTime<Utc>,
         recheck: impl Future<Output = Result<(), PolicyError>> + Send,
     ) -> Result<Revision, CaptureError> {
-        let mut proposed = self.capture.staged();
+        let mut proposed = self.capture.staged()?;
         proposed.install_rules(archives, &edit.configuration, at);
         let revision = proposed.install(edit, at)?;
         let windows: Vec<_> = proposed
@@ -275,6 +267,9 @@ impl Recorder {
         at: DateTime<Utc>,
     ) -> Result<ProducerGrant, WriteError> {
         let (grant, stream) = self.capture.registration(series, consumers, phase, at)?;
+        if let Some(previous) = self.capture.streams.get_mut(&series) {
+            previous.check_write()?;
+        }
         let mut window = self.capture.window(series, phase, at);
         window.resume = !self.capture.streams.contains_key(&series);
         window.registrations = stream.consumers.iter().map(|c| c.scope.into()).collect();
@@ -304,14 +299,9 @@ impl Recorder {
             .streams
             .get_mut(&series)
             .ok_or(WriteError::Forbidden)?;
+        stream.check_transition(grant, series, at)?;
         let mut proposed = stream.clone();
-        proposed.transition(
-            grant,
-            series,
-            &self.capture.settings.configuration,
-            phase,
-            at,
-        )?;
+        proposed.configure(series, &self.capture.settings.configuration, phase, at);
         self.epoch = self
             .store
             .control(self.epoch, &[window], &mut self.pending)
@@ -328,8 +318,9 @@ impl Recorder {
         let stream = self
             .capture
             .streams
-            .get(&series)
+            .get_mut(&series)
             .ok_or(WriteError::Forbidden)?;
+        stream.check_write()?;
         if at < stream.watermark {
             return Err(WriteError::Conflict);
         }
@@ -349,8 +340,9 @@ impl Recorder {
     }
 
     /// Admit one normalized input under the registered window. Retry an
-    /// uncertain receipt with the original grant, ID and evidence before
-    /// submitting another reading. Reload and rebind on divergent state.
+    /// uncertain receipt or a busy detector window (`Unavailable`) with the
+    /// original grant, ID and evidence before advancing this stream. Reload
+    /// and rebind on divergent state.
     ///
     /// # Errors
     /// Refuses wrong authority, stale sources, conflicting evidence and
@@ -377,6 +369,7 @@ impl Recorder {
         input: Observation,
     ) -> Result<(Receipt, bool), WriteError> {
         let stream = self.capture.authorized_stream(grant, input)?;
+        stream.check_write()?;
         let mut staged = stream.clone();
         let selected = staged.decide(input);
         let (epoch, receipt) = self

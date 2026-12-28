@@ -4,6 +4,8 @@
 #[path = "automation_jobs/cancellation.rs"]
 mod cancellation;
 mod common;
+#[path = "automation_jobs/records.rs"]
+mod records;
 
 use std::{
     num::NonZeroU64,
@@ -43,8 +45,7 @@ use prism3d_identity::{Host, Product};
 use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
-const MACHINE: Uuid = Uuid::from_u128(1);
-const BINDING: Uuid = Uuid::from_u128(2);
+use records::{BINDING, MACHINE};
 const ID: RuleId = RuleId(Uuid::from_u128(3));
 const RULE: Rule = Rule {
     mode: Mode::Enabled,
@@ -195,47 +196,22 @@ impl Workshop {
             .await
             .unwrap()
             .unwrap();
-        let printer = Query::insert()
-            .into_table("printers")
-            .columns([
-                "id",
-                "name",
-                "connection_revision",
-                "address",
-                "access_token",
-            ])
-            .values_panic([
-                MACHINE.into(),
-                "Printer".into(),
-                BINDING.into(),
-                "invalid.test".into(),
-                "fixture".into(),
-            ])
-            .take();
-        query_pool!(&db.pool, printer, query_with, execute).unwrap();
-        // Record the independent fixture expectation once, not on reopen.
-        let history = Query::select()
-            .columns(["source", "generation"])
-            .from("machines_print_stream")
-            .take();
-        let (source, generation): (Uuid, Uuid) =
-            query_pool!(&db.pool, history, query_as_with, fetch_one).unwrap();
+        let machines = records::setup(&db.pool).await;
         let rules = match db.pool.engine() {
             Engine::Sqlite => RulesStore::Sqlite(tempfile::tempdir().unwrap()),
             Engine::Postgres => RulesStore::Postgres(test_support::postgres().await),
         };
+        let sessions = Sessions::default();
+        sessions.synthetic_observer(MACHINE, BINDING);
         Self {
             db,
-            sessions: Sessions::default(),
+            sessions,
             host,
             identity,
             caller,
             enabler: profile.into(),
             rules,
-            machines: terminal::History {
-                source: source.into(),
-                generation: generation.into(),
-            },
+            machines,
             mail: Mail::default(),
         }
     }
@@ -274,38 +250,11 @@ impl Workshop {
     }
 
     async fn job(&self, id: u128, machine: Uuid, binding: Uuid) {
-        let job = Query::insert()
-            .into_table("jobs")
-            .columns([
-                "id",
-                "observed_printer_id",
-                "observed_binding",
-                "ended_at",
-                "name",
-            ])
-            .values_panic([
-                Uuid::from_u128(id).into(),
-                machine.into(),
-                binding.into(),
-                DateTime::UNIX_EPOCH.into(),
-                "private.gcode".into(),
-            ])
-            .take();
-        query_pool!(&self.db.pool, job, query_with, execute).unwrap();
+        records::job(&self.db.pool, id, machine, binding).await;
     }
 
     async fn event(&self, id: u128, kind: &str, seconds: i64) {
-        let event = Query::insert()
-            .into_table("job_events")
-            .columns(["id", "job_id", "kind", "occurred_at"])
-            .values_panic([
-                Uuid::new_v4().into(),
-                Uuid::from_u128(id).into(),
-                kind.into(),
-                DateTime::from_timestamp(seconds, 0).unwrap().into(),
-            ])
-            .take();
-        query_pool!(&self.db.pool, event, query_with, execute).unwrap();
+        records::event(&self.db.pool, id, kind, seconds).await;
     }
 
     async fn stopped(&self, owner: &Automations, reason: Problem) {
@@ -421,10 +370,43 @@ async fn a_replacement_at_the_same_position_cannot_inherit_a_rule() {
         .and_where(Expr::col("id").eq(MACHINE))
         .take();
     query_pool!(&w.db.pool, edit, query_with, execute).unwrap();
+    w.sessions.synthetic_observer(MACHINE, replacement);
     w.job(24, MACHINE, replacement).await;
     w.event(24, "finished", 1).await;
     assert_eq!(owner.preview(&w.caller, ID).await, Err(Problem::Gap.into()));
     w.stopped(&owner, Problem::Gap).await;
+}
+
+#[tokio::test]
+async fn a_saved_binding_needs_its_own_observer_before_enable_and_each_attempt() {
+    let w = Workshop::new().await;
+    let owner = w.open().await;
+    w.sessions.synthetic_observer(MACHINE, Uuid::from_u128(99));
+    let unavailable = Error::Dependency(Problem::Unavailable);
+    assert_eq!(
+        owner.save(&w.caller, ID, None, RULE).await,
+        Err(unavailable)
+    );
+    w.sessions.stop(MACHINE);
+    assert_eq!(
+        owner.save(&w.caller, ID, None, RULE).await,
+        Err(unavailable)
+    );
+    assert_eq!(owner.list(&w.caller).await.unwrap(), []);
+    // Registered but offline is enough: this port never probes the printer.
+    w.sessions.synthetic_observer(MACHINE, BINDING);
+    owner.save(&w.caller, ID, None, RULE).await.unwrap();
+    w.job(32, MACHINE, BINDING).await;
+    w.event(32, "finished", 1).await;
+    w.sessions.stop(MACHINE);
+    assert_eq!(owner.preview(&w.caller, ID).await, Err(unavailable));
+    w.stopped(&owner, Problem::Unavailable).await;
+    w.sessions.synthetic_observer(MACHINE, BINDING);
+    owner.reconcile().await.unwrap();
+    assert_eq!(owner.list(&w.caller).await.unwrap()[0].problem, None);
+    let sent = w.mail.sent.lock().unwrap();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].id, FactId(Uuid::from_u128(32)));
 }
 
 #[tokio::test]

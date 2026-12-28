@@ -13,13 +13,14 @@ use prism3d_contracts::observations::{
         ReplayPage, ReplayReader,
     },
 };
-use tokio::sync::{Mutex, OwnedMutexGuard};
+use tokio::sync::Mutex;
 
 use super::Recorder;
-use crate::{MAX_ROWS, Reply};
+use crate::{MAX_ROWS, Reply, store::Store};
 
 /// Bind a domain verifier to the single shared standalone recorder.
-/// Source replacement must use the same release exclusion as binding edits.
+/// Keep the returned reader through settlement. Source or recorder replacement
+/// must use the same release exclusion as binding edits.
 #[must_use]
 pub fn recovery(recorder: Arc<Mutex<Recorder>>, access: HistoryAccess) -> Arc<dyn Recovery> {
     Arc::new(Registered {
@@ -35,7 +36,8 @@ struct Registered {
 
 struct Held {
     scope: BindingScope,
-    recorder: OwnedMutexGuard<Recorder>,
+    _window: Arc<Window>,
+    store: Store,
     access: Arc<HistoryAccess>,
 }
 
@@ -44,32 +46,32 @@ impl Recovery for Registered {
         &'a self,
         grant: &'a HistoryGrant,
         requirement: Requirement,
-        access: Access,
+        _access: Access,
     ) -> Reply<'a, Detector, Error> {
         Box::pin(async move {
             let scope = self
                 .access
                 .authorize(grant, ReadPurpose::Recovery)
                 .map_err(ReplayError::from)?;
-            // An interactive Host writer can be waiting on a Settings edit
-            // that holds the recorder and needs Host for its final recheck.
-            let recorder = match access {
-                Access::Interactive => self
+            // Neither caller queues under Host and binding fences behind
+            // a producer or a Settings recheck. Pin just this registration.
+            let (policy, window, store) = {
+                let recorder = self
                     .recorder
-                    .clone()
-                    .try_lock_owned()
-                    .map_err(|_busy| ReplayError::Read(ReadError::Unavailable))?,
-                Access::Background => self.recorder.clone().lock_owned().await,
+                    .try_lock()
+                    .map_err(|_busy| ReplayError::Read(ReadError::Unavailable))?;
+                let (policy, window) = recorder.detector(scope, requirement).await?;
+                (policy, window, recorder.store.clone())
             };
-            let (policy, window) = recorder.detector(scope, requirement).await?;
-            let tail = recorder.store.detector_tail(scope).await?;
+            let tail = store.detector_tail(scope).await?;
             Ok(Detector {
-                window,
+                window: *window,
                 policy,
                 tail,
                 reader: Arc::new(Held {
                     scope,
-                    recorder,
+                    _window: window,
+                    store,
                     access: self.access.clone(),
                 }),
             })
@@ -82,7 +84,7 @@ impl Recorder {
         &self,
         scope: BindingScope,
         requirement: Requirement,
-    ) -> Result<(RuleInput, Window), Error> {
+    ) -> Result<(RuleInput, Arc<Window>), Error> {
         if self.pending.is_some() {
             return Err(ReplayError::Read(ReadError::Unavailable).into());
         }
@@ -110,7 +112,7 @@ impl Recorder {
             return Err(ReplayError::Read(ReadError::Absent).into());
         }
         policy.every_reading(scope, requirement)?;
-        Ok((*policy, stream.window))
+        Ok((*policy, stream.window.clone()))
     }
 }
 
@@ -126,10 +128,7 @@ impl ReplayReader for Held {
             if scope != self.scope {
                 return Err(ReplayError::WrongScope);
             }
-            self.recorder
-                .store
-                .replay(scope, after, limit.min(MAX_ROWS))
-                .await
+            self.store.replay(scope, after, limit.min(MAX_ROWS)).await
         })
     }
 }
