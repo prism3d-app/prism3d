@@ -179,6 +179,8 @@ def app_change(path: str, owner: str) -> Selection | None:
 
 def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
     """Select the narrowest checks that can verify a changed boundary."""
+    if path.startswith(("apps/slicer/engine/", "apps/slicer/service/")):
+        return Selection(service=frozenset({"shared"}))
     published = frozenset(publication_owners(path, consumers))
     if published:
         inventory = {"printers"} if path == "apps/production/web/manifest.json" else set()
@@ -246,7 +248,7 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=SERVICES, composed=COMPOSED_BACKENDS)
     if path.startswith("observations/service/"):
         return service_change(path, "shared")
-    if path.startswith(("apps/automations/service/", "apps/slicer/service/", "crates/observations-bench/")):
+    if path.startswith(("apps/automations/service/", "crates/observations-bench/")):
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)

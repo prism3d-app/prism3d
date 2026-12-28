@@ -32,6 +32,7 @@ SHARED_INPUTS = {
     "crates/contracts/Cargo.toml",
     "shared/contracts/Cargo.toml",
     "apps/automations/service/Cargo.toml",
+    "apps/slicer/engine/Cargo.toml",
     "apps/slicer/service/Cargo.toml",
     "observations/service/Cargo.toml",  # Only the manifest enters the Docker build until a product links it.
 }
@@ -179,8 +180,8 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
     """Return affected units, an empty set for a known non-input, or None for owner review."""
     if package := _package(path):
         return package
-    if path.startswith(("apps/automations/service/", "apps/slicer/service/", "apps/cad/web/")):
-        # The workspace needs these manifests, but no shipped binary links either owner yet.
+    if path.startswith(("apps/automations/service/", "apps/cad/web/", "apps/slicer/engine/", "apps/slicer/service/")):
+        # The workspace needs the manifests but no shipped binary links these libraries yet.
         # No release includes CAD until #1340.
         return frozenset()
     owner = browser_apps.app_owner(path)
