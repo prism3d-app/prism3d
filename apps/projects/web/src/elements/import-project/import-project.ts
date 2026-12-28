@@ -25,8 +25,9 @@ class ImportProject extends LitElement {
     context: { attribute: false },
     runtime: { attribute: false },
   };
-  declare arrived: boolean;
+  declare arrived: boolean | undefined;
   declare context: ImportContext | undefined;
+  declare referenceReturn: string | undefined;
   declare runtime: BrowserRuntime | undefined;
   private readonly library = new ResourceController<Library>(this);
   private readonly heading = intakeId("heading");
@@ -41,11 +42,6 @@ class ImportProject extends LitElement {
   private starting: StartMode | undefined;
   private focused = "";
   private announcedScope: string | undefined;
-
-  constructor() {
-    super();
-    this.arrived = false;
-  }
 
   protected override createRenderRoot() {
     return this;
@@ -71,6 +67,7 @@ class ImportProject extends LitElement {
     if (first || this.session !== runtime.session) {
       this.session = runtime.session;
       this.reset();
+      if (!first) this.referenceReturn = undefined;
       if (this.source === "reference") {
         this.starting = "reference";
         if (first) this.start.reset(this.context?.bookmark);
@@ -210,9 +207,10 @@ class ImportProject extends LitElement {
   private saved = (id: string) => navigateProjects(projectAddress(id), true, undefined, undefined, this.ownerDocument);
   private backToLibrary = () => navigateProjects(LIBRARY, true, undefined, undefined, this.ownerDocument);
   private cancel = () => {
-    if (this.attachTo) this.saved(this.attachTo);
-    else if (this.source === "reference") navigateProjects(DISCOVER, true, undefined, undefined, this.ownerDocument);
-    else this.backToLibrary();
+    const id = this.attachTo;
+    if (id) return this.saved(id);
+    const destination = this.source === "reference" ? (this.referenceReturn ?? DISCOVER) : LIBRARY;
+    navigateProjects(destination, true, undefined, undefined, this.ownerDocument);
   };
 
   private begin(mode: StartMode) {

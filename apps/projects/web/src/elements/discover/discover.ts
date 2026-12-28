@@ -1,17 +1,25 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
-import { isEngineIssue } from "../../discover/data";
-import { engineIssue, hasBuiltIn, providerChoices } from "../../discover/providers";
+import { providerChoices } from "../../discover/providers";
+import { ReferenceReturn } from "../../discover/reference-return";
 import { SubmittedSearch } from "../../discover/search";
 import { DiscoverHandoff } from "../../intake/discover-handoff";
-import { signInHref } from "../../screen/navigation";
+import { type ReturnPoint, signInHref } from "../../screen/navigation";
 import { projectsHref, projectsIngress } from "../../screen/owner";
-import { banner, importLink } from "../../screen/ui";
+import { importLink } from "../../screen/ui";
 import type { DiscoverSettings } from "../../settings/discover/api";
 import { DiscoverConnections } from "./connections";
-import { chip, searchForm } from "./controls";
+import { searchForm } from "./controls";
 import { ModelDetails } from "./details";
-import { engineSetup, providerSetup, type Recovery, settingsNotice, setup, signInNotice } from "./feedback";
+import {
+  catalogNotice,
+  providerFlags,
+  providerNotice,
+  type Recovery,
+  settingsNotice,
+  setup,
+  signInNotice,
+} from "./feedback";
 import type { ImportAction } from "./gallery";
 import { Masonry } from "./masonry";
 import { submittedResults } from "./results";
@@ -35,6 +43,7 @@ class ProjectsDiscover extends LitElement {
   private readonly titlePrefix = `projects-discover-${++nextDiscover}`;
   private readonly details = new ModelDetails(this, `${this.titlePrefix}-details`);
   private readonly handoff = new DiscoverHandoff(this);
+  private readonly reference = new ReferenceReturn(this);
   private input = "";
   private selected: string | undefined;
   private readonly excluded = new Set<string>();
@@ -62,17 +71,30 @@ class ProjectsDiscover extends LitElement {
   }
 
   protected override updated(changed: PropertyValues<this>) {
+    if (!this.isConnected) return;
     if (changed.has("arrived") && this.arrived) this.querySelector<HTMLElement>("h1")?.focus();
     this.details.sync(!this.signedOut);
+    this.reference.restore(
+      Boolean(this.connections.intakeLibrary && this.querySelector(".projects-discover-view-results")),
+    );
     if (this.signedOut && this.session && this.session.access.role !== "guest") this.requireSignIn();
   }
 
+  parkForReference(point: ReturnPoint) {
+    if (this.signedOut) return undefined;
+    const { activeRuntime, session } = this;
+    this.reference.point = point;
+    return () => activeRuntime?.session === session;
+  }
+
   override disconnectedCallback() {
-    this.reset();
+    if (this.reference.point) this.details.suspend();
+    else this.reset();
     super.disconnectedCallback();
   }
 
   private reset() {
+    this.reference.point = undefined;
     this.input = "";
     this.selected = undefined;
     this.excluded.clear();
@@ -125,11 +147,11 @@ class ProjectsDiscover extends LitElement {
       settings: settingsHref,
       switchProvider: providers.canSwitch ? () => this.focusControl("select") : undefined,
     };
-    const flags = this.renderFlags(providers.active, catalog);
+    const flags = providerFlags(providers.active, settings, catalog);
     return html`
       ${this.form(settings, providers)}
-      ${this.catalogNotice(this.connections.catalogUnavailable(providers.active.id))}
-      ${this.providerNotice(providers.active, flags, recovery)}
+      ${this.connections.catalogUnavailable(providers.active.id) ? catalogNotice(() => this.connections.engines.retry()) : nothing}
+      ${providerNotice(providers.active, flags, this.search.state?.status, recovery)}
       ${this.results(settings, providers, flags.needsSetup, recovery, importAction)}
     `;
   }
@@ -169,33 +191,6 @@ class ProjectsDiscover extends LitElement {
         if (active?.usable) this.search.submit({ provider: active.id, query, domains });
       },
     });
-  }
-
-  private renderFlags(
-    active: NonNullable<ReturnType<typeof providerChoices>["active"]>,
-    catalog: DiscoverConnections["catalog"],
-  ) {
-    const builtin = active.id === "searxng" && hasBuiltIn(this.connections.configuration);
-    const engineSetup = builtin ? engineIssue(catalog) : undefined;
-    return { engineSetup, needsSetup: builtin ? active.isDefault && Boolean(engineSetup) : !active.usable };
-  }
-
-  private providerNotice(
-    { name, isDefault }: NonNullable<ReturnType<typeof providerChoices>["active"]>,
-    { engineSetup: issue, needsSetup }: ReturnType<ProjectsDiscover["renderFlags"]>,
-    recovery: Recovery,
-  ) {
-    if (needsSetup) return providerSetup(name, isDefault, recovery);
-    return issue && !isEngineIssue(this.search.state?.status) ? engineSetup(issue, recovery) : nothing;
-  }
-
-  private catalogNotice(unavailable: boolean) {
-    return unavailable
-      ? html`<section class="projects-discover-view-panel">
-          ${banner("The built-in engine list is unavailable. Your saved choices haven’t changed.", "engine_list_unavailable")}
-          ${chip("Reload engine list", () => this.connections.engines.retry())}
-        </section>`
-      : nothing;
   }
 
   private results(

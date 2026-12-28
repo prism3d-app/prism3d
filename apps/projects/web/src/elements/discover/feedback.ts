@@ -1,14 +1,40 @@
 import { html, nothing } from "lit";
-import type { DiscoverMatches, EngineSetupIssue, SearchScope } from "../../discover/data";
+import { type DiscoverMatches, type EngineSetupIssue, isEngineIssue, type SearchScope } from "../../discover/data";
+import { engineIssue, hasBuiltIn, type providerChoices } from "../../discover/providers";
 import { signInHref } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
 import { banner } from "../../screen/ui";
-import type { DiscoverSettings } from "../../settings/discover/api";
+import type { DiscoverSettings, Engines } from "../../settings/discover/api";
 import { chip } from "./controls";
 
 export interface Recovery {
   readonly settings: string;
   readonly switchProvider?: (() => void) | undefined;
+}
+
+type Provider = NonNullable<ReturnType<typeof providerChoices>["active"]>;
+
+export function providerFlags(active: Provider, settings: DiscoverSettings, catalog: Engines | null | undefined) {
+  const builtin = active.id === "searxng" && hasBuiltIn(settings);
+  const issue = builtin ? engineIssue(catalog) : undefined;
+  return { issue, needsSetup: builtin ? active.isDefault && Boolean(issue) : !active.usable };
+}
+
+export function providerNotice(
+  { name, isDefault }: Provider,
+  { issue, needsSetup }: ReturnType<typeof providerFlags>,
+  searchStatus: string | undefined,
+  recovery: Recovery,
+) {
+  if (needsSetup) return providerSetup(name, isDefault, recovery);
+  return issue && !isEngineIssue(searchStatus) ? engineSetup(issue, recovery) : nothing;
+}
+
+export function catalogNotice(reload: () => void) {
+  return html`<section class="projects-discover-view-panel">
+    ${banner("The built-in engine list is unavailable. Your saved choices haven’t changed.", "engine_list_unavailable")}
+    ${chip("Reload engine list", reload)}
+  </section>`;
 }
 
 export function signInNotice(page: Document) {

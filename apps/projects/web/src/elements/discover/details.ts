@@ -49,8 +49,12 @@ export class ModelDetails {
   }
 
   reset() {
-    this.host.querySelector<HTMLDialogElement>(".projects-discover-view-details")?.close();
+    this.suspend();
     this.preview = undefined;
+  }
+
+  suspend() {
+    this.host.querySelector<HTMLDialogElement>(".projects-discover-view-details")?.close();
   }
 
   private close() {

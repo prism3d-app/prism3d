@@ -67,6 +67,31 @@ test("appending a page keeps an existing result and its keyboard focus", async (
   expect(document.activeElement).toBe(opener);
 });
 
+test("a search page already requested can arrive while the link form is open", async () => {
+  const waiting = Promise.withResolvers<ReturnType<typeof page>>();
+  const started = Promise.withResolvers<void>();
+  const view = mount({ [`POST ${searchPath}`]: page([first], 2) });
+  await submit("spool");
+  const card = within(await screen.findByRole("article", { name: first.title }));
+  const save = card.getByRole("link", { name: "Save a link only" });
+  view.route(`POST ${searchPath}`, () => {
+    started.resolve();
+    return waiting.promise;
+  });
+  click("Load more");
+  await started.promise;
+  const parent = view.tagged.parentElement;
+  if (!parent) throw new Error("Discover is not mounted");
+  const trigger = `discover-card:${first.url}`;
+  expect(view.tagged.parkForReference({ trigger, top: 0 })?.()).toBe(true);
+  view.tagged.remove();
+  waiting.resolve(page([second]));
+  parent.append(view.tagged);
+  await screen.findByRole("article", { name: second.title });
+  expect(view.searches()).toHaveLength(2);
+  expect(document.activeElement).toBe(save);
+});
+
 test("a late continuation cannot replace the result of a newer explicit search", async () => {
   const waiting = Promise.withResolvers<ReturnType<typeof page>>();
   const started = Promise.withResolvers<void>();
