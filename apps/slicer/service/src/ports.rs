@@ -45,11 +45,13 @@ pub enum Scope<'a> {
 }
 
 /// Explicit save intent. Projects binds the key to this exact result and destination.
-#[derive(Clone, Copy, Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Save {
     pub destination: ProjectId,
     pub save_id: Uuid,
+    /// Display stem. The owner derives the extension from the actual result.
+    pub name: String,
 }
 
 /// Workspace supplies trusted request admission and Library operations.

@@ -176,16 +176,22 @@ def _package(path: str) -> frozenset[str] | None:
     return None
 
 
+def _service_without_publication(path: str) -> frozenset[str] | None:
+    """Modules not in the browser publication map can still ship in a release binary."""
+    if path.startswith("apps/slicer/service/"):
+        return frozenset() if _non_product(path) or path.startswith("apps/slicer/service/examples/") else WORKSHOP
+    if path.startswith(("apps/automations/service/", "apps/slicer/engine/", "apps/slicer/web/")):
+        # The workspace needs the manifests, but no shipped binary links these libraries yet.
+        return frozenset()
+    return None
+
+
 def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | None:
     """Return affected units, an empty set for a known non-input, or None for owner review."""
     if package := _package(path):
         return package
-    if path.startswith(
-        ("apps/automations/service/", "apps/slicer/engine/", "apps/slicer/service/", "apps/slicer/web/")
-    ):
-        # The workspace needs the manifests, but no shipped binary links these libraries yet.
-        # No release includes Slicer until #1353.
-        return frozenset()
+    if (service := _service_without_publication(path)) is not None:
+        return service
     owner = browser_apps.app_owner(path)
     if path.startswith("apps/") and owner is None:
         return None

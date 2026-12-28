@@ -13,6 +13,7 @@ listening and fail if a migration fails.
 | `0004` Shared Library | [SQL](postgres/0004_shared_library.sql) | [SQL](sqlite/0004_shared_library.sql) |
 | `0005` File locks | [SQL](postgres/0005_file_locks.sql) | [SQL](sqlite/0005_file_locks.sql) |
 | `0006` Library ideas and saved links | [SQL](postgres/0006_library_starters.sql) | [SQL](sqlite/0006_library_starters.sql) |
+| `0007` Bind explicit slice saves to the original job and plate | [SQL](postgres/0007_slice_receipts.sql) | [SQL](sqlite/0007_slice_receipts.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty

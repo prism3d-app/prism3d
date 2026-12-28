@@ -11,7 +11,7 @@ async fn an_accepted_slice_finishes_privately_after_sign_out_but_cannot_be_read_
             f.host.version.store(0, SeqCst);
             f.tool.release.notify_one();
         };
-        let (done, ()) = tokio::join!(f.worker.step(), revoke);
+        let (done, ()) = together(f.worker.step(), revoke).await;
         assert!(done.unwrap());
         assert!(matches!(
             f.jobs.for_file(&f.user, FILE).await,
@@ -59,7 +59,7 @@ async fn private_results_do_not_grant_library_writes_and_an_admin_cannot_take_ov
     ));
     let other = Save {
         destination: ProjectId(id(99)),
-        ..SAVE
+        ..save_intent()
     };
     assert!(matches!(
         f.jobs.save(&f.user, JOB, FIRST, other).await,
@@ -71,7 +71,7 @@ async fn private_results_do_not_grant_library_writes_and_an_admin_cannot_take_ov
         Err(Error::Forbidden)
     ));
     assert!(matches!(
-        f.jobs.save(&f.user, JOB, FIRST, SAVE).await,
+        f.jobs.save(&f.user, JOB, FIRST, save_intent()).await,
         Err(Error::Forbidden)
     ));
 }

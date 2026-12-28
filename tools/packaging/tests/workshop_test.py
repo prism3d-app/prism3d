@@ -125,6 +125,8 @@ def project_service(*, external: bool, postgres: bool, mixed: bool) -> dict[str,
     if postgres:
         env["DATABASE_URL"] = LOCAL_PROJECTS_DATABASE
         networks["projects_database"] = None
+        networks["slicer_database"] = None
+        env["PRISM3D_SLICER_DATABASE_URL"] = "postgres://slicer@slicer-postgres/slicer"
         dependencies["projects-postgres"] = {"condition": "service_healthy"}
     if postgres or mixed:
         env["PRISM3D_STORAGE_DATABASE_URL"] = LOCAL_STORAGE_DATABASE
@@ -190,6 +192,9 @@ def default(
             networks["projects_database"] = {"internal": True}
             volumes["projects_data"] = {}
             services["projects-postgres"] = postgres_service("projects_database", "projects_data", "projects")
+            networks["slicer_database"] = {"internal": True}
+            volumes["slicer_data"] = {}
+            services["slicer-postgres"] = postgres_service("slicer_database", "slicer_data", "slicer")
         if postgres or mixed:
             networks["storage_database"] = {"internal": True}
             volumes["storage_data"] = {}

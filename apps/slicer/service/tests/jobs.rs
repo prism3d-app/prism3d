@@ -49,15 +49,19 @@ const JOB: JobId = JobId(id(3));
 const FIRST: PlateId = PlateId(id(4));
 const SECOND: PlateId = PlateId(id(5));
 const THIRD: PlateId = PlateId(id(6));
+const RENDEZVOUS: Duration = Duration::from_secs(15);
 const FILE: Source = Source::Library {
     project: ProjectId(id(7)),
     file: slicer_service::model::FileId(id(10)),
     revision: RevisionId(id(8)),
 };
-const SAVE: Save = Save {
-    destination: ProjectId(id(7)),
-    save_id: id(9),
-};
+fn save_intent() -> Save {
+    Save {
+        destination: ProjectId(id(7)),
+        save_id: id(9),
+        name: "Spool holder · Plate 02".into(),
+    }
+}
 
 struct Host {
     audience: CallerAudience,
@@ -117,7 +121,7 @@ impl Access for Host {
         intent: Save,
     ) -> Operation<'a, RevisionId> {
         Box::pin(async move {
-            if intent.destination != SAVE.destination {
+            if intent.destination != save_intent().destination {
                 return Err(Error::Forbidden);
             }
             assert_eq!(
@@ -272,7 +276,7 @@ async fn cancelling_a_stalled_output_discards_the_partial_stream_and_allows_retr
             .await
             .unwrap()
     };
-    let (worked, cancelled) = tokio::join!(f.worker.step(), cancel);
+    let (worked, cancelled) = together(f.worker.step(), cancel).await;
     assert!(worked.unwrap());
     assert_eq!(cancelled.phase(), Phase::Cancelled);
     assert!(matches!(
@@ -496,6 +500,14 @@ async fn status(jobs: &Jobs, user: &Caller) -> Job {
     jobs.into_iter().next().unwrap()
 }
 
+// A worker that exits before the controlled tool starts must not leave the
+// other side of the test waiting forever on a notification.
+async fn together<A: Future, B: Future>(worker: A, control: B) -> (A::Output, B::Output) {
+    tokio::time::timeout(RENDEZVOUS, async { tokio::join!(worker, control) })
+        .await
+        .expect("worker/tool rendezvous")
+}
+
 async fn progress(jobs: &Jobs, user: &Caller, index: usize) {
     loop {
         let job = status(jobs, user).await;
@@ -679,11 +691,15 @@ async fn a_restart_reexecutes_only_interrupted_and_waiting_plates_after_tab_clos
         let mut f = Fixture::new(pg).await;
         f.submit(&[FIRST, SECOND, THIRD]).await;
         f.worker.step().await.unwrap();
-        f.tool.started.notified().await;
+        tokio::time::timeout(RENDEZVOUS, f.tool.started.notified())
+            .await
+            .unwrap();
         f.tool.mode.store(1, SeqCst);
         let completed = f.job().await.plates.remove(0);
         let running = tokio::spawn(f.worker.run());
-        f.tool.started.notified().await;
+        tokio::time::timeout(RENDEZVOUS, f.tool.started.notified())
+            .await
+            .unwrap();
         tokio::time::timeout(Duration::from_secs(5), progress(&f.jobs, &f.user, 1))
             .await
             .unwrap();
@@ -709,7 +725,9 @@ async fn cancel_and_edit_stop_running_work_without_replacing_completed_siblings(
         let mut f = Fixture::new(pg).await;
         let job = f.submit(&[FIRST, SECOND, THIRD]).await;
         f.worker.step().await.unwrap();
-        f.tool.started.notified().await;
+        tokio::time::timeout(RENDEZVOUS, f.tool.started.notified())
+            .await
+            .unwrap();
         f.tool.mode.store(1, SeqCst);
         let edit = async {
             f.tool.started.notified().await;
@@ -718,7 +736,7 @@ async fn cancel_and_edit_stop_running_work_without_replacing_completed_siblings(
                 .await
                 .unwrap()
         };
-        let (done, edited) = tokio::join!(f.worker.step(), edit);
+        let (done, edited) = together(f.worker.step(), edit).await;
         assert!(done.unwrap());
         assert_eq!(edited.plates[1].state, State::Edited);
         assert_eq!(edited.plates[2].state, State::Waiting);
@@ -729,7 +747,7 @@ async fn cancel_and_edit_stop_running_work_without_replacing_completed_siblings(
                 .await
                 .unwrap()
         };
-        let (done, cancelled) = tokio::join!(f.worker.step(), cancel);
+        let (done, cancelled) = together(f.worker.step(), cancel).await;
         assert!(done.unwrap());
         assert_eq!(cancelled.plates[0], edited.plates[0]);
         assert_eq!(cancelled.plates[2].state, State::Cancelled);
@@ -751,7 +769,10 @@ async fn expiry_starts_at_completion_and_never_deletes_live_jobs() {
         assert_eq!(f.job().await.expires.unwrap().timestamp(), 186_400);
         f.host.clock.store(186_399, SeqCst);
         assert_eq!(
-            f.jobs.save(&f.user, JOB, FIRST, SAVE).await.unwrap(),
+            f.jobs
+                .save(&f.user, JOB, FIRST, save_intent())
+                .await
+                .unwrap(),
             RevisionId(id(9))
         );
         f.host.clock.store(186_400, SeqCst);

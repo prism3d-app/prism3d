@@ -27,6 +27,7 @@ services:
       PROJECT_WEB_ROOT: /usr/share/projects/standalone-web
       PRISM3D_PUBLIC_URL: http://localhost:${PROJECTS_E2E_PORT:-18085}
       PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage
+      PRISM3D_SLICER: enabled
       SLICER_SCRATCH_MIB: ${SLICER_SCRATCH_MIB:-1024}
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive","Tier drive":"/mnt/tier"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'

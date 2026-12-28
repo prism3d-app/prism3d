@@ -100,7 +100,7 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
     let (legacy, applied) = after.split_at(before.len());
     assert_eq!(legacy, before);
     let applied: Vec<_> = applied.iter().map(|row| (row.0, row.1)).collect();
-    assert_eq!(applied, [(4, true), (5, true), (6, true)]);
+    assert_eq!(applied, [(4, true), (5, true), (6, true), (7, true)]);
     assert!(!table_exists(&db.pool, "project_members").await);
 }
 
@@ -161,7 +161,7 @@ async fn snapshot_export_describes_the_cutover_schema_without_project_members() 
     };
     let grant = owner.grant(key, OwnerAction::Capture);
     let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(6));
+    assert_eq!(captured.image.image.schema_version, SchemaVersion(7));
 }
 
 #[tokio::test]
@@ -204,7 +204,7 @@ async fn the_starter_upgrade_preserves_a_project_its_receipt_and_its_file_lock()
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(6, true)]
+        [(6, true), (7, true)]
     );
     let rows: Vec<(Uuid, Uuid, Uuid, Uuid, bool)> = owner_sql!(
         &db.pool,

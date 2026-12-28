@@ -81,6 +81,19 @@ services:
       <<: *pg_health
       test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "storage", "-d", "storage"]
 
+  slicer-postgres:
+    image: *postgres
+    networks: [slicer_database]
+    volumes:
+      - slicer_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: slicer
+      POSTGRES_HOST_AUTH_METHOD: trust
+      POSTGRES_DB: slicer
+    healthcheck:
+      <<: *pg_health
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "slicer", "-d", "slicer"]
+
   workshop-schema:
     network_mode: !reset null
     networks: &workshop_database_networks
@@ -111,7 +124,9 @@ services:
     environment:
       DATABASE_URL: postgres://projects@projects-postgres/projects
       PRISM3D_STORAGE_DATABASE_URL: postgres://storage@storage-postgres/storage
-    networks: [projects_database, storage_database]
+      PRISM3D_SLICER_DATABASE_URL: postgres://slicer@slicer-postgres/slicer
+    networks: [projects_database, storage_database, slicer_database]
+    # The optional worker retries its own database. Never hold up Library.
     depends_on:
       projects-postgres:
         condition: service_healthy
@@ -125,6 +140,7 @@ volumes:
   production_data:
   projects_data:
   storage_data:
+  slicer_data:
 
 networks:
   database:
@@ -138,4 +154,6 @@ networks:
   projects_database:
     internal: true
   storage_database:
+    internal: true
+  slicer_database:
     internal: true

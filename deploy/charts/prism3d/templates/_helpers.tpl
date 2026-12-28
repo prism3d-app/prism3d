@@ -77,6 +77,11 @@ periodSeconds: 5
     {{- if eq .Values.database.storage "postgres" }}
     {{- include "prism3d.databaseSecret" (dict "env" "PRISM3D_STORAGE_DATABASE_URL" "key" "PRISM3D_STORAGE_DATABASE_URL" "secret" .Values.existingSecret) | nindent 4 }}
     {{- end }}
+    {{- if and .Values.projects.slicer (eq .Values.database.slicer "postgres") }}
+    {{- include "prism3d.databaseSecret" (dict "env" "PRISM3D_SLICER_DATABASE_URL" "key" "PRISM3D_SLICER_DATABASE_URL" "secret" .Values.existingSecret) | nindent 4 }}
+    {{- end }}
+    - name: PRISM3D_SLICER
+      value: {{ ternary "enabled" "disabled" .Values.projects.slicer | quote }}
     - name: PROJECT_BIND
       value: "127.0.0.1:8084"
     - name: PROJECT_SEARXNG_ENABLED

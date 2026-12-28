@@ -88,6 +88,7 @@ impl IntoResponse for ApiError {
         use StatusCode as S;
         let (status, code) = match &self {
             Self::Timeout => (S::REQUEST_TIMEOUT, "upload_timeout"),
+            Self::Domain(Error::SaveTimeout) => (S::REQUEST_TIMEOUT, "save_timeout"),
             Self::Domain(Error::Unauthorized) => (S::UNAUTHORIZED, "sign_in"),
             Self::Domain(Error::Forbidden) => (S::FORBIDDEN, "forbidden"),
             Self::Domain(Error::Missing) => (S::NOT_FOUND, "not_found"),

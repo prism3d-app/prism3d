@@ -41,6 +41,12 @@ export const storage = {
   service: "storage-postgres",
   database: "storage",
 };
+const slicer = {
+  volume: "projects_storage",
+  file: "slicer.sqlite3",
+  service: "slicer-postgres",
+  database: "slicer",
+};
 
 function docker(args: string[], input = "") {
   return execFileSync("docker", args, { encoding: "utf8", input, timeout: 15_000 }).trim();
@@ -141,6 +147,7 @@ const workshop = [
   ],
   [projects, "projects"],
   [storage, "storage_locations"],
+  [slicer, "slice_jobs"],
 ] as const;
 
 function checkLayout(project: string, installed: Store[], postgresStores: Set<Store>) {
@@ -204,7 +211,7 @@ function verifyStore(project: string, store: Store, table: string, engine: "sqli
 function installedStores(profile?: string) {
   return workshop.filter(([store]) => {
     if (store.database === "production") return profile === undefined;
-    if (store === projects || store === storage) return profile !== "without-projects";
+    if (store.volume === projects.volume) return profile !== "without-projects";
     return true;
   });
 }

@@ -1,10 +1,10 @@
 # Background server slices
 
-[`slicer-service`](../../apps/slicer/service/src/lib.rs) is an in-process
-library. **No release mounts it yet.** There is no packaged production slicer,
-browser upload or printer connection in this change. The controlled engine
-and permission stand-ins live only in the
-[integration tests](../../apps/slicer/service/tests/jobs.rs).
+[`slicer-service`](../../apps/slicer/service/src/lib.rs) runs inside the
+[Projects program](../../apps/projects/service/src/slicing.rs) in both
+Workspace and the bundle. No production slicer ships yet. The controlled
+engines live only in tests. Until the Machines check is wired, a connected
+printer ID is refused rather than treated as a model-only target.
 Run `cargo test --locked -p slicer-service` with Docker available for
 disposable PostgreSQL. The same suite runs against local SQLite files. On Linux
 install `libseccomp-dev` and `pkg-config` before building. The isolation tests
@@ -45,6 +45,17 @@ of text. Mark a thickened detail as a note, a skipped detail as a warning.
 Part, layer and position in microns are optional. No engine has a print port.
 
 ## Release responsibilities
+
+Set `PRISM3D_SLICER=enabled` in the Workspace package. `disabled` or an
+absent setting omits the routes and database. A Home Assistant package must
+select `home_assistant`, which reports `home_assistant_isolation` and does not
+start a worker. No Home Assistant package is published today.
+
+The worker starts independently of Library. If Slicer cannot start or the
+worker returns a storage error, replace its private route handler with an
+unavailable response and reopen after 1, 2, 4, 8, 16, then at most 30 seconds.
+Reopen verifies the same history and file inventory. Shutdown stops the worker
+before releasing the Projects lock. See the [deployment settings](../../deploy/alpha/deployment.md#server-slicing-requirements).
 
 Only a release that selects Slicer opens `Jobs`, installs the private
 [routes](../../apps/slicer/service/src/http.rs) and owns one `Worker::run`
@@ -172,6 +183,29 @@ resource behavior, not release routing or authorization.
 
 ## Private HTTP contract
 
+`GET /api/slicer` reports `{"state":"empty","installed":[]}` when no adapters
+are installed, `installed` with the registered server IDs otherwise, or HTTP 503
+`{"state":"unavailable","reason":"..."}` during startup or an outage.
+Hide an empty option; show an unavailable reason. A registered adapter still
+needs the per-target availability check.
+
+Explicit Save binds the submitter's `save_id` to the job, plate, destination,
+name and exact result bytes. The editor should remove a suggested `.3mf`,
+`.gcode` or `.bgcode` suffix before submitting the stem. Replaying a changed
+intent returns 409, even if two plates happen to produce identical G-code.
+An ordinary upload and a server save cannot replay one another. A Library rejection of an
+oversized or over-expanded 3MF returns `413 limit`, not a temporary outage.
+Each new save intent creates a new sliced file. Saving a later slice as a
+revision of that same file needs an explicit target file, planned in
+[#1165](https://github.com/prism3d-app/prism3d/issues/1165). Equal names do
+not select an existing file for revision.
+
+For a local 257 MiB transfer in each direction with both actual Caddyfiles,
+put Caddy 2 on `PATH` and run `cargo test --locked -p project-service --bin
+project-service -- both_release_proxies --ignored`. This opt-in trial uses
+loopback listeners and a controlled engine and profile endpoint. The standalone
+and composed browser suites separately exercise the real Host sign-in.
+
 Paths below are relative to `/api/slicer`. Responses are private and not
 cacheable. Send JSON except for the multipart submission. Types and enum tags
 are defined in the [job model](../../apps/slicer/service/src/model.rs).
@@ -185,7 +219,7 @@ are defined in the [job model](../../apps/slicer/service/src/model.rs).
 | `POST /jobs/file` | Send the [current file and plate descriptions](../../apps/slicer/service/src/lookup.rs). A source is `{"device":"<draft UUID>"}` or `{"library":{"project":"<UUID>","file":"<UUID>","revision":"<UUID>"}}`. The response lists jobs for this file and identifies `current` sliced plates in each. |
 | `POST /jobs/{job}` | Send `{attempt, change}`. Change is `"cancel"`, `{"edit":"<plate UUID>"}` or `"retry"`. A later attempt rejects a stale command. |
 | `GET /jobs/{job}/{plate}/download` | Retrieve verified bytes as an attachment. |
-| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id}` to explicitly save via Projects. Return the new revision ID. |
+| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id, name}` to explicitly save via Projects. Use a filename stem such as `Spool holder · Plate 02`, without `.gcode`, `.bgcode` or `.3mf`. The server adds the actual extension and applies Library filename rules. Return the new revision ID. |
 
 Use a fresh job UUID per intent and retain it for an identical retry of a lost
 upload response. Changing bytes, target, plate order or settings under that ID

@@ -294,6 +294,10 @@ class Run:
 
     def up(self, *options: str) -> None:
         self.do("up", "--no-build", *options, "-d", "--wait", "--wait-timeout", "120")
+        if PROJECTS in self.package.databases:
+            # Projects deliberately becomes ready independently. Wait here,
+            # not in the release healthcheck, before inspecting Slicer's schema.
+            self.curl("projects", "127.0.0.1:8080/api/slicer", "-f", "--retry", "8", "--retry-max-time", "90", *ADMIN)
 
     def migrate_workshop(self) -> None:
         self.do("up", "--no-build", "-d", "workshop-schema")

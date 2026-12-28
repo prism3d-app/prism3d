@@ -47,6 +47,8 @@ pub enum Error {
     Conflict,
     #[error("slice limit exceeded")]
     Limit,
+    #[error("saving the slice timed out")]
+    SaveTimeout,
     #[error("the server is busy")]
     Busy,
     #[error("no space left for this slice")]
