@@ -2,22 +2,45 @@
 
 ## Browser readers
 
-The [3MF package reader](../../shared/web/src/model/three-mf.ts) is for local model
-workers, not a replacement for Library's lossless store. It reads a `Blob` without
-fetching anything. `ready` means the package is readable, **not** that the
-geometry, settings or toolpaths inside it are valid. Use the returned root
-model, not the first `.model` file. Parts are indexed by ASCII-lowercase path
-and retain their original names and bytes.
+The [3MF reader](../../shared/web/src/model/three-mf.ts) is for local model
+workers, not a replacement for Library's lossless store. It reads a `Blob`
+without fetching anything. `ready` means the build can be displayed, **not**
+that the mesh is a solid or that settings and toolpaths are valid. A package
+with G-code and no build items has no editable geometry.
 
 - The [ZIP reader](../../shared/web/src/archive.ts) also serves CAD. Each caller
-  has its own limits. For 3MF, allow 256 MiB each for the file and expanded
+  has its own limits. For 3MF, allow 512 MiB each for the file and expanded
   contents, 2,048 entries including folders, 1,024 UTF-8 bytes per path and
-  1 MiB per relationship or content type table. Check every part's CRC,
-  including parts the editor won't use.
+  1 MiB per relationship or content type table (8 MiB of relationships in
+  total). Check every part's CRC, including parts the editor won't use.
+  Stream model XML to the decoder and discard attachments, including G-code
+  and images, as they're checked. Keep the original spelling of each path
+  and up to 16 MiB total of XML, JSON, text and config sidecars.
 - Refuse external relationships anywhere in the package, path traversal,
   ambiguous names, symlinks, encryption, and DTDs in package tables. This
   subset accepts literal internal paths, not percent escapes or fragments.
   Return `unsafe`, `damaged` or `too-large` and the affected path when known.
+- Follow the root model relationship and the Production extension's `path`
+  references, never the order of the files. Each build item retains its
+  object ID, document, index and printable flag. Its parts share indexed
+  meshes. Multiply row vectors by the returned 4 by 3 matrices, in millimetres.
+  When `mirrored` is set the winding is reversed. Sparse triangle attributes
+  refer to the retained faces after skipping any collapsed triangles.
+- The [geometry limits](../../shared/web/src/model/geometry.ts) allow three
+  million source points, two million source triangles, 10,000 definitions
+  and 20,000 references across all documents. Allow 32 levels of components
+  and up to 20,000 references and 40 million triangles after instancing
+  (twenty copies of a full-size mesh). Check transformed bounds per instance
+  rather than visiting the same vertices over and over.
+- Budget source names and metadata separately, up to 250,000 annotations
+  and four million UTF-16 code units. [Face columns](../../shared/web/src/model/attributes.ts)
+  hold up to eight million values across 32,768 columns, with 64 MiB total
+  for UTF-8 names and values. A triangle tag may carry 2 MiB of paint
+  above the normal 32 KiB tag limit. A full nine-level tree with four
+  children per split and four hex digits per leaf fits in one attribute.
+  This is a reader budget, not a claim about a slicer's maximum depth.
+  Settings and paint codes are source data, not interpreted profiles
+  or decoded maps. A size refusal includes the budget that was exceeded.
 - The [STL reader](../../shared/web/src/model/stl.ts) is shared with Library's
   preview. Bound the file before reading its bytes, and pass the maximum
   triangle count. Both ASCII and binary return XYZ triples in facet order;
@@ -29,8 +52,12 @@ and retain their original names and bytes.
   input limit. A file with no usable triangles is damaged.
 
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./shared/web/src/model`
-for invented packages and meshes, including refusal cases. These readers do
-not yet ship a Slicer screen.
+for invented packages and meshes, including refusal cases. The large case
+generates four model parts with 200,000 total triangles and 288 MiB of
+embedded toolpaths. It checks the returned placements and the retained
+sidecars. A separate test reads a million painted faces and places forty
+copies of the shared mesh. Neither test imposes a time threshold or proves
+GPU performance. These readers do not yet ship a Slicer screen.
 
 ## Check Library storage
 
