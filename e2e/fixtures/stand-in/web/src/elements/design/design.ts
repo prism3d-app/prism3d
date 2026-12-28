@@ -1,5 +1,6 @@
 import { type OpenSession, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
+import { appPath } from "../../../../../../../shared/web/src/app-path";
 import { DesignSession } from "./session";
 import "./design.css";
 
@@ -35,7 +36,7 @@ class Design extends LitElement {
   }
 
   #open = () => {
-    const session = new DesignSession();
+    const session = new DesignSession(appPath(this.ownerDocument));
     this.#work.hold(session);
     this.#show(session);
   };
