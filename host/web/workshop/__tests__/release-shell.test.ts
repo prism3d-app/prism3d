@@ -145,7 +145,10 @@ test("a short local outage pauses the open Filament page and restores the same o
 });
 
 test("a short local outage returns to the same Library screen and destination", async () => {
-  const api = fakeApi({ [permissions]: { body: member } });
+  const api = fakeApi({
+    [permissions]: { body: member },
+    "GET /api/projects/library": { body: { projects: [], storage_configured: true } },
+  });
   await open("/workspace/library");
   const page = await placed("projects-page");
   const library = await waitFor(() => {
