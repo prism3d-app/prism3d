@@ -1,7 +1,7 @@
 import { html, nothing, type TemplateResult } from "lit";
 import type { SearchResult } from "../../discover/data";
 import { listingTitle } from "../../intake/listing";
-import { DESIGNS, projectLink } from "../../screen/navigation";
+import { projectLink, referenceAddress } from "../../screen/navigation";
 
 export type ImportAction = (result: SearchResult) => TemplateResult | typeof nothing;
 
@@ -53,11 +53,15 @@ export function resultActions(result: SearchResult, importAction: ImportAction, 
       Open on site <span aria-hidden="true">↗</span>
     </a>
     ${copyLink(url)}
-    ${projectLink(`${DESIGNS}?new=link`, "Save a link only", {
-      className: "projects-discover-view-chip",
-      importContext: { bookmark: { title, url } },
-      returnKey: `discover-${surface}:${url}`,
-    })}
+    ${
+      action === nothing
+        ? nothing
+        : projectLink(referenceAddress, "Save a link only", {
+            className: "projects-discover-view-chip",
+            importContext: { bookmark: { title, url } },
+            returnKey: `discover-${surface}:${url}`,
+          })
+    }
   </div>`;
 }
 

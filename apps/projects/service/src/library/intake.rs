@@ -68,7 +68,7 @@ pub(super) fn require_local(headers: &HeaderMap, profile: Profile) -> Result<(),
     check_scope(headers, profile)
 }
 
-fn check_scope(headers: &HeaderMap, profile: Profile) -> Result<(), ApiError> {
+pub(super) fn check_scope(headers: &HeaderMap, profile: Profile) -> Result<(), ApiError> {
     // The session supplies ownership. This only guards a stale selection.
     if !headers
         .get_all(SCOPE)
@@ -317,18 +317,14 @@ async fn publish(
         staged: &staged,
         intent,
     };
-    let project = store::insert(&mut tx, profile.0, input, location).await?;
-    super::credit::record(
-        &mut tx,
-        project.revision_id,
-        method,
-        None,
-        staged.embedded.as_ref(),
-    )
-    .await?;
+    let store::CreatedProject {
+        project,
+        revision_id,
+    } = store::insert(&mut tx, profile.0, input, location).await?;
+    super::credit::record(&mut tx, revision_id, method, None, staged.embedded.as_ref()).await?;
     cleanup::stored(&mut tx, leftovers).await?;
     backend.confirm_binding().await?;
-    let incoming = (project.revision_id, staged.content);
+    let incoming = (revision_id, staged.content);
     working::commit(state, tx, project.id, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(project)))
 }

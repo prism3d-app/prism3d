@@ -1,9 +1,11 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
-import { downloadHref, type FileStatus, type SavedDesign } from "../../open/saved-design";
+import type { Draft } from "../../drafts/drafts";
+import { downloadHref, type FileStatus, profileOf, type SavedDesign } from "../../open/saved-design";
 import { canRunCad } from "../../open/support";
 import picture from "./case-and-lid.svg?url&no-inline";
+import { followDrafts, unsavedList } from "./unsaved";
 import "./start.css";
 
 type Reason = NonNullable<FileStatus["reason"]>;
@@ -14,6 +16,7 @@ const reasons: Readonly<Record<Reason, string>> = {
   "too-large": "It is larger than 512 MB.",
   failed: "CAD had a problem reading it.",
   missing: "It is no longer in Library.",
+  discarded: "It was discarded in another tab.",
   unavailable: "Library could not send it. Try again later.",
 };
 
@@ -25,6 +28,7 @@ export class CadStart extends LitElement {
     isSupported: { attribute: false },
     chooser: { state: true },
     hasNoLibrary: { state: true },
+    drafts: { state: true },
   };
 
   /** Defaults to the runtime installed by the release host. */
@@ -34,11 +38,45 @@ export class CadStart extends LitElement {
   /** From Projects, while the person chooses a design in Library. */
   declare chooser: HTMLElement | undefined;
   declare hasNoLibrary: boolean;
+  declare drafts: readonly Draft[];
+  #unfollow: (() => void) | undefined;
+  #profile: string | undefined;
+  /** The focus was on a design in the list, which may be gone after this update. */
+  #wasInList = false;
 
   constructor() {
     super();
     this.isSupported = canRunCad();
     this.hasNoLibrary = false;
+    this.drafts = [];
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.#follow();
+  }
+
+  override disconnectedCallback() {
+    this.#unfollow?.();
+    super.disconnectedCallback();
+  }
+
+  #follow() {
+    this.#unfollow?.();
+    const profile = profileOf(this.#runtime);
+    // Until its own are read, nobody is shown another person's designs.
+    if (profile !== this.#profile) this.drafts = [];
+    this.#profile = profile;
+    this.#unfollow = profile
+      ? followDrafts(profile, (drafts) => {
+          this.drafts = drafts;
+        })
+      : undefined;
+  }
+
+  protected override willUpdate(changed: PropertyValues<this>) {
+    if (changed.has("runtime") && this.hasUpdated) this.#follow();
+    this.#wasInList = this.querySelector(".cad-start-drafts")?.contains(this.ownerDocument.activeElement) ?? false;
   }
 
   protected override createRenderRoot() {
@@ -48,8 +86,14 @@ export class CadStart extends LitElement {
   /** What was pressed is gone, so the focus goes to what took its place. */
   protected override updated(changed: PropertyValues<this>) {
     if (changed.has("chooser") && !this.chooser && !this.status) return this.#fromLibraryButton?.focus();
+    if (changed.has("drafts")) this.#focusAfterDiscard();
     if (!changed.has("status") || !this.status) return;
     this.querySelector<HTMLElement>(this.status.reason ? "button" : "h2")?.focus();
+  }
+
+  #focusAfterDiscard() {
+    const { activeElement, body } = this.ownerDocument;
+    if (this.#wasInList && activeElement === body) this.querySelector<HTMLElement>("h2")?.focus();
   }
 
   get #runtime() {
@@ -116,7 +160,11 @@ export class CadStart extends LitElement {
       <progress class="cad-start-progress" aria-label="Opening ${name}"></progress>`;
   }
 
-  #refused({ name, saved }: FileStatus, reason: Reason) {
+  #back = () => {
+    this.status = undefined;
+  };
+
+  #refused({ name, saved, isDraft }: FileStatus, reason: Reason) {
     const download = saved && reason !== "missing" ? downloadHref(this.#runtime, saved) : undefined;
     return html`
       <div class="cad-start-refused" role="alert">
@@ -124,12 +172,21 @@ export class CadStart extends LitElement {
         <p class="cad-start-note">${reasons[reason]}</p>
       </div>
       <div class="cad-start-choices">
-        <button type="button" data-action="primary" @click=${saved ? this.#fromLibrary : this.#choose}>
-          Choose another file
-        </button>
+        ${isDraft ? this.#backButton() : this.#anotherButton(Boolean(saved))}
         ${download ? html`<a class="cad-start-download" href=${download} download=${name}>Download</a>` : nothing}
       </div>
       ${this.#libraryProblem()}`;
+  }
+
+  #backButton() {
+    return html`<button type="button" data-action="primary" @click=${this.#back}>Back</button>`;
+  }
+
+  #anotherButton(isSaved: boolean) {
+    return html`
+      <button type="button" data-action="primary" @click=${isSaved ? this.#fromLibrary : this.#choose}>
+        Choose another file
+      </button>`;
   }
 
   #libraryProblem() {
@@ -153,7 +210,7 @@ export class CadStart extends LitElement {
         }
         <button type="button" data-action="secondary" @click=${this.#choose}>From this device</button>
       </div>
-      ${this.#libraryProblem()}`;
+      ${this.#libraryProblem()} ${unsavedList(this.drafts)}`;
   }
 
   #content() {

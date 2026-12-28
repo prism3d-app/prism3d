@@ -24,8 +24,8 @@ const manifest = readReleaseManifest(document);
 const specifier = "@prism3d/shared/runtime";
 const { installRuntime, readAccess }: typeof Runtime = await import(/* @vite-ignore */ specifier);
 const load = elementLoader();
-// A Supervisor fixture may serve the Settings document below an ingress path.
-const ingressPath = route.owner === "settings" ? location.pathname.replace(/\/settings\/?$/, "") : "";
+// The Supervisor fixture strips this prefix before serving the route document.
+const ingressPath = location.pathname.match(/^\/api\/hassio_ingress\/[^/]+(?=\/)/)?.[0] ?? "";
 // Some inventory workflows are enabled by installation metadata, but use only
 // Filament's own slot projection. No Printers publication or server is supplied.
 const peerApis =
@@ -36,7 +36,7 @@ const runtime = installRuntime(document, {
   ingressPath,
   installed: [{ id: "host", apiBase: "/api/" }, ...manifest.apps, ...peerApis],
   // The fleet collection predates the runtime's directory-shaped API base.
-  fetch: (path, init) => fetch(path === "/api/printers/" ? "/api/printers" : path, init),
+  fetch: (path, init) => fetch(path === `${ingressPath}/api/printers/` ? path.slice(0, -1) : path, init),
   placeElement(owner, tag) {
     const publication = publishedElement(manifest, owner, tag);
     if (!publication) return Promise.reject(new Error(`No built publication for ${tag}`));

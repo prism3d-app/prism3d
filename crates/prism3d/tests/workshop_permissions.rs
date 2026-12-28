@@ -377,6 +377,31 @@ async fn scoped_access_revokes_sessions_and_rechecks_the_actor_and_target_versio
 }
 
 #[tokio::test]
+async fn a_member_can_learn_one_persons_name_and_nothing_more() {
+    let db = common::database().await;
+    let (app, _, ada) = ada_in(&db).await;
+    let admin = id(&preview(&app, &ada, StatusCode::OK).await);
+    let (grace, _, _) = grace_joins(&app, &ada).await;
+    let path = format!("/api/people/{admin}/name");
+    for session in [&ada, &grace] {
+        let answer = call(&app, session, Method::GET, &path, None).await;
+        assert_eq!(answer, (StatusCode::OK, json!({"name":"Ada"})));
+    }
+    let nobody = format!("/api/people/{}/name", Uuid::new_v4());
+    let (status, _) = call(&app, &grace, Method::GET, &nobody, None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    let anonymous = || common::client().get(format!("{}{path}", app.url)).send();
+    let stranger = anonymous().await.unwrap();
+    assert_eq!(stranger.status(), StatusCode::UNAUTHORIZED);
+    let open = Some(json!({"required":false}));
+    let (status, _) = call(&app, &ada, Method::POST, "/api/sign-in-policy", open).await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let guest = anonymous().await.unwrap();
+    assert_eq!(guest.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn two_simultaneous_self_demotions_preserve_one_usable_admin() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;

@@ -71,13 +71,13 @@ fn library_selection(engine: Engine) -> SelectStatement {
             Expr::col(("credit", "revision_id")).equals(("library", "revision_id")),
         )
         .join_as(
-            JoinType::InnerJoin,
+            JoinType::LeftJoin,
             "project_file_revisions",
             "revision",
             Expr::col(("revision", "id")).equals(("library", "revision_id")),
         )
         .join_as(
-            JoinType::InnerJoin,
+            JoinType::LeftJoin,
             "project_files",
             "file",
             Expr::col(("file", "id")).equals(("revision", "file_id")),

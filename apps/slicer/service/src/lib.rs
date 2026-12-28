@@ -4,6 +4,8 @@ mod http;
 mod lookup;
 pub mod model;
 pub mod ports;
+#[cfg(target_os = "linux")]
+pub mod sandbox;
 mod store;
 mod worker;
 

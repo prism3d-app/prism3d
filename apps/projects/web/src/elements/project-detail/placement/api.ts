@@ -40,6 +40,7 @@ interface Receipt {
 export interface Status {
   location_revision: string;
   current: Place;
+  has_retained_saves: boolean;
   policies: Policy[];
   assignment: Assignment | null;
   receipt: Receipt | null;
@@ -139,6 +140,7 @@ function status(value: unknown): value is Status {
     object(value) &&
     nonempty(value["location_revision"]) &&
     place(value["current"]) &&
+    typeof value["has_retained_saves"] === "boolean" &&
     Array.isArray(value["policies"]) &&
     value["policies"].every(policy) &&
     optional(value["assignment"], assignment) &&

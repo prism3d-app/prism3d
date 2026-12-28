@@ -136,17 +136,24 @@ establishes a precise cutoff.
 
 ## Software proof
 
-Run the [selection tests](../../crates/prism3d/tests/history/observations/selections.rs)
-and the archive loopback tests
+Run the [selection tests](../../crates/prism3d/tests/history/observations/selections.rs),
+print graphs and archive loopback tests
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`:
 
 ```sh
-python3 -B -m tools.ci.rust_postgres cargo test --locked -p prism3d --test history -- observations::selections observations::archives
+python3 -B -m tools.ci.rust_postgres cargo test --locked -p prism3d --test history --test printer_events
 ```
 
 Machines, Observations and Storage use separate disposable databases on the
 selected engine. Host uses its disposable PostgreSQL fixture.
 
+- The [print graphs](../../crates/prism3d/tests/history/observations/print_graphs.rs)
+  follow one external print through restart, failure and a same-name retry.
+  The single bed still has one Observations series and no legacy Machines
+  samples. A disabled phase and an outage have different gaps; neither
+  contributes a zero. The [retained graph tests](../../crates/prism3d/tests/history/observations/print_graphs/retained.rs)
+  check the 360-item budget: all 361 measurements contribute to the summary,
+  but 361 estimates require a shorter interval. A client cannot raise the cap.
 - The [live test](../../crates/prism3d/tests/history/observations/archives/live.rs)
   keeps one recorder running across two external attempts with the same
   filename. Only the attempt with confirmed flow qualifies. It compares the
@@ -161,8 +168,28 @@ selected engine. Host uses its disposable PostgreSQL fixture.
   the recorded job.
 - The [HTTP tests](../../crates/prism3d/tests/history/observations/archives/http.rs)
   use the same recorder and publication path. They move a finalized
-  frame to a second disposable tier, reopen both owners, interrupt the
-  destination and damage the copy. They also change Host access and the
+  frame to a second disposable tier and reopen both owners. Starting with
+  the history page, the selected run and channel lead to an expired graph
+  but the same verified partial recording. The tests take the destination
+  offline, restore it and damage the copy. They also change Host access and the
   selected binding between verification and delivery.
 
-These tests do not activate an installed release or a UI.
+See [browser coverage](browser-coverage.md#active-print-readings) for the
+separate UI fixtures and [Help](../../apps/printers/help/monitor.md#read-a-print-graph)
+for what the readings mean. Installed activation and upgrades belong to
+[#478](https://github.com/prism3d-app/prism3d/issues/478).
+
+### Workload evidence
+
+- [#612](https://github.com/prism3d-app/prism3d/issues/612):
+  [generated idle, long-print, fleet and outage workloads](observations-benchmark.md#generated-workloads-and-semantics)
+  compare storage layouts. The [SQLite and PostgreSQL results](observations-benchmark.md#proxy-results-2026-12-22)
+  are not comparable latency trials: only SQLite ran concurrent ingestion.
+  [Selective archive reads](observations-benchmark.md#bounded-selective-reads-and-unfinished-chunks)
+  measured a ten-minute slice with explicit byte and time limits; cache
+  hints do not prove cold media.
+- [#615](https://github.com/prism3d-app/prism3d/issues/615):
+  the [recorder and retirement trial](observations-benchmark.md#printer-recorder-and-retirement-trial)
+  kept both outage edges while reducing 905 print inputs to 65 stored rows
+  at a 30-second interval on each engine. These unpaced runs measure owner
+  work, not sustained device rates, browser latency or a deployment budget.

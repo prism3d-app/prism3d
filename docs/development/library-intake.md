@@ -8,14 +8,20 @@ Suppose a person designed `bracket.FCStd`, exported `bracket.step` and `bracket.
 
 | Person's decision | Stored result | Never infer |
 | --- | --- | --- |
-| Keep a listing for later | Private saved address in My Designs; no project, revision, file or remote preview | Permission to fetch or store a model |
-| Start a project | New workspace project, its first file and revision, and one Library entry | A listing URL, a printer or a print request |
+| Write an idea or save a link to Library | One shared project with metadata at a selected location, no revision, file or remote preview | Permission to fetch or store a model |
+| Start a project with a file | New workspace project, its first file and revision, and one Library entry | A listing URL, a printer or a print request |
 | Add a representation or alternate profile | New file with its own first revision, at project level or in a chosen model | An edit parent or conversion from a matching stem |
 | Update a file | New revision of the chosen file from an explicit compatible parent, even on an older branch | The latest save as parent |
 | Record a conversion or arrangement | Exact input revision IDs, separate from the edit parent | That a sibling file or the parent's inputs were used |
 | [Start from an existing save](README.md#start-from-a-saved-revision) | New history with an origin pointing to that exact revision; preserve required credit | A live link to the source's latest save |
 
 An authorized copy between projects must remain readable from the destination's own storage after a move. Reuse blobs within a location, not receipts. A source ID is never a download capability. Do not silently substitute a rebuilt legacy archive for an unavailable original.
+
+## Start without a file
+
+`POST /api/projects/library/start` saves a title or a credential-free HTTP(S) address and optional supplied credit. It requires the mutation and import-scope headers and the reviewed `location_id`. Repeating the same `start_id` with the same intent under the same profile returns the original `project_id`; changed intent conflicts. Only the database metadata is written. There is no fetch, preview, placeholder file or My Designs migration.
+
+Open that project and use reviewed intake to add files. The existing-project plan checks the same project ID, storage binding and generation as any other attachment. The project summary keeps its saved link and credit independently of the new files' attribution. `file_count` counts only real files; `revision_id`, `file_name` and `kind` in the summary are null for a project started without an initial file.
 
 ## First file without a listing
 
@@ -78,7 +84,7 @@ Discovery bookmarks, My Designs entries, revision pins and location changes do n
 | --- | --- |
 | The original `POST /api/projects/library` requires a listing and a 3MF package for the first file | Apply the [reviewed intake transition](#transition-from-immediate-3mf-uploads) when replacing that flow. For a local first file, use the same staging and kind rules as later saves. Do not manufacture a URL, empty manifest or dummy 3MF. |
 | The original `POST /api/projects/library` replays a committed `(profile_id, import_id)` even if the title changes | Preserve the original result through receipt lookup. Do not reinterpret an existing receipt as a different import or overwrite the original title. |
-| `project_library` and the working-directory query use `project_imports` to find the initial save | Keep one presentation anchor per project. Do not insert one such row per member of a bundle. Distinguish an intake receipt listing all committed IDs from this anchor. |
+| `project_library` and the working-directory query use `project_imports` to find an initial save | Keep one presentation anchor for each project created from a file. For an idea or saved link, keep metadata separately instead of manufacturing an initial save. Distinguish an intake receipt listing all committed IDs from the presentation anchor. |
 | The file history response exposes the save origin and lineage, but the Library summary shows the first import's credit | Return the attribution for each revision to authorized members. Keep acquisition facts separate from the existing `parent` and `external` history semantics. Do not copy project defaults onto historical saves. |
 | Migration `0014` adds `own_design` and allows snapshots without a listing | Keep existing origins valid, preserve legacy unknowns and support absent listing URLs throughout capture, restore, working manifests and export. Do not weaken the requirement for retained bytes or a valid legacy manifest. |
 | Library presentation, search, cover, downloads and My Designs can encounter a native first file | Show the real kind and a safe fallback when no cover exists. Do not schedule package hydration for opaque files. Offer verified original downloads for native files, and rebuilt downloads only for packages with parts. |

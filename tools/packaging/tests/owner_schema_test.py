@@ -78,17 +78,11 @@ class Schema(unittest.TestCase):
         checksum = "a" * 96
         baseline = f"1|t|{checksum}\n"
         applied = f"2|t|{checksum}\n"
-        for owner in ("filament", "projects"):
+        for owner, latest in (("filament", 6), ("projects", 5)):
             history = baseline + applied
-            self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
-            history += f"3|t|{checksum}\n"
-            if owner == "filament":
+            for version in range(3, latest + 1):
                 self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
-                history += f"4|t|{checksum}\n"
-                self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
-                history += f"5|t|{checksum}\n"
-                self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
-                history += f"6|t|{checksum}\n"
+                history += f"{version}|t|{checksum}\n"
             self.assertEqual(check_history(owner, history), [])
             for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
                 with self.subTest(owner=owner, actual=actual):
