@@ -33,6 +33,7 @@ use crate::{
 pub(crate) struct IdentityFixture {
     pub(crate) denied: AtomicBool,
     pub(crate) admin: AtomicBool,
+    preference_admission: Option<Result<ProfileId, IdentityError>>,
 }
 
 type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -43,7 +44,10 @@ impl Identity for IdentityFixture {
         _: &'a Caller,
         _: AdmissionTarget,
     ) -> Answer<'a, Result<ProfileId, IdentityError>> {
-        Box::pin(async { Err(IdentityError::NotAdmitted) })
+        Box::pin(async {
+            self.preference_admission
+                .unwrap_or(Err(IdentityError::NotAdmitted))
+        })
     }
 
     fn authorize<'a>(
@@ -75,7 +79,12 @@ impl Authority for IdentityFixture {
     }
 
     fn session<'a>(&'a self, _: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>> {
-        Box::pin(async { Ok(None) })
+        Box::pin(async {
+            Ok(self.preference_admission.map(|_| {
+                let (issuer, _) = bind_caller_audience();
+                (issuer.issue(()), Uuid::nil().into())
+            }))
+        })
     }
 
     fn hold<'a>(
@@ -209,6 +218,33 @@ async fn private_routes_refuse_spoofed_identity_before_parsing_input() {
         );
     }
     server.abort();
+}
+
+#[tokio::test]
+async fn preferences_require_the_same_profile_at_the_second_check() {
+    let db = Database::new().await;
+    for (admission, status) in [
+        (Ok(Uuid::from_u128(1).into()), StatusCode::UNAUTHORIZED),
+        (Err(IdentityError::NotAdmitted), StatusCode::UNAUTHORIZED),
+        (
+            Err(IdentityError::Unavailable),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+    ] {
+        let identity = Arc::new(IdentityFixture {
+            preference_admission: Some(admission),
+            ..IdentityFixture::default()
+        });
+        let runtime = configured_runtime(&db.pool, identity).await;
+        let (url, server) = listener(runtime.routes()).await;
+        let response = reqwest::Client::new()
+            .put(format!("{url}/api/printers/display-preference"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        server.abort();
+    }
 }
 
 #[tokio::test]
