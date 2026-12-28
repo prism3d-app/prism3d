@@ -243,10 +243,7 @@ async fn a_channel_or_range_cannot_expand_the_selected_print() {
     refused(&format!("{path}&from=invalid"), StatusCode::BAD_REQUEST).await;
 }
 
-#[tokio::test]
-async fn estimates_cannot_be_averaged_to_fit_the_display_budget() {
-    let w = Workshop::new().await;
-    let (path, scope) = recorded(&w).await;
+async fn dense_interval(w: &Workshop, scope: BindingScope, quality: Quality) {
     let (grant, access) = bind_producer(scope.series);
     let writer = w.owner.writer(access);
     for n in 0..361_u32 {
@@ -258,8 +255,8 @@ async fn estimates_cannot_be_averaged_to_fit_the_display_budget() {
                     id: Uuid::from_u128(u128::from(n) + 1).into(),
                     observed_at: at(2) + TimeDelta::milliseconds(i64::from(n)),
                     reading: Reading::Available {
-                        quality: Quality::Estimated,
-                        value: Finite::new(50.0).unwrap(),
+                        quality,
+                        value: Finite::new(if n == 360 { 0.0 } else { 50.0 }).unwrap(),
                         target: None,
                     },
                 },
@@ -267,6 +264,34 @@ async fn estimates_cannot_be_averaged_to_fit_the_display_budget() {
             .await
             .unwrap();
     }
+}
+
+#[tokio::test]
+async fn a_dense_measured_print_fits_the_budget_without_losing_the_last_reading_or_its_weight() {
+    let w = Workshop::new().await;
+    let (path, scope) = recorded(&w).await;
+    dense_interval(&w, scope, Quality::Measured).await;
+    let graph = get(&path).await;
+    let points = graph["points"].as_array().unwrap();
+    assert!(points.len() <= 360);
+    assert_eq!(graph["gaps"], json!([]));
+    assert_eq!(graph["latest"]["value"], 0.0);
+    assert_eq!(
+        graph["stats"],
+        json!({"count":361,"min":0.0,"max":50.0,"mean":18000.0/361.0})
+    );
+    let represented: u64 = points
+        .iter()
+        .map(|p| p["stats"]["count"].as_u64().unwrap_or(1))
+        .sum();
+    assert_eq!(represented, 361);
+}
+
+#[tokio::test]
+async fn estimates_cannot_be_averaged_to_fit_the_display_budget() {
+    let w = Workshop::new().await;
+    let (path, scope) = recorded(&w).await;
+    dense_interval(&w, scope, Quality::Estimated).await;
     let refused = reqwest::get(&path).await.unwrap();
     assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(
