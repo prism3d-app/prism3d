@@ -58,6 +58,10 @@ async fn main() -> ExitCode {
         [] => run().await,
         [command] if command == "migrate" => owner_databases::migrate().await,
         [command] if command == "migrate-clips" => clip_storage::migrate().await,
+        [command] if command == "workshop-address" => prism3d_host::console_workshop_address()
+            .map_err(host_diagnostic)
+            .and_then(|output| answer(&output))
+            .map_err(RunError::Other),
         [command, path] if command == "check-filament-catalog" => {
             let result = filament_service::check_catalog(std::path::Path::new(path));
             result

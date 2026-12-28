@@ -40,6 +40,11 @@ async fn main() -> ExitCode {
             }
         };
     }
+    if let [command] = args.as_slice()
+        && command == "workshop-address"
+    {
+        return finish(workshop_address().and_then(|output| answer(&output)));
+    }
     if !args.is_empty() {
         return permissions(&args).await;
     }
@@ -48,6 +53,13 @@ async fn main() -> ExitCode {
             .await
             .map_err(|error| error.to_string()),
     )
+}
+
+fn workshop_address() -> Result<String, String> {
+    if std::env::var("FILAMENT_MODE").as_deref() != Ok("standalone") {
+        return Err("workshop-address is only for standalone Filament, not Supervisor ingress or bundled Filament".into());
+    }
+    prism3d_host::console_workshop_address().map_err(|error| error.to_string())
 }
 
 async fn permissions(args: &[String]) -> ExitCode {
