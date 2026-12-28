@@ -248,6 +248,7 @@ test.each([
   "/printers/timelapses",
   "/automations",
   "/workspace/cad",
+  "/workspace/slicer",
 ])("a guest never mounts a profile-required %s document", async (path) => {
   const api = fakeApi({ [permissions]: { body: guest } });
   await open(path);
@@ -255,7 +256,7 @@ test.each([
   expect(screen.queryByRole("navigation")).toBeNull();
   expect(
     document.querySelector(
-      "settings-page,production-page,cad-page,automations-page,printers-maintenance,printers-timelapses",
+      "settings-page,production-page,cad-page,slicer-page,automations-page,printers-maintenance,printers-timelapses",
     ),
   ).toBeNull();
 });

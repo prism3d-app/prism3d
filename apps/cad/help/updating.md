@@ -16,6 +16,13 @@ After **Stop**, CAD shows **Out of date**. You can make more changes and save, a
 
 CAD finishes the calculation it's on before it handles your next change or **Undo**. With a very detailed part, that can take a moment.
 
+## Make a slow design quicker
+
+There's no limit on how detailed a part can be, but each step takes time. A part with about 50 steps usually rebuilds in a second or two. One with hundreds of holes or rounded edges can take 10 seconds or more, depending on your computer.
+
+- A change to a late step is much quicker than one to an early step, because CAD only redoes the steps from there on. Put details that you change often near the end.
+- To make several changes, choose **Stop** first and **Update** once at the end.
+
 ## If a step fails
 
 A change can make a later step impossible. CAD then shows which step failed and why, and marks it **Failed** in the list. The last good model stays in view. When several steps fail, start with the one in the message. The others may only need that one.

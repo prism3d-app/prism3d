@@ -13,7 +13,7 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
   const sandbox = reducedSandbox(info.project.name);
   expect(baseURL).toBe(sandbox.baseURL);
   const projects = sandbox.profile === "without-workflow";
-  const withHelp = ["printers", "filament", ...(projects ? ["projects", "cad"] : []), "help", "settings"];
+  const withHelp = ["printers", "filament", ...(projects ? ["projects", "cad", "slicer"] : []), "help", "settings"];
   const expectedApps = withHelp.toSpliced(-2, 0, "automations");
   const omittedRequests: string[] = [];
   page.on("request", (request) => {
@@ -34,7 +34,7 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
     await expect(nav.getByRole("link", { name: "Print queue", exact: true, includeHidden: true })).toHaveCount(0);
     expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(expectedApps);
     const map = JSON.parse((await page.locator('script[type="importmap"]').textContent()) ?? "{}");
-    const omitted = projects ? ["production"] : ["production", "projects", "cad"];
+    const omitted = projects ? ["production"] : ["production", "projects", "cad", "slicer"];
     expect(Object.keys(map.imports).filter((key) => omitted.includes(key.split("/")[1] ?? ""))).toEqual([]);
   }
   await expectSelection();
@@ -64,6 +64,7 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
     await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
     expect((await page.request.get("/workspace/library", { maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/workspace/cad", { maxRedirects: 0 })).status()).toBe(404);
+    expect((await page.request.get("/workspace/slicer", { maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }
   expect(omittedRequests).toEqual([]);

@@ -136,6 +136,9 @@ passkey does not sign in again. The bundled build opens
 [Discover](https://prism3d.app/docs/projects/model-communities/) at `/workspace/discover` and
 [Library](https://prism3d.app/docs/projects/find-project/) at `/workspace/library`.
 The `/workspace` entry opens Library too. [CAD](https://prism3d.app/docs/cad/start-design/) is at `/workspace/cad`.
+[Slicer](https://prism3d.app/docs/slicer/open-model/) opens device files at `/workspace/slicer`
+in both releases. The [model worker](3mf-round-trip.md#opening-a-model-in-slicer) does not
+call the server slicing or Library APIs.
 
 The Projects page and API use `GET /api/session/profile`, which checks the caller's session independently of the workshop's **Require sign-in** switch. A valid session supplies the trusted profile header. Without one, page requests go to sign-in with a return address and API requests return 401. The optional Projects panel in an open workshop's Settings stays hidden for anonymous visitors. Filament API client management still requires workshop-wide sign-in. Upgrade `prism3d` and reload the proxy's Caddyfile together.
 

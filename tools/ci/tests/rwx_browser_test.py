@@ -173,6 +173,7 @@ class BrowserTasksTest(unittest.TestCase):
             "production": [["repo", "production", *host], standalone],
             "projects": [standalone, [*contracts, "--project=projects-*"]],
             "settings": [standalone, [*contracts, "--project=*-settings-stand-in"]],
+            "slicer": [standalone],
         }
         tasks = [task for task in browser_tasks(FULL) if str(task["key"]).startswith("browser-")]
         self.assertEqual(
@@ -192,7 +193,8 @@ class BrowserTasksTest(unittest.TestCase):
                         suites.append(invocation[7])
                         actual[index] = ["e2e", "", *invocation[8:]]
                 self.assertEqual(len(set(suites)), len(suites))
-                self.assertEqual(actual, [build, *expected[app]])
+                browsers = [["e2e", "", "bunx", "playwright", "install", "--with-deps", "firefox", "webkit"]]
+                self.assertEqual(actual, [*(browsers if app == "cad" else []), build, *expected[app]])
 
     def test_filament_browser_alone_includes_shared_inputs_settings_and_invoice_fixtures(self) -> None:
         _, task = browser_tasks(select(["e2e/apps/filament/invoice.browser.ts"], {}))

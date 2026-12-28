@@ -62,11 +62,32 @@ function serveAppBuilds(server: ViteDevServer, apps: ReturnType<typeof releaseAp
 }
 
 function localPublications(surface: AssetSurface, apps: ReturnType<typeof releaseApps>) {
-  return apps.flatMap((app) =>
+  const files = apps.flatMap((app) =>
     surface === app.surface && app.artifacts
       ? appFiles(app.artifacts).map(({ file, path }) => ({ fileName: `assets/${app.folder}${file}`, path }))
       : [],
   );
+  if (surface !== "/projects/assets/") return files;
+  return shareCadKernel(files);
+}
+
+// The two independent builds must agree before Workspace can point both workers at CAD's kernel.
+function shareCadKernel(files: readonly { fileName: string; path: string }[]) {
+  const kernel = (app: string) =>
+    files.find(
+      ({ fileName }) => fileName.startsWith(`assets/apps/${app}/assets/occt-wasm-`) && fileName.endsWith(".wasm"),
+    );
+  const cad = kernel("cad");
+  const slicer = kernel("slicer");
+  if (
+    !cad ||
+    !slicer ||
+    posix.basename(cad.fileName) !== posix.basename(slicer.fileName) ||
+    !readFileSync(cad.path).equals(readFileSync(slicer.path))
+  ) {
+    throw new Error("Workspace requires identical CAD and Slicer kernels");
+  }
+  return files.filter((file) => file !== slicer);
 }
 
 /** Assemble the selected release document and publish the assets served at its mount. */

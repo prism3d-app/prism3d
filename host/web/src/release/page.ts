@@ -41,6 +41,7 @@ const configurations: Readonly<Record<string, Configure>> = {
   "settings-page": configureSettings,
   "projects-page": (page, { product }) => page.toggleAttribute("standalone", product === "projects"),
   "cad-page": (page, { product }) => page.setAttribute("product", productNames[product]),
+  "slicer-page": (page) => page.setAttribute("kernel-base", appHref("/projects/assets/apps/cad/assets/")),
   "printers-workshop": (page, _, { searchParams }) => page.toggleAttribute("prusa-return", searchParams.has("prusa")),
   "printers-timelapses": (page, _, { searchParams }) => {
     if (searchParams.get("view") === "settings") page.setAttribute("view", "settings");

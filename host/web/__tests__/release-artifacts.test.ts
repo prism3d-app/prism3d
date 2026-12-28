@@ -87,6 +87,7 @@ test("Workshop and Filament use the owning publications; each document can load 
     "filament",
     "projects",
     "cad",
+    "slicer",
     "automations",
     "help",
     "settings",
@@ -114,6 +115,7 @@ test("Workshop and Filament use the owning publications; each document can load 
     ["filament", filament, "/filament/"],
     ["projects", projects, "/projects/"],
     ["cad", projects, "/projects/"],
+    ["slicer", projects, "/projects/"],
   ] as const) {
     expectOwnerAssets(document, app, mount);
   }
@@ -184,6 +186,7 @@ test("only workflow-enabled documents map the Print queue publication", async ()
     "filament",
     "projects",
     "cad",
+    "slicer",
     "production",
     "automations",
     "help",
@@ -221,10 +224,11 @@ test("the reduced Workshop and its Filament pages list only apps in the deployme
 test("standalone Projects publishes Workspace destinations without other workshop apps", async () => {
   const standalone = await readDocument("projects-standalone", "/projects/");
   const { manifest, importMap } = standalone;
-  expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "cad", "help", "settings"]);
+  expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "cad", "slicer", "help", "settings"]);
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/workspace/library",
     "/workspace/discover",
+    "/workspace/slicer",
     "/help",
     "/settings",
   ]);
@@ -245,12 +249,14 @@ test("standalone Projects publishes Workspace destinations without other worksho
     "@prism3d/cad/page",
     "@prism3d/cad/start",
     "@prism3d/cad/editor",
+    "@prism3d/slicer/page",
     "@prism3d/help/page",
     "@prism3d/help/panel",
     "@prism3d/settings/page",
   ]);
   expectOwnerAssets(standalone, "projects", "/projects/");
   expectOwnerAssets(standalone, "cad", "/projects/");
+  expectOwnerAssets(standalone, "slicer", "/projects/");
   expectOwnerAssets(standalone, "help", "/projects/");
   expectOwnerAssets(standalone, "settings", "/projects/");
 });

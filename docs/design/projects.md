@@ -23,10 +23,20 @@ bookmark grants neither guest access nor authority to print.
 | `/workspace/library/import` | Import a project |
 | `/workspace/library/projects/{id}` | The requested project, not the list |
 | `/workspace/cad` | CAD |
+| `/workspace/slicer` | Workspace → Slicer (desktop only) |
 | `/workspace/uploads` | Direct private uploads address, pending the Print queue move in #1289 |
 | `/workspace/uploads/{id}` | The requested print upload, only for the person who uploaded it |
 
-The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. CAD has no sidebar link until [#1306](https://github.com/prism3d-app/prism3d/issues/1306). Install Slicer before publishing its `/workspace/slicer` address. Do not treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
+The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. CAD has no sidebar link until [#1306](https://github.com/prism3d-app/prism3d/issues/1306). Slicer is installed with Projects. Do not treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
+
+Use the [Slicer opening card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=710-138)
+with the system file picker. Show [progress and Cancel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1390-12616)
+without an invented percentage. Use the [refusal variants](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1561-175)
+for unreadable files, STEP and CAD problems, unsupported types, worker failures and sliced files.
+Dismiss [warnings and notes](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1567-417)
+separately. Keep the warning marks on the affected parts.
+A [phone bookmark](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1564-1269)
+offers Library and Help, not the editor or a download for an unsaved device file.
 
 Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested destination after sign-in, even when the rest of the workshop is open. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
 

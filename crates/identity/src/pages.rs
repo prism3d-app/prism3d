@@ -10,6 +10,7 @@ enum Reason {
     Workspace,
     Library,
     Cad,
+    Slicer,
     Workshop,
 }
 
@@ -27,6 +28,7 @@ impl Reason {
             | "/workspace/library/import" => Self::Library,
             "/workspace/uploads" => Self::Workspace,
             "/workspace/cad" => Self::Cad,
+            "/workspace/slicer" => Self::Slicer,
             _ if detail(path, "/workspace/library/projects/") => Self::Library,
             _ if detail(path, "/workspace/uploads/") => Self::Workspace,
             _ => Self::Workshop,
@@ -44,6 +46,7 @@ impl Reason {
                 "Library requires sign-in, even when the rest of the workshop is open."
             }
             Self::Cad => "CAD requires sign-in, even when the rest of the workshop is open.",
+            Self::Slicer => "Slicer requires sign-in, even when the rest of the workshop is open.",
             Self::Workshop => "Sign in to the workshop.",
         }
     }
@@ -204,10 +207,14 @@ mod tests {
     }
 
     #[test]
-    fn names_cad() {
+    fn names_the_workspace_editors() {
         assert_eq!(
             Reason::of("/workspace/cad?from=bookmark", Product::Prism3D),
             Reason::Cad
+        );
+        assert_eq!(
+            Reason::of("/workspace/slicer?from=bookmark", Product::Prism3D),
+            Reason::Slicer
         );
     }
 
@@ -219,7 +226,7 @@ mod tests {
             "/library",
             "/workspace/cad/more",
             "/workspace/designs?add=clip",
-            "/workspace/slicer",
+            "/workspace/slicer/more",
             "/workspace/library/projects/",
             "/workspace/uploads/one/more",
         ] {

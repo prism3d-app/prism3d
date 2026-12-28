@@ -32,6 +32,7 @@ class BrowserApps(unittest.TestCase):
             ("projects", "apps/projects/web/src/elements/page/page.ts"),
             ("projects", "e2e/apps/projects/library.browser.ts"),
             ("settings", "apps/settings/web/src/elements/page/page.ts"),
+            ("slicer", "e2e/apps/slicer/file.browser.ts"),
         ):
             with self.subTest(path=path):
                 self.assertEqual(browser_apps([path], self.consumers), [owner])
@@ -63,7 +64,7 @@ class BrowserApps(unittest.TestCase):
         )
 
     def test_host_shared_and_unclassified_ports_select_all_app_lanes(self) -> None:
-        all_apps = ["cad", "filament", "help", "printers", "production", "projects", "settings"]
+        all_apps = ["cad", "filament", "help", "printers", "production", "projects", "settings", "slicer"]
         for path in (
             "host/web/src/main.ts",
             "host/web/release.config.ts",

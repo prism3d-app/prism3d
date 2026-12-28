@@ -70,8 +70,11 @@ test("a damaged design from Library can be downloaded as it is, and another one 
   await fromLibrary(page);
   await expect(page.getByRole("alert")).toContainText("Sensor case.cad can’t be opened.");
   const download = page.waitForEvent("download");
-  await page.getByRole("link", { name: "Download" }).click();
-  expect((await download).suggestedFilename()).toBe("Sensor case.cad");
+  const link = page.getByRole("link", { name: "Download" });
+  await expect(link).toHaveAttribute("download", "Sensor case.cad");
+  await link.click();
+  // WebKit on Linux saves it without the space.
+  expect((await download).suggestedFilename()).toMatch(/^Sensor[ _]case\.cad$/);
   await page.route(`**${original}`, (route) => route.fulfill({ body }));
   await page.getByRole("button", { name: "Choose another file" }).click();
   await chooseDesign(page);

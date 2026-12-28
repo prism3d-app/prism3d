@@ -27,7 +27,7 @@ test("expanded Workspace opens on hover or Space and dismisses without leaving t
     const group = target && document.getElementById(target);
     return group ? [...group.querySelectorAll("a")].map((anchor) => anchor.pathname) : null;
   });
-  expect(controlledLinks).toEqual(["/workspace/library", "/workspace/discover"]);
+  expect(controlledLinks).toEqual(["/workspace/library", "/workspace/discover", "/workspace/slicer"]);
   await expect(library).toHaveJSProperty("tagName", "A");
   await expect(library).toHaveAttribute("href", "/workspace/library");
   await expect(discover).toHaveJSProperty("tagName", "A");

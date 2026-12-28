@@ -13,7 +13,6 @@ PATHS = {
     "automations": "apps/automations/web",
     "host": "host/web",
     "shared": "shared/web",
-    "slicer": "apps/slicer/web",
 }
 
 

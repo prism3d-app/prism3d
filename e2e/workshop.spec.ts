@@ -153,6 +153,7 @@ test("a printer card remains usable when Filament cannot load and shows the spoo
     "filament",
     "projects",
     "cad",
+    "slicer",
     "production",
     "automations",
     "help",

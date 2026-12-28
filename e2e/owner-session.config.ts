@@ -46,8 +46,8 @@ export default async function setupOwner() {
     expect(session.status()).toBe(200);
     const access = await session.json();
     expect(access).toMatchObject({ role: "admin" });
-    // Every release with Projects has CAD, and every release with Filament has Automations.
-    const companions = { projects: ["cad"], filament: ["automations"], printers: [] };
+    // Every release with Projects has CAD and Slicer, and every release with Filament has Automations.
+    const companions = { projects: ["cad", "slicer"], filament: ["automations"], printers: [] };
     const installed = [owner, ...companions[owner], "help", "settings"];
     expect((await releaseManifest(page)).apps.map(({ id }) => id).sort()).toEqual(installed.sort());
     await verifyStores(page, owner, access.profile);

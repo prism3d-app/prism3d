@@ -111,7 +111,12 @@
       "name": "@prism3d/slicer",
       "dependencies": {
         "@prism3d/shared": "workspace:*",
+        "lit": "3.3.3",
         "occt-wasm": "catalog:",
+      },
+      "devDependencies": {
+        "@testing-library/dom": "10.4.2",
+        "vite": "8.4.5",
       },
     },
     "host/web": {

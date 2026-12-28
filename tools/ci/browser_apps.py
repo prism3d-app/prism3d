@@ -17,6 +17,7 @@ APP_PATHS = {
     "production": ("apps/production/",),
     "projects": ("apps/projects/",),
     "settings": ("apps/settings/",),
+    "slicer": ("apps/slicer/web/", "apps/slicer/help/"),
 }
 
 # The owner/reader pairs in docs/development/module-contracts.md. Selection

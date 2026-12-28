@@ -1,7 +1,8 @@
+import type { Project } from "../import/plates";
 import { type Model, type Refused, readModel } from "./read-model";
 
 export type ToWorker =
-  | { readonly type: "open"; readonly name: string; readonly file: Blob }
+  | { readonly type: "open"; readonly name: string; readonly file: Blob; readonly kernelBase?: string }
   | { readonly type: "items"; readonly id: number; readonly plate: number; readonly offset: number }
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
 
@@ -16,9 +17,11 @@ export interface Item {
   readonly index: number;
   readonly name: string | null;
   readonly printable: boolean;
+  readonly warning?: true;
 }
 
 export type Notice = Model["warnings"][number];
+export type Ready = Extract<Opened, { status: "ready" }>;
 export type Opened =
   | Refused
   | { readonly status: "failed" | "capacity" }
@@ -60,6 +63,32 @@ function summary(model: Model): Opened {
   return { status: "ready", format, plates, warnings: warnings.length };
 }
 
+function markedItems(model: Model) {
+  if (model.format === "step") return model.marked;
+  if (model.format === "3mf") return markedBuildItems(model.project);
+  return new Set(model.format === "stl" && model.warnings.length ? [0] : []);
+}
+
+function markedBuildItems({ source, warnings }: Project) {
+  // Paint lives on a mesh in a particular document, not necessarily the build object.
+  const paint = new Set<string>();
+  const modifiers = new Set<number>();
+  for (const row of warnings) {
+    if (row.kind === "paint") paint.add(`${row.path}:${row.object}`);
+    if (row.kind === "modifier" && row.object !== null) modifiers.add(row.object);
+  }
+  const marked = new Set<number>();
+  for (const item of source.items) {
+    if (
+      modifiers.has(item.id) ||
+      item.parts.some((part) => paint.has(`${source.paths.get(part.document)}:${part.id}`))
+    ) {
+      marked.add(item.index);
+    }
+  }
+  return marked;
+}
+
 function items(model: Model, name: string, plate: number, offset: number): Item[] {
   if (model.format === "3mf") {
     const { project } = model;
@@ -83,21 +112,26 @@ function items(model: Model, name: string, plate: number, offset: number): Item[
 
 /** A worker lives for exactly one file. Closing or replacing it terminates even a synchronous parser. */
 export class WorkerSide {
-  #opened: { name: string; model: Model } | undefined;
+  #opened: { name: string; model: Model; marked: ReadonlySet<number> } | undefined;
 
   constructor(private readonly send: (message: FromWorker) => void) {}
 
   async receive(message: ToWorker) {
     if (message.type === "open") {
-      const result = await readModel(message.name, message.file);
+      const result = await readModel(message.name, message.file, message.kernelBase);
       if (result.status !== "ready") return this.send({ type: "opened", result });
-      this.#opened = { name: message.name, model: result.model };
+      this.#opened = { name: message.name, model: result.model, marked: markedItems(result.model) };
       return this.send({ type: "opened", result: summary(result.model) });
     }
     if (!this.#opened) throw new Error("No model is open");
-    const { name, model } = this.#opened;
+    const { name, model, marked } = this.#opened;
     const { type, id, offset } = message;
-    if (type === "items") return this.send({ type, id, rows: items(model, name, message.plate, offset) });
+    if (type === "items") {
+      const rows = items(model, name, message.plate, offset).map(
+        (row): Item => (marked.has(row.index) ? { ...row, warning: true } : row),
+      );
+      return this.send({ type, id, rows });
+    }
     this.send({ type, id, rows: model.warnings.slice(offset, offset + PAGE).map(notice) });
   }
 }

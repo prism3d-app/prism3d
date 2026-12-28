@@ -50,6 +50,7 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
     "filament",
     "projects",
     "cad",
+    "slicer",
     "production",
     "automations",
     "help",
@@ -59,13 +60,16 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
-  await expect.poll(() => destinations(nav)).toEqual(["/workspace/library", "/workspace/discover"]);
+  await expect
+    .poll(() => destinations(nav))
+    .toEqual(["/workspace/library", "/workspace/discover", "/workspace/slicer"]);
 
   for (const [label, path, heading, group] of [
     ["All printers", "/", "Printers", "Printers"],
     ["My spools", "/filament/spools", "My spools", "Filament"],
     ["Library", "/workspace/library", "Library", "Workspace"],
     ["Discover", "/workspace/discover", "Library", "Workspace"],
+    ["Slicer", "/workspace/slicer", "Slicer", "Workspace"],
     ["Print queue", "/printers/queue", "Print queue", "Printers"],
     ["Help", "/help", "Help", null],
     ["Automations", "/automations", "Automations", null],
@@ -107,7 +111,7 @@ admitted("one failed Help publication leaves the other installed groups readable
   const main = page.getByRole("main");
   const filament = main.getByRole("region", { name: "Filament" });
   await expect(filament.getByRole("alert")).toBeVisible();
-  for (const name of ["General", "Printers", "Library", "Print queue", "Settings"]) {
+  for (const name of ["General", "Printers", "Library", "Slicer", "Print queue", "Settings"]) {
     await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
   }
   await filament.getByRole("button", { name: "Try again" }).click();

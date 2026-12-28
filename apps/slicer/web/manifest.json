@@ -1,0 +1,9 @@
+{
+  "id": "slicer",
+  "help": ["slicer.open-model"],
+  "routes": [{ "path": "/workspace/slicer", "element": "slicer-page" }],
+  "sidebar": [{ "path": "/workspace/slicer", "label": "Slicer", "group": "workspace", "desktopOnly": true }],
+  "settingsSections": [],
+  "elements": [{ "tag": "slicer-page" }],
+  "uses": []
+}

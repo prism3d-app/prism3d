@@ -147,9 +147,11 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.composed, ENGINES)
                 self.assertEqual(result.coverage, [f"{app}-web"])
 
-    def test_slicer_readers_have_their_own_web_tests_before_the_page_is_published(self) -> None:
+    def test_slicer_readers_ship_with_the_workspace_page(self) -> None:
         plan = self.plan("apps/slicer/web/src/import/plates.ts")
-        self.assertEqual(plan, Selection(web=frozenset({"slicer"}), checks=frozenset({"source"})))
+        self.assertEqual(plan.standalone, {"projects"})
+        self.assertEqual(plan.browser, {"slicer"})
+        self.assertTrue(plan.visual)
         self.assertEqual(plan.coverage, ["slicer-web"])
 
     def test_browser_cases_do_not_request_application_coverage(self) -> None:
@@ -326,7 +328,7 @@ class Changes(unittest.TestCase):
     def test_component_spec_and_budget_run_the_isolated_owners_not_a_visual_render(self) -> None:
         for path in ("shared/web/figma-components.json", "e2e/apps/figma/ratchet.txt"):
             plan = self.plan(path)
-            self.assertEqual(plan.browser, {"cad", "filament", "help", "printers", "projects", "settings"})
+            self.assertEqual(plan.browser, {"cad", "filament", "help", "printers", "projects", "settings", "slicer"})
             self.assertIn("components", plan.checks)
             self.assertFalse(plan.visual)
             self.assertEqual(plan.web, set())

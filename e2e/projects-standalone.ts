@@ -8,6 +8,7 @@ import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
 import { checkStandaloneTarget } from "./slice-target";
+import { openStep } from "./slicer-page";
 import { installStandIn, standInCad } from "./stand-in-app";
 
 const library = "/workspace/library";
@@ -20,7 +21,7 @@ async function openUploadHelp(page: Page) {
   await help.click();
   await expect(page).toHaveURL("/help");
   await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
-  await expect(page.getByRole("main").getByRole("region")).toHaveCount(4);
+  await expect(page.getByRole("main").getByRole("region")).toHaveCount(5);
   await expect(help).toHaveAttribute("aria-current", "page");
   const topics = page.getByRole("region", { name: "Library" }).getByRole("listitem");
   await topics.locator('a[href="/help/projects/import"]').click();
@@ -35,7 +36,7 @@ async function leaveDesignRunning(page: Page) {
   await page.goto(library);
   const same = samePage(page);
   const { sections } = await keepsRunning(page, "CAD");
-  expect(sections).toEqual(["Library", "Discover", "Help", "Settings"]);
+  expect(sections).toEqual(["Library", "Discover", "Slicer", "Help", "Settings"]);
   await expect(page).toHaveURL(standInCad);
   same();
   // The next document has the installed CAD again.
@@ -56,9 +57,7 @@ async function checkStorageHelp(page: Page) {
   await expect(more).toBeFocused();
 }
 
-test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
-  page,
-}) => {
+async function enterWorkspace(page: Page) {
   const code = process.env["PROJECTS_SETUP_CODE"];
   if (!code) throw new Error("Use the disposable Projects host fixture with its setup code.");
   const forged = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": "72224391-68ec-417c-9dd4-c94f3e47e646" };
@@ -66,7 +65,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   expect(forbidden.status()).toBe(401);
   await expectPrivateSlicer(page);
 
-  for (const path of ["/library", "/workspace/slicer", "/workspace/designs"]) {
+  for (const path of ["/library", "/workspace/slicer/more", "/workspace/designs"]) {
     expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
   }
 
@@ -84,10 +83,27 @@ test("standalone Projects uses verified identity, the release frame and its own 
 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
-  await expect.poll(() => destinations(nav)).toEqual([library, discover]);
-  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "cad", "help", "settings"]);
+  await expect.poll(() => destinations(nav)).toEqual([library, discover, "/workspace/slicer"]);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual([
+    "projects",
+    "cad",
+    "slicer",
+    "help",
+    "settings",
+  ]);
   expect((await page.request.get("/printers/queue", { maxRedirects: 0 })).status()).toBe(404);
+  return nav;
+}
+
+test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
+  page,
+}) => {
+  const nav = await enterWorkspace(page);
   const same = samePage(page);
+  await (await workspaceLink(nav, "Slicer")).click();
+  await expect(page).toHaveURL("/workspace/slicer");
+  await openStep(page);
+  await page.getByRole("button", { name: "Open…" }).click();
   await openUploadHelp(page);
   await (await workspaceLink(nav, "Library")).click();
   await page.getByRole("main").getByRole("link", { name: "Add to Library", exact: true }).click();
@@ -172,7 +188,7 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
       await route.fulfill(denied ? { status: 401 } : { json: { projects: [], storage_configured: true } });
     } else if (path === "/api/projects/discover/settings") {
       await route.fulfill({ json: { providers: [], credentials_available: true, communities: [] } });
-    } else if ([library, importPage, discover, cadPath].includes(path)) {
+    } else if ([library, importPage, discover, cadPath, "/workspace/slicer"].includes(path)) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: document });
     } else {
       await route.fulfill({ status: 404 });
@@ -184,7 +200,9 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
   await expect(empty).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Main" });
   const next = nav.getByRole("link", { name: "Discover", exact: true });
-  await expect.poll(() => destinations(nav)).toEqual([`${prefix}${library}`, `${prefix}${discover}`]);
+  await expect
+    .poll(() => destinations(nav))
+    .toEqual([`${prefix}${library}`, `${prefix}${discover}`, `${prefix}/workspace/slicer`]);
   await next.click();
   await expect(page).toHaveURL(`${prefix}${discover}`);
   await expect(next).toHaveAttribute("aria-current", "page");
@@ -202,7 +220,10 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
   await expect(empty).toBeVisible();
   await expect(page).toHaveURL(`${prefix}${library}`);
   await page.goto(`${prefix}${cadPath}`);
-  expect((await startBlankDesign(page)).startsWith(`${prefix}/projects/assets/apps/cad/`)).toBe(true);
+  const kernel = await startBlankDesign(page);
+  expect(kernel.startsWith(`${prefix}/projects/assets/apps/cad/`)).toBe(true);
+  await page.goto(`${prefix}/workspace/slicer`);
+  expect(await openStep(page)).toBe(kernel);
   await page.goto(`${prefix}${library}`);
   await expect(empty).toBeVisible();
   denied = true;
