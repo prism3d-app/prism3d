@@ -98,10 +98,12 @@ export function fit(camera: Camera, bounds: Bounds, [width, height]: Pair, inset
 }
 
 /** Model-independent projection; depth encloses the scene without changing its screen position. */
-export function projection(camera: Camera, [width, height]: Pair, bounds: Bounds | null) {
+export function projection(camera: Camera, [width, height]: Pair, bounds: Bounds | null, caps: Bounds | null = null) {
   const [right, up, toward] = axes(camera.angles);
   const { target, scale, offset } = camera;
-  const depth = bounds ? Math.max(...corners(bounds).map((p) => Math.abs(dot(toward, subtract(p, target))))) : 1;
+  const reach = (box: Bounds | null) =>
+    box ? Math.max(...corners(box).map((p) => Math.abs(dot(toward, subtract(p, target))))) : 0;
+  const depth = bounds || caps ? Math.max(reach(bounds), reach(caps)) : 1;
   const x = (2 * scale) / width;
   const y = (2 * scale) / height;
   const z = -0.99 / Math.max(depth, MIN_SPAN_MM);
