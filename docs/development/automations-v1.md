@@ -105,6 +105,72 @@ revocation exclusion. Do not use the local adapter for ingress or infer a
 background grant from the last observed role. Leave rule execution unavailable
 where that guarantee cannot be made.
 
+## Reading assignments and capture
+
+Use one [`Readings`](../../apps/automations/service/src/readings.rs) per
+registered domain. This adapter is for device assignments, not printer
+graph keys, a provider's channel list or the paired dryer journal.
+
+1. Give [`devices_v1::recovery::bind`](../../crates/contracts/src/host/devices_v1/recovery.rs)
+   the owning domain and its existing `BindingOwner` callback: Machines'
+   power assignments or Filament's `PlaceChannels`. Only register a domain
+   with a real, shared edit gate. Every change to resource visibility,
+   removal, connection, assignment, provider source or generation (including
+   Observations activation) must take its **write** side before changing
+   state and retain it through commit or rollback, even after cancellation.
+   An unrelated lock or SQL snapshot is not exclusion. If any mutation
+   can bypass the gate, leave that adapter unavailable.
+2. Bind the returned `HistoryAccess` to
+   [`capture::recovery`](../../observations/service/src/capture/recovery.rs)
+   on the installation's **one** shared standalone `Recorder`. Supply that
+   port, the registered bindings and grant, the gate and independently
+   verified Observations `History` to `Readings::new`. Never create another
+   sampler for rules. The producer owner must already have registered the
+   exact open assignment and `Rule::required_capture(id)` on that series.
+   Graph-only registrations and detector requirements for a different rule
+   do not qualify. Neither enabling nor replay edits capture settings.
+3. In `Access::admin`, bind `Readings::admin` to the current `AdminHold`
+   only for that request. Delegate the reading part of `Admin::input` to
+   it. Check historical reference visibility and destination permissions
+   separately. In `Access::execution`, pass the original `RunHold` to
+   `Readings::execution`. Never cache an interactive adapter or a grant
+   issued during a read. Keep the resulting `Input` intact in `Execution`.
+
+Under the Host hold the adapter tries the domain gate without waiting,
+then verifies the exact current assignment for the caller. It releases
+the short domain SQL lock **before** consulting Observations. A fresh
+`Recovery` proof authorizes the binding-visible tail and another authorizes
+the page. The reader holds the recorder mutex through disclosure, commit
+or delivery and settlement. Interactive reads refuse contention instead
+of waiting on a Settings edit that may need Host. Background reads queue
+within the worker's read budget. This also serializes producer writes
+behind the attempt; never call back into the recorder from delivery.
+Before activation prove bounded producer progress under stalled delivery,
+including publication under Host, source or domain fences. Do not wait
+on the recorder while holding a fence needed by delivery or settlement.
+If an input acknowledgement is lost, the [standalone producer](observations-capture-v1.md#durable-selection)
+retries the original receipt. Until then replay reports `Unavailable`;
+a read cannot settle a producer write.
+
+The checkpoint pins an opaque capture window in addition to the scope,
+installation, timeline and position. Restarting Automations alone or
+editing unrelated policy preserves it. Re-registering even the same
+series replaces it: the new sampler cannot prove that an earlier window
+didn't skip readings. A checkpoint without that proof stops only its
+reading rule. `CaptureDisabled` and `Insufficient` explain the current
+policy; interruption, an expired checkpoint (`ReplayError::Expired`)
+or lost continuity become `Gap`. A fresh revision needs a verified
+boundary; it cannot bridge an earlier durable coverage gap. `Missing`
+denotes a changed or absent assignment or dependency, `Revoked` a
+permission refusal, and only `Unavailable` permits automatic retry.
+
+Run `MACHINES_TEST_ENGINE=sqlite cargo test --locked -p prism3d --test automation_readings`
+and repeat with `MACHINES_TEST_ENGINE=postgres`. The
+[reading test](../../crates/prism3d/tests/automation_readings.rs) uses real
+local Host authorization, Filament assignments, Observations and Automations,
+with fixture edit exclusion, custody, synthetic readings and fake delivery.
+It does not register installed writers or enable a provider.
+
 ## Execution and recovery
 
 Subscribe before starting `run`. The release owns its future and a coalescing
@@ -226,8 +292,7 @@ use fixture grants, feeds and delivery receipts. The
 connects the real local Host and rule owner with fake jobs and delivery.
 The [job test](../../crates/prism3d/tests/automation_jobs.rs) uses the
 Machines feed and fake delivery. Still needed: the scoped
-[Filament](https://github.com/prism3d-app/prism3d/issues/1274) feed,
-[binding, capture and replay access](https://github.com/prism3d-app/prism3d/issues/1275),
+[Filament](https://github.com/prism3d-app/prism3d/issues/1274) feed
 and [runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
 delivery and the corresponding receipt adapter. The editor, deletion flow and any draft

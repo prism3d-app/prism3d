@@ -39,6 +39,60 @@ pub(super) fn watts(seconds: u64) -> Trigger {
 }
 
 #[tokio::test]
+async fn a_checkpoint_without_capture_continuity_stops_only_that_reading_rule() {
+    use sqlx::ConnectOptions;
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        owner
+            .save(&site.admin, FIRST, None, rule(watts(0)))
+            .await
+            .unwrap();
+        owner
+            .save(&site.admin, SECOND, None, rule(JOB))
+            .await
+            .unwrap();
+        drop(owner);
+        match &site.db {
+            Db::Sqlite(path) => {
+                let mut db = sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(path)
+                    .connect()
+                    .await
+                    .unwrap();
+                sqlx::query("update automation_rules set document=json_remove(document,'$.checkpoint.stream.Measurements.window') where id=$1")
+                    .bind(FIRST.0).execute(&mut db).await.unwrap();
+            }
+            Db::Postgres(db) => {
+                sqlx::query("update automation_rules set document=(document::jsonb #- '{checkpoint,stream,Measurements,window}')::text where id=$1")
+                    .bind(FIRST.0).execute(&db.pool).await.unwrap();
+            }
+        }
+        let job = event(42, Evidence::Job(Outcome::Finished));
+        site.job(job);
+        site.sample(1, Some(73.)).await;
+        let again = site.open().await;
+        assert_eq!(
+            again.preview(&site.admin, FIRST).await,
+            Err(Problem::Gap.into())
+        );
+        again.reconcile().await.unwrap();
+        let rules = again.list(&site.admin).await.unwrap();
+        assert_eq!(rules.len(), 2);
+        assert_eq!(
+            rules.iter().find(|s| s.id == FIRST).unwrap().problem,
+            Some(Problem::Gap)
+        );
+        assert_eq!(
+            site.mails()
+                .iter()
+                .map(|(_, fact)| *fact)
+                .collect::<Vec<_>>(),
+            [job]
+        );
+    }
+}
+
+#[tokio::test]
 async fn sustained_power_restarts_at_committed_evidence_and_never_uses_the_graph() {
     for site in Workshop::both().await {
         let owner = site.open().await;

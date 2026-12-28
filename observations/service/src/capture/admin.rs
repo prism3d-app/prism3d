@@ -222,18 +222,7 @@ impl Recorder {
         } else {
             Vec::new()
         };
-        // Don't serve an old in-memory configuration as editable when this
-        // owner has lost the journal or another recorder advanced its fence.
-        let saved = self.store.policy().await.map_err(|cause| {
-            tracing::warn!(%cause, "could not verify capture settings");
-            PolicyError::Unavailable
-        })?;
-        if saved.epoch != self.epoch
-            || saved.configuration != capture.settings.configuration
-            || saved.archives != capture.archives
-        {
-            return Err(PolicyError::Unavailable);
-        }
+        self.verify_policy().await?;
         let channels = capture
             .streams
             .iter()
@@ -251,6 +240,22 @@ impl Recorder {
             channels,
             impacts,
         })
+    }
+
+    // Never trust the sampler after losing its journal or another recorder
+    // advancing the epoch, even if the resulting schedules look identical.
+    pub(super) async fn verify_policy(&self) -> Result<(), PolicyError> {
+        let saved = self.store.policy().await.map_err(|cause| {
+            tracing::warn!(%cause, "could not verify capture settings");
+            PolicyError::Unavailable
+        })?;
+        if saved.epoch != self.epoch
+            || saved.configuration != self.capture.settings.configuration
+            || saved.archives != self.capture.archives
+        {
+            return Err(PolicyError::Unavailable);
+        }
+        Ok(())
     }
 
     pub(crate) async fn save(

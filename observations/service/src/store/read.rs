@@ -267,23 +267,12 @@ impl Store {
         })
     }
 
-    pub(crate) async fn replay(
+    async fn detector_rows(
         &self,
         scope: BindingScope,
-        after: Option<Cursor>,
-        limit: NonZeroU32,
-    ) -> Result<ReplayPage, ReplayError> {
-        let mut window = ReplayWindow {
-            scope,
-            history: Uuid::from(self.history.installation).into(),
-            timeline: Uuid::from(self.history.timeline).into(),
-            floor: 0,
-            tail: u64::MAX,
-        };
-        let start = window.resume_after(after)?;
-        if start > i64::MAX.unsigned_abs() {
-            return Err(ReplayError::Ahead);
-        }
+        offset: u64,
+        limit: u64,
+    ) -> Result<(ReplayWindow, Vec<Record>), ReplayError> {
         let (tail, floor, rows) = self
             .page::<Record>(
                 super::totals(scope.series),
@@ -291,7 +280,7 @@ impl Store {
                     .and_where(Expr::col("detector").eq(true))
                     .take(),
                 &EVIDENCE,
-                (start, limit.get().into()),
+                (offset, limit),
                 Some(scope),
             )
             .await
@@ -300,8 +289,48 @@ impl Store {
                 Failure::Database(_) => unavailable(error).into(),
             })?
             .ok_or(ReplayError::Gap)?;
+        let mut window = self.window(scope);
         window.tail = tail.unsigned_abs();
         window.floor = floor.unsigned_abs();
+        Ok((window, rows))
+    }
+
+    fn window(&self, scope: BindingScope) -> ReplayWindow {
+        ReplayWindow {
+            scope,
+            history: Uuid::from(self.history.installation).into(),
+            timeline: Uuid::from(self.history.timeline).into(),
+            floor: 0,
+            tail: u64::MAX,
+        }
+    }
+
+    // Never walk retained evidence to enable a rule. Use the very same
+    // checked, binding-visible totals as replay without returning any rows.
+    pub(crate) async fn detector_tail(&self, scope: BindingScope) -> Result<Cursor, ReplayError> {
+        let (window, _) = self.detector_rows(scope, 0, 0).await?;
+        let tail = Cursor {
+            version: VERSION,
+            history: window.history,
+            timeline: window.timeline,
+            position: window.tail,
+            scope,
+        };
+        window.resume_after(Some(tail))?;
+        Ok(tail)
+    }
+
+    pub(crate) async fn replay(
+        &self,
+        scope: BindingScope,
+        after: Option<Cursor>,
+        limit: NonZeroU32,
+    ) -> Result<ReplayPage, ReplayError> {
+        let start = self.window(scope).resume_after(after)?;
+        if start > i64::MAX.unsigned_abs() {
+            return Err(ReplayError::Ahead);
+        }
+        let (window, rows) = self.detector_rows(scope, start, limit.get().into()).await?;
         window.resume_after(after)?;
         let mut inputs = Vec::with_capacity(rows.len());
         for (position, row) in (start + 1..).zip(rows) {

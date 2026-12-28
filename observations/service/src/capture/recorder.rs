@@ -146,20 +146,26 @@ impl Recorder {
         self
     }
 
-    /// Printer sessions share one recorder. Finish an interrupted commit
-    /// before the next printer, an edit or retirement uses its epoch.
+    /// Finish an interrupted commit before advancing the live sampler.
     pub(crate) async fn recover(&mut self) -> Result<Recovered, WriteError> {
         let Some(pending) = self.pending else {
             return Ok(Recovered::Unchanged);
         };
         let binding = match pending {
             Pending::Control => None,
-            Pending::Receipt(input) => self.capture.streams.get(&input.series).and_then(|stream| {
-                match stream.consumers.as_ref() {
-                    [only] if only.scope.contains(input.observed_at) => Some(only.scope.into()),
-                    _ => None,
-                }
-            }),
+            // One receipt feeds all bindings on this stream. Verify the
+            // registration of a consumer that admitted it, not a reader.
+            Pending::Receipt(input) => self
+                .capture
+                .streams
+                .get(&input.series)
+                .and_then(|stream| {
+                    stream
+                        .consumers
+                        .iter()
+                        .find(|c| c.scope.contains(input.observed_at))
+                })
+                .map(|consumer| consumer.scope.into()),
         };
         let result = match self.store.recover(self.epoch, pending, binding).await? {
             Recovery::RolledBack => Recovered::Unchanged,
@@ -342,8 +348,9 @@ impl Recorder {
         Ok(())
     }
 
-    /// Admit one normalized input under the registered window. After an
-    /// uncertain commit, reload on epoch conflict and retry the original ID.
+    /// Admit one normalized input under the registered window. Retry an
+    /// uncertain receipt with the original grant, ID and evidence before
+    /// submitting another reading. Reload and rebind on divergent state.
     ///
     /// # Errors
     /// Refuses wrong authority, stale sources, conflicting evidence and
@@ -353,6 +360,13 @@ impl Recorder {
         grant: &ProducerGrant,
         input: Observation,
     ) -> Result<Receipt, WriteError> {
+        if let Some(Pending::Receipt(original)) = self.pending {
+            self.capture.authorized_stream(grant, input)?;
+            original.check_retry(input)?;
+            if matches!(self.recover().await?, Recovered::Rebind) {
+                return Err(WriteError::Conflict);
+            }
+        }
         self.record(grant, input).await.map(|(receipt, _)| receipt)
     }
 

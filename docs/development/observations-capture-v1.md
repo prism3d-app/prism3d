@@ -118,9 +118,13 @@ series before replacing its source.
 - The database checks the recorder's epoch in the same transaction as each
   control change or durable input. Only after success does the recorder
   install its proposed state. A stale recorder cannot overwrite newer
-  decisions. For a direct recorder, reload after an uncertain commit and
-  epoch conflict, verify bindings again and reconcile the original input ID
-  rather than minting a replacement. The epoch is not a restore witness.
+  decisions. After an uncertain `submit`, the standalone producer must
+  retry the original grant, ID and evidence before other work. Only a
+  confirmed matching receipt at the next epoch advances the existing
+  sampler; a rollback permits the original append. A conflicting retry
+  cannot consume that pending decision. Reload and rebind after a lost
+  control commit or divergent epoch, never transplant a detector window.
+  The epoch is not a restore witness.
 - The printer adapter keeps one pending operation across the commit await.
   Before another poll, retirement or policy operation, it locks and reloads
   the durable policy. An unchanged epoch leaves the sampler untouched.
