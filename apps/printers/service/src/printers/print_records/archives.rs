@@ -15,7 +15,7 @@ use prism3d_contracts::{
         printer_v1::Reply,
     },
 };
-use sea_query::{Expr, ExprTrait, Query};
+use sea_query::{Expr, ExprTrait, Func, Query, SelectStatement};
 use uuid::Uuid;
 
 use super::{Opening, print_facts};
@@ -23,6 +23,8 @@ use crate::{
     database::{Pool, Transaction, query_tx},
     printers::history::bindings,
 };
+
+pub(in crate::printers) mod selection;
 
 /// A committed opening and one unambiguous channel, not a qualification.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,7 +37,8 @@ pub struct PrintAttempt {
 }
 
 /// The end observed by Machines, independent of archive eligibility.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum PrintOutcome {
     Succeeded,
     Failed,
@@ -132,13 +135,7 @@ impl PrintArchives {
 
     async fn lookup(&self, filter: Expr, key: &str) -> sqlx::Result<Option<Facts>> {
         let mut tx = self.pool.read().await?;
-        let statement = print_facts()
-            .columns(["started_at", "ended_at"])
-            .and_where(filter)
-            .and_where(Expr::col("printer_id").equals("observed_printer_id"))
-            .and_where(Expr::col("observed_binding").is_not_null())
-            .and_where(Expr::col("recording_threshold").is_not_null())
-            .take();
+        let statement = attempts().and_where(filter).take();
         // Both job ID and open job per printer have owner uniqueness constraints.
         let row: Option<Job> = query_tx!(&mut tx, statement, query_as_with, fetch_optional)?;
         let facts = match row {
@@ -148,6 +145,15 @@ impl PrintArchives {
         tx.commit().await?;
         Ok(facts)
     }
+}
+
+fn attempts() -> SelectStatement {
+    print_facts()
+        .columns(["started_at", "ended_at"])
+        .and_where(Expr::col("printer_id").equals("observed_printer_id"))
+        .and_where(Expr::col("observed_binding").is_not_null())
+        .and_where(Expr::col("recording_threshold").is_not_null())
+        .take()
 }
 
 #[derive(sqlx::FromRow)]
@@ -165,7 +171,41 @@ enum Facts {
     Closed(TerminalPrint),
 }
 
+struct Evidence {
+    threshold: RecordingThreshold,
+    record: Option<RecordedPrint>,
+    end: Option<(TimeRange, PrintOutcome)>,
+}
+
+#[derive(sqlx::FromRow)]
+struct Event {
+    job_id: Uuid,
+    kind: String,
+    at: DateTime<Utc>,
+    reports: i64,
+}
+
+fn lifecycle() -> SelectStatement {
+    // At most four rows per job, even with many contradictory reports.
+    // The timestamp is usable only for a single report of that kind.
+    Query::select()
+        .columns(["job_id", "kind"])
+        .expr_as(Func::min(Expr::col("occurred_at")), "at")
+        .expr_as(Expr::col("job_id").count(), "reports")
+        .from("job_events")
+        .and_where(Expr::col("kind").is_in(["started", "finished", "failed", "stopped"]))
+        .group_by_columns(["job_id", "kind"])
+        .take()
+}
+
 impl Job {
+    async fn evidence(&self, tx: &mut Transaction<'_>) -> sqlx::Result<Option<Evidence>> {
+        let events = lifecycle()
+            .and_where(Expr::col("job_id").eq(self.opening.id))
+            .take();
+        self.verify(query_tx!(tx, events, query_as_with, fetch_all)?)
+    }
+
     async fn resolve(self, tx: &mut Transaction<'_>, key: &str) -> sqlx::Result<Option<Facts>> {
         let opening = &self.opening;
         let binding = bindings::resolve(
@@ -178,90 +218,92 @@ impl Job {
         let Some(binding) = binding.filter(|scope| scope.contains(self.started_at)) else {
             return Ok(None);
         };
+        let Some(evidence) = self.evidence(tx).await? else {
+            return Ok(None);
+        };
         let attempt = PrintAttempt {
             job: opening.id.into(),
             target: opening.target(),
-            threshold: opening.threshold()?,
+            threshold: evidence.threshold,
             started_at: self.started_at,
             binding,
         };
-        self.events(tx, attempt).await
+        Ok(Some(match evidence.end {
+            None => Facts::Active(attempt),
+            Some((range, outcome)) => {
+                if !binding.covers(range) {
+                    return Ok(None);
+                }
+                Facts::Closed(TerminalPrint {
+                    attempt,
+                    ended_at: range.end(),
+                    outcome,
+                    record: evidence.record,
+                })
+            }
+        }))
     }
 
-    async fn events(
-        &self,
-        tx: &mut Transaction<'_>,
-        attempt: PrintAttempt,
-    ) -> sqlx::Result<Option<Facts>> {
-        let events = Query::select()
-            .columns(["kind", "occurred_at"])
-            .from("job_events")
-            .and_where(Expr::col("job_id").eq(self.opening.id))
-            .and_where(Expr::col("kind").is_in(["started", "finished", "failed", "stopped"]))
-            .limit(3)
-            .take();
+    fn verify(&self, mut rows: Vec<Event>) -> sqlx::Result<Option<Evidence>> {
         // There must be one opening and at most one reported end. Never
         // resolve contradictory reports by sorting or picking a winner.
-        let mut rows: Vec<(String, DateTime<Utc>)> =
-            query_tx!(tx, events, query_as_with, fetch_all)?;
         let Some(start) = rows
             .iter()
-            .position(|(kind, at)| kind == "started" && *at == self.started_at)
+            .position(|e| e.kind == "started" && e.at == self.started_at && e.reports == 1)
         else {
             return Ok(None);
         };
         rows.swap_remove(start);
-        let Some(ended_at) = self.ended_at else {
-            return Ok(rows.is_empty().then_some(Facts::Active(attempt)));
-        };
-        let outcome = match rows.as_slice() {
-            // A disappeared or replaced job closes without a terminal report.
-            [] => PrintOutcome::Interrupted,
-            [(kind, at)] if *at == ended_at => match kind.as_str() {
-                "finished" => PrintOutcome::Succeeded,
-                "failed" => PrintOutcome::Failed,
-                "stopped" => PrintOutcome::Interrupted,
-                _ => return Ok(None),
-            },
+        let end = match self.ended_at {
+            None if rows.is_empty() => None,
+            Some(at) => {
+                let Some(range) = TimeRange::new(self.started_at, at) else {
+                    return Ok(None);
+                };
+                let Some(outcome) = outcome(&rows, at) else {
+                    return Ok(None);
+                };
+                Some((range, outcome))
+            }
             _ => return Ok(None),
         };
-        Ok(self
-            .terminal(attempt, ended_at, outcome)?
-            .map(Facts::Closed))
-    }
-
-    fn terminal(
-        &self,
-        attempt: PrintAttempt,
-        ended_at: DateTime<Utc>,
-        outcome: PrintOutcome,
-    ) -> sqlx::Result<Option<TerminalPrint>> {
-        let Some(range) = TimeRange::new(attempt.started_at, ended_at) else {
-            return Ok(None);
-        };
-        if !attempt.binding.covers(range) {
-            return Ok(None);
-        }
         let record = match (self.print_position, self.recorded_at) {
             (None, None) => None,
-            (Some(1..), Some(at)) if at >= range.start() => Some(self.opening.record(at)?),
+            (Some(1..), Some(at)) if at >= self.started_at => Some(self.opening.record(at)?),
             _ => return Ok(None),
         };
         // A late matching native report may establish flow after close.
         // Acceptance and completion qualify in the opening/closing commit.
-        let consistent = match attempt.threshold {
-            RecordingThreshold::Acceptance => self.recorded_at == Some(range.start()),
+        let threshold = self.opening.threshold()?;
+        let consistent = match threshold {
+            RecordingThreshold::Acceptance => self.recorded_at == Some(self.started_at),
             RecordingThreshold::FirstFlow => true,
             RecordingThreshold::Completion => {
-                self.recorded_at == (outcome == PrintOutcome::Succeeded).then_some(ended_at)
+                self.recorded_at
+                    == end
+                        .filter(|(_, result)| *result == PrintOutcome::Succeeded)
+                        .map(|(range, _)| range.end())
             }
         };
-        Ok(consistent.then_some(TerminalPrint {
-            attempt,
-            ended_at,
-            outcome,
+        Ok(consistent.then_some(Evidence {
+            threshold,
             record,
+            end,
         }))
+    }
+}
+
+fn outcome(events: &[Event], ended_at: DateTime<Utc>) -> Option<PrintOutcome> {
+    match events {
+        // A disappeared or replaced job closes without a terminal report.
+        [] => Some(PrintOutcome::Interrupted),
+        [event] if event.at == ended_at && event.reports == 1 => match event.kind.as_str() {
+            "finished" => Some(PrintOutcome::Succeeded),
+            "failed" => Some(PrintOutcome::Failed),
+            "stopped" => Some(PrintOutcome::Interrupted),
+            _ => None,
+        },
+        _ => None,
     }
 }
 

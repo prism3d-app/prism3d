@@ -140,7 +140,7 @@ impl Runtime {
             None if cfg!(feature = "power-fixture") => crate::home_assistant::routes(),
             None => Router::new(),
         };
-        printers::routes()
+        printers::routes(&self.0.sessions)
             .merge(printers::job_alerts::routes())
             .merge(power)
             .route_layer(middleware::from_fn_with_state(

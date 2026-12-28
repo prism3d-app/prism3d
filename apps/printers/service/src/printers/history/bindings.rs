@@ -17,6 +17,7 @@ use crate::{
 };
 
 mod display;
+pub(in crate::printers) mod print;
 #[cfg(test)]
 mod tests;
 pub use display::capture_names;
