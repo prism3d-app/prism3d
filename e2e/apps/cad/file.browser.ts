@@ -1,10 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Design } from "../../../apps/cad/web/src/design/design";
 import { writePackage } from "../../../apps/cad/web/src/package/package";
+import { userSession } from "../session";
 
-test.beforeEach(async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
-});
+test.beforeEach(({ page }) => userSession(page));
 
 const wall = { id: "p_wall", name: "wall", kind: "length", value: "2 mm", note: "" } as const;
 const sized: Design = { units: "mm", parameters: [wall], steps: [], bodies: [] };

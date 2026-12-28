@@ -1,6 +1,7 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
+import { signIn } from "../sign-in/session";
 import { RequestFailure } from "./requests";
 
 let nextId = 0;
@@ -34,8 +35,6 @@ export function sameSession(current: SectionContext | undefined, previous: Secti
 export function signInAgain(document: Document, settings: SectionContext, error: Error | null) {
   // In ingress the runtime reports the denial to the host, which owns re-verification.
   if (!settings.ingressPath && error instanceof RequestFailure && error.status === 401) {
-    const { pathname, search, hash } = settings.returnUrl;
-    const next = pathname === "/settings" ? `/settings${search}${hash}` : "/settings";
-    document.defaultView?.location.assign(`/login?next=${encodeURIComponent(next)}`);
+    signIn(document, settings);
   }
 }

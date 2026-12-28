@@ -18,8 +18,8 @@ use prism3d_contracts::{
     host::{
         configuration_v1::bind_source_configuration,
         identity_v1::{
-            Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
-            IdentityError, ProfileId, bind_caller_audience,
+            Action, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity, IdentityError,
+            ProfileId, bind_caller_audience,
         },
     },
     machines::{
@@ -121,7 +121,7 @@ async fn issue_fixture_caller(
 
 struct FixtureAuthority(CallerAudience);
 
-type Check<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Check<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl FixtureAuthority {
     fn access(&self, caller: &Caller) -> Result<Access, IdentityError> {
@@ -130,32 +130,25 @@ impl FixtureAuthority {
                 profile: *profile,
                 version: 0,
             },
-            ForwardedIdentity::Member(profile) => Access::Member {
+            ForwardedIdentity::User(profile) => Access::User {
                 profile: *profile,
                 version: 0,
                 printer_ids: None,
             },
-            ForwardedIdentity::Guest => Access::Guest,
         })
     }
 
     fn placement(&self, caller: &Caller, action: Action) -> Result<Access, IdentityError> {
-        match (self.access(caller)?, action) {
-            (
-                access @ (Access::Admin { .. } | Access::Member { .. }),
-                Action::MaintainInventory | Action::Assign { .. },
-            ) => Ok(access),
+        match action {
+            Action::MaintainInventory | Action::Assign { .. } => self.access(caller),
             _ => Err(IdentityError::Forbidden),
         }
     }
 }
 
-fn profile(access: Access) -> Admission {
+fn profile(access: Access) -> ProfileId {
     match access {
-        Access::Admin { profile, .. } | Access::Member { profile, .. } => {
-            Admission::Profile(profile.into())
-        }
-        Access::Guest => Admission::Guest,
+        Access::Admin { profile, .. } | Access::User { profile, .. } => profile.into(),
     }
 }
 

@@ -47,7 +47,7 @@ export class SaveState {
     input: Input,
     done: () => void,
   ) {
-    if (this.blocked || runtime.session?.access.role === "guest") return;
+    if (this.blocked || !runtime.session) return;
     const mine = this.generation;
     const access = runtime.session;
     const current = () => this.host.isConnected && mine === this.generation && access === runtime.session;

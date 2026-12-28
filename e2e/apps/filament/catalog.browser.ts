@@ -192,24 +192,16 @@ test("saving from a catalog color opens the spool and its code finds it in both 
   await expect(owned.getByRole("link", { name: "Charcoal Black" })).toHaveAttribute("href", "/filament/spools/K7Q2M");
 });
 
-test("a guest can read a catalog color but must sign in at its add-spool address", async ({ context, page }) => {
-  await fixture(
-    context,
-    {
-      [`GET /api${color}`]: json(charcoalPage),
-      "GET /api/filament/spools": json(emptyStock),
-    },
-    { role: "guest" },
-  );
+test("a User can open the add-spool address for the catalog color", async ({ context, page }) => {
+  await fixture(context, {
+    [`GET /api${color}`]: json(charcoalPage),
+    "GET /api/filament/spools": json(emptyStock),
+    "GET /api/filament/places": json(emptyPlaces),
+  });
   await page.goto(color);
   await expect(page.getByRole("heading", { level: 1, name: "Charcoal Black" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Add a spool", exact: true })).toHaveCount(0);
-
   const add = "/filament/spools/new?filament=polymaker-polyterra-pla&color=polyterra-black";
+  await expect(page.getByRole("link", { name: "Add a spool", exact: true })).toHaveAttribute("href", add);
   await page.goto(add);
-  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
-    "href",
-    `/login?${new URLSearchParams({ next: add })}`,
-  );
-  await expect(page.getByRole("button", { name: "Save", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Save", exact: true })).toBeVisible();
 });

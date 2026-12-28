@@ -1,12 +1,12 @@
 import { type BrowserRuntime, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
-import { html, LitElement } from "lit";
+import { html, LitElement, nothing } from "lit";
 import { getFilament } from "../../data/catalog";
 import { type FileKind, MAX_INVOICE_BYTES, readInvoice } from "../../data/invoice";
 import { focusArrival } from "../../data/location";
 import { getPlaces, type Places } from "../../data/places";
 import { keys, readValue, resource } from "../../data/query";
 import { SignedOut } from "../../data/request";
-import { capabilities } from "../../host";
+import { capabilities, watchSession } from "../../host";
 import { noProviders } from "../../invoice/providers";
 import { type IntakeStep, oversized, type Review, readWithModels, unsent } from "../../invoice/reading";
 import { type Choices, choices } from "../../settings/invoice";
@@ -63,7 +63,7 @@ class FilamentInvoice extends LitElement {
   }
 
   protected override willUpdate() {
-    const runtime = runtimeFor(this.ownerDocument);
+    const runtime = watchSession(this);
     const replaced = this.runtime !== runtime || this.session !== runtime.session;
     if (replaced) {
       this.reset();
@@ -105,6 +105,7 @@ class FilamentInvoice extends LitElement {
   }
 
   protected override render() {
+    if (!this.session) return nothing;
     const data = this.reviewData();
     const title = this.step.kind === "review" ? this.step.flow.title(data) : intakeTitle(this.step);
     return html`<header class="filament-invoice-header" ?data-unsaved=${unsaved(this.step)}><h1 class="filament-invoice-heading" tabindex="-1">${title}</h1></header>

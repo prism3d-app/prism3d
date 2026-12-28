@@ -323,6 +323,7 @@ async fn recovering_the_approved_selection_clears_the_block_without_bypassing_ag
             .api
             .project_request(reqwest::Method::PUT, id, &path)
             .header("X-Prism3D-Profile", peer.to_string())
+            .header("X-Prism3D-Role", "user")
             .json(&body)
             .send()
             .await

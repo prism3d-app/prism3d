@@ -70,7 +70,9 @@ impl Inbox {
         let url = self.api.endpoint.replace("/library", "/inbox");
         let mut request = self.api.client.get(url).query(&[("name", name)]);
         if let Some(id) = profile {
-            request = request.header("X-Prism3D-Profile", id.to_string());
+            request = request
+                .header("X-Prism3D-Profile", id.to_string())
+                .header("X-Prism3D-Role", "user");
         }
         response_json(request.send().await.unwrap(), status).await
     }

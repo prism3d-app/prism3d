@@ -9,11 +9,11 @@ import {
   enter,
   error,
   local,
-  member,
   mount,
   prusa,
   status,
   submit,
+  user,
 } from "./fixture";
 
 afterEach(cleanEditorFixtures);
@@ -169,7 +169,7 @@ test("permission loss drops a draft and a late save cannot close a replacement e
   enter(view, "Printer name", "Draft");
   await submit(view, "Save changes");
   await waitFor(() => expect(view.sent(edit)).toHaveLength(1));
-  view.runtime.setSession(member);
+  view.runtime.setSession(user);
   await error(view, "admin_required");
   pending.resolve(status(204));
   await view.control.updateComplete;

@@ -65,7 +65,7 @@ The cut surface shows solid material, with holes left open. Turn on **See-throug
 
 ## Save a new design
 
-1. Choose **Save**. You need a member or admin profile.
+1. Choose **Save**.
 2. Name the design. This also becomes its filename.
 3. Choose **Existing project** and a project you can edit, or **New project** and name it.
 4. Confirm. A new project isn't created before that.

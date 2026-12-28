@@ -50,8 +50,7 @@ const enginesPath = "discover/searxng";
 export const discoverSettings: Resource<DiscoverSettings> = {
   owner: projectsOwner,
   key: ["discover", "settings"],
-  async read({ request, session }) {
-    if (session.access.role === "guest") throw new DiscoverError(401);
+  async read({ request }) {
     const response = await request(settingsPath);
     requireSuccess(response);
     const settings: DiscoverSettings | null = await response.json();

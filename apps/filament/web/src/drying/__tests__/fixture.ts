@@ -171,15 +171,14 @@ type Route = Reply | ((request: Request) => Reply | Promise<Reply>);
 export const json = (body: unknown, status = 200): Reply => ({ body, status });
 export const status = (code: number): Reply => ({ status: code });
 
-function sessionFor(role: "member" | "guest" | "admin"): AccessSession {
+function sessionFor(role: "user" | "admin"): AccessSession {
   const next = ++epoch;
   const profile = { profile: "fixture", version: 1 };
-  if (role === "member") return { epoch: next, access: { ...profile, role, printer_ids: null } };
-  if (role === "admin") return { epoch: next, access: { ...profile, role } };
-  return { epoch: next, access: { role } };
+  if (role === "user") return { epoch: next, access: { ...profile, role, printer_ids: null } };
+  return { epoch: next, access: { ...profile, role } };
 }
 
-function browser(role: "member" | "guest" | "admin") {
+function browser(role: "user" | "admin") {
   // Use a new session in the shared document runtime and substitute only HTTP/SSE.
   document.body.replaceChildren();
   const api = fakeApi({
@@ -221,8 +220,8 @@ function browser(role: "member" | "guest" | "admin") {
   };
 }
 
-export function openDryer(data: Partial<Dryer> = {}, role: "member" | "guest" | "admin" = "member") {
-  const fixture = browser(role);
+export function openDryer(data: Partial<Dryer> = {}) {
+  const fixture = browser("user");
   fixture.routes.set(`GET ${AUTOMATIC}`, json({ ...dryer, ...data }));
   const shown = document.createElement("filament-dryer-sessions");
   shown.code = DRYER;
@@ -241,8 +240,8 @@ export function openManage(data: Partial<Dryer> = {}) {
   return { ...fixture, shown };
 }
 
-export function openHistory(data: Partial<Spool> = {}, options: { narrow?: boolean; role?: "member" | "guest" } = {}) {
-  const fixture = browser(options.role ?? "member");
+export function openHistory(data: Partial<Spool> = {}, options: { narrow?: boolean } = {}) {
+  const fixture = browser("user");
   fixture.routes.set(`GET ${SPOOL}`, json({ ...spool, ...data }));
   const shown = document.createElement("filament-drying-history");
   shown.code = CODE;

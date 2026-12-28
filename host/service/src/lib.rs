@@ -12,7 +12,6 @@ use prism3d_home_assistant::place_sensors::PlaceSensors;
 use prism3d_identity::ingress::{Ingress, VerifiedUser};
 use sqlx::PgPool;
 use sqlx::migrate::Migrator;
-use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub mod admission;
@@ -111,7 +110,7 @@ where
     S: Clone + Send + Sync + 'static,
 {
     Router::new()
-        .route("/automations", get(pages::automations))
+        .route("/automations", get(pages::admin_page))
         .with_state(host)
 }
 
@@ -179,7 +178,11 @@ where
         || (Router::new(), None),
         |(profile, fallback)| (profile.pages(&host, web_root), Some(fallback)),
     );
-    pages::routes(host.clone(), printer_fallback)
+    let mut host = host;
+    host.login_index = std::fs::read_to_string(web_root.join("login.html"))
+        .ok()
+        .map(Into::into);
+    pages::routes(host.clone(), printer_fallback, web_root)
         .merge(help_documents(admission::admitted_document(
             host.clone(),
             prism3d_identity::sign_in::Target::Inventory,
@@ -193,6 +196,9 @@ where
             header::HeaderValue::from_static("private, no-store"),
         ))
         .route("/health", get(|| async { "ok" }))
-        .nest_service("/assets", ServeDir::new(web_root.join("assets")))
+        .nest(
+            "/assets",
+            admission::assets(host.clone(), &web_root.join("assets")),
+        )
         .merge(sign_in_routes(host).with_state(()))
 }

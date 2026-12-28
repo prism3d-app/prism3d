@@ -4,17 +4,11 @@ create table login_attempts (
     expires_at timestamptz not null
 );
 
-create table sign_in_policy (
-    id boolean primary key default true check (id),
-    required boolean not null default false
-);
-insert into sign_in_policy default values;
-
 create table profiles (
     id uuid primary key,
     name text not null check (length(btrim(name)) between 1 and 60),
     created_at timestamptz not null default now(),
-    workshop_role text not null default 'member' check (workshop_role in ('member', 'admin')),
+    workshop_role text not null default 'user' check (workshop_role in ('user', 'admin')),
     -- An opaque list of Machines IDs. NULL means all, an empty list means none.
     printer_ids uuid[],
     suspended boolean not null default false,
@@ -44,13 +38,6 @@ create table passkeys (
 );
 create index passkeys_profile on passkeys (profile_id);
 
-create table workshop_admin_bootstrap (
-    singleton boolean primary key default true check (singleton),
-    roster uuid[] not null,
-    nominee uuid,
-    check (nominee is null or nominee = any(roster))
-);
-
 create table join_codes (
     id uuid primary key,
     code_hash text not null unique,
@@ -69,6 +56,7 @@ create table join_codes (
         (created_by is null and for_profile is null and expires_at is not null))
 );
 create unique index one_personal_recovery on join_codes (for_profile) where kind = 'recovery';
+create unique index single_setup on join_codes (kind) where kind = 'setup';
 create unique index single_admin_recovery on join_codes (kind) where kind = 'admin_recovery';
 
 -- Issuer authority is checked at redemption, not only at invitation time.

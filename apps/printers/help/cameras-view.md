@@ -3,7 +3,7 @@ id: printers.cameras-view
 title: Manage live camera feeds
 ---
 
-Open **Settings → Printers → Cameras view**. Members and Admins can change playback for their own profile. The choices do not change a camera’s configuration or anyone else’s view.
+Open **Settings → Printers → Cameras view** to change playback for your own profile. The choices do not change a camera’s configuration or anyone else’s view.
 
 ## Choose how many feeds play
 

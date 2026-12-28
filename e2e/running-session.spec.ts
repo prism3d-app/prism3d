@@ -95,7 +95,7 @@ test("another profile starts without the previous one's session", async ({ page 
   const closed = worker.waitForEvent("close");
   const reloaded = page.waitForEvent("load");
   await page.route("**/api/session/permissions", (route) =>
-    route.fulfill({ json: { role: "member", profile: "another-profile", version: 1, printer_ids: null } }),
+    route.fulfill({ json: { role: "user", profile: "another-profile", version: 1, printer_ids: null } }),
   );
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await Promise.all([closed, reloaded]);

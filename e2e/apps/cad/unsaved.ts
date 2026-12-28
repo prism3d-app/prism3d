@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import type * as Open from "../../../apps/cad/web/src/open/open-design";
 import type { SavedDesign } from "../../../apps/cad/web/src/open/saved-design";
+import { userSession } from "../session";
 
 export const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
 export const files = {
@@ -10,9 +11,7 @@ export const files = {
 };
 
 export async function signIn(page: Page, profile: string, address = "/workspace/cad") {
-  await page.route("**/api/session/permissions", (route) =>
-    route.fulfill({ json: { role: "member", profile, version: 1, printer_ids: null } }),
-  );
+  await userSession(page, profile);
   await page.goto(address);
   await expect(page.getByRole("button", { name: "Blank design" })).toBeVisible();
 }

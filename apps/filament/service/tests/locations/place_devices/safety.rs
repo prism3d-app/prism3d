@@ -41,7 +41,7 @@ async fn a_relink_even_to_the_same_meter_starts_a_new_interval_and_invalidates_t
     );
     let second = next.from.timestamp() + 1;
     core.time.store(second, Ordering::SeqCst);
-    let read = || restarted.current(&w.member, dryer(), role);
+    let read = || restarted.current(&w.user, dryer(), role);
     assert_eq!(read().await, Ok(PlaceReading::Waiting));
     core.peer
         .change(|peer| peer.states[0]["last_reported"] = json!(at(second)));
@@ -69,7 +69,7 @@ async fn rotating_a_credential_invalidates_discovery_and_samples_not_the_assignm
         sqlx::query("update home_assistant_connection set revision=$1,access_token='rotated'")
             .bind(Uuid::from_u128(70))
     );
-    let read = || core.devices.current(&w.guest, dryer(), role);
+    let read = || core.devices.current(&w.user, dryer(), role);
     assert_eq!(read().await, Err(DeviceError::SourceChanged));
     core.peer.change(|peer| peer.token = "rotated");
     core.adapter.provider().refresh().await.unwrap();
@@ -124,7 +124,7 @@ async fn a_new_generation_cannot_mix_meters_or_reuse_a_sample_and_enabled_pairs_
     );
     power.event(Event::ReplaceGeneration).await;
     assert_eq!(
-        devices.current(&w.guest, dryer(), Capability::Power).await,
+        devices.current(&w.user, dryer(), Capability::Power).await,
         Err(DeviceError::SourceChanged)
     );
     let mut replacement = BindingEdit {
@@ -175,7 +175,7 @@ async fn a_dormant_assignment_can_be_detached_without_its_replaced_provider() {
     meter.0.lock().unwrap().configured = false;
     assert_eq!(devices.discover(&w.admin).await, Ok(None));
     assert_eq!(
-        devices.current(&w.member, dryer(), Capability::Power).await,
+        devices.current(&w.user, dryer(), Capability::Power).await,
         Err(DeviceError::SourceChanged)
     );
     let (grant, access) = bind_source_bindings();
@@ -199,7 +199,7 @@ async fn a_dormant_assignment_can_be_detached_without_its_replaced_provider() {
     assert_eq!(change.closed.unwrap().key(), row.key());
     assert_eq!(probe().await, Ok(BindingPresence::Clear));
     assert_eq!(
-        devices.current(&w.member, dryer(), Capability::Power).await,
+        devices.current(&w.user, dryer(), Capability::Power).await,
         Ok(PlaceReading::Unbound)
     );
 }

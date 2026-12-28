@@ -1,4 +1,4 @@
-use prism3d_contracts::host::identity_v1::{Action, Admission, Caller, Identity, IdentityError};
+use prism3d_contracts::host::identity_v1::{Action, Caller, Identity, IdentityError};
 use prism3d_contracts::storage::objects_v1::{LocationId, StorageError};
 
 use super::{LocalRegistry, Location, LocationRevision, RegistryError};
@@ -15,6 +15,8 @@ pub struct Admin<'a> {
 /// A refused or unconfirmed admin operation, without backend or binding details.
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum AdminError {
+    #[error("the caller is not admitted")]
+    NotAdmitted,
     #[error("storage administration is forbidden")]
     Forbidden,
     #[error("cannot verify storage administration or reach the location")]
@@ -102,10 +104,9 @@ impl Admin<'_> {
     /// Success is a point-in-time decision, not a lease through I/O or commit.
     pub(super) async fn authorize(&self, caller: &Caller) -> Result<(), AdminError> {
         match self.identity.authorize(caller, Action::Administer).await {
-            Ok(Admission::Profile(_)) => Ok(()),
-            Ok(Admission::Guest) | Err(IdentityError::NotAdmitted | IdentityError::Forbidden) => {
-                Err(AdminError::Forbidden)
-            }
+            Ok(_) => Ok(()),
+            Err(IdentityError::NotAdmitted) => Err(AdminError::NotAdmitted),
+            Err(IdentityError::Forbidden) => Err(AdminError::Forbidden),
             Err(IdentityError::Unavailable) => Err(AdminError::Unavailable),
         }
     }

@@ -2,7 +2,7 @@ import { once } from "node:events";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { builtFixture } from "./printers-bare-assets";
 
-export type Role = "guest" | "admin";
+export type Role = "user" | "admin";
 
 const model = {
   id: "snapmaker-u1",
@@ -65,7 +65,8 @@ class WorkshopApi {
   }
 
   private permissions() {
-    return this.role === "guest" ? { role: this.role } : { role: this.role, profile: "local-fixture", version: 1 };
+    const profile = { profile: "local-fixture", version: 1 };
+    return this.role === "user" ? { ...profile, role: this.role, printer_ids: [] } : { ...profile, role: this.role };
   }
 
   private stream(response: ServerResponse) {

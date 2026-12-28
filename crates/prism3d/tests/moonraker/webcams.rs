@@ -68,8 +68,8 @@ async fn listed_without_secrets(app: &App) {
 
 #[tokio::test]
 async fn the_printer_list_never_shows_a_webcams_address_the_printers_key_or_a_cameras_secrets() {
-    let (db, app) = common::serve_with_database().await;
-    let guest = anonymous::serve(&db).await;
+    let (_db, app) = common::serve_with_database().await;
+    let user = common::as_user(&app).await;
     let address = serve(json!([front(), top()]), Arc::default()).await;
     let mut body = snapmaker(&address);
     body["camera_source"] = json!("custom");
@@ -88,7 +88,7 @@ async fn the_printer_list_never_shows_a_webcams_address_the_printers_key_or_a_ca
         assert_eq!(choose(&app, id, &address, source).await, 204, "{source}");
         assert_eq!(printer(&app).await["camera"]["shown"], shown, "{source}");
         listed_without_secrets(&app).await;
-        listed_without_secrets(&guest).await;
+        listed_without_secrets(&user).await;
     }
 }
 
@@ -108,7 +108,7 @@ async fn choose(app: &App, id: Uuid, address: &str, source: &str) -> StatusCode 
 
 #[tokio::test]
 async fn automatic_is_lazy_and_relay_never_forwards_the_key_or_follows_redirects() {
-    let (db, app) = common::serve_with_database().await;
+    let (_db, app) = common::serve_with_database().await;
     let opens = Arc::new(AtomicUsize::new(0));
     let mut off = top();
     off["uid"] = json!("off");
@@ -129,12 +129,12 @@ async fn automatic_is_lazy_and_relay_never_forwards_the_key_or_follows_redirects
     assert_eq!(orientation["rotation"], 90);
     assert_eq!(orientation["aspect_ratio"], "4:3");
     assert_eq!(orientation["flip_horizontal"], true);
-    let guest = anonymous::serve(&db).await;
-    let guest_view = printer(&guest).await;
-    assert!(guest_view.get("camera_choices").is_none());
-    assert_eq!(guest_view["camera"]["shown"], "");
-    assert_eq!(guest_view["camera"]["orientation"], *orientation);
-    let photo = snapshot(&app, id).await;
+    let user = common::as_user(&app).await;
+    let shared = printer(&user).await;
+    assert!(shared.get("camera_choices").is_none());
+    assert_eq!(shared["camera"]["shown"], "");
+    assert_eq!(shared["camera"]["orientation"], *orientation);
+    let photo = snapshot(&user, id).await;
     assert_eq!(photo.status(), 200);
     assert_eq!(&photo.bytes().await.unwrap()[..], b"\xff\xd8test\xff\xd9");
     for refused in ["uid:off", "uid:unknown", "uid:../unsafe", "custom"] {

@@ -354,8 +354,8 @@ async fn only_admins_can_choose_current_enabled_destinations_and_replace_the_lat
     let url = format!("{base}/api/printers/job-alerts");
     let client = reqwest::Client::new();
     let put = |body: &Value| client.put(&url).json(body).send();
-    assert_eq!(client.get(&url).send().await.unwrap().status(), 401);
-    assert_eq!(put(&json!({})).await.unwrap().status(), 401);
+    assert_eq!(client.get(&url).send().await.unwrap().status(), 403);
+    assert_eq!(put(&json!({})).await.unwrap().status(), 403);
     identity.admin.store(true, Ordering::SeqCst);
     let reply = client.get(&url).send().await.unwrap();
     assert_eq!(reply.headers()["cache-control"], "private, no-store");

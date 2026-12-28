@@ -12,7 +12,7 @@ const THIRD: Uuid = Uuid::from_u128(3);
 const MACHINE: Uuid = Uuid::from_u128(4);
 
 #[tokio::test]
-async fn people_show_provider_names_in_link_order_and_no_phantom_provider() {
+async fn provider_names_are_in_link_order_and_private_even_from_other_admins() {
     let database = HostDatabase::start().await;
     save_profile(&database.pool, FIRST, None).await;
     save_profile(&database.pool, SECOND, None).await;
@@ -31,7 +31,11 @@ async fn people_show_provider_names_in_link_order_and_no_phantom_provider() {
     )
     .await;
 
-    let people = visible_people(&database.pool, None, true).await.unwrap();
+    let roster = visible_people(&database.pool, SECOND, true).await.unwrap();
+    assert_eq!(roster.len(), 2);
+    assert!(roster.iter().all(|person| person.sign_ins.0.is_empty()));
+
+    let people = visible_people(&database.pool, FIRST, true).await.unwrap();
     let names: Vec<_> = people
         .into_iter()
         .map(|person| (person.id, person.sign_ins.0))
@@ -52,7 +56,7 @@ async fn people_keep_all_no_and_explicit_printer_scopes_distinct() {
     save_profile(&database.pool, SECOND, Some(Vec::new())).await;
     save_profile(&database.pool, THIRD, Some(vec![MACHINE])).await;
 
-    let people = visible_people(&database.pool, None, true).await.unwrap();
+    let people = visible_people(&database.pool, SECOND, true).await.unwrap();
     let scopes: Vec<_> = people
         .into_iter()
         .map(|person| (person.id, person.printer_ids.map(|ids| ids.0)))

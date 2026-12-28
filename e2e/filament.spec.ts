@@ -3,9 +3,9 @@ import { openCatalogSpoolForm, saveCatalogSpool } from "./filament-inventory";
 import { receiptPhoto } from "./invoice-files";
 import { required } from "./required";
 import { groupLink } from "./shell-navigation";
-import { signIn } from "./sign-in";
+import { expectLogin, signIn } from "./sign-in";
 
-// The proxy forwards /api/filament/ only when prism3d lets the caller in (ADR 0015).
+// The mounted app verifies the current Host session (ADR 0015).
 test("the Filament proxy admits a workshop session and refuses a signed-out visitor", async ({
   page,
   playwright,
@@ -22,6 +22,20 @@ test("the Filament proxy admits a workshop session and refuses a signed-out visi
     expect((await stranger.get("/api/filament/catalog")).status()).toBe(401);
   } finally {
     await stranger.dispose();
+  }
+});
+
+test("both a catalog color and its add-spool address require sign-in before any inventory is shown", async ({
+  page,
+}) => {
+  for (const path of [
+    "/filament/catalog/colors/polyterra-black",
+    "/filament/spools/new?filament=polymaker-polyterra-pla&color=polyterra-black",
+  ]) {
+    await expectLogin(page, path);
+    await expect(page.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Save" })).toHaveCount(0);
   }
 });
 
@@ -43,8 +57,8 @@ test("opening the filament app signed out goes through sign-in and back", async 
     const visit = await stranger.newPage();
     const search = "/filament/catalog?q=bambu+basic&material=PLA";
     const answer = await visit.request.get(search, { maxRedirects: 0 });
-    expect(answer.status()).toBe(302);
-    expect(answer.headers()["location"]).toBe(`/login/return${search}`);
+    expect(answer.status()).toBe(303);
+    expect(answer.headers()["location"]).toBe(`/login?next=${encodeURIComponent(search)}`);
     await visit.goto(search);
     await visit.getByRole("link", { name: "Continue with Sandbox" }).click();
     await expect(visit).toHaveURL(search);

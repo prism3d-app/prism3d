@@ -62,9 +62,8 @@ async fn it_migrates_into_its_own_history_and_then_answers_through_the_proxied_p
     assert_eq!(response.text().await.expect("body"), "ok");
 
     // With no catalog it still starts, and its catalog is empty.
-    let overview: serde_json::Value = reqwest::Client::new()
+    let overview: serde_json::Value = crate::support::workshop_client("user")
         .get(format!("http://{address}/api/filament/catalog"))
-        .header("x-prism3d-role", "guest")
         .send()
         .await
         .expect("request")
@@ -129,11 +128,7 @@ async fn standalone_starts_a_real_sqlite_file_without_an_owner_database_url() {
     let response = reqwest::get(format!("http://{address}/api/filament/places"))
         .await
         .unwrap();
-    assert_eq!(response.status(), 200);
-    assert_eq!(
-        response.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({"places": [], "not_placed": []})
-    );
+    assert_eq!(response.status(), 401);
     server.abort();
     let metadata = tokio::fs::metadata(&path).await.unwrap();
     assert!(metadata.is_file());
@@ -379,17 +374,23 @@ async fn standalone_starts_with_separate_empty_inventory_and_host_databases() {
         .expect("start");
     let address = listener.local_addr().unwrap();
     tokio::spawn(filament_service::serve(listener, router));
-    let response = reqwest::Client::new()
-        .get(format!("http://{address}/api/filament/places"))
-        .header("x-prism3d-role", "guest")
-        .send()
-        .await
-        .expect("places");
-    assert_eq!(response.status(), 200);
-    assert_eq!(
-        response.json::<serde_json::Value>().await.unwrap(),
-        serde_json::json!({ "places": [], "not_placed": [] })
-    );
+    let forged = crate::support::workshop_client("admin");
+    for surface in [
+        "places",
+        "events",
+        "clients",
+        "spools",
+        "catalog",
+        "labels/spools/K7Q2M.png",
+    ] {
+        let response = forged
+            .get(format!("http://{address}/api/filament/{surface}"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401, "{surface}");
+        assert!(!response.headers().contains_key("location"));
+    }
     for table in [
         "printers",
         "printer_positions",

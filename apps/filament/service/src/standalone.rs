@@ -1,5 +1,4 @@
-//! In the bundle Caddy asks Prism3D for an admission decision. The standalone
-//! release mounts the common Host locally. Select the gate with each route
+//! The standalone release mounts the common Host locally. Select the gate with each route
 //! group, never from a client-supplied URL prefix or a query parameter.
 
 use std::path::PathBuf;
@@ -30,7 +29,8 @@ pub async fn host(
     storage_path: impl Fn(&str) -> Option<PathBuf>,
 ) -> Result<LocalHost, StartError> {
     let web_index = crate::web::standalone_index(&settings.web_root).await?;
-    let host = prepare_local(
+    let login_index = crate::web::login_index(&settings.web_root).await?;
+    let mut host = prepare_local(
         config,
         pool,
         Product::Filament,
@@ -38,6 +38,7 @@ pub async fn host(
         web_index,
     )
     .await?;
+    host.identity.login_index = login_index;
     if let Some(code) = host.setup_code {
         tracing::warn!("No one has signed in yet. Setup code: {code}");
     }
@@ -59,8 +60,8 @@ pub async fn host(
         mount,
     ));
     Ok(LocalHost {
+        settings: admission::private_routes(host.identity.clone(), routes),
         identity: host.identity,
-        settings: routes,
     })
 }
 
@@ -85,7 +86,6 @@ pub fn routes(
     local: LocalHost,
     private: Router<AppState>,
     clients: Router<AppState>,
-    public: Router<AppState>,
     state: AppState,
 ) -> Router<AppState> {
     let host = local.identity;
@@ -98,10 +98,9 @@ pub fn routes(
     )
     .merge(admission::admit_routes(
         host.clone(),
-        Target::Clients,
+        Target::FilamentClients,
         clients.layer(authority),
     ))
-    .merge(admission::public_api_routes(host.clone(), public))
     .merge(admission::admit_documents(host.clone(), pages))
     .merge(help_documents(admission::admitted_document(
         host.clone(),
@@ -113,8 +112,7 @@ pub fn routes(
     )
     .merge(automations_document(host.clone()))
     .route("/", get(|| async { Redirect::to("/filament") }))
-    // Host settings authenticate even in open mode. The inventory gate
-    // would strip the cookie or admit a read-only Guest.
+    // Host settings authenticate with the original session cookie.
     .merge(local.settings.with_state(()))
     .merge(sign_in_routes(host).with_state(()))
 }

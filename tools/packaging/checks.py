@@ -41,6 +41,43 @@ def require(label: str, problems: Sequence[Problem]) -> None:
         raise ToolError("\n".join(lines))
 
 
+class IngressRule(Enum):
+    STATUS = "unexpected ingress status"
+
+
+STATUS = ("-o", "/dev/null", "-w", "%{http_code}")
+FORGED = ("-H", "X-Prism3D-Role: admin", "-H", "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
+
+
+def check_http(subject: str, actual: str, expected: int) -> list[Problem]:
+    found = Findings()
+    found.expect(IngressRule.STATUS, actual == str(expected), f"{subject}: HTTP {actual}, expected {expected}")
+    return found.problems
+
+
+def verify_ingress(label: str, proxy: Callable[..., str], *, workshop: bool, workflow: bool) -> None:
+    """Only the public proxy receives forged headers. Never retry a write."""
+    login = proxy("/login", *STATUS, "--retry", "6", "--retry-connrefused")
+    require(label, check_http("/login", login, 200))
+    places = "/api/filament/places"
+    write = ("-H", "Content-Type: application/json", "-d", '{"kind":"dryer","name":"Denied write"}')
+    reads = {"/api/session/profile": 401, places: 401}
+    if workshop:
+        # Caddy authenticates Projects and Slicer before selecting the installed profile.
+        reads["/api/printers"] = 401
+        reads["/api/projects/library"] = 401
+        reads["/api/projects/storage/settings"] = 401
+        reads["/api/slicer"] = 401
+        reads["/api/production/queue"] = 401 if workflow else 404
+    for headers in ((), FORGED):
+        caller = "forged identity" if headers else "signed out"
+        for path, expected in reads.items():
+            actual = proxy(path, *STATUS, *headers)
+            require(label, check_http(f"GET {path} ({caller})", actual, expected))
+        actual = proxy(places, *STATUS, *write, *headers)
+        require(label, check_http(f"POST {places} ({caller})", actual, 401))
+
+
 def at(data: object, *path: str | int) -> object:
     """Follow keys and indexes into parsed JSON. A missing step is None, as in jq."""
     for step in path:

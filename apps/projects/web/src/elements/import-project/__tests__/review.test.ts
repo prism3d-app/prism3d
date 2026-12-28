@@ -149,12 +149,14 @@ test("an unavailable location permits review but does not authorize another dest
   expect(api.sent("POST", grouped)).toEqual([]);
 });
 
-test("an expired import offers the exact local return, but never local sign-in beneath Supervisor", async () => {
+test("an expired import keeps the local query without a fragment, but never local sign-in beneath Supervisor", async () => {
   const path = "/workspace/library/import?source=listing#download";
   const local = projectsFixture({ [`GET ${library}`]: { status: 401 } }, { path });
   const shown = local.mount("projects-import-project", element);
   const link = await screen.findByRole("link", { name: "Sign in" });
-  expect(new URL(link.getAttribute("href") ?? "", location.origin).searchParams.get("next")).toBe(path);
+  expect(new URL(link.getAttribute("href") ?? "", location.origin).searchParams.get("next")).toBe(
+    "/workspace/library/import?source=listing",
+  );
   shown.remove();
   const ingressPath = "/api/hassio_ingress/fixture";
   const ingress = projectsFixture({ [`GET ${ingressPath}${library}`]: { status: 401 } }, { path, ingressPath });

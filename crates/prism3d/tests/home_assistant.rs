@@ -611,13 +611,9 @@ fn discovery_source_id(discovery: &Value) -> Uuid {
 }
 
 #[tokio::test]
-async fn discovery_and_connection_settings_require_a_session_when_sign_in_is_enabled() {
+async fn discovery_readings_and_connection_settings_require_a_session() {
     let db = common::database().await;
     let app = anonymous::serve(&db).await;
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
     for path in [SETTINGS, &format!("{SETTINGS}/devices"), POWER, READINGS] {
         let response = common::client()
             .get(format!("{}{path}", app.url))

@@ -39,7 +39,7 @@ export function personRow(row: PersonRow) {
 }
 
 function personSummary({ person, own, admin, standalone }: PersonRow) {
-  const role = person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "Member";
+  const role = person.suspended ? "Suspended" : person.workshop_role === "admin" ? "Admin" : "User";
   return html`
     <div>
       <p class="provider-name">${person.name}${own ? html`<span class="settings-page-people-you"> · You</span>` : nothing}
@@ -104,7 +104,7 @@ export function heading(admin: boolean, standalone: boolean | undefined) {
   return html`<header class="section-head settings-page-card-head">
     <div class="settings-page-heading-row"><h2 class="settings-page-card-title" id="settings-people-heading">${admin ? "People" : "My devices"}</h2>
       <span class="settings-page-scope">${admin ? "Workshop" : "Your profile"}</span></div>
-    <p>${admin ? "Invite Members and manage access. Only a profile’s owner can manage its sign-in methods." : personal}</p>
+    <p>${admin ? "Invite Users and manage access. Only a profile’s owner can manage its sign-in methods." : personal}</p>
     ${learnMore(settingsHelp.people)}
   </header>`;
 }

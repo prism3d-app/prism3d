@@ -80,7 +80,7 @@ async fn link(service: &Service, discovery: &Value) -> (String, Value) {
 
 #[tokio::test]
 async fn climate_readings_refuse_empty_or_unbounded_selections_before_provider_io() {
-    let (service, _) = local::with_member().await;
+    let (service, _) = local::with_user().await;
     let sensors = Sensors::default();
     connect(&service, sensors.clone()).await;
     sensors.online.store(false, Ordering::SeqCst);
@@ -98,9 +98,9 @@ async fn climate_readings_refuse_empty_or_unbounded_selections_before_provider_i
 
 #[tokio::test]
 async fn optional_manual_connection_protects_secrets_and_only_returns_current_bound_readings() {
-    let (service, person) = local::with_member().await;
-    let guest = Client::new();
-    let member = person.client(0);
+    let (service, person) = local::with_user().await;
+    let signed_out = Client::new();
+    let user = person.client(0);
     assert_eq!(
         service.get(SETTINGS).await,
         json!({"url":null,"token_saved":false})
@@ -108,7 +108,7 @@ async fn optional_manual_connection_protects_secrets_and_only_returns_current_bo
     let sensors = Sensors::default();
     let discovery = connect(&service, sensors.clone()).await;
     let (path, _) = link(&service, &discovery).await;
-    for (client, status) in [(&guest, 401), (&member, 403)] {
+    for (client, status) in [(&signed_out, 401), (&user, 403)] {
         for endpoint in [SETTINGS, DEVICES] {
             assert_eq!(
                 client
@@ -123,25 +123,24 @@ async fn optional_manual_connection_protects_secrets_and_only_returns_current_bo
         let request = client
             .put(service.url(&path))
             .json(&sensors::binding(&discovery));
-        assert_eq!(request.send().await.unwrap().status(), 403);
-        let readings = client
-            .post(service.url(READINGS))
-            .json(&sensors::request())
-            .send()
-            .await
-            .unwrap();
-        sensors::check(&readings.json().await.unwrap());
-        let denied = client
-            .post(service.url(READINGS))
-            .json(&json!({"entities":["sensor.hidden"]}));
-        assert_eq!(denied.send().await.unwrap().status(), 403);
+        assert_eq!(request.send().await.unwrap().status(), status);
     }
+    let readings = user
+        .post(service.url(READINGS))
+        .json(&sensors::request())
+        .send()
+        .await
+        .unwrap();
+    sensors::check(&readings.json().await.unwrap());
+    let denied = user
+        .post(service.url(READINGS))
+        .json(&json!({"entities":["sensor.hidden"]}));
+    assert_eq!(denied.send().await.unwrap().status(), 403);
     sensors.online.store(false, Ordering::SeqCst);
     assert_eq!(service.post(READINGS, sensors::request()).await.0, 503);
     assert_eq!(service.fetch("/api/filament/places").await.status(), 200);
-    local::set_required(&service, true).await;
     assert_eq!(
-        guest
+        signed_out
             .post(service.url(READINGS))
             .json(&sensors::request())
             .send()
@@ -154,8 +153,8 @@ async fn optional_manual_connection_protects_secrets_and_only_returns_current_bo
 
 #[tokio::test]
 async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() {
-    let (service, person) = local::with_member().await;
-    let member = person.client(0);
+    let (service, person) = local::with_user().await;
+    let user = person.client(0);
     let sensors = Sensors::default();
     let discovery = connect(&service, sensors.clone()).await;
     let (path, link) = link(&service, &discovery).await;
@@ -181,8 +180,7 @@ async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() 
         409
     );
     assert_eq!(
-        member
-            .post(service.url(READINGS))
+        user.post(service.url(READINGS))
             .json(&sensors::request())
             .send()
             .await
@@ -194,7 +192,7 @@ async fn switching_sources_discards_a_pending_discovery_and_all_prior_samples() 
 
 #[tokio::test]
 async fn a_dryer_gets_updates_without_an_open_browser_and_forgets_removed_bindings() {
-    let (service, _) = local::with_member().await;
+    let (service, _) = local::with_user().await;
     let sensors = Sensors::default();
     let discovery = connect(&service, sensors.clone()).await;
     let (path, link) = link(&service, &discovery).await;

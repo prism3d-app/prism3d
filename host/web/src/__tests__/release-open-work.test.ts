@@ -4,7 +4,7 @@ import { fakeApi, resetFakeApi } from "../../../../shared/web/__tests__/fake-api
 import { leaveSignedOut, leaveWithoutAsking } from "../../../../shared/web/src/unsaved";
 import { trackAccess } from "../release-access";
 
-const member = { role: "member", profile: "ada", version: 0, printer_ids: null } as const;
+const user = { role: "user", profile: "ada", version: 0, printer_ids: null } as const;
 const prefix = "/api/hassio_ingress/opaque";
 const settle = () => new Promise<void>((done) => setImmediate(done));
 let dispose: (() => void) | undefined;
@@ -25,9 +25,9 @@ async function visit(ingress: string) {
   }
   window.history.replaceState(null, "", `${ingress}/help`);
   const permissions = `GET ${ingress}/api/session/permissions`;
-  const api = fakeApi({ [permissions]: { body: member } });
+  const api = fakeApi({ [permissions]: { body: user } });
   const runtime = new BrowserRuntime({ installed: [] });
-  ({ dispose } = trackAccess(runtime, { show() {}, failed() {}, replaced() {} }, () => false));
+  ({ dispose } = trackAccess(runtime, { show() {}, failed() {}, replaced() {} }));
   await settle();
   const design = {
     name: "Spool holder",
@@ -54,7 +54,7 @@ test.each(hosts)("in %s, a short failure to verify access leaves open work runni
   const { design, answer, held } = await visit(ingress);
   await answer({ status: 503 });
   expect(held()).toEqual([design]);
-  await answer({ body: member });
+  await answer({ body: user });
   expect(held()).toEqual([design]);
   expect(design.close).not.toHaveBeenCalled();
 });
@@ -72,7 +72,7 @@ test.each(hosts.flatMap(([host, ingress]) => [401, 403].map((status) => [host, s
 test("another profile ends open work before the page reloads", async () => {
   const { design, answer, held } = await visit("");
   using reload = spyOn(location, "reload").mockImplementation(() => expect(design.close).toHaveBeenCalledTimes(1));
-  await answer({ body: { ...member, profile: "grace" } });
+  await answer({ body: { ...user, profile: "grace" } });
   expect(reload).toHaveBeenCalledTimes(1);
   expect(held()).toEqual([]);
 });

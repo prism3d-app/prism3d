@@ -28,8 +28,7 @@ use prism3d_contracts::{
             Evidence, Operation, PermissionHold, Sample, Target, Transition, bind_devices,
         },
         identity_v1::{
-            Action, Admission, Caller, CallerAudience, CallerIssuer, IdentityError,
-            bind_caller_audience,
+            Action, Caller, CallerAudience, CallerIssuer, IdentityError, bind_caller_audience,
         },
     },
     observations::{
@@ -74,12 +73,8 @@ impl Authority for Access {
             if !admin && action != Action::ViewWorkshop {
                 return Err(IdentityError::Forbidden.into());
             }
-            let admission = if admin {
-                Admission::Profile(id(20))
-            } else {
-                Admission::Guest
-            };
-            Ok(PermissionHold::from_guard(admission, ()))
+            let profile = if admin { id(20) } else { id(21) };
+            Ok(PermissionHold::from_guard(profile, ()))
         })
     }
 }
@@ -442,7 +437,7 @@ impl Rig {
     }
 
     async fn sessions(&self) -> Value {
-        expect(workshop_client("guest").get(&self.server.url), 200).await["sessions"].clone()
+        expect(workshop_client("user").get(&self.server.url), 200).await["sessions"].clone()
     }
 }
 
@@ -577,8 +572,8 @@ async fn correct_visits(rig: &Rig, recorded: &Value) {
     let edit = json!({"revision":recorded["revision"],"started_at":rig.at(-380),"ended_at":rig.at(-325),
         "spools":[{"code":"A2222","started_at":rig.at(-370),"ended_at":rig.at(-330)}]});
     let url = format!("{}/{}", rig.server.url, recorded["id"].as_str().unwrap());
-    expect(workshop_client("guest").put(&url).json(&edit), 403).await;
-    expect(workshop_client("member").put(&url).json(&edit), 204).await;
+    expect(reqwest::Client::new().put(&url).json(&edit), 401).await;
+    expect(workshop_client("user").put(&url).json(&edit), 204).await;
     let updated = rig.sessions().await;
     assert_eq!(updated[2]["ended_at"], json!(rig.at(-325)));
     assert_eq!(updated[2]["detected_end"], json!(rig.at(-320)));

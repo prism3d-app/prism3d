@@ -22,7 +22,7 @@ function model(fetch: FetchApi): LibraryModel {
     ingressPath: "/prefix",
     fetch,
   });
-  runtime.setSession({ epoch: 1, access: { role: "member", profile: "maker", version: 2, printer_ids: null } });
+  runtime.setSession({ epoch: 1, access: { role: "user", profile: "maker", version: 2, printer_ids: null } });
   return { runtime, session: runtime.session, saved: chosen };
 }
 

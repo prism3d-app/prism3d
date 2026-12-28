@@ -24,15 +24,15 @@ import {
   unassigned,
 } from "./fixture";
 
-test("a Guest monitors live measurements through interruption without write controls", async () => {
-  const { screen, changed, routes, requests } = openDryer({ sessions: [{ ...active, watts: 0 }] }, "guest");
+test("a User monitoring live measurements can review an interruption without an automatic write", async () => {
+  const { screen, changed, routes, requests } = openDryer({ sessions: [{ ...active, watts: 0 }] });
   await click(screen, "View session");
   const details = await dialog(screen, "Drying session");
   expect(details.getByText("0 W")).toBeTruthy();
   expect(details.getByText("48 W")).toBeTruthy();
   routes.set(`GET ${AUTOMATIC}`, json({ ...dryer, sessions: [interrupted] }));
   changed();
-  await screen.findByRole("button", { name: "View details" });
+  await screen.findByRole("button", { name: "Review" });
   expect(details.queryByText("0 W")).toBeNull();
   expect(details.queryByRole("button", { name: /review|discard|save|correct/i })).toBeNull();
   expect(requests).toEqual([]);

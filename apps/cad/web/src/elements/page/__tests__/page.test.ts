@@ -49,7 +49,7 @@ beforeEach(() => {
     fetch: () => library(),
     placeElement: (_, tag) => place(tag),
   });
-  runtime.setSession({ epoch: 1, access: { role: "guest" } });
+  runtime.setSession({ epoch: 1, access: maker });
 });
 
 afterEach(() => {
@@ -166,7 +166,7 @@ const revision = {
   revision: 3,
   fileName: "Case.cad",
 };
-const maker = { role: "member", profile: "maker", version: 1, printer_ids: null } as const;
+const maker = { role: "user", profile: "maker", version: 1, printer_ids: null } as const;
 
 async function chooseSaved(answer: () => Promise<Response>) {
   const asked = Promise.withResolvers<void>();

@@ -22,7 +22,7 @@ pub const SUPERVISOR: Ipv4Addr = Ipv4Addr::new(172, 30, 32, 2);
 const ID: &str = "x-remote-user-id";
 const GROUPS: &str = "x-remote-user-groups";
 const ADMIN: &str = "system-admin";
-const MEMBER: &str = "system-users";
+const USER: &str = "system-users";
 const DENIED: StatusCode = StatusCode::FORBIDDEN;
 const MISSING: StatusCode = StatusCode::UNAUTHORIZED;
 const UNAVAILABLE: StatusCode = StatusCode::SERVICE_UNAVAILABLE;
@@ -47,7 +47,7 @@ pub fn prefix(peer: IpAddr, headers: &HeaderMap) -> Result<&str, StatusCode> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
-    Member,
+    User,
     Admin,
 }
 
@@ -55,7 +55,7 @@ impl Role {
     fn parse(group: &str) -> Result<Self, StatusCode> {
         match group {
             ADMIN => Ok(Self::Admin),
-            MEMBER => Ok(Self::Member),
+            USER => Ok(Self::User),
             _ => Err(DENIED),
         }
     }
@@ -131,7 +131,7 @@ impl VerifiedUser {
 
     pub fn access(&self) -> Access {
         match self.role {
-            Role::Member => Access::Member {
+            Role::User => Access::User {
                 profile: self.profile,
                 version: 0,
                 printer_ids: Some(Vec::new()),
@@ -145,7 +145,7 @@ impl VerifiedUser {
 
     pub fn identity(&self) -> ForwardedIdentity {
         match self.role {
-            Role::Member => ForwardedIdentity::Member(self.profile),
+            Role::User => ForwardedIdentity::User(self.profile),
             Role::Admin => ForwardedIdentity::Admin(self.profile),
         }
     }

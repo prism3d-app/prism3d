@@ -71,23 +71,20 @@ test("no linked meter points Admin to settings without enabling detection", asyn
   expect(setup.queryByRole("button", { name: "Turn on detection" })).toBeNull();
 });
 
-test("a Guest sees an active visit start and current watts but no inferred energy or write controls", async () => {
+test("a User sees an active visit start and current watts but no inferred energy", async () => {
   const since = local("2026-01-02T12:05:00");
-  const { screen, routes } = openDryer(
-    {
-      config,
-      sessions: [
-        {
-          ...active,
-          watts: 48,
-          peak_watts: 51,
-          energy_kwh: null,
-          spools: [{ code: CODE, started_at: since, ended_at: null }],
-        },
-      ],
-    },
-    "guest",
-  );
+  const { screen, routes } = openDryer({
+    config,
+    sessions: [
+      {
+        ...active,
+        watts: 48,
+        peak_watts: 51,
+        energy_kwh: null,
+        spools: [{ code: CODE, started_at: since, ended_at: null }],
+      },
+    ],
+  });
   routes.set(`GET ${PLACES}`, json({ places: [], not_placed: [] }));
   await click(screen, "View session");
   const sessionInfo = await dialog(screen, "Drying session");

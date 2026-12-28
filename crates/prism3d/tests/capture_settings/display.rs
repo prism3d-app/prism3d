@@ -120,7 +120,7 @@ async fn demotion_withholds_device_place_and_rule_names_until_readmitted() {
     let (mut api, _recorder) = named(&w, Offer::Filament).await;
     let view = api.read().await;
     assert_eq!(view["display"], expected());
-    sqlx::query("update profiles set workshop_role='member' where workshop_role='admin'")
+    sqlx::query("update profiles set workshop_role='user' where workshop_role='admin'")
         .execute(&w.db.host_pool)
         .await
         .unwrap();

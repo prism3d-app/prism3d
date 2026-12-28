@@ -27,11 +27,14 @@ test("the project API refuses a profile header without a Prism3D session", async
   expect(refused.status()).toBe(401);
 });
 
-test("Library explains sign-in even if the web bundle fails to load", async ({ page }) => {
-  await page.route("**/assets/*.js", (route) => route.abort());
-  await page.goto("/workspace/library");
-  await expect(page.getByText(/Library requires sign-in/)).toBeVisible();
-  await expect(page.getByRole("link", { name: "Back to workshop" })).toHaveAttribute("href", "/");
+test.describe("without JavaScript", () => {
+  test.use({ javaScriptEnabled: false });
+  test("Library explains sign-in even if the web bundle fails to load", async ({ page }) => {
+    await page.goto("/workspace/library");
+    await expect(page.getByText(/Library requires sign-in/)).toBeVisible();
+    await expect(page.getByRole("link", { name: "Back to workshop" })).toHaveCount(0);
+    await expect(page.locator("#prism3d-release, prism3d-frame")).toHaveCount(0);
+  });
 });
 
 test("the Workspace root opens Library without changing its address", async ({ page }) => {

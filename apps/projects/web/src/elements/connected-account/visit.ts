@@ -1,4 +1,5 @@
 import type { Session } from "@prism3d/shared/runtime";
+import { loginPath } from "../../../../../../shared/web/src/app-path";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { projectsOwner } from "../../settings/owner";
 
@@ -10,7 +11,7 @@ export function eligibleIdentity(settings: SectionContext | undefined) {
 }
 
 export function profileIdentity(session: Session | null | undefined) {
-  if (!session || session.access.role === "guest") return undefined;
+  if (!session) return undefined;
   const { epoch, access } = session;
   return JSON.stringify([epoch, access.profile, access.role, access.version]);
 }
@@ -18,6 +19,5 @@ export function profileIdentity(session: Session | null | undefined) {
 export function signInLocation(address: string) {
   const current = new URL(address);
   for (const key of ["community", "prusa", "prusa_id"]) current.searchParams.delete(key);
-  const next = current.pathname === "/settings" ? `/settings${current.search}${current.hash}` : "/settings";
-  return `/login?next=${encodeURIComponent(next)}`;
+  return loginPath(current.pathname === "/settings" ? `/settings${current.search}` : "/settings");
 }

@@ -31,14 +31,14 @@ async fn admission(headers: axum::http::HeaderMap) -> Response {
     }
     if headers
         .get(header::COOKIE)
-        .is_none_or(|cookie| cookie != "session=member")
+        .is_none_or(|cookie| cookie != "session=user")
     {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     (
         [
             ("x-prism3d-profile", USER.to_string()),
-            ("x-prism3d-role", "member".into()),
+            ("x-prism3d-role", "user".into()),
         ],
         (),
     )
@@ -142,7 +142,7 @@ async fn upload(client: &Client, base: &str) -> [u8; 32] {
         .part(FIRST.to_string(), plate);
     let reply = client
         .post(format!("{base}/jobs"))
-        .header(header::COOKIE, "session=member")
+        .header(header::COOKIE, "session=user")
         .header("x-prism3d-upload", "1")
         .multipart(form)
         .send()
@@ -162,7 +162,7 @@ async fn download(client: &Client, base: &str, digest: [u8; 32]) {
     let mut reply = loop {
         let reply = client
             .get(&url)
-            .header(header::COOKIE, "session=member")
+            .header(header::COOKIE, "session=user")
             .send()
             .await
             .unwrap();

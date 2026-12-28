@@ -7,7 +7,7 @@ import { personalPrinter } from "../../../fleet-data/fleet-printer";
 import type { Printer } from "../../../fleet-data/printers";
 import type { PrusaPrinter } from "../../../fleet-data/prusa-fleet";
 import { combineFleet } from "../../../fleet-data/prusa-links";
-import { API, cleanCardFixtures, member, mount, settle, status } from "./parity-fixture";
+import { API, cleanCardFixtures, mount, settle, status, user } from "./parity-fixture";
 
 afterEach(cleanCardFixtures);
 
@@ -72,7 +72,7 @@ const picture = () =>
   });
 
 test("a saved private check displays its reported progress without treating it as a workshop control record", async () => {
-  const view = mount(personalPrinter(source, null), { cloudAvailable: true }, member(null));
+  const view = mount(personalPrinter(source, null), { cloudAvailable: true }, user(null));
   const job = within(await view.screen.findByRole("region", { name: "Job" }));
   expect(job.getByRole("progressbar", { name: "Job progress", value: { now: 46.5 } })).not.toBeNull();
   expect(job.getByText("1 h 5 m left").textContent).toBe("1 h 5 m left");
@@ -204,9 +204,9 @@ test("reading sources credit a reported local target even when its temperature c
   expect(fields[1]).toEqual(["Bed temperature", "Firmware 6.2.0", "Nozzle 0.4 mm"]);
 });
 
-test("a member can manage the linked private connection but cannot edit or remove workshop PrusaLink", async () => {
+test("a user can manage the linked private connection but cannot edit or remove workshop PrusaLink", async () => {
   const { printer, link } = paired();
-  const view = mount(printer, { link, cloudAvailable: true }, member(null));
+  const view = mount(printer, { link, cloudAvailable: true }, user(null));
   await view.click(MENU);
   expect(view.screen.queryByRole("button", { name: "Edit PrusaLink" })).toBeNull();
   expect(view.screen.queryByRole("button", { name: "Remove PrusaLink" })).toBeNull();
@@ -247,7 +247,7 @@ test("both Add local connection entry points select the same private binding in 
 
 test("a linked shared camera replaces the private still and revokes the previous URL", async () => {
   const { printer, link } = paired();
-  const view = mount(printer, { link }, member(null), async (url) =>
+  const view = mount(printer, { link }, user(null), async (url) =>
     url === `${API}/prusa-connect/snapshot` ? picture() : status(404),
   );
   await view.click(VIEW);
@@ -284,7 +284,7 @@ test("collapsing a private Buddy3D camera tile discards its alternate Prusa Conn
     },
     null,
   );
-  const view = mount(printer, { layout: "cameras", mode: "tile", playback: "pause" }, member(null), async (url) =>
+  const view = mount(printer, { layout: "cameras", mode: "tile", playback: "pause" }, user(null), async (url) =>
     url === `${API}/prusa-connect/snapshot` ? picture() : status(404),
   );
   await view.click(VIEW);

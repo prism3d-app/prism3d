@@ -22,7 +22,7 @@ const body = new Blob(['<h2 id="target">Target</h2>'], { type: "text/html" });
 
 function open(entry: string) {
   const runtime = new BrowserRuntime({ installed: [fixture, { id: "help", apiBase: "/api/help/" }] });
-  runtime.setSession({ epoch: 1, access: { role: "guest" } });
+  runtime.setSession({ epoch: 1, access: { role: "user", profile: "reader", version: 1, printer_ids: [] } });
   const panel = new element();
   panel.runtime = runtime;
   panel.setAttribute("entry", entry);

@@ -98,12 +98,12 @@ async fn requires_same_origin_and_the_owners_current_account_and_binding() {
             .post(format!("{}/edit", w.fleet_url()))
             .json(&body)
     };
-    let guest = request()
+    let signed_out = request()
         .header(header::ORIGIN, &w.origin)
         .send()
         .await
         .unwrap();
-    assert_eq!(guest.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(signed_out.status(), StatusCode::UNAUTHORIZED);
     let foreign = request()
         .header(header::COOKIE, w.cookie(ada).await)
         .header(header::ORIGIN, "https://other.invalid")

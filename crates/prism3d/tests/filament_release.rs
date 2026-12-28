@@ -18,6 +18,41 @@ mod slice_targets;
 mod storage;
 
 use common::MachinesDatabase;
+use prism3d_host::HostPool;
+use prism3d_identity::cookie::{Way, way_cookie};
+use uuid::Uuid;
+
+// Link the test session to a stored User passkey in the binary's real Host
+// database. Restart tests reuse the cookie, not a bypass in the HTTP stack.
+async fn user_session(host: HostPool) -> String {
+    let profile = Uuid::new_v4();
+    let key = Uuid::new_v4();
+    macro_rules! enroll {
+        ($pool:expr) => {{
+            sqlx::query("insert into profiles(id,name) values ($1,'Fixture')")
+                .bind(profile)
+                .execute($pool)
+                .await
+                .unwrap();
+            sqlx::query(
+                "insert into passkeys(id,profile_id,credential_id,credential,label)
+                 values ($1,$2,$3,'{}','Fixture')",
+            )
+            .bind(key)
+            .bind(profile)
+            .bind(key.as_bytes().as_slice())
+            .execute($pool)
+            .await
+            .unwrap();
+        }};
+    }
+    match &host {
+        HostPool::Postgres(pool) => enroll!(pool),
+        HostPool::Sqlite(pool) => enroll!(pool),
+    }
+    let cookie = way_cookie(&[81; 32], Way::Passkey(key), profile, 0);
+    format!("prism3d_session={cookie}")
+}
 
 fn release_command() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_prism3d"));
@@ -159,6 +194,17 @@ async fn stop(child: &mut Child) {
     );
 }
 
+async fn event_stream(client: &Client, session: &str, app: &str) -> Response {
+    client
+        .get(format!("http://localhost/api/{app}/events"))
+        .header("cookie", session)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+}
+
 #[tokio::test]
 async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     let (host, machines, filament) = tokio::join!(
@@ -183,23 +229,12 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
         .stdout(Stdio::piped())
         .spawn()
         .unwrap();
-    let health = "http://localhost/api/filament/health";
+    let health = "http://localhost/health";
     wait_ready(&client, &mut child, health).await;
 
-    let mut events = client
-        .get("http://localhost/api/printers/events")
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
-    let mut inventory_events = client
-        .get("http://localhost/api/filament/events")
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
+    let session = user_session(HostPool::Postgres(host.pool.clone())).await;
+    let mut events = event_stream(&client, &session, "printers").await;
+    let mut inventory_events = event_stream(&client, &session, "filament").await;
     // The first invalidation may be startup; the second one requires a new revision
     // even though nothing in the workshop database is written.
     create_place(&filament.pool, "Fixture shelf").await;
@@ -237,6 +272,7 @@ async fn the_workshop_binary_recovers_the_reverse_filament_invalidation() {
     wait_ready(&client, &mut restarted, health).await;
     let stock: serde_json::Value = client
         .get("http://localhost/api/filament/places")
+        .header("cookie", &session)
         .send()
         .await
         .unwrap()
@@ -296,6 +332,24 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap()
         .status();
     assert_eq!(status, StatusCode::NOT_FOUND);
+    for denied in [
+        client
+            .post(format!("http://{addr}/api/filament/v1/token"))
+            .send()
+            .await
+            .unwrap(),
+        client
+            .get(format!("http://{addr}/api/filament/v1/spools"))
+            .send()
+            .await
+            .unwrap(),
+    ] {
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(denied.headers()["content-type"], "application/problem+json");
+        let problem: serde_json::Value = denied.json().await.unwrap();
+        assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
+        assert_eq!(problem["status"], 404);
+    }
     let queue = client
         .get(format!("http://{addr}/api/production/queue"))
         .send()
@@ -426,12 +480,7 @@ async fn the_workshop_refuses_a_damaged_inventory_catalog_then_serves_with_the_c
         .env("FILAMENT_CATALOG", test_support::catalog())
         .spawn()
         .unwrap();
-    wait_ready(
-        &client,
-        &mut started,
-        "http://localhost/api/filament/health",
-    )
-    .await;
+    wait_ready(&client, &mut started, "http://localhost/health").await;
     stop(&mut started).await;
 }
 
@@ -451,9 +500,10 @@ async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
         .unix_socket(socket)
         .build()
         .unwrap();
-    let health = "http://localhost/api/filament/health";
+    let health = "http://localhost/health";
     let mut child = command.spawn().unwrap();
     wait_ready(&client, &mut child, health).await;
+    let session = user_session(HostPool::Postgres(host.pool.clone())).await;
 
     let pool = sqlx::sqlite::SqlitePoolOptions::new()
         .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&sqlite))
@@ -483,6 +533,7 @@ async fn the_workshop_defaults_to_a_persistent_sqlite_filament_owner() {
     wait_ready(&client, &mut restarted, health).await;
     let places: serde_json::Value = client
         .get("http://localhost/api/filament/places")
+        .header("cookie", &session)
         .send()
         .await
         .unwrap()
@@ -512,13 +563,16 @@ async fn the_workshop_reopens_its_sqlite_host_alongside_a_postgres_filament_owne
         .build()
         .unwrap();
     let health = "http://localhost/health";
-    let check = || client.get("http://localhost/api/session/check").send();
+    let check = || client.get("http://localhost/api/session/profile").send();
     let mut child = command.spawn().unwrap();
     wait_ready(&client, &mut child, health).await;
 
-    let guest = check().await.unwrap();
-    assert_eq!(guest.status(), StatusCode::NO_CONTENT);
-    assert_eq!(guest.headers()["x-prism3d-role"], "guest");
+    let denied = check().await.unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    assert!(!denied.headers().contains_key("x-prism3d-role"));
+    let pool = open_existing_sqlite(&host_path).await;
+    let session = user_session(HostPool::Sqlite(pool.clone())).await;
+    pool.close().await;
     let printers: i64 = machines_sql!(
         &machines.pool,
         sqlx::query_scalar("select count(*) from printers"),
@@ -527,8 +581,18 @@ async fn the_workshop_reopens_its_sqlite_host_alongside_a_postgres_filament_owne
     .unwrap();
     assert_eq!(printers, 0);
     create_place(&filament.pool, "Postgres shelf").await;
+    let forged = client
+        .get("http://localhost/api/filament/places")
+        .header("x-prism3d-role", "admin")
+        .header("x-prism3d-profile", Uuid::new_v4().to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
+    assert!(forged.bytes().await.unwrap().is_empty());
     let places: serde_json::Value = client
         .get("http://localhost/api/filament/places")
+        .header("cookie", &session)
         .send()
         .await
         .unwrap()
@@ -539,21 +603,19 @@ async fn the_workshop_reopens_its_sqlite_host_alongside_a_postgres_filament_owne
         .unwrap();
     assert_eq!(places["places"][0]["name"], "Postgres shelf");
 
-    let pool = sqlx::sqlite::SqlitePoolOptions::new()
-        .connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&host_path))
-        .await
-        .expect("the shipped process opened the configured Host SQLite file");
-    let changed = sqlx::query("update sign_in_policy set required = true")
-        .execute(&pool)
-        .await
-        .unwrap();
-    assert_eq!(changed.rows_affected(), 1);
-    pool.close().await;
     stop(&mut child).await;
 
     let mut restarted = command.spawn().unwrap();
     wait_ready(&client, &mut restarted, health).await;
     assert_eq!(check().await.unwrap().status(), StatusCode::UNAUTHORIZED);
+    let current = client
+        .get("http://localhost/api/session/profile")
+        .header("cookie", &session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(current.status(), StatusCode::NO_CONTENT);
+    assert_eq!(current.headers()["x-prism3d-role"], "user");
     stop(&mut restarted).await;
 }
 
@@ -572,6 +634,7 @@ async fn the_workshop_reopens_its_default_machines_file_after_process_restart() 
 
     let machines = open_existing_sqlite(&folder.path().join(common::machines::SQLITE_FILE)).await;
     let host = open_existing_sqlite(&folder.path().join("host.sqlite3")).await;
+    let session = user_session(HostPool::Sqlite(host.clone())).await;
     let machines = printer_service::database::Pool::Sqlite(machines);
     let host = printer_service::database::Pool::Sqlite(host);
     assert_eq!(
@@ -606,6 +669,7 @@ async fn the_workshop_reopens_its_default_machines_file_after_process_restart() 
     wait_ready(&client, &mut restarted, &health).await;
     let printers: serde_json::Value = client
         .get(format!("http://{addr}/api/printers"))
+        .header("cookie", &session)
         .send()
         .await
         .unwrap()

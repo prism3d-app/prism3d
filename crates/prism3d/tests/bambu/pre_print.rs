@@ -65,19 +65,17 @@ async fn an_observed_preparation_issues_one_advisory_without_controlling_the_pri
     let view = admin_view(&app, "change").await;
     assert_eq!(view["details"]["preparing"], "Heating the bed");
     assert_eq!(view["plate_cleared"], false);
-    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
-    for cookie in ["other=guest", member.as_str()] {
-        let list: Vec<Value> = common::client()
+    let user = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    let list = |cookie: &str| {
+        common::client()
             .get(format!("{}/api/printers", app.url))
             .header("cookie", cookie)
             .send()
-            .await
-            .unwrap()
-            .json()
-            .await
-            .unwrap();
-        assert!(list[0].get("preparation_result").is_none());
-    }
+    };
+    assert_eq!(list("unrelated=1").await.unwrap().status(), 401);
+    let shared: Vec<Value> = list(&user).await.unwrap().json().await.unwrap();
+    assert_eq!(shared[0]["id"], json!(id));
+    assert!(shared[0].get("preparation_result").is_none());
     let settings: Value = common::client()
         .get(format!("{}/api/printers/{id}/plate-check", app.url))
         .send()
@@ -156,7 +154,7 @@ async fn demoted_stream(db: &common::Database, app: &App) -> Stream {
     let cookie = common::profile_cookie(&db.host_pool, common::test_provider().id, profile).await;
     let stream = Stream::open_with_cookie(app, Some(&cookie)).await;
     let changed = sqlx::query(
-        "update profiles set workshop_role='member' where id=$1 and workshop_role='admin'",
+        "update profiles set workshop_role='user' where id=$1 and workshop_role='admin'",
     )
     .bind(profile)
     .execute(&db.host_pool)

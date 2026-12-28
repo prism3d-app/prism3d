@@ -60,7 +60,7 @@ afterEach(() => {
   delete document.documentElement.dataset["colorScheme"];
 });
 
-async function signedIn(role: "guest" | "member" | "admin" | null = "member") {
+async function signedIn(role: "user" | "admin" | null = "user") {
   if (!document.getElementById(releaseManifestId)) install(filamentSettings);
   const frame = document.createElement("prism3d-frame");
   frame.current = "Filament";
@@ -102,7 +102,7 @@ test("Automations sits directly above Settings for Admins, and only in the open 
   await frame.updateComplete;
   expect(labels(frame)).toEqual(["Filament"]);
 
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   button(frame, "Expand sidebar").click();
   await frame.updateComplete;
   expect(labels(frame).filter((name) => name === "Automations" || name === "Settings")).toEqual(["Settings"]);
@@ -142,12 +142,7 @@ test("the expanded sidebar puts Sign out under Settings, then this browser's the
   expect(frame.querySelector("[role=radiogroup]")).toBeNull();
 });
 
-test("a Guest, an ingress profile and an unverified visitor can change the theme but have no Sign out", async () => {
-  const guest = await signedIn("guest");
-  expect(guest.querySelector("form")).toBeNull();
-  expect(theme(guest, "Light")).toBeTruthy();
-  guest.remove();
-
+test("an ingress profile and an unverified visitor can change the theme but have no Sign out", async () => {
   const unverified = await signedIn(null);
   expect(unverified.querySelector("form")).toBeNull();
   theme(unverified, "Light").click();
@@ -161,9 +156,14 @@ test("a Guest, an ingress profile and an unverified visitor can change the theme
   expect(theme(ingress, "Light").checked).toBe(true);
 });
 
-test("standalone Projects keeps Sign out for the local host it treats as a profile", async () => {
-  const frame = await signedIn("guest");
+test("standalone Projects never substitutes a profile for an unknown role", async () => {
+  const frame = await signedIn(null);
   frame.product = "projects";
+  frame.setAttribute("access-role", "unknown");
+  await frame.updateComplete;
+  expect(frame.querySelector("form")).toBeNull();
+  expect(frame.querySelector("nav")).toBeNull();
+  frame.accessRole = "user";
   await frame.updateComplete;
   expect(frame.querySelector(".sidebar-footer form")?.getAttribute("action")).toBe("/logout");
 });
@@ -244,7 +244,7 @@ test("native frame keeps the route's light-DOM screen and hides destinations unt
   expect(frame.querySelector("a[aria-label=Help]")).toBeNull();
   expect(frame.querySelector("button[aria-label=Menu]")).toBeNull();
   expect(frame.querySelector('[data-product="filament"]')).toBeTruthy();
-  frame.setAttribute("access-role", "member");
+  frame.setAttribute("access-role", "user");
   await frame.updateComplete;
   expect(destinations(frame)).toEqual(["/filament"]);
   expect(destinations(frame, ".sidebar-footer")).toEqual([
@@ -259,14 +259,14 @@ test("native frame keeps the route's light-DOM screen and hides destinations unt
   expect(frame.shadowRoot).toBeNull();
 });
 
-test("ingress keeps links under the document prefix and never offers local Guest sign-in", async () => {
+test("ingress keeps links under the document prefix and never offers local sign-in", async () => {
   install(filamentSettings);
   document.documentElement.dataset["filamentHost"] = "home-assistant";
   document.documentElement.dataset["ingressPath"] = "/api/hassio_ingress/test";
   const frame = document.createElement("prism3d-frame");
   frame.product = "filament";
   frame.current = "Settings";
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   document.body.append(frame);
   await frame.updateComplete;
   const menu = button(frame, "Menu");
@@ -281,11 +281,11 @@ test("ingress keeps links under the document prefix and never offers local Guest
   frame.accessRole = null;
   await frame.updateComplete;
   expect(frame.querySelector("nav")).toBeNull();
-  frame.accessRole = "guest";
+  frame.accessRole = "user";
   await frame.updateComplete;
   expect(button(frame, "Menu").getAttribute("aria-expanded")).toBe("false");
   expect(destinations(frame)).toEqual(["/api/hassio_ingress/test/filament"]);
-  expect(frame.querySelector("a[aria-label=Settings]")).toBeNull();
+  expect(frame.querySelector("a[aria-label=Settings]")?.getAttribute("href")).toBe("/api/hassio_ingress/test/settings");
   expect(frame.querySelector("a[aria-label=Help]")?.getAttribute("href")).toBe("/api/hassio_ingress/test/help");
 });
 
@@ -299,7 +299,7 @@ test("switching to desktop moves focus off the disappearing phone Help link", as
     install(filamentSettings);
     const frame = document.createElement("prism3d-frame");
     frame.current = "Help";
-    frame.accessRole = "guest";
+    frame.accessRole = "user";
     document.body.append(frame);
     await frame.updateComplete;
     const menu = button(frame, "Menu");
@@ -326,7 +326,7 @@ test("reconnecting a frame closes an open menu without removing the route's cont
   install(filamentSettings);
   const frame = document.createElement("prism3d-frame");
   frame.current = "Filament";
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   document.body.append(frame);
   await frame.updateComplete;
   const main = document.createElement("main");
@@ -386,7 +386,7 @@ test("a rail tooltip follows its scrolling link, does not open on touch, and dis
   install(filamentSettings);
   const frame = document.createElement("prism3d-frame");
   frame.current = "Filament";
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   document.body.append(frame);
   await frame.updateComplete;
   button(frame, "Collapse sidebar").click();
@@ -417,7 +417,7 @@ test("keyboard focus opens a rail tooltip that Escape and pointer down can dismi
   document.defaultView?.localStorage.setItem("prism3d.sidebar", "collapsed");
   const frame = document.createElement("prism3d-frame");
   frame.current = "Filament";
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   document.body.append(frame);
   await frame.updateComplete;
   expect(button(frame, "Expand sidebar")).toBeTruthy();
@@ -452,7 +452,7 @@ test("leaving the last phone link closes the menu without moving focus back to M
   install(filamentSettings);
   const frame = document.createElement("prism3d-frame");
   frame.current = "Filament";
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   const action = document.createElement("button");
   document.body.append(frame, action);
   await frame.updateComplete;
@@ -471,7 +471,7 @@ test("leaving the last phone link closes the menu without moving focus back to M
 test("the phone menu leaves focus on a control that already had it when the menu opened", async () => {
   const frame = document.createElement("prism3d-frame");
   frame.current = "Filament";
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   const action = document.createElement("button");
   document.body.append(frame, action);
   await frame.updateComplete;

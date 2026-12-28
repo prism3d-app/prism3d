@@ -1,7 +1,7 @@
 import { appLabel, type Destination, type PageRoute } from "../../../../shared/web/src/manifest";
 import type { Access } from "../../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
-import { ownerNeedsProfile, type ReleaseApp, type ReleaseManifest, sees } from "../release-manifest";
+import { type ReleaseApp, type ReleaseManifest, sees } from "../release-manifest";
 
 export interface ReleaseRoute {
   readonly owner: string;
@@ -115,12 +115,5 @@ export function releaseRoute(manifest: ReleaseManifest, path: string, access: Ac
 /** Whether a link can open here. The server decides every other address, such as one that needs sign-in. */
 export function opensHere(manifest: ReleaseManifest, path: string, access: Access) {
   const route = declared(manifest, path);
-  if (!route || route.tag === overlay || !mayOpen(route, access.role)) return false;
-  return access.role !== "guest" || !ownerNeedsProfile(route.owner);
-}
-
-/** Private pages need a signed-in profile even in a workshop that lets guests look around. */
-export function requiresProfile(manifest: ReleaseManifest, path: string) {
-  const route = find(manifest, path);
-  return route !== undefined && (route.access !== undefined || ownerNeedsProfile(route.owner));
+  return route !== undefined && route.tag !== overlay && mayOpen(route, access.role);
 }

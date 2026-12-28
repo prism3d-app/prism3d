@@ -52,9 +52,8 @@ fn names(places: &Value) -> Vec<String> {
 async fn a_machines_outage_preserves_known_places_but_cannot_confirm_a_placement() {
     let service = service().await;
     let path = "/api/filament/places";
-    // Guests see the same inventory without placement reviews.
-    let guest = support::workshop_client("guest");
-    let places = || guest.get(service.url(path)).send();
+    let user = support::workshop_client("user");
+    let places = || user.get(service.url(path)).send();
     let printer = Uuid::new_v4();
     service.reads(printer, "ams:0", 1, None).await;
     let review = service
@@ -65,6 +64,7 @@ async fn a_machines_outage_preserves_known_places_but_cannot_confirm_a_placement
     assert_eq!(original.status(), 200);
     let original: Value = original.json().await.unwrap();
     let ams = named(&original, "H2D A");
+    assert!(ams["placement_reviews"][0]["token"].is_string());
     assert_eq!(ams["attached"], true);
     let code = spool_at(&service, None).await;
     let move_spool = |review: String| {
@@ -84,7 +84,11 @@ async fn a_machines_outage_preserves_known_places_but_cannot_confirm_a_placement
         .expect("interrupt workshop reads");
     let cached = places().await.unwrap();
     assert_eq!(cached.status(), 200);
-    assert_eq!(named(&cached.json().await.unwrap(), "H2D A"), ams);
+    let cached: Value = cached.json().await.unwrap();
+    let known = named(&cached, "H2D A");
+    assert_eq!(known["code"], ams["code"]);
+    assert_eq!(known["attached"], true);
+    assert!(known["placement_reviews"].is_null());
     let (status, outage) = service.send(Method::GET, path, None).await;
     assert_eq!(status, 200, "{outage}");
     assert!(named(&outage, "H2D A")["placement_reviews"].is_null());

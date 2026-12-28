@@ -27,7 +27,7 @@ import { chooseStart, startFrom } from "../../add-spool/start";
 import { focusArrival } from "../../data/location";
 import { unreadReview } from "../../data/placement-review";
 import type { UnlinkedSlot } from "../../data/rfid-tags";
-import { access, capabilities } from "../../host";
+import { capabilities, watchSession } from "../../host";
 import { linkRfidTagDialog } from "../../spool-page/link-rfid-tag";
 import { banner, NarrowViewport, uniqueId } from "../../ui";
 import "./add-spool.css";
@@ -65,7 +65,7 @@ class AddSpool extends LitElement {
   }
 
   protected override willUpdate(changes: ReadonlyMap<PropertyKey, unknown>) {
-    const runtime = runtimeFor(this.ownerDocument);
+    const runtime = watchSession(this);
     const source = sourceOf(this.search, capabilities().printers);
     if (changes.has("search") || this.session !== runtime.session) {
       this.session = runtime.session;
@@ -89,8 +89,7 @@ class AddSpool extends LitElement {
     if (!runtimeFor(this.ownerDocument).apiBase("filament"))
       return html`<p role="status">Filament is not installed.</p>`;
     const source = sourceOf(this.search, capabilities(this.ownerDocument).printers);
-    if (!this.session || access(this.ownerDocument).role === "guest")
-      return html`<p role="status">You cannot add spools.</p>`;
+    if (!this.session) return html`<p role="status">You cannot add spools.</p>`;
     if (source.kind === "choose") return chooseStart();
     if (this.customMode) return this.custom();
     if (this.screen?.kind !== "catalog") return catalogWait(source, this.reads);

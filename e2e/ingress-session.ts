@@ -4,7 +4,7 @@ import { absentSensorRoute } from "./place-sensors";
 export const permissions = "/api/session/permissions";
 const origin = "http://localhost:18081";
 
-export async function session(request: APIRequestContext, role: "member" | "admin") {
+export async function session(request: APIRequestContext, role: "user" | "admin") {
   const opened = await request.post(`${origin}/fixture/${role}`, { maxRedirects: 0 });
   expect(opened.status()).toBe(200);
   const { key, id } = await opened.json();
@@ -23,7 +23,12 @@ export async function session(request: APIRequestContext, role: "member" | "admi
   }
 
   const access = await (await api(permissions, 200)).json();
-  expect(access).toMatchObject({ role, profile: expect.any(String) });
+  expect(access).toEqual({
+    role,
+    profile: expect.any(String),
+    version: expect.any(Number),
+    ...(role === "user" && { printer_ids: [] }),
+  });
   return { prefix, id, profile: access.profile, api, change };
 }
 

@@ -399,7 +399,7 @@ async fn a_successful_preview_does_not_authorize_apply_after_demotion() {
         ok(api.preview(&edit).await).await,
         json!({"revision": edit["revision"], "impacts": [], "preserved": []})
     );
-    sqlx::query("update profiles set workshop_role='member' where workshop_role='admin'")
+    sqlx::query("update profiles set workshop_role='user' where workshop_role='admin'")
         .execute(&w.db.host_pool)
         .await
         .unwrap();

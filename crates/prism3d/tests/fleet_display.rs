@@ -83,10 +83,6 @@ async fn a_saved_default_survives_a_new_session_and_leaves_other_profiles_unchan
     )
     .await;
 
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
     let response = common::client()
         .put(&second_app)
         .header(header::COOKIE, &own_cookie)
@@ -125,7 +121,7 @@ async fn a_write_from_before_a_profile_switch_changes_neither_profile() {
 }
 
 #[tokio::test]
-async fn an_open_workshop_still_requires_a_session_for_both_methods() {
+async fn both_display_preference_methods_require_a_session() {
     let db = common::database().await;
     let url = serve(&db, common::test_provider()).await;
     let client = common::client();

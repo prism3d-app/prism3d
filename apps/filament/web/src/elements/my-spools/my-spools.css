@@ -92,9 +92,6 @@ filament-my-spools .filament-my-spools-view-label {
   color: var(--muted);
   font: var(--type-secondary);
 }
-filament-my-spools .filament-my-spools-sign-in {
-  align-self: flex-start;
-}
 filament-my-spools .filament-my-spools-start {
   display: grid;
   justify-items: start;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { member } from "../../../screen/__tests__/fixture";
+import { user } from "../../../screen/__tests__/fixture";
 import { readPreview } from "../preview/read-preview";
 
 const headers = { "Content-Type": "application/octet-stream" };
@@ -9,7 +9,7 @@ async function read(reply: Response, name = "notes.txt", size: number | null = n
     "clip",
     { id: "old", file_name: name, size },
     {
-      session: member,
+      session: user,
       signal: new AbortController().signal,
       request: async () => reply,
     },

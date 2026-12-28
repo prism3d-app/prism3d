@@ -5,9 +5,7 @@ mod holds;
 
 use std::sync::Arc;
 
-use prism3d_contracts::host::identity_v1::{
-    Action, Admission, Caller, Identity, IdentityError, ProfileId,
-};
+use prism3d_contracts::host::identity_v1::{Action, Caller, Identity, IdentityError, ProfileId};
 use prism3d_contracts::projects::protected_input_v1::{
     ArtifactId, BoundInput, ByteCount, Hold, HoldStatus, HoldStatusReader, InputError, InputFormat,
     InputPreparation, InputSelection, Operation, Original, Plate, Preparation, Prepared,
@@ -125,8 +123,8 @@ impl LooseInput {
     ) -> Result<ProfileId, InputError> {
         self.access.input(grant)?;
         match self.identity.authorize(caller, Action::Submit).await {
-            Ok(Admission::Profile(profile)) => Ok(profile),
-            Ok(Admission::Guest) | Err(IdentityError::NotAdmitted | IdentityError::Forbidden) => {
+            Ok(profile) => Ok(profile),
+            Err(IdentityError::NotAdmitted | IdentityError::Forbidden) => {
                 Err(InputError::Forbidden)
             }
             Err(IdentityError::Unavailable) => Err(InputError::Unavailable),

@@ -175,7 +175,7 @@ for (const product of ["Printers", "Filament"] as const) {
           return route.continue({ url: `${origin}/settings` });
         }
         if (pathname === `${prefix}/api/session/permissions`) {
-          return route.fulfill({ json: { role: "admin", profile: "fixture", version: 1, printer_ids: null } });
+          return route.fulfill({ json: { role: "admin", profile: "fixture", version: 1 } });
         }
         if (pathname === `${prefix}/api/settings/capture`) {
           return route.fulfill({ json: offer(product) });

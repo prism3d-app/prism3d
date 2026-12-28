@@ -58,9 +58,8 @@ impl ProductionSubmitters for LocalProductionSubmitters {
                 return Err(IdentityError::Forbidden.into());
             }
             let (profile, version) = match access {
-                Access::Guest => return Err(IdentityError::Forbidden.into()),
                 Access::Admin { profile, version }
-                | Access::Member {
+                | Access::User {
                     profile, version, ..
                 } => (profile.into(), version),
             };

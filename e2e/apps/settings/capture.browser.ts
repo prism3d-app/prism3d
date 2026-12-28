@@ -26,8 +26,8 @@ async function open(page: Page) {
   return unexpected;
 }
 
-test("a Member cannot open or probe Capture, even with installation support and a bookmark", async ({ page }) => {
-  const unexpected = await openSettings(page, "member", "capture");
+test("a User cannot open or probe Capture, even with installation support and a bookmark", async ({ page }) => {
+  const unexpected = await openSettings(page, "user", "capture");
   await page.goto("/settings?capture&category=capture");
   await expect(page.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("link", { name: "Capture" })).toHaveCount(0);
@@ -35,7 +35,7 @@ test("a Member cannot open or probe Capture, even with installation support and 
 });
 
 // Replace both public inputs in the same document. Reloading would hide a leaked visit or cached read.
-async function changeSession(page: Page, role: "admin" | "member", profile: string) {
+async function changeSession(page: Page, role: "admin" | "user", profile: string) {
   await page.route("**/api/people", (route) => route.fulfill({ json: { you: profile, people: [], invites: [] } }));
   await page.evaluate(
     async ({ specifier, role, profile }) => {
@@ -44,7 +44,9 @@ async function changeSession(page: Page, role: "admin" | "member", profile: stri
       const route = document.querySelector<SettingsRoute>("settings-page");
       if (!route?.settingsContext || !runtime.session) throw new Error("Expected an active Settings visit");
       const epoch = runtime.session.epoch + 1;
-      runtime.setSession({ epoch, access: { role, profile, version: 1, printer_ids: null } });
+      const access =
+        role === "admin" ? { role, profile, version: 1 } : { role, profile, version: 1, printer_ids: null };
+      runtime.setSession({ epoch, access });
       route.settingsContext = { ...route.settingsContext, session: runtime.session };
     },
     { specifier: "@prism3d/shared/runtime", role, profile },
@@ -76,7 +78,7 @@ test("losing access during an edit never exposes the private profile or draft to
   await expect(button(page, "Apply change")).toHaveCount(0);
 
   const same = samePage(page);
-  await changeSession(page, "member", "visitor");
+  await changeSession(page, "user", "visitor");
   await expect(page.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
   await expect(page.locator("settings-capture")).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Capture" })).toHaveCount(0);

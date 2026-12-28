@@ -30,9 +30,9 @@ export const linked: PrusaPrinter = {
   local_revision: "4d5044e6-6358-4c53-a5a5-e9e14877f11f",
 };
 
-export const member: Session = {
+export const user: Session = {
   epoch: 1,
-  access: { role: "member", profile: "fixture", version: 0, printer_ids: [] },
+  access: { role: "user", profile: "fixture", version: 0, printer_ids: [] },
 };
 const admin: Session = { epoch: 1, access: { role: "admin", profile: "fixture", version: 0 } };
 const documents = new Set<{ frame: HTMLIFrameElement; runtime: BrowserRuntime }>();

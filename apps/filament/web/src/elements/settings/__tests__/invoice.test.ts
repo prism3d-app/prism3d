@@ -1,19 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import type { Mutation } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
-import {
-  card,
-  choices,
-  click,
-  findButton,
-  heading,
-  member,
-  modelPath,
-  mount,
-  providers,
-  reset,
-  status,
-} from "./fixture";
+import { card, choices, click, findButton, heading, modelPath, mount, providers, reset, status, user } from "./fixture";
 
 afterEach(reset);
 
@@ -37,7 +25,7 @@ const on = ({ kind, address, shared, id }: typeof cloud | typeof local, model: s
 });
 
 test("model settings read nothing while hidden; the colocated management link navigates to General", async () => {
-  const { change, sent, navigations } = mount({ session: member, invoiceAi: true, visible: false });
+  const { change, sent, navigations } = mount({ session: user, invoiceAi: true, visible: false });
   await waitFor(() => expect(screen.queryByRole("region", { name: "Invoice reading" })).toBeNull());
   expect(sent).toEqual([]);
   await change({ visible: true });
@@ -54,7 +42,7 @@ test("model settings read nothing while hidden; the colocated management link na
 
 test("offers both providers, saves a preferred model and restores the draft chooser after leaving Filament", async () => {
   const { change, requests } = mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${providers}`]: providerRoster,
       [`GET ${modelPath(cloud.id)}`]: () => Response.json({ models: [cloudModel] }),
@@ -85,7 +73,7 @@ test("offers both providers, saves a preferred model and restores the draft choo
 });
 
 test("a roster mutation in General refreshes the same resource in the open invoice card", async () => {
-  const { runtime, routes, requests } = mount({ session: member, invoiceAi: true });
+  const { runtime, routes, requests } = mount({ session: user, invoiceAi: true });
   await heading("No provider you can use");
   routes.set(`GET ${providers}`, providerRoster);
   const generalMutation: Mutation<null, null> = {
@@ -104,7 +92,7 @@ test("a roster mutation in General refreshes the same resource in the open invoi
 test("keeps provider refusals separate from retryable discovery and keeps a failed save in the chooser", async () => {
   const pending = Promise.withResolvers<Response>();
   const { routes, requests } = mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${choices}`]: () => Response.json({ preferred: on(cloud, cloudModel.id), backup: null }),
       [`GET ${providers}`]: providerRoster,
@@ -139,7 +127,7 @@ test("keeps provider refusals separate from retryable discovery and keeps a fail
 test("prohibits the other role's model, explains a missing model, and sends a partial update when promoting the backup", async () => {
   const unavailable = "older-model";
   const { requests } = mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${choices}`]: () => Response.json({ preferred: on(cloud, unavailable), backup: on(local, localModel.id) }),
       [`GET ${providers}`]: providerRoster,
@@ -161,7 +149,7 @@ test("prohibits the other role's model, explains a missing model, and sends a pa
 
 test("the backup chooser marks its current model and disables the preferred one", async () => {
   mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${choices}`]: () =>
         Response.json({ preferred: on(cloud, cloudModel.id), backup: on(local, localModel.id) }),
@@ -184,7 +172,7 @@ test.each([
   ["missing", "missing", "ai_unavailable"],
 ] as const)("invoice fallback with preferred %s and backup %s reports %s", async (preferred, backup, consequence) => {
   mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${choices}`]: () =>
         Response.json({ preferred: on(cloud, preferred), backup: backup ? on(local, backup) : null }),
@@ -204,7 +192,7 @@ test.each([
 
 test("restores a retryable invoice read; an expired profile has the sign-in state without a scope", async () => {
   const { routes } = mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${choices}`]: () => status(500),
     },
@@ -223,7 +211,7 @@ test("restores a retryable invoice read; an expired profile has the sign-in stat
 test("removing an unavailable backup changes only the backup and leaves the preferred choice in place", async () => {
   const preferred = on(cloud, cloudModel.id);
   const { requests } = mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${choices}`]: () => Response.json({ preferred, backup: on(local, "missing") }),
       [`GET ${providers}`]: providerRoster,
@@ -247,7 +235,7 @@ test.each([
   "provider refusal %i %s points to General instead of retrying the same read",
   async (http, code, reason) => {
     mount(
-      { session: member, invoiceAi: true },
+      { session: user, invoiceAi: true },
       {
         [`GET ${providers}`]: providerRoster,
         [`GET ${modelPath(cloud.id)}`]: () => Response.json({ code }, { status: http }),
@@ -266,7 +254,7 @@ test.each([
 
 test("a malformed provider roster is not an empty roster and can be reread", async () => {
   const { routes } = mount(
-    { session: member, invoiceAi: true },
+    { session: user, invoiceAi: true },
     {
       [`GET ${providers}`]: () => Response.json({ providers: {}, keeps_keys: true }),
     },

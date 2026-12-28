@@ -93,11 +93,14 @@ test.each([
   if (result.status === "failed") expect(result.error.constructor).toBe(Error);
 });
 
-test("a guest cannot contact the notes API to read, add or share notes", async () => {
-  const api = projectsFixture({}, { session: { epoch: 1, access: { role: "guest" } } });
-  expect(await read(api.runtime)).toMatchObject({ status: "failed", data: undefined, error: { status: 401 } });
-  await expect(write(api.runtime, add)).rejects.toMatchObject({ status: 401 });
-  await expect(write(api.runtime, publish)).rejects.toMatchObject({ status: 401 });
+test("a signed-out visitor cannot contact the notes API to read, add or share notes", async () => {
+  const api = projectsFixture({}, { session: null });
+  const values: ReadValue<readonly ProjectNote[]>[] = [];
+  const reader = api.runtime.watch(notesResource(project, "signed-out"), (value) => values.push(value));
+  reader.unsubscribe();
+  expect(values).toEqual([{ status: "signed-out" }]);
+  await expect(write(api.runtime, add)).rejects.toMatchObject({ code: "signed-out" });
+  await expect(write(api.runtime, publish)).rejects.toMatchObject({ code: "signed-out" });
   expect(api.requests).toEqual([]);
 });
 

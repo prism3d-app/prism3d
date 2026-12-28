@@ -6,11 +6,10 @@ import {
   type Registration,
   registration,
   revoke,
-  signInFirst,
   unread,
 } from "../../settings/clients";
 import { admissionLost, Refusal, unchanged, unconfirmed } from "../../settings/transport";
-import { actions, alert, button, Card, CardRead, card, data, failure, formData, status, value } from "./card";
+import { actions, alert, button, Card, CardRead, card, data, failure, formData, value } from "./card";
 import { type CopyFeedback, clientRows, registrationForm, shownSecret } from "./client-templates";
 import { confirm, syncDialogs } from "./confirm";
 
@@ -33,24 +32,15 @@ export class ClientCard extends Card {
     return this.context?.session.access.role === "admin";
   }
 
-  private get managed() {
-    return this.allowed && (!this.context?.standaloneFilament || this.context.policy === "required");
-  }
-
   protected bind() {
-    const managed = this.managed;
-    this.read.bind(managed ? this.runtime : undefined);
-    if (!managed || noRead(this.read.value?.status)) return this.reset();
+    this.read.bind(this.allowed ? this.runtime : undefined);
+    if (!this.allowed || noRead(this.read.value?.status) || admissionLost(this.readError)) return this.reset();
     this.forgetUnavailableSecret();
   }
 
   private forgetUnavailableSecret() {
     const secret = this.secret;
     if (!secret) return;
-    if (admissionLost(this.readError)) {
-      this.secret = null;
-      return;
-    }
     const current = this.read.value;
     if (current?.status !== "ready" || current.data === this.secretAgainst) return;
     if (!current.data.some(({ id }) => id === secret.id)) this.secret = null;
@@ -73,8 +63,7 @@ export class ClientCard extends Card {
   get available() {
     return (
       this.allowed &&
-      (!this.managed ||
-        this.context?.standaloneFilament ||
+      (this.context?.standaloneFilament ||
         (this.read.value?.status !== "not-installed" &&
           !(this.readError instanceof Refusal && this.readError.status === 404)))
     );
@@ -89,18 +78,8 @@ export class ClientCard extends Card {
     return card("api-clients", "Filament API clients", "Workshop", this.body(), intro);
   }
 
-  private signInFirst() {
-    if (this.context?.ingressPath) return alert(unread);
-    return html`<p class="filament-settings-quiet">${
-      this.context?.standaloneFilament
-        ? "API clients need sign-in. Turn on Require sign-in in Settings → General, then register clients here."
-        : signInFirst
-    }</p>`;
-  }
-
   private body() {
-    if (!this.managed) return this.waitForPolicy();
-    if (this.closed || isClosed(this.readError)) return this.signInFirst();
+    if (this.closed) return alert(unread);
     const entries = data(this.read.value);
     return html`
       ${this.readNotice(entries)}
@@ -125,13 +104,6 @@ export class ClientCard extends Card {
     this.revoking = client;
     this.notice = null;
     this.update();
-  }
-
-  private waitForPolicy() {
-    if (this.context?.policy === "open") return this.signInFirst();
-    if (this.context?.policy === "unavailable")
-      return alert("Could not check whether sign-in is required. Reload to try again.");
-    return status("Checking sign-in settings…");
   }
 
   private registering() {
@@ -180,7 +152,7 @@ export class ClientCard extends Card {
   }
 
   private refused(error: unknown) {
-    if (isClosed(error)) {
+    if (admissionLost(error)) {
       this.reset();
       this.closed = true;
     } else this.notice = error instanceof Refusal ? error.message : unchanged;
@@ -220,13 +192,7 @@ export class ClientCard extends Card {
           (runtime) => runtime.mutate(revoke, client.id),
           (result) => {
             if (result === "lost") this.notice = unconfirmed;
-            else {
-              close();
-              if (result === "closed") {
-                this.reset();
-                this.closed = true;
-              }
-            }
+            else close();
           },
           (error) => this.refused(error),
         );
@@ -237,8 +203,4 @@ export class ClientCard extends Card {
 
 function noRead(status: string | undefined) {
   return status === "signed-out" || status === "not-installed";
-}
-
-function isClosed(error: unknown) {
-  return error instanceof Refusal && error.status === 403;
 }

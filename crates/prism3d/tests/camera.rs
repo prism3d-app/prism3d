@@ -374,6 +374,23 @@ async fn watch(app: &App, id: Uuid) -> Socket {
     tokio_tungstenite::connect_async(url).await.unwrap().0
 }
 
+// A refused viewer must never get pixels. A previously authorized socket
+// can still have frames in flight while the server notices the revocation.
+async fn closed(mut socket: Socket, was_live: bool) {
+    use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
+    loop {
+        match socket.next().await {
+            None
+            | Some(Ok(Message::Close(_)))
+            | Some(Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))) => return,
+            Some(Ok(Message::Binary(_))) => assert!(was_live, "unauthorized camera frame"),
+            Some(Ok(Message::Text(text))) => assert!(is_error(&text), "{text}"),
+            Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+            other => panic!("unexpected WebSocket result: {other:?}"),
+        }
+    }
+}
+
 /// The next message, waiting at most a few seconds.
 async fn next(socket: &mut Socket) -> Message {
     tokio::time::timeout(Duration::from_secs(10), socket.next())
@@ -661,18 +678,19 @@ async fn a_web_page_with_no_stream_beside_it_is_named_as_a_page() {
 }
 
 #[tokio::test]
-async fn the_camera_needs_a_session_once_sign_in_is_required() {
+async fn signed_out_requests_cannot_open_camera_media_or_read_failures() {
     let db = common::database().await;
-    let (_admin, id) = workshop(&db, "http://u1.local/webcam/?action=stream").await;
-    let app = anonymous::serve(&db).await;
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
-    let response = reqwest::get(format!("{}/api/printers/{id}/camera/mjpeg", app.url))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), 401);
+    let (admin, id) = workshop(&db, "http://u1.local/webcam/?action=stream").await;
+    let app = common::with_cookie(&admin, None).await;
+    for path in ["mjpeg", "snapshot", "failure"] {
+        let response = common::client()
+            .get(format!("{}/api/printers/{id}/camera/{path}", app.url))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), 401, "{path}");
+        assert!(response.bytes().await.unwrap().is_empty());
+    }
     let refused = tokio_tungstenite::connect_async(format!(
         "{}/api/printers/{id}/camera/stream",
         app.url.replace("http", "ws")

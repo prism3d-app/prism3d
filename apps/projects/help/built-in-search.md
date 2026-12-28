@@ -3,7 +3,7 @@ id: projects.built-in-search
 title: Choose engines for built-in search
 ---
 
-If SearXNG is installed, Members and Admins can choose their own engines in **Settings → Library → Search providers → SearXNG → Manage**. This doesn’t change anyone else’s searches.
+If SearXNG is installed, you can choose your own engines in **Settings → Library → Search providers → SearXNG → Manage**. This doesn’t change anyone else’s searches.
 
 1. Choose **Choose engines** or **Change engines**. Select at least one available engine. **Save** is unavailable with none selected.
 2. Choose **Save**. Check the list in **Built-in search (SearXNG)**, then use **Test connection** to see whether the selected engines respond.

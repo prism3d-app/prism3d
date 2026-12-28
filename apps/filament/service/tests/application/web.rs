@@ -36,7 +36,9 @@ async fn serve(web_root: &Path) -> String {
 }
 
 async fn get(address: &str, path: &str) -> (u16, String, String) {
-    let response = reqwest::get(format!("http://{address}{path}"))
+    let response = crate::support::workshop_client("user")
+        .get(format!("http://{address}{path}"))
+        .send()
         .await
         .expect("request");
     let status = response.status().as_u16();
@@ -93,13 +95,14 @@ async fn without_a_build_the_app_is_not_found_and_the_api_still_answers() {
     assert_eq!((status, body.as_str()), (200, "ok"));
 }
 
-// After an upgrade the old page would name assets that are gone, so the page is always revalidated.
 #[tokio::test]
-async fn the_page_is_revalidated_before_a_browser_reuses_it() {
+async fn the_private_document_is_not_cached_between_profiles() {
     let root = build();
     let address = serve(&root).await;
     for page in ["/filament", "/filament/catalog/bambu-pla-basic"] {
-        let response = reqwest::get(format!("http://{address}{page}"))
+        let response = crate::support::workshop_client("user")
+            .get(format!("http://{address}{page}"))
+            .send()
             .await
             .expect("request");
         assert_eq!(
@@ -107,7 +110,7 @@ async fn the_page_is_revalidated_before_a_browser_reuses_it() {
                 .headers()
                 .get("cache-control")
                 .map(|value| value.to_str().unwrap()),
-            Some("no-cache"),
+            Some("private, no-store"),
             "{page}"
         );
     }

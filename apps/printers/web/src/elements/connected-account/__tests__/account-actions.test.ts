@@ -29,7 +29,7 @@ test("sign-in offers shell navigation only outside ingress", async () => {
   if (!location) throw new Error("Fixture has no navigation target");
   using assign = spyOn(location, "assign").mockImplementation(() => {});
   await click(view, "Sign in to Prism3D");
-  expect(assign).toHaveBeenCalledWith("/login?next=%2Fsettings%3Fcategory%3Dgeneral%23connected-accounts");
+  expect(assign).toHaveBeenCalledWith("/login?next=%2Fsettings%3Fcategory%3Dgeneral");
 
   const ingress = mount({ [`GET ${path}`]: () => status(401) }, { ingressPath: "/ingress" });
   expect(await ingress.screen.findByRole("group", { name: "Prusa Connect" })).toBeTruthy();

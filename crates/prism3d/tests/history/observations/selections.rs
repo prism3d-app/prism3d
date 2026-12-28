@@ -150,16 +150,15 @@ impl Printer {
 }
 
 #[tokio::test]
-async fn print_readings_on_guest_and_admin_cards_advertise_routes_not_a_job() {
+async fn print_readings_on_user_and_admin_cards_advertise_routes_not_a_job() {
     let w = Workshop::new().await;
-    let mut guest = w.app.clone();
-    guest.url = format!("http://{}", common::serve_fake(w.app.router()).await);
+    let user = common::as_user(&w.app).await;
     let mut admin = common::sse::Stream::open(&w.app).await;
-    let mut stream = common::sse::Stream::open(&guest).await;
+    let mut stream = common::sse::Stream::open(&user).await;
     let p = Printer::connect(&w).await;
     let printer = |card: &Value| card["id"] == json!(p.id);
     let changed = stream.next_where("printer", printer).await;
-    let listed = private(common::client().get(format!("{}/api/printers", guest.url))).await;
+    let listed = private(common::client().get(format!("{}/api/printers", user.url))).await;
     let full = read(&w, "/api/printers").await;
     let update = admin.next_where("printer", printer).await;
     for card in [&listed[0], &changed, &full[0], &update] {
@@ -352,7 +351,7 @@ async fn failed_and_interrupted_jobs_remain_exact_selections_across_restart() {
 }
 
 #[tokio::test]
-async fn all_selectors_admit_open_guests_and_current_readers_but_not_revoked_sessions() {
+async fn all_selectors_require_a_current_user_or_admin_session() {
     let w = Workshop::new().await;
     policy(&w, "acceptance").await;
     let p = Printer::connect(&w).await;
@@ -362,7 +361,7 @@ async fn all_selectors_admit_open_guests_and_current_readers_but_not_revoked_ses
     let host = &w.db.host_pool;
     let provider = common::test_provider().id;
     let profile = common::add_profile(host, "Reader").await;
-    let member = common::profile_cookie(host, provider, profile).await;
+    let user = common::profile_cookie(host, provider, profile).await;
     let admin = common::admin_cookie(host, provider).await;
     let mut preferred = print.clone();
     preferred["preferred"] = json!({"id":p.bed, "capability":"temperature"});
@@ -374,24 +373,18 @@ async fn all_selectors_admit_open_guests_and_current_readers_but_not_revoked_ses
     ];
     let client = common::client();
     let get = |path: &str| client.get(format!("http://{address}{path}"));
-    for (path, expected) in &requests {
-        assert_eq!(private(get(path)).await, *expected);
-    }
-    let (name, _) = member.split_once('=').unwrap();
+    let (name, _) = user.split_once('=').unwrap();
     let invalid = get(PAGE)
         .header("cookie", format!("{name}=invalid"))
         .send()
         .await
         .unwrap();
     assert_eq!(invalid.status(), StatusCode::UNAUTHORIZED);
-    sqlx::query("update sign_in_policy set required=true")
-        .execute(host)
-        .await
-        .unwrap();
     for (path, expected) in &requests {
-        let guest = get(path).send().await.unwrap();
-        assert_eq!(guest.status(), StatusCode::UNAUTHORIZED, "{path}");
-        for cookie in [&member, &admin] {
+        let signed_out = get(path).send().await.unwrap();
+        assert_eq!(signed_out.status(), StatusCode::UNAUTHORIZED, "{path}");
+        assert!(signed_out.bytes().await.unwrap().is_empty());
+        for cookie in [&user, &admin] {
             assert_eq!(private(get(path).header("cookie", cookie)).await, *expected);
         }
     }
@@ -401,7 +394,7 @@ async fn all_selectors_admit_open_guests_and_current_readers_but_not_revoked_ses
         .await
         .unwrap();
     for (path, _) in &requests {
-        let denied = get(path).header("cookie", &member).send().await.unwrap();
+        let denied = get(path).header("cookie", &user).send().await.unwrap();
         assert_eq!(denied.status(), StatusCode::UNAUTHORIZED, "{path}");
     }
 }

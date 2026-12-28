@@ -41,7 +41,6 @@ export function notesResource(project: string, visit: string): Resource<readonly
     // Projects has no change stream; recheck visibility while the notes are on screen.
     pollWhileDisconnected: NOTE_RECHECK_MS,
     async read(context) {
-      requireMember(context);
       return decodeNotes(await requestJson(context, `${projectApi(project)}/notes`, 200));
     },
   };
@@ -53,7 +52,6 @@ export async function writeNote(
   context: RequestContext,
   signal: AbortSignal,
 ): Promise<ProjectNote> {
-  requireMember(context);
   const path = `${projectApi(project)}/notes`;
   return change.kind === "add"
     ? createNote(context, path, change.text, signal)
@@ -85,10 +83,6 @@ async function changeVisibility(
     throw new Error("Project note visibility change did not confirm the requested note and visibility");
   }
   return note;
-}
-
-function requireMember({ session }: RequestContext) {
-  if (session.access.role === "guest") throw new LibraryReadError(401);
 }
 
 async function requestJson(

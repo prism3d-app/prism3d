@@ -1,4 +1,4 @@
-use super::{anonymous, common, edit, json, listed, workshop};
+use super::{common, edit, json, listed, workshop};
 
 #[tokio::test]
 async fn rotating_a_camera_keeps_both_the_stream_and_the_separate_still() {
@@ -20,13 +20,13 @@ async fn rotating_a_camera_keeps_both_the_stream_and_the_separate_still() {
         assert_eq!(rotated["camera_config"], before["camera_config"]);
     }
 
-    let guest = anonymous::serve(&db).await;
-    let shared = listed(&guest).await;
+    let user = common::as_user(&app).await;
+    let shared = listed(&user).await;
     assert_eq!(shared["camera_rotation"], 0);
     assert!(shared.get("camera_config").is_none());
     let reset = json!({"camera_rotation": null});
     assert_eq!(edit(&app, id, reset).await.status(), 204);
-    let restored = listed(&guest).await;
+    let restored = listed(&user).await;
     assert!(restored.get("camera_rotation").is_none());
     assert_eq!(restored["camera"], shared["camera"]);
 }

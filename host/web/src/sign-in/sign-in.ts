@@ -27,9 +27,9 @@ class SignIn extends LitElement {
   override connectedCallback() {
     super.connectedCallback();
     const params = new URLSearchParams(window.location.search);
-    const next = params.get("next");
-    // Redirects preserve the browser fragment; the proxy only receives the path and query.
-    this.next = safeNext(next !== null && !next.includes("#") ? next + window.location.hash : next);
+    this.next = safeNext(params.get("next"));
+    // Browsers can inherit the original fragment across a redirect. Never forward it.
+    if (window.location.hash) history.replaceState(history.state, "", location.pathname + location.search);
     this.queryError = params.get("error");
     this.choices = { kind: "loading" };
     this.requestUpdate();

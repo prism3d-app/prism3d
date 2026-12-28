@@ -4,7 +4,7 @@ import { fakeApi, resetFakeApi } from "../../../../shared/web/__tests__/fake-api
 import { releaseFetch } from "../release/transport";
 import { type FailureStatus, trackAccess } from "../release-access";
 
-const member = { role: "member", profile: "ada", version: 0, printer_ids: null } as const;
+const user = { role: "user", profile: "ada", version: 0, printer_ids: null } as const;
 const prefix = "/api/hassio_ingress/opaque";
 const permissions = "/api/session/permissions";
 const disposals: (() => void)[] = [];
@@ -23,50 +23,46 @@ function ingress(path: string) {
   window.history.replaceState(null, "", `${prefix}${path}`);
 }
 
-function guard(requireProfile = false) {
+function guard() {
   const runtime = new BrowserRuntime({ installed: [] });
   const failed: FailureStatus[] = [];
   let refresh = () => {};
-  const tracked = trackAccess(
-    runtime,
-    {
-      show() {},
-      replaced() {},
-      failed(status, retry) {
-        failed.push(status);
-        refresh = retry;
-      },
+  const tracked = trackAccess(runtime, {
+    show() {},
+    replaced() {},
+    failed(status, retry) {
+      failed.push(status);
+      refresh = retry;
     },
-    () => requireProfile,
-  );
+  });
   disposals.push(tracked.dispose);
   return { runtime, failed, retry: () => refresh() };
 }
 
-test("Settings requires a verified profile and preserves the full local bookmark", async () => {
+test("Settings requires a verified profile and preserves the category without fragments", async () => {
   const next = "/settings?category=filament#clients";
   window.history.replaceState(null, "", next);
-  const api = fakeApi({ [`GET ${permissions}`]: { body: { role: "guest" } } });
-  const { runtime, failed } = guard(true);
+  const api = fakeApi({ [`GET ${permissions}`]: { status: 401 } });
+  const { runtime, failed } = guard();
   await settle();
   expect(failed).toEqual([401]);
   expect(runtime.session).toBeNull();
-  expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(next)}`]);
+  expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament"]);
 });
 
 test.each(["GET", "POST", "DELETE"])(
-  "a local Settings %s refusal rechecks the session, then returns to the exact bookmark if expired",
+  "a local Settings %s refusal rechecks the session without replay, then returns to the category if expired",
   async (method) => {
     const next = "/settings?category=filament#clients";
     const endpoint = "/api/filament/spoolman/addresses";
     window.history.replaceState(null, "", next);
     const permissionsRoute = `GET ${permissions}`;
-    const api = fakeApi({ [permissionsRoute]: { body: member }, [`${method} ${endpoint}`]: { status: 401 } });
-    const { runtime, failed } = guard(true);
+    const api = fakeApi({ [permissionsRoute]: { body: user }, [`${method} ${endpoint}`]: { status: 401 } });
+    const { runtime, failed } = guard();
     await settle();
     expect((await releaseFetch(endpoint, { method })).status).toBe(401);
     await settle();
-    expect(runtime.session?.access).toEqual(member);
+    expect(runtime.session?.access).toEqual(user);
     expect(api.navigations()).toEqual([]);
 
     api.route(permissionsRoute, { status: 401 });
@@ -74,7 +70,8 @@ test.each(["GET", "POST", "DELETE"])(
     await settle();
     expect(runtime.session).toBeNull();
     expect(failed).toEqual([401]);
-    expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(next)}`]);
+    expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament"]);
+    expect(api.sent(method, endpoint)).toHaveLength(2);
   },
 );
 
@@ -86,10 +83,10 @@ test("ingress retries the permissions check without a local sign-in and drops ol
   await settle();
   expect(failed).toEqual([503]);
   expect(runtime.session).toBeNull();
-  api.route(path, { body: member });
+  api.route(path, { body: user });
   retry();
   await settle();
-  expect(runtime.session?.access).toEqual(member);
+  expect(runtime.session?.access).toEqual(user);
   const refused = `${prefix}/api/filament/spools`;
   api.route(`GET ${refused}`, { status: 403, headers: { "X-Filament-Access": "denied" } });
   await releaseFetch(refused, {});
@@ -101,17 +98,17 @@ test("ingress retries the permissions check without a local sign-in and drops ol
 test("a denied ingress request overtakes a pending recheck rather than reviving its profile", async () => {
   ingress("/settings");
   const path = `GET ${prefix}${permissions}`;
-  const api = fakeApi({ [path]: { body: member } });
+  const api = fakeApi({ [path]: { body: user } });
   const { runtime, failed } = guard();
   await settle();
-  expect(runtime.session?.access).toEqual(member);
-  const pending = Promise.withResolvers<{ body: typeof member }>();
+  expect(runtime.session?.access).toEqual(user);
+  const pending = Promise.withResolvers<{ body: typeof user }>();
   api.route(path, () => pending.promise);
   window.dispatchEvent(new Event("focus"));
   expect(api.sent("GET", `${prefix}${permissions}`)).toHaveLength(2);
   api.route(`GET ${prefix}/api/people`, { status: 401 });
   await releaseFetch(`${prefix}/api/people`, {});
-  pending.resolve({ body: member });
+  pending.resolve({ body: user });
   await settle();
   expect(runtime.session).toBeNull();
   expect(failed).toEqual([401]);
@@ -120,7 +117,7 @@ test("a denied ingress request overtakes a pending recheck rather than reviving 
 test("a verified ingress profile is a request precondition; ordinary errors are not access loss", async () => {
   ingress("/filament/spools");
   const shelf = `${prefix}/api/filament/spools`;
-  const api = fakeApi({ [`GET ${shelf}`]: { status: 403 }, [`GET ${prefix}${permissions}`]: { body: member } });
+  const api = fakeApi({ [`GET ${shelf}`]: { status: 403 }, [`GET ${prefix}${permissions}`]: { body: user } });
   const { failed } = guard();
   await settle();
   expect((await releaseFetch(shelf, {})).status).toBe(403);
@@ -133,17 +130,17 @@ test("a verified ingress profile is a request precondition; ordinary errors are 
 
 test("a temporary local access outage resumes the same verified visit only after retry", async () => {
   const path = `GET ${permissions}`;
-  const api = fakeApi({ [path]: { body: member } });
+  const api = fakeApi({ [path]: { body: user } });
   const { failed, retry, runtime } = guard();
   await settle();
   const before = runtime.session;
-  expect(before?.access).toEqual(member);
+  expect(before?.access).toEqual(user);
   api.route(path, { status: 503 });
   window.dispatchEvent(new Event("focus"));
   await settle();
   expect(failed).toEqual([503]);
   expect(runtime.session).toBe(before);
-  api.route(path, { body: member });
+  api.route(path, { body: user });
   retry();
   await settle();
   expect(runtime.session).toBe(before);
@@ -152,7 +149,7 @@ test("a temporary local access outage resumes the same verified visit only after
 
 test("a verified identity replacement discards the old session and reloads the protected visit", async () => {
   const path = `GET ${permissions}`;
-  const api = fakeApi({ [path]: { body: member } });
+  const api = fakeApi({ [path]: { body: user } });
   const { runtime } = guard();
   await settle();
   const reload = window.location.reload;
@@ -161,7 +158,7 @@ test("a verified identity replacement discards the old session and reloads the p
     reloaded = true;
   };
   try {
-    api.route(path, { body: { ...member, profile: "grace" } });
+    api.route(path, { body: { ...user, profile: "grace" } });
     window.dispatchEvent(new Event("focus"));
     await settle();
     expect(runtime.session).toBeNull();

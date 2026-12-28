@@ -1,7 +1,19 @@
 import unittest
 from enum import Enum
 
-from tools.packaging.checks import Findings, Problem, accepted, at, documents, index, keys, require
+from tools.packaging.checks import (
+    Findings,
+    IngressRule,
+    Problem,
+    accepted,
+    at,
+    check_http,
+    documents,
+    index,
+    keys,
+    require,
+    verify_ingress,
+)
 from tools.process import ToolError
 
 
@@ -45,6 +57,57 @@ class ReportingProblems(unittest.TestCase):
         require("package", [])
         with self.assertRaises(ToolError):
             require("package", [Problem(Rule.REFUSED)])
+
+
+class PackageIngress(unittest.TestCase):
+    def test_both_packages_check_reads_and_writes_with_and_without_forged_identity(self) -> None:
+        requests: set[tuple[str, str, bool]] = set()
+
+        def proxy(path: str, *options: str) -> str:
+            if path == "/login":
+                return "200"
+            forged = "X-Prism3D-Role: admin" in options
+            self.assertEqual(forged, "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee" in options)
+            method = "POST" if "-d" in options else "GET"
+            if method == "POST":
+                self.assertNotIn("--retry", options)
+            requests.add((method, path, forged))
+            return "401"
+
+        for workshop in (False, True):
+            requests.clear()
+            verify_ingress("package", proxy, workshop=workshop, workflow=workshop)
+            paths = {"/api/session/profile", "/api/filament/places"}
+            if workshop:
+                paths.update(
+                    {
+                        "/api/printers",
+                        "/api/projects/library",
+                        "/api/projects/storage/settings",
+                        "/api/slicer",
+                        "/api/production/queue",
+                    }
+                )
+            expected = {("GET", path, forged) for path in paths for forged in (False, True)}
+            expected.update({("POST", "/api/filament/places", forged) for forged in (False, True)})
+            self.assertEqual(requests, expected)
+
+    def test_only_401_is_an_unauthenticated_denial(self) -> None:
+        for status in ("200", "201", "302", "403", "404", "502"):
+            with self.subTest(status=status):
+                self.assertEqual(
+                    check_http("inventory", status, 401),
+                    [Problem(IngressRule.STATUS, f"inventory: HTTP {status}, expected 401")],
+                )
+
+    def test_a_forged_write_must_not_be_treated_as_an_authenticated_user(self) -> None:
+        def proxy(path: str, *options: str) -> str:
+            if path == "/login":
+                return "200"
+            return "403" if "-d" in options and "X-Prism3D-Role: admin" in options else "401"
+
+        with self.assertRaises(ToolError):
+            verify_ingress("standalone", proxy, workshop=False, workflow=False)
 
 
 if __name__ == "__main__":

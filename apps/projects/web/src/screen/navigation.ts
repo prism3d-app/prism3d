@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { loginPath } from "../../../../../shared/web/src/app-path";
 import { newId } from "./id";
 import { projectsHref, projectsIngress } from "./owner";
 
@@ -47,8 +48,8 @@ export function projectId(path: string) {
 }
 
 export function signInHref(page = document) {
-  const { pathname, search, hash } = page.location;
-  return projectsHref(page, `/login?next=${encodeURIComponent(logicalPath(pathname, page) + search + hash)}`);
+  const { pathname, search } = page.location;
+  return projectsHref(page, loginPath(logicalPath(pathname, page) + search));
 }
 
 export type Bookmark = { title: string; url: string };

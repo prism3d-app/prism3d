@@ -125,7 +125,7 @@ function totalLabel(printer: Printer) {
 }
 
 function placeCard(printer: FleetPrinter, fleet: FleetPlacement) {
-  const { host, visit, results, layout, links, access, cloudAvailable, playback, interval, maxFps } = fleet;
+  const { host, visit, results, layout, links, cloudAvailable, playback, interval, maxFps } = fleet;
   const id = printer.id;
   const link = links.get(id);
   const mode = layout === "cameras" ? visit.mode(id) : "card";
@@ -141,14 +141,13 @@ function placeCard(printer: FleetPrinter, fleet: FleetPlacement) {
       ? undefined
       : totalLabel(printer);
   return guard(
-    [printer, link, access, cloudAvailable, mode, layout, full, cameraOpen, stream, interval, maxFps, printTotal],
+    [printer, link, cloudAvailable, mode, layout, full, cameraOpen, stream, interval, maxFps, printTotal],
     () =>
       publication(host, "printers-card", {
         attributes: { "printer-id": id },
         properties: {
           printer,
           link,
-          access,
           cloudAvailable,
           mode,
           layout,

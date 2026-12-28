@@ -8,6 +8,15 @@ import { addPath, filamentPath, mountAdd } from "./fixture";
 
 afterEach(restoreLabelPopup);
 
+test("signing out removes the add-spool choices before a source is selected", async () => {
+  const { runtime, api } = await mountAdd("");
+  const start = await screen.findByRole("region", { name: "How would you like to start?" });
+  runtime.setSession(null);
+  await waitFor(() => expect(start.isConnected).toBe(false));
+  expect(screen.queryAllByRole("link")).toHaveLength(0);
+  expect(api.sent("POST", addPath)).toEqual([]);
+});
+
 test("Add a spool offers invoice and catalog choices and preserves the remembered stock address", async () => {
   rememberSearch(MY_SPOOLS, "?q=jade");
   const { user } = await mountAdd("");

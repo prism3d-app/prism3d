@@ -10,7 +10,7 @@ import { element } from "../page";
 customElements.get("cad-page") ?? customElements.define("cad-page", element);
 
 const { Worker } = globalThis;
-const maker = { role: "member", profile: "maker", version: 1, printer_ids: null } as const;
+const maker = { role: "user", profile: "maker", version: 1, printer_ids: null } as const;
 const revision = { projectId: "p1", projectTitle: "Weather station", fileId: "f1", revisionId: "r1", revision: 1 };
 let runtime: BrowserRuntime;
 let form: () => Promise<HTMLElement>;
@@ -80,13 +80,12 @@ const save = () => editor.dispatchEvent(new CustomEvent("cad-save", { bubbles: t
 const dialog = () => screen.findByRole("dialog", { name: "Save design" });
 const gone = () => waitFor(() => expect(screen.queryAllByRole("dialog").length).toBe(0));
 
-test("the editor can save only when there is a Library and someone is signed in", async () => {
+test("signing out hides the editor even before the host closes its design", async () => {
   const { page } = await openDesign();
   expect(editor).toHaveProperty("canSave", true);
-  page.remove();
-  runtime.setSession({ epoch: 1, access: { role: "guest" } });
-  await visit();
-  expect(editor).toHaveProperty("canSave", false);
+  runtime.setSession(null);
+  await page.updateComplete;
+  expect(editor.isConnected).toBe(false);
 });
 
 test("the form is told about the design, and once it is saved the page says so", async () => {

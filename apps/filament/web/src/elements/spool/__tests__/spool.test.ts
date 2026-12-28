@@ -8,7 +8,7 @@ customElements.define("filament-spool-fixture", element);
 
 const code = "K7Q2M";
 const other = "B3XR9";
-const member = { epoch: 1, access: { role: "member", profile: "fixture", version: 1, printer_ids: null } } as const;
+const user = { epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: null } } as const;
 const runtimes = new Set<BrowserRuntime>();
 afterEach(() => {
   document.body.replaceChildren();
@@ -24,7 +24,7 @@ function fixture(fetch: FetchApi, installed = true) {
     openChanges: () => source,
   });
   runtimes.add(runtime);
-  runtime.setSession(member);
+  runtime.setSession(user);
   return {
     runtime,
     open: () => source.dispatchEvent(new Event("open")),
@@ -96,7 +96,7 @@ test("uses the document runtime and sends the verified profile precondition", as
     },
   });
   runtimes.add(runtime);
-  runtime.setSession(member);
+  runtime.setSession(user);
   mount(runtime);
   await screen.findByRole("link", { name: "Open spool →" });
   expect(await usedProfile.promise).toBe("fixture");

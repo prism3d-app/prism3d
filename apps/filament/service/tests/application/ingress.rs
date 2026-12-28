@@ -25,7 +25,7 @@ mod storage;
 use super::migrations::relation_exists;
 use crate::{sensors::Sensors, support::OwnerDatabase};
 
-const MEMBER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+const USER: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 const ADMIN: &str = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 const BASE: &str = "/api/hassio_ingress/Test-491";
 const PERMISSIONS: &str = "/api/session/permissions";
@@ -72,7 +72,7 @@ async fn supervisor(active: Arc<AtomicBool>, sensors: Sensors) -> Ingress {
                 .serve(socket, "fixture", || {
                     json!([
                         account(ADMIN, "system-admin"),
-                        account(MEMBER, "system-users")
+                        account(USER, "system-users")
                     ])
                 })
                 .await;
@@ -130,6 +130,7 @@ async fn body(request: RequestBuilder, status: u16) -> Value {
 
 struct App {
     db: OwnerDatabase,
+    _web: tempfile::TempDir,
     host: test_support::Postgres,
     sensors: Sensors,
     active: Arc<AtomicBool>,
@@ -145,7 +146,10 @@ async fn app() -> App {
 }
 
 async fn app_on(db: OwnerDatabase, host: test_support::Postgres) -> App {
-    let root = super::web::build();
+    let web = tempfile::tempdir().unwrap();
+    let root = web.path();
+    std::fs::create_dir(root.join("assets")).unwrap();
+    std::fs::write(root.join("assets/main.js"), "console.log('filament')").unwrap();
     std::fs::write(root.join("index.html"), INDEX).unwrap();
     std::fs::write(root.join("key"), "ef".repeat(32)).unwrap();
     let settings = Settings::from_lookup(|name| match name {
@@ -168,12 +172,12 @@ async fn app_on(db: OwnerDatabase, host: test_support::Postgres) -> App {
     })
     .await
     .unwrap();
-    std::fs::remove_dir_all(root).unwrap();
     let (listener, router) = app.ingress;
     let url = format!("http://{}", listener.local_addr().unwrap());
     let server = tokio::spawn(serve(listener, from_supervisor(router.clone())));
     App {
         db,
+        _web: web,
         host,
         sensors,
         active,
@@ -187,10 +191,13 @@ async fn app_on(db: OwnerDatabase, host: test_support::Postgres) -> App {
 #[tokio::test]
 async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
     let (db, host) = tokio::join!(OwnerDatabase::fresh(), test_support::postgres());
+    let web = tempfile::tempdir().unwrap();
+    std::fs::write(web.path().join("index.html"), INDEX).unwrap();
     let settings = Settings::from_lookup(|name| match name {
         "FILAMENT_MODE" => Some("home-assistant".into()),
         "PRISM3D_PUBLIC_URL" => Some("https://labels.example".into()),
         "FILAMENT_BIND" => Some("127.0.0.1:0".into()),
+        "FILAMENT_WEB_ROOT" => Some(web.path().display().to_string()),
         _ => db.setting(name),
     })
     .unwrap();
@@ -213,6 +220,8 @@ async fn the_integration_socket_is_opt_in_and_a_core_outage_grants_nothing() {
     )
     .await;
     assert_eq!(response.headers()["x-filament-access"], "denied");
+    let page = browser(USER).get(format!("http://{address}/filament/spools"));
+    super::standalone::assert_ingress_denial(&expect(page, 503).await.text().await.unwrap());
 }
 
 #[tokio::test]
@@ -250,17 +259,17 @@ async fn a_supervisor_host_never_qualifies_for_local_sign_in_or_admin_recovery()
 #[tokio::test]
 async fn help_uses_the_prefixed_document_only_through_verified_ingress() {
     let app = app().await;
-    let member = browser(MEMBER);
+    let user = browser(USER);
     let direct = listen(app.router.clone()).await;
-    expect(member.get(format!("{direct}/help")), 403).await;
+    expect(user.get(format!("{direct}/help")), 403).await;
     let url = &app.url;
     for path in ["/help", "/help/filament/places"] {
-        let page = expect(member.get(format!("{url}{path}")), 200).await;
+        let page = expect(user.get(format!("{url}{path}")), 200).await;
         assert_eq!(page.text().await.unwrap(), DOCUMENT);
         let missing = Client::new()
             .get(format!("{url}{path}"))
             .header("x-ingress-path", BASE);
-        assert_eq!(expect(missing, 401).await.text().await.unwrap(), DOCUMENT);
+        super::standalone::assert_ingress_denial(&expect(missing, 401).await.text().await.unwrap());
     }
     let asset = Client::new()
         .get(format!("{url}/help/assets/missing.js"))
@@ -269,47 +278,62 @@ async fn help_uses_the_prefixed_document_only_through_verified_ingress() {
 }
 
 #[tokio::test]
+async fn ingress_never_serves_app_assets_on_peer_address_alone() {
+    let app = app().await;
+    let asset = format!("{}/filament/assets/main.js", app.url);
+    let missing = Client::new().get(&asset).header("x-ingress-path", BASE);
+    let denied = expect(missing, 401).await;
+    assert_eq!(denied.headers()["x-filament-access"], "denied");
+    let user = browser(USER);
+    let allowed = expect(user.get(&asset), 200).await;
+    assert_eq!(allowed.text().await.unwrap(), "console.log('filament')");
+    app.active.store(false, Ordering::SeqCst);
+    expect(user.get(&asset), 403).await;
+    let denied = expect(user.get(format!("{}/filament/spools", app.url)), 403).await;
+    super::standalone::assert_ingress_denial(&denied.text().await.unwrap());
+}
+
+#[tokio::test]
 async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settings() {
     let app = app().await;
-    let member = browser(MEMBER);
+    let user = browser(USER);
     let direct = listen(app.router.clone()).await;
-    expect(member.get(format!("{direct}/api/filament/health")), 200).await;
+    expect(user.get(format!("{direct}/api/filament/health")), 200).await;
     expect(
-        member
-            .get(format!("{direct}{PERMISSIONS}"))
+        user.get(format!("{direct}{PERMISSIONS}"))
             .header("x-forwarded-for", SUPERVISOR.to_string()),
         403,
     )
     .await;
     let url = &app.url;
-    let root = expect(member.get(url), 303).await;
+    let root = expect(user.get(url), 303).await;
     assert_eq!(root.headers()[header::LOCATION], format!("{BASE}/filament"));
-    let page = expect(member.get(format!("{url}/settings?category=filament")), 200).await;
+    let page = expect(user.get(format!("{url}/settings?category=filament")), 200).await;
     assert_eq!(page.headers()[header::REFERRER_POLICY], "no-referrer");
     assert_eq!(page.text().await.unwrap(), DOCUMENT);
     let missing = Client::new()
         .get(format!("{url}/settings"))
         .header("x-ingress-path", BASE);
-    assert_eq!(expect(missing, 401).await.text().await.unwrap(), DOCUMENT);
+    super::standalone::assert_ingress_denial(&expect(missing, 401).await.text().await.unwrap());
     let automations = format!("{url}/automations");
-    expect(member.get(&automations), 403).await;
-    let access = body(member.get(format!("{url}{PERMISSIONS}")), 200).await;
-    assert_eq!(access["role"], "member");
+    expect(user.get(&automations), 403).await;
+    let access = body(user.get(format!("{url}{PERMISSIONS}")), 200).await;
+    assert_eq!(access["role"], "user");
     assert_eq!(access["profile"], "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
     let identities: Vec<uuid::Uuid> = sqlx::query_scalar("select id from profiles")
         .fetch_all(&app.host.pool)
         .await
         .unwrap();
-    assert_eq!(identities, [uuid::Uuid::parse_str(MEMBER).unwrap()]);
+    assert_eq!(identities, [uuid::Uuid::parse_str(USER).unwrap()]);
     let page = expect(browser(ADMIN).get(&automations), 200).await;
     assert_eq!(page.text().await.unwrap(), DOCUMENT);
     assert!(!relation_exists(&app.db.pool, "profiles").await);
     assert!(!relation_exists(&app.db.pool, "home_assistant_connection").await);
     let spools = format!("{url}/api/filament/spools");
-    expect(member.get(&spools), 200).await;
-    expect(member.get(format!("{url}/api/filament/events")), 200).await;
-    expect(member.get(format!("{url}/api/filament/health")), 403).await;
-    expect(member.get(format!("{url}{CLIENTS}")), 403).await;
+    expect(user.get(&spools), 200).await;
+    expect(user.get(format!("{url}/api/filament/events")), 200).await;
+    expect(user.get(format!("{url}/api/filament/health")), 403).await;
+    expect(user.get(format!("{url}{CLIENTS}")), 403).await;
     for path in [
         "/login",
         "/api/sign-in",
@@ -318,10 +342,11 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
         "/api/filament/trusted-proxies",
         "/api/filament/v1/spools",
     ] {
-        expect(member.get(format!("{url}{path}")), 404).await;
+        expect(user.get(format!("{url}{path}")), 404).await;
     }
     app.active.store(false, Ordering::SeqCst);
-    let refused = expect(member.get(spools), 403).await;
+    let refused = expect(user.get(spools), 403).await;
+    expect(user.get(format!("{url}/api/filament/events")), 403).await;
     assert_eq!(refused.headers()["x-filament-access"], "denied");
 }
 
@@ -401,7 +426,7 @@ async fn integrations_never_use_supervisor_or_user_headers_as_client_authority()
 async fn personal_provider_and_invoice_choices_follow_the_verified_id_not_the_name() {
     let app = app().await;
     let admin = browser(ADMIN);
-    let member = browser(MEMBER);
+    let user = browser(USER);
     let providers = format!("{}{PROVIDERS}", app.url);
     let choices = format!("{}{MODELS}", app.url);
     let adapter = Router::new()
@@ -416,12 +441,12 @@ async fn personal_provider_and_invoice_choices_follow_the_verified_id_not_the_na
     let address = listen(adapter).await;
     let mut form = json!({"kind":"openai_compatible","address":format!("{address}/v1"),
         "confirmed_host":address.trim_start_matches("http://")});
-    expect(member.post(&providers).json(&form), 403).await;
+    expect(user.post(&providers).json(&form), 403).await;
     form["key"] = json!("fixture");
-    let saved = body(member.post(&providers).json(&form), 201).await;
+    let saved = body(user.post(&providers).json(&form), 201).await;
     let id = saved["id"].as_str().unwrap();
     let models = format!("{providers}/{id}/models");
-    expect(member.get(&models), 200).await;
+    expect(user.get(&models), 200).await;
     expect(admin.get(&models), 404).await;
     assert_eq!(
         body(admin.get(&providers), 200).await["providers"],
@@ -429,32 +454,31 @@ async fn personal_provider_and_invoice_choices_follow_the_verified_id_not_the_na
     );
     let pick = json!({"preferred":{"provider":id,"model":"reader"}});
     expect(admin.put(&choices).json(&pick), 422).await;
-    expect(member.put(&choices).json(&pick), 200).await;
+    expect(user.put(&choices).json(&pick), 200).await;
     assert_eq!(
         body(admin.get(&choices), 200).await["preferred"],
         Value::Null
     );
     let upload = || {
-        member
-            .post(format!("{}/api/ai/invoices/read?model=preferred", app.url))
+        user.post(format!("{}/api/ai/invoices/read?model=preferred", app.url))
             .header(header::CONTENT_TYPE, "application/octet-stream")
             .body(b"\x89PNG\r\n\x1a\n fixture".as_slice())
     };
     let previous = "bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb";
     expect(upload().header("x-filament-if-profile", previous), 401).await;
-    let backup = member
+    let backup = user
         .post(format!("{}/api/ai/invoices/read?model=backup", app.url))
         .header("x-filament-if-profile", previous);
     expect(backup, 401).await;
     assert_eq!(body(upload(), 502).await["code"], "provider_error");
     let start = format!("{}/api/ai/chatgpt/sign-in", app.url);
-    expect(member.post(&start).json(&json!({})), 200).await;
+    expect(user.post(&start).json(&json!({})), 200).await;
     let (pending, state): (uuid::Uuid, String) =
         sqlx::query_as("select profile_id, state from ai_chatgpt_sign_ins")
             .fetch_one(&app.host.pool)
             .await
             .unwrap();
-    assert_eq!(pending.simple().to_string(), MEMBER);
+    assert_eq!(pending.simple().to_string(), USER);
     let address = format!(
         "http://127.0.0.1:1455/auth/callback?code=fixture&scope=openid&state={state}&client_id=fixture"
     );
@@ -464,7 +488,7 @@ async fn personal_provider_and_invoice_choices_follow_the_verified_id_not_the_na
     assert_eq!(body(finish, 502).await["code"], "sign_in_expired");
     app.active.store(false, Ordering::SeqCst);
     expect(upload(), 403).await;
-    expect(member.get(providers), 403).await;
+    expect(user.get(providers), 403).await;
 }
 
 #[tokio::test]
@@ -496,8 +520,8 @@ async fn a_role_lost_during_a_shared_provider_probe_cannot_save_a_connection() {
 }
 
 #[tokio::test]
-async fn disabling_a_member_while_waiting_for_a_provider_lock_cancels_the_choice()
--> sqlx::Result<()> {
+async fn disabling_a_user_while_waiting_for_a_provider_lock_cancels_the_choice() -> sqlx::Result<()>
+{
     let app = app().await;
     let adapter = Router::new().route(
         "/v1/models",
@@ -518,7 +542,7 @@ async fn disabling_a_member_while_waiting_for_a_provider_lock_cancels_the_choice
         .execute(&mut *refresh)
         .await?;
     let pick = json!({"preferred":{"provider":saved["id"],"model":"reader"}});
-    let request = browser(MEMBER)
+    let request = browser(USER)
         .put(format!("{}{MODELS}", app.url))
         .json(&pick);
     let response = revoke_while_blocked(&app, refresh, request).await;

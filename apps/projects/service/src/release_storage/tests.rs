@@ -248,6 +248,7 @@ async fn fresh_projects_downloads_the_same_original_after_storage_restarts_witho
     let response = client
         .post(format!("{base}/api/projects/library"))
         .header("X-Prism3D-Profile", &profile)
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .multipart(form)
         .send()
@@ -268,6 +269,7 @@ async fn fresh_projects_downloads_the_same_original_after_storage_restarts_witho
             "{base}/api/projects/library/{project}/revisions/{revision}/original"
         ))
         .header("X-Prism3D-Profile", profile)
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();

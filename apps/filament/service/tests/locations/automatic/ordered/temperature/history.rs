@@ -34,9 +34,9 @@ async fn only_manual_history_accepts_a_persons_edit_alongside_the_plan_and_ams_r
     let rig = Rig::new(false).await;
     rig.sensor(-200).await;
     let plan = rig.manual_plan(-120).await;
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let manual = expect(
-        member.post(rig.path("drying")).json(&json!({
+        user.post(rig.path("drying")).json(&json!({
             "place":"DRY","spools":["A2222"], "temperature_celsius":40,"hours":2,
             "started_at":rig.at(-9000)
         })),
@@ -48,7 +48,7 @@ async fn only_manual_history_accepts_a_persons_edit_alongside_the_plan_and_ams_r
     let active = rig.only_plan(plan, "active", Some(53.5)).await;
     rig.finish_plan(&active, rig.at(-60)).await;
     let spool = rig.path("spools/A2222");
-    let page = expect(member.get(&spool), 200).await;
+    let page = expect(user.get(&spool), 200).await;
     let entries = &page["drying"];
     assert_eq!(entries.as_array().unwrap().len(), 3);
     assert_eq!(entries[0]["automatic_session_id"], json!(plan));
@@ -66,10 +66,10 @@ async fn only_manual_history_accepts_a_persons_edit_alongside_the_plan_and_ams_r
     for (index, status) in [(0, 409), (1, 409), (2, 204)] {
         let id = entries[index]["id"].as_str().unwrap();
         let url = rig.path(&format!("drying/{id}"));
-        expect(workshop_client("guest").patch(&url).json(&edit), 403).await;
-        expect(member.patch(url).json(&edit), status).await;
+        expect(reqwest::Client::new().patch(&url).json(&edit), 401).await;
+        expect(user.patch(url).json(&edit), status).await;
     }
-    let updated = expect(member.get(&spool), 200).await;
+    let updated = expect(user.get(&spool), 200).await;
     let history = &updated["drying"];
     assert_eq!(history[0], entries[0]);
     assert_eq!(history[1], entries[1]);

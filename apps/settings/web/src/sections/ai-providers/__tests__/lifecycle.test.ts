@@ -11,10 +11,10 @@ import {
   input,
   key,
   list,
-  member,
   ollama,
   open,
   refusal,
+  user,
 } from "./fixture";
 
 test("the profile-less API state offers sign-in without propagating the parent's unsanitized return query", async () => {
@@ -24,7 +24,7 @@ test("the profile-less API state offers sign-in without propagating the parent's
   const signIn = await f.ui.findByRole("button", { name: "Sign in" });
   expect(f.navigations).toEqual([]);
   click(signIn);
-  expect(f.navigations).toEqual(["/login?next=%2Fsettings%23ai-providers"]);
+  expect(f.navigations).toEqual(["/login?next=%2Fsettings"]);
 });
 
 test("a Supervisor ingress refusal does not offer the standalone workshop sign-in", async () => {
@@ -107,8 +107,8 @@ test("switching profile drops an in-flight check and ignores a late prior-profil
   click(f.ui.getByRole("button", { name: "Connect" }));
   await started.promise;
   f.listed([ollama]);
-  f.runtime.setSession(member);
-  f.element.settings = { ...f.settings, session: member };
+  f.runtime.setSession(user);
+  f.element.settings = { ...f.settings, session: user };
   const row = await f.ui.findByRole("button", { name: /^OpenAI-compatible/ });
   save.resolve(Response.json(anthropic, { status: 201 }));
   await new Promise<void>((resolve) => setImmediate(resolve));

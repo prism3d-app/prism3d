@@ -238,7 +238,7 @@ test("a newly sufficient input still needs fresh evidence after an interruption"
 test("a demotion clears an open override, including its rule and binding details", async () => {
   const { element, settings, runtime, saves } = open(data);
   await select(bench, "Ordered automation input", "Off");
-  const session = { epoch: 2, access: { role: "member", profile: "admin", version: 2, printer_ids: null } } as const;
+  const session = { epoch: 2, access: { role: "user", profile: "admin", version: 2, printer_ids: null } } as const;
   runtime.setSession(session);
   element.settings = { ...settings, session };
   await element.updateComplete;

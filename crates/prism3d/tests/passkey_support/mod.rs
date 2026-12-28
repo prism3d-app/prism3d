@@ -262,18 +262,7 @@ pub async fn who(app: &App, session: Option<String>) -> Option<String> {
         .map(str::to_string)
 }
 
-pub async fn require_sign_in(app: &App, session: &str) {
-    let changed = common::client()
-        .post(format!("{}/api/sign-in-policy", app.url))
-        .header("cookie", session)
-        .json(&json!({ "required": true }))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(changed.status(), StatusCode::NO_CONTENT);
-}
-
-/// Ada joins with the setup code and a passkey, and sign-in is required.
+/// Ada joins with the setup code and a passkey.
 pub async fn ada_in(db: &Database) -> (App, Authenticator, String) {
     ada_with(db, false).await
 }
@@ -289,7 +278,6 @@ pub async fn ada_with(db: &Database, synced: bool) -> (App, Authenticator, Strin
         StatusCode::NO_CONTENT
     );
     let session = browser.session().expect("a session");
-    require_sign_in(&app, &session).await;
     (app, passkey, session)
 }
 

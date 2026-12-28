@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
-import { cleanupProjectsFixture, member, projectsFixture } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, projectsFixture, user } from "../../../screen/__tests__/fixture";
 import { importScopeHeader } from "../../../screen/upload";
 import { element, type NewlySaved } from "../save-file";
 
@@ -254,7 +254,7 @@ test("a save that loses access on the way is not lost, and is settled after sign
   });
   await toStation();
   await heading("Could not save");
-  api.runtime.setSession(member);
+  api.runtime.setSession(user);
   await press("Try again");
   await waitFor(() => expect(events).toMatchObject([{ revisionId: "r1" }]));
   expect(api.sent("POST", post)).toHaveLength(1);

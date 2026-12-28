@@ -1,7 +1,7 @@
 import { afterEach, expect, jest, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
-import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, user } from "../../../screen/__tests__/fixture";
 import { detail, fixture, project } from "./fixture";
 
 afterEach(cleanupProjectsFixture);
@@ -59,12 +59,12 @@ test("a broken embedded image falls back only to the saved discovery preview", a
   await waitFor(() => expect(ui.queryByRole("img", { name: "Cover for Desk bracket" }) === null).toBe(true));
 });
 
-test("the exact requested route remains in the signed-out return link", async () => {
+test("the signed-out return link keeps the requested project but drops its fragment", async () => {
   const { ui, runtime } = fixture({ path: "/workspace/library/projects/bracket#revision-wide" });
   runtime.setSession(null);
   const signIn = await ui.findByRole("link", { name: "Sign in" });
   const href = new URL(signIn.getAttribute("href") ?? "", document.location.origin);
-  expect(href.searchParams.get("next")).toBe("/workspace/library/projects/bracket#revision-wide");
+  expect(href.searchParams.get("next")).toBe("/workspace/library/projects/bracket");
   expect(ui.queryByRole("link", { name: "Download original" })).toBeNull();
 });
 
@@ -73,8 +73,8 @@ test("a refused refresh withdraws the saved project's details for the new profil
   await ui.findByRole("heading", { name: project.title });
   route(`GET ${detail}`, { status: 404 });
   runtime.setSession({
-    ...member,
-    access: { role: "member", profile: "different-person", version: 1, printer_ids: null },
+    ...user,
+    access: { role: "user", profile: "different-person", version: 1, printer_ids: null },
   });
   expect((await ui.findByRole("alert")).getAttribute("data-error")).toBe("project_not_found");
   expect(saysMissing()).toBe(true);

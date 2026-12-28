@@ -22,11 +22,7 @@ export function intro(product: Product, setup: boolean, passkeys: boolean, next:
           : `Use ${passkeys ? "a passkey or " : ""}an account ${installation} already accepts. ${name} does not keep a password.`
       }
     </p>
-    ${
-      destination
-        ? html`<p>${destination} requires sign-in, even when the rest of the workshop is open. <a class="link-chip" href="/">Back to workshop</a></p>`
-        : nothing
-    }
+    ${destination ? html`<p>Sign in to continue to ${destination}.</p>` : nothing}
   `;
 }
 

@@ -17,7 +17,7 @@ use prism3d_contracts::{
             SwitchState, Target, bind_devices,
         },
         identity_v1::{
-            Action, Admission, Caller, CallerAudience, CallerIssuer, IdentityError,
+            Action, Caller, CallerAudience, CallerIssuer, IdentityError, ProfileId,
             bind_caller_audience,
         },
     },
@@ -82,10 +82,11 @@ pub fn assignment(capability: Capability) -> Assignment {
     }
 }
 
+const VIEWER: Uuid = Uuid::from_u128(52);
+
 #[derive(Clone, Copy)]
 pub enum Principal {
-    Viewer,
-    Member,
+    User(ProfileId),
     Admin,
 }
 
@@ -110,20 +111,19 @@ impl Authority for Host {
             {
                 return Err(IdentityError::Forbidden.into());
             }
-            let admission = match actor {
-                Principal::Viewer => Admission::Guest,
-                Principal::Member => Admission::Profile(Uuid::from_u128(51).into()),
-                Principal::Admin => Admission::Profile(Uuid::from_u128(50).into()),
+            let profile = match actor {
+                Principal::User(profile) => *profile,
+                Principal::Admin => Uuid::from_u128(50).into(),
             };
-            Ok(PermissionHold::from_guard(admission, ()))
+            Ok(PermissionHold::from_guard(profile, ()))
         })
     }
 }
 
 impl BindingOwner for Host {
-    fn hold(&self, admission: Admission, _: BindingKey) -> Operation<'_, BindingHold> {
+    fn hold(&self, profile: ProfileId, _: BindingKey) -> Operation<'_, BindingHold> {
         Box::pin(async move {
-            if admission == Admission::Guest && self.hidden.load(Ordering::SeqCst) {
+            if profile == VIEWER.into() && self.hidden.load(Ordering::SeqCst) {
                 return Err(DeviceError::Forbidden);
             }
             Ok(BindingHold::new(
@@ -141,7 +141,7 @@ pub struct Workshop<F> {
     pub grant: DeviceGrant,
     pub devices: Devices,
     pub admin: Caller,
-    pub member: Caller,
+    pub user: Caller,
     pub viewer: Caller,
     pub key: BindingKey,
 }
@@ -166,8 +166,10 @@ impl<F: Fixture> Workshop<F> {
         Self {
             fixture,
             admin: host.issuer.issue(Principal::Admin),
-            member: host.issuer.issue(Principal::Member),
-            viewer: host.issuer.issue(Principal::Viewer),
+            user: host
+                .issuer
+                .issue(Principal::User(Uuid::from_u128(51).into())),
+            viewer: host.issuer.issue(Principal::User(VIEWER.into())),
             host,
             grant,
             devices,
@@ -205,7 +207,7 @@ impl<F: Fixture> Workshop<F> {
 pub async fn access(fixture: impl Fixture, capability: Capability, expected: Evidence) {
     let w = Workshop::new(fixture, assignment(capability));
     let denied = DeviceError::Identity(IdentityError::Forbidden);
-    for actor in [&w.viewer, &w.member] {
+    for actor in [&w.viewer, &w.user] {
         assert_eq!(w.devices.discover(&w.grant, actor).await, Err(denied));
         assert_eq!(
             w.devices.hold_edit(&w.grant, actor, w.edit()).await.err(),
@@ -224,7 +226,7 @@ pub async fn access(fixture: impl Fixture, capability: Capability, expected: Evi
     assert_eq!(live.sample.evidence(), expected);
     assert_eq!(live.freshness, Freshness::Fresh);
     assert_eq!(
-        w.devices.current(&w.grant, &w.member, w.key).await,
+        w.devices.current(&w.grant, &w.user, w.key).await,
         Ok(Some(live))
     );
     lost_access(&w).await;
@@ -233,6 +235,13 @@ pub async fn access(fixture: impl Fixture, capability: Capability, expected: Evi
 async fn lost_access(w: &Workshop<impl Fixture>) {
     w.host.hidden.store(true, Ordering::SeqCst);
     assert_eq!(w.read().await, Err(DeviceError::Forbidden));
+    let visible = w
+        .devices
+        .current(&w.grant, &w.user, w.key)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(visible.binding, w.key);
     w.host.revoked.store(true, Ordering::SeqCst);
     let revoked = DeviceError::Identity(IdentityError::NotAdmitted);
     assert_eq!(w.read().await, Err(revoked));
@@ -366,7 +375,7 @@ pub async fn control(fixture: impl Fixture) {
         off.sample.evidence(),
         Evidence::Switch(Some(SwitchState::Off))
     );
-    for actor in [&w.viewer, &w.member] {
+    for actor in [&w.viewer, &w.user] {
         assert_eq!(
             w.switch(actor, switch).await,
             Err(IdentityError::Forbidden.into())

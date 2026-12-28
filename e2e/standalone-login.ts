@@ -1,17 +1,18 @@
 import { type APIRequestContext, expect, type Page, test } from "@playwright/test";
-import { guestDrying, manualDrying } from "./assisted-drying";
+import { manualDrying, startPrivateDrying } from "./assisted-drying";
 import { onlyAppOrigin } from "./help-network";
+import { enroll, joinWorkshop, suspendUser } from "./owner-passkey";
 import { monitorDryer, replaceSource, withDryer } from "./place-sensors";
+import { expectLogin, expectUnauthorized } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
 import { deniedAi, emptyAi, invoiceFlow } from "./standalone-ai";
-import { adminSettings, guestNavigation, memberSettings, watchAbsentServices } from "./standalone-shell";
+import { adminSettings, standaloneNavigation, userSettings, watchAbsentServices } from "./standalone-shell";
 
 const permissions = "/api/session/permissions";
-const policy = "/api/sign-in-policy";
 const spools = "/api/filament/spools";
 const clients = "/api/filament/clients";
 
-test("a Filament Guest can read account help and only absent apps link out", async ({ page }) => {
+async function accountHelp(page: Page) {
   await page.goto("/filament");
   const check = await onlyAppOrigin(page);
   await page.goto("/help/settings/connected-accounts");
@@ -32,59 +33,31 @@ test("a Filament Guest can read account help and only absent apps link out", asy
   await article.locator('a[data-help="help.workshop"]').click();
   await expect(page).toHaveURL("/help/help/workshop#find-a-missing-destination");
   check();
-});
-
-async function passkeys(page: Page) {
-  const cdp = await page.context().newCDPSession(page);
-  await cdp.send("WebAuthn.enable");
-  await cdp.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      automaticPresenceSimulation: true,
-    },
-  });
-}
-
-// Keep one-time codes out of fill() diagnostics and failed-test page snapshots.
-async function enroll(page: Page, action: "Set up" | "Join", name: string, code: string) {
-  await page.getByRole("textbox", { name: "Your name" }).fill(name);
-  const submit = page.getByRole("button", { name: `${action} with a passkey` });
-  await expect(submit).toBeEnabled();
-  await submit.evaluate((button: HTMLButtonElement, value) => {
-    const field = button.form?.elements.namedItem("code");
-    if (!(field instanceof HTMLInputElement)) throw new Error("Missing enrollment code field");
-    field.value = value;
-    try {
-      button.click();
-    } finally {
-      field.value = "";
-    }
-  }, code);
 }
 
 async function setup(page: Page, code: string) {
   const root = await page.request.get("/", { maxRedirects: 0 });
   expect(root.headers()["location"], "expected the standalone Filament host").toBe("/filament");
-  await page.goto("/");
-  await expect(page.getByText("You have no spools yet.")).toBeVisible();
+  await expectUnauthorized(page.request, [permissions, spools, clients, "/api/filament/events"]);
+  await expectLogin(page, "/filament");
   await expect(page.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
-  await guestNavigation(page);
-  await page.getByRole("main").getByRole("link", { name: "Sign in", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Set up Filament" })).toBeVisible();
-  await passkeys(page);
   await enroll(page, "Set up", "Ada", code);
   await expect(page.getByRole("link", { name: "Add a spool" })).toBeVisible();
+  await standaloneNavigation(page);
   await adminSettings(page);
   const admin = await (await page.request.get(permissions)).json();
   expect(admin.role).toBe("admin");
   await emptyAi(page);
-  expect((await page.request.get(clients)).status()).toBe(403);
-  expect((await page.request.get("/api/filament/v1/spools")).status()).toBe(404);
-  return admin.profile as string;
+  const registered = await page.request.get(clients);
+  expect(registered.status()).toBe(200);
+  expect(await registered.json()).toMatchObject({ clients: [] });
+  expect((await page.request.get("/api/filament/v1/spools")).status()).toBe(401);
+  const allowed = await page.request.get("/api/filament/spoolman/addresses");
+  expect(await allowed.json()).toMatchObject({ addresses: [] });
+  expect((await page.request.get("/spoolman/api/v1/spool")).status()).toBe(403);
+  if (typeof admin.profile !== "string") throw new Error("Missing Admin profile");
+  return admin.profile;
 }
 
 async function addSpool(admin: APIRequestContext): Promise<string> {
@@ -111,47 +84,46 @@ function forged(profile: string) {
   return { "X-Prism3D-Profile": profile, "X-Prism3D-Role": "admin" };
 }
 
-async function monitor(guest: Page, code: string, adminProfile: string) {
+async function signedOut(visitor: Page, code: string, adminProfile: string) {
   const headers = forged(adminProfile);
-  const access = await guest.request.get(permissions, { headers });
-  expect(await access.json()).toEqual({ role: "guest" });
-  await deniedAi(guest, headers);
+  await deniedAi(visitor, headers);
   const spool = `${spools}/${code}`;
+  await expectUnauthorized(
+    visitor.request,
+    [
+      permissions,
+      clients,
+      `/api/filament/labels/spools/${code}.png`,
+      "/api/filament/events",
+      "/filament/assets/apps/filament/help/index.json",
+    ],
+    headers,
+  );
   for (const path of [spools, spool]) {
-    const read = await guest.request.get(path, { headers });
-    expect(read.status()).toBe(200);
-    expect(read.headers()["cache-control"]).toBe("private, no-store");
+    const read = await visitor.request.get(path, { headers, maxRedirects: 0 });
+    expect(read.status()).toBe(401);
     const body = await read.text();
-    expect(body).toContain(code);
     expect(body).not.toContain("Private");
-    if (path === spool) {
-      const detail = JSON.parse(body);
-      expect(detail).toMatchObject({ lot: null, bought_as: null });
-      expect(detail.history).toEqual([
-        { kind: "added", at: expect.any(String), detail: { grams: 1000, remaining_grams: 1000 } },
-      ]);
-    }
+    expect(body).not.toContain("Moss");
   }
-  const write = await guest.request.post(`${spool}/weight`, { headers, data: { remaining_grams: 500 } });
-  expect(write.status()).toBe(403);
-  await guest.goto(`/filament/spools/${code}`);
-  await expect(guest.getByRole("heading", { name: "Moss" })).toBeVisible();
-  await expect(guest.getByRole("region", { name: "Weight" })).toContainText("1,000 g left");
-  await expect(guest.getByRole("form", { name: "Update weight" })).toHaveCount(0);
-  await expect(guest.getByRole("region", { name: "Purchase details" })).toHaveCount(0);
-  await guest.goto("/filament/invoice");
-  await expect(guest.getByRole("main").getByRole("link", { name: "Sign in" })).toBeVisible();
-  await expect(guest.getByRole("group", { name: "Invoice file" })).toHaveCount(0);
-  await expect(guest.getByRole("link", { name: /model|invoice reading settings/i })).toHaveCount(0);
+  const write = await visitor.request.post(`${spool}/weight`, {
+    headers,
+    data: { remaining_grams: 500 },
+    maxRedirects: 0,
+  });
+  expect(write.status()).toBe(401);
+  await visitor.setViewportSize({ width: 390, height: 844 });
+  for (const path of [`/filament/spools/${code}`, "/help/settings/connected-accounts", "/filament/invoice"]) {
+    await expectLogin(visitor, path);
+    await expect(visitor.getByRole("button", { name: "Sign in with a passkey" })).toBeVisible();
+    await expect(visitor.getByRole("heading", { name: "Moss" })).toHaveCount(0);
+    await expect(visitor.getByRole("region", { name: "Purchase details" })).toHaveCount(0);
+    await expect(visitor.getByRole("form", { name: "Update weight" })).toHaveCount(0);
+    await expect(visitor.getByRole("group", { name: "Invoice file" })).toHaveCount(0);
+  }
 }
 
-async function requireSignIn(admin: Page, guest: Page, code: string, adminProfile: string) {
-  const changed = await admin.request.post(policy, { data: { required: true } });
-  expect(changed.status()).toBe(204);
-  expect((await admin.request.get(clients)).status()).toBe(200);
-  const headers = forged(adminProfile);
-  expect((await guest.request.get(spools, { headers, maxRedirects: 0 })).status()).toBe(401);
-
+async function returnWithPasskey(admin: Page, code: string, adminProfile: string) {
   const logout = await admin.request.post("/logout", { maxRedirects: 0 });
   expect(logout.status()).toBe(303);
   expect((await admin.request.get(permissions)).status()).toBe(401);
@@ -165,26 +137,34 @@ async function requireSignIn(admin: Page, guest: Page, code: string, adminProfil
   expect((await (await admin.request.get(permissions)).json()).profile).toBe(adminProfile);
 }
 
-async function joinAndWeigh(member: Page, admin: APIRequestContext, code: string, adminProfile: string) {
-  const invite = await admin.post("/api/people/invites");
-  expect(invite.status()).toBe(201);
-  await passkeys(member);
+async function joinAndWeigh(user: Page, admin: Page, code: string, adminProfile: string) {
   const settings = "/settings?category=filament";
-  await member.goto(settings);
-  expect(new URL(member.url()).searchParams.get("next")).toBe(settings);
-  await member.getByText("Have an invite code?").click();
-  await enroll(member, "Join", "Grace", (await invite.json()).code);
-  await expect(member).toHaveURL(settings);
-  await expect(member.getByRole("heading", { name: "Invoice reading" })).toBeVisible();
-  await member.goto(`/filament/spools/${code}`);
-  const form = member.getByRole("form", { name: "Update weight" });
+  const redirect = await user.request.get(settings, { maxRedirects: 0 });
+  expect(redirect.status()).toBe(303);
+  expect(redirect.headers()["location"]).toBe(`/login?next=${encodeURIComponent(settings)}`);
+  const access = await joinWorkshop(admin, user, "Grace", settings);
+  await expect(user.getByRole("heading", { name: "Invoice reading" })).toBeVisible();
+  const headers = forged(adminProfile);
+  const preview = await user.request.get(permissions, { headers });
+  expect(await preview.json()).toMatchObject({ ...access, role: "user" });
+  expect(access.profile).not.toBe(adminProfile);
+  for (const path of [spools, `${spools}/${code}`]) {
+    const read = await user.request.get(path, { headers });
+    expect(read.status()).toBe(200);
+    expect(read.headers()["cache-control"]).toBe("private, no-store");
+  }
+  await user.goto(`/filament/spools/${code}`);
+  await expect(user.getByRole("heading", { name: "Moss" })).toBeVisible();
+  // The refused weight update was neither applied nor replayed when this browser joined.
+  await expect(remainingWeight(user.getByRole("region", { name: "Weight" }))).toHaveAttribute("value", "1000");
+  const form = user.getByRole("form", { name: "Update weight" });
   await form.getByLabel(/what is left/i).fill("640");
   await form.getByRole("button", { name: "Save" }).click();
-  await expect(member.getByRole("region", { name: "Weight" })).toContainText("640 g left");
-  const purchase = member.getByRole("region", { name: "Purchase details" });
+  await expect(user.getByRole("region", { name: "Weight" })).toContainText("640 g left");
+  const purchase = user.getByRole("region", { name: "Purchase details" });
   await expect(purchase.getByText("Private lot")).toBeVisible();
   await expect(purchase.getByText("Spool", { exact: true })).toBeVisible();
-  const saved = await admin.get(`${spools}/${code}`);
+  const saved = await admin.request.get(`${spools}/${code}`);
   expect(await saved.json()).toMatchObject({
     remaining_grams: 640,
     bought_as: "spool",
@@ -193,15 +173,10 @@ async function joinAndWeigh(member: Page, admin: APIRequestContext, code: string
     notes: "Private notes",
   });
 
-  const headers = forged(adminProfile);
-  const access = await (await member.request.get(permissions, { headers })).json();
-  expect(access.role).toBe("member");
-  expect(access.profile).not.toBe(adminProfile);
-  await emptyAi(member);
-  expect((await member.request.get(clients, { headers })).status()).toBe(403);
-  expect((await member.request.get("/api/filament/spoolman/addresses", { headers })).status()).toBe(403);
-  const reopen = await member.request.post(policy, { headers, data: { required: false } });
-  expect(reopen.status()).toBe(403);
+  await emptyAi(user);
+  expect((await user.request.get(clients, { headers })).status()).toBe(403);
+  expect((await user.request.get("/api/filament/spoolman/addresses", { headers })).status()).toBe(403);
+  expect((await user.request.post("/api/people/invites", { headers })).status()).toBe(403);
   return access;
 }
 
@@ -232,9 +207,7 @@ async function createAndReopenSpool(page: Page) {
   await expect(reading).toHaveAttribute("value", "750");
 }
 
-test("standalone Filament Help lists its installed groups and links out to Printers without contacting the site", async ({
-  page,
-}) => {
+async function installedHelp(page: Page) {
   await page.goto("/filament");
   const check = await onlyAppOrigin(page);
   const about = page.getByRole("button", { name: "About Filament" });
@@ -260,10 +233,10 @@ test("standalone Filament Help lists its installed groups and links out to Print
   await expect(page).toHaveURL("/help/filament/labels");
   await article.getByRole("img").evaluate((image: HTMLImageElement) => image.decode());
   check();
-});
+}
 
 // Setup consumes the deployment's only code. Exercise the entire transition on one disposable installation.
-test("standalone Filament enforces Guest, Admin and Member access across sign-in changes", async ({
+test("standalone Filament is private before setup and enforces Admin and User access across sign-in changes", async ({
   page,
   browser,
   baseURL,
@@ -274,27 +247,30 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
   }
   const checkAdmin = watchAbsentServices(page);
   const admin = await test.step("bootstrap the first Admin with a passkey", () => setup(page, setupCode));
+  await test.step("Help lists installed groups and links out to Printers without contacting the site", () =>
+    installedHelp(page));
+  await test.step("account Help links out only for absent apps", () => accountHelp(page));
   await test.step("reopen a newly saved standalone spool and see its Filament weight reading", () =>
     createAndReopenSpool(page));
   const code = await addSpool(page.request);
   const visitor = await browser.newContext({ baseURL });
   const other = await visitor.newPage();
-  const checkMember = watchAbsentServices(other);
+  const checkUser = watchAbsentServices(other);
   try {
-    await test.step("monitor stock as a Guest without seeing purchases or changing weight", () =>
-      monitor(other, code, admin));
-    const basic = await test.step("a Guest can monitor but cannot start or finish drying", () =>
-      guestDrying(page, other, code));
-    const member = await withDryer(page, "standalone", async (binding) => {
-      await test.step("a Guest can monitor only bound dryer readings", () => monitorDryer(other, binding, "guest"));
+    await test.step("deny stock, Help and invoices without leaking private purchases despite forged identity", () =>
+      signedOut(other, code, admin));
+    const basic = await test.step("signed-out browsers cannot monitor, start or finish drying", () =>
+      startPrivateDrying(page, other, code));
+    const user = await withDryer(page, "standalone", async (binding) => {
+      await test.step("signed-out browsers cannot read even bound dryer sensors", () =>
+        monitorDryer(other, binding, "signed-out"));
       await other.setViewportSize({ width: 1280, height: 900 });
-      await test.step("require sign-in, sign out and return to a deep link with the same passkey", () =>
-        requireSignIn(page, other, code, admin));
-      const access = await test.step("join as a Member and maintain stock without administering the service", () =>
-        joinAndWeigh(other, page.request, code, admin));
-      await test.step("open personal settings from the phone menu", () => memberSettings(other));
-      await test.step("a Member can monitor but not change dryer sensors", () =>
-        monitorDryer(other, binding, "member"));
+      await test.step("sign out and return to a deep link with the same passkey", () =>
+        returnWithPasskey(page, code, admin));
+      const access = await test.step("join as a User and maintain stock without administering the service", () =>
+        joinAndWeigh(other, page, code, admin));
+      await test.step("open personal settings from the phone menu", () => userSettings(other));
+      await test.step("a User can monitor but not change dryer sensors", () => monitorDryer(other, binding, "user"));
       await test.step("a replacement source cannot inherit the dryer link", () => replaceSource(page, binding));
       return access;
     });
@@ -302,12 +278,9 @@ test("standalone Filament enforces Guest, Admin and Member access across sign-in
       manualDrying(other, basic, code));
     await invoiceFlow(page, other);
     checkAdmin();
-    checkMember();
-    await test.step("suspend the Member and deny the existing session", async () => {
-      const suspend = await page.request.put(`/api/people/${member.profile}/access`, {
-        data: { role: "suspended", version: member.version },
-      });
-      expect(suspend.status()).toBe(204);
+    checkUser();
+    await test.step("suspend the User and deny the existing session", async () => {
+      await suspendUser(page, user.profile, user.version);
       const read = await other.request.get(`${spools}/${code}`, { headers: forged(admin), maxRedirects: 0 });
       expect(read.status()).toBe(401);
       await deniedAi(other, forged(admin));

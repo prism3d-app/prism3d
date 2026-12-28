@@ -303,7 +303,6 @@ async fn assert_owner_isolation(host: &sqlx::PgPool, machines: &Pool, filament: 
             &[
                 "profiles",
                 "profile_sign_ins",
-                "sign_in_policy",
                 "spools",
                 "places",
                 "drying_entries",

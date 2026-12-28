@@ -4,7 +4,7 @@ use prism3d_contracts::{
         devices_v1::{
             Authority, BindingHold, BindingKey, BindingOwner, Outlet, PermissionHold, bind_devices,
         },
-        identity_v1::{Action, Admission, Caller, bind_caller_audience},
+        identity_v1::{Action, Caller, ProfileId, bind_caller_audience},
     },
     observations::measurements_v1::ResourceOwner,
 };
@@ -32,7 +32,7 @@ impl Authority for Fences {
     fn hold<'a>(&'a self, _: &'a Caller, _: Action) -> Operation<'a, PermissionHold> {
         Box::pin(async {
             Ok(PermissionHold::from_guard(
-                Admission::Profile(Uuid::from_u128(1).into()),
+                Uuid::from_u128(1).into(),
                 self.permission.clone().lock_owned().await,
             ))
         })
@@ -40,7 +40,7 @@ impl Authority for Fences {
 }
 
 impl BindingOwner for Fences {
-    fn hold(&self, _: Admission, _: BindingKey) -> Operation<'_, BindingHold> {
+    fn hold(&self, _: ProfileId, _: BindingKey) -> Operation<'_, BindingHold> {
         Box::pin(async {
             Ok(BindingHold::new(
                 assignment(Capability::Switch),

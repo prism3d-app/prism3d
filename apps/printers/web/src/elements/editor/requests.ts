@@ -7,6 +7,7 @@ import type {
   ResourceKey,
 } from "@prism3d/shared/runtime";
 import { RuntimeError } from "@prism3d/shared/runtime";
+import { loginPath } from "../../../../../../shared/web/src/app-path";
 import { leaveFor } from "../../../../../../shared/web/src/unsaved";
 
 export const hostOwner: DataOwner = { id: "host" };
@@ -16,7 +17,7 @@ export const printerRecord = (id?: string) => ["printer", id ?? "new"];
 export function signInAgain(runtime: BrowserRuntime, document: Document) {
   if (runtime.apiBase("printers") !== "/api/printers/") return;
   const view = document.defaultView;
-  if (view) leaveFor(`/login?next=${encodeURIComponent(view.location.pathname)}`, view);
+  if (view) leaveFor(loginPath(view.location.pathname + view.location.search), view);
 }
 
 export function post(context: RequestContext, path: string, draft: object, privateRequest = false) {

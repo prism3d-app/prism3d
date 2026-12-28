@@ -11,16 +11,19 @@ use uuid::Uuid;
 use super::{Fixture, Subject, at, spool, weight};
 
 #[tokio::test]
-async fn a_guest_cannot_read_attribution_or_replay_a_maintenance_command() {
+async fn a_foreign_caller_cannot_read_attribution_or_replay_a_maintenance_command() {
     let fixture = Fixture::new().await;
     let db = &fixture.db.pool;
     let stock = spool(db, 1000).await;
     let key = fixture.key(&Subject::new());
     let owner = fixture.owner(None);
     let command = replacement(stock, stock);
-    let denied = LedgerError::Identity(IdentityError::Forbidden);
-    assert_eq!(owner.attribution(&fixture.guest(), key).await, Err(denied));
-    assert_eq!(owner.apply(&fixture.guest(), command).await, Err(denied));
+    let foreign = prism3d_contracts::host::identity_v1::bind_caller_audience()
+        .0
+        .issue(uuid::Uuid::from_u128(1));
+    let denied = LedgerError::Identity(IdentityError::NotAdmitted);
+    assert_eq!(owner.attribution(&foreign, key).await, Err(denied));
+    assert_eq!(owner.apply(&foreign, command).await, Err(denied));
     assert_eq!(owner.attribution(&fixture.caller(), key).await, Ok(None));
     assert_eq!(weight(db, stock).await, Some(1_000_000));
 }

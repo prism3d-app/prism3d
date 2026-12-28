@@ -2,7 +2,6 @@ import { expect, jest, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import {
   bambu,
-  member,
   mount,
   plug,
   plugWrite,
@@ -13,6 +12,7 @@ import {
   revision,
   settle,
   status,
+  user,
 } from "./fixture";
 
 const name = "Plug power for U1";
@@ -39,8 +39,8 @@ test("multiple cards share one ingress-prefixed fleet power read and only show t
   expect(view.writes()).toEqual([]);
 });
 
-test("Members see measured power and their light but cannot switch the outlet", async () => {
-  const view = mount(printer({ light_on: true }), { [readings]: () => powers(plug("on")) }, { session: member });
+test("Users see measured power and their light but cannot switch the outlet", async () => {
+  const view = mount(printer({ light_on: true }), { [readings]: () => powers(plug("on")) }, { session: user });
   const devices = within(await view.screen.findByRole("group", { name: "Device controls" }));
   const light = devices.getByRole("switch", { name: "Light on U1", checked: true });
   expect(light).toBeTruthy();

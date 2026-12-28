@@ -48,6 +48,6 @@ For **Helm**, put `providers.toml` and its referenced secret files in a Kubernet
 
 [Recreate the service](help:help.upgrades) to read the file. A missing mount, unreadable secret or invalid entry can stop startup. Check the private log for the file or provider name, correct it or restore the previous configuration, then try again.
 
-In a signed-out window, open `/login` and check the provider's button. If the return fails, check the callback address, secret and issuer. If the account is unknown, use the original account or ask for an invite. Listing a provider doesn't turn on [Require sign-in](help:settings.sign-in).
+In a signed-out window, open `/login` and check the provider's button. If the return fails, check the callback address, secret and issuer. If the account is unknown, use the original account or ask for an invite.
 
 Keep the table key stable. Before removing a provider, verify an alternative sign-in for everyone who depends on it, especially the last Admin. Remove its table and restart. Removing the issuer invalidates its sessions. Restoring it allows a fresh sign-in with the same account, not reuse of the old session.

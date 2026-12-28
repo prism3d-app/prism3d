@@ -1,7 +1,7 @@
 import type { ReadValue, Resource } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { host, json, listOf, record, SettingsReadError, text } from "../sign-in/session";
-import type { Change, GrantRole, Notice } from "./changes";
+import type { Change, Notice } from "./changes";
 import type { Person } from "./roster";
 
 interface Printer {
@@ -29,15 +29,15 @@ function isPrinter(value: unknown): value is Printer {
 
 export interface Draft {
   readonly version: number;
-  role: GrantRole;
+  selection: Person["workshop_role"] | "suspended";
   printerIds: readonly string[] | null;
   notice?: Notice | undefined;
 }
 
 export function draftFor(person: Person, hasPrinters: boolean): Draft {
   return {
-    role: person.suspended ? "suspended" : person.workshop_role,
-    printerIds: hasPrinters ? person.printer_ids : [],
+    selection: person.suspended ? "suspended" : person.workshop_role,
+    printerIds: hasPrinters && !person.suspended ? person.printer_ids : [],
     version: person.access_version,
   };
 }
@@ -93,8 +93,9 @@ export function grantView(
         id: person.id,
         own,
         version: draft.version,
-        role: draft.role,
-        printerIds: state.hasPrinters ? draft.printerIds : [],
+        role: draft.selection === "suspended" ? person.workshop_role : draft.selection,
+        suspended: draft.selection === "suspended",
+        printerIds: draft.selection === "user" ? draft.printerIds : [],
       });
     },
   });
@@ -106,10 +107,10 @@ function editGrant(form: Editor) {
     <fieldset ?disabled=${busy} class="settings-page-people-editor">
       <legend>Access for ${person.name}</legend>
       <label class="field">${form.standaloneFilament ? "Filament role" : "Workshop role"}
-        <select .value=${draft.role} @change=${(event: Event) => chooseRole(event, draft, changed)}>
-          <option value="member" ?selected=${draft.role === "member"}>Member</option>
-          <option value="admin" ?selected=${draft.role === "admin"}>Admin</option>
-          <option value="suspended" ?selected=${draft.role === "suspended"}>Suspended</option>
+        <select .value=${draft.selection} @change=${(event: Event) => chooseRole(event, draft, changed)}>
+          <option value="user" ?selected=${draft.selection === "user"}>User</option>
+          <option value="admin" ?selected=${draft.selection === "admin"}>Admin</option>
+          <option value="suspended" ?selected=${draft.selection === "suspended"}>Suspended</option>
         </select>
       </label>
       ${scope(form)}
@@ -124,23 +125,23 @@ function editGrant(form: Editor) {
 
 function chooseRole(event: Event, draft: Draft, changed: () => void) {
   const value = event.currentTarget instanceof HTMLSelectElement ? event.currentTarget.value : "";
-  if (value !== "admin" && value !== "member" && value !== "suspended") return;
-  draft.role = value;
+  if (value !== "admin" && value !== "user" && value !== "suspended") return;
+  draft.selection = value;
   changed();
 }
 
 function scope(form: Editor) {
-  switch (form.draft.role) {
+  switch (form.draft.selection) {
     case "suspended":
       return html`<p>Cannot sign in until access is restored.</p>`;
     case "admin":
       return html`<p>${
         form.hasPrinters ? "Can manage people, equipment and all local printers." : "Can manage people and settings."
       }</p>`;
-    case "member":
+    case "user":
       return form.hasPrinters ? printerScope(form) : nothing;
     default:
-      return form.draft.role satisfies never;
+      return form.draft.selection satisfies never;
   }
 }
 
@@ -160,7 +161,7 @@ function printerScope(form: Editor) {
 function printerChoices(ids: readonly string[], { draft, printers, changed }: Editor) {
   const data = printers?.status === "ready" || printers?.status === "failed" ? printers.data : undefined;
   return html`
-      ${ids.length ? nothing : html`<p>No printers selected. This Member can monitor printers but cannot operate them.</p>`}
+      ${ids.length ? nothing : html`<p>No printers selected. This User can monitor printers but cannot operate them.</p>`}
       ${
         printers?.status === "failed"
           ? html`<p class="banner" role="alert" data-code="printers_unread">Could not load printers. Reopen to try again.</p>`

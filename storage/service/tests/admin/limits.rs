@@ -145,7 +145,7 @@ async fn invalid_or_unauthorized_changes_cannot_replace_a_saved_limit() {
     on_both_engines(async |fixture| {
         let (issuer, host) = bind_host();
         let caller = host.sign_in(&issuer);
-        let member = issuer.issue(Evidence::Member);
+        let user = issuer.issue(Evidence::User);
         let registry = fixture
             .connect()
             .await
@@ -156,12 +156,12 @@ async fn invalid_or_unauthorized_changes_cannot_replace_a_saved_limit() {
         let id = location.id;
         let revision = location.revision;
         assert_eq!(
-            admin.capacity_settings(&member, id).await,
+            admin.capacity_settings(&user, id).await,
             Err(AdminError::Forbidden)
         );
         assert_eq!(
             admin
-                .edit_capacity(&member, id, revision, QuotaBytes(Some(0)))
+                .edit_capacity(&user, id, revision, QuotaBytes(Some(0)))
                 .await,
             Err(AdminError::Forbidden)
         );

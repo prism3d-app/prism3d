@@ -167,7 +167,7 @@ class PrintersConnectedAccount extends SettingsElement {
     const reason = error instanceof PrusaReadbackError ? error.failure : error;
     if (reason instanceof PrusaError && reason.status === 401) {
       this.show();
-      this.unavailable = "guest";
+      this.unavailable = "signed-out";
     } else if (error instanceof PrusaReadbackError) {
       this.show();
       this.unavailable = "load-failed";

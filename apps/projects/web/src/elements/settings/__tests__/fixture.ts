@@ -9,9 +9,9 @@ if (!customElements.get("projects-settings")) customElements.define("projects-se
 export const settingsPath = "/api/projects/discover/settings";
 export const enginesPath = "/api/projects/discover/searxng";
 export const testPath = "/api/projects/discover/test";
-export const member: SettingsSession = {
+export const user: SettingsSession = {
   epoch: 1,
-  access: { role: "member", profile: "reader", version: 1, printer_ids: null },
+  access: { role: "user", profile: "reader", version: 1, printer_ids: null },
 };
 const unavailable = new Set<BrowserRuntime>();
 export function cleanup() {
@@ -48,7 +48,7 @@ export const engines = { available: ["Engine one", "Engine two"], selected: ["En
 type Reply = Response | ((init: RequestInit) => Response | Promise<Response>);
 type View = { installed?: boolean; session?: SettingsSession; ingressPath?: string; visible?: boolean; hash?: string };
 
-export function place({ installed = true, session = member, ingressPath = "", visible = true, hash = "" }: View = {}) {
+export function place({ installed = true, session = user, ingressPath = "", visible = true, hash = "" }: View = {}) {
   const routes = new Map<string, Reply>([
     [`GET ${ingressPath}${settingsPath}`, Response.json(discover)],
     [`GET ${ingressPath}${enginesPath}`, Response.json(engines)],
@@ -77,9 +77,7 @@ export function place({ installed = true, session = member, ingressPath = "", vi
     climate: false,
     invoiceAi: false,
     visible,
-    policy: "open",
     reportAvailable: (available) => availability.push(available),
-    reportPolicy: () => {},
     navigate: (href) => navigated.push(href),
     returnUrl: new URL(`${ingressPath}/settings?category=projects${hash}`, "http://localhost"),
   };

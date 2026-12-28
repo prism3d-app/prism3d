@@ -85,10 +85,8 @@ export function mountStorage(read: Answer, write: Answer = () => new Response(nu
     climate: false,
     invoiceAi: false,
     visible: true,
-    policy: "open",
     returnUrl: new URL(`${ingress}/settings?category=projects`, "http://localhost"),
     reportAvailable() {},
-    reportPolicy() {},
     navigate() {},
   };
   document.body.append(tag);

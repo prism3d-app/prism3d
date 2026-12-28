@@ -3,7 +3,7 @@ id: settings.connected-accounts
 title: Manage connected accounts
 ---
 
-Open **Settings → General → Connected accounts**. Members and Admins can manage their own connections. These accounts do not sign you in to Prism3D, and an Admin cannot use someone else’s connection.
+Open **Settings → General → Connected accounts**. Users and Admins can manage their own connections. These accounts do not sign you in to Prism3D, and an Admin cannot use someone else’s connection.
 
 The card appears when Printers or Library supplies account options. If neither is installed, you won’t see it. [Check which apps you have](help:help.workshop#find-a-missing-destination).
 

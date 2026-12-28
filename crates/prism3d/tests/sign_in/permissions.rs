@@ -12,7 +12,7 @@ async fn access(app: &App, cookie: &str) -> Value {
 }
 
 #[tokio::test]
-async fn signing_in_as_the_only_existing_member_does_not_choose_an_admin() {
+async fn signing_in_as_the_only_existing_user_does_not_choose_an_admin() {
     let db = common::database().await;
     let Workshop {
         app,
@@ -24,7 +24,7 @@ async fn signing_in_as_the_only_existing_member_does_not_choose_an_admin() {
     let session = login_as_linked(&app, provider).await;
     assert_eq!(
         access(&app, &session).await,
-        json!({"role":"member","profile":profile,"version":0,"printer_ids":null})
+        json!({"role":"user","profile":profile,"version":0,"printer_ids":null})
     );
 }
 
@@ -48,7 +48,12 @@ async fn a_second_link_to_the_same_issuer_does_not_keep_the_first_links_session_
         .execute(&db.host_pool)
         .await
         .unwrap();
-    assert_eq!(access(&app, &session).await, json!({"role":"guest"}));
+    let revoked = fetch(
+        format!("{}/api/session/permissions", app.url),
+        Some(&session),
+    )
+    .await;
+    assert_eq!(revoked.status(), 401);
     assert_eq!(access(&app, &other).await["profile"], json!(profile));
 }
 

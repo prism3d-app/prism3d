@@ -7,7 +7,7 @@ Open **Settings → Library → Project configuration → Revision policies**. A
 
 ## Choose who the rule affects
 
-1. Only Admins can set **Policy scope** to **Workshop** or a named [storage location](help:projects.storage-locations). For one workspace project, an Admin chooses **Project**. Members go straight to the project picker.
+1. Only Admins can set **Policy scope** to **Workshop** or a named [storage location](help:projects.storage-locations). For one workspace project, an Admin chooses **Project**. Users go straight to the project picker.
 2. Select the project if needed, then **File kind**. For example, you can capture mesh edits automatically while keeping documents under manual review.
 3. Check where the current rule comes from. A project rule overrides its location’s rule, which overrides the workshop rule. Moving a project can change its inherited rule.
 4. Review the choices below and choose **Save policy**. This replaces the entire rule for that file kind at this scope. **Reset policy** removes the override or restores the built-in defaults at workshop scope.

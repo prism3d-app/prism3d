@@ -5,7 +5,6 @@ use axum::Json;
 use axum::Router;
 use axum::extract::Form;
 use axum::extract::OriginalUri;
-use axum::extract::Path;
 use axum::extract::Query;
 use axum::extract::State;
 use axum::http::HeaderMap;
@@ -32,8 +31,8 @@ use super::profiles::Arrival;
 use super::provider::configured;
 use super::provider::consume_login_state;
 use super::session::LOGIN_COOKIE;
+use super::session::admitted;
 use super::session::clear_session;
-use super::session::current_profile;
 use super::session::named_cookie;
 use super::session::set_login;
 use super::session::set_session;
@@ -61,28 +60,29 @@ struct LoginQuery {
     stay: Option<String>,
 }
 
-/// With one provider and nothing to show, goes straight to that provider. Someone already signed
-/// in goes on to `next`. An open workshop still shows the page: it lets everyone in, but the first
-/// person sets up there, and anyone may sign in before sign-in is required (ADR 0004).
+/// With one provider and nothing to show, go straight to that provider.
+/// Someone already signed in goes on to the validated destination.
 async fn login(
     State(state): State<AppState>,
     headers: HeaderMap,
     Query(query): Query<LoginQuery>,
 ) -> Response {
-    if current_profile(&state, &headers).await.is_some() {
-        return see_other(&safe_next(query.next.as_deref()), None);
+    let next = safe_next(query.next.as_deref());
+    match admitted(&state, &headers).await {
+        Ok(true) => return see_other(&next, None),
+        Ok(false) => {}
+        Err(status) => return status.into_response(),
     }
     let providers = state.providers.as_slice();
     let setup = match profiles::nobody(&state.pool).await {
         Ok(setup) => setup,
         Err(error) => return internal("profiles")(error).into_response(),
     };
-    let next = safe_next(query.next.as_deref());
     let passkeys = super::relying_party::relying_party(&state).is_some();
     if let Some(start) = straight_to(providers, &query, setup || passkeys, &next) {
         return see_other(&start, None);
     }
-    if let Some(index) = &state.web_index {
+    if let Some(index) = &state.login_index {
         return Html(crate::pages::login_shell(index, &next, state.product)).into_response();
     }
     Html(plain_login(
@@ -135,13 +135,10 @@ fn plain_login(
 
 /// The proxy prefixes the original path and query with `/login/return`. Keep its
 /// encoding so sign-in returns to the same bookmark, not a decoded variant.
-async fn return_to(Path(page): Path<String>, OriginalUri(uri): OriginalUri) -> Response {
+async fn return_to(OriginalUri(uri): OriginalUri) -> Response {
     let next = uri
         .path_and_query()
-        .and_then(|address| address.as_str().strip_prefix("/login/return"))
-        // Keep rejecting encoded slashes or backslashes that would escape the
-        // current site when decoded. Only use the raw URI for the actual return.
-        .filter(|_| safe_next(Some(&format!("/{page}"))) != "/");
+        .and_then(|address| address.as_str().strip_prefix("/login/return"));
     let next = safe_next(next);
     see_other(&format!("/login?next={}", urlencoding::encode(&next)), None)
 }
@@ -312,7 +309,8 @@ async fn finish(state: AppState, headers: &HeaderMap, params: CallbackParams) ->
         return denied();
     };
     let cookie = session_cookie(&state.session_key, provider.id, link, profile, version);
-    see_other(&login.next, Some(set_session(&cookie, &state.public_url)))
+    let next = safe_next(Some(&login.next));
+    see_other(&next, Some(set_session(&cookie, &state.public_url)))
 }
 
 /// The profile an identity is linked to, or a new one made with the code it brought. An identity

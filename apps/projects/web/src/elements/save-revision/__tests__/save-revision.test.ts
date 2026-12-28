@@ -224,7 +224,7 @@ test("an answer that is thrown away because access changed is not taken for a fa
   api.runtime.setSession(null);
   late.resolve();
   await heading("Could not save");
-  api.runtime.setSession({ epoch: 1, access: { profile: "ada", version: 1, printer_ids: null, role: "member" } });
+  api.runtime.setSession({ epoch: 1, access: { profile: "ada", version: 1, printer_ids: null, role: "user" } });
   api.route(`POST ${files}`, { status: 200, body: { file_id: "f1", revision_id: "r4" } });
   await press("Try again");
   await waitFor(() => expect(events).toHaveLength(1));

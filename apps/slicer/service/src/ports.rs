@@ -60,7 +60,7 @@ pub trait Access: Send + Sync {
     /// UTC time shared by expiry and the worker.
     fn now(&self) -> DateTime<Utc>;
 
-    /// Hold current Member/Admin admission and exact resource rights. Require
+    /// Hold current User/Admin admission and exact resource rights. Require
     /// Admin for Configure. Printer choices never prove machine access.
     /// # Errors
     /// Deny stale credentials, grants or resources. Never substitute identities.

@@ -161,7 +161,7 @@ async fn correct_and_retry(rig: &Rig, session: Uuid, revision: &Value) {
         "revision": revision, "started_at": rig.at(-380), "ended_at": rig.at(-325),
         "spools": [{"code": "A2222", "started_at": rig.at(-370), "ended_at": rig.at(-330)}]
     });
-    let member = workshop_client("member");
-    expect(member.put(&url).json(&edit), 204).await;
-    expect(member.put(&url).json(&edit), 409).await;
+    let user = workshop_client("user");
+    expect(user.put(&url).json(&edit), 204).await;
+    expect(user.put(&url).json(&edit), 409).await;
 }

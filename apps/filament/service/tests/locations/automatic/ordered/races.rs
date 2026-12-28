@@ -72,7 +72,7 @@ async fn a_stalled_background_reader_never_owns_the_inventory_writer_or_survives
     .await
     .expect("local actions do not wait for the five-second reader deadline");
     barrier.resume.notify_one();
-    let result = expect(workshop_client("guest").get(&rig.server.url), 200).await;
+    let result = expect(workshop_client("user").get(&rig.server.url), 200).await;
     assert_eq!(result["config"], Value::Null);
     assert_eq!(result["sessions"], json!([]));
 }
@@ -93,11 +93,11 @@ async fn a_finish_that_loses_its_revision_while_waiting_cannot_interrupt_trackin
         .server
         .url
         .replace("automatic-drying", "assisted-drying");
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let activity = rig.sessions().await;
     let plan = json!({"spools":["A2222"],"target_temperature_celsius":55,"target_hours":3,
         "detected_id":activity[0]["id"]});
-    let timer = expect(member.post(&start).json(&plan), 201).await;
+    let timer = expect(user.post(&start).json(&plan), 201).await;
     let finish = format!("{start}/{}/finish", timer["id"].as_str().unwrap());
     let active = rig.sessions().await;
     *rig.server.fault.lock().unwrap() = Some(DryerReplayError::Unavailable);
@@ -110,7 +110,7 @@ async fn a_finish_that_loses_its_revision_while_waiting_cannot_interrupt_trackin
         .await
         .unwrap();
     let end = json!({"revision":active[0]["revision"],"finished_at":rig.at(-24)});
-    let request = expect(member.post(finish).json(&end), 409);
+    let request = expect(user.post(finish).json(&end), 409);
     tokio::pin!(request);
     tokio::select! {
         _ = &mut request => panic!("finish did not serialize with the settings writer"),

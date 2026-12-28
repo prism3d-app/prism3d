@@ -24,9 +24,9 @@ const update: Release = {
 const firstCheck = { checked_at: checked, stale: false, update };
 const published = { ...enabled, result: firstCheck };
 const current = { ...enabled, result: { checked_at: "2026-12-21T09:00:00Z", stale: false, update: null } };
-const member: SettingsSession = {
+const user: SettingsSession = {
   epoch: 2,
-  access: { role: "member", profile: "amy", version: 1, printer_ids: [] },
+  access: { role: "user", profile: "amy", version: 1, printer_ids: [] },
 };
 
 beforeEach(() => {
@@ -231,7 +231,7 @@ test("a local read can fail and recover without checking GitHub", async () => {
   expect(requests).toEqual([`GET ${path}`, `GET ${path}`]);
 });
 
-test("members see a disabled switch without reading private workshop results", async () => {
+test("Users see a disabled switch without reading private workshop results", async () => {
   const requests: string[] = [];
   mount(
     settings(
@@ -240,7 +240,7 @@ test("members see a disabled switch without reading private workshop results", a
         return Response.json(published);
       },
       {},
-      member.access,
+      user.access,
     ),
   );
   expect((await toggle()).hasAttribute("disabled")).toBe(true);
@@ -318,7 +318,7 @@ test("a refused background refresh retains the result for an outage but hides it
   expect(screen.queryByRole("switch")).toBeNull();
 });
 
-test("a late answer cannot follow an Admin into a Member session or start a Member read", async () => {
+test("a late answer cannot follow an Admin into a User session or start a User read", async () => {
   const pending = Promise.withResolvers<Response>();
   const started = Promise.withResolvers<AbortSignal | null | undefined>();
   const reads: string[] = [];
@@ -333,8 +333,8 @@ test("a late answer cannot follow an Admin into a Member session or start a Memb
   const element = mount(context);
   await click("Check now");
   const signal = await started.promise;
-  runtime().setSession(member);
-  element.settings = { ...context, session: member };
+  runtime().setSession(user);
+  element.settings = { ...context, session: user };
   pending.resolve(Response.json(published));
   await element.updateComplete;
   expect(signal?.aborted).toBe(true);

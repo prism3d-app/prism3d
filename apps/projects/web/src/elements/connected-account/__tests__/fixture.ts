@@ -13,7 +13,7 @@ export const connected = { ...empty, status: "connected", checked_at: 1_735_732_
 export const expired = { ...connected, status: "expired", revision: "third" };
 export const authorize = "https://auth.myminifactory.com/web/authorize?response_type=code&scope=basic";
 
-const session = { epoch: 1, access: { role: "member", profile: "fixture", version: 1, printer_ids: null } } as const;
+const session = { epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: null } } as const;
 const installed = [{ id: "projects", apiBase: "/api/projects/", settingsSections: ["connected-account"] }];
 
 type Reply = { status?: number; body?: unknown };
@@ -82,9 +82,7 @@ export function fixture(reply: Reply, options: Partial<SectionContext> = {}, run
     climate: false,
     invoiceAi: false,
     visible: true,
-    policy: "required",
     reportAvailable: () => {},
-    reportPolicy: () => {},
     navigate: () => {},
     returnUrl,
     ...options,

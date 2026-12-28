@@ -39,38 +39,43 @@ const PROFILE: &str = "x-prism3d-profile";
 /// client-supplied values and forwards the session check's decision.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForwardedIdentity {
-    Guest,
-    Member(Uuid),
+    User(Uuid),
     Admin(Uuid),
 }
 
 impl ForwardedIdentity {
+    /// The verified profile, independent of its role.
+    #[must_use]
+    pub fn profile(self) -> Uuid {
+        match self {
+            Self::User(id) | Self::Admin(id) => id,
+        }
+    }
+
     /// Create a fresh set of identity headers, never copying the browser's headers.
     pub fn headers(self) -> HeaderMap {
-        let (role, profile) = match self {
-            Self::Guest => ("guest", None),
-            Self::Member(id) => ("member", Some(id)),
-            Self::Admin(id) => ("admin", Some(id)),
+        let role = match self {
+            Self::User(_) => "user",
+            Self::Admin(_) => "admin",
         };
         let mut headers = HeaderMap::new();
         headers.insert(ROLE, HeaderValue::from_static(role));
-        if let Some(id) = profile {
-            headers.insert(
-                PROFILE,
-                id.to_string().parse().expect("UUID is a header value"),
-            );
-        }
+        headers.insert(
+            PROFILE,
+            self.profile()
+                .to_string()
+                .parse()
+                .expect("UUID is a header value"),
+        );
         headers
     }
 
-    /// Guest is an explicit admission decision. Missing or ambiguous headers
-    /// are not a decision, even when the request would only read inventory.
+    /// Require exactly one verified role and profile, even for read-only access.
     pub fn from_headers(headers: &HeaderMap) -> Option<Self> {
-        let profile = || Uuid::parse_str(one(headers, PROFILE)?).ok();
+        let profile = Uuid::parse_str(one(headers, PROFILE)?).ok()?;
         match one(headers, ROLE)? {
-            "guest" if !headers.contains_key(PROFILE) => Some(Self::Guest),
-            "member" => Some(Self::Member(profile()?)),
-            "admin" => Some(Self::Admin(profile()?)),
+            "user" => Some(Self::User(profile)),
+            "admin" => Some(Self::Admin(profile)),
             _ => None,
         }
     }
@@ -95,23 +100,37 @@ mod tests {
     use super::*;
 
     #[test]
-    fn admission_round_trips_only_the_role_and_applicable_profile() {
+    fn admission_rejects_unknown_missing_and_ambiguous_identity() {
+        let caller = ForwardedIdentity::Admin(Uuid::from_u128(42));
+        for role in ["guest", "member", "owner", "Admin", "admin,user"] {
+            let mut headers = caller.headers();
+            headers.insert(ROLE, HeaderValue::from_static(role));
+            assert_eq!(ForwardedIdentity::from_headers(&headers), None);
+        }
+        for name in [ROLE, PROFILE] {
+            let mut headers = caller.headers();
+            headers.append(name, headers[name].clone());
+            assert_eq!(ForwardedIdentity::from_headers(&headers), None);
+            headers.remove(name);
+            assert_eq!(ForwardedIdentity::from_headers(&headers), None);
+        }
+        let mut headers = HeaderMap::new();
+        headers.insert(ROLE, HeaderValue::from_static("guest"));
+        assert_eq!(ForwardedIdentity::from_headers(&headers), None);
+    }
+
+    #[test]
+    fn admission_round_trips_only_the_role_and_verified_profile() {
         let id = Uuid::from_u128(42);
-        for caller in [
-            ForwardedIdentity::Guest,
-            ForwardedIdentity::Member(id),
-            ForwardedIdentity::Admin(id),
+        for (caller, role) in [
+            (ForwardedIdentity::User(id), "user"),
+            (ForwardedIdentity::Admin(id), "admin"),
         ] {
             let headers = caller.headers();
+            assert_eq!(headers[ROLE], role);
+            assert_eq!(headers[PROFILE], id.to_string());
             assert_eq!(ForwardedIdentity::from_headers(&headers), Some(caller));
-            assert_eq!(
-                headers.len(),
-                if caller == ForwardedIdentity::Guest {
-                    1
-                } else {
-                    2
-                }
-            );
+            assert_eq!(headers.len(), 2);
         }
     }
 }

@@ -87,7 +87,7 @@ test("Discover does not inherit a Library return point or pass it to a new impor
   expect(memory.view).toEqual(view);
 });
 
-test("the sign-in bookmark retains its encoded ID, query and fragment beneath ingress", () => {
+test("the sign-in bookmark retains its encoded ID and query but not the fragment beneath ingress", () => {
   const prefix = "/api/hassio_ingress/test";
   const path = "/workspace/library/projects/part%2Fone%252Ftwo";
   const address = `${path}?from=direct#revision-one`;
@@ -96,7 +96,7 @@ test("the sign-in bookmark retains its encoded ID, query and fragment beneath in
   expect(projectId(projectPath(window.location.pathname))).toBe("part/one%2Ftwo");
   const login = new URL(signInHref(), window.location.origin);
   expect(login.pathname).toBe(`${prefix}/login`);
-  expect(login.searchParams.get("next")).toBe(address);
+  expect(login.searchParams.get("next")).toBe(`${path}?from=direct`);
 });
 
 test("a detail address with invalid percent encoding does not identify a project", () => {
