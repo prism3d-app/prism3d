@@ -209,6 +209,8 @@ Filament publishes its inventory layout and screens from one build. The same pub
 
 The [Filament manifest](../../apps/filament/web/manifest.json) declares inventory routes, sidebar and Settings entries, and publishes `filament-spool` independently from the inventory layout. **Show filament-spool** places an unassigned spool; choosing it again creates another instance without loading the module or stylesheet again. The host does not supply a fake spool. In the workshop a printer card supplies `spool-code`; Filament reads the stock, owns the loading, missing, failed and signed-out states, and ignores stale reads when the code changes or the element is removed.
 
+Projects publishes `projects-choose-file` for an app that opens saved files. Give it `extension` (no dot) and `noun`, what that app calls such a file. The person chooses a project and then a file. The element dispatches `projects-file-chosen` with the exact revision, or `projects-choose-cancel`. It never reads the file itself.
+
 From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. See the [component and browser commands](testing.md#web-component-tests) for tests that supply a fixture session and API. The build runs TypeScript, Lit template analysis, and dependency checks. `python3 -m tools.ci.lit_build` proves the gates reject broken builds in a disposable copy. The bare host uses `host/web/dist`; packaged builds are separate under `host/web/dist-release`.
 
 ## What review rejects

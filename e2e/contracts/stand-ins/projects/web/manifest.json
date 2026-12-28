@@ -3,6 +3,10 @@
   "routes": [],
   "sidebar": [],
   "settingsSections": ["projects-settings", "projects-connected-account"],
-  "elements": [{ "tag": "projects-settings" }, { "tag": "projects-connected-account" }],
+  "elements": [
+    { "tag": "projects-settings" },
+    { "tag": "projects-connected-account" },
+    { "tag": "projects-choose-file" }
+  ],
   "uses": []
 }

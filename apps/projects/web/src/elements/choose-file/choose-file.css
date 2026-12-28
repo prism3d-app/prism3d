@@ -1,0 +1,88 @@
+projects-choose-file {
+  display: grid;
+  gap: var(--space-16);
+  justify-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+projects-choose-file .projects-choose-file-title {
+  max-width: 100%;
+  font: var(--type-page-title);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+projects-choose-file .projects-choose-file-title:focus {
+  outline: none;
+}
+
+projects-choose-file .projects-choose-file-note {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+projects-choose-file .projects-choose-file-search {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+projects-choose-file .projects-choose-file-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+}
+
+projects-choose-file .projects-choose-file-list {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  max-height: 60vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+projects-choose-file .projects-choose-file-row {
+  display: grid;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-12) var(--space-16);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+  text-align: start;
+  cursor: pointer;
+}
+
+projects-choose-file .projects-choose-file-link {
+  color: var(--accent);
+  font: var(--type-body-strong);
+}
+
+projects-choose-file .projects-choose-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  justify-content: center;
+}
+
+projects-choose-file .projects-choose-file-row:focus-visible,
+projects-choose-file .projects-choose-file-link:focus-visible,
+projects-choose-file .projects-choose-file-input:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: calc(-1 * var(--space-2));
+}

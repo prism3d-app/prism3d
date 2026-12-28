@@ -2,7 +2,7 @@ import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shar
 import { html, LitElement, nothing } from "lit";
 import { EMPTY_DESIGN } from "../../design/design";
 import { OpenDesign } from "../../open/open-design";
-import type { FileStatus } from "../../open/worker-side";
+import { type FileStatus, readSaved, type SavedDesign, whileSameAccess } from "../../open/saved-design";
 import "./page.css";
 
 const isDesign = (session: OpenSession): session is OpenDesign => session instanceof OpenDesign;
@@ -21,6 +21,7 @@ export class CadPage extends LitElement {
     super();
     this.addEventListener("cad-blank", this.#startBlank);
     this.addEventListener("cad-file", this.#openFile);
+    this.addEventListener("cad-saved", this.#openSaved);
     this.addEventListener("cad-close", this.#close);
   }
 
@@ -52,18 +53,27 @@ export class CadPage extends LitElement {
 
   #startBlank = () => this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN));
 
+  #openFile = ({ detail: file }: CustomEvent<File>) => this.#open({ name: file.name }, async () => file);
+
+  #openSaved = ({ detail: saved }: CustomEvent<SavedDesign>) =>
+    this.#open({ name: saved.fileName, saved }, () => readSaved(this.#runtime, saved));
+
   /** Goes on when the page is left, as a design that is open does. */
-  #openFile = async ({ detail: file }: CustomEvent<File>) => {
+  async #open(status: FileStatus, read: () => ReturnType<typeof readSaved>) {
     const screen = this.#screen;
     const tell = (status: FileStatus | undefined) => screen && Object.assign(screen, { status });
-    tell({ name: file.name });
-    const design = new OpenDesign(file.name.replace(/(?<=.)\.cad$/i, ""), file);
+    const isAllowed = whileSameAccess(this.#runtime);
+    tell(status);
+    const file = await read();
+    if (!isAllowed()) return tell(undefined);
+    if (typeof file === "string") return tell({ ...status, reason: file });
+    const design = new OpenDesign(status.name.replace(/(?<=.)\.cad$/i, ""), file, status.saved);
     const reason = await design.opened;
     // Another visit can have opened one in the meantime.
-    if (!reason && !this.#work.find(isDesign)) return this.#work.hold(design);
+    if (!reason && isAllowed() && !this.#work.find(isDesign)) return this.#work.hold(design);
     design.close();
-    tell(reason && { name: file.name, reason });
-  };
+    tell(reason && isAllowed() ? { ...status, reason } : undefined);
+  }
 
   #close = () => {
     if (this.#design) this.#work.close(this.#design);
@@ -85,7 +95,7 @@ export class CadPage extends LitElement {
       console.error(error);
     }
     if (this.#loading !== loading) return;
-    if (screen && this.#design) Object.assign(screen, { design: this.#design });
+    if (screen) Object.assign(screen, this.#design ? { design: this.#design } : { runtime: this.#runtime });
     const hadFocus = this.contains(this.ownerDocument.activeElement);
     this.#screen = screen;
     this.#hasFailed = !screen;
@@ -114,6 +124,7 @@ export class CadPage extends LitElement {
 declare global {
   interface HTMLElementEventMap {
     "cad-file": CustomEvent<File>;
+    "cad-saved": CustomEvent<SavedDesign>;
   }
 }
 
