@@ -67,9 +67,11 @@ export function compose(outer: Placement, inner: Placement, path: string): Place
 }
 
 /** The extrema of an affine transform lie at corners of the box. Never rescan every vertex per copy. */
-export function checkPlacement(mesh: Mesh, placement: Placement, path: string) {
+export function placedBounds(mesh: Mesh, placement: Placement, path: string) {
   const { matrix } = placement;
   const [low, high] = mesh.bounds;
+  const lower = [];
+  const upper = [];
   for (let axis = 0; axis < 3; axis++) {
     let min = matrix[9 + axis] ?? 0;
     let max = min;
@@ -80,7 +82,8 @@ export function checkPlacement(mesh: Mesh, placement: Placement, path: string) {
       min += Math.min(a, b);
       max += Math.max(a, b);
     }
-    bounded(min, path);
-    bounded(max, path);
+    lower.push(bounded(min, path));
+    upper.push(bounded(max, path));
   }
+  return { lower, upper };
 }

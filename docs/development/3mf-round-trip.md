@@ -17,8 +17,11 @@ with G-code and no build items has no editable geometry.
   and images, as they're checked. Keep the original spelling of each path
   and up to 16 MiB total of XML, JSON, text and config sidecars.
 - Refuse external relationships anywhere in the package, path traversal,
-  ambiguous names, symlinks, encryption, and DTDs in package tables. This
-  subset accepts literal internal paths, not percent escapes or fragments.
+  ambiguous names, symlinks, encryption, and DTDs in package tables.
+  ZIP names can contain spaces, literal percent signs and `#`. Decode URI
+  escapes in references once, never in the ZIP name. Refuse encoded separators,
+  double encoding, ZIP names containing `%` followed by two hex digits, and
+  unescaped query or fragment delimiters in references.
   Return `unsafe`, `damaged` or `too-large` and the affected path when known.
 - Follow the root model relationship and the Production extension's `path`
   references, never the order of the files. Each build item retains its
@@ -58,6 +61,55 @@ embedded toolpaths. It checks the returned placements and the retained
 sidecars. A separate test reads a million painted faces and places forty
 copies of the shared mesh. Neither test imposes a time threshold or proves
 GPU performance. These readers do not yet ship a Slicer screen.
+
+## Reading plates
+
+The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
+application string, the original transforms, and the file's own bed outline.
+It reads Bambu Studio and OrcaSlicer project JSON and PrusaSlicer INI into
+inert source settings. A profile is not active merely because it was in a file.
+Malformed settings and unsupported values give notices. The reader neither
+runs scripts nor opens paths named in settings.
+
+- A plain model or an ordinary one-bed project opens as a single plate.
+  `isSlicerProject` distinguishes a file with project or model settings
+  from geometry alone. An application name by itself is not a project.
+  A plain model can be far from the origin without a layout warning. Center
+  its parts **as a group** when opening into the editor, not while reading
+  the file. The reader never changes stored coordinates. G-code alongside a
+  build does not make the editable geometry disappear.
+- Bambu Studio and OrcaSlicer use `Metadata/model_settings.config`. Match
+  each `object_id` **and** zero-based `instance_id` to the build in file
+  order. Keep the plate name, number and settings. Keep unlisted objects
+  together on a further plate with an unresolved position. Invalid or
+  duplicate assignments mean the table cannot be trusted; retain all items
+  together and report the table.
+- For explicit plates use the [Bambu Studio](https://github.com/bambulab/BambuStudio/blob/master/src/slic3r/GUI/PartPlate.hpp)
+  and [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.5/src/slic3r/GUI/PartPlate.hpp)
+  grid: round the square root of the total plate count **up** to get the
+  number of columns. Step right by 120% of bed width and down by 120% of
+  depth. Use the outline's bounding box even for round or notched beds.
+  The first origin is always zero. Later origins need bed dimensions.
+  An empty plate still has a position. Flag each overhang as outside;
+  only report a [grid mismatch](https://github.com/OrcaSlicer/OrcaSlicer/issues/3852)
+  if **none** of a later plate's parts overlap its expected bed at all.
+  Keep their membership and relative positions even then.
+- [PrusaSlicer 2.9](https://help.prusa3d.com/article/multiple-build-plates-on-prusaslicer_823894)
+  infers up to nine beds from positions. Its [grid](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.2/src/libslic3r/MultipleBeds.cpp)
+  grows toward positive X and Y, adding a right column then a top row.
+  Both gaps are 30% of the bed diagonal, capped at 100 mm. Before 2.9,
+  the beds formed one row with a gap of 20% of the bed width. Use the
+  application version when known. Otherwise accept a multi-bed layout
+  only if just one grid fits. Both grids agree on the first bed. Each
+  item must overlap exactly one bed. Keep an overhang on that bed and flag
+  it as outside, even if it's the only item. If an item misses every bed
+  or overlaps several, keep all positions together, flag outside items
+  and report one unresolved layout. The bounding-box checks approximate
+  the outline and transformed surfaces; they do not establish printability.
+
+Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
+for generated projects. These tests check reading, not the behavior of a
+desktop slicer or a printer.
 
 ## Check Library storage
 

@@ -4,7 +4,7 @@ import { type ModelDocument, readDocument } from "./document";
 import { BUILD_LIMITS, GEOMETRY_LIMITS, type Mesh } from "./geometry";
 import { LimitError, type ModelLimit } from "./limit";
 import { type Package, readPackage } from "./package";
-import { checkPlacement, compose, type Instance, type Placement } from "./placement";
+import { compose, type Instance, type Placement, placedBounds } from "./placement";
 
 /** Keep each build item separate, including repeated instances of a shared mesh. */
 export interface PlacedPart extends Placement {
@@ -13,6 +13,7 @@ export interface PlacedPart extends Placement {
   readonly name: string | null;
   readonly type: string;
   readonly mesh: Mesh;
+  readonly bounds: ReturnType<typeof placedBounds>;
 }
 
 export interface BuildItem extends Instance {
@@ -21,7 +22,7 @@ export interface BuildItem extends Instance {
   readonly parts: readonly PlacedPart[];
 }
 
-type ReadThreeMf =
+export type ReadThreeMf =
   | (Package & {
       readonly status: "ready";
       readonly items: readonly BuildItem[];
@@ -61,8 +62,8 @@ class Build {
     if ("points" in shape) {
       this.budget.triangles -= shape.triangles.length / 3;
       if (this.budget.triangles < 0) throw new LimitError(doc.path, "triangles");
-      checkPlacement(shape, placement, doc.path);
-      parts.push({ ...placement, document: entry.document, id, name, type, mesh: shape });
+      const bounds = placedBounds(shape, placement, doc.path);
+      parts.push({ ...placement, document: entry.document, id, name, type, mesh: shape, bounds });
     } else {
       this.#active.add(entry);
       for (const child of shape) this.#place(entry.document, child, compose(placement, child, doc.path), parts);
