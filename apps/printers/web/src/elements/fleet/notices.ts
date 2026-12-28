@@ -16,6 +16,24 @@ type Options = {
   retryCamera: () => void;
 };
 
+export function answer<T>(read: ReadValue<T> | undefined) {
+  return read?.status === "ready" || read?.status === "failed" ? read.data : undefined;
+}
+
+function fleetWarning(fleet: Options["fleet"]) {
+  if (fleet?.status !== "failed") return nothing;
+  if (fleet.error instanceof FleetReadError && fleet.error.status === 401) return nothing;
+  return html`<p class="banner" role="alert">The printer list could not be read.${fleet.data ? " Showing the last saved readings." : ""}</p>`;
+}
+
+function advertisesHistory(fleet: Options["fleet"]) {
+  if (fleet?.status === "failed" && fleet.error instanceof FleetReadError) {
+    const { status } = fleet.error;
+    if (status < 500 && status !== 408 && status !== 429) return false;
+  }
+  return answer(fleet)?.some((printer) => printer.print_readings === true);
+}
+
 export function fleetNotices({
   fleet,
   note,
@@ -26,9 +44,8 @@ export function fleetNotices({
   retryPrivate,
   retryCamera,
 }: Options) {
-  const failed = fleet?.status === "failed" && !(fleet.error instanceof FleetReadError && fleet.error.status === 401);
   return html`
-    ${failed ? html`<p class="banner" role="alert">The printer list could not be read.${fleet.data ? " Showing the last saved readings." : ""}</p>` : nothing}
+    ${fleetWarning(fleet)}
     ${note ? html`<p class="banner" role="alert">${note}</p>` : nothing}
     ${
       privateFailed
@@ -50,10 +67,17 @@ export function fleetNotices({
 }
 
 export function fleetHeading(host: HTMLElement, admin: boolean, fleet: Options["fleet"], add: () => void) {
-  const history = fleet?.status === "ready" && fleet.data.some((printer) => printer.print_readings === true);
-  const openHistory = () => host.dispatchEvent(new Event("printers-history-open", { bubbles: true, composed: true }));
+  const history = advertisesHistory(fleet);
+  const openHistory = (event: Event) =>
+    host.dispatchEvent(
+      new CustomEvent("printers-history-open", {
+        detail: { opener: event.currentTarget },
+        bubbles: true,
+        composed: true,
+      }),
+    );
   return html`<header class="heading printers-fleet-heading">
-    <div><h1>Printers</h1><p class="printers-fleet-description">A live view of the machines in your workshop.</p></div>
+    <div><h1 tabindex="-1">Printers</h1><p class="printers-fleet-description">A live view of the machines in your workshop.</p></div>
     ${
       history || admin
         ? html`<div class="printer-actions printers-fleet-actions">

@@ -9,7 +9,7 @@ import { publication } from "../../fleet-data/publication";
 import "./workshop.css";
 
 type Editor = { mode: "add" | "prusa-return" } | { mode: "edit" | "link"; id: string };
-type View = Editor | { mode: "history"; content: ReturnType<typeof until> };
+type View = Editor | { mode: "history"; opener: HTMLButtonElement; content: ReturnType<typeof until> };
 
 /** Route layout. Each publication owns its data and controls. */
 class PrintersWorkshop extends LitElement {
@@ -50,18 +50,22 @@ class PrintersWorkshop extends LitElement {
     this.requestUpdate();
   };
 
-  private openHistory = () => {
-    this.view = { mode: "history", content: until(this.historyView(), this.historyStatus("loading")) };
+  private openHistory = (event: CustomEvent<{ opener: HTMLButtonElement }>) => {
+    this.view = {
+      mode: "history",
+      opener: event.detail.opener,
+      content: until(this.historyView(), this.historyStatus("loading")),
+    };
     this.requestUpdate();
   };
 
   private close = (event: CustomEvent<{ notice?: string } | undefined>) => this.returnToFleet(event.detail);
   private closeHistory = (event: Event) => {
     if (event instanceof KeyboardEvent && event.key !== "Escape") return;
-    this.returnToFleet({ focusHistory: true });
+    if (this.view?.mode === "history") this.returnToFleet({ historyOpener: this.view.opener });
   };
 
-  private returnToFleet(detail: { notice?: string; focusHistory?: boolean } | undefined) {
+  private returnToFleet(detail: { notice?: string; historyOpener?: HTMLButtonElement } | undefined) {
     this.prusaReturn = false;
     this.view = undefined;
     this.requestUpdate();

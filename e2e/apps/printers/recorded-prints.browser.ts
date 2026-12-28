@@ -103,7 +103,8 @@ test("an idle phone tile opens history and clears the selected archive if access
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   const writes = await openFleet(page, stream.url);
-  await page.getByRole("button", { name: /^Bed / }).click();
+  const bedTile = page.getByRole("button", { name: /^Bed / });
+  await bedTile.click();
   const tile = page.getByRole("dialog", { name: "Bed" });
   await tile.getByRole("button", { name: "Print history" }).click();
   await expect(tile).toHaveCount(0);
@@ -117,7 +118,7 @@ test("an idle phone tile opens history and clears the selected archive if access
   await expect(panel.getByRole("region", { name: "Recorded print" })).toHaveCount(0);
   await expect(panel.getByRole("table")).toHaveCount(0);
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Print history", exact: true })).toBeFocused();
+  await expect(bedTile).toBeFocused();
   expect(writes).toEqual([]);
 });
 
