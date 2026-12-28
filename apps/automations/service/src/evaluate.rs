@@ -144,7 +144,7 @@ impl State {
             let checkpoint = self.condition.as_mut().ok_or(Problem::Gap)?;
             let sample = condition
                 .ok_or(Problem::Missing)?
-                .at(checkpoint, fact.at)
+                .at(checkpoint, fact.at, MAX_GAP)
                 .await?;
             let outcome = compare(sample, fact.at, test.above);
             decision = match outcome {
