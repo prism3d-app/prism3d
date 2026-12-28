@@ -97,6 +97,33 @@ intact.
   coordinates together. Report omitted facets and binary
   attributes. No reader centers, scales to fit or uploads a file.
 
+### STEP exchange files
+
+The [STEP reader](../../apps/slicer/web/src/open/step.ts) loads the
+[shared CAD kernel](cad-design-v1.md#the-engine) only inside the model
+worker, on demand for `.step` and `.stp`. OpenCascade's XCAF reader
+converts lengths to millimetres. Follow the assembly tree, composing each
+occurrence's rotation and translation. One solid gives one part. All the
+parts stay in one file group on one plate, even when a part starts above
+the plate. Use the occurrence name or the referenced part's name if
+available. No recentering or arrangement happens here.
+
+- Report loose faces, curves and points by kind, count and available name.
+  A file with no solids gives `no-solids`. Do not stitch surfaces. Refuse
+  the entire assembly with `invalid-solid`, its name and one-based number
+  if a solid is invalid, can't be meshed or yields an open mesh.
+- Draw with 0.02 mm linear deflection. Adjacent faces can have distinct
+  vertex indices. For the closure check only, compare positions rounded
+  to a millionth of a millimetre. Require opposite directed edge pairs
+  after excluding collapsed facets. No mesh repair is attempted.
+- Allow 64 MiB of STEP text, 32 levels below the root, 10,000 occurrences,
+  1,000 solids, 100,000 faces, 500,000 edges and 500,000 vertices. Budget
+  three million mesh points and two million triangles across the whole file.
+  These checks apply before reading bytes, after kernel import and after
+  drawing each solid respectively. They do not limit OpenCascade's internal
+  allocations. Report exceeded limits or kernel memory exhaustion as
+  `capacity`. Cancelling terminates the worker, including during a kernel call.
+
 ## Reading plates
 
 The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
