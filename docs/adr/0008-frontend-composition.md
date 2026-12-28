@@ -184,3 +184,15 @@ Projects by Prism3D does not depend on Printers, Filament or Production. The sha
 ~~WebAssembly is the slicer engine and the CAD kernel, each loaded in a worker.~~
 
 Existing slicers run as server jobs managed by Slicer's own backend module ([#1128](https://github.com/prism3d-app/prism3d/issues/1128)), not by Projects. Our own engine runs later in a WebAssembly worker behind the same interface ([#1128](https://github.com/prism3d-app/prism3d/issues/1128)). Both use the same plate editor and preview, which run in the browser. [ADR 0034](0034-slicing.md) says how they differ. A local failure is not consent to upload the input to the server. The browser CAD kernel still runs in a worker. Neither engine is the page.
+
+### Canonical Workspace addresses
+
+> Keep the canonical short routes (`/library`, `/library/discover`, `/library/import`, `/library/{id}` and `/workspace`), the legacy `/projects` aliases, and their labels until an approved design changes them.
+>
+> `/workspace` opens My Designs and stays a Projects page.
+
+~~Keep the canonical short routes (`/library`, `/library/discover`, `/library/import`, `/library/{id}` and `/workspace`), the legacy `/projects` aliases, and their labels until an approved design changes them.~~
+
+~~`/workspace` opens My Designs and stays a Projects page.~~
+
+[#1292](https://github.com/prism3d-app/prism3d/issues/1292) adopts the approved [Workspace addresses](../design/projects.md#saved-links-and-return-paths) in bundled and standalone Projects. `/workspace` shows Library; new project links include the exact project ID under `/workspace/library/projects/`. No old paths are published as aliases, and `/api/projects/` and `/projects/assets/` are unchanged. My Designs opens at `/workspace/designs` until [#1295](https://github.com/prism3d-app/prism3d/issues/1295) replaces its separate workflows. CAD and Slicer will publish their own pages only in releases that install them.

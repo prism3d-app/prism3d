@@ -58,7 +58,7 @@ test("each upload shows when it expires, and a return identifies the original ro
   const { view } = open(list(bracket, pinned, { ...discarded, id: "three" }), listPath);
   await heading("Your print uploads");
   const trail = within(screen.getByRole("navigation", { name: "Breadcrumb" }));
-  expect(trail.getByRole("link").getAttribute("href")).toBe("/workspace");
+  expect(trail.getByRole("link").getAttribute("href")).toBe("/workspace/designs");
   expect(screen.getByText(`Not used yet · Removed automatically on ${shown(28)}`)).toBeInstanceOf(HTMLElement);
   expect(screen.getByText("A print may have started · Kept")).toBeInstanceOf(HTMLElement);
   expect(screen.getByText(`Discarded · Recoverable until ${shown(5)}`)).toBeInstanceOf(HTMLElement);
@@ -155,7 +155,7 @@ test("missing or another profile's upload does not reveal the filename", async (
   open(list());
   await screen.findByRole("heading", { name: "This upload isn't available" });
   expect(saysMissing()).toBe(true);
-  expect(screen.getByRole("link", { name: "Back to Workspace" }).getAttribute("href")).toBe("/workspace");
+  expect(screen.getByRole("link", { name: "Back to Workspace" }).getAttribute("href")).toBe("/workspace/designs");
   expect(screen.queryByRole("button", { name: "Recover" })).toBeNull();
 });
 

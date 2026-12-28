@@ -78,7 +78,7 @@ test("a browser opens the original site in the click gesture, without beginning 
 });
 
 async function discover() {
-  const api = fixture({}, "/library/discover");
+  const api = fixture({}, "/workspace/discover");
   const host = api.mount("test-project-discover-controls", DiscoverControls);
   await screen.findAllByRole("button", { name: "Import this model" });
   const result = within(screen.getByRole("article", { name: "Profile 220" }));
@@ -92,7 +92,7 @@ test("the in-place handoff keeps the chosen profile link without uploading; canc
   const { api, host, trigger, dialog } = await discover();
   expect(dialog.getByRole("link", { name: "Open MakerWorld" }).getAttribute("href")).toBe(listing.url);
   expect(host.opened).toEqual([listing.url]);
-  expect(window.location.pathname).toBe("/library/discover");
+  expect(window.location.pathname).toBe("/workspace/discover");
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(document.activeElement).toBe(trigger);
@@ -135,6 +135,6 @@ test("only the result with the interrupted transfer can resume it and recover a 
     body: { project_id: "recovered", entries: entries.map(({ id }) => receiptEntry(id)) },
   });
   fireEvent.click(await screen.findByRole("button", { name: "Check receipt" }));
-  await waitFor(() => expect(window.location.pathname).toBe("/library/recovered"));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/recovered"));
   expect(api.sent("POST", grouped)).toHaveLength(1);
 });

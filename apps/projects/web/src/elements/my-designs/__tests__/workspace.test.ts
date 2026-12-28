@@ -26,16 +26,20 @@ afterEach(cleanup);
 test("a saved Library project does not become personal work", async () => {
   setup({ routes: { [library]: { body: { projects: [project] } } } });
   const places = within(await screen.findByRole("navigation", { name: "Workspace" }));
-  expect(places.getByRole("link", { name: "My Designs", current: "page" }).getAttribute("href")).toBe("/workspace");
+  expect(places.getByRole("link", { name: "My Designs", current: "page" }).getAttribute("href")).toBe(
+    "/workspace/designs",
+  );
   expect(places.getByRole("link", { name: "Print uploads" }).getAttribute("href")).toBe("/workspace/uploads");
-  expect((await screen.findByRole("link", { name: "Browse Library" })).getAttribute("href")).toBe("/library");
+  expect((await screen.findByRole("link", { name: "Browse Library" })).getAttribute("href")).toBe("/workspace/library");
   expect(screen.getByRole("button", { name: "Add a design" })).toBeInstanceOf(HTMLButtonElement);
-  expect((await screen.findByRole("link", { name: project.title })).getAttribute("href")).toBe("/library/bracket");
+  expect((await screen.findByRole("link", { name: project.title })).getAttribute("href")).toBe(
+    "/workspace/library/projects/bracket",
+  );
   expect(screen.queryAllByRole("article")).toEqual([]);
 });
 
 test("a populated queue restores focus to Browse Library when returning", async () => {
-  setup({ items: [hinge], point: { trigger: "/library", top: 0, filter: "" } });
+  setup({ items: [hinge], point: { trigger: "/workspace/library", top: 0, filter: "" } });
   await screen.findByRole("article", { name: "Hinge" });
   expect(document.activeElement).toBe(screen.getByRole("link", { name: "Browse Library" }));
 });
@@ -213,12 +217,17 @@ test("a Library outage does not hide personal work or imply an empty Library", a
   expect(screen.queryByRole("heading", { name: "0 projects" })).toBeNull();
   api.route(library, { body: { projects: [project] } });
   await click("Try again");
-  expect((await screen.findByRole("link", { name: project.title })).getAttribute("href")).toBe("/library/bracket");
+  expect((await screen.findByRole("link", { name: project.title })).getAttribute("href")).toBe(
+    "/workspace/library/projects/bracket",
+  );
 });
 
 test("a recent Library return point waits for a fresh summary before restoring focus", async () => {
   const pending = Promise.withResolvers<{ body: { projects: readonly (typeof project)[] } }>();
-  setup({ point: { trigger: "/library/bracket", top: 0, filter: "" }, routes: { [library]: () => pending.promise } });
+  setup({
+    point: { trigger: "/workspace/library/projects/bracket", top: 0, filter: "" },
+    routes: { [library]: () => pending.promise },
+  });
   await screen.findByRole("region", { name: "In your Library" });
   expect(screen.queryByRole("link", { name: project.title })).toBeNull();
   pending.resolve({ body: { projects: [project] } });
@@ -227,14 +236,14 @@ test("a recent Library return point waits for a fresh summary before restoring f
 });
 
 test("a missing recent Library target restores focus to My Designs instead", async () => {
-  setup({ point: { trigger: "/library/bracket", top: 0, filter: "" } });
+  setup({ point: { trigger: "/workspace/library/projects/bracket", top: 0, filter: "" } });
   await screen.findByRole("heading", { name: "0 projects" });
   expect(document.activeElement).toBe(screen.getByRole("link", { name: "My Designs", current: "page" }));
 });
 
 test("a Discover bookmark prefills only the private draft and does not enter history", async () => {
   const url = "https://example.com/clip";
-  const api = setup({ address: "/workspace?new=link", context: { bookmark: { title: "Private title", url } } });
+  const api = setup({ address: "/workspace/designs?new=link", context: { bookmark: { title: "Private title", url } } });
   expect((await screen.findByRole<HTMLInputElement>("textbox", { name: "Title" })).value).toBe("Private title");
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: "Address" }).value).toBe(url);
   expect(window.location.search).toBe("?new=link");
@@ -243,8 +252,8 @@ test("a Discover bookmark prefills only the private draft and does not enter his
 });
 
 test("a refused personal read takes the visitor to sign-in with the saved Workspace return address", async () => {
-  const api = setup({ address: "/projects/workspace?add=bracket", routes: { [read]: { status: 401 } } });
-  await waitFor(() => expect(api.navigations).toEqual(["/login?next=%2Fprojects%2Fworkspace%3Fadd%3Dbracket"]));
+  const api = setup({ address: "/workspace/designs?add=bracket", routes: { [read]: { status: 401 } } });
+  await waitFor(() => expect(api.navigations).toEqual(["/login?next=%2Fworkspace%2Fdesigns%3Fadd%3Dbracket"]));
   expect(screen.queryByRole("button", { name: "Add a design" })).toBeNull();
 });
 

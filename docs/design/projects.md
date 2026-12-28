@@ -17,15 +17,16 @@ bookmark grants neither guest access nor authority to print.
 
 | Address | Destination |
 | --- | --- |
-| `/library` | Library → Projects |
-| `/library/discover` | Library → Discover |
-| `/library/import` | Import a project |
-| `/library/{id}` | The requested project, not the list |
-| `/workspace` | Workspace → My Designs |
+| `/workspace` | Workspace entry, opens Library |
+| `/workspace/library` | Library → Projects |
+| `/workspace/discover` | Library → Discover |
+| `/workspace/library/import` | Import a project |
+| `/workspace/library/projects/{id}` | The requested project, not the list |
+| `/workspace/designs` | Workspace → My Designs, until the separate list is removed |
 | `/workspace/uploads` | Workspace → Print uploads |
 | `/workspace/uploads/{id}` | The requested print upload, only for the person who uploaded it |
 
-Keep `/projects`, `/projects/` and `/projects/discover` as Discover bookmarks. Existing `/projects/library` and `/projects/workspace` links, including imports and project details, still work. Use the short paths for new links. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
+The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. Install CAD and Slicer before publishing their `/workspace/cad` and `/workspace/slicer` addresses. The existing flat navigation stays until [#1290](https://github.com/prism3d-app/prism3d/issues/1290); don't treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
 
 Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested destination after sign-in, even when the rest of the workshop is open. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
 

@@ -112,8 +112,8 @@ test("a Guest cannot contact the Library or the exact project endpoint", async (
 test("only root-relative Prism3D links receive a validated prefix", () => {
   const prefix = "/api/hassio_ingress/test";
   projectsFixture({}, { ingressPath: prefix });
-  expect(projectsHref(document, "/library")).toBe(`${prefix}/library`);
-  expect(projectsHref(document, `${prefix}/library`)).toBe(`${prefix}/library`);
+  expect(projectsHref(document, "/workspace/library")).toBe(`${prefix}/workspace/library`);
+  expect(projectsHref(document, `${prefix}/workspace/library`)).toBe(`${prefix}/workspace/library`);
   expect(projectsHref(document, "https://models.example/")).toBe("https://models.example/");
   expect(projectsHref(document, "#files")).toBe("#files");
   expect(projectsHref(document, "//models.example/")).toBe("//models.example/");

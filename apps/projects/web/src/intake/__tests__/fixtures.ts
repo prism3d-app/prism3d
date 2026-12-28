@@ -128,7 +128,7 @@ const defaults: Parameters<typeof projectsFixture>[0] = {
   [`GET ${inbox}`]: inboxReply,
 };
 
-export function fixture(overrides: Parameters<typeof projectsFixture>[0] = {}, path = "/library/import") {
+export function fixture(overrides: Parameters<typeof projectsFixture>[0] = {}, path = "/workspace/library/import") {
   return projectsFixture({ ...defaults, ...overrides }, { path });
 }
 

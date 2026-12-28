@@ -63,8 +63,8 @@ test("deleting a place that finishes after leaving does not bring Filament back"
   await page.getByRole("button", { name: "Delete place" }).click();
   const answered = page.waitForResponse((response) => response.request().method() === "DELETE");
   await leavePage(page);
-  await page.evaluate(() => history.pushState(null, "", "/library"));
+  await page.evaluate(() => history.pushState(null, "", "/workspace/library"));
   removal.resolve();
   await answered;
-  await expectNoReturn(page, "/library");
+  await expectNoReturn(page, "/workspace/library");
 });

@@ -39,7 +39,7 @@ test("a local STEP project opens without a listing and retains its original in L
   expect(first).toMatchObject({ id: project.revision_id, origin: "attributed_import" });
   expect(first).not.toHaveProperty("permissions");
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/projects/library");
+  await page.goto("/workspace/library");
   await page.getByRole("searchbox", { name: "Search projects" }).fill("Local hinge");
   await page.getByRole("link", { name: "Local hinge", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Local hinge", exact: true })).toBeVisible();
@@ -161,7 +161,7 @@ test("a phone shows optional credit and snapshot actions despite legacy restrict
   // The evidence a person gave in private must be nowhere in the answer, under any field.
   expect(JSON.stringify(history)).not.toContain("Private correspondence"); // allow-text-assert: private input is absent
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto("/projects/library");
+  await page.goto("/workspace/library");
   await page.getByRole("link", { name: "Reviewed hinge", exact: true }).click();
   const row = page.getByRole("group", { name: "Reviewed.step, revision 1", exact: true });
   await row.getByLabel("Attribution for Reviewed.step, revision 1", { exact: true }).click();

@@ -1,13 +1,14 @@
 import {
   ADD_DESIGN,
+  DESIGNS,
   type ImportContext,
   inLibrary,
+  isLibraryList,
   LIBRARY,
   type ProjectNavigation,
   projectPath,
   type ReturnPoint,
   UPLOADS,
-  WORKSPACE,
 } from "./navigation";
 
 export interface Visit {
@@ -24,8 +25,6 @@ export function visit(page: Document, arrived: boolean): Visit {
   return { path: path === "" || path === "/index.html" ? LIBRARY : path, entry: entry ?? "initial", arrived };
 }
 
-const lists = new Set([LIBRARY, WORKSPACE, UPLOADS]);
-
 export class RouteMemory {
   #positions = new Map<string, ReturnPoint>();
   #scope: string | undefined;
@@ -36,7 +35,7 @@ export class RouteMemory {
       to.importContext = navigation.importContext;
       this.#remember(from, to, { trigger: navigation.trigger, top, filter: this.filter });
     }
-    const handoff = from.path === WORKSPACE ? this.#positions.get(`${ADD_DESIGN}:${to.entry}`) : undefined;
+    const handoff = from.path === DESIGNS ? this.#positions.get(`${ADD_DESIGN}:${to.entry}`) : undefined;
     to.point = handoff ?? this.#positions.get(to.entry);
     this.filter = to.point?.filter ?? "";
   }
@@ -58,7 +57,9 @@ export class RouteMemory {
       this.#positions.set(`${ADD_DESIGN}:${from.entry}`, point);
       return;
     }
-    if (lists.has(from.path)) this.#positions.set(from.entry, point);
+    if (isLibraryList(from.path) || from.path === DESIGNS || from.path === UPLOADS) {
+      this.#positions.set(from.entry, point);
+    }
     if (inLibrary(from.path) && inLibrary(to.path)) {
       const origin = this.#positions.get(from.entry);
       if (origin) this.#positions.set(to.entry, origin);

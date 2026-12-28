@@ -1,6 +1,6 @@
 # Find models in Library → Discover
 
-From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/library/discover`) and sign in with your [Prism3D profile](https://prism3d.app/docs/help/first-sign-in/). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
+From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/workspace/discover`) and sign in with your [Prism3D profile](https://prism3d.app/docs/help/first-sign-in/). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
 
 1. For built-in search, first choose engines in **Settings → Library → Search providers → SearXNG**. The selection is private to your profile. Saving it does not restart anything, and testing the connection uses only those engines. If a deployment change removes a selected engine, update the selection before searching again.
 2. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.
@@ -53,7 +53,7 @@ Without SearXNG, each person needs **one** working hosted connection for Discove
 
 On a fresh installation, Projects automatically creates `/var/lib/project-storage/discover.key` on its private volume. It encrypts personal API keys and is never sent to a provider. No operator setup is required. Preserve the file across restarts, including with PostgreSQL. Keep a protected copy separate from database backups. For an existing installation with saved connections, see [Upgrading](#upgrading).
 
-If `/library/discover` returns **404 after an upgrade**, check that `docker compose ps projects` shows the service running. If your bundled Caddy proxy was already running before the upgrade, recreate just the proxy to load the current routes: `docker compose up -d --no-deps --force-recreate proxy`. The workshop address is briefly unavailable while Caddy restarts.
+If `/workspace/discover` returns **404**, check that the release includes Projects and that `docker compose ps projects` shows the service running.
 
 In **Settings → Library → Search providers**, choose **Add** and enter your own [Brave Search](https://api-dashboard.search.brave.com/documentation/quickstart) or [Tavily](https://app.tavily.com/) API key. **Test and save** checks it before replacing anything. Each provider can be tested, changed and removed separately. Tests, searches and additional pages can consume credits. Check your provider's plan and terms.
 

@@ -157,7 +157,12 @@ test("exact project links encode the ID and refuse a different project", async (
   const resource = referenceResource({ project_id: id });
   expect(await result(api.runtime, resource)).toEqual({
     status: "ready",
-    data: { title: "Desk bracket", selection: "Desk bracket", label: "Project", href: "/library/desk%2F1" },
+    data: {
+      title: "Desk bracket",
+      selection: "Desk bracket",
+      label: "Project",
+      href: "/workspace/library/projects/desk%2F1",
+    },
   });
   api.route(encoded, { body: project });
   expect(await result(api.runtime, resource)).toMatchObject({
@@ -176,7 +181,7 @@ test("an exact revision includes its own label and size, never the newer filenam
       title: "Desk bracket",
       selection: "Clamp · clip.obj, revision 1 · 2 kB",
       label: "File revision",
-      href: "/library/bracket#revision-clip",
+      href: "/workspace/library/projects/bracket#revision-clip",
     },
   });
   api.route(filesRead, { body: { ...files, files: [{ ...part, revisions: part.revisions.slice(1) }] } });
@@ -209,7 +214,7 @@ test("a snapshot with mismatched identifiers is unavailable and malformed data i
       title: "Desk bracket",
       selection: "Test fit · clip.obj, revision 1",
       label: "Snapshot",
-      href: "/library/bracket#snapshot-fit",
+      href: "/workspace/library/projects/bracket#snapshot-fit",
     },
   });
 });

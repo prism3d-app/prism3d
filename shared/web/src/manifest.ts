@@ -1,6 +1,8 @@
 export interface PageRoute {
   readonly path: string;
   readonly element: string;
+  /** Sidebar destination for a page outside its destination's URL subtree. */
+  readonly sidebarPath?: string;
   /** False for a form, or another address that choosing its section again never returns to. */
   readonly returns?: boolean;
   /** Query names that open a form or finish a one-time action. The page is returned to without them. */
@@ -70,8 +72,14 @@ function path(value: unknown): value is string {
   return typeof value === "string" && /^\/(?:[a-z0-9_{}-]+(?:\/[a-z0-9_{}-]+)*)?$/.test(value);
 }
 
-function pageRoute({ element, legacy, returns = true, returnsWithout = [] }: Record<string, unknown>) {
-  return legacy === undefined && text(element) && typeof returns === "boolean" && list(returnsWithout, text);
+function pageRoute({ element, legacy, sidebarPath, returns = true, returnsWithout = [] }: Record<string, unknown>) {
+  return (
+    legacy === undefined &&
+    text(element) &&
+    (sidebarPath === undefined || path(sidebarPath)) &&
+    typeof returns === "boolean" &&
+    list(returnsWithout, text)
+  );
 }
 
 function legacyRoute({ element, legacy }: Record<string, unknown>) {
@@ -146,13 +154,17 @@ function validateNavigation(routes: readonly Route[], sidebar: readonly Destinat
     routes.map(({ path }) => path),
     "route",
   );
-  unique(
+  const destinations = unique(
     sidebar.map(({ path }) => path),
     "sidebar route",
   );
   for (const route of routes) {
-    if ("element" in route && !tags.has(route.element)) {
+    if (!("element" in route)) continue;
+    if (!tags.has(route.element)) {
       throw new ManifestError({ code: "unpublished-route-tag", path: route.path, tag: route.element });
+    }
+    if (route.sidebarPath !== undefined && !destinations.has(route.sidebarPath)) {
+      throw new Error(`Route ${route.path} refers to undeclared sidebar destination ${route.sidebarPath}`);
     }
   }
   for (const entry of sidebar) {

@@ -17,7 +17,7 @@ async function listedUploads(page: Page): Promise<unknown> {
 
 test("a sliced file can be uploaded, discarded, recovered and pinned from Workspace", async ({ page }) => {
   const name = `bracket-plate-${Date.now()}.gcode`;
-  await page.goto("/workspace");
+  await page.goto("/workspace/designs");
   await page.getByRole("link", { name: "Print uploads", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
   const chooser = page.waitForEvent("filechooser");

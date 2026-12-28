@@ -21,7 +21,7 @@ test("a legacy project's ingress links keep the original, rebuild, and private d
     `/prefix${detail}/revisions/import/download`,
   );
   expect(ui.getByRole("link", { name: "Add to My Designs" }).getAttribute("href")).toBe(
-    "/prefix/workspace?add=bracket",
+    "/prefix/workspace/designs?add=bracket",
   );
   expect(sent("GET", `/prefix${detail}/files`)).toHaveLength(0);
 });
@@ -47,11 +47,11 @@ test("a broken embedded image falls back only to the saved discovery preview", a
 });
 
 test("the exact requested route remains in the signed-out return link", async () => {
-  const { ui, runtime } = fixture({ path: "/library/bracket#revision-wide" });
+  const { ui, runtime } = fixture({ path: "/workspace/library/projects/bracket#revision-wide" });
   runtime.setSession(null);
   const signIn = await ui.findByRole("link", { name: "Sign in" });
   const href = new URL(signIn.getAttribute("href") ?? "", document.location.origin);
-  expect(href.searchParams.get("next")).toBe("/library/bracket#revision-wide");
+  expect(href.searchParams.get("next")).toBe("/workspace/library/projects/bracket#revision-wide");
   expect(ui.queryByRole("link", { name: "Download original" })).toBeNull();
 });
 

@@ -33,8 +33,9 @@ export default async function globalSetup(config: FullConfig) {
 
     // Open means read-only monitoring, not authorization by a browser header.
     const guest = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }) });
-    await guest.goto("/projects/library");
-    await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
+    await guest.goto("/workspace");
+    await expect(guest.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+    expect(new URL(guest.url()).searchParams.get("next")).toBe("/workspace");
     await expect(guest.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();
     await guest.getByRole("link", { name: "Back to workshop" }).click();
     await expect(guest.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
@@ -59,9 +60,9 @@ export default async function globalSetup(config: FullConfig) {
     await guest.getByRole("link", { name: "Filament", exact: true }).click();
     await expect(guest.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
     await expect(guest.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
-    await guest.goto("/library");
+    await guest.goto("/workspace/library");
     await expect(guest.getByText(/Library requires sign-in/)).toBeVisible();
-    expect(new URL(guest.url()).searchParams.get("next")).toBe("/library");
+    expect(new URL(guest.url()).searchParams.get("next")).toBe("/workspace/library");
     expect((await guest.request.get("/api/projects/library")).status()).toBe(401);
     expect((await guest.request.get("/api/connected-accounts/prusa")).status()).toBe(401);
     expect((await guest.request.get("/api/printers/prusa-connect")).status()).toBe(401);

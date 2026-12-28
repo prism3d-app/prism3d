@@ -49,7 +49,7 @@ function response(reply: Reply) {
 
 export function projectsFixture(
   initial: Record<string, Route> = {},
-  { path = "/library", session = member, ingressPath = "", installed = true, placeElement }: Options = {},
+  { path = "/workspace/library", session = member, ingressPath = "", installed = true, placeElement }: Options = {},
 ) {
   if (ingressPath) {
     document.documentElement.dataset["filamentHost"] = "home-assistant";

@@ -22,7 +22,7 @@ test("editing a design asks only while its details differ from the saved ones", 
 test("a saved link asks once its prefilled details change, and Cancel leaves without asking", async () => {
   const url = "https://example.com/clamp";
   setup({
-    address: "/workspace?new=link",
+    address: "/workspace/designs?new=link",
     context: { bookmark: { title: "Clamp", url } },
     history: { projectEntry: "a" },
   });

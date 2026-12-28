@@ -24,27 +24,38 @@ function providerUrl(link: HTMLElement) {
 }
 
 test.each([
-  "/projects/library",
-  "/projects/discover?source=old#result",
-  "/projects/?source=old",
-  "/library/discover",
-  "/library/import?source=listing",
-  "/workspace?add=clip",
-  "/projects/workspace?from=bookmark",
-])("a protected destination has a workshop fallback and preserves the exact return to %s", async (next) => {
+  ["/workspace", "Library"],
+  ["/workspace/library", "Library"],
+  ["/workspace/discover?source=search#result", "Library"],
+  ["/workspace/library/import?source=listing", "Library"],
+  ["/workspace/library/projects/part%201?from=bookmark#revision-one", "Library"],
+  ["/workspace/designs?add=clip", "Workspace"],
+  ["/workspace/uploads/first-fit", "Workspace"],
+])("a protected destination at %s names its section and preserves the exact return", async (next, section) => {
   const { element } = open(`?next=${encodeURIComponent(next)}`, { providers: [provider, other] });
   const fallback = await screen.findByRole("link", { name: "Back to workshop" });
   expect(fallback.getAttribute("href")).toBe("/");
+  expect(fallback.parentElement?.textContent).toStartWith(`${section} requires sign-in`);
   const link = await screen.findByRole("link", { name: "Continue with Workshop" });
   expect(providerUrl(link).searchParams.get("next")).toBe(next);
   expect(element.shadowRoot).toBeNull();
 });
 
 test.each([
+  ["?view=files", "?view=files#revision-in-browser"],
+  ["?view=files#revision-in-next", "?view=files#revision-in-next"],
+])("sign-in keeps the project anchor when next ends with %s", async (suffix, expected) => {
+  const project = "/workspace/library/projects/clip";
+  open(`?next=${encodeURIComponent(project + suffix)}#revision-in-browser`, { providers: [provider, other] });
+  const link = await screen.findByRole("link", { name: "Continue with Workshop" });
+  expect(providerUrl(link).searchParams.get("next")).toBe(project + expected);
+});
+
+test.each([
   { status: 503, body: null },
   { status: 200, body: { ...choices, providers: [{ id: "incomplete" }] } },
 ])("a failed or malformed choices response leaves navigation back but no partial form", async (reply) => {
-  window.history.replaceState(null, "", "/login?next=/library");
+  window.history.replaceState(null, "", "/login?next=/workspace/library");
   const api = fakeApi({ "GET /api/sign-in": reply });
   mountSignIn(document.body);
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("choices-unavailable");
@@ -89,8 +100,8 @@ test("offers a passkey before the configured providers, each with the requested 
 });
 
 test.each([
-  [undefined, "Set up this workshop", "/library"],
-  ["filament", "Set up Filament", "/library"],
+  [undefined, "Set up this workshop", "/workspace/library"],
+  ["filament", "Set up Filament", "/workspace/library"],
 ] as const)(
   "uses the native provider setup form for %s without asking for a password",
   async (product, title, next) => {
@@ -124,13 +135,13 @@ test("when neither passkeys nor providers are available there is no sign-in or s
 });
 
 test("the canonical workshop address is offered instead of passkeys at an alternate address", async () => {
-  const { api } = open("?next=%2Fsettings", {
+  const { api } = open("?next=%2Fsettings#clients", {
     address: "http://localhost:8080",
     passkeys: true,
     setup: true,
   });
   const link = await screen.findByRole("link", { name: "Go to localhost:8080" });
-  expect(link.getAttribute("href")).toBe("http://localhost:8080/login?next=%2Fsettings");
+  expect(link.getAttribute("href")).toBe("http://localhost:8080/login?next=%2Fsettings#clients");
   expect(screen.queryByRole("button", { name: /passkey/ })).toBeNull();
   expect(screen.queryByRole("textbox", { name: "Setup code" })).toBeNull();
   expect(api.navigations()).toEqual([]);

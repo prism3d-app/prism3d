@@ -122,12 +122,12 @@ test("Help returns to the last article, Settings opens at the top, and Library a
   moveTo("/settings?category=projects");
   expect(await choose("Help")).toBe("/help/filament/places");
   expect(await choose("Settings")).toBe("/settings");
-  expect(await choose("Library")).toBe("/library");
-  moveTo("/library/P1");
+  expect(await choose("Library")).toBe("/workspace/library");
+  moveTo("/workspace/library/projects/P1");
   const page = await placed("projects-page");
   page.dispatchEvent(new CustomEvent("projects-destination", { detail: "Workspace", bubbles: true }));
   moveTo("/workspace/uploads");
-  expect(await choose("Library")).toBe("/library/P1");
+  expect(await choose("Library")).toBe("/workspace/library/projects/P1");
   expect(await choose("Workspace")).toBe("/workspace/uploads");
 });
 
@@ -166,9 +166,9 @@ test.each([
     "/filament/spools/K7Q2M?choose&from=printers",
     "/filament/spools/K7Q2M?from=printers",
   ],
-  ["Library", "/library/P1", "/library/import", "/library/P1"],
-  ["Library", "/library/P1", "/projects/workspace", "/library/P1"],
-  ["Workspace", "/workspace/uploads", "/workspace?new=link", "/workspace"],
+  ["Library", "/workspace/library/projects/P1", "/workspace/library/import", "/workspace/library/projects/P1"],
+  ["Library", "/workspace/library/projects/P1", "/workspace/discover", "/workspace/discover"],
+  ["Workspace", "/workspace/uploads", "/workspace/designs?new=link", "/workspace/designs"],
   ["Printers", "/timelapses", "/plate-check/7", "/timelapses"],
   ["Printers", "/timelapses", "/?prusa=connected&prusa_id=1", "/"],
 ] as const)("%s at %s, then %s, returns to %s without a form or a one-time action", async (name, first, last, back) => {

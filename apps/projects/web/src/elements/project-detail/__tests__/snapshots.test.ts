@@ -9,7 +9,7 @@ afterEach(cleanupProjectsFixture);
 
 test("a snapshot fragment focuses exactly that snapshot and distinguishes selected files and dependencies", async () => {
   const { ui } = fixture({
-    path: "/library/bracket#snapshot-baseline",
+    path: "/workspace/library/projects/bracket#snapshot-baseline",
     record: { ...project, can_move: false },
     routes: {
       [`GET ${warehouse}`]: { body: { snapshots: [summary] } },
@@ -32,7 +32,7 @@ test("a snapshot fragment focuses exactly that snapshot and distinguishes select
 
 test("opening a snapshot for the wrong project withdraws all captured download links", async () => {
   const { ui } = fixture({
-    path: "/library/bracket#snapshot-baseline",
+    path: "/workspace/library/projects/bracket#snapshot-baseline",
     routes: {
       [`GET ${warehouse}`]: { body: { snapshots: [summary] } },
       [`GET ${warehouse}/baseline`]: { body: { ...snapshot, project_id: "other" } },
@@ -48,7 +48,7 @@ test("comparing to current files distinguishes a revised logical file from addit
   const [original] = snapshot.files;
   if (!original) throw new Error("Missing saved file fixture");
   const { ui } = fixture({
-    path: "/library/bracket#snapshot-baseline",
+    path: "/workspace/library/projects/bracket#snapshot-baseline",
     routes: {
       [`GET ${warehouse}`]: { body: { snapshots: [summary] } },
       [`GET ${warehouse}/baseline`]: {
@@ -141,7 +141,7 @@ test("a replacement session never restores another profile's uncertain capture",
 
 test("restoring a snapshot leaves the source open and offers only the confirmed new project", async () => {
   const { ui, root, sent, mount } = fixture({
-    path: "/library/bracket#snapshot-baseline",
+    path: "/workspace/library/projects/bracket#snapshot-baseline",
     routes: {
       [`GET ${warehouse}`]: { body: { snapshots: [summary] } },
       [`GET ${warehouse}/baseline`]: { body: snapshot },
@@ -155,9 +155,9 @@ test("restoring a snapshot leaves the source open and offers only the confirmed 
   await root.updateComplete;
   fireEvent.click(view.getByRole("button", { name: "Confirm restore" }));
   expect((await view.findByRole("link", { name: "Open restored project" })).getAttribute("href")).toBe(
-    "/library/restored",
+    "/workspace/library/projects/restored",
   );
-  expect(document.location.pathname).toBe("/library/bracket");
+  expect(document.location.pathname).toBe("/workspace/library/projects/bracket");
   expect(sent("POST", `${warehouse}/baseline/restore`)[0]?.body).toMatchObject({
     title: "Independent bracket",
     location_revision: "1",
@@ -165,14 +165,14 @@ test("restoring a snapshot leaves the source open and offers only the confirmed 
   root.remove();
   const returned = within(mount("projects-project-detail", element, { projectId: project.id }));
   expect((await returned.findByRole("link", { name: "Open restored project" })).getAttribute("href")).toBe(
-    "/library/restored",
+    "/workspace/library/projects/restored",
   );
   expect(sent("POST", `${warehouse}/baseline/restore`)).toHaveLength(1);
 });
 
 test("a release label is only shown after the server confirms it for the selected snapshot", async () => {
   const { ui, route } = fixture({
-    path: "/library/bracket#snapshot-baseline",
+    path: "/workspace/library/projects/bracket#snapshot-baseline",
     routes: {
       [`GET ${warehouse}`]: { body: { snapshots: [summary] } },
       [`GET ${warehouse}/baseline`]: { body: snapshot },
@@ -197,7 +197,7 @@ test("a release label is only shown after the server confirms it for the selecte
 test("a restore receipt that names the source is uncertain, and retry retains its original destination", async () => {
   const path = `${warehouse}/baseline/restore`;
   const { ui, root, sent, route } = fixture({
-    path: "/library/bracket#snapshot-baseline",
+    path: "/workspace/library/projects/bracket#snapshot-baseline",
     routes: {
       [`GET ${warehouse}`]: { body: { snapshots: [summary] } },
       [`GET ${warehouse}/baseline`]: { body: snapshot },
@@ -215,7 +215,9 @@ test("a restore receipt that names the source is uncertain, and retry retains it
   expect(view.queryByRole("link", { name: "Open restored project" })).toBeNull();
   route(`POST ${path}`, { status: 200, body: { project_id: "copy" } });
   fireEvent.click(view.getByRole("button", { name: "Retry restore" }));
-  expect((await view.findByRole("link", { name: "Open restored project" })).getAttribute("href")).toBe("/library/copy");
+  expect((await view.findByRole("link", { name: "Open restored project" })).getAttribute("href")).toBe(
+    "/workspace/library/projects/copy",
+  );
   expect(sent("POST", path)[1]?.body).toEqual(sent("POST", path)[0]?.body);
   fireEvent.click(view.getByRole("button", { name: "Restore another copy" }));
   expect((await view.findByRole<HTMLInputElement>("textbox", { name: "New project title" })).value).toBe("");

@@ -84,13 +84,13 @@ test("without storage both import controls are absent, but the private draft lin
   expect(screen.queryByRole("link", { name: "Import 3MF" })).toBeNull();
   expect(card.queryByRole("button", { name: "Import this model" })).toBeNull();
   const link = card.getByRole("link", { name: "Save a link only" });
-  expect(link.getAttribute("href")).toBe("/workspace?new=link");
+  expect(link.getAttribute("href")).toBe("/workspace/designs?new=link");
 });
 
 test("configured storage offers manual 3MF import and an in-place listing action", async () => {
   mount();
   const link = await screen.findByRole("link", { name: "Import 3MF" });
-  expect(link.getAttribute("href")).toBe("/library/import?source=listing");
+  expect(link.getAttribute("href")).toBe("/workspace/library/import?source=listing");
   await submit("spool");
   const card = within(await screen.findByRole("article", { name: first.title }));
   expect(card.getByRole("button", { name: "Import this model" }).getAttribute("aria-haspopup")).toBe("dialog");

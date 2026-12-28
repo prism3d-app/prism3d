@@ -188,35 +188,7 @@ pub async fn start_database(
         .route("/health", get(|| async { "ok" }))
         .route("/api/projects/health", get(project_health));
     if let Some(root) = &config.web_root {
-        let index = ServeFile::new(root.join("index.html"));
-        // Keep existing /projects bookmarks on the same pages. The build's
-        // asset URLs and the API remain namespaced independently of page links.
-        let pages = Router::new()
-            .route_service("/workspace", index.clone())
-            .route_service("/workspace/", index.clone())
-            .route_service("/workspace/uploads", index.clone())
-            .route(
-                "/workspace/uploads/{id}",
-                get(project_page).with_state(index.clone()),
-            )
-            .route_service("/library", index.clone())
-            .route_service("/library/", index.clone())
-            .route_service("/library/discover", index.clone())
-            .route_service("/library/import", index.clone())
-            .route("/library/{id}", get(project_page).with_state(index.clone()));
-        let documents = pages
-            .clone()
-            .nest("/projects", pages)
-            .route_service("/projects", index.clone())
-            .route_service("/projects/", index.clone())
-            .route_service("/projects/discover", index)
-            .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
-                axum::http::HeaderName::from_static("x-prism3d-document"),
-                axum::http::HeaderValue::from_static("projects"),
-            ));
-        router = router
-            .merge(documents)
-            .nest_service("/projects/assets", ServeDir::new(root.join("assets")));
+        router = router.merge(web_routes(root));
     }
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let (config, registration) = connectors::initialize(config, &pool).await?;
@@ -238,7 +210,28 @@ pub async fn start_database(
     Ok((listener, router, staging))
 }
 
-async fn project_page(
+fn web_routes(root: &std::path::Path) -> Router {
+    let index = ServeFile::new(root.join("index.html"));
+    let detail = get(detail_page).with_state(index.clone());
+    // Mark only documents for the proxy to replace with the installed release
+    // shell. The assets and API keep their own namespaced addresses.
+    Router::new()
+        .route_service("/workspace", index.clone())
+        .route_service("/workspace/library", index.clone())
+        .route_service("/workspace/discover", index.clone())
+        .route_service("/workspace/library/import", index.clone())
+        .route("/workspace/library/projects/{id}", detail.clone())
+        .route_service("/workspace/designs", index.clone())
+        .route_service("/workspace/uploads", index)
+        .route("/workspace/uploads/{id}", detail)
+        .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(
+            axum::http::HeaderName::from_static("x-prism3d-document"),
+            HeaderValue::from_static("projects"),
+        ))
+        .nest_service("/projects/assets", ServeDir::new(root.join("assets")))
+}
+
+async fn detail_page(
     State(index): State<ServeFile>,
     path: Result<Path<Uuid>, PathRejection>,
     request: Request,

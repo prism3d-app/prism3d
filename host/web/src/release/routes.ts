@@ -1,3 +1,4 @@
+import type { PageRoute } from "../../../../shared/web/src/manifest";
 import type { Access } from "../../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
 import type { ReleaseApp, ReleaseManifest } from "../release-manifest";
@@ -29,9 +30,14 @@ function matches(pattern: string, path: string) {
   return expected.length === actual.length && expected.every((part, at) => part.startsWith("{") || part === actual[at]);
 }
 
-function toRoute(app: ReleaseApp, tag: string, path: string): ReleaseRoute {
-  const destination = app.sidebar.find((item) => beneath(path, item.path)) ?? app.sidebar[0];
-  return { owner: app.id, tag, label: destination?.label ?? app.id };
+function destinationOf({ sidebar }: ReleaseApp, route: PageRoute, path: string) {
+  if (route.sidebarPath) return sidebar.find((item) => item.path === route.sidebarPath);
+  return sidebar.length === 1 ? sidebar[0] : sidebar.find((item) => beneath(path, item.path));
+}
+
+function toRoute(app: ReleaseApp, route: PageRoute, path: string): ReleaseRoute {
+  const destination = destinationOf(app, route, path) ?? app.sidebar[0];
+  return { owner: app.id, tag: route.element, label: destination?.label ?? app.id };
 }
 
 function published({ apps }: ReleaseManifest, path: string) {
@@ -44,7 +50,7 @@ function published({ apps }: ReleaseManifest, path: string) {
 
 function declared(manifest: ReleaseManifest, path: string) {
   const found = published(manifest, path);
-  return found && toRoute(found.app, found.route.element, path);
+  return found && toRoute(found.app, found.route, path);
 }
 
 /** The sidebar destination an address of an installed page belongs to. */
@@ -54,13 +60,12 @@ export function sectionOf(manifest: ReleaseManifest, path: string) {
 
 /**
  * The destination that returns to an address, and the search it returns with. A form is never returned to,
- * nor is an old address outside every destination of an app that has several.
+ * nor is an address without a destination of its own in an app that has several.
  */
 export function returnsTo(manifest: ReleaseManifest, path: string, search: string) {
   const found = published(manifest, path);
   if (!found || found.route.returns === false) return undefined;
-  const { sidebar } = found.app;
-  const destination = sidebar.length === 1 ? sidebar[0] : sidebar.find((item) => beneath(path, item.path));
+  const destination = destinationOf(found.app, found.route, path);
   return destination && { label: destination.label, search: without(search, found.route.returnsWithout ?? []) };
 }
 
@@ -79,7 +84,7 @@ function find(manifest: ReleaseManifest, path: string) {
   for (const app of apps) {
     const home = app.sidebar.find((item) => beneath(path, item.path))?.path;
     const route = app.routes.find((entry) => entry.path === home);
-    if (route) return toRoute(app, route.element, path);
+    if (route) return toRoute(app, route, path);
   }
   return undefined;
 }

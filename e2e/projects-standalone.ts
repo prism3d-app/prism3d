@@ -7,8 +7,8 @@ import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { installStandIn } from "./stand-in-app";
 
-const library = "/library";
-const workspace = "/workspace";
+const library = "/workspace/library";
+const workspace = "/workspace/designs";
 const settings = "/settings?category=projects";
 
 async function openUploadHelp(page: Page) {
@@ -66,12 +66,20 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const forbidden = await page.request.get("/api/projects/library", { headers: forged });
   expect(forbidden.status()).toBe(401);
 
+  for (const path of ["/library", "/workspace/cad", "/workspace/slicer"]) {
+    expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+  }
+
   await page.goto(`${library}?from=saved-link`);
   expect(new URL(page.url()).searchParams.get("next")).toBe(`${library}?from=saved-link`);
   await enroll(page, "Set up", "Ada", code);
   await expect(page).toHaveURL(`${library}?from=saved-link`);
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
   await expectDefaultLocalLibrary(page);
+
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/workspace");
 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
@@ -98,10 +106,10 @@ test("standalone Projects uses verified identity, the release frame and its own 
   same();
   await leaveDesignRunning(page);
 
-  await page.goto("/projects/workspace/uploads?from=bookmark");
+  await page.goto("/workspace/uploads?from=bookmark");
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
-  await page.goto("/projects/library?from=bookmark");
+  await page.goto(`${library}?from=bookmark`);
   await expect(
     page.getByRole("navigation", { name: "Library", exact: true }).getByRole("link", { name: "Projects" }),
   ).toHaveAttribute("aria-current", "page");
@@ -133,12 +141,11 @@ test("standalone Projects uses verified identity, the release frame and its own 
   expect((await page.request.get("/projects/assets/absent.js")).status()).toBe(404);
 });
 
-test("the packaged Projects document keeps its routes and access checks beneath a Supervisor prefix", async ({
-  page,
-}) => {
+test("standalone Library navigation and access checks stay beneath a Supervisor prefix", async ({ page }) => {
   // #500 owns the production package. Supply the same trusted document metadata and
   // permission responses as an ingress host, but use the candidate's real release assets.
   const prefix = "/api/hassio_ingress/projects-fixture";
+  const importPage = "/workspace/library/import";
   const supplied = await page.request.get("/login");
   expect(supplied.ok()).toBe(true);
   const document = (await supplied.text())
@@ -156,22 +163,30 @@ test("the packaged Projects document keeps its routes and access checks beneath 
     } else if (path === "/api/projects/library") {
       expect(route.request().headers()["x-filament-if-profile"]).toBe("ingress-fixture");
       await route.fulfill(denied ? { status: 401 } : { json: { projects: [], storage_configured: true } });
-    } else if (path === "/library") {
+    } else if (path === library || path === importPage) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: document });
     } else {
       await route.fulfill({ status: 404 });
     }
   });
   page.on("request", (request) => addresses.push(new URL(request.url()).pathname));
-  await page.goto(`${prefix}/library`);
-  await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Add to Library" })).toHaveAttribute("href", `${prefix}/library/import`);
+  await page.goto(`${prefix}${library}`);
+  const empty = page.getByRole("heading", { name: "No saved projects yet" });
+  await expect(empty).toBeVisible();
+  const add = page.getByRole("link", { name: "Add to Library", exact: true });
+  await expect(add).toHaveAttribute("href", `${prefix}${importPage}`);
+  await add.click();
+  await expect(page.getByRole("heading", { name: "Add to Library", exact: true })).toBeVisible();
+  await expect(page).toHaveURL(`${prefix}${importPage}`);
+  await page.goBack();
+  await expect(empty).toBeVisible();
+  await expect(page).toHaveURL(`${prefix}${library}`);
   denied = true;
   await page.reload();
-  await expect(page.getByRole("alert")).toContainText("Could not verify workshop access.");
+  await expect(page.getByRole("alert").getByRole("button", { name: "Retry", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "No saved projects yet" })).toHaveCount(0);
-  await expect(page).toHaveURL(`${prefix}/library`);
+  await expect(empty).toHaveCount(0);
+  await expect(page).toHaveURL(`${prefix}${library}`);
   expect(addresses).toContain(`${prefix}/api/projects/library`);
   expect(addresses.filter((path) => path.startsWith("/api/") && !path.startsWith(`${prefix}/`))).toEqual([]);
 });

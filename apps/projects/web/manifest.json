@@ -28,24 +28,19 @@
     "myminifactory-setup": "projects.model-communities#enable-myminifactory-as-an-operator"
   },
   "routes": [
-    { "path": "/library", "element": "projects-page" },
-    { "path": "/library/discover", "element": "projects-page" },
-    { "path": "/library/import", "element": "projects-page", "returns": false },
-    { "path": "/library/{id}", "element": "projects-page" },
-    { "path": "/workspace", "element": "projects-page", "returnsWithout": ["new", "add"] },
-    { "path": "/workspace/uploads", "element": "projects-page" },
-    { "path": "/workspace/uploads/{id}", "element": "projects-page" },
-    { "path": "/projects", "element": "projects-page" },
-    { "path": "/projects/discover", "element": "projects-page" },
-    { "path": "/projects/library", "element": "projects-page" },
-    { "path": "/projects/library/discover", "element": "projects-page" },
-    { "path": "/projects/library/import", "element": "projects-page" },
-    { "path": "/projects/library/{id}", "element": "projects-page" },
-    { "path": "/projects/workspace", "element": "projects-page" },
-    { "path": "/projects/workspace/uploads", "element": "projects-page" },
-    { "path": "/projects/workspace/uploads/{id}", "element": "projects-page" }
+    { "path": "/workspace", "element": "projects-page", "sidebarPath": "/workspace/library" },
+    { "path": "/workspace/library", "element": "projects-page" },
+    { "path": "/workspace/discover", "element": "projects-page", "sidebarPath": "/workspace/library" },
+    { "path": "/workspace/library/import", "element": "projects-page", "returns": false },
+    { "path": "/workspace/library/projects/{id}", "element": "projects-page" },
+    { "path": "/workspace/designs", "element": "projects-page", "returnsWithout": ["new", "add"] },
+    { "path": "/workspace/uploads", "element": "projects-page", "sidebarPath": "/workspace/designs" },
+    { "path": "/workspace/uploads/{id}", "element": "projects-page", "sidebarPath": "/workspace/designs" }
   ],
-  "sidebar": [{ "path": "/library", "label": "Library" }, { "path": "/workspace", "label": "Workspace" }],
+  "sidebar": [
+    { "path": "/workspace/library", "label": "Library" },
+    { "path": "/workspace/designs", "label": "Workspace" }
+  ],
   "settingsSections": ["projects-settings", "projects-connected-account"],
   "elements": [
     { "tag": "projects-page" },

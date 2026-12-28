@@ -15,6 +15,7 @@ import {
   importClip,
   listing,
   openClipRevisionMap,
+  originalLink,
   parts,
   saveMesh,
 } from "./projects-owner-files";
@@ -47,13 +48,12 @@ async function loseFirstSaveResponse(
 }
 
 test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
-  await page.goto("/workspace");
-  await page.getByRole("link", { name: "Library", exact: true }).click();
+  await page.goto("/workspace/library");
   await page.getByRole("link", { name: "Discover", exact: true }).click();
   const legacy = page.getByRole("link", { name: "Import 3MF", exact: true });
-  await expect(legacy).toHaveAttribute("href", "/library/import?source=listing");
+  await expect(legacy).toHaveAttribute("href", "/workspace/library/import?source=listing");
   await legacy.click();
-  await expect(page).toHaveURL("/library/import?source=listing");
+  await expect(page).toHaveURL("/workspace/library/import?source=listing");
 
   const clip = clipFile("workshop-clip.3mf");
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
@@ -78,7 +78,7 @@ test("a lost import response preserves both the rebuilt 3MF and the exact origin
   await expect(page.locator('img[src$="/cover"]')).toHaveJSProperty("naturalWidth", 1);
   const detail = page.url();
 
-  await page.goto("/projects/library");
+  await page.goto("/workspace/library");
   await page.getByRole("searchbox", { name: "Search projects", exact: true }).fill("workshop cable");
   const saved = page.getByRole("link", { name: "Workshop cable clip" });
   await expect(saved).toHaveCount(1);
@@ -152,7 +152,7 @@ async function findWallHook(page: Page, title: string, site = printables) {
       },
     }),
   );
-  await page.goto("/projects/");
+  await page.goto("/workspace/discover");
   const search = page.getByRole("searchbox", { name: "Search model sites" });
   await search.fill("wall hook");
   await page.getByRole("button", { name: "Search", exact: true }).click();
@@ -230,8 +230,9 @@ test("MakerWorld keeps the profile link and only visits the site on a user actio
 });
 
 async function expectImportedWallHook(page: Page, title: string) {
-  await expect(page).toHaveURL(/\/library\/[^/]+$/);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  const { project } = await originalLink(page);
+  await expect(page).toHaveURL(`/workspace/library/projects/${project}`);
   await expect(page.getByRole("heading", { name: untitled.name, exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
 }
@@ -247,7 +248,7 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   expect(await tab.evaluate(() => document.referrer)).toBe("");
   await tab.close();
 
-  await expect(page).toHaveURL("/projects/");
+  await expect(page).toHaveURL("/workspace/discover");
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate((element) => element.matches(":modal"))).toBe(true);
   await expect(dialog.getByRole("link", { name: "Open Printables" })).toHaveAttribute("href", listing);
@@ -295,7 +296,7 @@ test("dropping a Discover 3MF keeps its listing and retries a lost response with
   await expect(image).toHaveJSProperty("naturalWidth", 1);
   await expectProjectDownloads(page, untitled, unzipSync(untitled.buffer));
 
-  await page.goto("/projects/library");
+  await page.goto("/workspace/library");
   await expect(page.getByRole("link", { name: title, exact: true })).toHaveCount(1);
 });
 
@@ -343,7 +344,7 @@ test("Discover imports a server Inbox file with its listing and no local file ch
 });
 
 test("correcting a rejected title preserves the Inbox file and listing", async ({ page }) => {
-  await page.goto("/projects/library/import?source=listing");
+  await page.goto("/workspace/library/import?source=listing");
   await page.getByRole("button", { name: "Choose from Inbox" }).click();
   await page.getByRole("button", { name: "Select hook.3mf" }).click();
   await page.getByLabel("Original listing URL", { exact: true }).fill(listing);

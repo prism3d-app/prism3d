@@ -37,7 +37,7 @@ test("the sidebar asks before it leaves, and Stay returns to the same field", as
 
   await library.press("Enter");
   await answer("Leave without saving");
-  await expect(page).toHaveURL("/library");
+  await expect(page).toHaveURL("/workspace/library");
   await expect(page.getByRole("main")).toBeFocused();
   await expect(name).toHaveCount(0);
   same();
@@ -102,6 +102,6 @@ test("the phone menu asks too, and nothing asks once the changes are cleared", a
   await answer("Stay");
   await name.fill("");
   await openLibrary();
-  await expect(page).toHaveURL("/library");
+  await expect(page).toHaveURL("/workspace/library");
   await expect(prompt).toHaveCount(0);
 });

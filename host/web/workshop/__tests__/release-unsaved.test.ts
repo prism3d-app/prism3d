@@ -70,7 +70,7 @@ test("a link asks first. Stay keeps the editor, and Leave opens the link once", 
   await placed("projects-page");
   expect(asked()).toBe(false);
   expect(page.isConnected).toBe(false);
-  expect(history.paths).toEqual(["/help", "/production", "/library"]);
+  expect(history.paths).toEqual(["/help", "/production", "/workspace/library"]);
 });
 
 test("Back and Forward ask at the editor's own address, and Leave goes where the person was going", async () => {
@@ -95,7 +95,7 @@ test("Back and Forward ask at the editor's own address, and Leave goes where the
   history.go(1);
   answer("Leave without saving");
   await placed("projects-page");
-  expect(location.pathname).toBe("/library");
+  expect(location.pathname).toBe("/workspace/library");
 });
 
 test("a prompt that opens again before its close is reported stays open", async () => {
@@ -115,7 +115,7 @@ test("only a move that leaves the page asks", async () => {
   for (const [href, attributes] of [
     ["/production#queue", {}],
     ["mailto:ada@example.com", {}],
-    ["/library", { target: "_blank" }],
+    ["/workspace/library", { target: "_blank" }],
     ["/api/files/one", { download: "" }],
   ] as const) {
     const link = document.createElement("a");
@@ -140,7 +140,7 @@ test("only a move that leaves the page asks", async () => {
 test("an editor's own Cancel leaves without asking", async () => {
   const { page } = await editing();
   const cancel = document.createElement("a");
-  cancel.href = "/library";
+  cancel.href = "/workspace/library";
   cancel.dataset["discard"] = "";
   page.append(cancel);
   fireEvent.click(cancel);
@@ -186,7 +186,7 @@ test("the open page takes focus when the link that asked is gone", async () => {
 test("Leave still opens a link that is gone", async () => {
   await editing();
   const link = document.createElement("a");
-  link.href = "/library";
+  link.href = "/workspace/library";
   document.querySelector("main")?.append(link);
   fireEvent.click(link);
   link.remove();

@@ -75,10 +75,10 @@ function resume(page: Page) {
 
 test("Workspace opens the exact saved revision and Back restores focus to the handoff link", async ({ page }) => {
   await serveRevision(page);
-  await page.goto("/workspace");
+  await page.goto("/workspace/designs");
   await resume(page).click();
   const open = page.getByRole("link", { name: "Open project" });
-  await expect(open).toHaveAttribute("href", "/library/bench-hook#revision-first-fit");
+  await expect(open).toHaveAttribute("href", "/workspace/library/projects/bench-hook#revision-first-fit");
   await open.click();
   await expect(page.getByRole("group", { name: "hook.step, revision 1", exact: true })).toBeFocused();
   await page.goBack();
@@ -89,7 +89,7 @@ test("a later Workspace visit with revoked Library access keeps the private note
   page,
 }) => {
   await serveRevision(page);
-  await page.goto("/workspace");
+  await page.goto("/workspace/designs");
   await resume(page).click();
   await expect(page.getByRole("link", { name: "Open project" })).toBeVisible();
   await page.getByRole("button", { name: "Back to My Designs" }).click();

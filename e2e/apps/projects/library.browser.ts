@@ -23,10 +23,10 @@ test("Library offers the exact original revision of a local STEP rather than a r
   await answerRead(page, libraryApi, { storage_configured: true, projects: [record] });
   await answerRead(page, detail, record);
   await page.route(`**${detail}/working-directory`, (route) => route.fulfill({ status: 404 }));
-  await page.goto("/library");
+  await page.goto("/workspace/library");
   await page.getByRole("searchbox", { name: "Search projects" }).fill("bench");
   await page.getByRole("link", { name: "Bench clamp", exact: true }).click();
-  await expect(page).toHaveURL("/library/bench-clamp");
+  await expect(page).toHaveURL("/workspace/library/projects/bench-clamp");
   const link = page.getByRole("link", { name: "Download original", exact: true });
   await expect(link).toHaveAttribute("href", "/api/projects/library/bench-clamp/revisions/first-save/original");
   await expect(link).toHaveAttribute("download", "");
@@ -41,14 +41,14 @@ test("Library can filter by a credited license URL without visiting the terms", 
   await answerRead(page, detail, licensed);
   await page.route(`**${detail}/working-directory`, (route) => route.fulfill({ status: 404 }));
 
-  await page.goto("/library");
+  await page.goto("/workspace/library");
   const card = page.getByRole("listitem").getByRole("link", { name: "Bench clamp", exact: true });
   const search = page.getByRole("searchbox", { name: "Search projects" });
-  await expect(card).toHaveAttribute("href", "/library/bench-clamp");
+  await expect(card).toHaveAttribute("href", "/workspace/library/projects/bench-clamp");
   await search.fill("different-terms");
   await expect(card).toHaveCount(0);
   await search.fill("clamp-terms");
-  await expect(card).toHaveAttribute("href", "/library/bench-clamp");
+  await expect(card).toHaveAttribute("href", "/workspace/library/projects/bench-clamp");
   await card.click();
   await expect(page.getByRole("definition")).toHaveText(terms);
   await page.goBack();

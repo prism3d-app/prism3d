@@ -35,7 +35,7 @@ unavailable, not a replacement for the original.
 
 ## Find your projects
 
-Choose **Library → Projects** (`/library`) to browse saved projects or **Library → Discover** (`/library/discover`) to search model sites. Existing `/projects`, `/projects/` and `/projects/discover` bookmarks still open Discover. Older Library, import, individual project and Workspace links still work.
+Choose **Library → Projects** (`/workspace/library`) to browse saved projects or **Library → Discover** (`/workspace/discover`) to search model sites. Opening `/workspace` also shows Library. To make a new bookmark for a project, open it from Library and save the address.
 
 Anyone signed into the workspace can open and edit Library projects, including
 their files, earlier revisions and snapshots. This does not give guests access
@@ -43,7 +43,7 @@ or change who can operate a printer or open a private print upload.
 
 **Search projects** matches the title, creator, source and initial file license. If the initial save has no license text, Library shows its supplied license URL instead. You can search for part of that address without opening it. Other files can have different terms; expand [Attribution](#check-attribution) on the relevant save to see them.
 
-**Workspace → My Designs** (`/workspace`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
+**Workspace → My Designs** (`/workspace/designs`) is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
 
 **Workspace → Print uploads** (`/workspace/uploads`) lists the sliced files you uploaded without a project: `.gcode`, `.bgcode` and sliced `.3mf`. Only you can see them. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
 

@@ -142,7 +142,7 @@ test("an Admin's page opens here for an Admin, and a guest's private address goe
   const page = await placed("help-page");
   expect(click("/settings")).toBe(false);
   using reload = spyOn(location, "reload").mockImplementation(() => {});
-  goBack("/library");
+  goBack("/workspace/library");
   expect(reload).toHaveBeenCalledTimes(1);
   expect(page.isConnected).toBe(true);
 });

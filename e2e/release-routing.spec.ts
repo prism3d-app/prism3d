@@ -14,24 +14,39 @@ test("the Host answers admitted Filament documents while keeping the app asset b
   expect(missing.headers()["x-prism3d-document"]).toBeUndefined();
 });
 
-test("the Projects gate controls the Host's document, not the public fallback route", async ({ page, request }) => {
-  const signedOut = await request.get("/projects/discover?from=bookmark", { maxRedirects: 0 });
+test("the Projects gate admits canonical Workspace documents without exposing its assets or entry path", async ({
+  page,
+  request,
+}) => {
+  const bookmark = "/workspace/discover?from=bookmark";
+  const signedOut = await request.get(bookmark, { maxRedirects: 0 });
   expect(signedOut.status()).toBe(302);
-  expect(signedOut.headers()["location"]).toBe("/login/return/projects/discover?from=bookmark");
+  expect(signedOut.headers()["location"]).toBe(`/login/return${bookmark}`);
 
   await signIn(page);
-  const pageResponse = await page.goto("/projects/discover?from=bookmark");
+  const pageResponse = await page.goto(bookmark);
   expect(pageResponse?.status()).toBe(200);
   expect(pageResponse?.headers()["x-prism3d-document"]).toBe("host");
   await expect(page.getByRole("link", { name: "Library", exact: true }).first()).toBeVisible();
+  await expect(page).toHaveURL(bookmark);
   for (const [path, owner] of [
-    ["/library/not-a-project-id", "projects"],
+    ["/workspace/library/projects/not-a-project-id", "projects"],
     ["/projects/assets/missing.js", undefined],
     ["/_prism3d/release/projects", undefined],
   ] as const) {
     const response = await page.request.get(path);
     expect(response.status()).toBe(404);
     expect(response.headers()["x-prism3d-document"]).toBe(owner);
+  }
+});
+
+test("retired Projects pages and uninstalled Workspace editors return 404", async ({ page, request }) => {
+  await signIn(page);
+  const paths = ["/library", "/projects/discover", "/workspace/cad", "/workspace/slicer"];
+  for (const session of [request, page.request]) {
+    for (const path of paths) {
+      expect((await session.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
+    }
   }
 });
 
@@ -77,7 +92,7 @@ test("the workflow-enabled Workshop mounts the same Production publication from 
   expect(api).toEqual([]);
 
   await nav.getByRole("link", { name: "Workspace" }).click();
-  await expect(page).toHaveURL("/workspace");
+  await expect(page).toHaveURL("/workspace/designs");
   await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
   await expect(destination).toHaveAttribute("href", "/production");
 

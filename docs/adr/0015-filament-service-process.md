@@ -127,3 +127,13 @@ still uses the proxy's profile gate.
 The mounted path does not execute shared-workshop migration steps or adopt
 a legacy database. See the [cutover and history notes](../development/machines-filament-cutover.md).
 #539 replaces the prior paths with the single fresh baseline per owner.
+
+### Projects page addresses
+
+> Keep `/library`, `/workspace`, the legacy `/projects` paths and `/api/projects/` behind their existing profile check when Projects is present.
+
+~~Keep `/library`, `/workspace`, the legacy `/projects` paths and `/api/projects/` behind their existing profile check when Projects is present.~~
+
+The [published `/workspace` pages](../design/projects.md#saved-links-and-return-paths)
+replace the old Projects page addresses. The proxy still asks for a signed-in workshop
+profile for those pages and for `/api/projects/`.

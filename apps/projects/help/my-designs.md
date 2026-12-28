@@ -3,7 +3,7 @@ id: projects.my-designs
 title: Keep track of work in My Designs
 ---
 
-**Workspace → My Designs** is your private list. It can be empty even if you've [saved projects in Library](help:projects.find-project). Other people who can open the same project can't see your notes, stage or priority.
+**Workspace → My Designs** is your private list. Its direct address is `/workspace/designs`; opening `/workspace` shows Library instead. The list can be empty even if you've [saved projects in Library](help:projects.find-project). Other people who can open the same project can't see your notes, stage or priority.
 
 Choose **Add a design**. Use **Write an idea** for a title and note, **Save a link** to keep an address as text, or **Choose from Library** to work on something you've saved. Saving a link doesn't download a file.
 

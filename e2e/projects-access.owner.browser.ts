@@ -3,7 +3,7 @@ import { expect, type Page } from "@playwright/test";
 import { ownerRows, projects } from "./owner-database";
 import { joinWorkshop } from "./owner-passkey";
 import { ownerSandbox, test as ownerTest, restrictToOwner } from "./owner-session";
-import { clipFile, download, importClip } from "./projects-owner-files";
+import { clipFile, download, importClip, type OriginalLink, originalLink } from "./projects-owner-files";
 
 const test = ownerTest.extend<{ visitor: Page }>({
   async visitor({ browser }, use) {
@@ -16,20 +16,6 @@ const test = ownerTest.extend<{ visitor: Page }>({
     }
   },
 });
-
-interface OriginalLink {
-  readonly href: string;
-  readonly project: string;
-  readonly revision: string;
-}
-
-async function originalLink(page: Page): Promise<OriginalLink> {
-  const link = page.getByRole("link", { name: "Download original", exact: true });
-  const href = await link.getAttribute("href");
-  const match = /^\/api\/projects\/library\/([^/]+)\/revisions\/([^/]+)\/original$/.exec(href ?? "");
-  if (!href || !match?.[1] || !match[2]) throw new Error("Expected a project and revision in the original link");
-  return { href, project: match[1], revision: match[2] };
-}
 
 function revisionRequests(original: OriginalLink, file: ReturnType<typeof clipFile>, saveId: string) {
   const files = `/api/projects/library/${original.project}/files`;
@@ -96,10 +82,10 @@ test("a Member can find and branch an Admin's Library project without a project 
   const refit = clipFile("mothwing-refit.3mf");
   const second = await saveRevision(admin, revisionRequests(original, refit, "29891503-91ff-4d4b-ad9b-0623ebdb969f"));
 
-  const { profile } = await joinWorkshop(admin, member, "Fable Fen", "/library");
+  const { profile } = await joinWorkshop(admin, member, "Fable Fen", "/workspace/library");
   expect(profile).not.toBe(importer);
   await member.getByRole("link", { name: title, exact: true }).click();
-  await expect(member).toHaveURL(`/library/${original.project}`);
+  await expect(member).toHaveURL(`/workspace/library/projects/${original.project}`);
   const initial = await download(member, "Download original");
   expect(new URL(initial.url()).pathname).toBe(original.href);
   expect(await buffer(await initial.createReadStream())).toEqual(first.buffer);
@@ -152,16 +138,23 @@ test("a Member can find and branch an Admin's Library project without a project 
   console.log(`Verified Projects on ${process.env["PRISM3D_E2E_ENGINE"]}`);
 });
 
-test("a Guest in an open workshop cannot download an exact Library original or save a revision", async ({
+test("a Guest in an open workshop cannot view a Library project or download or save its files", async ({
   page: admin,
   visitor: guest,
 }) => {
-  await importClip(admin, "marshbell.3mf", "Marshbell gauge");
+  const title = "Marshbell gauge";
+  await importClip(admin, "marshbell.3mf", title);
   const original = await originalLink(admin);
   const requests = revisionRequests(original, clipFile("marshbell-wide.3mf"), "5c75745d-c50f-48d2-9042-f843ea162939");
   const permissions = await guest.request.get("/api/session/permissions");
   expect(permissions.status()).toBe(200);
   expect(await permissions.json()).toMatchObject({ role: "guest" });
+  const bookmark = `/workspace/library/projects/${original.project}`;
+  await guest.goto(bookmark);
+  expect(new URL(guest.url()).searchParams.get("next")).toBe(bookmark);
+  await expect(guest.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(guest.getByRole("heading", { name: title, exact: true })).toHaveCount(0);
+  await expect(guest.getByRole("link", { name: "Download original", exact: true })).toHaveCount(0);
   expect((await requests.read(guest)).status()).toBe(401);
   expect((await requests.save(guest)).status()).toBe(401);
 });
@@ -172,7 +165,12 @@ test("Host suspension invalidates a Member's next Library download and revision 
 }) => {
   const first = await importClip(admin, "glimmerfin.3mf", "Glimmerfin spacer");
   const original = await originalLink(admin);
-  const { profile, version } = await joinWorkshop(admin, member, "Pip Bracken", `/library/${original.project}`);
+  const { profile, version } = await joinWorkshop(
+    admin,
+    member,
+    "Pip Bracken",
+    `/workspace/library/projects/${original.project}`,
+  );
   const requests = revisionRequests(original, clipFile("glimmerfin-thick.3mf"), "19b1d971-c756-46cd-b871-c9ac8d80fac7");
   const read = await requests.read(member);
   expect(read.status()).toBe(200);
@@ -195,7 +193,7 @@ test("Host suspension invalidates a Member's next Library download and revision 
 
 test("shared Storage settings remain Admin-only for a verified Member", async ({ page: admin, visitor: member }) => {
   const settings = "/api/projects/storage/settings";
-  await joinWorkshop(admin, member, "Wren Tangle", "/library");
+  await joinWorkshop(admin, member, "Wren Tangle", "/workspace/library");
   expect((await admin.request.get(settings, { maxRedirects: 0 })).status()).toBe(200);
   expect((await member.request.get(settings, { maxRedirects: 0 })).status()).toBe(403);
 });

@@ -61,7 +61,7 @@ for (const width of [1280, 390]) {
       decisions.push(route.request().postDataJSON());
       return route.fulfill({ json: estimate });
     });
-    await page.goto("/library/clamp");
+    await page.goto("/workspace/library/projects/clamp");
     const open = page.getByRole("button", { name: "Placement" });
     await open.press("Enter");
     const card = page.getByRole("region");

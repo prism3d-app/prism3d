@@ -44,7 +44,7 @@ class FileControls extends LitElement {
 }
 
 async function show(trigger: string, overrides?: Parameters<typeof fixture>[0]) {
-  const api = fixture(overrides, "/library/bracket");
+  const api = fixture(overrides, "/workspace/library/projects/bracket");
   api.mount("test-project-file-controls", FileControls);
   fireEvent.click(await screen.findByRole("button", { name: trigger }));
   const modal = await screen.findByRole<HTMLDialogElement>("dialog");
@@ -203,7 +203,7 @@ test("a detail fork copies the exact revision with no browser file and leaves th
     expect(dialog.getByRole<HTMLButtonElement>("button", { name: "Save to Library" }).disabled).toBe(false),
   );
   fireEvent.click(dialog.getByRole("button", { name: "Save to Library" }));
-  await waitFor(() => expect(window.location.pathname).toBe("/library/fork"));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/fork"));
   expect(api.sent("POST", savedRevision)[0]?.body).toEqual({
     import_id: expect.any(String),
     location_id: "workshop",

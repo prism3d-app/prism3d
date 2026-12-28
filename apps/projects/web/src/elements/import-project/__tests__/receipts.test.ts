@@ -50,7 +50,7 @@ test("a malformed receipt and unscoped miss allow checking only; a scoped miss e
   });
   fireEvent.click(screen.getByRole("button", { name: "Check receipt" }));
   fireEvent.click(await screen.findByRole("button", { name: "Retry import" }));
-  await waitFor(() => expect(window.location.pathname).toBe("/library/saved"));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/saved"));
   const [, retry] = api.sent("POST", grouped);
   expect(multipart(retry).get("plan")).toBe(multipart(initial).get("plan"));
   expect([...multipart(retry).keys()]).toEqual([...multipart(initial).keys()]);
@@ -67,12 +67,12 @@ test("a receipt hit opens the committed project without replaying bytes", async 
   });
   await review();
   fireEvent.click(screen.getByRole("button", { name: "Save to Library" }));
-  await waitFor(() => expect(window.location.pathname).toBe("/library/recovered"));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/recovered"));
   expect(api.sent("POST", grouped)).toHaveLength(1);
 });
 
 test("the manual form retries the exact listing request only after the original profile's confirmed miss", async () => {
-  const api = open({ [`POST ${library}`]: { status: 503 } }, "/library/import?source=listing");
+  const api = open({ [`POST ${library}`]: { status: 503 } }, "/workspace/library/import?source=listing");
   await screen.findByLabelText("3MF file");
   choose("3MF file", file(project.file_name, "local package"));
   value("Original listing URL", listing.url);
@@ -100,7 +100,7 @@ test("the manual form retries the exact listing request only after the original 
   api.route(`GET ${receipt}`, { status: 404, headers });
   api.route(`POST ${library}`, { status: 200, body: { ...project, source_url: listing.url } });
   fireEvent.click(await screen.findByRole("button", { name: "Retry import" }));
-  await waitFor(() => expect(window.location.pathname).toBe("/library/bracket"));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/bracket"));
   const [, resent] = api.sent("POST", library);
   expect(Object.fromEntries(multipart(resent))).toEqual(Object.fromEntries(multipart(initial)));
 });
@@ -124,5 +124,5 @@ test("a replacement profile cannot see or complete the previous profile's pendin
     body: { project_id: "old-member-project", entries: entries.map(({ id }) => receiptEntry(id)) },
   });
   expect(screen.queryByRole("form", { name: "Review import" })).toBeNull();
-  expect(window.location.pathname).toBe("/library/import");
+  expect(window.location.pathname).toBe("/workspace/library/import");
 });

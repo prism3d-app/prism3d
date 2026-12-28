@@ -19,14 +19,19 @@ impl Reason {
             return Self::Filament;
         }
         let path = next.split(['?', '#']).next().unwrap_or_default();
-        let mut parts = path.trim_matches('/').split('/');
-        match (parts.next(), parts.next()) {
-            (Some("workspace"), _) | (Some("projects"), Some("workspace")) => Self::Workspace,
-            (Some("library" | "projects"), _) => Self::Library,
+        match path {
+            "/workspace"
+            | "/workspace/library"
+            | "/workspace/discover"
+            | "/workspace/library/import" => Self::Library,
+            "/workspace/designs" | "/workspace/uploads" => Self::Workspace,
+            _ if detail(path, "/workspace/library/projects/") => Self::Library,
+            _ if detail(path, "/workspace/uploads/") => Self::Workspace,
             _ => Self::Workshop,
         }
     }
 
+    // The fallback uses only fixed content, never the caller's return address.
     fn intro(self) -> &'static str {
         match self {
             Self::Filament => "Sign in to Filament.",
@@ -41,16 +46,16 @@ impl Reason {
     }
 }
 
-// Only fixed text goes into the HTML, never the caller's return address.
-fn login_intro(next: &str, product: Product) -> &'static str {
-    Reason::of(next, product).intro()
+fn detail(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|id| !id.is_empty() && !id.contains('/'))
 }
 
-/// React replaces the initial content of #root. A failed script download
+/// The web app replaces the initial content of #root. A failed script download
 /// should leave a useful sign-in page rather than an empty document.
 pub fn login_shell(index: &str, next: &str, product: Product) -> String {
     let root = r#"<div id="root">"#;
-    let intro = login_intro(next, product);
+    let intro = Reason::of(next, product).intro();
     let back = match product {
         Product::Prism3D => "Back to workshop",
         Product::Filament => "Back to Filament",
@@ -70,7 +75,7 @@ pub fn login_page(
     next: &str,
     product: Product,
 ) -> String {
-    let intro = login_intro(next, product);
+    let intro = Reason::of(next, product).intro();
     let brand = product.name();
     let next = urlencoding::encode(next);
     let message = match error {
@@ -155,16 +160,63 @@ mod tests {
     fn plain_filament_login_never_promises_workshop_destinations() {
         for next in [
             "/workspace",
-            "/projects/workspace",
-            "/library",
-            "/projects",
+            "/workspace/discover",
+            "/workspace/library",
+            "/workspace/designs",
             "/",
         ] {
             assert_eq!(Reason::of(next, Product::Filament), Reason::Filament);
         }
-        assert_eq!(
-            Reason::of("/workspace", Product::Prism3D),
-            Reason::Workspace
-        );
+    }
+
+    #[test]
+    fn names_the_library_for_its_overview_discover_import_and_detail() {
+        for next in [
+            "/workspace",
+            "/workspace/library",
+            "/workspace/discover?q=bench",
+            "/workspace/library/import?source=listing",
+            "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938ff#files",
+        ] {
+            assert_eq!(
+                Reason::of(next, Product::Prism3D),
+                Reason::Library,
+                "{next}"
+            );
+        }
+    }
+
+    #[test]
+    fn names_the_workspace_for_designs_and_uploads() {
+        for next in [
+            "/workspace/designs?add=clip",
+            "/workspace/uploads",
+            "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+        ] {
+            assert_eq!(
+                Reason::of(next, Product::Prism3D),
+                Reason::Workspace,
+                "{next}"
+            );
+        }
+    }
+
+    #[test]
+    fn unserved_paths_do_not_claim_to_be_protected_destinations() {
+        for next in [
+            "/projects",
+            "/projects/workspace",
+            "/library",
+            "/workspace/cad",
+            "/workspace/slicer",
+            "/workspace/library/projects/",
+            "/workspace/uploads/one/more",
+        ] {
+            assert_eq!(
+                Reason::of(next, Product::Prism3D),
+                Reason::Workshop,
+                "{next}"
+            );
+        }
     }
 }

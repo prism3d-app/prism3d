@@ -1,5 +1,5 @@
 import { html, nothing } from "lit";
-import { projectLink, UPLOADS, WORKSPACE } from "../../screen/navigation";
+import { DESIGNS, projectLink, UPLOADS } from "../../screen/navigation";
 import { banner } from "../../screen/ui";
 import type { Change, ChangeFailure, KeptReason, PrintUpload } from "./api";
 import { keptReason, onDay, recoverableUntil, soon, status } from "./status";
@@ -11,7 +11,7 @@ const discardTitle = "Discard this upload?";
 export function frame(view: "list" | "detail", title: string, content: unknown) {
   return html`<div class="projects-print-uploads-frame">
     <nav aria-label="Breadcrumb" class="projects-print-uploads-trail">
-      ${projectLink(WORKSPACE, "Workspace")}
+      ${projectLink(DESIGNS, "Workspace")}
       <span aria-hidden="true">/</span>
       ${view === "list" ? html`<span aria-current="page" tabindex="-1">Print uploads</span>` : projectLink(UPLOADS, "Print uploads")}
     </nav>

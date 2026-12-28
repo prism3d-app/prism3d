@@ -142,7 +142,7 @@ test("a My Designs draft cannot be saved under a different signed-in profile", a
   await other.page.getByRole("button", { name: "Join with a passkey" }).click();
   await expect(other.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
 
-  await page.goto("/projects/workspace");
+  await page.goto("/workspace/designs");
   await page.getByRole("button", { name: "Add a design" }).click();
   await page.getByRole("button", { name: "Write an idea" }).click();
   await page.getByLabel("Title", { exact: true }).fill("Ada’s private draft");
@@ -155,7 +155,7 @@ test("a My Designs draft cannot be saved under a different signed-in profile", a
   await page.getByRole("button", { name: "Save idea" }).click();
   expect((await save).status()).toBe(412);
   await expect(page.getByRole("heading", { name: "What would you like to make?" })).toBeVisible();
-  await other.page.goto("/projects/workspace");
+  await other.page.goto("/workspace/designs");
   await expect(other.page.getByRole("heading", { name: "What would you like to make?" })).toBeVisible();
   await other.context.close();
 });

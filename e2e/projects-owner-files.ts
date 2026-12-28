@@ -45,7 +45,7 @@ export function clipFile(name: string) {
 export const listing = "https://www.printables.com/model/987-fixture-wall-hook";
 
 export async function importClip(page: Page, filename: string, title: string) {
-  await page.goto("/projects/library/import?source=listing");
+  await page.goto("/workspace/library/import?source=listing");
   const clip = clipFile(filename);
   await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
   await page.getByLabel("Project name", { exact: true }).fill(title);
@@ -60,6 +60,19 @@ export async function importClip(page: Page, filename: string, title: string) {
   expect(saved.status()).toBe(201);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   return clip;
+}
+
+export interface OriginalLink {
+  readonly href: string;
+  readonly project: string;
+  readonly revision: string;
+}
+
+export async function originalLink(page: Page): Promise<OriginalLink> {
+  const href = await page.getByRole("link", { name: "Download original", exact: true }).getAttribute("href");
+  const match = /^\/api\/projects\/library\/([^/]+)\/revisions\/([^/]+)\/original$/.exec(href ?? "");
+  if (!href || !match?.[1] || !match[2]) throw new Error("Expected a project and revision in the original link");
+  return { href, project: match[1], revision: match[2] };
 }
 
 export async function download(page: Page, name: string) {

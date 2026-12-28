@@ -32,7 +32,7 @@ export default async function setupOwner() {
     if (owner === "printers") {
       await setUpWorkshop(page, code);
     } else {
-      const path = owner === "filament" ? "/filament/spools" : "/library";
+      const path = owner === "filament" ? "/filament/spools" : "/workspace/library";
       await page.goto(`/login?next=${path}`);
       await enroll(page, "Set up", "Ada", code);
       await expect(page).toHaveURL(path);
