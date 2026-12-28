@@ -123,8 +123,11 @@ function sample(value: unknown): value is Sample {
   if (["from", "to", "stats", "last_target", "resolution_seconds"].some((field) => field in value)) return false;
   const { quality, target } = value;
   if (quality === "unavailable") return !("value" in value || "target" in value);
-  if (quality !== "measured" && quality !== "estimated") return false;
-  return number(value["value"]) && optionalTarget(target);
+  return numericSample(quality, value["value"], target);
+}
+
+function numericSample(quality: unknown, value: unknown, target: unknown) {
+  return (quality === "measured" || quality === "estimated") && number(value) && optionalTarget(target);
 }
 
 function mean(value: Record<string, unknown>) {
