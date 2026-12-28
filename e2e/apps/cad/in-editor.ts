@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import type { Step } from "../../../apps/cad/web/src/design/design";
+import type { Step, Units } from "../../../apps/cad/web/src/design/design";
 import type { CadEditor } from "../../../apps/cad/web/src/elements/editor/editor";
 import type * as Open from "../../../apps/cad/web/src/open/open-design";
 import { files, signIn } from "./unsaved";
@@ -19,12 +19,12 @@ export interface Block {
 export const editorIn = (page: Page) => page.locator("cad-editor");
 
 /** Put a design with real modeled geometry in the editor without needing authoring tools. */
-export async function openInEditor(page: Page, blocks: readonly Block[]) {
+export async function openInEditor(page: Page, blocks: readonly Block[], units: Units = "mm") {
   await signIn(page, "maker");
   await page.getByRole("button", { name: "Blank design" }).click();
   await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
   await page.evaluate(
-    async ({ handle, worker, blocks }) => {
+    async ({ handle, worker, blocks, units }) => {
       const { OpenDesign }: typeof Open = await import(handle);
       const steps = blocks.map<Step>(({ id, name, type, size = "", input = { size } }, at) => ({
         id: id ?? `s_${(at + 1).toString(36).padStart(4, "0")}`,
@@ -38,7 +38,7 @@ export async function openInEditor(page: Page, blocks: readonly Block[]) {
       const parameters = [{ id: "p_size", name: "size", kind: "length" as const, value: "20 mm", note: "" }];
       const design = new OpenDesign(
         "Sensor case",
-        { units: "mm", parameters, steps, bodies: [] },
+        { units, parameters, steps, bodies: [] },
         {},
         () => new Worker(worker, { type: "module" }),
       );
@@ -48,7 +48,7 @@ export async function openInEditor(page: Page, blocks: readonly Block[]) {
       const refused = await design.opened;
       if (refused) throw new Error(`Could not open the test design: ${refused}`);
     },
-    { ...files, blocks },
+    { ...files, blocks, units },
   );
 }
 

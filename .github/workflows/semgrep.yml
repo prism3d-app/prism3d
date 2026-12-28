@@ -13,6 +13,11 @@ on:
 permissions:
   contents: read
 
+# Finish the active main scan and issue publication. New runs replace only the pending run.
+concurrency:
+  group: semgrep-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}
+  cancel-in-progress: false
+
 jobs:
   semgrep:
     # A skipped fork job must not report the required check as successful.

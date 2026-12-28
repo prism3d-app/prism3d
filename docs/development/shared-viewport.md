@@ -67,10 +67,12 @@ for a step that is being built:
   or ambiguous. The Bodies list selects from the same topology and state as the view.
   `CadEditor.requestParts(kind)` limits clicks, menu choices and boxes to that kind until the tool
   releases its request. Regular clicks then toggle instead of replacing the selection.
-- In **Measure**, a click adds a second pick without Shift; choosing a third starts a new pair.
-  Edge length and shortest distance between two trimmed parts come from the CAD worker, not
-  the viewport's triangles or the parts' centers. Requests identify the shown design state and
-  are read-only. The editor ignores results from a superseded selection or view.
+- In **Measure**, a click adds a second part without Shift; choosing a third starts a new pair.
+  A whole body is picked alone. Body size and volume, area, radius, edge length, angle and shortest
+  distance between two trimmed parts come from the CAD worker, not the viewport's triangles or the
+  parts' centers. The worker answers only angles defined by two straight edges or two flat faces.
+  Requests identify the shown view and are read-only. The editor ignores results from a superseded
+  selection or view.
 - `box.ts` tests the projected triangles or segments against the rectangle. Left to right requires
   the whole part inside; right to left requires contact. Both require a place inside the box where
   the part is not covered. The box adds faces unless a tool requests a different kind.
@@ -92,6 +94,15 @@ and subtracts the known plate origin in each draw transform without changing the
 The page draws the plate outline and grid as lines, uses the plate bounds for Fit, and owns panel
 motion, collapse and keyboard behavior. An accepted file can still contain a plate too large
 to draw; its part list and imported settings remain usable.
+
+Slicer's **Measure** uses the same card as CAD but not the solid-geometry query. It intersects the
+clicked sight line with the visible triangles of the active plate, applying each occurrence's
+draw transform and taking the frontmost hit. It reports approximate straight-line distance between
+two hit points and, when both triangles define planes, the smaller angle between those planes.
+It does not report whole-face distances or infer diameters from triangle edges. The picker scans
+only on a click, with a 100,000-triangle limit across visible occurrences. A plate or geometry
+change discards the picks; toolpaths have no Measure control. The measurement never changes the
+open file or its placements.
 
 ## Opening from Library
 

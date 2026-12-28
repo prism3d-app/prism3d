@@ -14,6 +14,8 @@ const topologiesOf = (models: readonly Model[]) =>
 
 const topologyList = { face: "faces", edge: "edges", corner: "corners" } as const;
 const keyOf = ({ body, kind, index }: Picked) => `${body}:${kind}:${index}`;
+const canMeasure = (parts: readonly Picked[]) =>
+  parts.length <= 1 || (parts.length === 2 && parts.every(({ kind }) => kind !== "body"));
 
 /** The edges that run on from this one without a bend, and the edge itself. */
 function runOf({ index, ...edge }: Picked, models: readonly Model[]): Picked[] {
@@ -59,7 +61,7 @@ export class Selection {
     this.#setMode(kind);
   }
 
-  /** Measure accepts mixed kinds, but at most two parts. */
+  /** Measure accepts one body, or up to two of its smaller parts. */
   measure(active: boolean) {
     if (active || this.measuring) this.#setMode(active ? "measure" : undefined);
   }
@@ -68,12 +70,13 @@ export class Selection {
     if (this.#mode === mode) return;
     this.#mode = mode;
     this.#pointed = undefined;
-    if (mode) this.#chosen = this.#chosen.filter(({ kind }) => this.allows(kind));
-    if (this.measuring && this.#chosen.length > 2) this.clear();
+    if (this.measuring) {
+      if (!canMeasure(this.#chosen)) this.clear();
+    } else if (mode) this.#chosen = this.#chosen.filter(({ kind }) => this.allows(kind));
   }
 
   allows(kind: PartKind) {
-    return this.measuring ? kind !== "body" : this.#mode === undefined || this.#mode === kind;
+    return this.measuring || this.#mode === undefined || this.#mode === kind;
   }
 
   has(part: Picked) {
@@ -108,8 +111,9 @@ export class Selection {
   }
 
   #pickForMeasure(part: Picked | undefined) {
-    if (!part || (this.#chosen.length === 2 && !this.has(part))) this.clear();
-    if (part) this.#toggle(part);
+    if (!part) return this.clear();
+    if (!this.has(part) && !canMeasure([...this.#chosen, part])) this.clear();
+    this.#toggle(part);
   }
 
   /** The second click of a double-click. On anything but an edge it does nothing more than the first. */

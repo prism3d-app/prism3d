@@ -1,10 +1,10 @@
 import { html, type ReactiveController, render } from "lit";
 import { type MeasureValue, measurePanel } from "../../../../../../shared/web/src/viewport/measure-panel";
-import type { Measurement, ViewPart } from "../../build/measurement";
+import type { Measurement } from "../../build/measurement";
 import type { OpenDesign } from "../../open/open-design";
-import { showDistance } from "../../section/plane";
 import type { Picked } from "../../select/parts";
 import type { CadEditor } from "./editor";
+import { measureValues } from "./measure-values";
 import { selectionNames } from "./selected";
 
 interface Query {
@@ -16,9 +16,7 @@ interface Query {
 type Reading = Query & ({ readonly pending: true } | { readonly pending: false; readonly value?: Measurement });
 
 const NO_PICKS: readonly Picked[] = [];
-const isPart = (part: Picked): part is ViewPart => part.kind !== "body";
-const needsReading = (picks: readonly Picked[]) =>
-  picks.length === 2 || (picks.length === 1 && picks[0]?.kind === "edge");
+const needsReading = ([first, second]: readonly Picked[]) => !!first && (first.kind !== "corner" || !!second);
 
 /** Owns the read request and the unsaved measurement UI, not design history. */
 export class CadMeasure implements ReactiveController {
@@ -75,7 +73,7 @@ export class CadMeasure implements ReactiveController {
     const pending = { ...query, pending: true } as const;
     this.#reading = pending;
     this.#copied = undefined;
-    const picks = query.picks.filter(isPart).map(({ body, kind, index }) => ({ body, kind, index }));
+    const picks = query.picks.map(({ body, kind, index }) => ({ body, kind, index }));
     void query.design.measure(query.seen, picks).then(
       (value) => this.#answer(pending, value),
       () => this.#answer(pending),
@@ -128,14 +126,7 @@ export class CadMeasure implements ReactiveController {
     const names = picks.map(selectionNames(design.shown, design.drawing).fullName);
     const reading = this.#reading;
     const value = reading?.pending === false ? reading.value : undefined;
-    const values = value
-      ? [
-          {
-            label: value.kind === "length" ? "Length" : "Shortest distance",
-            text: showDistance(value.mm, design.shown.state.design.units),
-          },
-        ]
-      : [];
+    const values = value ? measureValues(value, design.shown.state.design.units) : [];
     render(
       measurePanel({ names, values, note: noteOf(picks, reading), copy: this.#copy, copied: this.#copied }),
       panel,
@@ -144,7 +135,7 @@ export class CadMeasure implements ReactiveController {
 }
 
 function noteOf(picks: readonly Picked[], reading: Reading | undefined) {
-  if (!picks.length) return "Select an edge to read its length, or pick two parts to measure between them.";
+  if (!picks.length) return "Select a body in Bodies, pick a face or edge, or pick two parts to measure between them.";
   if (!needsReading(picks)) return "Select a second part to measure the distance.";
   if (reading?.pending) return "Measuring…";
   return reading?.value ? undefined : "An exact measurement isn’t available for this view.";
