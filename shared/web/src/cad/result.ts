@@ -1,6 +1,7 @@
-import { isBodyId, MAX_BODY_NAMES } from "../design/design";
-import { type Check, isList, isVersion, readShape } from "../design/shape";
 import { digestOf, isDigest } from "./digest";
+import { type Check, isBodyId, isList, isVersion, MAX_BODY_NAMES, readShape } from "./shape";
+
+export { digestOf } from "./digest";
 
 /** A closed surface in millimetres. */
 export interface Mesh {

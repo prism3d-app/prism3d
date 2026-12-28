@@ -1,6 +1,6 @@
-import { bodyStep, isBodyId, isStepId } from "./design";
+import { type Check, isBodyId, isText, oneOf, optional, readShape } from "@prism3d/shared/cad/shape";
+import { bodyStep, isStepId } from "./design";
 import { type FaceName, faceStep, isFaceName } from "./names";
-import { type Check, isText, oneOf, optional, readShape } from "./shape";
 
 const origins = ["xy", "xz", "yz", "x", "y", "z"] as const;
 

@@ -1,25 +1,19 @@
 import { Archive, ArchiveError, writeArchive } from "@prism3d/shared/archive";
-import { type Design, MAX_BODY_NAMES } from "../design/design";
+import {
+  DESIGN,
+  FILES,
+  isExpected,
+  PACKAGE_LIMITS,
+  type PackageLimits,
+  RESULT,
+  savedResult,
+  textOf,
+  verifiedFile,
+} from "@prism3d/shared/cad";
+import { digestOf, type Result, writeResult } from "@prism3d/shared/cad/result";
+import type { Design } from "../design/design";
 import { type ReadDesign, readDesign, writeDesign } from "../design/document";
 import type { StepTypes } from "../design/step-types";
-import { digestOf, isDigest } from "./digest";
-import { type Result, readResult, writeResult } from "./result";
-
-const MIB = 1024 * 1024;
-const DESIGN = "design.json";
-const RESULT = "result.json";
-const FILES = "files/";
-const MESHES = "result/";
-
-const MAX_FILES = 1_000;
-export const PACKAGE_LIMITS = {
-  /** As much as Projects puts in one download of a project. */
-  bytes: 512 * MIB,
-  entries: 2 + MAX_BODY_NAMES + MAX_FILES,
-  design: 32 * MIB,
-  result: 4 * MIB,
-};
-export type PackageLimits = typeof PACKAGE_LIMITS;
 
 /** What the design needs from outside, by SHA-256. */
 export type Files = ReadonlyMap<string, Uint8Array>;
@@ -39,27 +33,12 @@ export type ReadPackage =
   /** `at` is the file at fault. `field` is what is wrong in `design.json`. */
   | { readonly status: "damaged"; readonly at: string; readonly field?: string };
 
-const isUnder = (folder: string, path: string) => path.startsWith(folder) && isDigest(path.slice(folder.length));
-const isExpected = (path: string) =>
-  path === DESIGN || path === RESULT || isUnder(FILES, path) || isUnder(MESHES, path);
-
-/** The text, or undefined for bytes that are not text. */
-function textOf(bytes: Uint8Array) {
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    // The caller says what the file should have been.
-    return undefined;
-  }
-}
-
 async function result(archive: Archive, limits: PackageLimits) {
-  if (!archive.has(RESULT)) return undefined;
   try {
-    const file: unknown = JSON.parse(textOf(await archive.read(RESULT, limits.result)) ?? "");
-    return await readResult(file, (path) => archive.read(path));
-  } catch {
+    return await savedResult(archive, limits);
+  } catch (error) {
     // It can be built again. Refusing the design over it could lose the only copy.
+    if (!(error instanceof ArchiveError)) throw error;
     return undefined;
   }
 }
@@ -68,9 +47,7 @@ async function files(archive: Archive): Promise<Files> {
   const read = new Map<string, Uint8Array>();
   for (const path of archive.paths.filter((path) => path.startsWith(FILES))) {
     const digest = path.slice(FILES.length);
-    const bytes = await archive.read(path);
-    if (digestOf(bytes) !== digest) throw new ArchiveError("damaged", path);
-    read.set(digest, bytes);
+    read.set(digest, await verifiedFile(archive, path));
   }
   return read;
 }
