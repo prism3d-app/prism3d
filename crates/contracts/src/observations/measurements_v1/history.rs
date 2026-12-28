@@ -4,7 +4,7 @@ use std::{
     pin::Pin,
 };
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 
 use super::{Finite, HistoryGrant, Observation};
 
@@ -47,12 +47,19 @@ pub struct Latest {
 /// Evidence for display, never an input to detector recovery.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum HistoryPoint {
+    /// One observation at its captured resolution.
     Sample(Observation),
-    /// Exact support of a display aggregate. Never spans a gap or the edge of
-    /// the requested interval or grant, even if a stored bucket does.
+    /// Measured observations grouped for display without crossing a gap.
     Mean {
+        /// Exact sample support within the requested interval and grant,
+        /// not the aligned boundaries of an age bucket.
         over: TimeRange,
-        value: Finite,
+        /// Statistics of the underlying measurements, not of bucket means.
+        summary: Summary,
+        /// Width of a single complete age bucket. Display reductions of raw
+        /// timestamps or combinations of buckets have no such resolution.
+        resolution: Option<TimeDelta>,
+        /// Last reported target in the group, if any.
         last_target: Option<Finite>,
     },
 }

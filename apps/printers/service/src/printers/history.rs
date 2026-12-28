@@ -17,6 +17,7 @@ pub(super) mod bindings;
 pub use bindings::capture_names;
 mod channels;
 mod graphs;
+pub(super) use graphs::gap_reason;
 mod observed;
 mod store;
 pub(super) use observed::{Observed, Poll};
@@ -28,7 +29,7 @@ const EVERY: i64 = 60;
 /// How long samples are kept, in seconds: the longest range.
 const KEPT: i64 = 7 * 24 * 60 * 60;
 /// Samples further apart than this have a gap between them, such as while the printer was off.
-const GAP: i64 = EVERY * 5 / 2;
+pub(super) const GAP: i64 = EVERY * 5 / 2;
 /// About the most points one answer carries; longer ranges are averaged down to this many, plus
 /// the gaps in them.
 const MOST_POINTS: usize = 360;

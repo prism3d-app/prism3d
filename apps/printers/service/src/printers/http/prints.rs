@@ -1,5 +1,7 @@
 //! Select a committed job before asking Observations for any reading.
 
+pub(super) mod reading;
+
 use axum::{
     Json, Router,
     extract::{FromRequestParts, Path, Query, State},
@@ -30,10 +32,14 @@ pub(super) fn routes(sessions: &Sessions) -> Router<AppState> {
         .route("/api/printers/prints", get(list))
         .route("/api/printers/{id}/prints/current", get(current))
         .route("/api/printers/{id}/prints/{job}", get(recorded))
+        .route(
+            "/api/printers/{id}/prints/{job}/graph",
+            get(super::graphs::print::graph),
+        )
         .layer(middleware::map_response(private))
 }
 
-async fn private(mut response: Response) -> Response {
+pub(super) async fn private(mut response: Response) -> Response {
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, no-store"),
@@ -51,7 +57,7 @@ fn denied(error: IdentityError) -> ApiError {
 
 // Unlike ordinary fleet monitoring, a revoked cookie must not downgrade to
 // anonymous access. Recheck the *same* viewer after the Machines snapshot.
-struct Viewer(Caller);
+pub(super) struct Viewer(pub(super) Caller);
 
 impl FromRequestParts<AppState> for Viewer {
     type Rejection = ApiError;
@@ -70,7 +76,7 @@ impl FromRequestParts<AppState> for Viewer {
 }
 
 impl Viewer {
-    async fn check(&self, state: &AppState) -> ApiResult<()> {
+    pub(super) async fn check(&self, state: &AppState) -> ApiResult<()> {
         state
             .identity
             .authorize(&self.0, Action::ViewWorkshop)

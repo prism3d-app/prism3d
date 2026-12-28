@@ -104,7 +104,7 @@ pub(super) fn buckets(
     units: Vec<Unit>,
     slots: usize,
     reduce: bool,
-) -> impl Iterator<Item = &[Observation]> {
+) -> impl Iterator<Item = (&[Observation], Option<TimeDelta>)> {
     let mut units = units.into_iter();
     (1..=slots).rev().flat_map(move |remaining| {
         let count = units.len().div_ceil(remaining);
@@ -118,11 +118,13 @@ pub(super) fn buckets(
         let bucket = run
             .split_off(..len)
             .expect("units partition the measured run");
+        let resolution = first.resolution.filter(|_| count == 1);
         // Without display pressure even tied raw samples stay separate.
-        bucket.chunks(if reduce || first.resolution.is_some() {
+        let chunk = if reduce || resolution.is_some() {
             len
         } else {
             1
-        })
+        };
+        bucket.chunks(chunk).map(move |rows| (rows, resolution))
     })
 }

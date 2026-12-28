@@ -4,7 +4,7 @@ use std::{
     pin::Pin,
 };
 
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::observations::measurements_v1::{
     BindingScope, Capability, ChannelId, CommittedInput, CoverageGap, Cursor, DeviceId, Finite,
     GapReason, HistoryGrant, HistoryPoint, HistoryReader, HistorySlice, Latest, MeasurementWriter,
@@ -194,10 +194,12 @@ fn external_client_pins_history_shape_without_synthesizing_values() {
         HistoryPoint::Sample(sample) => Some(sample.reading),
         HistoryPoint::Mean {
             over,
-            value,
+            summary,
+            resolution,
             last_target,
         } => {
-            let _: (TimeRange, Finite, Option<Finite>) = (over, value, last_target);
+            let _: (TimeRange, Summary, Option<TimeDelta>, Option<Finite>) =
+                (over, summary, resolution, last_target);
             None
         }
     };
