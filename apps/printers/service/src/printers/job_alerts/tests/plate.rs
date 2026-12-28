@@ -272,6 +272,19 @@ async fn manual_check_uses_the_comparison_frame_only_for_its_exact_photo_recipie
 }
 
 #[tokio::test]
+async fn an_unreadable_alert_policy_does_not_hide_a_valid_manual_advisory() {
+    let mut f = Fixture::new().await;
+    f.policy(true, &[1], true).await;
+    let update = Query::update()
+        .table("job_alert_policy")
+        .value("photos", crate::postgres::json(json!([{}])).unwrap())
+        .take();
+    query_pool!(f.pool(), update, query_with, execute).unwrap();
+    assert_eq!(f.capture("check", obstruction()).await["verdict"], "change");
+    f.no_delivery().await;
+}
+
+#[tokio::test]
 async fn comparing_without_the_event_opt_in_is_only_an_advisory() {
     let mut f = Fixture::new().await;
     f.policy(false, &[1], true).await;
