@@ -1,4 +1,5 @@
 mod fixtures;
+mod solids;
 mod walls;
 
 use std::ops::ControlFlow;

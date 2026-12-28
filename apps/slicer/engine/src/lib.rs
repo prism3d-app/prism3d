@@ -4,9 +4,11 @@ mod cut;
 mod extrusion;
 mod join;
 mod polygon;
+mod solids;
 mod walls;
 
-pub use extrusion::{Extrusion, Path, Role};
+pub use extrusion::{Extrusion, ExtrusionMove, Flow, Path, Role};
+pub use solids::{ShellDepth, SolidError, SolidLayer, SolidSettings, solids};
 pub use walls::{
     Detail, DetailChange, Level, WallError, WallLayer, WallPlan, WallSettings, WallSettingsError,
     walls,
@@ -52,7 +54,7 @@ pub struct LayerHeights {
 }
 
 /// One island of material. Rings start at their least (x, y) and close implicitly.
-#[derive(Debug, Eq, PartialEq)]
+#[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Region {
     /// Counterclockwise outside edge.
     pub boundary: Vec<Point>,

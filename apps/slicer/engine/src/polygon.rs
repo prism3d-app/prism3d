@@ -93,26 +93,32 @@ fn offset_with_join(input: &[Region], by: Microns, angle: Angle) -> Vec<Region> 
 }
 
 pub(super) fn difference(input: &[Region], remove: &[Region]) -> Vec<Region> {
+    combine(input, remove, OverlayRule::Difference)
+}
+
+pub(super) fn intersect(input: &[Region], keep: &[Region]) -> Vec<Region> {
+    combine(input, keep, OverlayRule::Intersect)
+}
+
+fn combine(input: &[Region], other: &[Region], rule: OverlayRule) -> Vec<Region> {
     let subject = input.iter().map(Region::shape).collect::<Vec<_>>();
-    let clip = remove.iter().map(Region::shape).collect::<Vec<_>>();
-    regions(subject.overlay(&clip, OverlayRule::Difference, FillRule::NonZero))
+    let clip = other.iter().map(Region::shape).collect::<Vec<_>>();
+    regions(subject.overlay(&clip, rule, FillRule::NonZero))
+}
+
+pub(super) fn twice_area(ring: &[Point]) -> i128 {
+    ring.iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(p, q)| i128::from(p.x.0) * i128::from(q.y.0) - i128::from(p.y.0) * i128::from(q.x.0))
+        .sum()
 }
 
 // During the outward part of an opening a bevel can leave a slit a
 // fraction of a micron across. A loop around a real opening must contain
 // at least a bead-radius disc even when the source hole is a single point.
 pub(super) fn retain_printable_loops(paths: &mut Vec<Region>, width: Microns) {
-    let printable = |ring: &Vec<Point>| {
-        let twice_area = ring
-            .iter()
-            .zip(ring.iter().cycle().skip(1))
-            .map(|(p, q)| {
-                i128::from(p.x.0) * i128::from(q.y.0) - i128::from(p.y.0) * i128::from(q.x.0)
-            })
-            .sum::<i128>();
-        // The square inscribed in that disc has area width²/2.
-        twice_area.abs() >= i128::from(width.0).pow(2)
-    };
+    // The square inscribed in that disc has area width²/2.
+    let printable = |ring: &Vec<Point>| twice_area(ring).abs() >= i128::from(width.0).pow(2);
     paths.retain(|r| printable(&r.boundary));
     for path in paths {
         path.holes.retain(printable);
