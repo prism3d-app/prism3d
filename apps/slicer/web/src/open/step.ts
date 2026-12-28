@@ -170,9 +170,11 @@ class Assembly {
   }
 }
 
-async function start() {
+export async function start(kernelBase?: string) {
   const { default: wasm } = await import("occt-wasm/dist/occt-wasm.wasm?url&no-inline");
-  return startKernel(new URL(wasm, import.meta.url));
+  const asset = new URL(wasm, import.meta.url);
+  if (kernelBase) asset.pathname = kernelBase + asset.pathname.slice(asset.pathname.lastIndexOf("/") + 1);
+  return startKernel(asset);
 }
 
 function readAssembly(kernel: OcctKernel, text: string, limits: Partial<typeof LIMITS>): Step {

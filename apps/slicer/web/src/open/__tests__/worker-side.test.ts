@@ -42,7 +42,7 @@ test("only plate counts cross the worker boundary on opening, including a large 
       session.warnings(1),
     ]);
     expect(start).toHaveLength(100);
-    expect(end).toEqual([{ index: 9999, name: "Block", printable: false }]);
+    expect(end).toEqual([{ index: 9999, name: "Block", printable: false, warning: true }]);
     expect(warnings).toEqual([
       { kind: "paint", path, object: 7, attribute: "paint_seam", count: 1 },
       { kind: "feature", path, feature: "unknown" },
@@ -59,7 +59,11 @@ test("part and warning pages are bounded even with long source fields", async ()
   await side.receive({ type: "items", plate: 1, offset: 100, id: 4 });
   await side.receive({ type: "warnings", offset: 0, id: 5 });
   expect(replies[0]).toMatchObject({ result: { format: "3mf", warnings: 3 } });
-  expect(replies[1]).toEqual({ type: "items", id: 4, rows: [{ index: 100, name: "Block", printable: false }] });
+  expect(replies[1]).toEqual({
+    type: "items",
+    id: 4,
+    rows: [{ index: 100, name: "Block", printable: false, warning: true }],
+  });
   expect(replies[2]).toEqual({
     type: "warnings",
     id: 5,

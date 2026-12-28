@@ -3,7 +3,7 @@ import type { ReactiveController, ReactiveControllerHost } from "lit";
 /** Matches the width at which other pages change to their phone layout. */
 const phone = "(width < 720px)";
 
-/** Follows whether the window is too narrow for CAD. */
+/** Both Workspace editors use the phone breakpoint of the release navigation. */
 export class ScreenSize implements ReactiveController {
   isPhone = false;
   #query: MediaQueryList | undefined;

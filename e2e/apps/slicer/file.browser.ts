@@ -1,0 +1,173 @@
+import { expect, type Page, test } from "@playwright/test";
+import { strToU8, zipSync } from "fflate";
+import { openStep } from "../../slicer-page";
+import { leavePage, openPage, watchVisits } from "../visits";
+
+const model = `solid test
+facet normal 0 0 1
+outer loop
+vertex 0 0 0
+vertex 10 0 0
+vertex 0 10 0
+endloop
+endfacet
+endsolid test`;
+
+test.beforeEach(async ({ page }) => {
+  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await watchVisits(page);
+  await page.goto("/workspace/slicer");
+});
+
+async function choose(page: Page, name: string, content = model, action = "From this device") {
+  const opened = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: action }).click();
+  const picker = await opened;
+  expect(picker.isMultiple()).toBe(false);
+  await picker.setFiles({ name, mimeType: "application/octet-stream", buffer: Buffer.from(content) });
+}
+
+test("a file can be replaced after leaving and coming back without uploading either copy", async ({ page }) => {
+  // The isolated host reads permissions before mounting the publication.
+  await expect(page.getByRole("button", { name: "From this device" })).toBeVisible();
+  const uploads: string[] = [];
+  page.context().on("request", (request) => {
+    if (request.method() !== "GET" || request.url().includes("/api/")) uploads.push(request.url());
+  });
+  const started = page.waitForEvent("worker");
+  await choose(page, "Bracket.stl");
+  const first = await started;
+  const parts = page.getByRole("list", { name: "Parts on plate 01" });
+  await expect(parts.getByText("Bracket.stl", { exact: true })).toBeVisible();
+  await leavePage(page);
+  await openPage(page);
+  await expect(parts.getByText("Bracket.stl", { exact: true })).toBeVisible();
+  expect(page.workers()).toEqual([first]);
+  const closed = first.waitForEvent("close");
+  await page.getByRole("button", { name: "Open…" }).click();
+  await closed;
+  await choose(page, "Collar.stl");
+  await expect(parts.getByText("Collar.stl", { exact: true })).toBeVisible();
+  await expect(page.getByText("Bracket.stl", { exact: true })).toHaveCount(0);
+  expect(page.workers()).toHaveLength(1);
+  expect(uploads).toEqual([]);
+});
+
+test("a STEP solid opens on its own plate with the isolated publication's kernel", async ({ page }) => {
+  await openStep(page);
+});
+
+test("a two-plate 3MF lists unsupported paint and marks only the affected plate's part", async ({ page }) => {
+  const mesh = (id: number, name: string, paint: string) => `<object id="${id}" name="${name}"><mesh>
+    <vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>
+    <triangles><triangle v1="0" v2="1" v3="2" ${paint}/></triangles></mesh></object>`;
+  const plate = (id: number) => `<plate><metadata key="plater_id" value="${id}"/>
+    <model_instance><metadata key="object_id" value="${id}"/><metadata key="instance_id" value="0"/></model_instance></plate>`;
+  const bytes = zipSync({
+    "[Content_Types].xml": strToU8(`<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+      <Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>`),
+    "_rels/.rels": strToU8(`<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+      <Relationship Id="model" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/main.model"/></Relationships>`),
+    "3D/main.model": strToU8(`<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02">
+      <resources>${mesh(1, "Frame", "")}${mesh(2, "Collar", 'paint_seam="C"')}</resources>
+      <build><item objectid="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 242 2 0"/></build></model>`),
+    "Metadata/model_settings.config": strToU8(`<config>${plate(1)}${plate(2)}</config>`),
+    "Metadata/project_settings.config": strToU8(
+      JSON.stringify({ printable_area: ["0x0", "200x0", "200x100", "0x100"] }),
+    ),
+  });
+  await page
+    .getByLabel("Device file")
+    .setInputFiles({ name: "Kit.3mf", mimeType: "model/3mf", buffer: Buffer.from(bytes) });
+  const alert = page.getByRole("alert");
+  await expect(alert.locator('[data-notice="paint"]')).toBeVisible();
+  await expect(page.getByRole("listitem").getByText("Frame")).toBeVisible();
+  const mark = page.getByRole("img", { name: "Warning" });
+  await expect(mark).toHaveCount(0);
+  await alert.getByRole("button", { name: "Dismiss warnings" }).click();
+  await page.getByRole("button", { name: "Plate 02" }).click();
+  await expect(page.getByRole("listitem").getByText("Collar")).toBeVisible();
+  await expect(mark).toBeVisible();
+  await expect(alert).toHaveCount(0);
+});
+
+test("a sliced file has no plate editor and Cancel returns to the picker", async ({ page }) => {
+  await choose(page, "part.gcode", "G1 X0");
+  await expect(page.getByRole("alert")).toHaveAttribute("data-error", "sliced");
+  await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Cancel" }).click();
+  await expect(page.getByRole("button", { name: "From this device" })).toBeFocused();
+});
+
+test("a smaller dark window keeps warning marks on parts after dismissal and a phone-width detour", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.setViewportSize({ width: 956, height: 720 });
+  const degenerate = "facet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 0 0 0\nvertex 0 1 0\nendloop\nendfacet";
+  await choose(page, "Plate.stl", model.replace("endsolid test", `${degenerate}\nendsolid test`));
+  const mark = page.getByRole("img", { name: "Warning" });
+  await expect(mark).toBeInViewport();
+  const alert = page.getByRole("alert");
+  await expect(alert).toBeInViewport();
+  await expect(alert).toHaveAttribute("data-group", "warnings");
+  await alert.getByRole("button", { name: "Dismiss warnings" }).press("Enter");
+  await expect(alert).toHaveCount(0);
+  await expect(mark).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button")).toHaveCount(0);
+  await expect(page.getByRole("heading", { level: 1 })).toBeInViewport();
+  await expect(mark).toHaveCount(0);
+  await page.setViewportSize({ width: 720, height: 720 });
+  await expect(mark).toBeInViewport();
+  await expect(alert).toHaveCount(0);
+});
+
+test("a damaged STL can be replaced from the refusal card", async ({ page }) => {
+  await choose(page, "part.stl", "solid broken");
+  await expect(page.getByRole("alert")).toHaveAttribute("data-error", "damaged");
+  await expect(page.getByRole("button", { name: "Choose another file" })).toBeFocused();
+  await choose(page, "part.stl", model, "Choose another file");
+  await expect(page.getByRole("listitem").getByText("part.stl")).toBeVisible();
+});
+
+for (const [width, height] of [
+  [1140, 960],
+  [956, 720],
+] as const) {
+  test(`the opening card fits a ${width} px workspace`, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.locator("slicer-page img").evaluate((image: HTMLImageElement) => image.decode());
+    const heading = page.getByRole("heading", { name: "Open in Slicer" });
+    await expect(heading).toBeInViewport();
+    await expect(page.getByRole("button", { name: "From this device" })).toBeInViewport();
+    await choose(page, `${"long".repeat(49)}.stl`, "damaged");
+    await expect(page.getByRole("alert")).toBeInViewport();
+    await expect(page.getByRole("button", { name: "Cancel" })).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
+test("Cancel stops the STEP worker even while its engine is still loading", async ({ page }) => {
+  const loading = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.context().route("**/*.wasm", async (route) => {
+    loading.resolve();
+    await release.promise;
+    await route.abort();
+  });
+  try {
+    const started = page.waitForEvent("worker");
+    await choose(page, "Bracket.stp", "ISO-10303-21;HEADER;ENDSEC;DATA;ENDSEC;END-ISO-10303-21;");
+    const worker = await started;
+    await loading.promise;
+    await expect(page.getByRole("progressbar", { name: "Opening Bracket.stp" })).toBeVisible();
+    const stopped = worker.waitForEvent("close");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await stopped;
+    await expect(page.getByRole("button", { name: "From this device" })).toBeFocused();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+});
