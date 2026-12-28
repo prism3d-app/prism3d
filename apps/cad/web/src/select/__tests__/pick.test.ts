@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { ViewportPoint } from "@prism3d/shared/viewport";
 import type { Point } from "../../engine/engine";
 import { pickAt } from "../pick";
-import { drawn, hole, looking, partAt, plate } from "./models";
+import { drawn, hole, looking, partAt, partsOf, plate } from "./models";
 
 const models = drawn([plate, hole]);
 const [top, corner] = [looking("top"), looking("corner")];
@@ -79,4 +79,27 @@ test("a round wall is found all the way around, whichever of its many triangles 
     const point: Point = [20 + 8.99 * Math.cos(angle), 10 + 8.99 * Math.sin(angle), 5];
     expect(pickAt(post, sight, beside(point, 0, 0, sight))).toEqual(wall);
   }
+});
+
+test("the largest model that can be shown answers well within the time of one picture", () => {
+  const across = 1000;
+  const points = new Float32Array((across + 1) ** 2 * 3);
+  const triangles = new Uint32Array(across * across * 6);
+  for (let at = 0; at < (across + 1) ** 2; at += 1) {
+    const [x, y] = [Math.floor(at / (across + 1)), at % (across + 1)];
+    points.set([x / 25, y / 50, 5 + Math.sin(x / 30) * Math.cos(y / 30)], at * 3);
+    if (x < across && y < across) {
+      const next = at + across + 1;
+      triangles.set([at, next, at + 1, at + 1, next, next + 1], (x * across + y) * 6);
+    }
+  }
+  const faces = Array.from({ length: 4000 }, (_, face) => ({ face, first: face * 500, count: 500 }));
+  const parts = { ...partsOf(models[0]), faces };
+  const large = [{ id: "s_large/1", mesh: { points, triangles }, parts, isHidden: false }];
+  const times = Array.from({ length: 30 }, (_, at) => {
+    const start = performance.now();
+    expect(pickAt(large, corner, mouse(300 + at * 5, 300))).toBeDefined();
+    return performance.now() - start;
+  });
+  expect(times.toSorted((a, b) => a - b)[15]).toBeLessThan(16);
 });

@@ -92,7 +92,7 @@ export class Picking implements ReactiveController {
 
   #click = ({ detail }: CustomEvent<ViewportClick>) => {
     const part = this.#partAt(detail);
-    this.#selection?.[detail.count === 2 ? "clickAgain" : "click"](part, detail.isShift);
+    this.#selection?.[detail.count > 1 ? "clickAgain" : "click"](part, detail.isShift);
     this.host.requestUpdate();
   };
 

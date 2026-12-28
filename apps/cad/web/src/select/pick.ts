@@ -1,4 +1,4 @@
-import type { Sight, ViewportPoint } from "@prism3d/shared/viewport";
+import type { Sight, Vector, ViewportPoint } from "@prism3d/shared/viewport";
 import type { Model, Parts, Picked } from "./parts";
 import { frontAt } from "./surface";
 
@@ -18,6 +18,7 @@ interface Near {
 }
 
 type Place = readonly [number, number];
+type Lines = Parts["lines"];
 type Drawn = Model & { readonly parts: Parts };
 
 /** The nearest place on a line from a to b, both as seen on the canvas. */
@@ -30,7 +31,33 @@ function nearestOn(a: Near["at"], b: Near["at"], [x, y]: Place): Near["at"] {
 
 const awayFrom = ([x, y]: Place, at: Near["at"]) => Math.hypot(at[0] - x, at[1] - y);
 
-function edgeAt({ points, edges }: Parts["lines"], index: number, sight: Sight, place: Place) {
+/** A ball around an edge. */
+interface Ball {
+  readonly centre: Vector;
+  readonly radius: number;
+}
+
+function ballAround({ points }: Lines, first: number, count: number): Ball {
+  const at = (index: number): Vector => [points[index] ?? 0, points[index + 1] ?? 0, points[index + 2] ?? 0];
+  const centre = at(first * 6 + Math.floor(count / 2) * 6);
+  let radius = 0;
+  for (let index = first * 6; index < (first + count) * 6; index += 3) {
+    const [x, y, z] = at(index);
+    radius = Math.max(radius, Math.hypot(x - centre[0], y - centre[1], z - centre[2]));
+  }
+  return { centre, radius };
+}
+
+const known = new WeakMap<Lines, readonly Ball[]>();
+
+/** Most edges are nowhere near the pointer, and their balls say so at once. */
+function ballsOf(lines: Lines) {
+  const balls = known.get(lines) ?? lines.edges.map(({ first, count }) => ballAround(lines, first, count));
+  known.set(lines, balls);
+  return balls;
+}
+
+function edgeAt({ points, edges }: Lines, index: number, sight: Sight, place: Place) {
   const { first = 0, count = 0 } = edges[index] ?? {};
   let nearest: Pick<Near, "away" | "at"> | undefined;
   const end = (at: number) => sight.place([points[at] ?? 0, points[at + 1] ?? 0, points[at + 2] ?? 0]);
@@ -43,7 +70,8 @@ function edgeAt({ points, edges }: Parts["lines"], index: number, sight: Sight, 
 }
 
 function edgesNear({ id, parts }: Drawn, sight: Sight, place: Place, reach: number): Near[] {
-  return parts.lines.edges.flatMap((_, index) => {
+  return ballsOf(parts.lines).flatMap(({ centre, radius }, index) => {
+    if (awayFrom(place, sight.place(centre)) > radius * sight.scale + reach) return [];
     const near = edgeAt(parts.lines, index, sight, place);
     return near && near.away <= reach ? { part: { body: id, kind: "edge", index }, ...near } : [];
   });

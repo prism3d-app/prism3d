@@ -1,11 +1,16 @@
 import { expect, type Page } from "@playwright/test";
+import type { Design } from "../../../apps/cad/web/src/design/design";
 import type * as Open from "../../../apps/cad/web/src/open/open-design";
 import { files, signIn } from "./unsaved";
 
 export interface Block {
+  /** `s_0001` for the first when it is left out. */
+  readonly id?: string;
   readonly name: string;
-  readonly type: "block" | "slow";
-  readonly size: string;
+  readonly type: "block" | "slow" | "plate" | "hole" | "rounding";
+  readonly size?: string;
+  /** In place of `size`. */
+  readonly input?: Readonly<Record<string, unknown>>;
 }
 
 /**
@@ -19,19 +24,19 @@ export async function changeInEditor(page: Page, blocks: readonly Block[], size:
   await page.evaluate(
     async ({ handle, worker, blocks, size, waits }) => {
       const { OpenDesign }: typeof Open = await import(handle);
-      const steps = blocks.map(({ name, type, size }, at) => ({
-        id: `s_${(at + 1).toString(36).padStart(4, "0")}`,
+      const steps = blocks.map(({ id, name, type, size = "", input = { size } }, at) => ({
+        id: id ?? `s_${(at + 1).toString(36).padStart(4, "0")}`,
         type,
         version: 1,
         name,
         enabled: true,
         madeBy: "person" as const,
-        input: { size },
+        input,
       }));
       const parameters = [{ id: "p_size", name: "size", kind: "length" as const, value: "20 mm", note: "" }];
       const design = new OpenDesign(
         "Sensor case",
-        { units: "mm", parameters, steps, bodies: [] },
+        { units: "mm", parameters, steps: steps as Design["steps"], bodies: [] },
         {},
         () => new Worker(worker, { type: "module" }),
       );
