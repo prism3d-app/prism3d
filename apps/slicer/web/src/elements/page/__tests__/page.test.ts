@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, expect, mock, test } from "bun:test";
-import { BrowserRuntime } from "@prism3d/shared/runtime";
+import type { SavedRevision } from "@prism3d/shared/library";
+import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { bodyId } from "@prism3d/shared/viewport";
 import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { FromWorker, Opened, ToWorker } from "../../../open/worker-side";
+import { parseToolpath } from "../../../toolpath/parse";
 import { element } from "../page";
 
 customElements.define("slicer-page", element);
@@ -43,6 +45,7 @@ class Reader extends EventTarget {
 
 beforeEach(() => {
   Object.assign(globalThis, { Worker: Reader });
+  if (worker) delete worker.message;
   runtime = new BrowserRuntime({ installed: [] });
 });
 
@@ -60,6 +63,171 @@ async function visit() {
 }
 
 const button = (name: string) => screen.getByRole("button", { name });
+
+const savedToolpath: SavedRevision = {
+  fileName: "Frame.gcode",
+  projectId: "bench",
+  projectTitle: "Bench",
+  fileId: "frame",
+  revisionId: "older",
+  revision: 2,
+};
+const twoLayers = "G90\nM83\nG0 X0 Y0 Z0.2\n;TYPE:Outer wall\nG1 X12 E1\nG0 Z0.4\n;TYPE:Top surface\nG1 Y12 E1\n";
+
+async function toolpathPage(viewport: () => HTMLElement | Promise<HTMLElement>, fetch: FetchApi) {
+  const chooser = document.createElement("div");
+  runtime = new BrowserRuntime({
+    installed: [
+      { id: "projects", apiBase: "/api/projects/" },
+      { id: "host", apiBase: "/api/" },
+    ],
+    placeElement: async (_, tag) => (tag === "viewport-view" ? viewport() : chooser),
+    fetch,
+  });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
+  const page = await visit();
+  fireEvent.click(button("From Library"));
+  await waitFor(() => expect(chooser.isConnected).toBe(true));
+  chooser.dispatchEvent(new CustomEvent("projects-file-chosen", { bubbles: true, detail: savedToolpath }));
+  return { page, chooser };
+}
+
+test("the preview shows the exact sliced revision and layer selection reuses the geometry", async () => {
+  const view = new ViewportView();
+  const { page } = await toolpathPage(
+    () => view,
+    async () => new Response(twoLayers),
+  );
+  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(twoLayers)) }));
+  const slider = await screen.findByRole("slider", { name: "Layer" });
+  await waitFor(() => expect(view.isConnected).toBe(true));
+  expect(screen.getByText("Bench / Sliced revision 2")).toBeDefined();
+  expect(screen.getByRole("link", { name: "Download" }).getAttribute("href")).toBe(
+    "/api/projects/library/bench/revisions/older/original",
+  );
+  expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
+  expect(screen.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["Outer wall", "Top surface"]);
+  const geometry = view.bodies[1]?.geometry;
+  const camera = view.camera;
+  fireEvent.input(slider, { target: { value: "1" } });
+  await page.updateComplete;
+  expect(view.bodies.map(({ linePrefix }) => linePrefix)).toEqual([1, 0]);
+  expect(view.bodies[1]?.geometry).toBe(geometry);
+  expect(view.camera).toBe(camera);
+  expect(slider.getAttribute("aria-valuetext")).toBe("Layer 1 of 2, Z 0.20 mm");
+  fireEvent.click(button("Hide results"));
+  await page.updateComplete;
+  expect(screen.queryByRole("complementary", { name: "Results" })).toBeNull();
+});
+
+test("closing an opening preview aborts the revision read and returns to the chooser", async () => {
+  const reading = Promise.withResolvers<AbortSignal | null | undefined>();
+  const response = Promise.withResolvers<Response>();
+  const { chooser } = await toolpathPage(
+    () => new ViewportView(),
+    async (_, { signal }) => {
+      reading.resolve(signal);
+      return response.promise;
+    },
+  );
+  await screen.findByRole("progressbar", { name: "Opening preview" });
+  fireEvent.click(button("Back to Library"));
+  response.resolve(new Response(twoLayers));
+  expect((await reading.promise)?.aborted).toBe(true);
+  await waitFor(() => expect(chooser.isConnected).toBe(true));
+  expect(screen.queryByRole("progressbar")).toBeNull();
+});
+
+test("viewport publication failure leaves a one-layer preview and the file actions usable", async () => {
+  const single = twoLayers.split("G0 Z0.4")[0] ?? "";
+  await toolpathPage(
+    () => {
+      throw new Error("Missing viewport asset");
+    },
+    async () => new Response(single),
+  );
+  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(single)) }));
+  expect(await screen.findByText("3D preview is unavailable.")).toBeDefined();
+  expect(screen.getByText("Layer 1 of 1 · Z 0.20 mm")).toBeDefined();
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.getByRole("link", { name: "Download" })).toBeDefined();
+});
+
+test("an unavailable revision stays named and cannot be downloaded, but can be replaced", async () => {
+  const { chooser } = await toolpathPage(
+    () => new ViewportView(),
+    async () => new Response(null, { status: 404 }),
+  );
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("library-access");
+  expect(screen.getByText("Bench / Sliced revision 2")).toBeDefined();
+  expect(screen.queryByRole("link", { name: "Download" })).toBeNull();
+  fireEvent.click(button("Open another file"));
+  await waitFor(() => expect(chooser.isConnected).toBe(true));
+});
+
+test("preview transport failure retries the same original", async () => {
+  const requests: string[] = [];
+  await toolpathPage(
+    () => new ViewportView(),
+    async (url) => {
+      requests.push(url);
+      return requests.length === 1 ? new Response(null, { status: 503 }) : new Response(twoLayers);
+    },
+  );
+  await screen.findByRole("alert");
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  worker.dispatchEvent(new MessageEvent("message", { data: { status: "toolpath-unsupported" } }));
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("toolpath-unsupported");
+  expect(requests).toEqual(Array(2).fill("/api/projects/library/bench/revisions/older/original"));
+});
+
+test.each([false, true])("a delayed viewport is placed only for the current preview (replace: %s)", async (replace) => {
+  const placed = Promise.withResolvers<HTMLElement>();
+  const loading = Promise.withResolvers<void>();
+  let placements = 0;
+  const { page, chooser } = await toolpathPage(
+    () => {
+      placements++;
+      loading.resolve();
+      return placed.promise;
+    },
+    async () => new Response(twoLayers),
+  );
+  await waitFor(() => expect(worker.message).toBeInstanceOf(Blob));
+  const answer = (text: string) =>
+    worker.dispatchEvent(new MessageEvent("message", { data: parseToolpath(new TextEncoder().encode(text)) }));
+  answer(twoLayers);
+  await loading.promise;
+  if (replace) {
+    fireEvent.click(button("Open…"));
+    fireEvent.click(await screen.findByRole("button", { name: "From Library" }));
+    await waitFor(() => expect(chooser.isConnected).toBe(true));
+    const first = worker;
+    chooser.dispatchEvent(
+      new CustomEvent("projects-file-chosen", {
+        bubbles: true,
+        detail: { ...savedToolpath, revisionId: "next", revision: 3 },
+      }),
+    );
+    await waitFor(() => expect(worker).not.toBe(first));
+    answer(twoLayers.replace("X12", "X34"));
+    await screen.findByText("Bench / Sliced revision 3");
+  } else page.remove();
+  const viewport = new ViewportView();
+  placed.resolve(viewport);
+  if (replace) {
+    await waitFor(() => expect(viewport.isConnected).toBe(true));
+    expect(viewport.bodies[0]?.geometry.points[3]).toBe(34);
+  } else {
+    await placed.promise;
+    expect(viewport.isConnected).toBe(false);
+    expect(viewport.bodies).toEqual([]);
+  }
+  expect(placements).toBe(1);
+});
 
 test("a chooser failure is retryable and an inaccessible revision never offers a download", async () => {
   const chooser = document.createElement("div");
@@ -115,7 +283,7 @@ test("choosing from the published Library keeps provenance and a damaged file's 
         detail: { fileName, projectId: "p1", projectTitle: "Bench", fileId: "f1", revisionId: "older", revision: 2 },
       }),
     );
-  send("Toolpath.gcode");
+  send("Toolpath.bgcode");
   expect(chooser.isConnected).toBe(true);
   send("Bracket.stp");
   await waitFor(() => expect(worker.message).toMatchObject({ type: "open", name: "Bracket.stp" }));

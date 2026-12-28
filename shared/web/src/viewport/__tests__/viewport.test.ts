@@ -94,6 +94,34 @@ test("context loss leaves the camera and model alone, and restoration uploads ex
   }
 });
 
+test("a segment prefix changes what draws without moving the camera or reuploading the line buffer", () => {
+  const { canvas, paint, gl, dispose } = display();
+  const view = new Viewport(canvas);
+  const line: ViewBody = {
+    id: bodyId("two segments"),
+    geometry: { points: new Float32Array([0, 0, 0, 5, 0, 0, 0, 1, 1, 5, 1, 1]), lines: true },
+  };
+  try {
+    expect(view.setBodies([line])).toBe("ready");
+    view.fit();
+    paint();
+    const camera = view.camera;
+    expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, 4);
+    for (const count of [0, 1, 2]) {
+      expect(view.setBodies([{ ...line, linePrefix: count }])).toBe("ready");
+      paint();
+      expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, count * 2);
+    }
+    for (const linePrefix of [3, -1, 0.5, NaN]) expect(view.setBodies([{ ...line, linePrefix }])).toBe("invalid");
+    expect(view.setBodies([{ ...body, linePrefix: 1 }])).toBe("invalid");
+    expect(view.camera).toBe(camera);
+    expect(gl.bufferData).toHaveBeenCalledTimes(1);
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});
+
 test("unavailable GL and GPU allocation failures are reported without retrying every frame", () => {
   const { canvas, gl, status, paint, cancel, dispose } = display();
   gl.getProgramParameter.mockReturnValueOnce(false);

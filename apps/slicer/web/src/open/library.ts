@@ -1,8 +1,10 @@
 import { revisionOriginal, type SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime, Resource, Session } from "@prism3d/shared/runtime";
+import { readToolpathOriginal } from "../toolpath/response";
+import { isTextToolpath } from "./kinds";
 
 export type LibraryError = "library-access" | "library-unavailable";
-export type LibraryRead = Blob | LibraryError | "too-large";
+export type LibraryRead = Blob | LibraryError | "too-large" | "toolpath-large";
 
 export interface LibraryModel {
   readonly runtime: BrowserRuntime;
@@ -11,6 +13,7 @@ export interface LibraryModel {
 }
 
 const owner = { id: "projects" };
+let nextRead = 0;
 // The Projects original service has this absolute file ceiling. Format-specific budgets are checked by the reader.
 const maxOriginalBytes = 512 * 1024 * 1024;
 
@@ -31,17 +34,19 @@ function original(model: LibraryModel, signal: AbortSignal): Resource<LibraryRea
   const { saved } = model;
   return {
     owner,
-    key: ["slicer-original", saved.projectId, saved.revisionId],
+    // A retry must not inherit a failed or aborted query that has not been collected yet.
+    key: ["slicer-original", saved.projectId, saved.revisionId, ++nextRead],
     oneVisit: true,
     async read({ request }) {
       if (!sameLibraryAccess(model)) return "library-access";
       const response = await request(revisionOriginal(saved), { signal, redirect: "error" });
       if (!response.ok) return refused(response.status);
-      if (Number(response.headers.get("content-length")) > maxOriginalBytes) {
+      const toolpath = isTextToolpath(saved.fileName);
+      if (!toolpath && Number(response.headers.get("content-length")) > maxOriginalBytes) {
         void response.body?.cancel().catch(() => undefined);
         return "too-large";
       }
-      const bytes = await response.blob();
+      const bytes = toolpath ? await readToolpathOriginal(response) : await response.blob();
       return sameLibraryAccess(model) ? bytes : "library-access";
     },
   };

@@ -1,0 +1,78 @@
+import {
+  type DrawLines,
+  isToolpathFailure,
+  PURPOSES,
+  TOOLPATH_LAYERS,
+  TOOLPATH_SEGMENTS,
+  type Toolpath,
+  type ToolpathResult,
+} from "./format";
+
+type WorkerResult = ToolpathResult | { readonly status: "failed" };
+
+function fields(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object";
+}
+
+function validSegments(points: Float32Array, ends: Uint32Array, layers: number) {
+  if (!(points.buffer instanceof ArrayBuffer) || !(ends.buffer instanceof ArrayBuffer)) return false;
+  const count = points.length / 6;
+  return Number.isInteger(count) && count > 0 && validEnds(ends, layers, count);
+}
+
+function validEnds(ends: Uint32Array, layers: number, count: number) {
+  if (ends.length !== layers || ends.at(-1) !== count) return false;
+  let prior = 0;
+  for (const end of ends) {
+    if (end < prior || end > count) return false;
+    prior = end;
+  }
+  return true;
+}
+
+function drawLines(value: unknown, layers: number): value is DrawLines {
+  if (!fields(value) || !PURPOSES.some((purpose) => purpose === value["purpose"])) return false;
+  const { points, ends } = value;
+  return points instanceof Float32Array && ends instanceof Uint32Array && validSegments(points, ends, layers);
+}
+
+function layerHeights(value: unknown): value is Float64Array<ArrayBuffer> {
+  if (!(value instanceof Float64Array) || !(value.buffer instanceof ArrayBuffer)) return false;
+  if (!value.length || value.length > TOOLPATH_LAYERS) return false;
+  let z = -Infinity;
+  for (const height of value) {
+    if (!Number.isFinite(height) || height <= z) return false;
+    z = height;
+  }
+  return true;
+}
+
+function buffers(lines: readonly unknown[], length: number) {
+  if (!lines.length || lines.length > PURPOSES.length) return;
+  const parsed: DrawLines[] = [];
+  let segments = 0;
+  for (const line of lines) {
+    if (!drawLines(line, length) || parsed.some(({ purpose }) => purpose === line.purpose)) return;
+    segments += line.points.length / 6;
+    if (segments > TOOLPATH_SEGMENTS) return;
+    parsed.push(line);
+  }
+  return parsed;
+}
+
+function parsePath(path: unknown): Toolpath | undefined {
+  if (!fields(path)) return;
+  const { heights, lines } = path;
+  if (!layerHeights(heights) || !Array.isArray(lines)) return;
+  const parsed = buffers(lines, heights.length);
+  return parsed ? { heights, lines: parsed } : undefined;
+}
+
+export function toolpathAnswer(value: unknown): WorkerResult {
+  if (!fields(value)) return { status: "failed" };
+  const { status } = value;
+  if (isToolpathFailure(status)) return { status };
+  if (status === "capacity") return { status: "toolpath-large" };
+  const path = status === "toolpath" ? parsePath(value["path"]) : undefined;
+  return path ? { status: "toolpath", path } : { status: "failed" };
+}

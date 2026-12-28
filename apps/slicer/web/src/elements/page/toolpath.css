@@ -1,0 +1,106 @@
+slicer-page .slicer-page-path-preview {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  min-height: 0;
+}
+
+slicer-page .slicer-page-path-tools {
+  align-items: center;
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-path-stage {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  min-height: 0;
+  grid-row: 2;
+  background: color-mix(in srgb, var(--scrim), var(--spectrum-blue) 6%);
+}
+
+slicer-page .slicer-page-path-view {
+  position: relative;
+  display: grid;
+  min-width: 0;
+}
+
+slicer-page .slicer-page-path-layers {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  width: 3.5rem;
+  min-height: 0;
+  padding: var(--space-12) var(--space-4) var(--space-48);
+  margin-block: var(--space-32);
+  color: var(--on-scrim);
+  font: var(--type-secondary);
+}
+
+slicer-page .slicer-page-path-slider {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  flex: 1;
+  min-height: 0;
+  margin: 0;
+  accent-color: var(--spectrum-blue);
+}
+
+slicer-page .slicer-page-path-end {
+  min-width: 2rem;
+  padding: var(--space-4);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+  text-align: center;
+}
+
+slicer-page .slicer-page-path-results,
+slicer-page .slicer-page-path-view-note {
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-path-results {
+  grid-column: 3;
+  width: clamp(12rem, 23vw, 19.5rem);
+  margin: var(--space-12);
+  overflow: auto;
+}
+
+slicer-page .slicer-page-path-view-note {
+  align-self: center;
+  justify-self: center;
+  width: min(24rem, 100% - var(--space-24));
+}
+
+slicer-page .slicer-page-path-heading {
+  font: var(--type-card-title);
+}
+
+slicer-page .slicer-page-path-key {
+  display: grid;
+  gap: var(--space-8);
+  padding: 0;
+  list-style: none;
+}
+
+slicer-page .slicer-page-path-type,
+slicer-page .slicer-page-path-status {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+slicer-page .slicer-page-path-swatch {
+  flex: none;
+  width: 1.875rem;
+  height: 1.125rem;
+  border: var(--space-6) solid var(--scrim);
+  border-radius: var(--radius-sm);
+  background: var(--path-color);
+}

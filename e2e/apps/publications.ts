@@ -14,6 +14,7 @@ const peers: ReadonlyMap<string, AppOwner> = new Map([
   ["printers", "filament"],
   ["settings", "filament"],
   ["cad", "projects"],
+  ["slicer", "projects"],
 ]);
 
 export function isolatedPublications(owner: ReturnType<typeof browserApp>, scratch: string): Plugin {
