@@ -46,16 +46,27 @@ function directedEdges(triangles: Uint32Array, ids: Uint32Array) {
   return edges.subarray(0, used);
 }
 
-/** Every non-collapsed edge of a closed, oriented mesh has a twin in the opposite direction. */
-export function closed({ points, triangles }: Mesh) {
-  if (triangles.length % 3 || points.length % 3) return false;
-  if (!points.every((n) => Math.abs(n) <= 10_000_000)) return false;
-  const edges = directedEdges(triangles, vertices(points));
-  if (!edges?.length) return false;
+// Edges that touch more than two faces can still balance. Sorting puts all forward
+// uses of an edge together before its backward uses, not in alternating pairs.
+function balanced(edges: Float64Array) {
   edges.sort();
-  for (let i = 0; i < edges.length; i += 2) {
-    const forward = edges[i] ?? -1;
-    if (forward % 2 || edges[i + 1] !== forward + 1) return false;
+  let next = 0;
+  while (next < edges.length) {
+    const start = next;
+    const forward = edges[start] ?? -1;
+    if (forward % 2) return false;
+    while (edges[next] === forward) next++;
+    const middle = next;
+    while (edges[next] === forward + 1) next++;
+    if (middle - start !== next - middle) return false;
   }
   return true;
+}
+
+/** Null means no usable mesh. An unbalanced mesh can still be opened with a warning. */
+export function closed({ points, triangles }: Mesh) {
+  if (triangles.length % 3 || points.length % 3) return null;
+  if (!points.every((n) => Math.abs(n) <= 10_000_000)) return null;
+  const edges = directedEdges(triangles, vertices(points));
+  return edges?.length ? balanced(edges) : null;
 }

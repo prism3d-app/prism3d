@@ -1,5 +1,5 @@
 import { unreadable } from "@prism3d/shared/archive";
-import { drawShape, startKernel } from "@prism3d/shared/cad/kernel";
+import { startKernel } from "@prism3d/shared/cad/kernel";
 import type { Mesh } from "@prism3d/shared/cad/result";
 import {
   type LabelTag,
@@ -9,7 +9,7 @@ import {
   type ShapeHandle,
   type XCAFDocument,
 } from "occt-wasm";
-import { closed } from "./closed";
+import { stepMesh } from "./step-mesh";
 
 const LIMITS = {
   // The exchange text, assembly tree and temporary triangulation coexist in one browser worker.
@@ -23,7 +23,6 @@ const LIMITS = {
   occurrences: 10_000,
   depth: 32,
 };
-const TOLERANCE_MM = 0.02;
 const identity = [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0];
 
 interface Body {
@@ -38,6 +37,10 @@ interface Omitted {
   readonly count: number;
 }
 
+type Notice =
+  | Omitted
+  | { readonly kind: "step-gaps" | "step-shape"; readonly name: string | null; readonly number: number };
+
 type Step =
   | {
       readonly status: "ready";
@@ -45,7 +48,7 @@ type Step =
         readonly format: "step";
         readonly group: "file";
         readonly bodies: readonly Body[];
-        readonly warnings: readonly Omitted[];
+        readonly warnings: readonly Notice[];
       };
     }
   | { readonly status: "capacity" | "damaged" | "unsafe" | "unreadable" | "no-solids" }
@@ -80,7 +83,7 @@ function partName(instance: string, prototype: string) {
 
 class Assembly {
   readonly bodies: Body[] = [];
-  readonly warnings: Omitted[] = [];
+  readonly warnings: Notice[] = [];
   readonly #left = { ...LIMITS };
 
   constructor(
@@ -149,25 +152,21 @@ class Assembly {
   }
 
   #draw(solid: ShapeHandle, matrix: number[], name: string | null) {
-    const invalid = new InvalidSolid(name, this.bodies.length + 1);
+    const number = this.bodies.length + 1;
+    const invalid = new InvalidSolid(name, number);
     try {
       const placed = this.kernel.transform(solid, matrix);
-      this.bodies.push({ name, mesh: this.#mesh(placed, invalid) });
+      const result = stepMesh(this.kernel, placed, this.#left);
+      if (!result) throw invalid;
+      const { mesh, warning } = result;
+      this.#left.triangles -= mesh.triangles.length / 3;
+      this.#left.points -= mesh.points.length / 3;
+      if (warning) this.warnings.push({ kind: warning, name, number });
+      this.bodies.push({ name, mesh });
     } catch (error) {
       if (error instanceof OcctError && error.code !== OcctErrorCode.OutOfMemory) throw invalid;
       throw error;
     }
-  }
-
-  #mesh(placed: ShapeHandle, invalid: InvalidSolid) {
-    const { kernel } = this;
-    if (!kernel.isValid(placed) || !(kernel.getVolume(placed) > 0)) throw invalid;
-    const { mesh, faces } = drawShape(kernel, placed, TOLERANCE_MM);
-    this.#left.triangles -= mesh.triangles.length / 3;
-    this.#left.points -= mesh.points.length / 3;
-    if (this.#left.triangles < 0 || this.#left.points < 0) throw new RangeError();
-    if (faces.length !== kernel.subShapeCount(placed, "face") || !closed(mesh)) throw invalid;
-    return mesh;
   }
 }
 
@@ -210,11 +209,35 @@ function hasReferences(text: string) {
   return false;
 }
 
+function source(bytes: ArrayBuffer) {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    return new TextDecoder("windows-1252").decode(bytes);
+  }
+}
+
+function exchange(text: string) {
+  let body = text.trimStart();
+  while (body.startsWith("/*")) {
+    const end = body.indexOf("*/", 2);
+    if (end < 0) return null;
+    body = body.slice(end + 2).trimStart();
+  }
+  const header = /^ISO-10303-21\s*;/.exec(body);
+  if (!header) return null;
+  let end = body.length;
+  while (end > 0 && /[\s\0]/.test(body.charAt(end - 1))) end--;
+  if (!body.endsWith("END-ISO-10303-21;", end)) return null;
+  return `ISO-10303-21;${body.slice(header[0].length, end)}`;
+}
+
 export async function readStep(file: Blob, load = start, limits: Partial<typeof LIMITS> = {}): Promise<Step> {
   if (file.size > (limits.bytes ?? LIMITS.bytes)) return { status: "capacity" };
   try {
-    const text = (await file.text()).trim();
-    if (!text.startsWith("ISO-10303-21;") || !text.endsWith("END-ISO-10303-21;")) return { status: "damaged" };
+    const text = exchange(source(await file.arrayBuffer()));
+    if (!text) return { status: "damaged" };
     if (text.includes("\0") || hasReferences(text)) return { status: "unsafe" };
     using kernel = await load();
     return readAssembly(kernel, text, limits);

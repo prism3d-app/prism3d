@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { startKernel } from "@prism3d/shared/cad/kernel";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { OcctError, OcctErrorCode, OcctKernel, type XCAFDocument } from "occt-wasm";
+import { closed } from "../closed";
 import { ModelReader, OpenModel } from "../open-model";
 import { readStep } from "../step";
 import { type ToWorker, WorkerSide } from "../worker-side";
@@ -100,7 +101,7 @@ test("a surface without a solid is different from a damaged exchange file", asyn
   });
 });
 
-test("a missing triangle in one body refuses the whole assembly by name", async () => {
+test("a partial face with a large hole names the affected part even when all face IDs were drawn", async () => {
   const file = await exported((kernel, doc) => {
     doc.addShape(kernel.makeBox(6, 8, 10), { name: "Base" });
     doc.addShape(kernel.makeBox(6, 8, 1), { name: "Cover" });
@@ -110,10 +111,215 @@ test("a missing triangle in one body refuses the whole assembly by name", async 
   let count = 0;
   spyOn(kernel, "meshShape").mockImplementation((solid, options) => {
     const result = mesh(solid, options);
-    if (++count === 2) result.indices = result.indices.slice(3);
+    if (++count >= 2) result.indices = result.indices.slice(3);
     return result;
   });
-  expect(await readStep(file, async () => kernel)).toEqual({ status: "invalid-solid", name: "Cover", number: 2 });
+  const result = await readStep(file, async () => kernel);
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.model.bodies.map((b) => b.name)).toEqual(["Base", "Cover"]);
+  expect(result.model.warnings).toEqual([{ kind: "step-shape", name: "Cover", number: 2 }]);
+});
+
+test("a four-use edge balances when two triangles meet it in each direction", () => {
+  // Two outlined tetrahedra touch only along edge 0–1.
+  const points = new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0, 1, 0, -1, 0, 0, 0, -1]);
+  const triangles = new Uint32Array([0, 2, 1, 0, 1, 3, 0, 3, 2, 1, 2, 3, 0, 4, 1, 0, 1, 5, 0, 5, 4, 1, 4, 5]);
+  expect(closed({ points, triangles })).toBe(true);
+  expect(closed({ points, triangles: triangles.slice(3) })).toBe(false);
+});
+
+test.each(["inside out", "mirrored"])("an %s solid has outward triangle winding", async (mode) => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(2, 3, 4), { name: "Box" });
+  });
+  const kernel = await start();
+  if (mode === "inside out") {
+    const draw = kernel.meshShape.bind(kernel);
+    spyOn(kernel, "meshShape").mockImplementation((solid, options) => {
+      const result = draw(solid, options);
+      result.indices.reverse();
+      return result;
+    });
+    spyOn(kernel, "getVolume").mockReturnValue(-24);
+  } else {
+    const place = kernel.transform.bind(kernel);
+    spyOn(kernel, "transform").mockImplementation((solid) => place(solid, [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0]));
+  }
+  const result = await readStep(file, async () => kernel);
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.model.warnings).toEqual([]);
+  const mesh = result.model.bodies[0]?.mesh;
+  if (!mesh) throw new Error("missing body");
+  expect(bounds(mesh.points)).toEqual(mode === "mirrored" ? [-2, 0, 0, 0, 3, 4] : [0, 0, 0, 2, 3, 4]);
+  // The top face must wind counterclockwise as seen from above.
+  let topArea = 0;
+  for (let i = 0; i < mesh.triangles.length; i += 3) {
+    const [a, b, c] = Array.from(mesh.triangles.slice(i, i + 3), (v) => mesh.points.slice(v * 3, v * 3 + 3));
+    if (a?.[2] !== 4 || b?.[2] !== 4 || c?.[2] !== 4) continue;
+    const [ax = NaN, ay = NaN] = a;
+    const [bx = NaN, by = NaN] = b;
+    const [cx = NaN, cy = NaN] = c;
+    topArea += ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2;
+  }
+  expect(topArea).toBe(6);
+});
+
+test.each([0.951, 0.949])(
+  "a translated part with gaps is assessed around its own centre at scale %s",
+  async (scale) => {
+    const file = await exported((kernel, doc) => {
+      doc.addShape(kernel.makeBoxFromCorners({ x: 1000, y: 20, z: 10 }, { x: 1012, y: 24, z: 14 }), { name: "Screw" });
+    });
+    const kernel = await start();
+    const draw = kernel.meshShape.bind(kernel);
+    spyOn(kernel, "meshShape").mockImplementation((solid, options) => {
+      const result = draw(solid, options);
+      // Removing one of twelve equal-area triangles leaves 11/12 of the original volume about the centre.
+      result.indices = result.indices.slice(3);
+      for (let i = 0; i < result.positions.length; i += 3)
+        result.positions[i] = 1000 + (((result.positions[i] ?? NaN) - 1000) * scale * 12) / 11;
+      return result;
+    });
+    const result = await readStep(file, async () => kernel);
+    if (result.status !== "ready") throw new Error(result.status);
+    expect(result.model.warnings).toEqual([
+      { kind: scale === 0.951 ? "step-gaps" : "step-shape", name: "Screw", number: 1 },
+    ]);
+  },
+);
+
+test("a closed mesh missing substantial volume is reported even though all edges balance", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(1, 2, 3), { name: "Terminal" });
+  });
+  const kernel = await start();
+  spyOn(kernel, "getVolume").mockReturnValue(9);
+  const result = await readStep(file, async () => kernel);
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.model.warnings).toEqual([{ kind: "step-shape", name: "Terminal", number: 1 }]);
+});
+
+test("a terminal with only part of its cone side drawn warns even with every face ID present", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeCone(1, 0.8, 1), { name: "Terminal" });
+  });
+  const kernel = await start();
+  const draw = kernel.meshShape.bind(kernel);
+  spyOn(kernel, "meshShape").mockImplementation((solid, options) => {
+    const mesh = draw(solid, options);
+    const groups = mesh.faceGroups;
+    if (groups?.length !== 9) throw new Error("Expected the side and both caps");
+    // The side of the frustum spans both Z heights. Keep one third of that group.
+    for (let i = 0; i < groups.length; i += 3) {
+      const start = groups[i] ?? 0;
+      const count = groups[i + 1] ?? 0;
+      const heights = mesh.indices.slice(start, start + count).map((v) => mesh.positions[v * 3 + 2] ?? 0);
+      if (new Set(heights).size < 2) continue;
+      const removed = 3 * Math.floor((count * 2) / 9);
+      mesh.indices = new Uint32Array([...mesh.indices.slice(0, start), ...mesh.indices.slice(start + removed)]);
+      groups[i + 1] = count - removed;
+      break;
+    }
+    return mesh;
+  });
+  const result = await readStep(file, async () => kernel);
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.model.warnings).toEqual([{ kind: "step-shape", name: "Terminal", number: 1 }]);
+});
+
+test("a retry cannot replace a fine mesh with another incomplete mesh or a mesh missing a face", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(10, 5, 2), { name: "Clip" });
+  });
+  const kernel = await start();
+  const draw = kernel.meshShape.bind(kernel);
+  spyOn(kernel, "meshShape").mockImplementation((solid, options) => {
+    const mesh = draw(solid, options);
+    if (options?.linearDeflection === 0.1) {
+      // Repeating one face ID does not make up for the missing face.
+      mesh.faceGroupsIndexed?.fill(0);
+    } else {
+      mesh.faceGroupsIndexed = mesh.faceGroupsIndexed?.slice(1);
+    }
+    return mesh;
+  });
+  const result = await readStep(file, async () => kernel);
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.model.warnings).toEqual([{ kind: "step-gaps", name: "Clip", number: 1 }]);
+});
+
+test("missing CAD volume information does not discard a drawable part or approve a coarse retry", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(1, 2, 3), { name: "Bracket" });
+  });
+  const kernel = await start();
+  spyOn(kernel, "getVolume").mockImplementation(() => {
+    throw new OcctError("getVolume", "test", OcctErrorCode.KernelError);
+  });
+  const result = await readStep(file, async () => kernel);
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.model.bodies).toHaveLength(1);
+});
+
+test.each([0.05, 0.1, null])("only a fresh, complete retry within one percent is accepted at %s", async (success) => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(10, 5, 2), { name: "DIN clip" });
+  });
+  const kernel = await start();
+  const draw = kernel.meshShape.bind(kernel);
+  const attempts: number[] = [];
+  const fresh: boolean[] = [];
+  spyOn(kernel, "meshShape").mockImplementation((solid, options) => {
+    fresh.push(!kernel.hasTriangulation(solid));
+    const tolerance = options?.linearDeflection ?? 0;
+    attempts.push(tolerance);
+    const m = draw(solid, options);
+    if (tolerance === 0.02) m.faceGroupsIndexed = m.faceGroupsIndexed?.slice(1);
+    else if (tolerance !== success)
+      for (let i = 0; i < m.positions.length; i += 3) m.positions[i] = (m.positions[i] ?? NaN) * 0.98;
+    return m;
+  });
+  const result = await readStep(file, async () => kernel);
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(attempts).toEqual(success === 0.05 ? [0.02, 0.05] : [0.02, 0.05, 0.1]);
+  expect(fresh.every(Boolean)).toBe(true);
+  const [clip] = result.model.bodies;
+  if (!clip) throw new Error("Missing clip");
+  expect(bounds(clip.mesh.points)).toEqual([0, 0, 0, 10, 5, 2]);
+  expect(result.model.warnings).toEqual(success ? [] : [{ kind: "step-gaps", name: "DIN clip", number: 1 }]);
+});
+
+test("a validity flag alone does not prevent opening a usable solid", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(3, 3, 3), { name: "Button" });
+  });
+  const kernel = await start();
+  spyOn(kernel, "isValid").mockReturnValue(false);
+  expect((await readStep(file, async () => kernel)).status).toBe("ready");
+});
+
+test("comments, spaces before the header semicolon and trailing padding are tolerated", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(1, 2, 3), { name: "Cap" });
+  });
+  const source = (await file.text()).replace("ISO-10303-21;", "/* notice */\nISO-10303-21 ;");
+  const model = await ready(new Blob([source, "\0\0\0"]));
+  expect(model.bodies[0]?.name).toBe("Cap");
+});
+
+test("Windows-1252 and UTF-8 labels survive decoding without corrupting X2 names", async () => {
+  const file = await exported((kernel, doc) => {
+    doc.addShape(kernel.makeBox(1, 2, 3), { name: "Enclosure" });
+  });
+  const text = await file.text();
+  for (const raw of ["Gehäuse", "Geh\\X2\\00E4\\X0\\use", "Geh\u00e4use-latin"]) {
+    const source = text.replaceAll("Enclosure", raw);
+    const file = raw.endsWith("-latin")
+      ? new Blob([Uint8Array.from(source.replaceAll("-latin", ""), (c) => c.charCodeAt(0))])
+      : new Blob([source]);
+    const model = await ready(file);
+    expect(model.bodies[0]?.name).toBe("Gehäuse");
+  }
 });
 
 test("missing or invalid triangulation refuses the affected solid; lack of memory is capacity", async () => {
@@ -215,7 +421,7 @@ test("a kernel startup fault is not misreported as a damaged source file", async
 
 test("refuse excessive, unreadable or external STEP input before loading the kernel", async () => {
   class Missing extends Blob {
-    override text(): Promise<string> {
+    override arrayBuffer(): Promise<ArrayBuffer> {
       return Promise.reject(new DOMException("Drive removed", "NotReadableError"));
     }
   }
