@@ -135,6 +135,13 @@ async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
                 .unwrap()
         );
         tx.commit().await.unwrap();
+        let mut duplicate = pool.begin().await.unwrap();
+        assert!(
+            !store::claim(&mut duplicate, id, binding, job, revision)
+                .await
+                .unwrap()
+        );
+        duplicate.commit().await.unwrap();
         active = Some((job, revision));
     }
     let (job, revision) = active.unwrap();
@@ -153,10 +160,13 @@ async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
     preparation(
         pool,
         &Cameras::new(Duration::ZERO),
-        id,
-        binding,
-        job,
-        revision,
+        &Checks::default(),
+        Preparation {
+            printer: id,
+            binding,
+            job,
+            revision,
+        },
     )
     .await
     .unwrap();
@@ -164,9 +174,11 @@ async fn a_late_verdict_cannot_follow_a_reprint_or_the_first_layer() {
 }
 
 async fn reject_late(pool: &Pool, id: Uuid, binding: Uuid, job: Uuid, revision: Uuid) {
-    store::publish(pool, id, binding, job, revision, PlateAdvisory::Match)
-        .await
-        .unwrap();
+    assert!(
+        !store::publish(pool, id, binding, job, revision, PlateAdvisory::Match)
+            .await
+            .unwrap()
+    );
     let source = printers::camera(pool, id).await.unwrap().unwrap();
     assert_ne!(source.automatic_context, job);
     assert!(

@@ -21,6 +21,7 @@ fn policy() -> SelectStatement {
             "finished",
             "progress",
             "photos",
+            "plate_check_enabled",
         ])
         .from(POLICY)
         .take()
@@ -50,6 +51,7 @@ pub(super) async fn save(
         .value("finished", input.finished.as_deref())
         .value("progress", crate::postgres::json(&input.progress)?)
         .value("photos", crate::postgres::json(&input.photos)?)
+        .value("plate_check_enabled", input.plate_check_enabled)
         .and_where(Expr::col("revision").eq(input.revision))
         .take();
     if query_tx!(&mut *tx, update, query_with, execute)?.rows_affected() == 0 {
@@ -143,42 +145,67 @@ pub(super) async fn queue(
         return Ok(());
     };
     let message = render(&pattern, printer.as_deref().unwrap_or_default());
-    let mut insert = Query::insert();
-    insert.into_table(OUTBOX).columns([
-        "event_id",
-        "job_id",
-        "destination_id",
-        "revision",
-        "message",
-        "queued_at",
-        "terminal",
-        "still_revision",
-        "finish_photo",
-    ]);
-    for target in &saved.destinations {
-        let still_revision =
-            still.filter(|_| !matches!(event, Event::Failed) && saved.photos.contains(target));
-        insert
-            .values([
-                Expr::val(id),
-                Expr::val(job),
-                Expr::val(target.id),
-                Expr::val(target.revision),
-                Expr::val(&message),
-                tx.now(),
-                Expr::val(!matches!(event, Event::Started)),
-                Expr::val(still_revision),
-                Expr::val(matches!(event, Event::Finished) && still_revision.is_some()),
-            ])
-            .expect("one value per alert column");
+    Queued {
+        id,
+        job: Some(job),
+        message: &message,
+        terminal: !matches!(event, Event::Started),
+        still: still.filter(|_| !matches!(event, Event::Failed)),
+        finish: matches!(event, Event::Finished),
     }
-    query_tx!(tx, insert, query_with, execute).map(drop)
+    .insert(tx, saved)
+    .await
+}
+
+pub(super) struct Queued<'a> {
+    pub id: Uuid,
+    pub job: Option<Uuid>,
+    pub message: &'a str,
+    pub terminal: bool,
+    pub still: Option<Uuid>,
+    pub finish: bool,
+}
+
+impl Queued<'_> {
+    pub(super) async fn insert(self, tx: &mut Transaction<'_>, saved: &Policy) -> sqlx::Result<()> {
+        let mut insert = Query::insert();
+        insert.into_table(OUTBOX).columns([
+            "event_id",
+            "job_id",
+            "destination_id",
+            "revision",
+            "message",
+            "queued_at",
+            "terminal",
+            "still_revision",
+            "finish_photo",
+        ]);
+        for target in &saved.destinations {
+            let still_revision = self.still.filter(|_| saved.photos.contains(target));
+            insert
+                .values([
+                    Expr::val(self.id),
+                    Expr::val(self.job),
+                    Expr::val(target.id),
+                    Expr::val(target.revision),
+                    Expr::val(self.message),
+                    tx.now(),
+                    Expr::val(self.terminal),
+                    Expr::val(still_revision),
+                    Expr::val(self.finish && still_revision.is_some()),
+                ])
+                .expect("one value per alert column");
+        }
+        query_tx!(tx, insert, query_with, execute).map(drop)
+    }
 }
 
 #[derive(sqlx::FromRow)]
 pub(super) struct Pending {
     pub event_id: Uuid,
-    pub job_id: Uuid,
+    // Jobless rows are plate-check advisories. Their job/binding evidence,
+    // if any, is live-only and is never used to open a camera on dispatch.
+    pub job_id: Option<Uuid>,
     pub destination_id: Uuid,
     pub revision: Uuid,
     pub message: String,
@@ -194,7 +221,14 @@ pub(super) async fn next(pool: &Pool) -> sqlx::Result<Vec<Pending>> {
     next_batch(pool, None).await
 }
 
-pub(super) async fn next_batch(pool: &Pool, photos: Option<bool>) -> sqlx::Result<Vec<Pending>> {
+#[derive(Clone, Copy)]
+pub(super) enum Lane {
+    JobText,
+    JobPhoto,
+    Plate,
+}
+
+pub(super) async fn next_batch(pool: &Pool, lane: Option<Lane>) -> sqlx::Result<Vec<Pending>> {
     let mut first = Query::select()
         .column("event_id")
         .from(OUTBOX)
@@ -217,9 +251,14 @@ pub(super) async fn next_batch(pool: &Pool, photos: Option<bool>) -> sqlx::Resul
         ])
         .from(OUTBOX)
         .take();
-    if let Some(photos) = photos {
-        let eligible = Expr::col("still_revision").is_not_null();
-        let condition = if photos { eligible } else { eligible.not() };
+    if let Some(lane) = lane {
+        let job = Expr::col("job_id").is_not_null();
+        let photo = Expr::col("still_revision").is_not_null();
+        let condition = match lane {
+            Lane::JobText => job.and(photo.not()),
+            Lane::JobPhoto => job.and(photo),
+            Lane::Plate => job.not(),
+        };
         first.and_where(condition.clone());
         rows.and_where(condition);
     }
@@ -266,19 +305,35 @@ impl Pending {
     }
 
     pub(super) async fn claim(&self, pool: &Pool) -> sqlx::Result<bool> {
-        let claim = Query::update()
+        Ok(query_pool!(pool, self.claim_statement(), query_with, execute)?.rows_affected() == 1)
+    }
+
+    pub(super) async fn claim_in(&self, tx: &mut Transaction<'_>) -> sqlx::Result<bool> {
+        Ok(query_tx!(tx, self.claim_statement(), query_with, execute)?.rows_affected() == 1)
+    }
+
+    fn claim_statement(&self) -> sea_query::UpdateStatement {
+        Query::update()
             .table(OUTBOX)
             .value("claimed", true)
             .and_where(self.identity())
             .and_where(Expr::col("claimed").eq(false))
-            .take();
-        Ok(query_pool!(pool, claim, query_with, execute)?.rows_affected() == 1)
+            .take()
     }
 
     pub(super) async fn retire(&self, pool: &Pool) -> sqlx::Result<()> {
         let remove = Query::delete()
             .from_table(OUTBOX)
             .and_where(self.identity())
+            .take();
+        query_pool!(pool, remove, query_with, execute).map(drop)
+    }
+
+    pub(super) async fn cancel(&self, pool: &Pool) -> sqlx::Result<()> {
+        let remove = Query::delete()
+            .from_table(OUTBOX)
+            .and_where(self.identity())
+            .and_where(Expr::col("claimed").eq(false))
             .take();
         query_pool!(pool, remove, query_with, execute).map(drop)
     }

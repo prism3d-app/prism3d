@@ -1,8 +1,8 @@
-//! Automatic callers receive only an advisory, never calibration data or pixels.
-//! The trigger owns the job identity and must recheck it after camera I/O.
+//! The verdict-only probe never returns pixels or publishes an alert.
+//! Bambu preparation owns the job identity and rechecks it after camera I/O.
 use uuid::Uuid;
 
-use super::{Calibration, PlateAdvisory, photograph, store};
+use super::{Calibration, Check, Checks, Intent, PlateAdvisory, photograph, store};
 use crate::database::Pool;
 #[cfg(unix)]
 use crate::database::Transaction;
@@ -32,8 +32,15 @@ impl Probe {
         self.calibration.revision
     }
 
+    #[cfg(unix)]
     pub async fn run(self, pool: &Pool, cameras: &Cameras, context: Uuid) -> PlateAdvisory {
-        match photograph(
+        self.inspect(pool, cameras, context)
+            .await
+            .map_or(PlateAdvisory::Unavailable, |check| check.result.verdict)
+    }
+
+    async fn inspect(self, pool: &Pool, cameras: &Cameras, context: Uuid) -> Option<Check> {
+        let photo = photograph(
             pool,
             cameras,
             self.printer,
@@ -42,10 +49,8 @@ impl Probe {
             Some(context),
         )
         .await
-        {
-            Ok((_, Some(result))) => result.verdict,
-            _ => PlateAdvisory::Unavailable,
-        }
+        .ok()?;
+        Check::from_photo(photo).ok()
     }
 
     #[cfg(unix)]
@@ -61,27 +66,43 @@ impl Probe {
 pub(in crate::printers) fn observe(
     pool: &Pool,
     cameras: &Cameras,
+    checks: &Checks,
     printer: &Connection,
     job: Uuid,
     revision: Uuid,
-) {
-    let (pool, cameras) = (pool.clone(), cameras.clone());
-    let (id, binding) = (printer.id, printer.revision);
+) -> tokio::task::JoinHandle<()> {
+    let (pool, cameras, checks) = (pool.clone(), cameras.clone(), checks.clone());
+    let run = Preparation {
+        printer: printer.id,
+        binding: printer.revision,
+        job,
+        revision,
+    };
     // The session must continue polling and accepting Stop while the camera is busy.
     tokio::spawn(async move {
-        if let Err(error) = preparation(&pool, &cameras, id, binding, job, revision).await {
+        if let Err(error) = preparation(&pool, &cameras, &checks, run).await {
             tracing::warn!(%job, %error, "preparation plate check failed");
         }
-    });
+    })
+}
+
+struct Preparation {
+    printer: Uuid,
+    binding: Uuid,
+    job: Uuid,
+    revision: Uuid,
 }
 
 async fn preparation(
     pool: &Pool,
     cameras: &Cameras,
-    printer: Uuid,
-    binding: Uuid,
-    job: Uuid,
-    revision: Uuid,
+    checks: &Checks,
+    Preparation {
+        printer,
+        binding,
+        job,
+        revision,
+    }: Preparation,
 ) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
     if !store::claim(&mut tx, printer, binding, job, revision).await? {
@@ -92,8 +113,26 @@ async fn preparation(
         calibration: store::load(&mut tx, printer).await?,
     };
     tx.commit().await?;
-    let advisory = probe.run(pool, cameras, job).await;
-    store::publish(pool, printer, binding, job, revision, advisory).await
+    let intent = Intent::preparation(
+        pool,
+        printer,
+        revision,
+        probe.calibration.still_revision,
+        binding,
+        job,
+    )
+    .await;
+    let name = probe.calibration.name.clone();
+    let check = probe.inspect(pool, cameras, job).await;
+    let advisory = check
+        .as_ref()
+        .map_or(PlateAdvisory::Unavailable, |check| check.result.verdict);
+    if store::publish(pool, printer, binding, job, revision, advisory).await?
+        && let Some(check) = check
+    {
+        check.notify(pool, checks, intent, &name).await;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

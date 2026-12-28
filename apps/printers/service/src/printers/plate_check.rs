@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize, Serializer};
 use uuid::Uuid;
 
 use super::camera;
+use super::job_alerts::plate::{Checks, Intent};
 use crate::app::AppState;
 use crate::database::Pool;
 use crate::error::{ApiError, ApiResult, internal};
@@ -160,6 +161,24 @@ struct Check {
     result: compare::ResultView,
 }
 
+impl Check {
+    fn from_photo((image, result): Photograph) -> Result<Self, Vec<u8>> {
+        match result {
+            Some(result) => Ok(Self { image, result }),
+            None => Err(image),
+        }
+    }
+
+    async fn notify(&self, pool: &Pool, checks: &Checks, intent: Option<Intent>, name: &str) {
+        if self.result.verdict == PlateAdvisory::Change
+            && let Some(intent) = intent
+            && let Err(error) = intent.enqueue(pool, checks, name, &self.image).await
+        {
+            tracing::warn!(%error, "could not queue plate check notification");
+        }
+    }
+}
+
 async fn capture(
     state: &AppState,
     headers: &HeaderMap,
@@ -169,16 +188,30 @@ async fn capture(
 ) -> ApiResult<Response> {
     let revision = settings.revision;
     let started = tokio::time::Instant::now();
-    let (image, result) =
-        photograph(&state.pool, &state.cameras, id, settings, check, None).await?;
+    let intent = if check {
+        Intent::manual(state, headers, id, revision, settings.still_revision).await
+    } else {
+        None
+    };
+    let name = settings.name.clone();
+    let photo = Check::from_photo(
+        photograph(&state.pool, &state.cameras, id, settings, check, None).await?,
+    );
+    if let Ok(check) = &photo {
+        let photos = state.sessions.alert_photos();
+        check
+            .notify(&state.pool, &photos.plate_checks, intent, &name)
+            .await;
+    }
 
-    // Neither a revoked grant nor a changed camera may publish late pixels.
+    // Optional alert work must also finish before rechecking the authority to
+    // return pixels. The alert separately checks its own send authority.
     let (mut tx, _grant) = state.admin_write(headers).await?;
     store::verify(&mut tx, id, revision).await?;
     tx.commit().await.map_err(internal("verify plate check"))?;
-    Ok(match result {
-        Some(result) => Json(Check { image, result }).into_response(),
-        None => Json(
+    Ok(match photo {
+        Ok(check) => Json(check).into_response(),
+        Err(image) => Json(
             state
                 .cameras
                 .plate_checks()
@@ -189,6 +222,8 @@ async fn capture(
     })
 }
 
+type Photograph = (Vec<u8>, Option<compare::ResultView>);
+
 async fn photograph(
     pool: &Pool,
     cameras: &super::Cameras,
@@ -196,7 +231,7 @@ async fn photograph(
     settings: Calibration,
     check: bool,
     context: Option<Uuid>,
-) -> ApiResult<(Vec<u8>, Option<compare::ResultView>)> {
+) -> ApiResult<Photograph> {
     if check && (settings.area.is_none() || settings.references.is_empty()) {
         return Err(ApiError::Refused("calibration_required"));
     }

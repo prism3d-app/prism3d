@@ -1,13 +1,13 @@
 import { html, nothing } from "lit";
 import { exact, type JobAlerts, type Recipient, selectable } from "../../settings/job-alerts";
-import { type JobProgress, parseThresholds, progressEvents, type Thresholds } from "../../settings/job-progress";
+import { type JobProgress, parseThresholds, type Thresholds } from "../../settings/job-progress";
 import { banner, settingsHeading } from "../../settings/view";
 
 export function cameraAccess() {
   return html`<section class="settings-page-card" aria-label="Camera access">
     ${settingsHeading("Camera access")}
     <p class="quiet">Use only the assigned, authorized camera for the current print.
-      Opening these settings or reviewing changes never takes a photo. Plate-check photos are not configured here.</p>
+      Opening these settings or reviewing changes never takes a photo. Choose photos per destination in Printer alerts.</p>
   </section>`;
 }
 
@@ -76,22 +76,6 @@ interface DraftEditor {
   readonly draft: JobAlerts;
   readonly busy: boolean;
   readonly edit: (draft: JobAlerts) => void;
-}
-
-const progressLabels = {
-  milestones_enabled: "Progress milestones",
-  near_end_enabled: "Approaching completion",
-  bambu_error_enabled: "Bambu error",
-};
-
-export function progressToggles({ draft, busy, edit }: DraftEditor) {
-  return progressEvents.map(
-    (event) => html`<label class="checkbox printers-settings-alert-row">
-    <input type="checkbox" ?disabled=${busy} .checked=${draft.progress[event]}
-      @change=${() => edit({ ...draft, progress: { ...draft.progress, [event]: !draft.progress[event] } })}>
-    <span>${progressLabels[event]}</span>
-  </label>`,
-  );
 }
 
 export function photoChoices(editor: DraftEditor, list: readonly Recipient[], names: ReadonlyMap<string, string>) {

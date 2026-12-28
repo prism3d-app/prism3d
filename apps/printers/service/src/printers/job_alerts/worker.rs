@@ -24,17 +24,21 @@ pub(super) async fn run(pool: Pool, sender: Arc<Sender>, photos: Photos, cameras
         photos: &photos,
         cameras: &cameras,
     };
-    // A photo wait must not delay unpictured recipients, including recipients
-    // of later events. Both lanes still share the same claims and Host ledger.
+    // A camera wait or a plate notification must not delay ordinary job text.
+    // All lanes share the same claims and Host ledger.
     tokio::join!(
-        lane(&pool, &sender, None),
-        lane(&pool, &sender, Some(&capture))
+        lane(&pool, &sender, store::Lane::JobText, None),
+        lane(&pool, &sender, store::Lane::JobPhoto, Some(&capture)),
+        lane(&pool, &sender, store::Lane::Plate, Some(&capture)),
     );
 }
 
-async fn lane(pool: &Pool, sender: &Sender, capture: Option<&Capture<'_>>) {
+async fn lane(pool: &Pool, sender: &Sender, lane: store::Lane, capture: Option<&Capture<'_>>) {
     loop {
-        let result = match store::next_batch(pool, Some(capture.is_some())).await {
+        if let (store::Lane::Plate, Some(capture)) = (lane, capture) {
+            capture.photos.plate_checks.expire();
+        }
+        let result = match store::next_batch(pool, Some(lane)).await {
             Ok(rows) => dispatch(pool, sender, &rows, capture).await,
             Err(error) => Err(error),
         };
@@ -57,6 +61,8 @@ pub(super) struct Capture<'a> {
     pub(super) photos: &'a Photos,
     pub(super) cameras: &'a Cameras,
 }
+
+type AttemptResult = sqlx::Result<Option<Result<Receipt, Error>>>;
 
 pub(super) async fn dispatch(
     pool: &Pool,
@@ -93,48 +99,10 @@ impl store::Pending {
             id: self.destination_id.into(),
             revision: self.revision.into(),
         };
-        let Some(result) =
-            reconcile_attempt(sender, action, destination, self.claimed, async || {
-                let jpeg = match capture {
-                    Some(capture) => still
-                        .get_or_init(|| capture.photos.capture(pool, capture.cameras, self))
-                        .await
-                        .as_deref(),
-                    None => None,
-                };
-                if !self.claim(pool).await? {
-                    return Ok(None);
-                }
-                let result = match (capture, jpeg) {
-                    (Some(capture), Some(jpeg))
-                        if capture.photos.still_current(pool, self).await =>
-                    {
-                        sender
-                            .host
-                            .deliver_with_photo(
-                                &sender.grant,
-                                action,
-                                destination,
-                                &self.message,
-                                Photo::OptedInJpeg(jpeg),
-                            )
-                            .await
-                    }
-                    _ => {
-                        sender
-                            .host
-                            .deliver(
-                                &sender.grant,
-                                action,
-                                destination,
-                                Content::Printer(&self.message),
-                            )
-                            .await
-                    }
-                };
-                Ok(Some(result))
-            })
-            .await?
+        let Some(result) = reconcile_attempt(sender, action, destination, self.claimed, || {
+            self.attempt(pool, sender, destination, capture, still)
+        })
+        .await?
         else {
             return Ok(true);
         };
@@ -149,6 +117,85 @@ impl store::Pending {
         }
         self.retire(pool).await?;
         Ok(true)
+    }
+
+    async fn attempt(
+        &self,
+        pool: &Pool,
+        sender: &Sender,
+        destination: Destination,
+        capture: Option<&Capture<'_>>,
+        still: &OnceCell<Option<Bytes>>,
+    ) -> AttemptResult {
+        if self.job_id.is_none() {
+            let Some(capture) = capture else {
+                self.cancel(pool).await?;
+                return Ok(None);
+            };
+            let Some(authorized) = capture
+                .photos
+                .plate_checks
+                .authorize(pool, capture.photos, self, destination)
+                .await?
+            else {
+                return Ok(None);
+            };
+            return Ok(Some(
+                self.deliver(sender, destination, authorized.jpeg.as_deref())
+                    .await,
+            ));
+        }
+        let jpeg = match capture {
+            Some(capture) => still
+                .get_or_init(|| capture.photos.capture(pool, capture.cameras, self))
+                .await
+                .as_deref(),
+            None => None,
+        };
+        if !self.claim(pool).await? {
+            return Ok(None);
+        }
+        let jpeg = match (capture, jpeg) {
+            (Some(capture), Some(jpeg)) if capture.photos.still_current(pool, self).await => {
+                Some(jpeg)
+            }
+            _ => None,
+        };
+        Ok(Some(self.deliver(sender, destination, jpeg).await))
+    }
+
+    async fn deliver(
+        &self,
+        sender: &Sender,
+        destination: Destination,
+        jpeg: Option<&[u8]>,
+    ) -> Result<Receipt, Error> {
+        let action = self.event_id.into();
+        match jpeg {
+            Some(jpeg) => {
+                sender
+                    .host
+                    .deliver_with_photo(
+                        &sender.grant,
+                        action,
+                        destination,
+                        &self.message,
+                        Photo::OptedInJpeg(jpeg),
+                    )
+                    .await
+            }
+            None => {
+                sender
+                    .host
+                    .deliver(
+                        &sender.grant,
+                        action,
+                        destination,
+                        Content::Printer(&self.message),
+                    )
+                    .await
+            }
+        }
     }
 }
 

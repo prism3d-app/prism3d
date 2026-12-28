@@ -244,6 +244,7 @@ pub(super) async fn claim(
         .and_where(Expr::col("id").eq(printer))
         .and_where(Expr::col("connection_revision").eq(binding))
         .and_where(Expr::col("plate_check_revision").eq(revision))
+        .and_where(Expr::col("preparation_job").is_null())
         .and_where(Expr::col("pre_print_enabled"))
         .and_where(Expr::exists(active_job))
         .returning(Query::returning().expr(Expr::col("preparation_job").is_not_null()))
@@ -269,7 +270,7 @@ pub(super) async fn publish(
     job: Uuid,
     revision: Uuid,
     advisory: super::PlateAdvisory,
-) -> sqlx::Result<()> {
+) -> sqlx::Result<bool> {
     // The database text uses the same snake-case names as the API advisory.
     let serde_json::Value::String(advisory) =
         serde_json::to_value(advisory).map_err(|error| sqlx::Error::Encode(error.into()))?
@@ -282,9 +283,9 @@ pub(super) async fn publish(
         .and_where(Expr::col("id").eq(printer))
         .and_where(Expr::col("connection_revision").eq(binding))
         .and_where(Expr::col("preparation_job").eq(job))
+        .and_where(Expr::col("preparation_result").eq("checking"))
         .and_where(Expr::col("plate_check_revision").eq(revision))
         .and_where(Expr::col("pre_print_enabled"))
         .take();
-    query_pool!(pool, query, query_with, execute)?;
-    Ok(())
+    Ok(query_pool!(pool, query, query_with, execute)?.rows_affected() == 1)
 }

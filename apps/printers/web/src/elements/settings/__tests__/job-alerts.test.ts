@@ -16,6 +16,7 @@ const empty = {
   started: null,
   failed: null,
   finished: null,
+  plate_check_enabled: false,
   photos: [],
   photo_destinations: [],
   progress: {
@@ -157,6 +158,30 @@ test("thresholds and new events are edited independently and review never writes
   view.route(save, () => Response.json({ ...empty, revision: next, progress }));
   fireEvent.click(await screen.findByRole("button", { name: "Save alerts" }));
   await waitFor(() => expect(view.sent(save)).toEqual([{ ...edit(empty), progress }]));
+});
+
+test("the plate check event starts off, discloses sharing and requires Save alerts", async () => {
+  const enabled = { ...selected, plate_check_enabled: true };
+  const view = mount({
+    [read]: () => Response.json(selected),
+    [save]: () => Response.json({ ...enabled, revision: next }),
+  });
+  const { screen } = view;
+  fireEvent.click(await screen.findByRole("button", { name: "Print events" }));
+  const plate = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Possible plate obstruction" });
+  expect(plate.checked).toBe(false);
+  expect(
+    view.document
+      .getElementById(plate.getAttribute("aria-describedby") ?? "")
+      ?.hasAttribute("data-plate-check-disclosure"),
+  ).toBe(true);
+  fireEvent.click(plate);
+  await view.element.updateComplete;
+  expect(view.sent(save)).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save alerts" }));
+  await waitFor(() => expect(view.sent(save)).toEqual([edit(enabled)]));
+  await waitFor(() => expect(screen.getByRole("status").dataset["state"]).toBe("saved"));
 });
 
 test("user visits never read either Admin resource", async () => {

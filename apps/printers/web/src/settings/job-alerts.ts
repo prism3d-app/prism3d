@@ -32,6 +32,7 @@ export interface JobAlerts extends Readonly<Record<PrintEvent, string | null>> {
   readonly photos: readonly Selection[];
   readonly photo_destinations: readonly Selection[];
   readonly progress: JobProgress;
+  readonly plate_check_enabled: boolean;
 }
 
 export function validTemplate(value: string, additional?: string) {
@@ -83,6 +84,8 @@ async function policy(response: Response): Promise<JobAlerts> {
   const data: unknown = await response.json();
   const selected = destinations(data, selection);
   if (!record(data) || !uuid(data["revision"]) || selected.length > MAX_RECIPIENTS) throw new Error("Invalid policy");
+  const plateCheck = data["plate_check_enabled"];
+  if (typeof plateCheck !== "boolean") throw new Error("Invalid plate check choice");
   return {
     revision: data["revision"],
     destinations: selected,
@@ -92,6 +95,7 @@ async function policy(response: Response): Promise<JobAlerts> {
     photos: destinationList(data["photos"], selection),
     photo_destinations: destinationList(data["photo_destinations"], selection),
     progress: progress(data["progress"]),
+    plate_check_enabled: plateCheck,
   };
 }
 
@@ -149,6 +153,7 @@ export function unavailable(draft: Pick<JobAlerts, "destinations">, list: readon
 export function changed(before: JobAlerts, after: JobAlerts) {
   return (
     events.some((event) => before[event] !== after[event]) ||
+    before.plate_check_enabled !== after.plate_check_enabled ||
     selectionChanged(before.destinations, after.destinations) ||
     selectionChanged(before.photos, after.photos) ||
     progressChanged(before.progress, after.progress)
