@@ -10,7 +10,7 @@ Each kind of code has one language and one place. Do not introduce another.
 
 | Code | Where | Language | Tests |
 | --- | --- | --- | --- |
-| Services and libraries | `crates/`, `host/service/`, `apps/*/service/` | Rust ([guide](rust.md)) | `cargo test` |
+| Services and libraries | `crates/`, `host/service/`, `apps/*/service/`, `apps/slicer/engine/` | Rust ([guide](rust.md)) | `cargo test` |
 | Web apps, static site, release entry points and Playwright scenarios | `apps/*/web/`, `site/`, `host/web/`, `shared/web/`, `e2e/` | TypeScript ([guide](typescript.md)) | `bun test`, Playwright |
 | Build, CI and release tooling that runs on a runner or a developer's machine | `tools/` | Python | `unittest` files named `*_test.py` in a `tests/` folder beside the code |
 | What runs or is read inside a container | `deploy/container/` | POSIX `sh` | A Python test under `tools/` that runs the script with stand-in commands |
@@ -1350,7 +1350,12 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
-| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, test support and benchmark targets |
+| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine, test support and benchmark targets |
+
+When the shared Rust lane runs on a PR, `slicer-wasm` also links the
+[Slicer engine tests](slicer-engine.md#checks) for `wasm32-unknown-unknown`. When updating
+the standalone Rust version in `.rwx/benchmark.yml`, update the matching target archive
+and checksum in `tools/ci/rwx_owners.py`.
 
 Only the LLVM mappings and execution profiles travel to the coverage task, which combines the
 selected lanes' counters before exporting LCOV. [RWX](../../tools/ci/rwx_owners.py) runs all
@@ -1651,7 +1656,7 @@ RWX evaluates each changed production file separately. A well-tested file cannot
 
 [The file check](../../tools/ci/coverage/file_floors.py) uses the tested merge's first parent for both the diff and the LCOV baseline. Git-detected renames use the old production path for the baseline. Deleted and untouched files do not block the PR. [#574](https://github.com/prism3d-app/prism3d/issues/574) tracks existing files below 90%.
 
-The check covers Rust sources under `crates/*/src`, `host/service/src`, `storage/service/src` and `apps/*/service/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check.
+The check covers Rust sources under `crates/*/src`, `shared/*/src`, `host/service/src`, `storage/service/src`, `observations/service/src`, `apps/*/service/src` and `apps/slicer/engine/src`, and TypeScript and TSX under the web source roots above. It respects `codecov.yml` exclusions and skips test modules and helpers, TypeScript declarations and web entry points exercised by Playwright. Missing head coverage for an eligible file fails the check.
 
 For local preflight, compare the whole file's covered and executable lines in LCOV, not just the edited lines. At 95% or higher no baseline is needed. Otherwise, for a modified file, compare with the exact base's `main-coverage` artifact (`reports/<owner>.lcov`). Compare exact ratios, not rounded percentages.
 
