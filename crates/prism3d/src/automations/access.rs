@@ -66,12 +66,10 @@ struct Feeds<J, D, R> {
 
 impl<J, D, R> Feeds<J, D, R> {
     fn readings(&self, resource: Resource) -> Result<&R, Error> {
-        match resource {
+        port(match resource {
             Resource::Printer(_) => &self.printers,
             Resource::Location(_) => &self.places,
-        }
-        .as_ref()
-        .map_err(|error| *error)
+        })
     }
 }
 
@@ -83,11 +81,28 @@ pub(super) struct Release {
     feeds: Feeds<jobs::Jobs, drying::Drying, Arc<Readings>>,
 }
 
-fn domain<T>(included: bool, configured: Option<&T>) -> Result<&T, Error> {
-    if !included {
-        return Err(Problem::Missing.into());
+impl Machines<'_> {
+    fn jobs(&self, hints: &mut Hints) -> Result<jobs::Jobs, Error> {
+        let (access, verify) = terminal::bind();
+        let owner = AutomationJobs::new(
+            self.database.clone(),
+            self.sessions,
+            verify,
+            self.verified,
+            self.minimum,
+        );
+        hints.jobs = Some(owner.subscribe(&access).or(Err(Error::Forbidden))?);
+        Ok(jobs::Jobs::new(Arc::new(owner), access))
     }
-    configured.ok_or(Problem::Unavailable.into())
+}
+
+impl Filament<'_> {
+    fn drying(&self, hints: &mut Hints) -> drying::Drying {
+        let (access, verify) = completions_v1::bind();
+        let owner = filament_service::completions::Feed::new(self.database.clone(), verify);
+        hints.drying = Some(self.changes.completion_wakeups());
+        drying::Drying::new(Arc::new(owner), access)
+    }
 }
 
 fn readings(
@@ -118,33 +133,21 @@ impl Release {
             verifier,
             config.host_history,
         )?;
-        let machines = domain(
-            matches!(product, Product::Printers | Product::Workshop),
-            config.machines.as_ref(),
-        );
-        let filament = domain(
-            matches!(product, Product::Filament | Product::Workshop),
-            config.filament.as_ref(),
-        );
+        let machines = match product {
+            Product::Printers | Product::Workshop => {
+                config.machines.as_ref().ok_or(Problem::Unavailable.into())
+            }
+            Product::Filament | Product::Projects => Err(Problem::Missing.into()),
+        };
+        let filament = match product {
+            Product::Filament | Product::Workshop => {
+                config.filament.as_ref().ok_or(Problem::Unavailable.into())
+            }
+            Product::Printers | Product::Projects => Err(Problem::Missing.into()),
+        };
         let mut hints = Hints::default();
-        let jobs = machines.and_then(|source| {
-            let (access, verify) = terminal::bind();
-            let owner = AutomationJobs::new(
-                source.database.clone(),
-                source.sessions,
-                verify,
-                source.verified,
-                source.minimum,
-            );
-            hints.jobs = Some(owner.subscribe(&access).or(Err(Error::Forbidden))?);
-            Ok(jobs::Jobs::new(Arc::new(owner), access))
-        });
-        let drying = filament.map(|source| {
-            let (access, verify) = completions_v1::bind();
-            let owner = filament_service::completions::Feed::new(source.database.clone(), verify);
-            hints.drying = Some(source.changes.completion_wakeups());
-            drying::Drying::new(Arc::new(owner), access)
-        });
+        let jobs = machines.and_then(|source| source.jobs(&mut hints));
+        let drying = filament.map(|source| source.drying(&mut hints));
         let capture = config.capture.as_ref();
         let printers = machines.and_then(|source| {
             readings(

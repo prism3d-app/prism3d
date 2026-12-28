@@ -392,32 +392,33 @@ impl Store {
                     .unwrap();
                 Self::Sqlite(dir)
             }
-            Self::Postgres(_) => {
-                let db = test_support::postgres().await;
-                sqlx::migrate!("../../apps/automations/service/migrations/postgres")
-                    .run(&db.pool)
-                    .await
-                    .unwrap();
-                // Migrations recreate the schema. The only application row
-                // in this empty export must be the captured owner's history.
-                for line in std::str::from_utf8(bytes).unwrap().lines() {
-                    let (table, row): (&str, serde_json::Value) =
-                        serde_json::from_str(line).unwrap();
-                    if table == "_sqlx_migrations" {
-                        continue;
-                    }
-                    assert_eq!(table, "automation_owner");
-                    sqlx::query(
-                        "insert into automation_owner
-                         select * from json_populate_record(null::automation_owner, $1::json)",
-                    )
-                    .bind(row)
-                    .execute(&db.pool)
-                    .await
-                    .unwrap();
-                }
-                Self::Postgres(db)
-            }
+            Self::Postgres(_) => Self::Postgres(restore_postgres(bytes).await),
         }
     }
+}
+
+async fn restore_postgres(bytes: &[u8]) -> Postgres {
+    let db = test_support::postgres().await;
+    sqlx::migrate!("../../apps/automations/service/migrations/postgres")
+        .run(&db.pool)
+        .await
+        .unwrap();
+    // Migrations recreate the schema. The only application row in this
+    // empty export must be the captured owner's history.
+    for line in std::str::from_utf8(bytes).unwrap().lines() {
+        let (table, row): (&str, serde_json::Value) = serde_json::from_str(line).unwrap();
+        if table == "_sqlx_migrations" {
+            continue;
+        }
+        assert_eq!(table, "automation_owner");
+        sqlx::query(
+            "insert into automation_owner
+             select * from json_populate_record(null::automation_owner, $1::json)",
+        )
+        .bind(row)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    }
+    db
 }
