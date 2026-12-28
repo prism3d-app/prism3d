@@ -518,3 +518,49 @@ async fn local_imports_require_an_explicit_destination_and_a_valid_design() {
         json!([])
     );
 }
+
+#[tokio::test]
+async fn the_list_can_keep_only_projects_with_a_file_of_one_type() {
+    let storage = Rustfs::start().await;
+    let api = Api::start(storage.config()).await;
+    let profile = Uuid::new_v4();
+    let dest = location(&api, profile).await;
+    for name in ["Case.CAD", "Clip.scad", "Lid.step"] {
+        let form = upload(Uuid::new_v4(), dest, name, b"design");
+        response_json(send(&api, profile, form).await, 201).await;
+    }
+    // A design added to a project that started with another file counts too.
+    let form = upload(Uuid::new_v4(), dest, "Bracket.step", STEP);
+    let bracket = response_json(send(&api, profile, form).await, 201).await;
+    let case = Library {
+        id: project_id(&bracket),
+        writer: profile,
+        imported: bracket,
+        api,
+    };
+    let added = revisions::upload(Uuid::new_v4(), "Bracket.cad", b"design", None);
+    case.save(added, 201).await;
+
+    let titles = async |query: &str| -> Vec<String> {
+        let list = response_json(case.api.get(query, Some(profile)).await, 200).await;
+        let projects = list["projects"].as_array().unwrap().iter();
+        projects
+            .map(|project| project["title"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(titles("?extension=cad").await, ["Bracket", "Case"]);
+    assert_eq!(titles("?extension=STEP").await, ["Bracket", "Lid"]);
+    assert!(titles("?extension=stl").await.is_empty());
+    assert_eq!(titles("").await.len(), 4);
+    for invalid in ["", "%25", ".cad", "c_d", "aaaaaaaaaaaaaaaaa"] {
+        let query = format!("?extension={invalid}");
+        response_json(case.api.get(&query, Some(profile)).await, 422).await;
+    }
+    response_json(
+        case.api
+            .get("?extension=cad&extension=stl", Some(profile))
+            .await,
+        422,
+    )
+    .await;
+}

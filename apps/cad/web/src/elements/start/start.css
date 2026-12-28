@@ -29,6 +29,11 @@ cad-start .cad-start-card {
   background: var(--surface);
 }
 
+cad-start .cad-start-card[data-library] {
+  width: min(34.5rem, 100% - var(--space-32));
+  padding-block: var(--space-24);
+}
+
 cad-start .cad-start-picture {
   display: grid;
   place-items: center;
@@ -87,11 +92,26 @@ cad-start .cad-start-link {
   text-decoration: none;
 }
 
+cad-start .cad-start-library {
+  width: 100%;
+}
+
+cad-start .cad-start-download {
+  padding: var(--space-10) var(--space-16);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
 cad-start .cad-start-link:hover {
   background: var(--accent-hover);
 }
 
-cad-start .cad-start-link:focus-visible {
+cad-start .cad-start-link:focus-visible,
+cad-start .cad-start-download:focus-visible {
   outline: var(--space-2) solid var(--accent);
   outline-offset: var(--space-2);
 }

@@ -208,6 +208,7 @@ test("standalone Projects retains its Library and Workspace destinations without
     "@prism3d/projects/project-detail",
     "@prism3d/projects/my-designs",
     "@prism3d/projects/print-uploads",
+    "@prism3d/projects/choose-file",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
     "@prism3d/help/page",
