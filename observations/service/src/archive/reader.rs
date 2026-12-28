@@ -7,7 +7,8 @@ use prism3d_contracts::{
     host::identity_v1::{Action, Admission, Caller, Identity, IdentityError},
     observations::{
         archives_v1::{
-            ArchiveAccess, ArchiveReader, Gap, ReadError, RecordedSession, Request, Scope, Slice,
+            ArchiveAccess, ArchiveId, ArchiveReader, Gap, ReadError, RecordedSession, Request,
+            Scope, Slice,
         },
         measurements_v1::{ResourceOwner, TimeRange},
     },
@@ -33,6 +34,21 @@ struct Reader<'a> {
 }
 
 impl Archives<'_> {
+    /// Recover a candidate ID for trusted composition, not a publication
+    /// decision. The reader still checks the exact record and binding.
+    ///
+    /// # Errors
+    /// Refuses an unavailable journal or a session without an intent.
+    pub async fn reader_id(&self, session: Session) -> Result<ArchiveId, ReadError> {
+        self.owner
+            .store
+            .archive_id(session)
+            .await
+            .map_err(refusal)?
+            .map(Into::into)
+            .ok_or(ReadError::Missing)
+    }
+
     /// Bind a read-only view to a registered domain verifier and its Host
     /// caller audience. Give the app this port, not `Archives` itself.
     pub fn reader<'a>(

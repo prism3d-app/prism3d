@@ -176,10 +176,7 @@ async fn check_live_read(w: &Workshop, archives: &Archives<'_>, run: &Run, openi
 
 async fn enable(w: &Workshop, placement: &Placement, location: LocationId) {
     let identity = w.app.state.identity.as_ref();
-    let cookie = common::admin_cookie(&w.db.host_pool, common::test_provider().id).await;
-    let mut headers = HeaderMap::new();
-    headers.insert("cookie", cookie.parse().unwrap());
-    let (caller, _) = identity.verified_session(&headers).await.unwrap().unwrap();
+    let caller = admin(w).await;
     let assignment = placement.approve(identity, &caller, location).await;
     let view = wait(async || {
         let view = w.history.review(&w.editor, None).await.unwrap();
@@ -234,10 +231,7 @@ async fn only_a_qualified_live_print_publishes_and_reopens_after_graph_pruning()
         sealed.plan().expires_at,
         Some(run.terminal.ended_at + TimeDelta::days(7))
     );
-    archives.prepare(sealed.plan()).await.unwrap();
-    for chunk in sealed.chunks() {
-        archives.stage(chunk).await.unwrap();
-    }
+    stage(&archives, &sealed).await;
     let linked = archives.finalize(ARCHIVE).await.unwrap();
     let mut stored = Vec::new();
     for frame in linked.plan.frames {
@@ -245,5 +239,6 @@ async fn only_a_qualified_live_print_publishes_and_reopens_after_graph_pruning()
     }
     assert_eq!(stored, [opening, run.samples[0], run.samples[1]]);
     check_live_read(&w, &archives, &run, opening).await;
+    http::verified(&w, &placement, &run, opening).await;
     w.app.state.printer.sessions().stop(machine.into());
 }

@@ -30,6 +30,7 @@ pub(crate) async fn authorize(
                 | "/api/printer-models"
                 | "/api/printers/events"
                 | "/api/printers/{id}/history"
+                | "/api/printers/{id}/prints/{job}/archive"
                 | "/api/printers/prints"
                 | "/api/printers/{id}/prints/current"
                 | "/api/printers/{id}/prints/{job}"

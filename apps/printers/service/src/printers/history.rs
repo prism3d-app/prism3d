@@ -38,6 +38,7 @@ const MOST_POINTS: usize = 360;
 pub struct History {
     tracks: Arc<Mutex<HashMap<Uuid, Track>>>,
     observed: Option<Arc<Observed>>,
+    pub(super) archives: Option<Arc<crate::print_archives::Reopen>>,
 }
 
 #[derive(Default)]
