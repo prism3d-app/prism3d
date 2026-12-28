@@ -203,7 +203,7 @@ async fn schema_one_pins_only_unresolved_attempts_to_their_original_revision() {
 }
 
 impl Db {
-    async fn counts(&self) -> (i64, i64, i64, i64) {
+    pub(super) async fn counts(&self) -> (i64, i64, i64, i64) {
         let query = "SELECT
             (SELECT COUNT(*) FROM automation_revisions),
             (SELECT COUNT(*) FROM automation_receipts),

@@ -123,27 +123,27 @@ impl Automations {
             Ok((permission, lease, plan))
         })
         .await;
-        match result {
+        let failure = match result {
             Ok((_permission, lease, plan)) => {
-                if plan.changed {
-                    self.record(&mut row, lease, plan.evaluations).await?;
+                if !plan.changed {
+                    return Ok(row.state.status.deadline);
+                }
+                match self.record(&mut row, lease, plan.evaluations).await {
+                    Ok(()) => return Ok(row.state.status.deadline),
+                    Err(Error::Dependency(Problem::JournalFull)) => Problem::JournalFull,
+                    Err(error) => return Err(error),
                 }
             }
-            Err(error) => {
-                // Discard all provisional progress, including a timed-out
-                // page. Transient outages may resume at the same checkpoint.
-                let problem = match error {
-                    Error::Dependency(problem) => problem,
-                    Error::Forbidden => Problem::Revoked,
-                    Error::Conflict | Error::Invalid | Error::Limit => Problem::Gap,
-                    Error::Store => return Err(error),
-                };
-                row = self.load(id).await?;
-                if status.problem != Some(problem) {
-                    row.state.stop(problem);
-                    self.store.commit(&mut row, &[], Journal::None).await?;
-                }
-            }
+            Err(Error::Dependency(problem)) => problem,
+            Err(Error::Forbidden) => Problem::Revoked,
+            Err(Error::Conflict | Error::Invalid | Error::Limit) => Problem::Gap,
+            Err(Error::Store) => return Err(Error::Store),
+        };
+        // Discard provisional progress, including a last-slot race at commit.
+        row = self.load(id).await?;
+        if status.problem != Some(failure) {
+            row.state.stop(failure);
+            self.store.commit(&mut row, &[], Journal::None).await?;
         }
         Ok(row.state.status.deadline)
     }

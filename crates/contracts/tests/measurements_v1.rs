@@ -383,7 +383,12 @@ fn catch_up_delivers_late_inputs_by_commit_position_with_outage_distinct_from_ze
 
 #[test]
 fn an_empty_page_is_healthy_only_at_the_tail_and_does_not_move_the_cursor() {
-    let empty = ReplayPage::checked(scope(), window(), Some(cursor(2)), limit(1), vec![]).unwrap();
+    let pruned = ReplayWindow {
+        floor: 1,
+        ..window()
+    };
+    let empty = ReplayPage::checked(scope(), pruned, Some(cursor(2)), limit(1), vec![]).unwrap();
+    assert_eq!(empty.floor(), 1);
     assert_eq!(empty.inputs(), &[]);
     assert_eq!(empty.next(), cursor(2));
     assert!(!empty.more());

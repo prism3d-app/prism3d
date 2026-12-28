@@ -221,6 +221,7 @@ pub(super) async fn copy(site: &Workshop, bytes: Vec<u8>) -> Db {
     load!("automation_revisions");
     load!("automation_receipts");
     load!("automation_actions");
+    load!("automation_retired");
     assert!(tables.is_empty());
     tx.commit().await.unwrap();
     Db::Postgres(db)

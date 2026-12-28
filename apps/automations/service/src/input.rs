@@ -50,6 +50,7 @@ pub(crate) struct Page {
     pub next: Checkpoint,
     pub facts: Vec<Fact>,
     pub more: bool,
+    floor: u64,
 }
 
 fn measurement(status: Status, source: &Measurements, key: BindingKey) -> Result<Stream, Error> {
@@ -86,12 +87,12 @@ fn measurement(status: Status, source: &Measurements, key: BindingKey) -> Result
 impl Checkpoint {
     // Replay at most one complete page for a new, disposable simulation.
     // Never use this boundary for enablement or worker recovery.
-    pub(crate) fn preview_start(mut self) -> Self {
+    fn preview_start(mut self, floor: u64) -> Self {
         let count = match self.stream {
             Stream::Records(_) => 1,
             Stream::Measurements { .. } => u64::from(PAGE.get()),
         };
-        self.position.0 = self.position.0.saturating_sub(count);
+        self.position.0 = self.position.0.saturating_sub(count).max(floor);
         self
     }
 
@@ -119,14 +120,30 @@ impl Inputs {
         &self,
         status: Status,
     ) -> Result<(Checkpoint, Option<Checkpoint>), Error> {
+        let (tail, condition) = self.boundaries(status).await?;
+        Ok((tail.next, condition))
+    }
+
+    pub(crate) async fn preview(
+        &self,
+        status: Status,
+    ) -> Result<(Checkpoint, Option<Checkpoint>), Error> {
+        let (tail, condition) = self.boundaries(status).await?;
+        Ok((tail.next.preview_start(tail.floor), condition))
+    }
+
+    async fn boundaries(&self, status: Status) -> Result<(Page, Option<Checkpoint>), Error> {
         // Even an empty registration must verify its recovery grants.
         let trigger = self.trigger.boundary(status)?;
-        self.trigger.page(status, trigger).await?;
+        let tail = self.trigger.page(status, trigger).await?;
+        if tail.next != trigger || tail.more {
+            return Err(Problem::Gap.into());
+        }
         let condition = self.condition_boundary(status)?;
         if let (Some(source), Some(end)) = (&self.condition, condition) {
             source.replay(end).await?;
         }
-        Ok((trigger, condition))
+        Ok((tail, condition))
     }
 
     pub(crate) fn verify_condition(
@@ -183,6 +200,7 @@ impl Input {
                     next: after,
                     facts,
                     more: false,
+                    floor: 0,
                 })
             }
             Self::Measurements(source) => source.replay(after).await,
@@ -266,6 +284,7 @@ impl Measurements {
             next: after,
             facts,
             more: page.more(),
+            floor: page.floor(),
         })
     }
 }

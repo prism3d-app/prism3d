@@ -36,6 +36,12 @@ use store::{Journal, Row, Store};
 // Bound the whole authorization/read phase, not each individual check.
 const READ_LIMIT: Duration = Duration::from_secs(5);
 
+#[derive(Clone, Copy)]
+enum Purpose {
+    Inspect,
+    Edit,
+}
+
 // Preparation can time out; a dispatched commit cannot. Carry its leases
 // across the deadline boundary so edits and revocations stay ordered.
 struct Prepared {
@@ -151,28 +157,44 @@ impl Automations {
         Ok((permission, admin))
     }
 
+    fn permit(&self, purpose: Purpose) -> Result<Custody, Error> {
+        match purpose {
+            Purpose::Inspect => self.custody(),
+            Purpose::Edit => self.live_custody(),
+        }
+    }
+
+    async fn edit_fence(
+        &self,
+        caller: &Caller,
+        id: RuleId,
+        purpose: Purpose,
+    ) -> Result<OwnedMutexGuard<()>, Error> {
+        // Admit before looking up the rule. Never wait for the per-rule
+        // fence while retaining a peer permission lock; worker order is
+        // rule first, then Host and the resource owner.
+        drop(self.admin(caller).await?);
+        {
+            let _custody = self.permit(purpose)?;
+            self.load(id).await?;
+        }
+        Ok(self.fence(id).await)
+    }
+
     async fn prepare(
         &self,
         caller: &Caller,
         id: RuleId,
         expected: Option<Revision>,
         rule: Rule,
+        purpose: Purpose,
     ) -> Result<Prepared, Error> {
-        // Admit before looking up the rule. Never wait for the per-rule
-        // fence while retaining a peer permission lock; worker order is
-        // rule first, then Host and the resource owner.
-        let guard = if expected.is_some() {
-            drop(self.admin(caller).await?);
-            {
-                let _custody = self.live_custody()?;
-                self.load(id).await?;
-            }
-            Some(self.fence(id).await)
-        } else {
-            None
+        let guard = match expected {
+            Some(_) => Some(self.edit_fence(caller, id, purpose).await?),
+            None => None,
         };
         let (permission, admin) = self.admin(caller).await?;
-        let custody = self.live_custody()?;
+        let custody = self.permit(purpose)?;
         evaluate::validate(rule)?;
         let old = self.store.get(id).await?;
         if old.as_ref().map(|row| row.state.status.revision) != expected {
@@ -183,6 +205,8 @@ impl Automations {
                 return Err(Error::Conflict);
             }
             admin.visible(row.state.status.rule).await?;
+        } else {
+            self.store.check_new(id).await?;
         }
         admin.visible(rule).await?;
         let status = Status {
@@ -281,7 +305,7 @@ impl Rules for Automations {
         rule: Rule,
     ) -> Operation<'a, Status> {
         Box::pin(async move {
-            let mut edit = bounded(self.prepare(caller, id, expected, rule)).await?;
+            let mut edit = bounded(self.prepare(caller, id, expected, rule, Purpose::Edit)).await?;
             self.store
                 .commit(&mut edit.row, &[], Journal::Revision(expected))
                 .await?;

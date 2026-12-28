@@ -103,6 +103,7 @@ pub struct ReplayPage {
     inputs: Vec<CommittedInput>,
     next: Cursor,
     more: bool,
+    floor: u64,
 }
 
 impl ReplayPage {
@@ -142,6 +143,7 @@ impl ReplayPage {
                 position: start + count,
             },
             more: start + count < window.tail,
+            floor: window.floor,
         })
     }
 
@@ -161,6 +163,13 @@ impl ReplayPage {
     #[must_use]
     pub fn more(&self) -> bool {
         self.more
+    }
+
+    /// Greatest pruned position in the authorized snapshot. Only a new
+    /// reader may choose its starting point; expired cursors still fail.
+    #[must_use]
+    pub fn floor(&self) -> u64 {
+        self.floor
     }
 }
 

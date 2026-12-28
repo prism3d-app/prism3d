@@ -15,6 +15,7 @@ use crate::evaluate::State;
 // Bound a complete workshop sweep and the corresponding local lock registry.
 const MAX_RULES: i64 = 64;
 const RULES: &str = "automation_rules";
+const RETIRED: &str = "automation_retired";
 const REVISIONS: &str = "automation_revisions";
 const RECEIPTS: &str = "automation_receipts";
 const ACTIONS: &str = "automation_actions";
@@ -105,6 +106,19 @@ pub(crate) enum Journal {
 }
 
 impl Store {
+    // A retired UUID cannot be used for a simulation either: the producer
+    // might still grant an exact-id detector read to the old automation.
+    pub async fn check_new(&self, id: RuleId) -> Result<(), Failure> {
+        let found: Option<(Uuid,)> = backend!(&self.pool, |db, dialect| {
+            let mut conn = db.acquire().await?;
+            fetch!(conn, dialect, retired(id), fetch_optional)
+        });
+        if found.is_some() {
+            return Err(Error::Conflict.into());
+        }
+        Ok(())
+    }
+
     pub async fn list(&self) -> Result<Vec<Row>, Failure> {
         let records: Vec<(Uuid, Uuid, String)> = backend!(&self.pool, |db, dialect| {
             let mut tx = db.begin_with(self.pool.reader()).await?;
@@ -209,12 +223,7 @@ impl Store {
                 if size >= MAX_RULES {
                     return Err(Error::Limit.into());
                 }
-                let insert = Query::insert()
-                    .into_table(RULES)
-                    .columns(["id", "token", "document"])
-                    .values_panic([status.id.0.into(), token.into(), document.into()])
-                    .on_conflict(OnConflict::column("id").do_nothing().to_owned())
-                    .take();
+                let insert = create(status.id, token, document);
                 ensure_updated(execute!(tx, dialect, insert))?;
             }
             for record in journal {
@@ -246,6 +255,32 @@ impl Pool {
             }
         }
     }
+}
+
+fn retired(id: RuleId) -> sea_query::SelectStatement {
+    Query::select()
+        .column("id")
+        .from(RETIRED)
+        .and_where(Expr::col("id").eq(id.0))
+        .take()
+}
+
+fn create(id: RuleId, token: Uuid, document: String) -> sea_query::InsertStatement {
+    // Recheck under the same writer lock as deletion. A concurrent
+    // create/delete between admission and commit must not reopen this ID.
+    let values = Query::select()
+        .expr(Expr::val(id.0))
+        .expr(Expr::val(token))
+        .expr(Expr::val(document))
+        .and_where(Expr::exists(retired(id)).not())
+        .take();
+    Query::insert()
+        .into_table(RULES)
+        .columns(["id", "token", "document"])
+        .select_from(values)
+        .expect("one value per automation column")
+        .on_conflict(OnConflict::column("id").do_nothing().to_owned())
+        .take()
 }
 
 fn ensure_updated(count: u64) -> Result<(), Error> {

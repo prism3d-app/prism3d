@@ -312,8 +312,12 @@ Schema 2 pins each uncertain attempt to the revision that created it,
 including markers written before migration. Reclamation runs in the same
 transaction as the relevant change, under the same progress token.
 
-- Keep up to 64 unresolved attempts **per rule**, across edits. An attempt
-  needs a free slot before it can send. Keep settled actions while their
+- Keep up to 64 unresolved attempts **per rule**, across edits. The workshop
+  also has 4,096 slots (the original 64 rules × 64 attempts), including
+  private markers for deleted automations. Reserve under the journal's
+  writer lock before sending. If two rules compete for the last slot,
+  the loser rolls back its progress and stops with `JournalFull`. Never
+  evict an uncertain attempt to free space. Keep settled actions while their
   runs remain visible. Saving a revision also removes settled actions
   outside this window from older databases, even on disable. Retain the
   new revision and those needed by visible runs or unresolved attempts.
@@ -417,16 +421,22 @@ An omitted domain is absent, not an offline device. Mark unavailable
 choices explicitly. Retain resource edit exclusion in `Admin::visible`
 through commit and disclosure. A catalog entry is never proof of access.
 
-- `List` returns editable entries and choices. `History` independently
+- `List` returns editable entries and choices. A denied reference hides
+  that automation, not the rest of the workshop. Host admission, catalog
+  failure and outages are not per-resource filters. `History` independently
   rechecks both current and historical references and returns at most 64
   recent explanations across the workshop. A restricted explanation
   carries no name, time, result or payload. A denied Admin sees no list.
 - `Validate`, `Preview` and `Save` repeat the same checks on a disabled
-  draft. Keep its ID stable across these operations. Validation does not
+  draft. Keep its ID stable across these operations. `Validate` and
+  `Preview` can inspect an admitted recovery mount without authorizing a
+  write or starting the worker. Validation does not
   imply live capture. Preview uses the backend evaluator on the latest
   committed event or up to one page of registered observations, without
-  changing any stored checkpoint, deadline, receipt or decision. It cannot
-  infer continuity before the page. A reading-dependent draft with valid
+  changing any stored checkpoint, deadline, receipt or decision. Only the
+  disposable cursor starts no earlier than the verified retention floor;
+  an expired worker cursor still fails. Preview cannot infer continuity
+  before the page. A reading-dependent draft with valid
   references but missing live input returns `PreviewUnavailable`, not
   a predicted skip. An absent sample at the trigger time after successful
   admission is a separate, evaluated result.
@@ -440,7 +450,11 @@ through commit and disclosure. A catalog entry is never proof of access.
   token-checked commit. Only unresolved private actions can pin a disabled
   parent and their original revisions. That parent has no name or history,
   does not occupy an active slot and cannot be edited, inspected or run.
-  Settling the final receipt reclaims it without sending.
+  Settling the final receipt reclaims it without sending. A separate
+  UUID-only retirement ledger survives snapshot recovery. It keeps no name,
+  configuration, history or evidence. Reject the retired ID on preview and
+  creation, including a direct `Rules::save`, even if a producer still has
+  a detector registration for that ID.
 
 Run `bun run --cwd apps/automations/web build`, then
 `(cd e2e && PRISM3D_BROWSER_APP=automations bunx playwright test -c apps.config.ts)`

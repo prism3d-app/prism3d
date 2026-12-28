@@ -101,16 +101,25 @@ function picker(choices: Choices, editor: Editor, stage: Picker, update: Update)
   );
 }
 
-function numberField(label: string, value: number, set: (value: number) => void) {
+function numberField(label: string, value: number, set: (value: number) => void, humidity = false) {
   return html`<label class="text-field">${label}
-    <input type="number" .step=${"any"} required .value=${Number.isFinite(value) ? String(value) : ""}
+    <input type="number" .step=${"any"} required min=${humidity ? 0 : nothing} max=${humidity ? 100 : nothing}
+      .value=${Number.isFinite(value) ? String(value) : ""}
       @input=${(event: InputEvent) => {
         if (event.target instanceof HTMLInputElement) set(event.target.valueAsNumber);
-      }} /></label>`;
+      }} /></label>${humidity && !inRange(value) ? html`<p role="alert" data-error="HumidityRange">Enter a humidity from 0 to 100%.</p>` : nothing}`;
 }
 
 function thresholdField(reading: Reading, above: number, set: (value: number) => void) {
-  return numberField(`Above (${units[reading.metric]})`, above, set);
+  return numberField(`Above (${units[reading.metric]})`, above, set, reading.metric === "HumidityPercent");
+}
+
+function inRange(percent: number) {
+  return percent >= 0 && percent <= 100;
+}
+
+function validAbove(reading: Reading, above: number) {
+  return Number.isFinite(above) && (reading.metric !== "HumidityPercent" || inRange(above));
 }
 
 const outcomes: JobResult[] = ["Finished", "Stopped", "Failed"];
@@ -132,28 +141,35 @@ function triggerFields(trigger: Rule["trigger"], change: (next: Rule["trigger"])
     change({ Reading: { ...reading, threshold: { ...threshold, above } } }),
   )}
     ${numberField("For at least (minutes)", (secs + nanos / 1e9) / 60, (minutes) =>
-      change({ Reading: { ...reading, threshold: { ...threshold, sustained: { secs: minutes * 60, nanos: 0 } } } }),
+      change({ Reading: { ...reading, threshold: { ...threshold, sustained: duration(minutes) } } }),
     )}`;
 }
 
-function validDuration(seconds: number) {
-  // Match the owner's one-day maximum sustained interval.
-  const maxSeconds = 24 * 60 * 60;
-  return Number.isInteger(seconds) && seconds >= 0 && seconds <= maxSeconds;
+function duration(minutes: number) {
+  // The owner's one-day maximum fits exactly in safe integer nanoseconds.
+  const total = Math.round(minutes * 60 * 1e9);
+  return { secs: Math.floor(total / 1e9), nanos: total % 1e9 };
+}
+
+function validDuration({ secs, nanos }: ReturnType<typeof duration>) {
+  const total = secs * 1e9 + nanos;
+  return Number.isSafeInteger(total) && total >= 0 && total <= 24 * 60 * 60 * 1e9;
 }
 
 function valid(editor: Editor) {
   if (!editor.name.trim() || !editor.notify) return false;
   const { trigger, condition } = editor;
-  if (condition && !Number.isFinite(condition.above)) return false;
+  if (condition && !validAbove(condition, condition.above)) return false;
   if (!("Reading" in trigger)) return true;
   if (condition?.binding === trigger.Reading.binding) return false;
-  const threshold = trigger.Reading.threshold;
-  return !threshold || validThreshold(threshold);
+  return validThreshold(trigger.Reading);
 }
 
-function validThreshold(threshold: { above: number; sustained: { secs: number } }) {
-  return Number.isFinite(threshold.above) && validDuration(threshold.sustained.secs);
+function validThreshold(
+  reading: Reading & { threshold: { above: number; sustained: ReturnType<typeof duration> } | null },
+) {
+  const { threshold } = reading;
+  return !threshold || (validAbove(reading, threshold.above) && validDuration(threshold.sustained));
 }
 
 function notifyLabel(choices: Choices, notify: Editor["notify"]) {

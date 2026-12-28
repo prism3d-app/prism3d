@@ -183,6 +183,44 @@ test("a sustained meter reading is independent of drying and cannot test its own
   await find("New automation");
 });
 
+for (const [minutes, secs, nanos] of [
+  [2.05, 123, 0],
+  [0.125, 7, 500000000],
+] as const) {
+  test(`${minutes} minutes is a normalized duration at validation`, async () => {
+    const api = fakeApi({ [route]: { body: empty } });
+    open();
+    await click("New automation");
+    await click(/Bench meter/);
+    await click(/Notify/);
+    await click(/Workshop alerts/);
+    input("For at least (minutes)", String(minutes));
+    expect((await find("Review automation")).disabled).toBe(false);
+    await click("Review automation");
+    await validate(api);
+    expect(api.sent("POST", path).at(-1)?.body).toMatchObject({
+      Validate: { rule: { trigger: { Reading: { threshold: { sustained: { secs, nanos } } } } } },
+    });
+  });
+}
+
+test("humidity accepts only 0 to 100 inclusive, without restricting other metrics", async () => {
+  fakeApi({ [route]: { body: populated } });
+  open();
+  await click(/Drying complete/);
+  await click("Edit");
+  const field = screen.getByRole<HTMLInputElement>("spinbutton");
+  expect([field.min, field.max]).toEqual(["0", "100"]);
+  for (const value of [-1, 0, 100, 101]) {
+    input("Above (%)", String(value));
+    expect((await find("Review changes")).disabled).toBe(value < 0 || value > 100);
+  }
+  await click(/Condition/);
+  await click(/Bench meter/);
+  input("Above (W)", "-5");
+  expect((await find("Review changes")).disabled).toBe(false);
+});
+
 test("a job trigger supplies the selected machine and outcome, not browser evidence", async () => {
   const api = fakeApi({ [route]: { body: populated } });
   open();

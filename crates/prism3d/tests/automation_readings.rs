@@ -147,11 +147,23 @@ async fn a_stalled_send_fences_its_binding_and_policy_but_not_unrelated_publicat
     let detach = w.detach();
     tokio::pin!(detach);
     contention::during_send(&w, detach.as_mut()).await;
+    // A notification alone can race a ready settlement. Hold the actual
+    // Automations writer until the send has returned and both leases are
+    // observably still held by the blocked commit.
+    let writer = w.block_settlement().await;
     w.mail.resume.notify_one();
     tokio::select! {
         result = &mut send => panic!("skipped settlement: {result:?}"),
         () = w.mail.returned.notified() => (),
     }
+    assert!(futures::poll!(&mut send).is_pending());
+    assert!(futures::poll!(&mut detach).is_pending());
+    std::future::poll_fn(|cx| {
+        contention::during_settlement(&w, cx);
+        std::task::Poll::Ready(())
+    })
+    .await;
+    writer.release().await;
     let result = std::future::poll_fn(|cx| {
         contention::during_settlement(&w, cx);
         assert!(detach.as_mut().poll(cx).is_pending());

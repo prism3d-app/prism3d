@@ -11,7 +11,7 @@ use prism3d_contracts::{
 };
 use prism3d_http::{ApiError, ApiResult, unread_body};
 
-use crate::{Automations, Prepared, bounded, store::Journal};
+use crate::{Automations, Prepared, Purpose, bounded, store::Journal};
 
 // Bound the workshop-wide history to one page, not one page per rule.
 const RECENT: usize = 64;
@@ -116,13 +116,13 @@ impl Automations {
             Request::List => bounded(self.entries(caller, catalog)).await,
             Request::History => bounded(self.recent(caller)).await,
             Request::Validate(draft) => {
-                bounded(self.draft(caller, catalog, draft)).await?;
+                bounded(self.draft(caller, catalog, draft, Purpose::Inspect)).await?;
                 Ok(Reply::Valid)
             }
             Request::Preview(draft) => bounded(self.simulate(caller, catalog, draft)).await,
             Request::Save(draft) => {
                 let expected = draft.expected;
-                let edit = bounded(self.draft(caller, catalog, draft)).await?;
+                let edit = bounded(self.draft(caller, catalog, draft, Purpose::Edit)).await?;
                 self.commit_edit(edit, expected).await
             }
             Request::SetMode { id, expected, mode } => {
@@ -163,7 +163,11 @@ impl Automations {
                     name: row.state.name,
                     status,
                 }),
-                Err(Error::Dependency(Problem::Missing)) => continue,
+                // Host admission and catalog discovery already succeeded.
+                // Hide denied references without losing unrelated controls.
+                Err(Error::Forbidden | Error::Dependency(Problem::Missing | Problem::Revoked)) => {
+                    continue;
+                }
                 Err(error) => return Err(error),
             }
         }
@@ -224,7 +228,9 @@ impl Automations {
             mode,
             ..status.rule
         };
-        let edit = self.prepare(caller, id, Some(expected), rule).await?;
+        let edit = self
+            .prepare(caller, id, Some(expected), rule, Purpose::Edit)
+            .await?;
         if mode == Mode::Enabled {
             installed(&catalog.choices(&edit._permission).await?, rule)?;
         }
@@ -236,6 +242,7 @@ impl Automations {
         caller: &Caller,
         catalog: &dyn Catalog,
         draft: Draft,
+        purpose: Purpose,
     ) -> Result<Prepared, Error> {
         // Admit the caller before reporting validation errors. A submitted
         // mode must never cause live enablement checks during a disabled save.
@@ -244,7 +251,7 @@ impl Automations {
             ..draft.rule
         };
         let mut edit = self
-            .prepare(caller, draft.id, draft.expected, disabled)
+            .prepare(caller, draft.id, draft.expected, disabled, purpose)
             .await?;
         draft.validate()?;
         installed(&catalog.choices(&edit._permission).await?, draft.rule)?;
@@ -258,7 +265,7 @@ impl Automations {
         catalog: &dyn Catalog,
         draft: Draft,
     ) -> Result<Reply, Error> {
-        let mut edit = self.draft(caller, catalog, draft).await?;
+        let mut edit = self.draft(caller, catalog, draft, Purpose::Inspect).await?;
         let state = &mut edit.row.state;
         state.status.rule.mode = Mode::Enabled;
         let status = state.status;
@@ -272,10 +279,10 @@ impl Automations {
             }
             result => result?,
         };
-        let (trigger, condition) = inputs.enable(status).await?;
+        let (trigger, condition) = inputs.preview(status).await?;
         // Simulate a fresh rule over the last verified page. Never rewind
         // a persisted revision or infer sustained time before this page.
-        state.checkpoint = Some(trigger.preview_start());
+        state.checkpoint = Some(trigger);
         state.condition = condition;
         state.enabled_at = chrono::DateTime::<chrono::Utc>::MIN_UTC;
         Ok(Reply::Preview(

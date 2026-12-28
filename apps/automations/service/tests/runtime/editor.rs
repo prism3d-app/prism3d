@@ -6,6 +6,9 @@ use prism3d_contracts::automations_v1::editor::{
 };
 use serde_json::{Value, json};
 
+#[path = "capacity.rs"]
+mod capacity;
+
 struct Installed;
 
 fn choice<T>(value: T, label: &str) -> Choice<T> {
@@ -243,13 +246,11 @@ async fn uncertain_delete_pins_only_private_reconciliation_and_settlement_does_n
         site.job(event(31, Evidence::Job(Outcome::Finished)));
         owner.reconcile().await.unwrap();
         assert_eq!(site.mails(), delivery);
-        // The pinned FK parent was reclaimed along with the final receipt.
-        let new = owner
-            .save(admin, FIRST, None, draft(rule(JOB)).rule)
-            .await
-            .unwrap();
-        assert_ne!(active.revision, new.revision);
-        assert_eq!(owner.history(admin, FIRST).await.unwrap(), []);
+        assert_eq!(site.db.counts().await, (0, 0, 0, 0));
+        assert_eq!(
+            owner.save(admin, FIRST, None, rule(JOB)).await,
+            Err(Error::Conflict)
+        );
     }
 }
 
@@ -382,7 +383,16 @@ async fn disabling_and_renaming_keep_history_even_if_an_unrelated_rule_is_hidden
     let runs = owner.history(admin, FIRST).await.unwrap();
     assert_eq!(runs.len(), 1);
     site.data().policy.write().await.hidden = Some(DRYING);
-    request(&owner, admin, Request::List, StatusCode::FORBIDDEN).await;
+    let visible = request(&owner, admin, Request::List, StatusCode::OK).await;
+    assert_eq!(
+        visible["List"]["rules"],
+        json!([{"name":"","status": active}])
+    );
+    let history = request(&owner, admin, Request::History, StatusCode::OK).await;
+    assert_eq!(
+        history["History"][0]["Visible"]["run"]["revision"],
+        json!(active.revision)
+    );
     let disable = Request::SetMode {
         id: FIRST,
         expected: active.revision,
@@ -405,4 +415,120 @@ async fn disabling_and_renaming_keep_history_even_if_an_unrelated_rule_is_hidden
     let list = request(&owner, admin, Request::List, StatusCode::OK).await;
     assert_eq!(list["List"]["rules"][0]["name"], "Renamed");
     assert_eq!(owner.history(admin, FIRST).await.unwrap(), runs);
+}
+
+#[tokio::test]
+async fn recovery_admits_read_only_drafts_but_not_writes_or_execution() {
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        let admin = &site.admin;
+        let saved = owner.save(admin, FIRST, None, rule(JOB)).await.unwrap();
+        let value = || Draft {
+            expected: Some(saved.revision),
+            ..draft(saved.rule)
+        };
+        site.job(event(89, Evidence::Job(Outcome::Finished)));
+        site.data().deployment.write().await.1 = Admission::Recovery;
+        assert_eq!(
+            request(&owner, admin, Request::Validate(value()), StatusCode::OK).await,
+            "Valid"
+        );
+        let result = request(&owner, admin, Request::Preview(value()), StatusCode::OK).await;
+        assert_eq!(result["Preview"][0]["decision"], "Notify");
+        for action in [
+            Request::Save(value()),
+            Request::Delete {
+                id: FIRST,
+                expected: saved.revision,
+            },
+            Request::SetMode {
+                id: FIRST,
+                expected: saved.revision,
+                mode: Mode::Disabled,
+            },
+        ] {
+            let blocked = request(&owner, admin, action, StatusCode::UNPROCESSABLE_ENTITY).await;
+            assert_eq!(blocked["code"], "Gap");
+        }
+        assert_eq!(owner.reconcile().await, Err(Problem::Gap.into()));
+        assert_eq!(owner.list(admin).await.unwrap(), [saved]);
+        assert_eq!(owner.history(admin, FIRST).await.unwrap(), []);
+        assert_eq!(site.mails(), []);
+    }
+}
+
+#[tokio::test]
+async fn a_retired_detector_id_cannot_be_reused_even_after_snapshot_restore() {
+    for site in Workshop::both().await {
+        let owner = site.open().await;
+        let admin = &site.admin;
+        let reading = rule(readings::watts(0));
+        let saved = owner.save(admin, FIRST, None, reading).await.unwrap();
+        let delete = Request::Delete {
+            id: FIRST,
+            expected: saved.revision,
+        };
+        assert_eq!(
+            request(&owner, admin, delete, StatusCode::OK).await,
+            "Changed"
+        );
+        assert_eq!(site.db.counts().await, (0, 0, 0, 0));
+        let image = images::image(&site, &owner, 950).await;
+        drop(owner);
+        let copy = images::copy(&site, image).await;
+        *site.data().deployment.write().await = (recovered(), Admission::Live);
+        let restored = copy.open(&site.host, recovered()).await.unwrap();
+        assert_eq!(
+            restored.save(admin, FIRST, None, reading).await,
+            Err(Error::Conflict)
+        );
+        for action in [
+            Request::Preview(draft(reading)),
+            Request::Save(draft(reading)),
+        ] {
+            let refusal = request(&restored, admin, action, StatusCode::CONFLICT).await;
+            assert_eq!(refusal["code"], "Conflict");
+        }
+        assert_eq!(restored.list(admin).await.unwrap(), []);
+        assert_eq!(restored.history(admin, FIRST).await, Err(Error::Conflict));
+    }
+}
+
+#[tokio::test]
+async fn a_fresh_preview_uses_the_retained_suffix_but_a_worker_cannot_skip_an_expired_cursor() {
+    use sqlx::ConnectOptions;
+    let site = Workshop::new(false).await;
+    let owner = site.open().await;
+    let admin = &site.admin;
+    let reading = rule(readings::watts(1));
+    let saved = owner.save(admin, FIRST, None, reading).await.unwrap();
+    for second in 1..=6 {
+        site.sample(second, Some(60.)).await;
+    }
+    let mut conn = sqlx::sqlite::SqliteConnectOptions::new()
+        .filename(site.root.path().join("observations.db"))
+        .connect()
+        .await
+        .unwrap();
+    sqlx::query("UPDATE observation_series SET replay_floor=4 WHERE tail=6")
+        .execute(&mut conn)
+        .await
+        .unwrap();
+    let action = Request::Preview(Draft {
+        expected: Some(saved.revision),
+        ..draft(reading)
+    });
+    let result = request(&owner, admin, action, StatusCode::OK).await;
+    let page: Vec<Evaluation> = serde_json::from_value(result["Preview"].clone()).unwrap();
+    assert_eq!(page.len(), 2);
+    assert_eq!(page[0].fact.at, at(5));
+    assert_eq!(page[1].since, Some(at(5)));
+    assert_eq!(page[1].decision, Decision::Notify);
+    assert_eq!(owner.preview(admin, FIRST).await, Err(Problem::Gap.into()));
+    owner.reconcile().await.unwrap();
+    assert_eq!(
+        owner.list(admin).await.unwrap()[0].problem,
+        Some(Problem::Gap)
+    );
+    assert_eq!(site.mails(), []);
 }
