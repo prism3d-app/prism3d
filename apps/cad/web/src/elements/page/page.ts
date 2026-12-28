@@ -2,25 +2,16 @@ import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shar
 import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import { EMPTY_DESIGN } from "../../design/design";
-import { type Draft, discardDraft, readDraft } from "../../drafts/drafts";
+import { type Draft, discardDraft } from "../../drafts/drafts";
 import { OpenDesign } from "../../open/open-design";
-import type { Origin } from "../../open/origin";
-import {
-  type FileStatus,
-  nameOf,
-  profileOf,
-  readSaved,
-  type SavedDesign,
-  whileSameAccess,
-} from "../../open/saved-design";
+import { fromBrowser, fromDevice, fromLibrary, type Opening } from "../../open/opening";
+import { type FileStatus, nameOf, profileOf, type SavedDesign, whileSameAccess } from "../../open/saved-design";
 import { settled } from "../../open/settled";
-import { Confirm, closing, discarding } from "./confirm";
+import { Confirm, closing, discarding, resuming } from "./confirm";
+import { type Changes, changesTo, interrupted } from "./resume";
 import { SaveDialog } from "./save-dialog";
 import { ScreenSize } from "./screen-size";
 import "./page.css";
-
-/** A file and where it is from, or why there is none. */
-type Read = (Origin & { readonly file: Blob }) | NonNullable<FileStatus["reason"]>;
 
 /** An unsaved design already has the name of a design, and any other file ends in `.cad`. */
 const titleOf = ({ name, isDraft }: FileStatus) => (isDraft ? name : nameOf(name));
@@ -101,33 +92,30 @@ export class CadPage extends LitElement {
 
   #startBlank = () => this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, { profile: this.#profile }));
 
-  #openFile = ({ detail: file }: CustomEvent<File>) => {
-    const { name } = file;
-    return this.#open({ name }, async () => ({ file, profile: this.#profile }));
+  #openFile = ({ detail: file }: CustomEvent<File>) => this.#open(fromDevice(file, this.#profile));
+
+  #openDraft = ({ detail: draft }: CustomEvent<Draft>) => this.#open(fromBrowser(draft));
+
+  #openSaved = async ({ detail: saved }: CustomEvent<SavedDesign>) => {
+    const open = () => void this.#open(fromLibrary(this.#runtime, saved, this.#profile));
+    const isAllowed = whileSameAccess(this.#runtime);
+    const changes = await changesTo(this.#runtime, saved);
+    if (!isAllowed()) return;
+    if (changes) this.#offer(changes, open);
+    else open();
   };
 
-  #openSaved = ({ detail: saved }: CustomEvent<SavedDesign>) =>
-    this.#open({ name: saved.fileName, saved }, async () => {
-      const file = await readSaved(this.#runtime, saved);
-      return typeof file === "string" ? file : { file, saved };
-    });
+  /** Goes on with changes that this browser kept, unless the person would rather not. */
+  #offer(changes: Changes, decline?: () => void) {
+    if (!this.isConnected || this.#design) return;
+    this.#confirm.ask(resuming(changes, changes.saved), () => void this.#open(fromBrowser(changes)), decline);
+  }
 
-  #openDraft = ({ detail: { id, name, profile } }: CustomEvent<Draft>) =>
-    this.#open({ name, isDraft: true }, async () => {
-      try {
-        const found = await readDraft(id, profile);
-        return found ? { ...found, profile } : "discarded";
-      } catch (error) {
-        console.error(error);
-        return "failed";
-      }
-    });
-
-  #discard = ({ detail: { id, name } }: CustomEvent<Draft>) =>
-    this.#confirm.ask(discarding(name), () => void discardDraft(id).catch((error) => console.error(error)));
+  #discard = ({ detail: draft }: CustomEvent<Draft>) =>
+    this.#confirm.ask(discarding(draft), () => void discardDraft(draft.id).catch((error) => console.error(error)));
 
   /** Goes on when the page is left, as a design that is open does. */
-  async #open(status: FileStatus, read: () => Promise<Read>) {
+  async #open({ status, read }: Opening) {
     const screen = this.#screen;
     const tell = (status: FileStatus | undefined) => screen && Object.assign(screen, { status });
     const isAllowed = whileSameAccess(this.#runtime);
@@ -194,7 +182,13 @@ export class CadPage extends LitElement {
     await this.updateComplete;
     if (hadFocus) await this.#focusHeading();
     this.#resumeSaving();
+    if (screen && !this.#design) await this.#offerInterrupted(screen);
   };
+
+  async #offerInterrupted(start: HTMLElement) {
+    const changes = await interrupted(this.#runtime);
+    if (changes && this.#screen === start) this.#offer(changes);
+  }
 
   /** What the screen needs. */
   #given() {

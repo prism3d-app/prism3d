@@ -150,7 +150,23 @@ test("a design from Library shows its project and revision, and is not saved onc
   expect(view.getByText("Weather station / Revision 3")).toBeTruthy();
   expect(view.getByRole("status").textContent).toBe("Saved to Library");
   await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
-  await waitFor(() => expect(view.getByRole("status").textContent).toBe("Not saved yet"));
+  await waitFor(() => expect(view.getByRole("status").textContent).toBe("Unsaved changes"));
+});
+
+test("Save revision waits for a change, and a branch says where it is from", async () => {
+  freshStorage();
+  const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r3", fileName: "Bracket.cad" };
+  const { opened, editor, view } = await edit(slotted, withEngine, { ...saved, revision: 3 }, "maker");
+  editor.canSave = true;
+  await editor.updateComplete;
+  const save = () => view.getByRole("button", { name: "Save revision" });
+  expect(save().hasAttribute("disabled")).toBe(true);
+  await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
+  await waitFor(() => expect(save().hasAttribute("disabled")).toBe(false));
+  opened.setSaved({ ...saved, revision: 5, branchedFrom: 3 }, (await opened.pack()) ?? new Blob());
+  await waitFor(() => expect(view.getByRole("status").textContent).toBe("Branch saved"));
+  expect(view.getByText("Weather station / Revision 5 · Branched from revision 3")).toBeTruthy();
+  expect(save().hasAttribute("disabled")).toBe(true);
 });
 
 test("Save is there for a design that is not in Library, when there is a Library to save to", async () => {

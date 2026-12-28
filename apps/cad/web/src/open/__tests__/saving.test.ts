@@ -79,6 +79,7 @@ test("what changed after it was packed is still not saved, and stays in the brow
   const [draft] = await listDrafts("maker");
   const found = draft && (await readDraft(draft.id, "maker"));
   expect(await contents(found?.file ?? new Blob())).toMatchObject({ value: "20 mm" });
+  expect(draft?.saved).toEqual(revision);
 });
 
 test("a change that comes while the browser lets go of the design is kept", async () => {
@@ -163,4 +164,22 @@ test("only what was started here is the person's own, also when it goes on later
     true,
   ]);
   expect(fromLibrary.design.isSaved).toBe(true);
+});
+
+test("changes to a design from Library are kept as changes to its revision, also in another visit", async () => {
+  const first = await open({}, { profile: "maker", saved: revision });
+  expect(await listDrafts("maker")).toEqual([]);
+  await first.design.run(slot("20 mm"));
+  expect(await settled(first.design)).toBe(true);
+  first.design.close();
+  const [draft] = await listDrafts("maker");
+  if (!draft) throw new Error("Expected its changes");
+  expect(draft.saved).toEqual(revision);
+  const found = await readDraft(draft.id, "maker");
+  const second = await open({}, { profile: "maker", draft, saved: draft.saved }, found?.file);
+  expect([second.design.saved, second.design.isSaved, second.design.isOwnDesign]).toEqual([revision, false, false]);
+  const next = { ...revision, revisionId: "r2", revision: 2 };
+  second.design.setSaved(next, await packed(second.design));
+  expect([second.design.saved, second.design.isSaved]).toEqual([next, true]);
+  await waitFor(async () => expect(await listDrafts("maker")).toEqual([]));
 });
