@@ -102,6 +102,7 @@ impl<'a> Save<'a> {
             source: Source::Grouped(Uuid::new_v4()),
             source_url: None,
             derivation: None,
+            // A group comes from the intake screen and never from the editor that holds a file.
             lock_session: None,
         }
     }

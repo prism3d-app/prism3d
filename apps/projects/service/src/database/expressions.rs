@@ -41,7 +41,7 @@ pub(crate) fn after_hours(engine: Engine, hours: i32) -> Expr {
 pub(crate) fn after_minutes(engine: Engine, minutes: i32) -> Expr {
     match engine {
         Engine::Postgres => {
-            now(engine).add(Expr::cust_with_expr("make_interval(mins => $1)", minutes))
+            clock(engine).add(Expr::cust_with_expr("make_interval(mins => $1)", minutes))
         }
         Engine::Sqlite => Expr::val(Utc::now() + TimeDelta::minutes(i64::from(minutes))),
     }

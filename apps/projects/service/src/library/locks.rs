@@ -57,13 +57,15 @@ async fn require_file(tx: &mut Transaction<'_>, project: Uuid, file: Uuid) -> Re
     query_tx!(tx, query, query_with, fetch_optional)?.ok_or_else(ApiError::not_found)
 }
 
+/// A grouped save checks the lock long after its transaction began, so this and
+/// the end of a lock go by the clock and not by the time of the transaction.
 fn live(engine: Engine, file: Uuid) -> SelectStatement {
     Query::select()
         .expr_as(Expr::col("profile_id"), "held_by")
         .column("expires_at")
         .from("project_file_locks")
         .and_where(Expr::col("file_id").eq(file))
-        .and_where(Expr::col("expires_at").gt(expressions::now(engine)))
+        .and_where(Expr::col("expires_at").gt(expressions::clock(engine)))
         .take()
 }
 
@@ -99,7 +101,7 @@ async fn hold(
             held("session_id")
                 .eq(session)
                 .and(held("profile_id").eq(profile.0))
-                .or(held("expires_at").lte(expressions::now(engine))),
+                .or(held("expires_at").lte(expressions::clock(engine))),
         );
     let query = Query::insert()
         .into_table("project_file_locks")
@@ -164,3 +166,6 @@ pub(super) async fn check(
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests;
