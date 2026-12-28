@@ -49,7 +49,7 @@ async function loseFirstSaveResponse(
 
 test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
   await page.goto("/workspace/library");
-  await page.getByRole("link", { name: "Discover", exact: true }).click();
+  await page.getByRole("navigation", { name: "Library" }).getByRole("link", { name: "Discover", exact: true }).click();
   const legacy = page.getByRole("link", { name: "Import 3MF", exact: true });
   await expect(legacy).toHaveAttribute("href", "/workspace/library/import?source=listing");
   await legacy.click();

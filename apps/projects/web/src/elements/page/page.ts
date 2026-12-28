@@ -124,9 +124,10 @@ class ProjectsPage extends LitElement {
 
   #announce() {
     if (!this.#visit) return;
-    const destination = inPersonalWork(this.#visit.path) ? "Workspace" : "Library";
+    const path = this.#visit.path;
+    const destination = path === DISCOVER ? "Discover" : inPersonalWork(path) ? "Workspace" : "Library";
     this.ownerDocument.title = `${destination} · ${this.standalone ? "Projects" : "Prism3D"}`;
-    this.dispatchEvent(new CustomEvent("projects-destination", { detail: destination, bubbles: true }));
+    this.dispatchEvent(new Event("projects-destination", { bubbles: true }));
   }
 
   #scope = (event: CustomEvent<string>) => {

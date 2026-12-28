@@ -1,12 +1,14 @@
 import type { Access } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Destination } from "../../../../shared/web/src/manifest";
-import { appHref, appPath, isIngress, loginPath } from "../app-path";
+import { appPath, isIngress, loginPath } from "../app-path";
 import { type ReleaseManifest, readReleaseManifest, releaseNavigation } from "../release-manifest";
-import { destinationIcons, github, mark, sidebarIcon } from "./icons";
+import { github, mark, sidebarIcon } from "./icons";
+import { NavigationGroups } from "./navigation-group";
 import { OpenWorkView } from "./open-work";
 import { PhoneMenu } from "./phone-menu";
 import { type Build, filamentBrand, installedBuild, repository, sidebarAbout } from "./sidebar-about";
+import { type SidebarLinkOptions, sidebarLink, sidebarWidthButton } from "./sidebar-link";
 import { readCollapsed, saveCollapsed } from "./sidebar-preference";
 import { session } from "./sidebar-session";
 import { SidebarTooltips, trackScroll } from "./tooltips";
@@ -33,6 +35,7 @@ export class Prism3dFrame extends LitElement {
   static override properties = {
     product: { type: String },
     current: { type: String },
+    navigationPath: { attribute: false },
     accessRole: { type: String, attribute: "access-role" },
     build: { attribute: false },
     collapsed: { type: Boolean, reflect: true, attribute: "data-sidebar-collapsed" },
@@ -41,13 +44,15 @@ export class Prism3dFrame extends LitElement {
 
   declare product: Product;
   declare current: string | null;
+  declare navigationPath: string;
   declare accessRole: Access["role"] | null;
   declare build: Build;
   declare private collapsed: boolean;
   declare private aboutOpen: boolean;
 
-  readonly #menu = new PhoneMenu(this);
   readonly #tips = new SidebarTooltips(this);
+  readonly #groups = new NavigationGroups(this, this.#tips);
+  readonly #menu = new PhoneMenu(this, this.#groups.menuClosed);
   readonly openWork = new OpenWorkView(this, this.#tips);
   readonly #id = ++nextId;
   #manifest: ReleaseManifest = { apps: [] };
@@ -56,6 +61,7 @@ export class Prism3dFrame extends LitElement {
     super();
     this.product = "prism3d";
     this.current = null;
+    this.navigationPath = "";
     this.accessRole = null;
     this.build = installedBuild;
     this.collapsed = false;
@@ -91,7 +97,9 @@ export class Prism3dFrame extends LitElement {
   }
 
   protected override willUpdate() {
-    if (!this.#verified) this.#menu.reset();
+    if (this.#verified) return;
+    this.#menu.reset();
+    this.#groups.reset();
   }
 
   protected override updated(changed: PropertyValues) {
@@ -116,11 +124,11 @@ export class Prism3dFrame extends LitElement {
           <div class="sidebar-brand" data-product=${product}>${mark}<span>${names.brand}</span></div>
           ${verified ? this.#menuButton(navId, names.menu) : nothing}
         </div>
-        <div class="sidebar-middle" @scroll=${trackScroll}>
+        <div class="sidebar-middle" @scroll=${this.#scroll}>
           ${navigation ? this.#navigation(navId, navigation, guest) : nothing}
           ${this.collapsed ? nothing : this.#footer(product, navigation, guest)}
         </div>
-        ${this.#widthButton()}
+        ${sidebarWidthButton(this.collapsed, this.#tips, this.#toggleWidth)}
         ${this.openWork.announcement()}
       </aside>
       ${this.openWork.status()}`;
@@ -140,7 +148,7 @@ export class Prism3dFrame extends LitElement {
     const page = this.ownerDocument;
     return html`
       <nav id=${id} aria-label="Main" class="sidebar-links">
-        ${primary.map((item) => this.#link(item, { tip: this.collapsed }))}
+        ${this.#groups.primary(id, primary, this.collapsed, this.#link)}
         ${this.openWork.links(this.collapsed)}
         ${guest && !isIngress(page) ? this.#signIn(page) : nothing}
         ${this.#menu.open && settings ? this.#link(settings, { phoneOnly: true }) : nothing}
@@ -163,32 +171,18 @@ export class Prism3dFrame extends LitElement {
     );
   }
 
-  #link({ label, path }: Destination, options?: { tip?: boolean; phoneOnly?: boolean; icon?: string }) {
-    const { tip = false, phoneOnly = false, icon = destinationIcons[path] } = options ?? {};
-    const tips = this.#tips;
-    return html`
-      <a class=${phoneOnly ? "sidebar-link sidebar-menu-only" : "sidebar-link"}
-        href=${appHref(path, this.ownerDocument)} aria-label=${label} data-sidebar-tooltip=${tip ? path : nothing}
-        aria-current=${label === this.current ? "page" : nothing} data-destination=${label}
-        @click=${this.#menu.dismiss} @pointerenter=${tips.enter} @pointerleave=${tips.leave}
-        @focus=${tips.focus} @blur=${tips.blur} @pointerdown=${tips.pointerDown}>${
-          icon ? sidebarIcon(icon) : nothing
-        }<span class="sidebar-link-label">${label}</span>${tip ? tips.label(path, label) : nothing}</a>`;
-  }
+  #link = (item: Destination, options?: SidebarLinkOptions) =>
+    sidebarLink(item, this, this.#tips, this.#select, options);
 
-  #widthButton() {
-    const tips = this.#tips;
-    const [label, chevron] = this.collapsed
-      ? ["Expand sidebar", "m3.5-10 2.5 2.5-2.5 2.5"]
-      : ["Collapse sidebar", "m5.5-10-2.5 2.5 2.5 2.5"];
-    return html`
-      <button class="sidebar-width-button" type="button" aria-label=${label} data-sidebar-tooltip="width" @click=${this.#toggleWidth}
-        @pointerenter=${tips.enter} @pointerleave=${tips.leave} @focus=${tips.focus}
-        @blur=${tips.blur} @pointerdown=${tips.pointerDown}>
-        ${sidebarIcon(`M4 2.5h12A1.5 1.5 0 0 1 17.5 4v12a1.5 1.5 0 0 1-1.5 1.5H4A1.5 1.5 0 0 1 2.5 16V4A1.5 1.5 0 0 1 4 2.5ZM7.5 2.5v15 ${chevron}`)}
-        <span class="sidebar-link-label">${label}</span>${this.collapsed ? tips.label("width", label) : nothing}
-      </button>`;
-  }
+  #select = () => {
+    this.#groups.dismissRail();
+    this.#menu.dismiss();
+  };
+
+  #scroll = (event: Event) => {
+    trackScroll(event);
+    this.#groups.placeFlyout();
+  };
 
   #footer(product: Product, navigation: Navigation | undefined, guest: boolean) {
     const tips = this.#tips;
@@ -223,8 +217,10 @@ export class Prism3dFrame extends LitElement {
     this.#aboutButton()?.focus();
   };
 
-  #toggleWidth = () => {
+  #toggleWidth = (event: MouseEvent) => {
     // Clear tooltips whose controls disappear, but keep the width button's keyboard focus.
+    if (this.#groups.focusInPanel && event.currentTarget instanceof HTMLButtonElement)
+      event.currentTarget.focus({ preventScroll: true });
     if (this.collapsed || this.aboutOpen) this.#tips.dismiss();
     this.collapsed = !this.collapsed;
     this.aboutOpen = false;
@@ -232,9 +228,9 @@ export class Prism3dFrame extends LitElement {
   };
 
   #escape = (event: KeyboardEvent) => {
-    if (event.key !== "Escape") return;
+    if (event.key !== "Escape" || event.composedPath().some((node) => node instanceof HTMLDialogElement)) return;
     this.#tips.dismiss();
-    if (!event.defaultPrevented) this.#menu.dismiss();
+    if (!event.defaultPrevented && !this.#groups.dismissRail()) this.#menu.dismiss();
   };
 }
 

@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { samePage } from "./same-page";
+import { workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 const places = "/api/filament/places";
@@ -84,12 +85,37 @@ test("a place deleted meanwhile gives way to the start page, and a form is not o
 
   await page.getByRole("link", { name: "Catalog", exact: true }).click();
   await expect(page).toHaveURL("/filament/catalog");
-  await choose("Library");
+  const nav = sidebar.getByRole("navigation", { name: "Main" });
+  await (await workspaceLink(nav, "Library")).click();
   await page.getByRole("main").getByRole("link", { name: "Add to Library" }).first().click();
   await expect(page).toHaveURL("/workspace/library/import");
   await choose("Filament");
   await expect(page).toHaveURL("/filament/catalog");
-  await choose("Library");
+  await (await workspaceLink(nav, "Library")).click();
+  await expect(page).toHaveURL("/workspace/library");
+  same();
+});
+
+test("My Designs and Print uploads do not replace Library's section return or canonical link", async ({ page }) => {
+  await signIn(page);
+  const bookmark = "/workspace/library?from=bookmark";
+  await page.goto(bookmark);
+  const same = samePage(page);
+  const sidebar = page.getByRole("complementary");
+  const nav = sidebar.getByRole("navigation", { name: "Main" });
+  const main = page.getByRole("main");
+  await main.getByRole("link", { name: "My Designs", exact: true }).click();
+  await expect(page).toHaveURL("/workspace/designs");
+  await main.getByRole("link", { name: "Print uploads", exact: true }).click();
+  await expect(page).toHaveURL("/workspace/uploads");
+
+  await sidebar.getByRole("link", { name: "Help", exact: true }).click();
+  const library = await workspaceLink(nav, "Library");
+  await expect(library).toHaveAttribute("href", "/workspace/library");
+  await library.click();
+  await expect(page).toHaveURL(bookmark);
+  await expect(library).toHaveAttribute("aria-current", "page");
+  await library.click();
   await expect(page).toHaveURL("/workspace/library");
   same();
 });

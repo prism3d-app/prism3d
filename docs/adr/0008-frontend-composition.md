@@ -196,3 +196,11 @@ Existing slicers run as server jobs managed by Slicer's own backend module ([#11
 ~~`/workspace` opens My Designs and stays a Projects page.~~
 
 [#1292](https://github.com/prism3d-app/prism3d/issues/1292) adopts the approved [Workspace addresses](../design/projects.md#saved-links-and-return-paths) in bundled and standalone Projects. `/workspace` shows Library; new project links include the exact project ID under `/workspace/library/projects/`. No old paths are published as aliases, and `/api/projects/` and `/projects/assets/` are unchanged. My Designs opens at `/workspace/designs` until [#1295](https://github.com/prism3d-app/prism3d/issues/1295) replaces its separate workflows. CAD and Slicer will publish their own pages only in releases that install them.
+
+### Workspace is a group, not a destination
+
+> The bundled shell shows **Library** and **Workspace** in place of a single Projects link, as two destinations in one Projects build.
+
+~~The bundled shell shows **Library** and **Workspace** in place of a single Projects link, as two destinations in one Projects build.~~
+
+[#1290](https://github.com/prism3d-app/prism3d/issues/1290) groups **Library**, **Discover**, and installed editors under **Workspace**. The Host uses sidebar entries from the installed app manifests after applying its access rules. An entry can name a group and opt out of phone navigation. The group button has no address and cannot leave a page. Each child has its own URL, active state and return address; the open session link stays outside the group. The temporary **My Designs** entry remains inside Library, and its pages and Print uploads do not replace the last Library visit.

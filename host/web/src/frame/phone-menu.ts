@@ -1,12 +1,15 @@
 import type { LitElement, ReactiveController } from "lit";
 
-const narrowViewport = "(width < 900px)"; // Matches the frame's CSS breakpoint.
+export const narrowViewport = "(width < 900px)"; // Matches the frame's CSS breakpoint.
 
 export class PhoneMenu implements ReactiveController {
   #open = false;
   #viewport: MediaQueryList | undefined;
 
-  constructor(private readonly frame: LitElement) {
+  constructor(
+    private readonly frame: LitElement,
+    private readonly onClose: () => void,
+  ) {
     frame.addController(this);
   }
 
@@ -19,7 +22,7 @@ export class PhoneMenu implements ReactiveController {
   }
 
   toggle = () => {
-    if (this.open) return this.reset();
+    if (this.open) return this.dismiss();
     const { ownerDocument: page } = this.frame;
     this.#open = true;
     this.#viewport = page.defaultView?.matchMedia(narrowViewport);
@@ -44,6 +47,7 @@ export class PhoneMenu implements ReactiveController {
     this.#open = false;
     this.#viewport?.removeEventListener("change", this.#resize);
     this.frame.ownerDocument.removeEventListener("click", this.#outside);
+    this.onClose();
     this.frame.requestUpdate();
   }
 

@@ -6,6 +6,7 @@ import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
 import { releaseFixture } from "./release-fixture";
+import { workspaceLink } from "./workspace-links";
 
 const path = "/api/session/permissions";
 const permissions = `GET ${path}`;
@@ -155,7 +156,7 @@ test("moving quickly ends on the last section chosen", async () => {
   const late = document.createElement("div");
   {
     using _ = spyOn(runtimeFor(document), "place").mockImplementationOnce(() => slow.promise);
-    fireEvent.click(destination("Library"));
+    fireEvent.click(await workspaceLink("Library"));
     await screen.findByText("Loading Library…");
     fireEvent.click(destination("Production"));
   }
@@ -173,7 +174,7 @@ test("a section that cannot load says so, and the other sections still open", as
   await placed("help-page");
   {
     using _ = spyOn(runtimeFor(document), "place").mockRejectedValueOnce(new Error("missing module"));
-    fireEvent.click(destination("Library"));
+    fireEvent.click(await workspaceLink("Library"));
     expect((await screen.findByRole("alert")).dataset["error"]).toBe("publication_unavailable");
   }
   fireEvent.click(destination("Production"));

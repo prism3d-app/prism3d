@@ -3,7 +3,7 @@ id: projects.print-uploads
 title: Keep or recover a print upload
 ---
 
-Use **Workspace → Print uploads** for a print file you already have that doesn't belong to a project. Only the profile that uploaded it can see it. Uploading doesn't start a print or add anything to Library or My Designs.
+From **My Designs** in Library, choose **Print uploads** for a print file you already have that doesn't belong to a project. Only the profile that uploaded it can see it. Uploading doesn't start a print or add anything to Library or My Designs.
 
 1. Choose **Upload a file**. Selecting a `.gcode`, `.bgcode` or sliced `.3mf` starts the upload to the default storage location.
 2. Look for the filename in **Uploads**. Open it to check the removal date or see why the file is being kept.

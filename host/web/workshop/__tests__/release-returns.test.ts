@@ -7,6 +7,7 @@ import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
 import { helpArticles, helpIndex, releaseFixture } from "./release-fixture";
 import { TestHistory } from "./test-history";
+import { workspaceLink } from "./workspace-links";
 
 const path = "/api/session/permissions";
 const permissions = `GET ${path}`;
@@ -42,7 +43,7 @@ const tags = {
   Printers: "printers-workshop",
   Filament: "filament-inventory",
   Library: "projects-page",
-  Workspace: "projects-page",
+  Discover: "projects-page",
   Production: "production-page",
   Help: "help-page",
   Settings: "settings-page",
@@ -63,7 +64,8 @@ const address = () => location.pathname + location.search;
 
 /** Choose a destination in the sidebar. Returns the address it opened. */
 async function choose(name: Section, tag = tags[name]) {
-  fireEvent.click(destination(name));
+  const link = name === "Library" || name === "Discover" ? await workspaceLink(name) : destination(name);
+  fireEvent.click(link);
   await placed(tag);
   await waitFor(() => expect(destination(name).getAttribute("aria-current")).toBe("page"));
   return address();
@@ -114,7 +116,7 @@ test("the open section's own link leads to its start page", async () => {
   expect(await choose("Help")).toBe("/help");
 });
 
-test("Help returns to the last article, Settings opens at the top, and Library and Workspace are apart", async () => {
+test("Library and Discover have separate returns, even though they share one disclosure", async () => {
   helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
   await placed(tags.Help);
@@ -124,11 +126,12 @@ test("Help returns to the last article, Settings opens at the top, and Library a
   expect(await choose("Settings")).toBe("/settings");
   expect(await choose("Library")).toBe("/workspace/library");
   moveTo("/workspace/library/projects/P1");
-  const page = await placed("projects-page");
-  page.dispatchEvent(new CustomEvent("projects-destination", { detail: "Workspace", bubbles: true }));
+  expect(await choose("Discover")).toBe("/workspace/discover");
+  moveTo("/workspace/discover?view=web");
   moveTo("/workspace/uploads");
+  await choose("Production");
   expect(await choose("Library")).toBe("/workspace/library/projects/P1");
-  expect(await choose("Workspace")).toBe("/workspace/uploads");
+  expect(await choose("Discover")).toBe("/workspace/discover?view=web");
 });
 
 test("a link to a page of a section, and Back, open exactly that page", async () => {
@@ -167,14 +170,14 @@ test.each([
     "/filament/spools/K7Q2M?from=printers",
   ],
   ["Library", "/workspace/library/projects/P1", "/workspace/library/import", "/workspace/library/projects/P1"],
-  ["Library", "/workspace/library/projects/P1", "/workspace/discover", "/workspace/discover"],
-  ["Workspace", "/workspace/uploads", "/workspace/designs?new=link", "/workspace/designs"],
+  ["Library", "/workspace/library/projects/P1", "/workspace/discover", "/workspace/library/projects/P1"],
+  ["Library", "/workspace/library/projects/P1", "/workspace/designs?new=link", "/workspace/library/projects/P1"],
   ["Printers", "/timelapses", "/plate-check/7", "/timelapses"],
   ["Printers", "/timelapses", "/?prusa=connected&prusa_id=1", "/"],
 ] as const)("%s at %s, then %s, returns to %s without a form or a one-time action", async (name, first, last, back) => {
   helpApi({ [permissions]: { body: admin } });
   await open(first);
-  await waitFor(() => expect(destination(name)).toBeTruthy());
+  await screen.findByRole("navigation", { name: "Main" });
   moveTo(last);
   await choose("Production");
   expect(await choose(name, back === "/timelapses" ? "printers-timelapses" : undefined)).toBe(back);

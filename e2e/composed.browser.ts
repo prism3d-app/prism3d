@@ -9,7 +9,7 @@ import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings";
 import { releaseManifest } from "./release-document";
 import { required } from "./required";
-import { destinations } from "./shell-navigation";
+import { destinations, expandWorkspace, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
@@ -54,19 +54,21 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
 
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
+  await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
   await expect
     .poll(() => destinations(nav))
-    .toEqual(["/", "/filament", "/workspace/library", "/workspace/designs", "/production"]);
+    .toEqual(["/", "/filament", "/workspace/library", "/workspace/discover", "/production"]);
 
   for (const [label, path, heading] of [
     ["Printers", "/", "Printers"],
     ["Filament", "/filament/spools", "Filament"],
     ["Library", "/workspace/library", "Library"],
-    ["Workspace", "/workspace/designs", "Workspace"],
+    ["Discover", "/workspace/discover", "Library"],
     ["Production", "/production", "Production"],
     ["Help", "/help", "Help"],
     ["Settings", "/settings", "Settings"],
   ] as const) {
+    if (label === "Library" || label === "Discover") await expandWorkspace(nav);
     const link = sidebar.getByRole("link", { name: label, exact: true });
     await link.click();
     await expect(page).toHaveURL(path);

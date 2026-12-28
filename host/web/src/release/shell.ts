@@ -9,16 +9,10 @@ import { placePublished, releaseRuntime } from "./document";
 import { LastPages, whenMissing } from "./last-pages";
 import { ShellNotice } from "./notice";
 import { showOpenWork } from "./open-work";
-import { configurePage, followsAddress, pageTitle, takeFocus } from "./page";
+import { configurePage, followsAddress, pageTitle, pausable, takeFocus } from "./page";
 import { opensHere, type ReleaseRoute, releasePath, releaseRoute, requiresProfile } from "./routes";
 import { ScrollMemory } from "./scroll-memory";
 import { UnsavedChanges, withinPage } from "./unsaved-changes";
-
-type PausablePage = HTMLElement & { active: boolean };
-
-function pausable(page: HTMLElement | undefined): page is PausablePage {
-  return page !== undefined && "active" in page;
-}
 
 const pageAddress = () => location.pathname + location.search;
 
@@ -118,6 +112,7 @@ class ReleaseShell {
     this.#opened = { route, address: pageAddress() };
     this.#last.remember();
     this.#current = route?.label ?? "";
+    this.#frame.navigationPath = appPath();
     if (!route) return this.unavailable("This page");
     document.title = pageTitle(route, this.product);
     void this.#place(route, runtime);
@@ -173,7 +168,10 @@ class ReleaseShell {
     const { access } = this.#session;
     const path = appPath();
     if (this.#stillOpen(releaseRoute(this.#manifest, path, access))) {
-      if (this.#verified) this.#last.remember();
+      if (this.#verified) {
+        this.#last.remember();
+        this.#select();
+      }
       return;
     }
     // The new address opens once access is verified again.
@@ -242,9 +240,11 @@ class ReleaseShell {
     else this.#main.replaceChildren(page);
   }
 
-  #select = (event: Event) => {
-    if (!(event instanceof CustomEvent) || typeof event.detail !== "string") return;
-    this.#current = event.detail;
-    this.#frame.current = event.detail;
+  #select = () => {
+    if (!this.#verified || !this.#session) return;
+    const path = appPath();
+    this.#current = releaseRoute(this.#manifest, path, this.#session.access)?.label ?? "";
+    this.#frame.current = this.#current;
+    this.#frame.navigationPath = path;
   };
 }
