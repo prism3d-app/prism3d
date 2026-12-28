@@ -104,6 +104,8 @@ slicer-page .slicer-page-library {
 }
 
 slicer-page .slicer-page-chooser {
+  --choose-file-list-height: max(8rem, calc(100dvh - 10rem));
+  --choose-file-row-background: var(--sunken);
   padding-block: var(--space-12);
 }
 

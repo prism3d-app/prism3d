@@ -61,6 +61,41 @@ async function visit() {
 
 const button = (name: string) => screen.getByRole("button", { name });
 
+test("a chooser failure is retryable and an inaccessible revision never offers a download", async () => {
+  const chooser = document.createElement("div");
+  let placements = 0;
+  runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    placeElement: async () => {
+      if (placements++ === 0) throw new Error("Cannot load");
+      return chooser;
+    },
+    fetch: async () => new Response(null, { status: 404 }),
+  });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
+  const page = await visit();
+  fireEvent.click(button("From Library"));
+  await screen.findByRole("alert");
+  fireEvent.click(button("Try again"));
+  await waitFor(() => expect(chooser.isConnected).toBe(true));
+  chooser.dispatchEvent(
+    new CustomEvent("projects-file-chosen", {
+      bubbles: true,
+      detail: {
+        fileName: "Part.3mf",
+        projectId: "p1",
+        projectTitle: "Bench",
+        fileId: "f1",
+        revisionId: "older",
+        revision: 1,
+      },
+    }),
+  );
+  await waitFor(() => expect(screen.getByRole("alert").dataset["error"]).toBe("library-access"));
+  expect(screen.queryByRole("link", { name: "Download this revision" })).toBeNull();
+  expect(page.querySelector("viewport-view")).toBeNull();
+});
+
 test("choosing from the published Library keeps provenance and a damaged file's exact download", async () => {
   const chooser = document.createElement("div");
   chooser.className = "fixture-chooser";

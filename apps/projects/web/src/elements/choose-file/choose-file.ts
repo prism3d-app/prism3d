@@ -78,6 +78,7 @@ export class ProjectsChooseFile extends LitElement {
         action: html`<a class="projects-choose-file-link" href=${href}>Sign in</a>`,
       };
     }
+    if (isUnavailableToViewer(value)) return { body: note(`You can no longer open ${what}.`, "alert") };
     return { body: note(`Could not load ${what}.`, "alert"), action: action("Try again", retry) };
   }
 
@@ -125,7 +126,7 @@ export class ProjectsChooseFile extends LitElement {
       <h2 class="projects-choose-file-title" tabindex="-1">Open from Library</h2>
       ${
         project
-          ? html`<div class="projects-choose-file-project">
+          ? html`<div class="projects-choose-file-project" ?data-history=${this.choice?.history}>
             ${action("Back", () => this.#open(undefined))}
             <h3 class="projects-choose-file-name" tabindex="-1">${project.title}</h3>
             ${this.choice?.history ? html`<span class="projects-choose-file-detail">/　Select a saved file</span>` : nothing}
@@ -171,6 +172,14 @@ function rows(list: readonly Row[]) {
 function isSignedOut(value: ReadValue<unknown>) {
   if (value.status === "signed-out") return true;
   return value.status === "failed" && value.error instanceof LibraryReadError && value.error.status === 401;
+}
+
+function isUnavailableToViewer(value: ReadValue<unknown>) {
+  return (
+    value.status === "failed" &&
+    value.error instanceof LibraryReadError &&
+    (value.error.status === 403 || value.error.status === 404)
+  );
 }
 
 export { ProjectsChooseFile as element };

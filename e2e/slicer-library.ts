@@ -41,7 +41,15 @@ async function expectChosenPixels(page: Page, browserName: string, info: TestInf
 }
 
 /** The real Projects publication and authenticated original endpoint in both shipped releases. */
-export async function openEarlierFromLibrary(page: Page, browserName: string, info: TestInfo) {
+export async function openEarlierFromLibrary(
+  page: Page,
+  browserName: string,
+  info: TestInfo,
+  layout: "desktop" | "small" = "desktop",
+) {
+  const small = layout === "small";
+  await page.setViewportSize(small ? { width: 1024, height: 720 } : { width: 1360, height: 960 });
+  await page.emulateMedia({ colorScheme: small ? "dark" : "light" });
   await importClip(page, "narrow.3mf", "Slicer revision fixture");
   const original = await originalLink(page);
   await saveMesh(page, { number: 1, parent: null, mesh: clipMesh(15) });
@@ -52,7 +60,9 @@ export async function openEarlierFromLibrary(page: Page, browserName: string, in
   const earlier = chooser.getByRole("button", { name: /narrow\.3mf Revision 1/ });
   await expect(earlier).toBeVisible();
   await expect(chooser.getByRole("button", { name: /clip\.obj/ })).toHaveCount(0);
-  await info.attach("Library revision chooser", { body: await chooser.screenshot(), contentType: "image/png" });
+  const capture = info.outputPath(`slicer-library-${layout}.png`);
+  await page.screenshot({ path: capture });
+  await info.attach("Library revision chooser", { path: capture, contentType: "image/png" });
 
   const reading = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/original"));
   const release = Promise.withResolvers<void>();

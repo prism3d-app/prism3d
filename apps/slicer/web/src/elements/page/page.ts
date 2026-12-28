@@ -166,8 +166,6 @@ export class SlicerPage extends LitElement {
   };
 
   #body(model: OpenModel | undefined) {
-    if (this.#library.active)
-      return this.#library.render(this.#cancelLibrary, this.#chooseLibrary, this.#chosenLibrary);
     if (!model || model.shown.status === "closed") {
       return sources(this.#choose, this.#runtime.apiBase("projects") ? this.#chooseLibrary : undefined);
     }
@@ -215,7 +213,11 @@ export class SlicerPage extends LitElement {
         <h1 class="slicer-page-heading">Slicer</h1>
         ${model?.shown.status === "ready" ? openedIdentity(model, this.#back) : nothing}
       </header>
-      ${this.#body(model)}`;
+      ${
+        this.#library.active
+          ? this.#library.render(this.#cancelLibrary, this.#chooseLibrary, this.#chosenLibrary)
+          : this.#body(model)
+      }`;
   }
 }
 

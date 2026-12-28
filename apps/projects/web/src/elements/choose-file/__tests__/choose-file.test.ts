@@ -158,6 +158,13 @@ test("a Library without such a file says so and has nothing to search", async ()
   expect(screen.queryByRole("searchbox")).toBeNull();
 });
 
+test.each([403, 404])("a project unavailable after selection never shows revisions (%s)", async (status) => {
+  choose({ [library]: list(station), [filesOf("p1")]: { status } });
+  fireEvent.click(await screen.findByRole("button", { name: "Weather station" }));
+  await screen.findByRole("alert");
+  expect(buttons()).toEqual(["Back", "Cancel"]);
+});
+
 test("a list that fails can be tried again, for the projects and for the files", async () => {
   const { api } = choose({ [library]: { status: 503 } });
   await screen.findByRole("alert");
