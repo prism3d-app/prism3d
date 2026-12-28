@@ -11,6 +11,7 @@
     "./runtime": "./src/runtime/index.ts",
     "./stl": "./src/model/stl.ts",
     "./three-mf": "./src/model/three-mf.ts",
+    "./model-xml": "./src/model/xml.ts",
     "./tokens.css": "./tokens.css"
   },
   "dependencies": {

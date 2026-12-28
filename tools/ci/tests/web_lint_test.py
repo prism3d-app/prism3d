@@ -42,7 +42,7 @@ class WebLint(unittest.TestCase):
             run.assert_not_called()
         self.assertIn(
             "Unknown Biome owners: owner. Choose from cad, filament, help, host, printers, production, projects, "
-            "settings, shared",
+            "settings, shared, slicer",
             stderr.getvalue(),
         )
 
