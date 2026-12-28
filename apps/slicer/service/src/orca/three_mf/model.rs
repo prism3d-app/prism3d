@@ -72,51 +72,53 @@ fn object(node: Node<'_, '_>, output: &mut impl Write) -> Result<u32, Failure> {
 
 fn write_mesh(mesh: Node<'_, '_>, output: &mut impl Write) -> Result<(), Failure> {
     let [vertices, triangles] = two_children(mesh)?;
-    let vertex_count = write_vertices(vertices, output)?;
-    write_triangles(triangles, vertex_count, output)
+    let on_bed = write_vertices(vertices, output)?;
+    write_triangles(triangles, &on_bed, output)
 }
 
-fn write_vertices(vertices: Node<'_, '_>, output: &mut impl Write) -> Result<u32, Failure> {
+fn write_vertices(vertices: Node<'_, '_>, output: &mut impl Write) -> Result<Vec<bool>, Failure> {
     element(vertices, "vertices", &[])?;
     literal(output, "<vertices>")?;
-    let mut vertex_count = 0;
+    let mut on_bed = Vec::new();
     for vertex in vertices.children().filter(Node::is_element) {
-        vertex_count += 1;
         leaf(vertex, "vertex", &["x", "y", "z"])?;
         let x = coordinate_attribute(vertex, "x")?;
         let y = coordinate_attribute(vertex, "y")?;
         let z = coordinate_attribute(vertex, "z")?;
+        if z < 0.0 {
+            return Err(Failure::InvalidInput);
+        }
+        on_bed.push(z == 0.0);
         write!(output, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#).or(Err(Failure::DiskFull))?;
     }
     literal(output, "</vertices>")?;
-    Ok(vertex_count)
+    Ok(on_bed)
 }
 
 fn write_triangles(
     triangles: Node<'_, '_>,
-    vertex_count: u32,
+    on_bed: &[bool],
     output: &mut impl Write,
 ) -> Result<(), Failure> {
     element(triangles, "triangles", &[])?;
     literal(output, "<triangles>")?;
-    let mut triangles = triangles.children().filter(Node::is_element).peekable();
-    if triangles.peek().is_none() {
-        return Err(Failure::InvalidInput);
-    }
-    for triangle in triangles {
-        let [a, b, c] = triangle_indices(triangle, vertex_count)?;
+    let mut seated = false;
+    for triangle in triangles.children().filter(Node::is_element) {
+        let [a, b, c] = triangle_indices(triangle, on_bed.len())?;
+        seated |= [a, b, c].into_iter().any(|index| on_bed[index]);
         write!(output, r#"<triangle v1="{a}" v2="{b}" v3="{c}"/>"#).or(Err(Failure::DiskFull))?;
+    }
+    if !seated {
+        // Orca puts an elevated mesh onto the bed. Do not accept new Z placement.
+        return Err(Failure::InvalidInput);
     }
     literal(output, "</triangles>")
 }
 
-fn triangle_indices(triangle: Node<'_, '_>, vertex_count: u32) -> Result<[u32; 3], Failure> {
+fn triangle_indices(triangle: Node<'_, '_>, vertex_count: usize) -> Result<[usize; 3], Failure> {
     leaf(triangle, "triangle", &["v1", "v2", "v3"])?;
-    let [a, b, c] = [
-        index(triangle, "v1")?,
-        index(triangle, "v2")?,
-        index(triangle, "v3")?,
-    ];
+    let at = |key| usize::try_from(index(triangle, key)?).or(Err(Failure::InvalidInput));
+    let [a, b, c] = [at("v1")?, at("v2")?, at("v3")?];
     if [a, b, c].into_iter().any(|index| index >= vertex_count) || a == b || b == c || a == c {
         return Err(Failure::InvalidInput);
     }
@@ -128,22 +130,26 @@ fn write_item(node: Node<'_, '_>, output: &mut impl Write) -> Result<u32, Failur
     let id = index(node, "objectid")?;
     write!(output, r#"<item objectid="{id}""#).or(Err(Failure::DiskFull))?;
     if let Some(transform) = node.attribute("transform") {
-        literal(output, " transform=\"")?;
-        let mut numbers = transform.split_ascii_whitespace();
-        for index in 0..12 {
-            if index != 0 {
-                literal(output, " ")?;
-            }
-            let value = coordinate(numbers.next().ok_or(Failure::InvalidInput)?)?;
-            write!(output, "{value}").or(Err(Failure::DiskFull))?;
-        }
-        if numbers.next().is_some() {
-            return Err(Failure::InvalidInput);
-        }
-        literal(output, "\"")?;
+        let (x, y) = translation(transform)?;
+        write!(output, r#" transform="1 0 0 0 1 0 0 0 1 {x} {y} 0""#).or(Err(Failure::DiskFull))?;
     }
     literal(output, "/>")?;
     Ok(id)
+}
+
+fn translation(text: &str) -> Result<(f64, f64), Failure> {
+    let mut values = text.split_ascii_whitespace();
+    let mut transform = [0.0; 12];
+    for value in &mut transform {
+        *value = coordinate(values.next().ok_or(Failure::InvalidInput)?)?;
+    }
+    let [a, b, c, d, e, f, g, h, i, x, y, z] = transform;
+    if [a, b, c, d, e, f, g, h, i, z] != [1., 0., 0., 0., 1., 0., 0., 0., 1., 0.]
+        || values.next().is_some()
+    {
+        return Err(Failure::InvalidInput);
+    }
+    Ok((x, y))
 }
 
 fn literal(output: &mut impl Write, text: &str) -> Result<(), Failure> {

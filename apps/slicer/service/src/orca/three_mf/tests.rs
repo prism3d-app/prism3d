@@ -105,6 +105,9 @@ fn xml_rejects_matters_outside_the_prepared_mesh_contract() {
         model().replace(r#" id="1""#, ""),
         model().replace("33 27 0", "33 27"),
         model().replace("33 27 0", "33 27 0 1"),
+        model().replace("33 27 0", "33 27 4"),
+        model().replace(r#" z="0""#, r#" z="4""#),
+        model().replacen(r#" z="0""#, r#" z="-0.2""#, 1),
         model().replace("<build>", "<build><item objectid=\"1\"><fixture/></item>"),
         model().replace(
             "<build>",

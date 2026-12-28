@@ -133,8 +133,10 @@ not establish redistribution readiness.
   Load resolved machine, process and one filament JSON as-is. A preset with
   hooks, scripts, plugins or unresolved inheritance is not a candidate.
 - Support STL and a narrow prepared 3MF format: a single plate in millimeters
-  made of core mesh objects, with build-item transforms and one selected
-  filament. This is not a desktop-project import path. Reject vendor settings
+  made of core mesh objects seated at Z=0, with optional X/Y translation
+  and one selected filament. Reject other transforms rather than letting
+  Orca move an elevated object to the bed. This is not a desktop-project
+  import path. Reject vendor settings
   (including saved printer targets), embedded hooks, auxiliary files,
   non-mesh resources, external references and materials rather than dropping
   them or letting Orca interpret them. Validate under explicit input and
