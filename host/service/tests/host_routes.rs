@@ -291,9 +291,10 @@ async fn signing_back_in_keeps_the_exact_project_bookmark() {
         .await
         .unwrap();
     assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
-    let cookie = signed_out.headers()[header::SET_COOKIE].to_str().unwrap();
-    assert!(cookie.starts_with("prism3d_session=;"));
-    assert!(cookie.contains("Max-Age=0"));
+    assert_eq!(
+        signed_out.headers()[header::SET_COOKIE],
+        "prism3d_session=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0"
+    );
 
     let bookmark = "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938f%66?from=saved+link&view=files%23notes";
     let response = server.get(&format!("/login/return{bookmark}")).await;
