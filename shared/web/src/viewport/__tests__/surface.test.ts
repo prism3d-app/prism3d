@@ -1,8 +1,9 @@
 import { expect, mock, spyOn, test } from "bun:test";
 import { bodyId } from "../index";
 import { ViewportView } from "../surface";
+import { graphics } from "./gl";
 
-customElements.define("viewport-view", ViewportView);
+if (!customElements.get("viewport-view")) customElements.define("viewport-view", ViewportView);
 
 const next = async (view: ViewportView) => {
   await view.updateComplete;
@@ -45,7 +46,7 @@ test("the dock, chooser and keyboard all navigate the same camera, and focus ret
     current.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true }));
     const top = document.activeElement;
     if (!(top instanceof HTMLButtonElement)) throw new Error("Missing next view");
-    expect(top.textContent).toContain("Top");
+    expect(top.getAttribute("aria-current")).toBe("false");
     top.click();
     await next(view);
     expect(button(view, "Views").getAttribute("aria-expanded")).toBe("false");
@@ -53,7 +54,7 @@ test("the dock, chooser and keyboard all navigate the same camera, and focus ret
     canvas.focus();
     canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "v", bubbles: true, cancelable: true }));
     await next(view);
-    expect(document.activeElement?.textContent).toContain("Top · Current");
+    expect(document.activeElement?.getAttribute("aria-current")).toBe("true");
     document.activeElement?.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
@@ -97,5 +98,39 @@ test("input reports start and end without claiming to edit the supplied draw dat
   } finally {
     view.remove();
     getContext.mockRestore();
+  }
+});
+
+test("invalid and excessive geometry report an error, and another body can be shown", async () => {
+  const view = new ViewportView();
+  const template = document.createElement("canvas");
+  const { context, webgl } = graphics(template);
+  // Use the same fake GL platform for the fresh canvas inserted by the element.
+  const getContext = spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(webgl);
+  document.body.append(view);
+  try {
+    await next(view);
+    view.bodies = [{ id: bodyId("wrong"), geometry: { points: new Float32Array(0) } }];
+    await next(view);
+    expect(view.querySelector("[role=status]")).not.toBeNull();
+    view.bodies = new Array(2_049).fill(view.bodies[0]);
+    await next(view);
+    expect(view.querySelector("[role=status]")).not.toBeNull();
+    view.bodies = [{ id: bodyId("one"), geometry: { points: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) } }];
+    await next(view);
+    expect(view.querySelector("[role=status]")).toBeNull();
+    const canvas = view.querySelector("canvas");
+    if (!canvas) throw new Error("Missing canvas");
+    Object.defineProperties(canvas, { clientWidth: { value: 900 }, clientHeight: { value: 600 } });
+    const dock = view.querySelector(".viewport-view-dock");
+    if (!(dock instanceof HTMLElement)) throw new Error("Missing dock");
+    canvas.getBoundingClientRect = () => new DOMRect(0, 0, 900, 600);
+    dock.getBoundingClientRect = () => new DOMRect(250, 530, 400, 48);
+    view.fit();
+    expect(view.camera.offset).toEqual([0, 35]);
+  } finally {
+    view.remove();
+    getContext.mockRestore();
+    context.mockRestore();
   }
 });

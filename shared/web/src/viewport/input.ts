@@ -50,12 +50,15 @@ function keyboard(event: KeyboardEvent, actions: Actions) {
   return true;
 }
 
-function wheel(event: WheelEvent, actions: Actions) {
-  const { deltaX, deltaY, deltaMode, ctrlKey } = event;
+function usesWheelNotches({ deltaX, deltaY, deltaMode }: WheelEvent) {
   // Browsers expose pinch as Ctrl+wheel, but have no mouse-vs-trackpad flag. Line/page
   // units and common discrete pixel steps are wheel zoom; continuous pixel deltas pan.
-  const notches = deltaMode !== 0 || (deltaX === 0 && (deltaY % 100 === 0 || deltaY % 120 === 0));
-  if (ctrlKey || notches) {
+  return deltaMode !== 0 || (deltaX === 0 && (deltaY % 100 === 0 || deltaY % 120 === 0));
+}
+
+function wheel(event: WheelEvent, actions: Actions) {
+  const { deltaX, deltaY, deltaMode, ctrlKey } = event;
+  if (ctrlKey || usesWheelNotches(event)) {
     const pixels = deltaY * (deltaMode === 1 ? 16 : deltaMode === 2 ? 100 : 1);
     actions.zoom(Math.exp(-Math.max(-300, Math.min(300, pixels)) / (ctrlKey ? 100 : 500)));
   } else actions.pan(-deltaX, -deltaY);

@@ -74,8 +74,8 @@ export class Scene {
     for (const body of bodies) {
       const { geometry, transform = IDENTITY } = body;
       const box = this.#boxes.get(geometry) ?? boundsOf(geometry);
-      const matrix = new Float32Array(transform.flat());
-      if (!box || !matrix.every(Number.isFinite)) return "invalid";
+      const matrix = new Float32Array(transform.slice(0, 3).flat());
+      if (!box || !matrix.every(Number.isFinite) || !transform[3].every(Number.isFinite)) return "invalid";
       this.#boxes.set(geometry, box);
       if (body.visible === false) continue;
       bounds = include(

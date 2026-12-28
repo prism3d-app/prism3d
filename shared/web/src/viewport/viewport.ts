@@ -16,6 +16,14 @@ interface ViewportEvents {
 
 const MAX_CANVAS_PIXELS = 4 * 1024 * 1024;
 
+function sizeBuffer(canvas: HTMLCanvasElement, width: number, height: number) {
+  const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
+  const pixelsWide = Math.max(1, Math.round(width * ratio));
+  const pixelsHigh = Math.max(1, Math.round(height * ratio));
+  if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
+  if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+}
+
 /** One focusable canvas, owned and sized by the placing element. Use a fresh canvas on remount. */
 export class Viewport {
   readonly #scene = new Scene();
@@ -24,7 +32,7 @@ export class Viewport {
   readonly #input: ViewportInput;
   #renderer: Renderer | null = null;
   #camera = HOME;
-  #insets: Insets = {};
+  #insets: Insets | (() => Insets) = {};
   #frame: number | undefined;
   #needsUpload = true;
   #pendingFit: (() => void) | undefined;
@@ -58,7 +66,7 @@ export class Viewport {
     return this.#camera;
   }
 
-  setInsets(insets: Insets) {
+  setInsets(insets: Insets | (() => Insets)) {
     this.#insets = insets;
   }
 
@@ -93,7 +101,8 @@ export class Viewport {
     }
     this.#pendingFit = undefined;
     const box = bounds ?? this.#scene.bounds;
-    if (box) this.#move(fit(this.#camera, box, [clientWidth, clientHeight], this.#insets));
+    const insets = typeof this.#insets === "function" ? this.#insets() : this.#insets;
+    if (box) this.#move(fit(this.#camera, box, [clientWidth, clientHeight], insets));
   }
 
   reset(bounds?: Bounds) {
@@ -133,11 +142,7 @@ export class Viewport {
     if (!width || !height) return;
     this.#pendingFit?.();
     if (!this.#renderer) return;
-    const ratio = Math.min(window.devicePixelRatio || 1, Math.sqrt(MAX_CANVAS_PIXELS / (width * height)));
-    const pixelsWide = Math.max(1, Math.round(width * ratio));
-    const pixelsHigh = Math.max(1, Math.round(height * ratio));
-    if (canvas.width !== pixelsWide) canvas.width = pixelsWide;
-    if (canvas.height !== pixelsHigh) canvas.height = pixelsHigh;
+    sizeBuffer(canvas, width, height);
     if (this.#needsUpload && !this.#renderer.update(this.#scene)) {
       this.#renderer.dispose();
       this.#renderer = null;

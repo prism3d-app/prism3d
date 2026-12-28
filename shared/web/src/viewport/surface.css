@@ -2,9 +2,8 @@ viewport-view {
   position: absolute;
   inset: 0;
   display: block;
-  isolation: isolate;
   overflow: hidden;
-  background: #1e2a35;
+  background: color-mix(in srgb, var(--scrim), var(--spectrum-blue) 6%);
   color: var(--ink);
 }
 
@@ -17,19 +16,23 @@ viewport-view .viewport-view-canvas {
 
 viewport-view .viewport-view-canvas:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: -3px;
+  outline-offset: calc(-1 * var(--space-4));
 }
 
-viewport-view .viewport-view-area {
+viewport-view .viewport-view-area,
+viewport-view .viewport-view-chooser-area {
   position: absolute;
   inset: var(--view-top) var(--view-right) var(--view-bottom) var(--view-left);
   pointer-events: none;
 }
 
+viewport-view .viewport-view-chooser-area {
+  z-index: 1;
+}
+
 viewport-view .viewport-view-chooser {
   position: absolute;
   inset: var(--space-16) auto auto var(--space-12);
-  z-index: 1;
   pointer-events: auto;
 }
 
@@ -43,24 +46,24 @@ viewport-view .viewport-view-compass {
 }
 
 viewport-view .viewport-view-axis-label {
-  fill: #fffdf8;
+  fill: var(--on-scrim);
   text-anchor: middle;
   dominant-baseline: central;
   font: var(--type-body);
 }
 
 viewport-view .viewport-view-axis-X {
-  stroke: #fa936f;
+  stroke: color-mix(in srgb, var(--spectrum-orange), var(--on-scrim) 40%);
   stroke-width: 2;
 }
 
 viewport-view .viewport-view-axis-Y {
-  stroke: #81d7ad;
+  stroke: color-mix(in srgb, var(--spectrum-green), var(--on-scrim) 45%);
   stroke-width: 2;
 }
 
 viewport-view .viewport-view-axis-Z {
-  stroke: #89c9f3;
+  stroke: color-mix(in srgb, var(--spectrum-blue), var(--on-scrim) 52%);
   stroke-width: 2;
 }
 
@@ -134,8 +137,8 @@ viewport-view .viewport-view-dock {
   justify-content: center;
   width: max-content;
   max-width: calc(100% - 2 * var(--space-12));
-  gap: 2px;
-  padding: 3px;
+  gap: var(--space-2);
+  padding: var(--space-4);
   pointer-events: auto;
 }
 
@@ -155,7 +158,7 @@ viewport-view .viewport-view-dialog {
 }
 
 viewport-view .viewport-view-dialog::backdrop {
-  background: rgb(0 0 0 / 36%);
+  background: color-mix(in srgb, var(--scrim) 42%, transparent);
 }
 
 viewport-view .viewport-view-heading,

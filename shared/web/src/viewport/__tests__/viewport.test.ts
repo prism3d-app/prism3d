@@ -110,6 +110,10 @@ test("unavailable GL and GPU allocation failures are reported without retrying e
     paint();
     expect(gl.bufferData).toHaveBeenCalledTimes(2);
     canvas.dispatchEvent(new Event("webglcontextrestored"));
+    gl.createBuffer.mockReturnValueOnce(null);
+    paint();
+    expect(status).toHaveBeenLastCalledWith("unavailable");
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
   } finally {
     view.dispose();
     expect(cancel).toHaveBeenCalledTimes(1);

@@ -62,11 +62,16 @@ export function corners([[x, y, z], [a, b, c]]: Bounds): Vector[] {
   ];
 }
 
-export function boundsOf({ points, triangles }: Geometry): Bounds | null {
+function triangleCount({ points, triangles }: Geometry) {
   const vertices = points.length / 3;
   const indices = triangles?.length ?? vertices;
-  if (!vertices || !Number.isInteger(vertices) || !indices || indices % 3 !== 0) return null;
-  if (triangles?.some((index) => index >= vertices)) return null;
+  if (!Number.isInteger(vertices) || indices % 3 !== 0 || triangles?.some((index) => index >= vertices)) return 0;
+  return indices / 3;
+}
+
+export function boundsOf(geometry: Geometry): Bounds | null {
+  const { points } = geometry;
+  if (!triangleCount(geometry)) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const axis of [0, 1, 2] as const) {

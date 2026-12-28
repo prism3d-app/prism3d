@@ -121,7 +121,7 @@ export class Renderer {
     if (!buffer) return;
     const origin = body.transform?.[3] ?? [0, 0, 0];
     const [r, g, b] = body.highlighted ? HIGHLIGHT : (body.color ?? BODY);
-    gl.uniformMatrix3fv(this.#model, false, body.matrix, 0, 9);
+    gl.uniformMatrix3fv(this.#model, false, body.matrix);
     gl.uniform3f(this.#origin, origin[0] - target[0], origin[1] - target[1], origin[2] - target[2]);
     gl.uniform3f(this.#color, r, g, b);
     gl.bindVertexArray(buffer.array);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { axes, fit, HOME, orbit, pan, projection, standardView, VIEWS, zoom } from "../camera";
+import { axes, fit as frameBounds, HOME, orbit, pan, projection, standardView, VIEWS, zoom } from "../camera";
 import { type Bounds, bodyId, type ViewBody } from "../geometry";
 import { Scene } from "../scene";
 
@@ -43,7 +43,7 @@ test("Fit frames only visible bounds, including mirrored and translated instance
     [80, 25, 4],
   ]);
   const top = standardView(HOME, "top");
-  const fitted = fit(
+  const fitted = frameBounds(
     top,
     scene.bounds ?? [
       [0, 0, 0],
@@ -98,7 +98,7 @@ test("standard axes stay upright and turning, panning and zooming do not edit wo
     [10, 15, 0],
   ];
   const top = standardView(HOME, "top");
-  const camera = fit(top, bounds, [480, 300], { left: 700, right: 300 });
+  const camera = frameBounds(top, bounds, [480, 300], { left: 700, right: 300 });
   const turned = orbit(camera, 80, 1000);
   expect(turned.target).toBe(camera.target);
   expect(turned.angles[1]).toBe(Math.PI / 2);

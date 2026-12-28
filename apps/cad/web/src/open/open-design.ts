@@ -5,7 +5,7 @@ import { DrawStore } from "./drawing";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
 import { type Origin, opening, placeOf, reopening } from "./origin";
-import { Requests } from "./requests";
+import { LAST_WRITE, Requests } from "./requests";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { type DesignWorker, startWorker } from "./start-worker";
 import type { FromWorker, Refused, Shown, ToWorker } from "./worker-side";
@@ -13,9 +13,6 @@ import type { FromWorker, Refused, Shown, ToWorker } from "./worker-side";
 export const CAD_ADDRESS = "/workspace/cad";
 
 type Answer = Outcome<readonly string[]>;
-
-/** How long to wait for the last change to be kept, in milliseconds. */
-export const LAST_WRITE = 10_000;
 
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
 export class OpenDesign implements OpenSession {
@@ -189,9 +186,7 @@ export class OpenDesign implements OpenSession {
     else this.#send({ type: "open", design: design ?? source, ...keeping });
   }
 
-  #send(message: ToWorker) {
-    this.#worker?.postMessage(message);
-  }
+  #send = (message: ToWorker) => this.#worker?.postMessage(message);
 
   #receive(message: FromWorker) {
     if (message.type === "closed") return this.#end();

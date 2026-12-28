@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ViteDevServer } from "vite";
-import { requireScopedCss } from "../../shared/web/element-styles";
+import { requireScopedCss } from "../../shared/web/element-styles.ts";
 
 export const viewportSource = resolve(import.meta.dirname, "../../shared/web/src/viewport/surface.ts");
 const stylesheetSource = resolve(import.meta.dirname, "../../shared/web/src/viewport/surface.css");

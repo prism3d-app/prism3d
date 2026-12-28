@@ -1,10 +1,10 @@
 interface Request {
   readonly type: "mesh" | "build";
+  readonly rings?: number;
 }
 
 /** A closed curved shell, with regularly spaced ribs so rotation is visible. */
-function shell() {
-  const rings = 768;
+function shell(rings: number) {
   const sides = 256;
   const points = new Float32Array(rings * sides * 3);
   const triangles = new Uint32Array(rings * sides * 6);
@@ -29,7 +29,7 @@ function shell() {
 
 self.addEventListener("message", ({ data }: MessageEvent<Request>) => {
   if (data.type === "mesh") {
-    const { points, triangles } = shell();
+    const { points, triangles } = shell(data.rings ?? 768);
     self.postMessage(
       { points, triangles, sentAt: performance.timeOrigin + performance.now() },
       { transfer: [points.buffer, triangles.buffer] },

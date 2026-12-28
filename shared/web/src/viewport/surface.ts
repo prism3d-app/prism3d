@@ -70,7 +70,7 @@ export class ViewportView extends LitElement {
       moving: (active) => this.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: active })),
       openViews: () => this.#openViews(),
     });
-    if (mounting || changed.has("insets")) this.#view.setInsets(this.insets);
+    if (mounting) this.#view.setInsets(() => this.#fitInsets(canvas));
     if (mounting || changed.has("bodies")) {
       this.#scene = this.#view.setBodies(this.bodies);
       this.requestUpdate();
@@ -86,6 +86,10 @@ export class ViewportView extends LitElement {
     this.#view?.fit();
   }
 
+  get camera() {
+    return this.#camera;
+  }
+
   #newCanvas() {
     const canvas = this.ownerDocument.createElement("canvas");
     canvas.className = "viewport-view-canvas";
@@ -93,6 +97,13 @@ export class ViewportView extends LitElement {
     this.prepend(canvas);
     this.#canvas = canvas;
     return canvas;
+  }
+
+  #fitInsets(canvas: HTMLCanvasElement): Insets {
+    const dock = this.querySelector(".viewport-view-dock");
+    if (!dock) return this.insets;
+    const bottom = canvas.getBoundingClientRect().bottom - dock.getBoundingClientRect().top;
+    return { ...this.insets, bottom: Math.max(this.insets.bottom ?? 0, bottom) };
   }
 
   #drag(mode: DragMode) {
@@ -188,6 +199,11 @@ export class ViewportView extends LitElement {
     const area = `--view-left:${left}px;--view-right:${right}px;--view-top:${top}px;--view-bottom:${bottom}px`;
     return html`
       <div class="viewport-view-area" style=${area}>
+        ${compass(this.#camera)}
+        ${this.#dock()}
+        ${notice ? html`<p class="viewport-view-notice" role="status">${notice}</p>` : nothing}
+      </div>
+      <div class="viewport-view-chooser-area" style=${area}>
         <div class="viewport-view-chooser" @focusout=${this.#viewBlur} @keydown=${this.#viewKey}>
           <button type="button" class="chip viewport-view-views-button" aria-expanded=${this.#views}
             @click=${() => (this.#views ? this.#closeViews(true) : this.#openViews())}>Views</button>
@@ -199,9 +215,6 @@ export class ViewportView extends LitElement {
               : nothing
           }
         </div>
-        ${compass(this.#camera)}
-        ${this.#dock()}
-        ${notice ? html`<p class="viewport-view-notice" role="status">${notice}</p>` : nothing}
       </div>
       <dialog class="viewport-view-dialog" aria-label="View controls">
         <h2 class="viewport-view-heading">View controls</h2>

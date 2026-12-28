@@ -49,5 +49,5 @@ export function graphics(canvas: HTMLCanvasElement) {
   };
   // The test double implements just the WebGL methods the viewport uses.
   const context = spyOn(canvas, "getContext").mockReturnValue(gl as unknown as WebGL2RenderingContext);
-  return { gl, context };
+  return { gl, context, webgl: context("webgl2") };
 }

@@ -12,6 +12,13 @@ export type Drawn =
   | { readonly type: "drawn"; readonly status: "ready"; readonly bodies: readonly DrawBody[] }
   | { readonly type: "drawn"; readonly status: "too-large" };
 
+function unchanged(previous: ReadonlyMap<string, Mesh>, rows: readonly DrawBody[]) {
+  return (
+    previous.size === rows.length &&
+    [...previous.keys()].every((id, index) => rows[index]?.id === id && rows[index]?.mesh === undefined)
+  );
+}
+
 /** One ordered stream per worker. Send once per changed draw result, not at every design update. */
 export class DrawPublication {
   #previous: ReadonlyMap<string, Mesh> = new Map();
@@ -29,11 +36,7 @@ export class DrawPublication {
     }
     const previous = this.#previous;
     const rows = bodies.map(({ id, mesh }): DrawBody => (previous.get(id) === mesh ? { id } : { id, mesh }));
-    const same =
-      hasLast &&
-      !this.#refused &&
-      previous.size === rows.length &&
-      [...previous.keys()].every((id, index) => rows[index]?.id === id && rows[index]?.mesh === undefined);
+    const same = hasLast && !this.#refused && unchanged(previous, rows);
     this.#previous = new Map(bodies.map(({ id, mesh }) => [id, mesh]));
     this.#refused = false;
     if (!same) return { type: "drawn", status: "ready", bodies: rows };

@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { bodyId, type Transform } from "../../../shared/web/src/viewport";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
+import type * as Timing from "./viewport-timings";
 
 const surface = (page: Page) => page.locator("viewport-view");
 const canvas = (page: Page) => surface(page).locator("canvas");
@@ -42,6 +43,20 @@ test("the published canvas keeps its framing through show, hide, highlight and r
   await surface(page).getByRole("button", { name: "Fit" }).click();
   await expect.poll(async () => (await canvas(page).screenshot()).equals(empty)).toBe(false);
   const initial = await canvas(page).screenshot();
+  const beforeDrag = await surface(page).evaluate((view: ViewportView) => view.camera);
+  const box = await canvas(page).boundingBox();
+  if (!box) throw new Error("Missing canvas bounds");
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.4);
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(box.x + box.width * 0.8 + 32, box.y + box.height * 0.4 + 12, { steps: 3 });
+  await page.mouse.up({ button: "middle" });
+  const panned = await surface(page).evaluate((view: ViewportView) => view.camera);
+  expect(panned.angles).toEqual(beforeDrag.angles);
+  expect(panned.target).not.toEqual(beforeDrag.target);
+  await page.mouse.wheel(0, -100);
+  await expect
+    .poll(() => surface(page).evaluate((view: ViewportView) => view.camera.scale))
+    .toBeGreaterThan(panned.scale);
   await canvas(page).press("ArrowRight");
   const turned = await canvas(page).screenshot();
   expect(turned.equals(initial)).toBe(false);
@@ -50,8 +65,23 @@ test("the published canvas keeps its framing through show, hide, highlight and r
   });
   const marked = await canvas(page).screenshot();
   expect(marked.equals(turned)).toBe(false);
+  const beforeReplacement = await surface(page).evaluate((view: ViewportView) => view.camera);
   await surface(page).evaluate((view: ViewportView) => {
-    view.bodies = view.bodies.map((body) => ({ ...body, visible: true, highlighted: false }));
+    view.bodies = view.bodies.map((body, i) =>
+      i === 1
+        ? {
+            ...body,
+            geometry: { ...body.geometry, points: body.geometry.points.map((point) => point * 1.4) },
+          }
+        : body,
+    );
+  });
+  expect((await canvas(page).screenshot()).equals(marked)).toBe(false);
+  expect(await surface(page).evaluate((view: ViewportView) => view.camera)).toEqual(beforeReplacement);
+  await surface(page).evaluate((view: ViewportView) => {
+    const original = view.bodies[0]?.geometry;
+    if (!original) throw new Error("Missing original geometry");
+    view.bodies = view.bodies.map((body) => ({ ...body, geometry: original, visible: true, highlighted: false }));
   });
   expect((await canvas(page).screenshot()).equals(turned)).toBe(true);
   await canvas(page).press("v");
@@ -62,76 +92,54 @@ test("the published canvas keeps its framing through show, hide, highlight and r
   await expect(surface(page).getByRole("button", { name: "Views", exact: true })).toBeFocused();
 });
 
-test("a large mesh stays in the view and responds during a blocked producer", async ({ page, browser }, info) => {
-  await open(page);
-  const workerUrl = encodeURI(`/@fs${resolve(import.meta.dirname, "viewport-mesh.worker.ts")}`);
-  const summary = await surface(page).evaluate(
-    async (view: ViewportView, { workerUrl, id }) => {
-      const worker = new Worker(workerUrl, { type: "module" });
-      const next = () =>
-        new Promise((done, fail) => {
-          worker.addEventListener("message", (event) => done(event.data), { once: true });
-          worker.addEventListener("error", fail, { once: true });
-        });
-      try {
-        const received = next();
-        worker.postMessage({ type: "mesh" });
-        const mesh = await received;
-        if (
-          !(
-            mesh &&
-            typeof mesh === "object" &&
-            "points" in mesh &&
-            mesh.points instanceof Float32Array &&
-            "triangles" in mesh &&
-            mesh.triangles instanceof Uint32Array &&
-            "sentAt" in mesh &&
-            typeof mesh.sentAt === "number"
-          )
-        ) {
-          throw new Error("Invalid shell data");
-        }
-        const start = performance.now();
-        const transferMs = performance.timeOrigin + start - mesh.sentAt;
-        view.bodies = [{ id, geometry: { points: mesh.points, triangles: mesh.triangles } }];
-        await view.updateComplete;
-        view.fit();
-        const frame = () => new Promise<number>((done) => requestAnimationFrame(done));
-        await frame();
-        await frame();
-        const sceneToFrameMs = performance.now() - start;
-        const canvas = view.querySelector("canvas");
-        if (!canvas) throw new Error("Missing canvas");
-        const building = next();
-        worker.postMessage({ type: "build" });
-        if ((await building) !== "building") throw new Error("The producer did not begin");
-        let done = false;
-        const finished = next().then(() => {
-          done = true;
-        });
-        const frames: number[] = [await frame()];
-        for (let i = 0; i < 32 && !done; i++) {
-          canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true, cancelable: true }));
-          frames.push(await frame());
-        }
-        const beforeProducerFinished = !done;
-        await finished;
-        const gaps = frames.slice(1).map((now, i) => now - (frames[i] ?? now));
-        return { transferMs, sceneToFrameMs, beforeProducerFinished, gaps, triangles: mesh.triangles.length / 3 };
-      } finally {
-        worker.terminate();
-      }
-    },
-    { workerUrl, id: bodyId("shell") },
-  );
-  expect(summary.triangles).toBe(393_216);
-  // This tests continued input during the worker job, not a GPU performance floor;
-  // the pinned headless container can use software rasterization.
-  expect(summary.gaps.length).toBeGreaterThan(0);
-  const rendered = await canvas(page).screenshot();
-  await canvas(page).press("ArrowUp");
-  expect((await canvas(page).screenshot()).equals(rendered)).toBe(false);
-  const result = { ...summary, chromium: browser.version() };
-  console.log(JSON.stringify(result));
-  await info.attach("viewport-draw-timings", { body: JSON.stringify(result), contentType: "application/json" });
+test("a missing renderer leaves the CAD editor usable", async ({ page }) => {
+  await page.addInitScript(() => {
+    const getContext = HTMLCanvasElement.prototype.getContext;
+    Object.defineProperty(HTMLCanvasElement.prototype, "getContext", {
+      value(this: HTMLCanvasElement, kind: string, ...options: unknown[]) {
+        return kind === "webgl2" ? null : Reflect.apply(getContext, this, [kind, ...options]);
+      },
+    });
+  });
+  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await page.goto("/workspace/cad");
+  await page.getByRole("button", { name: "Blank design" }).click();
+  await expect(surface(page).getByRole("status")).toContainText("3D preview is unavailable");
+  await page.getByRole("button", { name: "Hide steps" }).click();
+  await expect(page.getByRole("complementary", { name: "Steps" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Open…" }).click();
+  await expect(page.getByRole("button", { name: "Blank design" })).toBeVisible();
 });
+
+const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
+
+for (const rings of [280, 768]) {
+  test(`a ${rings * 512}-triangle mesh turns during a blocked producer`, async ({ page, browser }, info) => {
+    await open(page);
+    const summary = await surface(page).evaluate(
+      async (view: ViewportView, { workerUrl, timingUrl, id, rings }) => {
+        const { measure }: typeof Timing = await import(timingUrl);
+        const worker = new Worker(workerUrl, { type: "module" });
+        try {
+          return await measure(view, worker, id, rings);
+        } finally {
+          worker.terminate();
+        }
+      },
+      {
+        workerUrl: served("viewport-mesh.worker.ts"),
+        timingUrl: served("viewport-timings.ts"),
+        id: bodyId("shell"),
+        rings,
+      },
+    );
+    expect(summary.triangles).toBe(rings * 512);
+    expect(summary.turnedWhileBuilding).toBe(true);
+    const rendered = await canvas(page).screenshot();
+    await canvas(page).press("ArrowUp");
+    expect((await canvas(page).screenshot()).equals(rendered)).toBe(false);
+    const result = { ...summary, browser: browser.version() };
+    console.log(JSON.stringify(result));
+    await info.attach("viewport-draw-timings", { body: JSON.stringify(result), contentType: "application/json" });
+  });
+}

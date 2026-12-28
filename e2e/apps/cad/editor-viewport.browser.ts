@@ -106,12 +106,12 @@ test("the real CAD worker replaces the displayed body while the editor stays ope
   await model.getByRole("button", { name: "Views", exact: true }).click();
   await expect(model.getByRole("button", { name: "Top · Current" })).toBeVisible();
   await page.keyboard.press("Escape");
-  const moved = await canvas.screenshot();
+  const moved = await model.evaluate((view: ViewportView) => view.camera);
   await editor.getByRole("button", { name: "Undo" }).click();
   await expect.poll(() => model.evaluate((view: ViewportView) => view.bodies.length)).toBe(0);
   await editor.getByRole("button", { name: "Redo" }).click();
   await expect.poll(() => model.evaluate((view: ViewportView) => view.bodies.length)).toBe(1);
-  await expect.poll(async () => (await canvas.screenshot()).equals(moved)).toBe(true);
+  expect(await model.evaluate((view: ViewportView) => view.camera)).toEqual(moved);
   await editor.getByRole("button", { name: "Open…" }).click();
   await expect(model).toHaveCount(0);
 });

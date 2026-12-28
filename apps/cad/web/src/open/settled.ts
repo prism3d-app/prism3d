@@ -1,4 +1,5 @@
-import { LAST_WRITE, type OpenDesign } from "./open-design";
+import type { OpenDesign } from "./open-design";
+import { LAST_WRITE } from "./requests";
 
 /** Whether this browser has every change of the design, once that is known. */
 export function settled(design: OpenDesign) {
