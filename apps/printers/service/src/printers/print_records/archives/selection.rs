@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
+use prism3d_contracts::observations::measurements_v1::BindingScope;
 use sea_query::{Expr, ExprTrait, Order, Query, SelectStatement};
 use serde::Serialize;
 use uuid::Uuid;
@@ -27,6 +28,41 @@ pub(in crate::printers) struct Selection {
     #[serde(flatten)]
     summary: Summary,
     channels: Vec<print::Channel>,
+}
+
+/// Owner-only evidence for a single reading. Neither the browser key nor
+/// the connection revision is accepted from the caller.
+#[derive(Debug, PartialEq, Eq)]
+pub(in crate::printers) struct SelectedReading {
+    pub key: String,
+    pub scope: BindingScope,
+    pub started_at: DateTime<Utc>,
+    pub ended_at: Option<DateTime<Utc>>,
+}
+
+impl Selection {
+    /// Pin even a provisional selection to the job the viewer chose.
+    pub(in crate::printers) fn reading(
+        self,
+        job: Uuid,
+        capability: print::Reading,
+        channel: Uuid,
+    ) -> Option<SelectedReading> {
+        if self.summary.job_id != job {
+            return None;
+        }
+        // A channel is unique within a connection and capability.
+        let sensor = self
+            .channels
+            .into_iter()
+            .find(|sensor| sensor.capability == capability && sensor.id == channel)?;
+        Some(SelectedReading {
+            key: sensor.key,
+            scope: sensor.scope,
+            started_at: self.summary.started_at,
+            ended_at: self.summary.ended_at,
+        })
+    }
 }
 
 #[derive(Serialize)]
