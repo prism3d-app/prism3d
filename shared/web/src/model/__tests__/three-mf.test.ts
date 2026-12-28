@@ -233,7 +233,7 @@ test("retain credit, sparse face attributes and unknown extensions without inter
     new Set(["object:support", "object:pid"]),
   );
   const mesh = result.items[0]?.parts[0]?.mesh;
-  expect(mesh?.skipped).toBe(1);
+  expect(mesh?.skippedFaces).toEqual(new Uint32Array([0]));
   expect([...(mesh?.attributes.get("paint_color") ?? [])]).toEqual([[0, "0C"]]);
   expect([...(mesh?.attributes.get("paint_seam") ?? [])]).toEqual([[0, "4"]]);
 });

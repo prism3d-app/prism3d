@@ -3,6 +3,7 @@ import { type ReadThreeMf, readThreeMf } from "@prism3d/shared/three-mf";
 import { assignments } from "./assignments";
 import { locatePlates, type Plate, prusaPlates, singlePlate } from "./layout";
 import { type Bed, bedShape, type Model, type Settings, settings, type Warning } from "./settings";
+import type { ObjectSettings } from "./volumes";
 
 export interface Project {
   readonly status: "ready";
@@ -11,6 +12,7 @@ export interface Project {
   readonly isSlicerProject: boolean;
   readonly bed: Bed | null;
   readonly settings: Settings;
+  readonly objects: ReadonlyMap<number, ObjectSettings>;
   readonly plates: readonly Plate[];
   readonly warnings: readonly Warning[];
 }
@@ -27,8 +29,12 @@ function isProject(model: Model) {
   ].some((file) => model.metadata.has(`metadata/${file}`));
 }
 
-function layout(model: Model, bed: Bed | null, application: string | null, warnings: Warning[]) {
-  const listed = assignments(model, warnings);
+function layout(
+  model: Model,
+  bed: Bed | null,
+  application: string | null,
+  listed: ReturnType<typeof assignments>["listed"],
+) {
   if (!listed) {
     const first = singlePlate(model.items, bed);
     if (bed && first.outside.length && model.metadata.has("metadata/slic3r_pe.config")) {
@@ -55,7 +61,8 @@ function project(source: Model): Project {
     warnings.push({ kind: "settings", path: "Metadata/Slic3r_PE.config", key: "bed_shape" });
   }
   const application = source.documents.get(source.model)?.metadata.get("Application") ?? null;
-  const plates = layout(source, bed, application, warnings);
+  const { listed, objects } = assignments(source, warnings);
+  const plates = layout(source, bed, application, listed);
   const unknown = plates.filter(({ origin }) => !origin).map(({ number }) => number);
   if (unknown.length) warnings.push({ kind: "layout", plates: unknown });
   for (const document of source.documents.values()) {
@@ -68,6 +75,7 @@ function project(source: Model): Project {
     isSlicerProject: isProject(source),
     bed,
     settings: values,
+    objects,
     plates,
     warnings,
   };

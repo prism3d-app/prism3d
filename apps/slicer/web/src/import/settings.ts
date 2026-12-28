@@ -6,6 +6,7 @@ export type Settings = ReadonlyMap<string, Setting | readonly Setting[]>;
 export type Point = readonly [number, number];
 export type Bed = readonly Point[];
 export type Warning =
+  | { readonly kind: "modifier"; readonly object: number }
   | { readonly kind: "settings"; readonly path: string; readonly key: string | null }
   | { readonly kind: "layout"; readonly plates: readonly number[] }
   | { readonly kind: "feature"; readonly path: string; readonly feature: string };
