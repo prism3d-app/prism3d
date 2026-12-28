@@ -1,0 +1,118 @@
+import { html, LitElement, nothing, type PropertyValues } from "lit";
+import type { OpenDesign } from "../../open/open-design";
+import type { Shown } from "../../open/worker-side";
+import { panel } from "./panel";
+import "./editor.css";
+
+const typing = "input, textarea, select, [contenteditable]";
+const stoppedMessage = {
+  memory: "CAD ran out of memory. Your design is safe.",
+  fault: "CAD stopped because of a problem. Your design is safe.",
+} as const;
+
+function isPanelShortcut({ key, shiftKey, ctrlKey, altKey, metaKey, repeat, target }: KeyboardEvent) {
+  if (key !== "H" || !shiftKey || ctrlKey || altKey || metaKey || repeat) return false;
+  return !(target instanceof Element && target.closest(typing));
+}
+
+const bodyCount = (count: number) => `${count} ${count === 1 ? "body" : "bodies"}`;
+
+/** The open design, with its panel beside it. */
+export class CadEditor extends LitElement {
+  static override properties = { design: { attribute: false }, hasPanel: { state: true } };
+
+  declare design: OpenDesign | undefined;
+  declare hasPanel: boolean;
+  #unwatch: (() => void) | undefined;
+
+  constructor() {
+    super();
+    this.hasPanel = true;
+  }
+
+  protected override createRenderRoot() {
+    return this;
+  }
+
+  override connectedCallback() {
+    super.connectedCallback();
+    this.ownerDocument.addEventListener("keydown", this.#key);
+    this.#watch();
+  }
+
+  override disconnectedCallback() {
+    this.ownerDocument.removeEventListener("keydown", this.#key);
+    this.#unwatch?.();
+    super.disconnectedCallback();
+  }
+
+  protected override willUpdate(changed: PropertyValues) {
+    if (changed.has("design") && this.isConnected) this.#watch();
+  }
+
+  #watch() {
+    this.#unwatch?.();
+    this.#unwatch = this.design?.subscribe(() => this.requestUpdate());
+    this.requestUpdate();
+  }
+
+  #key = (event: KeyboardEvent) => {
+    if (event.defaultPrevented || !isPanelShortcut(event)) return;
+    event.preventDefault();
+    this.#togglePanel();
+  };
+
+  #togglePanel = () => {
+    this.hasPanel = !this.hasPanel;
+  };
+
+  #close = () => this.dispatchEvent(new CustomEvent("cad-close", { bubbles: true }));
+
+  #header(design: OpenDesign, { canUndo, canRedo }: Shown) {
+    return html`
+      <header class="cad-editor-bar">
+        <h1 class="cad-editor-app" tabindex="-1">CAD</h1>
+        <div class="cad-editor-document">
+          <p class="cad-editor-name">${design.name}</p>
+          <p class="cad-editor-note">Only in this browser</p>
+        </div>
+        <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
+        <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
+        <p class="cad-editor-note">Not saved yet</p>
+        <button type="button" data-action="secondary" @click=${this.#close}>Open…</button>
+      </header>`;
+  }
+
+  #stopped(design: OpenDesign, reason: Shown["stopped"]) {
+    if (!reason) return nothing;
+    return html`
+      <div class="cad-editor-stopped" role="alert">
+        <p>${stoppedMessage[reason]}</p>
+        <button type="button" data-action="primary" @click=${() => design.retry()}>Try again</button>
+      </div>`;
+  }
+
+  protected override render() {
+    const { design, hasPanel } = this;
+    if (!design) return nothing;
+    const { shown } = design;
+    return html`
+      ${this.#header(design, shown)}
+      <div class="cad-editor-tools" role="toolbar" aria-label="Tools">
+        <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>
+      </div>
+      <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
+        ${hasPanel ? panel(shown) : nothing} ${this.#stopped(design, shown.stopped)}
+      </section>
+      <footer class="cad-editor-status">
+        <p class="cad-editor-selection">No selection</p>
+        <p class="cad-editor-note">${bodyCount(shown.view?.bodies.length ?? 0)}</p>
+        <p class="cad-editor-note cad-editor-shortcut">
+          <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
+        </p>
+        <p class="cad-editor-note">${shown.state.design.units}</p>
+      </footer>`;
+  }
+}
+
+export { CadEditor as element };

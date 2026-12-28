@@ -146,11 +146,6 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.composed, ENGINES)
                 self.assertEqual(result.coverage, [f"{app}-web"])
 
-    def test_cad_has_tests_and_coverage_but_no_screen_to_open_yet(self) -> None:
-        result = self.plan("apps/cad/web/src/design/apply.ts")
-        self.assertEqual(result, Selection(web=frozenset({"cad"}), checks=frozenset({"source"})))
-        self.assertEqual(result.coverage, ["cad-web"])
-
     def test_browser_cases_do_not_request_application_coverage(self) -> None:
         result = self.plan("e2e/apps/projects/library.browser.ts")
         self.assertEqual(result.browser, {"projects"})
@@ -294,7 +289,7 @@ class Changes(unittest.TestCase):
     def test_component_spec_and_budget_run_the_isolated_owners_not_a_visual_render(self) -> None:
         for path in ("shared/web/figma-components.json", "e2e/apps/figma/ratchet.txt"):
             plan = self.plan(path)
-            self.assertEqual(plan.browser, {"filament", "help", "printers", "projects", "settings"})
+            self.assertEqual(plan.browser, {"cad", "filament", "help", "printers", "projects", "settings"})
             self.assertIn("components", plan.checks)
             self.assertFalse(plan.visual)
             self.assertEqual(plan.web, set())

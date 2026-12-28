@@ -42,9 +42,7 @@ DOCUMENTATION = (
 GENERATED_DOCUMENTS = ("docs/design/tokens.md",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
-# CAD has code and tests, but no screen to open or draw until #34.
-CAD = "apps/cad/web/"
-WEB = APPS | {"cad", "host", "shared"}
+WEB = APPS | {"host", "shared"}
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 
 # Exercise all checks when the selector or the commands it dispatches change.
@@ -201,8 +199,6 @@ def workspace_change(path: str) -> Selection | None:
     """Check non-app inputs; None requests the visible full-plan fallback."""
     if matches(path, (COMPONENT_SPEC, "e2e/apps/figma/*", "e2e/run-components.sh", "tools/e2e/components.py")):
         return Selection(browser=APPS - {"production"})
-    if path.startswith(CAD):
-        return Selection(web=frozenset({"cad"}))
     if path.startswith("storage/service/"):
         return service_change(path, "storage")
     if path == ".rwx/benchmark.yml":
@@ -387,7 +383,7 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
 
 def visual_change(path: str) -> bool:
     """A full-plan fallback or a contract consumer isn't evidence of a web edit."""
-    if path.startswith(CAD) or matches(path, (COMPONENT_SPEC, *WEB_TESTS, *DOCUMENTATION)):
+    if matches(path, (COMPONENT_SPEC, *WEB_TESTS, *DOCUMENTATION)):
         return False
     # fnmatch's * spans slashes; don't mistake a service's nested web/ directory for an app.
     match path.split("/", 3):

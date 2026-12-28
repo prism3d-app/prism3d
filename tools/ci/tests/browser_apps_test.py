@@ -16,6 +16,8 @@ class BrowserApps(unittest.TestCase):
 
     def test_only_the_owner_runs_for_app_implementation_or_test_changes(self) -> None:
         for owner, path in (
+            ("cad", "apps/cad/web/src/elements/page/page.ts"),
+            ("cad", "e2e/apps/cad/start.browser.ts"),
             ("filament", "apps/filament/web/src/spool-resource.ts"),
             ("filament", "apps/filament/service/src/access.rs"),
             ("filament", "e2e/bare-host.filament.browser.ts"),
@@ -60,7 +62,7 @@ class BrowserApps(unittest.TestCase):
         )
 
     def test_host_shared_and_unclassified_ports_select_all_app_lanes(self) -> None:
-        all_apps = ["filament", "help", "printers", "production", "projects", "settings"]
+        all_apps = ["cad", "filament", "help", "printers", "production", "projects", "settings"]
         for path in (
             "host/web/src/main.ts",
             "host/web/release.config.ts",

@@ -1,0 +1,41 @@
+import type { BuildStep } from "../../build/build-step";
+import type { StepTypes } from "../../design/step-types";
+import type { Engine } from "../../engine/engine";
+import { STEP_TYPES } from "../../step-types";
+import type { DesignWorker } from "../open-design";
+import { type ToWorker, WorkerSide } from "../worker-side";
+
+export interface Given {
+  readonly types?: StepTypes<BuildStep>;
+  readonly start?: () => Promise<Engine>;
+}
+
+/** A worker without a thread. Messages are copied and arrive later, as real ones do. */
+export class LocalWorker extends EventTarget implements DesignWorker {
+  isEnded = false;
+  readonly #side: WorkerSide;
+
+  constructor({ types = STEP_TYPES, start = () => Promise.reject(new Error("No engine")) }: Given = {}) {
+    super();
+    this.#side = new WorkerSide({ types, start, send: (message) => this.#tell(message), onFault: () => undefined });
+  }
+
+  postMessage(message: ToWorker) {
+    const copy = structuredClone(message);
+    queueMicrotask(() => this.isEnded || this.#side.receive(copy));
+  }
+
+  terminate() {
+    this.isEnded = true;
+  }
+
+  /** As the browser does when the script cannot load or breaks. */
+  break() {
+    this.dispatchEvent(new Event("error"));
+  }
+
+  #tell(message: unknown) {
+    const data = structuredClone(message);
+    queueMicrotask(() => this.isEnded || this.dispatchEvent(new MessageEvent("message", { data })));
+  }
+}

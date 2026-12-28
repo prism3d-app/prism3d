@@ -1,7 +1,15 @@
-export const appPorts = { filament: 4181, printers: 4182, projects: 4183, settings: 4184, help: 4185 } as const;
+export const appPorts = {
+  filament: 4181,
+  printers: 4182,
+  projects: 4183,
+  settings: 4184,
+  help: 4185,
+  cad: 4186,
+} as const;
 
 export function browserApp(value: string | undefined): keyof typeof appPorts {
   switch (value) {
+    case "cad":
     case "filament":
     case "help":
     case "printers":

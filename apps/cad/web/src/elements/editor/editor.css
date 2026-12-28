@@ -1,0 +1,199 @@
+cad-editor {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  container: cad-editor / inline-size;
+}
+
+cad-editor .cad-editor-bar,
+cad-editor .cad-editor-tools,
+cad-editor .cad-editor-status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-10);
+  padding-inline: var(--space-24);
+  background: var(--surface);
+}
+
+cad-editor .cad-editor-bar {
+  min-height: 4rem;
+  border-block-end: 1px solid var(--line);
+}
+
+cad-editor .cad-editor-tools {
+  min-height: 3.5rem;
+  padding-inline: var(--space-20);
+}
+
+cad-editor .cad-editor-status {
+  min-height: 2.75rem;
+  gap: var(--space-12);
+  padding-inline: var(--space-16);
+}
+
+cad-editor .cad-editor-app {
+  font: var(--type-headline);
+}
+
+cad-editor .cad-editor-document {
+  flex: 1;
+  min-width: 0;
+}
+
+cad-editor .cad-editor-name {
+  overflow: hidden;
+  font: var(--type-body-strong);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+cad-editor .cad-editor-note {
+  color: var(--muted);
+  font: var(--type-secondary);
+  white-space: nowrap;
+}
+
+cad-editor .cad-editor-selection {
+  font: var(--type-body-strong);
+}
+
+cad-editor .cad-editor-shortcut {
+  margin-inline-start: auto;
+}
+
+cad-editor .cad-editor-key {
+  margin-inline-end: var(--space-6);
+  font: inherit;
+}
+
+cad-editor .cad-editor-view {
+  position: relative;
+  min-height: 0;
+  background: var(--scrim);
+}
+
+cad-editor .cad-editor-panel {
+  position: absolute;
+  inset-block: var(--space-12);
+  inset-inline-start: var(--space-12);
+  width: 14rem;
+  padding: var(--space-12);
+  overflow-y: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+cad-editor .cad-editor-section {
+  padding-block-end: var(--space-8);
+}
+
+cad-editor .cad-editor-section:not(:first-child) {
+  padding-block-start: var(--space-8);
+  border-block-start: 1px solid var(--line);
+}
+
+cad-editor .cad-editor-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+  min-height: 2.25rem;
+  padding-inline: var(--space-4);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  list-style: none;
+}
+
+cad-editor .cad-editor-summary::-webkit-details-marker {
+  display: none;
+}
+
+cad-editor .cad-editor-summary:focus-visible {
+  outline: 2px solid var(--accent);
+}
+
+cad-editor .cad-editor-fold {
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  transform: rotate(var(--fold, 0deg));
+}
+
+cad-editor .cad-editor-section[open] {
+  --fold: 90deg;
+}
+
+cad-editor .cad-editor-section-title {
+  font: var(--type-reading-small);
+}
+
+cad-editor .cad-editor-count {
+  margin-inline-start: auto;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+cad-editor .cad-editor-empty {
+  padding-block: var(--space-4);
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+cad-editor .cad-editor-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+cad-editor .cad-editor-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  min-height: 2.375rem;
+  font: var(--type-body);
+}
+
+cad-editor .cad-editor-row-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+cad-editor .cad-editor-detail {
+  flex: none;
+  color: var(--muted);
+}
+
+cad-editor .cad-editor-stopped {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  gap: var(--space-16);
+  place-self: center;
+  justify-items: center;
+  width: max-content;
+  max-width: 24rem;
+  margin: auto;
+  padding: var(--space-24);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  font: var(--type-body);
+  text-align: center;
+}
+
+@container cad-editor (width < 64rem) {
+  cad-editor .cad-editor-bar {
+    padding-inline: var(--space-16);
+  }
+
+  cad-editor .cad-editor-tools {
+    padding-inline: var(--space-12);
+  }
+
+  cad-editor .cad-editor-panel {
+    width: 13.25rem;
+  }
+}
