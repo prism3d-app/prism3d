@@ -86,7 +86,8 @@ destination from `GET /api/settings/notifications`:
     "near_end_enabled": false,
     "bambu_error_enabled": false
   },
-  "photos": []
+  "photos": [],
+  "plate_check_enabled": false
 }
 ```
 
@@ -682,7 +683,7 @@ Send JSON with `revision` and `action`:
 
 - `preview` waits for a newly published frame from the configured still source. Its `token` identifies that exact photo for `add`. Only the latest preview per printer is available, in memory for five minutes at most (16 previews across the workshop). Another preview, a calibration edit or a restart can invalidate it sooner.
 - `add` needs `token`, `confirmed: true`, `name` (1–40 characters) and `area` (four `[x,y]` pairs). `area` alone updates the outline; `remove` needs the reference `id`. Machines serializes calibration writes per printer. The API accepts up to five references per printer, each re-encoded at up to 960 pixels on its longest side and limited to 1 MiB. Changing the address, serial, model, still revision or effective rotation resets calibration. Deleting the printer cascades to the photos.
-- `check` compares a new image against compatible references. Inside the selected region on a 160 × 100 grid, the comparison compensates for a median brightness shift, counts clustered differences and uses the smallest changed fraction, breaking ties by total color distance. Eight clustered cells or more than 0.2% flags a possible obstruction; above 24% it reports an unreliable view. Lighting, contrast and aspect ratio can also prevent a comparison. These are heuristic thresholds, not a safety rating. No manual check image or verdict is persisted.
+- `check` compares a new image against compatible references. Inside the selected region on a 160 × 100 grid, the comparison compensates for a median brightness shift, counts clustered differences and uses the smallest changed fraction, breaking ties by total color distance. Eight clustered cells or more than 0.2% flags a possible obstruction; above 24% it reports an unreliable view. Lighting, contrast and aspect ratio can also prevent a comparison. These are heuristic thresholds, not a safety rating. Manual checks do not save the image or create a comparison history record.
 
 Camera work runs outside the database transaction. For JPEGs the relay waits for a poll or frame read begun after the request; for H.264 it waits for a newly published key frame. Neither can detect a camera repeating a frozen image. Access and calibration are rechecked before returning pixels. A missing frame returns 502, concurrent edits or expired previews return 409, and an unusable reference or missing calibration for a check returns 422. No comparison writes `plate_cleared` or a Production bed review.
 
@@ -691,6 +692,16 @@ Camera work runs outside the database transaction. For JPEGs the relay waits for
 Automatic checks are off by default, even for a calibrated printer. The Admin plate-check response includes `trigger` (`review` for Snapmaker U1, `preparation` for Bambu, otherwise `null`) and `pre_print_enabled`. POST `{"action":"automatic","enabled":true,"revision":"<current revision>"}` to the same endpoint after saving an area and reference. The last reference removal or a reset of the camera calibration also disables automation.
 
 The [U1 review](#u1-bed-clearance-after-transfer) receives only the outcome. For Bambu, the printer session snapshots consent at job opening. The first accepted preparation step at layer zero consumes that opportunity. A later layer, a pause, an outage or a restored job cannot trigger a catch-up check. A worker uses the same bounded capture and comparison as a manual check without holding up the control inbox. Only the transient `preparation_result` appears on the Admin printer list and event stream: `checking`, `match`, `change`, `lighting`, `proportions`, `alignment` or `unavailable`. It is discarded when preparation ends, the calibration or binding changes, or the session registry restarts. Neither path stores a check image, creates a history entry for the comparison or sends a machine command.
+
+### Plate-check notifications
+
+The Admin must save the separate **Possible plate obstruction** event in [Printer job alerts](#printer-job-alerts). It migrates off, does not change the comparison or its display, and never sends from a preview or the U1 Production review. Only `change` can enqueue. `match`, lighting, proportions, alignment, missing or invalid frames, and inconclusive comparisons never enqueue.
+
+A manual check needs the established Admin grant, shared configured still source and current calibration. An active manual check also needs the same identified job and live observation through delivery; a manual check without an active job must remain in the same observed bed context. Bambu delivery requires the same identified, live layer-zero preparation job, opening-time automatic-check consent, and acceptance by the existing advisory publication fence. Camera, calibration, binding and job changes can stale either check. Dispatch rechecks the manual caller or Bambu preparation scope and the exact saved alert policy before claiming; it never waits for a provider under those fences.
+
+Machines queues an independent action in the existing outbox with the selected destination revisions. Plate rows have no print-history event, and the current job context and exact compared JPEG exist only in a bounded, short-lived in-process witness. Only saved photo recipients can receive those bytes; the [Host attachment operation](module-contracts.md#host-notification-attachments-v1) also checks exact enabled destination revision, hosted `https://ntfy.sh` eligibility and its 2 MiB JPEG limit. Anyone with the attachment link can open it while ntfy retains the file. Text-only destinations keep their original routes. No authority means no alert, not a text fallback, and dispatch never opens a camera for a plate row.
+
+The plate lane does not wait on ordinary job cameras or block progress alerts. The Machines claim and Host receipt prevent a second send after an ambiguous attempt. A restart drops the live witness, so even unclaimed plate rows cannot send from a restored outbox or rolled-back ledger; previously claimed rows only reconcile. There is no installation restore coordination or comparison replay.
 
 ## Timelapses
 

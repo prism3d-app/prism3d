@@ -6,7 +6,7 @@ title: Send printer job alerts
 In **Settings → Printers → Printer alerts**, an Admin chooses which print events the workshop reports. Alerts start off. Opening the settings or previewing a message never sends one.
 
 1. Under **Destinations**, select up to 16 enabled destinations. Adding a destination to the workshop does not automatically select it for printers.
-2. Open **Print events**. Choose **Print started**, **Print failed**, **Print finished**, **Progress milestones**, **Approaching completion** and **Bambu error** independently, then choose **Back**. Finished means successful completion. Pauses and cancellations do not count as finishes or failures.
+2. Open **Print events** and choose the events to send, then choose **Back**. Each event is independent, including **Possible plate obstruction**. Finished means successful completion. Pauses and cancellations do not count as finishes or failures.
 3. To change the wording of start, failure or finish, open **Message templates** and choose an enabled event. Edit **Message** and choose **Preview**. The sample uses Atlas as the printer name. Choose **Edit** to revise it or **Apply to draft** to keep it. **Cancel** leaves the draft unchanged.
 4. Review any changes to **Progress and photos**, then choose **Save alerts** to apply events, messages and recipients together. **Discard and reload** restores saved choices. To stop all job alerts, clear the recipients and save.
 
@@ -18,7 +18,18 @@ Only verified printing progress counts, not warm-up, calibration or time remaini
 
 Photos are off for every recipient until an Admin selects **Include photos** for that exact recipient and saves. Only hosted `https://ntfy.sh` supports photos. Custom or self-hosted ntfy and Home Assistant keep receiving text on their configured targets. Anyone with the attachment link can see the photo while ntfy retains it, even without access to the topic. Prism3D cannot revoke a forwarded link.
 
-An authorized camera still must belong to the current print. A successful finish uses the existing finish photo when there is exact job and camera evidence; Prism3D does not take another photo after completion. If the image is missing, late or over 2 MiB, the enabled alert stays text-only. Reviewing settings does not capture a photo, and a send with an uncertain result is never attempted a second time.
+An authorized print photo must belong to the current print. A successful finish uses the existing finish photo when there is exact job and camera evidence; Prism3D does not take another photo after completion. If the print photo is missing, late or over 2 MiB, the enabled alert stays text-only. Reviewing settings does not capture a photo, and a send with an uncertain result is never attempted a second time.
+
+## Possible plate obstruction
+
+Turn on **Possible plate obstruction** in **Print events** and save to notify the selected destinations when an eligible plate check finds a possible obstruction. Permission to run a check does not turn on alerts.
+
+- **Manual:** An Admin chooses **Check** on a calibrated shared printer with a supported shared still camera. Opening Plate check or previewing a calibration photo does not send an alert.
+- **Bambu:** An Admin must also turn on automatic checks for the calibrated printer before the job opens. The check runs at the first eligible preparation step at layer zero, after the printer accepts the job. It does not catch up after preparation or a restart.
+
+A match, unreliable view or missing frame sends nothing. A recipient with photos enabled on hosted `https://ntfy.sh` may get the exact frame compared, never a reference photo or a later capture. The attachment-link disclosure above applies here too. Other eligible destinations receive text. If the check becomes stale or loses authorization before dispatch, no alert is sent.
+
+This is an advisory, not a printer fault or clearance to act. It does not pause or start a printer, mark the plate clear, or release work. Follow the existing human review path.
 
 ## Write a message
 

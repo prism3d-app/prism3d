@@ -1132,6 +1132,8 @@ Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_
 
 For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --test production --test bambu -- plate_check pre_print a_late_preparation` on Linux or macOS. The tests use a loopback JPEG server, a simulated Bambu MQTT printer and a staged U1 transfer. The plate-check browser scenarios cover the Admin opt-in, reset after removing the last reference and preparation warnings at desktop and phone widths.
 
+For notification eligibility and the exact inspected frame, run `cargo test --locked -p printer-service --lib job_alerts::tests::plate` on both [Machines database engines](#rust-owner-checks). These tests use the manual camera route and Bambu job observations, generated JPEGs, fake destination receipts and disposable owner stores. The isolated Print events browser cases cover the separate event opt-in, linked disclosure, keyboard editing and saved policy at desktop and phone widths.
+
 ## Timelapse checks
 
 With FFmpeg and FFprobe on `PATH`, run `cargo test --locked -p prism3d --lib --test camera timelapse` for loopback FTPS listing and download, layer capture against a fake Moonraker printer, container inspection, retiming, audio, range requests, admin access and render cancellation. The installed-codec cases use generated video and sound; a run without those tools is not evidence of real encoding. `bun run test:elements apps/printers/web/src/elements/timelapses` from the root covers the user controls.

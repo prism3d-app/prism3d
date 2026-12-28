@@ -2,6 +2,7 @@
 //! appends intent; neither the session nor a settings request can send.
 
 pub(super) mod photo;
+pub(super) mod plate;
 mod progress;
 mod store;
 #[cfg(test)]
@@ -83,6 +84,7 @@ struct Policy {
     progress: progress::Policy,
     #[sqlx(json)]
     photos: Vec<Selection>,
+    plate_check_enabled: bool,
 }
 
 impl Policy {
