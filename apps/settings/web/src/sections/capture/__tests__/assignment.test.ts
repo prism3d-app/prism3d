@@ -350,3 +350,15 @@ test("retention-only changes identify the affected reading without inventing a s
   const unknown = await screen.findByRole("group", { name: "Retention and buffer" });
   expect(unknown.dataset["retention"]).toBe("unknown");
 });
+
+test("a history-only offer reviews graph changes without inventing a print buffer", async () => {
+  const { api } = open({ ...single, purposes: ["history", "detector", "archive"] });
+  const before = { graph: { origin: "release", tiers: [], retain_seconds: null } };
+  const after = { graph: { origin: { profile: "bench" }, tiers: [], retain_seconds: 3600 } };
+  const retention = { before, after };
+  api.route(post, { body: { ...preview, impacts: [{ series, bindings: [binding], changes: [], retention }] } });
+  await reviewOne();
+  const group = await screen.findByRole("group", { name: "Changed readings" });
+  expect(within(group).getByRole("group", { name: "Graph history" }).dataset["retention"]).toBe("changed");
+  expect(within(group).queryByRole("group", { name: "Retention and buffer" })).toBeNull();
+});

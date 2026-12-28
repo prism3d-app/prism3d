@@ -3,8 +3,8 @@
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{
-        Change, Configuration, Effective, Eligibility, Origin, PHASES, PURPOSES, Phase, Preset,
-        Purpose, Required, RuleImpact, RuleInput, Sampling, keys::SeriesKey, retention,
+        Change, Configuration, Effective, Eligibility, Origin, Phase, Preset, Purpose, Required,
+        RuleImpact, RuleInput, Sampling, keys::SeriesKey, retention,
     },
     measurements_v1::{BindingScope, Resource, Series},
 };
@@ -15,7 +15,12 @@ use prism3d_contracts::{
 use serde::Serialize;
 use uuid::Uuid;
 
-use super::edit::{Cell, Edit, Mode, State, Use, cells};
+use super::{
+    Offer,
+    edit::{Cell, Edit, Mode, State, Use, cells},
+};
+mod bounds;
+use bounds::{Bounds, BoundsChange};
 
 #[derive(Serialize)]
 struct PhaseName(#[serde(with = "State")] Phase);
@@ -95,10 +100,11 @@ impl From<(Phase, Purpose, Effective)> for Setting {
 fn effective(
     config: &Configuration,
     series: Series,
+    offer: Offer,
 ) -> impl Iterator<Item = (Phase, Purpose, Effective)> {
-    PHASES.into_iter().flat_map(move |phase| {
-        PURPOSES
-            .into_iter()
+    offer.phases().flat_map(move |phase| {
+        offer
+            .purposes()
             .map(move |purpose| (phase, purpose, config.resolve(series, phase, purpose)))
     })
 }
@@ -145,7 +151,7 @@ impl From<RuleInput> for Input {
 #[derive(Serialize)]
 struct Channel {
     series: SeriesKey,
-    retention: retention::Effective,
+    retention: Bounds,
     phase: PhaseName,
     bindings: Vec<Binding>,
     effective: Vec<Setting>,
@@ -179,8 +185,8 @@ pub(super) struct View {
     archive_options: Option<Options>,
 }
 
-impl From<archives::Overview> for View {
-    fn from(view: archives::Overview) -> Self {
+impl View {
+    pub(super) fn new(view: archives::Overview, offer: Offer) -> Self {
         let snapshot = view.capture;
         let archive_options = view.policies.map(|policies| Options {
             max_records: archives::MAX_RECORDS,
@@ -204,10 +210,10 @@ impl From<archives::Overview> for View {
             .into_iter()
             .map(|channel| Channel {
                 series: channel.series.into(),
-                retention: channel.retention,
+                retention: Bounds::new(channel.retention, offer),
                 phase: PhaseName(channel.phase),
                 bindings: channel.bindings.into_iter().map(Binding::from).collect(),
-                effective: effective(&snapshot.settings.configuration, channel.series)
+                effective: effective(&snapshot.settings.configuration, channel.series, offer)
                     .map(Setting::from)
                     .collect(),
                 rules: channel.rules.into_iter().map(Input::from).collect(),
@@ -217,17 +223,21 @@ impl From<archives::Overview> for View {
             archive_options,
             retention_options: snapshot.retention_options,
             edit: Edit::new(snapshot.settings, view.archives),
-            phases: PHASES.into_iter().map(PhaseName).collect(),
-            purposes: PURPOSES.into_iter().map(PurposeName).collect(),
+            phases: offer.phases().map(PhaseName).collect(),
+            purposes: offer.purposes().map(PurposeName).collect(),
             presets: [
                 ("monitoring_only", Preset::MonitoringOnly),
                 ("diagnostics", Preset::Diagnostics),
                 ("full_archival", Preset::FullArchival),
             ]
             .into_iter()
-            .map(|(name, preset)| Template {
-                name,
-                schedule: cells(preset.schedule()),
+            .map(|(name, preset)| {
+                let mut schedule = preset.schedule();
+                schedule.retain(|&(phase, purpose), _| offer.cell(phase, purpose));
+                Template {
+                    name,
+                    schedule: cells(schedule),
+                }
             })
             .collect(),
             channels,
@@ -281,7 +291,7 @@ impl From<Change> for Difference {
 struct Affected {
     series: SeriesKey,
     #[serde(skip_serializing_if = "Option::is_none")]
-    retention: Option<retention::Change>,
+    retention: Option<BoundsChange>,
     bindings: Vec<Binding>,
     changes: Vec<Difference>,
 }
@@ -319,12 +329,12 @@ fn assigned(config: &Configuration, rules: &[Rule]) -> Vec<ArchiveTarget> {
 }
 
 impl Preview {
-    pub(super) fn new(view: archives::Overview, proposed: &archives::Edit) -> Self {
+    pub(super) fn new(view: archives::Overview, proposed: archives::Edit, offer: Offer) -> Self {
         let snapshot = view.capture;
         let mut preserved = Vec::new();
         for channel in snapshot.channels {
             let series = channel.series;
-            let unchanged = effective(&snapshot.settings.configuration, series).filter(
+            let unchanged = effective(&snapshot.settings.configuration, series, offer).filter(
                 |&(phase, purpose, before)| {
                     matches!(before.origin, Origin::Device | Origin::Series)
                         && proposed
@@ -344,19 +354,22 @@ impl Preview {
             .into_iter()
             .map(|impact| Affected {
                 series: impact.series.into(),
-                retention: impact.retention,
+                retention: impact
+                    .retention
+                    .map(|change| BoundsChange::new(change, offer)),
                 bindings: impact.bindings.into_iter().map(Binding::from).collect(),
                 changes: impact.changes.into_iter().map(Difference::from).collect(),
             })
             .collect();
         let before = view.archives;
-        let after = proposed.archives.as_ref().unwrap_or(&before);
+        let mut after = proposed.archives.unwrap_or_else(|| before.clone());
+        after.retain(|rule| offer.target(rule.target));
         let assigned_before = assigned(&snapshot.settings.configuration, &before);
-        let assigned_after = assigned(&proposed.settings.configuration, after);
+        let assigned_after = assigned(&proposed.settings.configuration, &after);
         let archives =
-            (after != &before || assigned_before != assigned_after).then(|| ArchiveChanges {
-                after: after.clone(),
-                before: before.clone(),
+            (after != before || assigned_before != assigned_after).then_some(ArchiveChanges {
+                after,
+                before,
                 assigned_before,
                 assigned_after,
             });
