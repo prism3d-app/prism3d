@@ -65,6 +65,19 @@ test("another profile sees none of them, and neither does a page that was given 
   await view.findByText("Cable guide");
 });
 
+test("another person's designs leave the list at once, also when their own cannot be read", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => undefined);
+  await keep(guide);
+  const { start, view } = await open();
+  await view.findByText("Cable guide");
+  Object.assign(globalThis, { indexedDB: undefined });
+  start.runtime = signedIn("someone-else");
+  await start.updateComplete;
+  expect(view.queryByText("Cable guide")).toBeNull();
+  await waitFor(() => expect(log).toHaveBeenCalled());
+  log.mockRestore();
+});
+
 test("a browser without storage still starts a design", async () => {
   const log = spyOn(console, "error").mockImplementation(() => undefined);
   Object.assign(globalThis, { indexedDB: undefined });

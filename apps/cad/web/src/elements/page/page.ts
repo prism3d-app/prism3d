@@ -24,6 +24,8 @@ export class CadPage extends LitElement {
   #design: OpenDesign | undefined;
   #screen: HTMLElement | undefined;
   #loading: symbol | undefined;
+  /** The design whose last change is awaited before it closes. */
+  #closing: OpenDesign | undefined;
   #hasFailed = false;
   #unwatch: (() => void) | undefined;
   readonly #confirm = new Confirm(this);
@@ -121,7 +123,11 @@ export class CadPage extends LitElement {
     if (!isAllowed()) return tell(undefined);
     if (typeof given === "string") return tell({ ...status, reason: given });
     const { file, ...origin } = given;
-    const design = new OpenDesign(status.name.replace(/(?<=.)\.cad$/i, ""), file, origin);
+    const design = new OpenDesign(
+      status.isDraft ? status.name : status.name.replace(/(?<=.)\.cad$/i, ""),
+      file,
+      origin,
+    );
     const reason = await design.opened;
     // Another visit can have opened one in the meantime.
     if (!reason && isAllowed() && !this.#work.find(isDesign)) return this.#work.hold(design);
@@ -129,11 +135,16 @@ export class CadPage extends LitElement {
     tell(reason && isAllowed() ? { ...status, reason } : undefined);
   }
 
-  #close = () => {
+  #close = async () => {
     const design = this.#design;
-    if (!design) return;
+    if (!design || this.#closing === design) return;
     const close = () => this.#work.close(design);
-    if (!design.isAtRisk) return close();
+    this.#closing = design;
+    const isKept = await design.settled();
+    this.#closing = undefined;
+    // It can be closed, or the page left, in the meantime.
+    if (!this.isConnected || this.#design !== design) return;
+    if (isKept) return close();
     this.#confirm.ask(
       {
         title: `Close ${design.name}?`,

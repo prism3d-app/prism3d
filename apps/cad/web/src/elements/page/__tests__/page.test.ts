@@ -230,11 +230,11 @@ test("a design that is in the worker when access is lost is closed, and is not t
 
 const guide: Draft = { id: "a", profile: "maker", name: "Cable guide", editedAt: 1, writer: "w", stamp: "s" };
 
-async function askFor(event: "cad-draft" | "cad-discard") {
+async function askFor(event: "cad-draft" | "cad-discard", detail = guide) {
   runtime.setSession({ epoch: 1, access: maker });
   visit();
   const heading = await screen.findByRole("heading", { name: "cad-start" });
-  heading.dispatchEvent(new CustomEvent(event, { bubbles: true, detail: guide }));
+  heading.dispatchEvent(new CustomEvent(event, { bubbles: true, detail }));
   return () => Reflect.get(heading.parentElement ?? {}, "status");
 }
 
@@ -262,6 +262,14 @@ test("an unsaved design opens again under its own name", async () => {
   await askFor("cad-draft");
   await screen.findByRole("heading", { name: "cad-editor" });
   expect(document.title).toBe("Cable guide · CAD");
+});
+
+test("only the ending of a file is left out of the name, and not of an unsaved design", async () => {
+  const named = { ...guide, name: "Guide.cad" };
+  await keepDraft(named, await saved(), "x");
+  await askFor("cad-draft", named);
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(document.title).toBe("Guide.cad · CAD");
 });
 
 test("an unsaved design that is gone says so", async () => {
@@ -317,6 +325,36 @@ test("Open… asks before it loses changes that the browser could not keep", asy
   await screen.findByRole("heading", { name: "cad-start" });
   expect(runtime.openWork.sessions).toEqual([]);
   log.mockRestore();
+});
+
+test("Open… waits for the last change, and asks when that cannot be kept", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => undefined);
+  runtime.setSession({ epoch: 1, access: maker });
+  visit();
+  await startBlank();
+  await openDesign().opened;
+  void openDesign().run(addSize);
+  Object.assign(globalThis, { indexedDB: undefined });
+  const button = screen.getByRole("button", { name: "Open…" });
+  fireEvent.click(button);
+  fireEvent.click(button);
+  expect(runtime.openWork.sessions).toHaveLength(1);
+  await screen.findByRole("alertdialog", { name: "Close Untitled design?" });
+  expect(runtime.openWork.sessions).toHaveLength(1);
+  log.mockRestore();
+});
+
+test("a design that closes while its last change is awaited asks nothing", async () => {
+  runtime.setSession({ epoch: 1, access: maker });
+  visit();
+  await startBlank();
+  const design = openDesign();
+  await design.opened;
+  void design.run(addSize);
+  fireEvent.click(screen.getByRole("button", { name: "Open…" }));
+  document.querySelector("cad-page")?.remove();
+  expect(await design.settled()).toBe(true);
+  expect(runtime.openWork.sessions).toEqual([design]);
 });
 
 describe("in a window as narrow as a phone", () => {

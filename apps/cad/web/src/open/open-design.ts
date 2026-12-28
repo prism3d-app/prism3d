@@ -40,8 +40,10 @@ export class OpenDesign implements OpenSession {
   #shown: Shown;
   #isClosed = false;
   #hasChanged = false;
+  /** An undo or redo was sent, and what it did has not been shown yet. */
+  #isStepping = false;
   #lastWrite: ReturnType<typeof setTimeout> | undefined;
-  readonly #place: Place | undefined;
+  #place: Place | undefined;
   #settle: (refused: Refused | undefined) => void = () => undefined;
   /** Settles once there is a design to show, with why there is not when the file cannot be opened. */
   readonly opened = new Promise<Refused | undefined>((resolve) => {
@@ -64,8 +66,10 @@ export class OpenDesign implements OpenSession {
       failures: new Map(),
     };
     const { profile, draft } = origin;
-    if (profile)
+    if (profile) {
       this.#place = { id: draft?.id ?? randomToken(), profile, name, writer: randomToken(), seen: draft?.stamp };
+      globalThis.addEventListener("beforeunload", this.#warn);
+    }
     this.#open();
   }
 
@@ -80,6 +84,30 @@ export class OpenDesign implements OpenSession {
   /** Has changes that this browser could not keep, so they end with this design. */
   get isAtRisk() {
     return this.#shown.kept === "failed";
+  }
+
+  /** The newest changes are not in this browser, or not yet. */
+  get #isUnkept() {
+    const { kept } = this.#shown;
+    const isWaiting = this.#waiting.size > 0 || this.#isStepping;
+    return Boolean(this.#place) && (isWaiting || kept === "writing" || kept === "failed");
+  }
+
+  /** Whether this browser has every change, once that is known. */
+  settled() {
+    return new Promise<boolean>((resolve) => {
+      const finish = (isKept: boolean) => {
+        clearTimeout(limit);
+        unsubscribe();
+        resolve(isKept);
+      };
+      const look = () => {
+        if (this.isAtRisk || !this.#isUnkept) finish(!this.isAtRisk);
+      };
+      const limit = setTimeout(() => finish(false), LAST_WRITE);
+      const unsubscribe = this.subscribe(look);
+      look();
+    });
   }
 
   /** The same object until something changes. */
@@ -103,13 +131,17 @@ export class OpenDesign implements OpenSession {
   }
 
   undo() {
-    this.#hasChanged = true;
-    this.#send({ type: "undo" });
+    this.#step("undo", this.#shown.canUndo);
   }
 
   redo() {
+    this.#step("redo", this.#shown.canRedo);
+  }
+
+  #step(type: "undo" | "redo", isPossible: boolean) {
     this.#hasChanged = true;
-    this.#send({ type: "redo" });
+    this.#isStepping = isPossible;
+    this.#send({ type });
   }
 
   /** Try again after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
@@ -158,12 +190,20 @@ export class OpenDesign implements OpenSession {
     if (message.type === "closed") return this.#end();
     if (this.#isClosed) return;
     if (message.type === "shown") {
-      this.#show(message.shown);
+      this.#isStepping = false;
+      this.#show(this.#afterFailure(message.shown));
       return this.#settle(undefined);
     }
     if (message.type === "refused") return this.#fail(message.reason);
     this.#waiting.get(message.id)?.(message.outcome);
     this.#waiting.delete(message.id);
+    this.#tell();
+  }
+
+  /** While it is written again, changes that could not be kept are still only here. */
+  #afterFailure(shown: Shown): Shown {
+    if (this.#place && shown.draft) this.#place = { ...this.#place, id: shown.draft };
+    return this.isAtRisk && shown.kept !== "kept" ? { ...shown, kept: "failed" } : shown;
   }
 
   /** Before it has opened, that says why. After that, the design can be tried again. */
@@ -186,15 +226,20 @@ export class OpenDesign implements OpenSession {
   #dropAnswers() {
     for (const answer of this.#waiting.values()) answer(undefined);
     this.#waiting.clear();
+    this.#isStepping = false;
   }
 
   /** The browser asks before the tab closes or loads again. */
-  #warn = (event: Event) => event.preventDefault();
+  #warn = (event: Event) => {
+    if (this.#isUnkept) event.preventDefault();
+  };
 
   #show(shown: Shown) {
     this.#shown = shown;
-    if (this.isAtRisk) globalThis.addEventListener("beforeunload", this.#warn);
-    else globalThis.removeEventListener("beforeunload", this.#warn);
+    this.#tell();
+  }
+
+  #tell() {
     for (const listener of this.#listeners) listener();
   }
 }

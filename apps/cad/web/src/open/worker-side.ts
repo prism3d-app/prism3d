@@ -47,6 +47,8 @@ export interface Shown extends Omit<Snapshot, "view"> {
   readonly unavailable?: readonly string[] | undefined;
   /** Set once the design has changes that are kept in this browser. */
   readonly kept?: Kept | undefined;
+  /** The ID of the unsaved design that they are kept as. It changes when another tab has changed that design too. */
+  readonly draft?: string | undefined;
 }
 
 /** Why a file was not opened. `failed` is a fault of CAD and not of the file. */
@@ -140,12 +142,12 @@ export class WorkerSide {
     const { send, keep, onFault, ...options } = this.options;
     const session = new DesignSession({ ...options, onFault, design, newId: randomId });
     this.#session = session;
-    let kept: Kept | undefined;
-    const tell = () => send({ type: "shown", shown: { ...shown(session.snapshot, saved), kept } });
+    let keeping: Pick<Shown, "kept" | "draft"> = {};
+    const tell = () => send({ type: "shown", shown: { ...shown(session.snapshot, saved), ...keeping } });
     const { place } = given;
     if (place) {
-      const update = (now: Kept) => {
-        kept = now;
+      const update = (kept: Kept, draft: string) => {
+        keeping = { kept, draft };
         tell();
       };
       this.#keeper = new Keeper({ place, keep, onFault, tell: update });

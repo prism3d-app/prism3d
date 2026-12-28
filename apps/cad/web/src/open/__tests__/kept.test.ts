@@ -126,7 +126,7 @@ test("a saved result stays with a changed design that cannot be built", async ()
 const refuses: typeof keepDraft = () => Promise.reject(new DOMException("Full", "QuotaExceededError"));
 const asksBeforeLeaving = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
 
-test("the tab asks before it closes only while the browser cannot keep the changes", async () => {
+test("the tab asks before it closes only while the browser does not have the changes", async () => {
   let keep = refuses;
   const { opened, built, kept } = open(slotted, { keep: (...given) => keep(...given) });
   await built();
@@ -134,15 +134,64 @@ test("the tab asks before it closes only while the browser cannot keep the chang
   await opened.run(slot("20 mm"));
   await waitFor(() => expect(opened.isAtRisk).toBe(true));
   expect(asksBeforeLeaving()).toBe(true);
-  keep = keepDraft;
+  const slowly = Promise.withResolvers<undefined>();
+  keep = (...given) => slowly.promise.then(() => keepDraft(...given));
   await opened.run(slot("25 mm"));
+  // While it is tried again, the changes are still only in this tab.
+  expect([opened.isAtRisk, asksBeforeLeaving(), await opened.settled()]).toEqual([true, true, false]);
+  slowly.resolve(undefined);
   await kept();
-  expect(asksBeforeLeaving()).toBe(false);
+  expect([asksBeforeLeaving(), await opened.settled()]).toEqual([false, true]);
   keep = refuses;
   await opened.run(slot("20 mm"));
   await waitFor(() => expect(opened.isAtRisk).toBe(true));
   opened.close();
   expect(asksBeforeLeaving()).toBe(false);
+});
+
+test("the tab asks from the moment something changes until it is kept", async () => {
+  const { opened, built } = open();
+  await built();
+  const changes = [() => void opened.run(slot("20 mm")), () => opened.undo(), () => opened.redo()];
+  for (const change of changes) {
+    change();
+    expect([asksBeforeLeaving(), opened.isAtRisk]).toEqual([true, false]);
+    expect(await opened.settled()).toBe(true);
+    expect(asksBeforeLeaving()).toBe(false);
+  }
+  const refused = opened.run(slot("nonsense"));
+  expect([await opened.settled(), asksBeforeLeaving(), (await refused)?.ok]).toEqual([true, false, false]);
+});
+
+test("the last good shapes are written with a change before its own are built", async () => {
+  const written: Blob[] = [];
+  const keep: typeof keepDraft = (draft, file, otherwise) => {
+    written.push(file);
+    return keepDraft(draft, file, otherwise);
+  };
+  const { opened, built, kept } = open(slotted, { keep });
+  await built();
+  await opened.run(slot("20 mm"));
+  await kept();
+  const read = await readPackage(written[0] ?? new Blob(), types);
+  if (read.status !== "ready") throw new Error(read.status);
+  expect([slotOf(read.design), read.isCurrent, read.result?.bodies.length]).toEqual(["20 mm", false, 1]);
+});
+
+test("a new worker goes on with the copy that was made when another tab changed the design too", async () => {
+  const { opened, workers, built, kept } = open();
+  await built();
+  await opened.run(slot("20 mm"));
+  await kept();
+  const { draft, file } = await inBrowser();
+  await keepDraft({ ...draft, writer: "another tab", stamp: "theirs", seen: draft.stamp }, file, "x");
+  await opened.run(slot("25 mm"));
+  await kept();
+  workers[0]?.break();
+  opened.retry();
+  await kept();
+  const all = await listDrafts("maker");
+  expect(all.map(({ writer }) => writer === "another tab").toSorted()).toEqual([false, true]);
 });
 
 test("a design that is too large to keep is only in the tab", async () => {

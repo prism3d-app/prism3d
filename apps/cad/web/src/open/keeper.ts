@@ -14,7 +14,8 @@ export type Kept = "writing" | "kept" | "failed";
 export interface KeeperOptions {
   readonly place: Place;
   readonly keep: typeof keepDraft;
-  readonly tell: (kept: Kept) => void;
+  /** `id` is the unsaved design it is kept as now. */
+  readonly tell: (kept: Kept, id: string) => void;
   readonly onFault: (error: unknown) => void;
 }
 
@@ -35,7 +36,7 @@ export class Keeper {
 
   keep(content: PackageContent) {
     this.#next = content;
-    this.options.tell("writing");
+    this.options.tell("writing", this.#id);
     this.#writing ??= this.#write();
   }
 
@@ -47,7 +48,7 @@ export class Keeper {
       kept = await this.#put(content);
     }
     this.#writing = undefined;
-    this.options.tell(kept);
+    this.options.tell(kept, this.#id);
   }
 
   async #put(content: PackageContent): Promise<Kept> {

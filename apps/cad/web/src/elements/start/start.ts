@@ -40,6 +40,7 @@ export class CadStart extends LitElement {
   declare hasNoLibrary: boolean;
   declare drafts: readonly Draft[];
   #unfollow: (() => void) | undefined;
+  #profile: string | undefined;
   /** The focus was on a design in the list, which may be gone after this update. */
   #wasInList = false;
 
@@ -63,6 +64,9 @@ export class CadStart extends LitElement {
   #follow() {
     this.#unfollow?.();
     const profile = profileOf(this.#runtime);
+    // Until its own are read, nobody is shown another person's designs.
+    if (profile !== this.#profile) this.drafts = [];
+    this.#profile = profile;
     this.#unfollow = profile
       ? followDrafts(profile, (drafts) => {
           this.drafts = drafts;
