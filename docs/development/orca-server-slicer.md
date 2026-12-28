@@ -61,8 +61,14 @@ the immediate wait saw no status, and the eventual exit status was zero.
 The supervisor now waits at most one existing sample interval for an exit
 when just that field is missing. Measured memory overruns, low headroom and
 unreadable accounting still stop the attempt. The hard limits are unchanged.
-All 18 traced reruns passed after the change. x86_64 has static ELF evidence
-only.
+All 18 traced reruns passed after the change.
+
+Native x86_64 proof: the [RWX run](https://cloud.rwx.com/prism3d/runs/01a2bdbe5690768793aafb6fd25493fd)
+used Linux `7.0.0-1021-aws`, the native Debian 13 library closure, the default
+Docker seccomp policy and private cgroup v2. Both Rust proofs passed under
+the mandatory Prism3D sandbox. The first build placed the test launcher
+under `/tmp` and hid it when mounting the private `/tmp`; placing it at the
+same executable path outside the tmpfs corrected the harness, not the policy.
 
 ## Pinned inputs and provenance
 
@@ -93,6 +99,9 @@ host libs. The base image and AppImage are pinned for the trial; this is not
 yet a release recipe with versions and digests for every runtime package.
 The extracted ARM64 executable SHA-256 is
 `f75199256a7be00bd3c318b6fac80d44294090ea818058b5378b1f46c183a74d`.
+The extracted x86_64 executable SHA-256 is
+`5f27be4dc9acec221933c8b96061164b14c60a9b440fcc8bbe9083db90bd82c4`
+and its loader is `/lib64/ld-linux-x86-64.so.2`.
 
 The default profile candidates come from `resources/profiles` in that same
 source tree and release, not from a project, a user's desktop profile, a
@@ -126,8 +135,8 @@ not establish redistribution readiness.
 ## Adapter boundary
 
 - The [adapter](../../apps/slicer/service/src/orca.rs) checks the direct
-  ARM64 executable's SHA-256 against the extracted official release. It
-  rejects other architectures until native evidence exists. It is not
+  x86_64 or ARM64 executable's SHA-256 against the extracted official release.
+  It rejects other architectures. It is not
   registered by the release. The [Projects test](../../apps/projects/service/src/slicing/tests/orca.rs)
   injects its own geometry-only catalog and does not claim support for any
   production printer.
@@ -160,7 +169,7 @@ not establish redistribution readiness.
   output. Cancellation, resource failure and timeout discard partial work;
   a following valid job must still succeed.
 
-The offline ARM64 Projects trial exercised cancellation of a prepared 3MF
+The offline native Projects trials exercised cancellation of a prepared 3MF
 after observing the direct executable, reaping without publication, and
 recovery through the same jobs API. A malformed STL and a 3MF with vendor
 settings each failed without discarding a successful sibling. The 3MF
