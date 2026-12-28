@@ -46,6 +46,16 @@ function setting(value: unknown): value is Setting | readonly Setting[] {
   return scalar(value) || (Array.isArray(value) && value.length <= MAX_ITEMS && value.every(scalar));
 }
 
+function entriesOf(bytes: Uint8Array, format: "json" | "ini") {
+  try {
+    const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    const entries = format === "json" ? jsonEntries(text) : iniEntries(text);
+    return entries && entries.length <= MAX_KEYS ? entries : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Read settings as inert source data. They are neither an active profile nor commands to execute. */
 export function settings(model: Model, warnings: Warning[]) {
   const values = new Map<string, Setting | readonly Setting[]>();
@@ -53,23 +63,16 @@ export function settings(model: Model, warnings: Warning[]) {
   const part = config ?? model.metadata.get("metadata/slic3r_pe.config");
   if (!part) return values;
   const path = part.path;
-  try {
-    const text = new TextDecoder("utf-8", { fatal: true }).decode(part.bytes);
-    const entries = config ? jsonEntries(text) : iniEntries(text);
-    if (!entries || entries.length > MAX_KEYS) return unreadable(path, warnings);
-    for (const [key, value] of entries) {
-      if (!setting(value) || values.has(key)) warnings.push({ kind: "settings", path, key });
-      else values.set(key, value);
-    }
-  } catch {
-    return unreadable(path, warnings);
+  const entries = entriesOf(part.bytes, config ? "json" : "ini");
+  if (!entries) {
+    warnings.push({ kind: "settings", path, key: null });
+    return values;
+  }
+  for (const [key, value] of entries) {
+    if (!setting(value) || values.has(key)) warnings.push({ kind: "settings", path, key });
+    else values.set(key, value);
   }
   return values;
-}
-
-function unreadable(path: string, warnings: Warning[]) {
-  warnings.push({ kind: "settings", path, key: null });
-  return new Map<string, Setting | readonly Setting[]>();
 }
 
 function coordinate(word: string) {

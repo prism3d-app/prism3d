@@ -193,6 +193,8 @@ test("a damaged profile does not erase geometry, and unknown values are listed b
 });
 
 test("invalid plate shapes are not used to infer positions", async () => {
+  const prusa = await opened(item(1, 5, 5), { [prusaSettings]: "bed_shape = bad" }, "PrusaSlicer-2.9.0");
+  expect(prusa.warnings).toEqual([{ kind: "settings", path: prusaSettings, key: "bed_shape" }]);
   for (const point of ["bad", "0xNaN", "0x1x2", "0x999999", 17]) {
     const result = await opened(item(1, 5, 5), {
       [projectSettings]: JSON.stringify({ printable_area: [...bed, point] }),
