@@ -29,13 +29,17 @@ test("installed editor links are available from the desktop group, but not its p
   await page.reload();
   const nav = page.getByRole("navigation", { name: "Main" });
   const workspace = nav.getByRole("button", { name: "Workspace", exact: true });
+  const cad = nav.getByRole("link", { name: "CAD", exact: true });
   await workspace.hover();
-  await expect(nav.getByRole("link", { name: "CAD", exact: true })).toHaveAttribute("href", "/workspace/cad");
+  await expect(cad).toHaveAttribute("href", "/workspace/cad");
   await expect(nav.getByRole("link", { name: "Slicer", exact: true })).toHaveCount(0);
+  await cad.focus();
 
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.getByRole("button", { name: "Menu", exact: true }).click();
+  const menu = page.getByRole("button", { name: "Menu", exact: true });
+  await expect(menu).toBeFocused();
+  await menu.click();
   await workspace.click();
   await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "CAD", exact: true })).toHaveCount(0);
+  await expect(cad).toHaveCount(0);
 });

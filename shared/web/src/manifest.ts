@@ -11,8 +11,6 @@ export interface PageRoute {
 
 type Route = PageRoute | { readonly path: string; readonly legacy: true };
 
-const sidebarGroups = ["workspace", "printers", "filament"] as const;
-
 export interface Destination {
   readonly path: string;
   readonly label: string;
@@ -59,6 +57,7 @@ export class ManifestError extends Error {
 }
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const sidebarGroups = ["workspace", "printers", "filament"] as const;
 
 export function isAppId(value: string) {
   return slug.test(value);
@@ -106,9 +105,7 @@ function destination(value: unknown): value is Destination {
 }
 
 function element(value: unknown): value is { readonly tag: string } {
-  if (!object(value)) return false;
-  const { tag } = value;
-  return text(tag);
+  return object(value) && text(value["tag"]);
 }
 
 function list<T>(value: unknown, item: (value: unknown) => value is T): value is T[] {
