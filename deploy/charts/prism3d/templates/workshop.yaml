@@ -3,6 +3,7 @@
 {{- $sqlite := or (has "sqlite" (list $db.host $db.machines $db.filament)) (and .Values.workflow (eq $db.production "sqlite")) -}}
 {{- $claim := printf "%s-databases" (include "prism3d.name" .) -}}
 {{- $clips := .Values.managedClips.enabled -}}
+{{- $targets := and .Values.projects.enabled .Values.projects.slicer -}}
 {{- if and $clips .Values.projects.enabled }}
 {{- fail "managedClips requires projects.enabled=false" }}
 {{- end }}
@@ -60,6 +61,18 @@ spec:
           volumeMounts:
             - name: project-storage
               mountPath: /storage
+        {{- end }}
+        {{- if $targets }}
+        - name: slice-target-directory
+          image: {{ .Values.image | quote }}
+          command: ["install", "-d", "-m", "0700", "/targets/private"]
+          securityContext:
+            runAsUser: 10001
+            runAsGroup: 10001
+            allowPrivilegeEscalation: false
+          volumeMounts:
+            - name: slice-targets
+              mountPath: /targets
         {{- end }}
         {{- if .Values.workflow }}
         # Projects refuses staging directories accessible to any other UID.
@@ -131,6 +144,12 @@ spec:
             {{- end }}
             - name: PRISM3D_FILAMENT_PROXY_SOCKET
               value: /run/prism3d/ingress/workshop.sock
+            {{- if $targets }}
+            - name: PRISM3D_SLICER
+              value: enabled
+            - name: PRISM3D_SLICE_TARGET_DIR
+              value: /run/slice-targets
+            {{- end }}
             - name: PRISM3D_SESSION_KEY
               valueFrom:
                 secretKeyRef:
@@ -173,6 +192,11 @@ spec:
             - name: providers
               mountPath: /run/prism3d/providers
               readOnly: true
+            {{- end }}
+            {{- if $targets }}
+            - name: slice-targets
+              mountPath: /run/slice-targets
+              subPath: private
             {{- end }}
             {{- if .Values.workflow }}
             - name: staging
@@ -269,6 +293,12 @@ spec:
             secretName: {{ .Values.projects.storageS3Secret | quote }}
             defaultMode: 0440
             items: [{key: key, path: key}, {key: slots.json, path: slots.json}]
+        {{- end }}
+        {{- if $targets }}
+        - name: slice-targets
+          emptyDir:
+            medium: Memory
+            sizeLimit: 1Mi
         {{- end }}
         {{- if .Values.workflow }}
         - name: staging

@@ -1,4 +1,5 @@
 mod fixtures;
+mod infill;
 mod solids;
 mod walls;
 

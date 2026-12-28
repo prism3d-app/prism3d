@@ -1,19 +1,19 @@
 //! Clip parallel extrusion lines to an island, including all its voids.
 
-use super::{Budget, MAX_LINES, SolidError, SolidLayer, allocate, check};
+use super::{Budget, SolidError, SolidLayer, allocate, check};
 use crate::{
     Extrusion, Microns, Path, Point, Progress, Region, Role, WallSettings, polygon, walls,
 };
 use std::ops::ControlFlow;
 
 #[derive(Clone, Copy)]
-enum Axis {
+pub(crate) enum Axis {
     X,
     Y,
 }
 
 impl Axis {
-    fn for_layer(index: usize) -> Self {
+    pub(crate) fn for_layer(index: usize) -> Self {
         if index.is_multiple_of(2) {
             Self::X
         } else {
@@ -38,6 +38,33 @@ impl Axis {
             y: Microns(y),
         }
     }
+
+    pub(crate) fn span(self, region: &Region) -> (i32, i32) {
+        let coords = region.boundary.iter().map(|&p| self.along(p).1);
+        (
+            coords.clone().min().expect("validated boundary"),
+            coords.max().expect("validated boundary"),
+        )
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct Pitch {
+    pub(crate) width: Microns,
+    pub(crate) step: i32,
+}
+
+impl Pitch {
+    pub(crate) fn rows(self, span: i32) -> i32 {
+        ((span + self.step - 1) / self.step).max(1)
+    }
+}
+
+pub(crate) struct Hatch<'a, C> {
+    pub(crate) done: usize,
+    pub(crate) total: usize,
+    pub(crate) budget: &'a mut Budget,
+    pub(crate) checkpoint: &'a mut C,
 }
 
 pub(super) async fn fill(
@@ -48,7 +75,6 @@ pub(super) async fn fill(
     budget: &mut Budget,
     checkpoint: &mut impl AsyncFnMut(Progress) -> ControlFlow<()>,
 ) -> Result<(), SolidError> {
-    let progress = Progress::Layers { done, total };
     let axis = Axis::for_layer(done);
     // A surface pass may share width with backing. Keep the exact
     // exposure masks on the layer, but never print that backing again.
@@ -61,44 +87,132 @@ pub(super) async fn fill(
         (Role::Bottom, &bottom),
         (Role::InternalSolid, &internal),
     ];
+    let mut hatch = Hatch {
+        done,
+        total,
+        budget,
+        checkpoint,
+    };
     for (role, region) in parts
         .into_iter()
         .flat_map(|(role, regions)| regions.iter().map(move |r| (role, r)))
     {
-        check(progress, checkpoint).await?;
-        let direction = rectangle_axis(region, beads, axis);
-        if direction.is_none() && fill_strip(plan, region, role, beads, done + 1, budget)? {
-            continue;
-        }
-        let axis = direction.unwrap_or(axis);
-        let rows = scan(region, axis, beads, done + 1, budget)?;
-        for (i, row) in rows.iter().enumerate() {
-            if i.is_multiple_of(128) {
-                check(progress, checkpoint).await?;
-            }
-            row.emit(axis, role, &mut plan.lines, budget)?;
-        }
+        hatch
+            .dense(region, beads, axis, role, |line| plan.lines.push(line))
+            .await?;
     }
     Ok(())
 }
 
-fn fill_strip(
-    plan: &mut SolidLayer,
-    region: &Region,
-    role: Role,
-    beads: WallSettings,
-    layer: usize,
-    budget: &mut Budget,
-) -> Result<bool, SolidError> {
-    let (strip, work) = walls::strip(region, role, beads, layer)?;
-    budget.charge(work)?;
-    budget.add_lines(strip.len())?;
-    for stroke in &strip {
-        budget.retain_points(stroke.path.points().len())?;
+impl<C: AsyncFnMut(Progress) -> ControlFlow<()>> Hatch<'_, C> {
+    pub(crate) async fn check(&mut self) -> Result<(), SolidError> {
+        let progress = Progress::Layers {
+            done: self.done,
+            total: self.total,
+        };
+        check(progress, self.checkpoint).await
     }
-    let filled = !strip.is_empty();
-    plan.lines.extend(strip);
-    Ok(filled)
+
+    pub(crate) async fn dense(
+        &mut self,
+        region: &Region,
+        beads: WallSettings,
+        axis: Axis,
+        role: Role,
+        mut emit: impl FnMut(Extrusion),
+    ) -> Result<(), SolidError> {
+        self.check().await?;
+        let direction = rectangle_axis(region, beads, axis);
+        if direction.is_none() && self.strip(region, beads, role, &mut emit)? {
+            return Ok(());
+        }
+        let axis = direction.unwrap_or(axis);
+        let rows = bands(region, axis, beads, self.done + 1, self.budget)?;
+        self.scan(region, axis, rows, role, emit).await
+    }
+
+    fn strip(
+        &mut self,
+        region: &Region,
+        beads: WallSettings,
+        role: Role,
+        emit: &mut impl FnMut(Extrusion),
+    ) -> Result<bool, SolidError> {
+        let (strip, work) = walls::strip(region, role, beads, self.done + 1)?;
+        self.budget.charge(work)?;
+        let filled = !strip.is_empty();
+        for stroke in strip {
+            self.budget.path(stroke.path.points().len())?;
+            emit(stroke);
+        }
+        Ok(filled)
+    }
+
+    pub(crate) async fn periodic(
+        &mut self,
+        region: &Region,
+        axis: Axis,
+        pitch: Pitch,
+        role: Role,
+        emit: impl FnMut(Extrusion),
+    ) -> Result<(), SolidError> {
+        let (low, high) = axis.span(region);
+        let span = high - low;
+        let count = pitch.rows(span);
+        reserve_rows(count, self.budget)?;
+        // Centre a fixed-pitch lattice in the usable span. A final partial
+        // band moves the phase, not the pitch or the ordinary bead width.
+        let first = low + (span - (count - 1) * pitch.step) / 2;
+        let rows = (0..count)
+            .map(|i| Row::new(first + i * pitch.step, pitch.width))
+            .collect();
+        self.scan(region, axis, rows, role, emit).await
+    }
+
+    async fn scan(
+        &mut self,
+        region: &Region,
+        axis: Axis,
+        mut rows: Vec<Row>,
+        role: Role,
+        mut emit: impl FnMut(Extrusion),
+    ) -> Result<(), SolidError> {
+        self.budget.work(std::slice::from_ref(region))?;
+        // A crossing is one end of a potential extrusion. Bound temporary
+        // storage separately from the whole-stack work budget.
+        const MAX_CROSSINGS: usize = 262_144;
+        let mut remaining = MAX_CROSSINGS;
+        for ring in region.rings() {
+            self.scan_ring(ring, axis, &mut rows, &mut remaining)
+                .await?;
+        }
+        for (i, row) in rows.iter_mut().enumerate() {
+            if i.is_multiple_of(128) {
+                self.check().await?;
+            }
+            row.crossings.sort_unstable();
+            row.emit(axis, role, &mut emit, self.budget)?;
+        }
+        Ok(())
+    }
+
+    async fn scan_ring(
+        &mut self,
+        ring: &[Point],
+        axis: Axis,
+        rows: &mut [Row],
+        remaining: &mut usize,
+    ) -> Result<(), SolidError> {
+        let mut a = ring[ring.len() - 1];
+        for chunk in ring.chunks(128) {
+            self.check().await?;
+            for &b in chunk {
+                cross(rows, axis.along(a), axis.along(b), remaining, self.budget)?;
+                a = b;
+            }
+        }
+        Ok(())
+    }
 }
 
 // A centre line between rounded end caps loses a whole bead of length
@@ -120,43 +234,6 @@ fn rectangle_axis(region: &Region, beads: WallSettings, default: Axis) -> Option
     })
 }
 
-fn scan(
-    region: &Region,
-    axis: Axis,
-    beads: WallSettings,
-    layer: usize,
-    budget: &mut Budget,
-) -> Result<Vec<Row>, SolidError> {
-    let mut rows = rows(region, axis, beads, layer)?;
-    budget.charge(rows.len())?;
-    // A crossing is one end of a potential extrusion. Bound temporary
-    // storage separately from the much larger whole-stack work budget.
-    const MAX_CROSSINGS: usize = 262_144;
-    let mut remaining = MAX_CROSSINGS;
-    for ring in region.rings() {
-        let mut a = ring[ring.len() - 1];
-        for &b in ring {
-            cross(&mut rows, axis.along(a), axis.along(b), &mut remaining)?;
-            a = b;
-        }
-    }
-    budget.charge(MAX_CROSSINGS - remaining)?;
-    for row in &mut rows {
-        row.crossings.sort_unstable();
-    }
-    Ok(rows)
-}
-
-impl Budget {
-    fn add_lines(&mut self, n: usize) -> Result<(), SolidError> {
-        self.lines += n;
-        if self.lines > MAX_LINES {
-            return Err(SolidError::Limit);
-        }
-        Ok(())
-    }
-}
-
 struct Row {
     at: i32,
     width: Microns,
@@ -164,21 +241,28 @@ struct Row {
 }
 
 impl Row {
+    fn new(at: i32, width: Microns) -> Self {
+        Self {
+            at,
+            width,
+            crossings: Vec::new(),
+        }
+    }
+
     fn emit(
         &self,
         axis: Axis,
         role: Role,
-        lines: &mut Vec<Extrusion>,
+        emit: &mut impl FnMut(Extrusion),
         budget: &mut Budget,
     ) -> Result<(), SolidError> {
         for pair in self.crossings.as_chunks::<2>().0 {
             if pair[0] == pair[1] {
                 continue;
             }
-            budget.add_lines(1)?;
-            budget.retain_points(2)?;
+            budget.path(2)?;
             let pts = pair.iter().map(|&x| axis.point(x, self.at)).collect();
-            lines.push(Extrusion::uniform(role, Path::Open(pts), self.width));
+            emit(Extrusion::uniform(role, Path::Open(pts), self.width));
         }
         Ok(())
     }
@@ -186,15 +270,14 @@ impl Row {
 
 // Divide the entire span into adjacent bands. Use cumulative rounding so
 // that the last partial pitch is shared, not filled with an overlapping row.
-fn rows(
+fn bands(
     region: &Region,
     axis: Axis,
     beads: WallSettings,
     layer: usize,
+    budget: &mut Budget,
 ) -> Result<Vec<Row>, SolidError> {
-    let values = region.boundary.iter().map(|&p| axis.along(p).1);
-    let low = values.clone().min().expect("validated boundary");
-    let high = values.max().expect("validated boundary");
+    let (low, high) = axis.span(region);
     let span = high - low;
     let width = beads.width().0;
     let widest = beads.maximum_line().0;
@@ -208,24 +291,24 @@ fn rows(
             point: region.boundary[0],
         });
     }
-    // Bound row storage before allocating, even for micrometre settings.
-    if count > 65_536 {
-        return Err(SolidError::Limit);
-    }
+    reserve_rows(count, budget)?;
     let positions = (0..count).map(|i| {
         let edge = |j: i32| {
             i32::try_from(i64::from(j) * i64::from(span) / i64::from(count))
                 .expect("edge within span")
         };
         let (a, b) = (edge(i), edge(i + 1));
-        Row {
-            // Crossings own the lower edge, not the upper, for a one-cell pitch.
-            at: low + ((a + b + 1) / 2).min(b - 1),
-            width: Microns(b - a),
-            crossings: Vec::new(),
-        }
+        // Crossings own the lower edge, not the upper, for a one-cell pitch.
+        Row::new(low + ((a + b + 1) / 2).min(b - 1), Microns(b - a))
     });
     Ok(positions.collect())
+}
+
+fn reserve_rows(count: i32, budget: &mut Budget) -> Result<(), SolidError> {
+    if count > 65_536 {
+        return Err(SolidError::Limit);
+    }
+    budget.charge(usize::try_from(count).expect("positive row count"))
 }
 
 fn cross(
@@ -233,6 +316,7 @@ fn cross(
     a: (i32, i32),
     b: (i32, i32),
     remaining: &mut usize,
+    budget: &mut Budget,
 ) -> Result<(), SolidError> {
     let ((x0, y0), (x1, y1)) = if a.1 <= b.1 { (a, b) } else { (b, a) };
     // One incident edge owns a vertex that lies exactly on a scan line.
@@ -241,6 +325,7 @@ fn cross(
     *remaining = remaining
         .checked_sub(end - first)
         .ok_or(SolidError::Limit)?;
+    budget.charge(end - first)?;
     let height = i64::from(y1 - y0);
     for row in &mut rows[first..end] {
         let n = i64::from(row.at - y0) * i64::from(x1 - x0);

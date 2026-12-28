@@ -20,6 +20,8 @@ services:
       production_database: !reset null
     environment:
       PROJECTS_PROFILE: &projects_profile without_projects
+      PRISM3D_SLICER: disabled
+      PRISM3D_SLICE_TARGET_DIR: ""
       # The managed-clips overlay uses its existing catalog instead.
       PRISM3D_STORAGE_DIR: /var/lib/prism3d/database/prism3d-storage
       WORKFLOW_PROFILE: without_workflow
@@ -48,4 +50,5 @@ volumes:
   slicer_data: !reset null
   projects_storage: !reset null
   project_staging: !reset null
+  slice_targets: !reset null
   project_search_socket: !reset null

@@ -21,6 +21,7 @@ pub(super) use creation::prusalink_match;
 pub(super) use observation::{record_mode, reset_modes};
 
 pub(super) use poll::record;
+pub(super) use view::shared_model;
 pub use view::{Printer, list, printer};
 pub(super) use webcams::{record_webcams, reset_webcams, save_camera, still_current};
 

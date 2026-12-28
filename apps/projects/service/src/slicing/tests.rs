@@ -11,6 +11,7 @@ use slicer_service::VerifiedInput;
 use std::os::unix::fs::PermissionsExt;
 use tokio::sync::Notify;
 
+mod machines;
 mod proxy;
 mod release;
 
@@ -91,6 +92,16 @@ async fn prepared(
     postgres: Option<&test_support::Postgres>,
     prepare: impl FnOnce(&Path),
 ) -> Fixture {
+    workspace(selection, engines, postgres, prepare, None).await
+}
+
+async fn workspace(
+    selection: Selection,
+    engines: Engines,
+    postgres: Option<&test_support::Postgres>,
+    prepare: impl FnOnce(&Path),
+    machines: Option<PathBuf>,
+) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -99,6 +110,7 @@ async fn prepared(
     let (config, lock, mut setup) = configured(&root, Catalog::Sqlite, None, |_| None)
         .await
         .unwrap();
+    setup.machines = machines;
     setup.selection = match selection {
         Selection::Sqlite(path) => Selection::Sqlite(root.join(path)),
         other => other,
@@ -187,11 +199,15 @@ fn plan(source: Value) -> Value {
 }
 
 fn submission(source: Value) -> Request {
+    submit(plan(source))
+}
+
+fn submit(request: Value) -> Request {
     let content = "G1 X1";
     let digest: [u8; 32] = Sha256::digest(content.as_bytes()).into();
     let plates = [FIRST, SECOND]
         .map(|id| json!({"id":id,"encoding":"stl","input_bytes":content.len(),"checksum":digest}));
-    let description = json!({"request":plan(source),"plates":plates}).to_string();
+    let description = json!({"request":request,"plates":plates}).to_string();
     form(
         "/api/slicer/jobs",
         &[
