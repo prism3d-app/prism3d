@@ -77,6 +77,11 @@ cad-page .cad-page-confirm-title {
   overflow-wrap: anywhere;
 }
 
+cad-page .cad-page-confirm-about {
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
 cad-page .cad-page-confirm-actions {
   display: flex;
   flex-wrap: wrap;

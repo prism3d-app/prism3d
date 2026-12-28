@@ -1,4 +1,6 @@
-/** A design that is only in this browser. */
+import type { SavedDesign } from "../open/saved-design";
+
+/** A design that is only in this browser, or changes to one in Library that are. */
 export interface Draft {
   readonly id: string;
   /** Only this profile is offered it. */
@@ -6,6 +8,8 @@ export interface Draft {
   readonly name: string;
   /** It began as a file from the device, so it was not made here. */
   readonly isFromDevice?: boolean | undefined;
+  /** The revision in Library that was changed. A new design has none. */
+  readonly saved?: SavedDesign | undefined;
   /** In milliseconds since 1970. */
   readonly editedAt: number;
   /** The open design that wrote it last. */

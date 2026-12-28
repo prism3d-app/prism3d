@@ -167,7 +167,7 @@ async fn check_images(client: &Client, manifest: &Manifest, machines: Engine, pi
             common::machines::SCHEMA_VERSION,
             machine_group,
         ),
-        (Module::Projects, projects, 7, machine_group),
+        (Module::Projects, projects, 8, machine_group),
     ];
     assert_eq!(manifest.images().len(), expected.len());
     let mut ids = HashSet::new();

@@ -83,6 +83,8 @@ class ImageBuilds(unittest.TestCase):
             self.assertNotIn("apps/*/service", STAGES[service])
         self.assertIn("!observations/service/tests", STAGES["printer-rust"])
         self.assertIn("apps/projects/service", STAGES["project-rust"])
+        self.assertIn("apps/slicer/service", STAGES["project-rust"])
+        self.assertIn("!apps/slicer/service/examples", STAGES["project-rust"])
         self.assertNotIn("apps/projects/service", STAGES["printer-rust"])
         self.assertIn("apps/filament/service", STAGES["filament-rust"])
         self.assertIn("apps/printers/service/migrations/postgres", STAGES["projects-fixture-rust"])

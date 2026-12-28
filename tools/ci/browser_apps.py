@@ -32,6 +32,7 @@ MODULE_CONSUMERS = {
     "machines/protected_dispatch_v1": ("printers", "production", "projects"),
     "production/": ("printers", "production", "projects"),
     "projects/": ("production", "projects"),
+    "slicer_v2": ("projects",),
     "observations/": ("filament", "printers"),
     "storage/": ("filament", "projects", "storage"),
     "filament/": ("filament", "printers", "production"),

@@ -46,7 +46,7 @@ pub(super) struct Saved {
 }
 
 enum Source {
-    Upload(Uuid),
+    Upload(Uuid, Option<(Uuid, Uuid)>),
     Grouped(Uuid),
     /// A new file that the person designed.
     OwnDesign,
@@ -54,6 +54,16 @@ enum Source {
     External {
         automatic: bool,
     },
+}
+
+impl Source {
+    fn result_ids(&self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+        match self {
+            Self::Artifact(id) => (Some(*id), None, None),
+            Self::Upload(_, Some((job, plate))) => (None, Some(*job), Some(*plate)),
+            _ => (None, None, None),
+        }
+    }
 }
 
 pub(super) struct Save<'a> {
@@ -141,20 +151,52 @@ pub(super) async fn save(
         StagedFile::stage(input.file, input.name, limits)
     })
     .await?;
+    publish_file(
+        &state,
+        Destination {
+            profile,
+            project,
+            binding,
+        },
+        lease,
+        file,
+        input.fields,
+    )
+    .await
+}
+
+struct Destination {
+    profile: Profile,
+    project: Uuid,
+    binding: (Uuid, Uuid),
+}
+
+async fn publish_file(
+    state: &Library,
+    destination: Destination,
+    lease: super::Lease,
+    file: StagedFile,
+    fields: Fields,
+) -> Result<(StatusCode, Json<Saved>), ApiError> {
+    let Destination {
+        profile,
+        project,
+        binding,
+    } = destination;
     let save = Save {
         project,
         profile: profile.0,
         source: Source::Upload(
-            input
-                .fields
+            fields
                 .save_id
                 .ok_or_else(|| ApiError::invalid("A save ID is required."))?,
+            fields.slice_result,
         ),
-        source_url: input.fields.source_url,
-        parent: input.fields.parent,
-        model: input.fields.model,
-        derivation: input.fields.derivation,
-        lock_session: input.fields.lock_session,
+        source_url: fields.source_url,
+        parent: fields.parent,
+        model: fields.model,
+        derivation: fields.derivation,
+        lock_session: fields.lock_session,
         file: &file,
     };
     let mut tx = state.pool.begin().await?;
@@ -163,7 +205,7 @@ pub(super) async fn save(
     }
     save.check_targets(&mut tx).await?;
     settings::reserve(&mut tx, binding.0).await?;
-    let backend = settings::backend(&mut tx, &state, binding.0).await?;
+    let backend = settings::backend(&mut tx, state, binding.0).await?;
     let leftovers = tx
         .during_io(async {
             let leftovers = cleanup::expect(&state.pool, binding.0, [save.file]).await?;
@@ -192,9 +234,12 @@ pub(super) async fn save(
     cleanup::stored(&mut tx, leftovers).await?;
     backend.confirm_binding().await?;
     let incoming = (saved.revision_id, file.content);
-    super::working::commit(&state, tx, project, Some(lease), Some(incoming)).await?;
+    super::working::commit(state, tx, project, Some(lease), Some(incoming)).await?;
     Ok((StatusCode::CREATED, Json(saved)))
 }
+
+mod slices;
+pub use slices::{SliceLibrary, SliceSave};
 
 pub(super) async fn external(
     tx: &mut crate::database::Transaction<'_>,
@@ -235,6 +280,8 @@ struct Input {
 #[derive(Default)]
 struct Fields {
     save_id: Option<Uuid>,
+    // Set only by the trusted release, never by the multipart parser.
+    slice_result: Option<(Uuid, Uuid)>,
     source_url: Option<String>,
     parent: Option<Uuid>,
     model: Option<Uuid>,

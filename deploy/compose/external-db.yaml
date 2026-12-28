@@ -20,3 +20,4 @@ services:
       DATABASE_URL: ${PRISM3D_PROJECTS_DATABASE_URL:-}
       # Existing operator-managed configurations may keep local Storage.
       PRISM3D_STORAGE_DATABASE_URL:
+      PRISM3D_SLICER_DATABASE_URL:

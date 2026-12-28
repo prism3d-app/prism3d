@@ -26,9 +26,19 @@ function limit({ state, unavailable }: Shown) {
 }
 
 function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
-  if (saved) return `${saved.projectTitle} / Revision ${saved.revision}`;
+  if (saved) {
+    const { projectTitle, revision, branchedFrom } = saved;
+    const place = `${projectTitle} / Revision ${revision}`;
+    return branchedFrom ? `${place} · Branched from revision ${branchedFrom}` : place;
+  }
   if (isAtRisk) return "Only in this tab";
   return isFromDevice ? "From this device" : "Only in this browser";
+}
+
+function status({ saved, isSaved }: OpenDesign) {
+  if (!saved) return "Not saved yet";
+  if (!isSaved) return "Unsaved changes";
+  return saved.branchedFrom ? "Branch saved" : "Saved to Library";
 }
 
 /** The open design, with its panel beside it. */
@@ -96,7 +106,14 @@ export class CadEditor extends LitElement {
     return html`
       <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
       <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
-      <p class="cad-editor-note" role="status">${design.isSaved ? "Saved to Library" : "Not saved yet"}</p>`;
+      <p class="cad-editor-note" role="status">${status(design)}</p>`;
+  }
+
+  #saveButton({ saved, isSaved }: OpenDesign) {
+    return html`
+      <button type="button" data-action="primary" ?disabled=${isSaved} @click=${this.#save}>
+        ${saved ? "Save revision" : "Save"}
+      </button>`;
   }
 
   #header(design: OpenDesign, shown: Shown) {
@@ -109,11 +126,7 @@ export class CadEditor extends LitElement {
         </div>
         ${this.#changes(design, shown)}
         <button type="button" data-action="secondary" @click=${this.#close}>Open…</button>
-        ${
-          this.canSave && !design.saved && !shown.unavailable
-            ? html`<button type="button" data-action="primary" @click=${this.#save}>Save</button>`
-            : nothing
-        }
+        ${this.canSave && !shown.unavailable ? this.#saveButton(design) : nothing}
       </header>`;
   }
 

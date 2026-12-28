@@ -48,12 +48,12 @@ export class OpenDesign implements OpenSession {
     const design = source instanceof Blob ? EMPTY_DESIGN : source;
     this.#shown = opening(design);
     this.#name = name;
-    this.#library = new InLibrary(origin.saved);
-    const { profile, draft } = origin;
+    this.#library = new InLibrary(origin.saved, Boolean(origin.draft));
+    const { profile, draft, saved } = origin;
     if (profile) {
       const isFromDevice = !this.isOwnDesign;
       const id = draft?.id ?? randomToken();
-      this.#place = { id, profile, name, isFromDevice, writer: randomToken(), seen: draft?.stamp };
+      this.#place = { id, profile, name, isFromDevice, saved, writer: randomToken(), seen: draft?.stamp };
       globalThis.addEventListener("beforeunload", this.#warn);
     }
     this.#open();
@@ -135,8 +135,8 @@ export class OpenDesign implements OpenSession {
   setSaved(saved: SavedDesign, file: Blob) {
     const number = this.#library.save(saved, file);
     this.#name = nameOf(saved.fileName);
-    this.#place &&= { ...this.#place, name: this.#name };
-    this.#send({ type: "saved", number, name: this.#name });
+    this.#place &&= { ...this.#place, name: this.#name, saved };
+    this.#send({ type: "saved", number, name: this.#name, revision: saved });
     this.#tell();
   }
 

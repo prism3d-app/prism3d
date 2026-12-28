@@ -15,6 +15,7 @@ const revision = { projectId: "p1", projectTitle: "Weather station", revisionId:
 let runtime: BrowserRuntime;
 let form: () => Promise<HTMLElement>;
 let editor: HTMLElement;
+let revisions: () => Promise<HTMLElement>;
 
 /** Only what the page uses of the form from Projects. */
 function standIn() {
@@ -47,6 +48,7 @@ beforeEach(async () => {
     fetch: () => Promise.reject(new Error("Nothing is read here")),
     placeElement: async (_, tag) => {
       if (tag === "projects-save-file") return form();
+      if (tag === "projects-save-revision") return revisions();
       editor = document.createElement("div");
       editor.append(Object.assign(document.createElement("h1"), { textContent: tag, tabIndex: -1 }));
       return editor;
@@ -158,4 +160,47 @@ test("a form that cannot be loaded says so", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await gone();
   log.mockRestore();
+});
+
+test("a design in Library is saved without a question, each time from its newest revision", async () => {
+  const saved = { ...revision, fileName: "Sensor case.cad" };
+  const design = new OpenDesign("Sensor case", EMPTY_DESIGN, { profile: "maker", saved });
+  await design.opened;
+  runtime.openWork.hold(design);
+  await visit();
+  const from: unknown[] = [];
+  let placed = 0;
+  revisions = async () => {
+    placed += 1;
+    const made = standIn();
+    const save = async () => {
+      from.push(Reflect.get(made, "from"));
+      const file: unknown = await Reflect.get(made, "give")();
+      const detail = { ...saved, revisionId: `r${from.length + 1}`, revision: from.length + 1, file };
+      made.dispatchEvent(new CustomEvent("projects-file-saved", { bubbles: true, detail }));
+    };
+    return Object.assign(made, { save });
+  };
+  save();
+  await dialog();
+  await gone();
+  expect(design.saved).toEqual({ ...saved, revisionId: "r2", revision: 2 });
+  save();
+  await waitFor(() => expect(design.saved?.revision).toBe(3));
+  await gone();
+  expect(from).toEqual([saved, { ...saved, revisionId: "r2", revision: 2 }]);
+  expect(placed).toBe(1);
+});
+
+test("after its first save a design gets the form for revisions", async () => {
+  const { design } = await openDesign();
+  save();
+  await dialog();
+  fireEvent.click(screen.getByRole("button", { name: "Save to project" }));
+  await gone();
+  const made = standIn();
+  revisions = async () => made;
+  save();
+  expect((await dialog()).firstElementChild).toBe(made);
+  expect(made).toHaveProperty("from", design.saved);
 });

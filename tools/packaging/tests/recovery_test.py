@@ -70,6 +70,7 @@ def isolated() -> dict[str, object]:
                 "machines_database",
                 "filament_database",
                 "projects_database",
+                "slicer_database",
                 "storage_database",
                 "production_database",
             )
@@ -83,6 +84,7 @@ def isolated() -> dict[str, object]:
                 "projects_data",
                 "production_data",
                 "storage_data",
+                "slicer_data",
                 "prism3d_database",
                 "prism3d_settings",
                 "projects_storage",
@@ -99,13 +101,20 @@ def isolated() -> dict[str, object]:
                 "environment": {
                     "DATABASE_URL": "postgres://projects@projects-postgres/projects",
                     "PRISM3D_STORAGE_DATABASE_URL": "postgres://storage@storage-postgres/storage",
+                    "PRISM3D_SLICER_DATABASE_URL": "postgres://slicer@slicer-postgres/slicer",
                     "PROJECT_STORAGE_DATA_DIR": "/var/lib/project-storage",
                 },
-                "networks": {"default": None, "projects_database": None, "storage_database": None},
+                "networks": {
+                    "default": None,
+                    "projects_database": None,
+                    "storage_database": None,
+                    "slicer_database": None,
+                },
                 "volumes": [mount("projects_storage", "/var/lib/project-storage")],
             },
             "projects-postgres": postgres("projects", "projects_data", "projects_database"),
             "storage-postgres": postgres("storage", "storage_data", "storage_database"),
+            "slicer-postgres": postgres("slicer", "slicer_data", "slicer_database"),
             "proxy": {"ports": []},
             "workshop-schema": built(runtime=False),
         },
@@ -515,6 +524,10 @@ class WorkshopRecovery(unittest.TestCase):
                 return "finished-container"
             if args == ("ps", "--all", "--services"):
                 return "\n".join(POSTGRES_WORKSHOP.services if apps_started else {*stores, "workshop-schema"})
+            if args[:4] == ("exec", "-T", "projects", "curl"):
+                self.assertTrue(apps_started)
+                self.assertEqual(args[-1], "http://127.0.0.1:8080/api/slicer")
+                return '{"state":"empty","installed":[]}'
             if args[:2] == ("exec", "-T"):
                 service = args[2]
                 if args[-1].startswith("SELECT version,"):

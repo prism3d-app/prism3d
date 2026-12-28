@@ -1,9 +1,10 @@
 import { randomToken } from "../design/design";
 import type { Draft, discardSaved, Keep, keepDraft } from "../drafts/drafts";
 import { type PackageContent, writePackage } from "../package/package";
+import type { SavedDesign } from "./saved-design";
 
 /** Where an open design is kept until it is saved. */
-export interface Place extends Pick<Draft, "id" | "profile" | "name" | "writer" | "isFromDevice"> {
+export interface Place extends Pick<Draft, "id" | "profile" | "name" | "writer" | "isFromDevice" | "saved"> {
   /** The stamp it had when it was opened. */
   readonly seen?: string | undefined;
 }
@@ -23,13 +24,13 @@ export interface KeeperOptions {
 /** Writes an open design to this browser, one write at a time. What is replaced while it waits is never written. */
 export class Keeper {
   #id: string;
-  #name: string;
+  #about: Pick<Draft, "name" | "saved">;
   #next: PackageContent | undefined;
   #writing: Promise<void> | undefined;
 
   constructor(private readonly options: KeeperOptions) {
     this.#id = options.place.id;
-    this.#name = options.place.name;
+    this.#about = options.place;
   }
 
   /** Settles when nothing is left to write. It never fails. */
@@ -43,9 +44,9 @@ export class Keeper {
     this.#writing ??= this.#write();
   }
 
-  /** From the next write on. */
-  rename(name: string) {
-    this.#name = name;
+  /** From the next write on, these are changes to that revision. */
+  follow(name: string, saved: SavedDesign) {
+    this.#about = { name, saved };
   }
 
   /** The design is in Library now. A change that comes in the meantime is written after it. */
@@ -84,7 +85,8 @@ export class Keeper {
       const draft: Keep = {
         ...this.options.place,
         id: this.#id,
-        name: this.#name,
+        name: this.#about.name,
+        saved: this.#about.saved,
         editedAt: Date.now(),
         stamp: randomToken(),
       };

@@ -18,14 +18,15 @@
     "database": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["host", "machines", "filament", "production", "projects", "storage"],
+      "required": ["host", "machines", "filament", "production", "projects", "storage", "slicer"],
       "properties": {
         "host": { "$ref": "#/definitions/engine" },
         "machines": { "$ref": "#/definitions/engine" },
         "filament": { "$ref": "#/definitions/engine" },
         "production": { "$ref": "#/definitions/engine" },
         "projects": { "$ref": "#/definitions/engine" },
-        "storage": { "$ref": "#/definitions/engine" }
+        "storage": { "$ref": "#/definitions/engine" },
+        "slicer": { "$ref": "#/definitions/engine" }
       }
     },
     "sqlite": {
@@ -53,6 +54,7 @@
       "properties": {
         "memoryLimit": { "type": "string", "pattern": "^[1-9][0-9]*(Mi|Gi)$" },
         "slicerScratchMiB": { "type": "integer", "minimum": 256, "maximum": 4096 },
+        "slicer": { "type": "boolean" },
         "enabled": { "type": "boolean" },
         "image": { "type": "string" },
         "storageSize": { "type": "string", "minLength": 1 },

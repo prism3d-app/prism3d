@@ -97,7 +97,8 @@ async fn abandoning_a_stalled_upload_returns_the_bytes_and_the_upload_slot() {
     let mut pending = Box::pin(f.jobs.submit(&f.user, request(), data));
     tokio::select! {
         _=&mut pending=>panic!("stalled input finished"),
-        ()=ready.notified()=>{}
+        ()=ready.notified()=>{},
+        ()=tokio::time::sleep(RENDEZVOUS)=>panic!("upload never reached the stalled reader"),
     }
     assert_eq!(temporary_files(&f.db).len(), 1);
     assert!(matches!(
@@ -151,7 +152,7 @@ async fn while_a_plate_is_running_even_a_later_expiry_sweep_keeps_its_input() {
         assert_eq!(tokio::fs::read(&input).await.unwrap(), [4]);
         f.tool.release.notify_one();
     };
-    let (worked, ()) = tokio::join!(f.worker.step(), sweep);
+    let (worked, ()) = together(f.worker.step(), sweep).await;
     assert!(worked.unwrap());
     assert_eq!(
         f.jobs

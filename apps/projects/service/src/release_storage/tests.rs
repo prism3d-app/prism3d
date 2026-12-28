@@ -383,7 +383,7 @@ async fn serve(
     tokio::task::JoinHandle<io::Result<()>>,
     File,
 ) {
-    let (config, lock) = configured(path, Catalog::Sqlite, slots, |_| None)
+    let (config, lock, _) = configured(path, Catalog::Sqlite, slots, |_| None)
         .await
         .unwrap();
     let (listener, router, _) =

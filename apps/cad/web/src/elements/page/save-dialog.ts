@@ -8,18 +8,29 @@ type NewlySaved = SavedDesign & { readonly file: Blob };
 
 /** The form from Projects, and whether the person still has it open. */
 interface Saving {
-  readonly form: HTMLElement & { cancel?: () => void };
+  readonly tag: keyof typeof forms;
+  readonly form: HTMLElement & { cancel?: () => void; save?: () => void };
   isOpen: boolean;
 }
 
 /** A design keeps its form while the page is away: a save goes on, and one without an answer is asked about again. */
-const forms = new WeakMap<OpenDesign, Saving>();
+const savings = new WeakMap<OpenDesign, Saving>();
 
+/** What each form is told every time it opens. */
+const forms = {
+  "projects-save-file": ({ shown }: OpenDesign) => ({ summary: bodyCount(shown) }),
+  "projects-save-revision": ({ saved }: OpenDesign) => ({ from: saved }),
+};
+
+/** The first save has a form of its own. */
 async function start(runtime: BrowserRuntime, design: OpenDesign) {
-  const form: Saving["form"] = await runtime.place("projects", "projects-save-file");
+  const tag = design.saved ? "projects-save-revision" : "projects-save-file";
+  const before = savings.get(design);
+  if (before?.tag === tag) return before;
+  const form: Saving["form"] = await runtime.place("projects", tag);
   const { name, isOwnDesign } = design;
   Object.assign(form, { runtime, extension: "cad", noun: "design", name, isOwnDesign, give: () => design.pack() });
-  const saving: Saving = { form, isOpen: false };
+  const saving: Saving = { tag, form, isOpen: false };
   form.addEventListener("projects-file-saved", ({ detail: { file, ...saved } }) => {
     saving.isOpen = false;
     design.setSaved(saved, file);
@@ -27,11 +38,11 @@ async function start(runtime: BrowserRuntime, design: OpenDesign) {
   form.addEventListener("projects-save-cancel", () => {
     saving.isOpen = false;
   });
-  forms.set(design, saving);
+  savings.set(design, saving);
   return saving;
 }
 
-/** Asks where to save the design, in the form from Projects. */
+/** Saves the design in the form from Projects, which asks where to when it is new. */
 export class SaveDialog {
   readonly #dialog: HTMLDialogElement;
   #form: Saving["form"] | undefined;
@@ -62,22 +73,24 @@ export class SaveDialog {
 
   /** `isWanted` says whether the design is still shown once the form has arrived. */
   async open(runtime: BrowserRuntime, design: OpenDesign, isWanted: () => boolean) {
-    let saving = forms.get(design);
+    let saving: Saving | undefined;
     try {
-      saving ??= await start(runtime, design);
+      saving = await start(runtime, design);
     } catch (error) {
       console.error(error);
     }
     if (!isWanted() || this.#dialog.open) return;
     if (!saving) return this.#show(undefined, this.#notLoaded());
     saving.isOpen = true;
-    Object.assign(saving.form, { summary: bodyCount(design.shown) });
+    Object.assign(saving.form, forms[saving.tag](design));
+    // A revision is saved without a question.
+    if (design.saved) saving.form.save?.();
     await this.#show(saving.form, saving.form);
   }
 
   /** The page was away while the person had it open. */
   resume(design: OpenDesign) {
-    const saving = forms.get(design);
+    const saving = savings.get(design);
     if (saving?.isOpen && !this.#dialog.open) void this.#show(saving.form, saving.form);
   }
 

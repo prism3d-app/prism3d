@@ -179,12 +179,23 @@ def app_change(path: str, owner: str) -> Selection | None:
     return None
 
 
-def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
-    """Select the narrowest checks that can verify a changed boundary."""
+def slicer_change(path: str) -> Selection | None:
+    """The Workspace release links the server module, not the browser engine."""
     if path.startswith(SLICER_WEB):
         return Selection(web=frozenset({"slicer"}))
+    if path.startswith("apps/slicer/service/") and not tests_only(path):
+        return Selection(
+            service=frozenset({"shared", "projects"}), composed=COMPOSED_BACKENDS, standalone=frozenset({"projects"})
+        )
     if path.startswith(("apps/slicer/engine/", "apps/slicer/service/")):
         return Selection(service=frozenset({"shared"}))
+    return None
+
+
+def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
+    """Select the narrowest checks that can verify a changed boundary."""
+    if slicer := slicer_change(path):
+        return slicer
     published = frozenset(publication_owners(path, consumers))
     if published:
         inventory = {"printers"} if path == "apps/production/web/manifest.json" else set()

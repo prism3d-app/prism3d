@@ -8,6 +8,8 @@ export interface SavedDesign {
   readonly revisionId: string;
   readonly revision: number;
   readonly fileName: string;
+  /** The number of the revision it was made from, when that one already had a newer revision. */
+  readonly branchedFrom?: number;
 }
 
 /** What the design is called, which is its file without the ending. */
