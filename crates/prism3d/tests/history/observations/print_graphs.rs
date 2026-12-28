@@ -152,6 +152,25 @@ async fn provisional_readings_resume_from_the_same_job_and_exclude_the_preopenin
 }
 
 #[tokio::test]
+async fn unreadable_observations_returns_no_print_data_until_the_owner_recovers() {
+    let w = Workshop::new().await;
+    let (id, printer) = printing(&w.app).await;
+    bed_when(&w.app, &id, |g| g["stats"]["now"] == 60.0).await;
+    let print = selected(&w, &id).await;
+    let path = url(&w, &print, bed(&print));
+    printer.send(Some(("printing", 75.0))).unwrap();
+    bed_when(&w.app, &id, |g| g["stats"]["now"] == 75.0).await;
+    w.change_journal("alter table observations rename to offline")
+        .await;
+    refused(&path, StatusCode::SERVICE_UNAVAILABLE).await;
+    w.change_journal("alter table offline rename to observations")
+        .await;
+    let restored = get(&path).await;
+    assert_eq!(restored["latest"]["value"], 75.0);
+    assert_eq!(restored["stats"]["count"], 1);
+}
+
+#[tokio::test]
 async fn a_closed_print_never_follows_a_reprint_or_discloses_an_unqualified_close() {
     use super::archives::printer;
     let w = Workshop::new().await;

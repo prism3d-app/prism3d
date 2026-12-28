@@ -87,6 +87,9 @@ async fn recorded(w: &Workshop) -> (String, BindingScope) {
     let job = Uuid::from_u128(12);
     let channel = Uuid::from_u128(13);
     journal(w, id, revision, job, channel).await;
+    // Install unbounded retention before the first poll. Even a failed
+    // poll can otherwise expire the entire historical fixture.
+    schedule(w).await;
     w.app.state.printer.resume().await.unwrap();
     let scope = BindingScope {
         resource: Resource::Machine(id.into()),
@@ -162,7 +165,6 @@ async fn measurements(w: &Workshop, scope: BindingScope) {
 async fn old_jobs_use_todays_tiers_exact_subranges_and_only_in_job_samples() {
     let w = Workshop::new().await;
     let (path, scope) = recorded(&w).await;
-    schedule(&w).await;
     measurements(&w, scope).await;
     let graph = get(&path).await;
     assert_eq!(graph["from"], json!(at(1)));
