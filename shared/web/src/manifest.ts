@@ -18,6 +18,10 @@ export interface Destination {
   readonly label: string;
   readonly group?: (typeof sidebarGroups)[number];
   readonly desktopOnly?: boolean;
+  /** Who sees the destination. Without it, anyone who can open the app does. */
+  readonly access?: (typeof destinationAccess)[number];
+  /** Position in a group that several apps fill. Equal positions keep the installed order. */
+  readonly order?: number;
 }
 
 export interface PublishedElement {
@@ -29,7 +33,7 @@ export interface PublishedElement {
 
 export interface AppManifest {
   readonly id: string;
-  /** What people call an app that has no sidebar entry to name it. */
+  /** What people call an app when its first sidebar entry does not name it. */
   readonly label?: string;
   readonly routes: readonly Route[];
   readonly sidebar: readonly Destination[];
@@ -62,6 +66,7 @@ export class ManifestError extends Error {
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const sidebarGroups = ["workspace", "printers", "filament"] as const;
+const destinationAccess = ["member", "admin"] as const;
 
 export function isAppId(value: string) {
   return slug.test(value);
@@ -85,6 +90,13 @@ function route(value: unknown): value is Route {
   return object(value) && path(value["path"]) && (legacyRoute(value) || pageRoute(value));
 }
 
+function placement({ access, order }: Record<string, unknown>) {
+  return (
+    (access === undefined || destinationAccess.some((name) => name === access)) &&
+    (order === undefined || Number.isInteger(order))
+  );
+}
+
 function destination(value: unknown): value is Destination {
   if (!object(value)) return false;
   const { path: routePath, label, group, desktopOnly } = value;
@@ -92,7 +104,8 @@ function destination(value: unknown): value is Destination {
     path(routePath) &&
     text(label) &&
     (group === undefined || sidebarGroups.some((name) => name === group)) &&
-    (desktopOnly === undefined || typeof desktopOnly === "boolean")
+    (desktopOnly === undefined || typeof desktopOnly === "boolean") &&
+    placement(value)
   );
 }
 
@@ -124,9 +137,9 @@ function manifestShape(value: unknown): value is AppManifest {
   );
 }
 
-/** The name people know an app by: its first sidebar entry, or the label of an app without one. */
-export const appLabel = ({ id, label = id, sidebar }: Pick<AppManifest, "id" | "label" | "sidebar">) =>
-  sidebar[0]?.label ?? label;
+/** The name people know an app by: its own label, or its first sidebar entry. */
+export const appLabel = ({ id, label, sidebar }: Pick<AppManifest, "id" | "label" | "sidebar">) =>
+  label ?? sidebar[0]?.label ?? id;
 
 export function elementJob(id: string, tag: string) {
   const job = tag.slice(id.length + 1);
