@@ -12,7 +12,7 @@ type Options = {
   path?: string;
   session?: Session | null;
   ingressPath?: string;
-  installed?: boolean;
+  installed?: boolean | RuntimeOptions["installed"];
   placeElement?: RuntimeOptions["placeElement"];
 };
 
@@ -63,7 +63,8 @@ export function projectsFixture(
     navigations.push(String(url));
   };
   const runtime = new BrowserRuntime({
-    installed: installed ? [{ id: "projects", apiBase: "/api/projects/" }] : [],
+    installed:
+      typeof installed === "boolean" ? (installed ? [{ id: "projects", apiBase: "/api/projects/" }] : []) : installed,
     ingressPath,
     ...(placeElement ? { placeElement } : {}),
     async fetch(address, init) {

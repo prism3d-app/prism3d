@@ -190,6 +190,27 @@ test("a design from Library opens in the editor and keeps its project and revisi
   expect(runtime.openWork.sessions).toMatchObject([{ saved: revision }]);
 });
 
+test("a linked revision waits for permission to close another open design", async () => {
+  const previous = visit();
+  await startBlank();
+  previous.remove();
+  const resolver = document.createElement("div");
+  place = async (tag) => (tag === "projects-open-revision" ? resolver : standIn(tag));
+  const file = await saved();
+  library = async () => new Response(file);
+  history.replaceState(null, "", "/workspace/cad?project=p1&file=f1&revision=r3");
+  visit();
+  const open = await screen.findByRole("button", { name: "Close and open revision" });
+  expect(resolver.isConnected).toBe(false);
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([false]);
+  fireEvent.click(open);
+  await waitFor(() => expect(resolver.isConnected).toBe(true));
+  resolver.dispatchEvent(new CustomEvent("projects-file-chosen", { detail: revision }));
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(runtime.openWork.sessions).toMatchObject([{ saved: revision }]);
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([true, false]);
+});
+
 test("a damaged design from Library stays on the start screen as one that can be downloaded", async () => {
   const status = await chooseSaved(async () => new Response("PK but not really"));
   await waitFor(() => expect(status()).toMatchObject({ saved: revision, reason: expect.any(String) }));

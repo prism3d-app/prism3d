@@ -11,6 +11,8 @@ On a computer, sign in and choose **Workspace → CAD**. You can also bookmark `
 2. Choose **From Library** to continue a design you've saved. Choose its project, then the design. CAD opens the latest revision of that file.
 3. Choose **From this device** to open a `.cad` file from your computer.
 
+To open an earlier saved version, find it in the project's [revision history](help:projects.revisions) and choose **Open in CAD** on that row. Browser **Back** returns to the same revision. If another design is open, CAD asks you to close it before opening the selected save.
+
 CAD is new. It can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. Modeling tools are not available yet.
 
 ## Look around a model

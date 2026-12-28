@@ -66,7 +66,7 @@ function original(saved: SavedDesign, isAllowed: () => boolean): Resource<Blob> 
       if (!isAllowed()) throw new NotGiven("missing");
       const response = await request(revisionOriginal(saved));
       if (response.ok) return response.blob();
-      throw new NotGiven(response.status === 403 || response.status === 404 ? "missing" : "unavailable");
+      throw new NotGiven([401, 403, 404].includes(response.status) ? "missing" : "unavailable");
     },
   };
 }

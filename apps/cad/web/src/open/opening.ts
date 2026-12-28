@@ -1,8 +1,9 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { type Draft, readDraft } from "../drafts/drafts";
 import { Editing } from "./editing";
+import { OpenDesign } from "./open-design";
 import type { Origin } from "./origin";
-import { type FileStatus, readSaved, type SavedDesign } from "./saved-design";
+import { type FileStatus, nameOf, readSaved, type SavedDesign, whileSameAccess } from "./saved-design";
 
 /** A file and where it is from, or why there is none. */
 type Read = (Origin & { readonly file: Blob }) | NonNullable<FileStatus["reason"]>;
@@ -11,6 +12,28 @@ type Read = (Origin & { readonly file: Blob }) | NonNullable<FileStatus["reason"
 export interface Opening {
   readonly status: FileStatus;
   readonly read: () => Promise<Read>;
+}
+
+/** A design may finish opening even after the person moves to another section. */
+export async function openDesign(
+  runtime: BrowserRuntime,
+  { status, read }: Opening,
+  tell: (status: FileStatus | undefined) => void,
+) {
+  const allowed = whileSameAccess(runtime);
+  tell(status);
+  const given = await read();
+  if (!allowed()) return tell(undefined);
+  if (typeof given === "string") return tell({ ...status, reason: given });
+  const { file, ...origin } = given;
+  const name = status.isDraft ? status.name : nameOf(status.name);
+  const design = new OpenDesign(name, file, origin);
+  const reason = await design.opened;
+  // Another visit can have opened one in the meantime.
+  if (!reason && allowed() && !runtime.openWork.find((session) => session instanceof OpenDesign))
+    return runtime.openWork.hold(design);
+  design.close();
+  tell(reason && allowed() ? { ...status, reason } : undefined);
 }
 
 export const fromDevice = (runtime: BrowserRuntime, file: File, profile: string | undefined): Opening => ({

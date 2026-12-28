@@ -1,11 +1,12 @@
-import type { ChooseFiles, SavedRevision } from "@prism3d/shared/library";
+import { type ChooseFiles, fileExtension, type SavedRevision } from "@prism3d/shared/library";
 import type { Project } from "../screen/library";
 import { tips } from "./catalog";
-import type { FileRevision, ProjectHistory } from "./file-api";
+import type { FileRevision, ProjectFile, ProjectHistory } from "./file-api";
 
 export type SavedFile = SavedRevision;
 
 type Ancestry = Pick<FileRevision, "id" | "parent_revision_id">;
+type SavedProject = Pick<Project, "id" | "title">;
 
 /** Which of the revisions of its file it is. */
 export function placeInHistory(revisions: readonly Ancestry[], revision: Ancestry) {
@@ -16,25 +17,32 @@ export function placeInHistory(revisions: readonly Ancestry[], revision: Ancestr
   return { revision: index + 1, ...(branchedFrom && { branchedFrom }) };
 }
 
+export function savedRevision(project: SavedProject, file: ProjectFile, revision: FileRevision): SavedRevision {
+  return {
+    projectId: project.id,
+    projectTitle: project.title,
+    fileId: file.id,
+    revisionId: revision.id,
+    ...placeInHistory(file.revisions, revision),
+    fileName: revision.file_name,
+  };
+}
+
+export function matchesChoice({ file_name }: FileRevision, { extensions }: ChooseFiles) {
+  return extensions.some((extension) => fileExtension(file_name) === extension.toLowerCase());
+}
+
 /** Newest first. Callers may offer all revisions, or only each branch tip. */
 export function choiceRevisions(
-  { id, title }: Pick<Project, "id" | "title">,
+  project: SavedProject,
   history: ProjectHistory,
-  { extensions, history: all }: ChooseFiles,
+  choice: ChooseFiles,
 ): (SavedRevision & { readonly savedAt: string })[] {
-  const endings = extensions.map((extension) => `.${extension.toLowerCase()}`);
   return history.files
-    .filter(({ file_name }) => endings.some((ending) => file_name.toLowerCase().endsWith(ending)))
     .flatMap((file) =>
-      (all ? file.revisions : tips(file)).map((revision) => ({
-        projectId: id,
-        projectTitle: title,
-        fileId: file.id,
-        revisionId: revision.id,
-        ...placeInHistory(file.revisions, revision),
-        fileName: revision.file_name,
-        savedAt: revision.saved_at,
-      })),
+      (choice.history ? file.revisions : tips(file))
+        .filter((revision) => matchesChoice(revision, choice))
+        .map((revision) => ({ ...savedRevision(project, file, revision), savedAt: revision.saved_at })),
     )
     .sort((one, other) => Date.parse(other.savedAt) - Date.parse(one.savedAt));
 }

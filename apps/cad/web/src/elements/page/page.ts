@@ -1,21 +1,19 @@
 import { type BrowserRuntime, type OpenSession, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { RevisionHandoff } from "../../../../../../shared/web/src/revision-handoff";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { EMPTY_DESIGN } from "../../design/design";
 import { type Draft, discardDraft } from "../../drafts/drafts";
 import { Editing } from "../../open/editing";
 import { OpenDesign } from "../../open/open-design";
-import { fromBrowser, fromDevice, fromLibrary, type Opening } from "../../open/opening";
-import { currentProfile, type FileStatus, nameOf, type SavedDesign, whileSameAccess } from "../../open/saved-design";
+import { fromBrowser, fromDevice, fromLibrary, type Opening, openDesign } from "../../open/opening";
+import { currentProfile, type SavedDesign, whileSameAccess } from "../../open/saved-design";
 import { settled } from "../../open/settled";
 import { Confirm, closing, discarding, resuming } from "./confirm";
 import { type Changes, changesTo, interrupted } from "./resume";
 import { SaveDialog } from "./save-dialog";
 import { tooNarrow } from "./too-narrow";
 import "./page.css";
-
-/** An unsaved design already has the name of a design, and any other file ends in `.cad`. */
-const titleOf = ({ name, isDraft }: FileStatus) => (isDraft ? name : nameOf(name));
 
 const isDesign = (session: OpenSession): session is OpenDesign => session instanceof OpenDesign;
 
@@ -29,12 +27,12 @@ export class CadPage extends LitElement {
   readonly #session = new ResourceController<string>(this);
   #design: OpenDesign | undefined;
   #screen: HTMLElement | undefined;
-  #loading: symbol | undefined;
+  #loading: symbol | "failed" | undefined;
   /** The design whose last change is awaited before it closes. */
   #closing: OpenDesign | undefined;
-  #hasFailed = false;
   #unwatch: (() => void) | undefined;
   readonly #confirm = new Confirm(this);
+  readonly #handoff = new RevisionHandoff(this, "cad");
   readonly #saving = new SaveDialog(this, () => {
     this.#nameWindow();
     // The Save button had the focus, and it is gone.
@@ -67,6 +65,7 @@ export class CadPage extends LitElement {
   override disconnectedCallback() {
     this.#unwatch?.();
     this.#loading = undefined;
+    this.#handoff.stop();
     this.#confirm.close();
     this.#saving.close();
     super.disconnectedCallback();
@@ -77,8 +76,14 @@ export class CadPage extends LitElement {
     // The host leaves out its padding around a page with this attribute.
     this.toggleAttribute("data-fill", !this.#size.isPhone);
     // The host takes the page away while it checks access, and then puts the same one back.
-    if (this.#screen && this.#design === this.#work.find(isDesign)) return this.#resumeSaving();
-    if (!this.#size.isPhone) void this.#show();
+    if (this.#size.isPhone) {
+      this.#handoff.stop();
+    } else if (this.#screen && this.#design === this.#work.find(isDesign)) {
+      this.#openHandoff();
+      this.#resumeSaving();
+    } else {
+      void this.#show();
+    }
   }
 
   get #runtime() {
@@ -110,6 +115,15 @@ export class CadPage extends LitElement {
     else open();
   };
 
+  #openHandoff = () => {
+    if (!this.#screen || this.#size.isPhone) return;
+    void this.#handoff.start(
+      this.#runtime,
+      (saved) => void this.#open(fromLibrary(this.#runtime, saved, this.#runtime.session?.access.profile)),
+      this.#design,
+    );
+  };
+
   /** Goes on with changes that this browser kept, unless the person would rather not. */
   #offer(changes: Changes, decline?: () => void) {
     if (!this.isConnected || this.#design) return;
@@ -123,22 +137,9 @@ export class CadPage extends LitElement {
   #discard = ({ detail: draft }: CustomEvent<Draft>) =>
     this.#confirm.ask(discarding(draft), () => void discardDraft(draft.id).catch((error) => console.error(error)));
 
-  /** Goes on when the page is left, as a design that is open does. */
-  async #open({ status, read }: Opening) {
+  #open(opening: Opening) {
     const screen = this.#screen;
-    const tell = (status: FileStatus | undefined) => screen && Object.assign(screen, { status });
-    const isAllowed = whileSameAccess(this.#runtime);
-    tell(status);
-    const given = await read();
-    if (!isAllowed()) return tell(undefined);
-    if (typeof given === "string") return tell({ ...status, reason: given });
-    const { file, ...origin } = given;
-    const design = new OpenDesign(titleOf(status), file, origin);
-    const reason = await design.opened;
-    // Another visit can have opened one in the meantime.
-    if (!reason && isAllowed() && !this.#work.find(isDesign)) return this.#work.hold(design);
-    design.close();
-    tell(reason && isAllowed() ? { ...status, reason } : undefined);
+    return openDesign(this.#runtime, opening, (status) => screen && Object.assign(screen, { status }));
   }
 
   #save = () => {
@@ -193,21 +194,19 @@ export class CadPage extends LitElement {
       console.error(error);
     }
     if (this.#loading !== loading) return;
+    this.#loading = screen ? undefined : "failed";
     if (screen) Object.assign(screen, this.#given());
     const hadFocus = this.contains(this.ownerDocument.activeElement);
     this.#screen = screen;
-    this.#hasFailed = !screen;
+    this.#openHandoff();
     this.requestUpdate();
     await this.updateComplete;
     if (hadFocus) await this.#focusHeading();
     this.#resumeSaving();
-    if (screen && !this.#design) await this.#offerInterrupted(screen);
-  };
-
-  async #offerInterrupted(start: HTMLElement) {
+    if (!screen || this.#design || this.#handoff.selection !== undefined) return;
     const changes = await interrupted(this.#runtime);
-    if (changes && this.#screen === start) this.#offer(changes);
-  }
+    if (changes && this.#screen === screen) this.#offer(changes);
+  };
 
   /** What the screen needs. */
   #given() {
@@ -225,8 +224,11 @@ export class CadPage extends LitElement {
   protected override render() {
     if (!this.#runtime.session) return nothing;
     if (this.#size.isPhone) return tooNarrow(this.ownerDocument);
+    if (this.#handoff.waiting && this.#screen) {
+      return this.#design ? this.#handoff.occupied("a design", this.#close) : this.#handoff.render(this.#openHandoff);
+    }
     if (this.#screen) return this.#screen;
-    if (!this.#hasFailed) return nothing;
+    if (this.#loading !== "failed") return nothing;
     return html`
       <section class="cad-page-failed" role="alert">
         <h1 class="cad-page-title" tabindex="-1">CAD could not be loaded</h1>

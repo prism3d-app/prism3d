@@ -27,6 +27,12 @@ The arrow points from the version someone edited to the version they saved. **Ti
 - Choose **Preview** to inspect a supported file. Drag a model or use the arrow keys to rotate it. If a preview isn't available, download the file and open it in a trusted application.
 - Choose **Download** on the revision you want. On the initial file, **Download original** gives you the exact import. **Download 3MF** rebuilds a package from saved parts and can give a different checksum. An older import may have only the rebuilt copy.
 
+## Open this revision in an editor
+
+On a computer, choose **Open in CAD** or **Open in Slicer** on the revision you want. Library only offers installed editors that can open that file type. It opens that save even if the same file has a newer revision. If the selected save is missing or you no longer have access, it won't open a different one.
+
+Use your browser's **Back** button to return to that revision and its editor link. Opening a revision doesn't save anything, slice a model, add it to the queue or start a print.
+
 ## Keep an edit or a separate copy
 
 Anyone signed into the workspace can inspect and download saves or make changes in Library.

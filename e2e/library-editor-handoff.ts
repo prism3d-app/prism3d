@@ -1,0 +1,170 @@
+import { randomUUID } from "node:crypto";
+import { expect, type Page } from "@playwright/test";
+import { cadFile } from "./cad-files";
+import { clipFile, importClip, originalLink } from "./projects-owner-files";
+import { expectClipWidth } from "./slicer-library";
+
+const editorNames = ["CAD", "Slicer"] as const;
+type Editor = (typeof editorNames)[number];
+type Unavailable = 403 | 404;
+
+const libraryApi = "/api/projects/library";
+const viewport = { width: 1360, height: 960 };
+
+function sample(editor: Editor, name: string, earlier: boolean) {
+  return editor === "Slicer"
+    ? clipFile(name, earlier ? 10 : 60)
+    : cadFile(name, {
+        units: "mm",
+        parameters: [{ id: "p_wall", name: "wall", kind: "length", value: earlier ? "2 mm" : "8 mm", note: "" }],
+        steps: [],
+        bodies: [],
+      });
+}
+
+async function publish(page: Page, project: string, editor: Editor, name: string, parent?: string) {
+  const response = await page.request.post(`${libraryApi}/${encodeURIComponent(project)}/files`, {
+    headers: { "X-Prism3D-Upload": "1" },
+    multipart: {
+      save_id: randomUUID(),
+      ...(parent && { parent_revision_id: parent }),
+      file: await sample(editor, name, parent === undefined),
+    },
+  });
+  expect(response.status()).toBe(201);
+  const saved: unknown = await response.json();
+  if (
+    !saved ||
+    typeof saved !== "object" ||
+    !("file_id" in saved && "revision_id" in saved) ||
+    typeof saved.file_id !== "string" ||
+    typeof saved.revision_id !== "string"
+  ) {
+    throw new Error("Projects did not return the saved file and revision IDs");
+  }
+  return { file: saved.file_id, revision: saved.revision_id };
+}
+
+function address(url: URL) {
+  url.searchParams.sort();
+  return { origin: url.origin, pathname: url.pathname, query: [...url.searchParams] };
+}
+
+async function prepare(page: Page, editor: Editor) {
+  await page.setViewportSize(viewport);
+  await importClip(page, "source.3mf", `${editor} handoff fixture`);
+  const project = decodeURIComponent((await originalLink(page)).project);
+  const name = editor === "CAD" ? "Bracket.cad" : "Bracket.3mf";
+  const older = await publish(page, project, editor, name);
+  const newer = await publish(page, project, editor, name, older.revision);
+  expect(newer.file).toBe(older.file);
+  expect(newer.revision).not.toBe(older.revision);
+
+  const detail = `/workspace/library/projects/${encodeURIComponent(project)}`;
+  await page.goto(detail);
+  await expect(page).toHaveURL(detail);
+  const files = page.getByRole("region", { name: "Files", exact: true });
+  const row = (number: number) => files.getByRole("group", { name: `${name}, revision ${number}`, exact: true });
+  await expect(row(2)).toBeVisible();
+  const link = row(1).getByRole("link", { name: new RegExp(`^Open in ${editor}\\b`) });
+  await expect(link).toBeVisible();
+
+  const path = `/workspace/${editor.toLowerCase()}`;
+  const destination = `${path}?${new URLSearchParams({ project, ...older })}`;
+  const anchor = `#revision-${encodeURIComponent(older.revision)}`;
+  const original = `${libraryApi}/${encodeURIComponent(project)}/revisions/${encodeURIComponent(older.revision)}/original`;
+  return { link, destination, detail, anchor, original };
+}
+
+// CAD may manage an editing lease; it is not a save. Reads like Slicer availability are also not writes.
+const editingLease = /^\/api\/projects\/library\/[^/]+\/files\/[^/]+\/lock(?:\/[^/]+)?$/;
+const writeOwner = /^\/api\/(?:projects\/library|slicer\/jobs|production|printers)(?:\/|$)/;
+const revisionBytes = /^\/api\/projects\/library\/[^/]+\/revisions\/[^/]+\/(?:original|download|mesh)$/;
+
+function watchHandoff(page: Page) {
+  const reads = new Set<string>();
+  const writes: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    const method = request.method();
+    if (method === "GET" && revisionBytes.test(pathname)) reads.add(pathname);
+    if (method !== "GET" && method !== "HEAD" && writeOwner.test(pathname) && !editingLease.test(pathname)) {
+      writes.push(`${method} ${pathname}`);
+    }
+  });
+  return (original: string) => {
+    // Neither the newer original nor a rebuilt download may stand in for the selected one.
+    expect([...reads]).toEqual([original]);
+    expect(writes, "opening a revision does not save, queue, or print").toEqual([]);
+  };
+}
+
+async function openRevision(page: Page, handoff: Awaited<ReturnType<typeof prepare>>, status: 200 | Unavailable) {
+  const { link, destination, original } = handoff;
+  const expected = address(new URL(destination, page.url()));
+  const href = await link.getAttribute("href");
+  if (!href) throw new Error("The revision action must have a bookmarkable editor address");
+  expect(address(new URL(href, page.url()))).toEqual(expected);
+
+  const [response] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.request().method() === "GET" && new URL(response.url()).pathname === original,
+    ),
+    link.press("Enter"),
+  ]);
+  expect(response.status()).toBe(status);
+  await expect.poll(() => address(new URL(page.url()))).toEqual(expected);
+}
+
+async function opensEarlierAndReturns(page: Page, editor: Editor) {
+  const handoff = await prepare(page, editor);
+  const checkTraffic = watchHandoff(page);
+  await openRevision(page, handoff, 200);
+  if (editor === "CAD") {
+    await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
+    const wall = page.getByRole("listitem").filter({ has: page.getByText("wall", { exact: true }) });
+    await expect(wall.getByText("2 mm", { exact: true })).toBeVisible();
+  } else {
+    await expectClipWidth(page, 10);
+  }
+
+  await page.goBack();
+  await expect(page).toHaveURL(handoff.detail + handoff.anchor);
+  await expect(handoff.link).toBeFocused();
+  checkTraffic(handoff.original);
+}
+
+async function leavesUnavailable(page: Page, editor: Editor, status: Unavailable) {
+  const handoff = await prepare(page, editor);
+  const checkTraffic = watchHandoff(page);
+  // Leave the Library, the newer original, and the app packages real and accessible.
+  await page.route(
+    (url) => url.pathname === handoff.original,
+    (route) =>
+      route.request().method() === "GET"
+        ? route.fulfill({ status, json: { code: status === 403 ? "forbidden" : "not_found" } })
+        : route.fallback(),
+  );
+  await openRevision(page, handoff, status);
+  const workspace = page.locator(editor === "CAD" ? "cad-page" : "slicer-page");
+  const alert = (editor === "CAD" ? workspace.locator("cad-start") : workspace).getByRole("alert");
+  await expect(alert).toBeVisible();
+  await expect(alert).toHaveAttribute("data-error", editor === "CAD" ? "missing" : "library-access");
+  await expect(workspace.getByRole("region", { name: /^(Design|Plates and parts)$/ })).toHaveCount(0);
+  await expect(workspace.getByRole("link", { name: /^Download\b/ })).toHaveCount(0);
+  await expect(workspace.getByRole("button", { name: /^(Save|Queue|Add to queue|Print|Start print)\b/ })).toHaveCount(
+    0,
+  );
+  checkTraffic(handoff.original);
+}
+
+export const libraryEditorScenarios = editorNames.flatMap((editor) => [
+  {
+    title: `Library opens the older revision in ${editor} and Back focuses the invoking row link`,
+    run: (page: Page) => opensEarlierAndReturns(page, editor),
+  },
+  ...([403, 404] as const).map((status) => ({
+    title: `Library handoff to ${editor} reports an unavailable original (${status}) without falling back`,
+    run: (page: Page) => leavesUnavailable(page, editor, status),
+  })),
+]);

@@ -1,0 +1,11 @@
+projects-open-revision {
+  display: grid;
+  justify-items: center;
+  gap: var(--space-8);
+}
+
+projects-open-revision > p {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}

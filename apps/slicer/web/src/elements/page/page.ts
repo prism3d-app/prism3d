@@ -2,13 +2,14 @@ import type { SavedRevision } from "@prism3d/shared/library";
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
+import { RevisionHandoff } from "../../../../../../shared/web/src/revision-handoff";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { MODEL_EXTENSIONS, TOOLPATH_EXTENSIONS } from "../../open/kinds";
 import { ModelReader, type OpenModel, type OpenResult } from "../../open/open-model";
 import { isToolpathRefusal } from "../../toolpath/format";
-import { failed, openedIdentity, opening, type Recovery, sources } from "./file-cards";
+import { failed, openedIdentity, opening, type Recovery, sources, tooNarrow } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
-import { panelKey } from "./panels";
+import { fitPanels, usePanelKey } from "./panels";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { failedToolpath, openingToolpath } from "./toolpath-cards";
@@ -30,7 +31,12 @@ export class SlicerPage extends LitElement {
   #small: MediaQueryList | undefined;
   readonly #viewport = new PlateViewport();
   readonly #library = new LibraryChoice();
-  readonly #size = new ScreenSize(this, () => this.toggleAttribute("data-fill", !this.#size.isPhone));
+  readonly #handoff = new RevisionHandoff(this, "slicer");
+  readonly #size = new ScreenSize(this, () => {
+    this.toggleAttribute("data-fill", !this.#size.isPhone);
+    if (this.#size.isPhone) this.#handoff.stop();
+    else this.#openHandoff();
+  });
 
   get #runtime() {
     return this.runtime ?? runtimeFor(this.ownerDocument);
@@ -50,6 +56,7 @@ export class SlicerPage extends LitElement {
     this.addEventListener("keydown", this.#panelKey);
     this.addEventListener("viewport-motion", this.#motion);
     this.#changed();
+    this.#openHandoff();
     this.requestUpdate();
   }
 
@@ -58,6 +65,7 @@ export class SlicerPage extends LitElement {
     this.#reader?.leave();
     this.#reader = undefined;
     this.#library.clear();
+    this.#handoff.stop();
     if (this.#plates) this.#plates.update = undefined;
     this.#plates = undefined;
     this.#preview = undefined;
@@ -108,27 +116,12 @@ export class SlicerPage extends LitElement {
 
   #responsive = () => {
     if (!this.#plates) return;
-    this.#plates.panels.small = this.#small?.matches ?? false;
-    for (const panel of ["plates", "settings"] as const) {
-      const focused = this.ownerDocument.activeElement;
-      const selector = panel === "plates" ? ".slicer-page-panel" : ".slicer-page-settings";
-      if (!this.#plates.panels.shows(panel) && focused?.closest(selector)) this.#focusPanel(panel);
-    }
+    fitPanels(this, this.#plates, this.#small?.matches ?? false);
     this.requestUpdate();
   };
 
-  #focusPanel(panel: "plates" | "settings") {
-    this.querySelector<HTMLElement>(`[data-panel="${panel}"]`)?.focus();
-  }
-
   #panelKey = (event: KeyboardEvent) => {
-    const panel = panelKey(event);
-    if (!panel || !this.#plates || this.#size.isPhone) return;
-    event.preventDefault();
-    this.#plates.toggle(panel);
-    if (panel !== "both") this.#focusPanel(panel);
-    else if (this.ownerDocument.activeElement?.closest(".slicer-page-panel,.slicer-page-settings"))
-      this.#focusPanel("plates");
+    if (this.#plates && !this.#size.isPhone) usePanelKey(this, this.#plates, event);
   };
 
   #motion = (event: Event) => {
@@ -159,6 +152,19 @@ export class SlicerPage extends LitElement {
     this.#reader?.openLibrary(this.#runtime, saved);
   };
 
+  #openHandoff = () => {
+    if (!this.#reader || this.#size.isPhone) return;
+    const model = this.#reader.current;
+    void this.#handoff.start(
+      this.#runtime,
+      (saved) => {
+        this.#focusNext = true;
+        this.#reader?.openLibrary(this.#runtime, saved);
+      },
+      model && { saved: model.library?.saved },
+    );
+  };
+
   #chosen = ({ currentTarget }: Event) => {
     if (!(currentTarget instanceof HTMLInputElement)) return;
     const [file] = currentTarget.files ?? [];
@@ -172,6 +178,7 @@ export class SlicerPage extends LitElement {
   #back = () => {
     this.#focusNext = true;
     this.#reader?.cancel();
+    this.#openHandoff();
     this.requestUpdate();
   };
 
@@ -197,8 +204,11 @@ export class SlicerPage extends LitElement {
       back: this.#back,
       cadHref: this.#runtime.apiBase("cad") ? appHref("/workspace/cad", this.ownerDocument) : undefined,
     };
-    if (isToolpathRefusal(shown) || model.toolpath) return failedToolpath(shown.status, actions);
-    return failed(model, shown, actions);
+    const message =
+      isToolpathRefusal(shown) || model.toolpath
+        ? failedToolpath(shown.status, actions)
+        : failed(model, shown, actions);
+    return this.#handoff.selection ? html`${message}${this.#handoff.backLink()}` : message;
   }
 
   #backToLibrary = () => {
@@ -206,33 +216,12 @@ export class SlicerPage extends LitElement {
     this.#chooseLibrary();
   };
 
-  #phone() {
-    return html`
-      <div class="slicer-page-phone" data-screen="phone">
-        <p class="slicer-page-label">Workspace　/　Slicer</p>
-        <h1>The slicer needs a larger screen</h1>
-        ${
-          this.#runtime.apiBase("projects")
-            ? html`
-          <a class="link-chip" href=${appHref("/workspace/library", this.ownerDocument)}>← Library</a>`
-            : nothing
-        }
-        <section class="card slicer-page-narrow">
-          <h2 class="slicer-page-subtitle">Open this on a computer</h2>
-          <p class="slicer-page-note">Plates can’t be prepared on a phone. Open this link on a computer.</p>
-        </section>
-        ${
-          this.#runtime.apiBase("help")
-            ? html`
-          <a class="link-chip" href=${appHref("/help/slicer/open-model", this.ownerDocument)}>Slicer guide</a>`
-            : nothing
-        }
-      </div>`;
-  }
-
   protected override render() {
-    if (this.#size.isPhone) return this.#phone();
+    if (this.#size.isPhone) return tooNarrow(this.#runtime, this.ownerDocument);
     const model = this.#reader?.current;
+    if (this.#handoff.waiting) {
+      return model ? this.#handoff.occupied("a file", this.#back) : this.#handoff.render(this.#openHandoff);
+    }
     return html`
       <input hidden type="file" aria-label="Device file" accept=${[...MODEL_EXTENSIONS, ...TOOLPATH_EXTENSIONS].map((extension) => `.${extension}`).join(",")} @change=${this.#chosen}>
       <header class="slicer-page-bar">

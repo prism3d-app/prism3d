@@ -167,6 +167,31 @@ test("an unavailable revision stays named and cannot be downloaded, but can be r
   await waitFor(() => expect(chooser.isConnected).toBe(true));
 });
 
+test("an inaccessible linked revision leaves a link back to the same Library revision", async () => {
+  const resolver = document.createElement("div");
+  const reads: string[] = [];
+  runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    placeElement: async (_, tag) => {
+      expect(tag).toBe("projects-open-revision");
+      return resolver;
+    },
+    fetch: async (url) => {
+      reads.push(url);
+      return new Response(null, { status: 403 });
+    },
+  });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
+  history.replaceState(null, "", "/workspace/slicer?project=bench&file=frame&revision=older");
+  await visit();
+  await waitFor(() => expect(resolver.isConnected).toBe(true));
+  resolver.dispatchEvent(new CustomEvent("projects-file-chosen", { detail: savedToolpath }));
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("library-access");
+  expect(reads).toEqual(["/api/projects/library/bench/revisions/older/original"]);
+  const back = screen.getByRole("link", { name: "Back to Library" });
+  expect(back.getAttribute("href")).toBe("/workspace/library/projects/bench#revision-older");
+});
+
 test("preview transport failure retries the same original", async () => {
   const requests: string[] = [];
   await toolpathPage(

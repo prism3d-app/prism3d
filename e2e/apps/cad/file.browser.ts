@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { Design } from "../../../apps/cad/web/src/design/design";
-import { writePackage } from "../../../apps/cad/web/src/package/package";
+import { cadFile } from "../../cad-files";
 import { userSession } from "../session";
 
 test.beforeEach(({ page }) => userSession(page));
@@ -9,12 +9,6 @@ const wall = { id: "p_wall", name: "wall", kind: "length", value: "2 mm", note: 
 const sized: Design = { units: "mm", parameters: [wall], steps: [], bodies: [] };
 const holes = { id: "s_holes", type: "future-holes", version: 1, name: "Screw holes", enabled: true } as const;
 const newer: Design = { ...sized, steps: [{ ...holes, madeBy: "person", input: {} }] };
-
-async function cadFile(name: string, design: Design) {
-  const file = await writePackage({ design });
-  if (!file) throw new Error("The design is too large");
-  return { name, mimeType: "application/zip", buffer: Buffer.from(await file.arrayBuffer()) };
-}
 
 async function choose(page: Page, button: string, file: Awaited<ReturnType<typeof cadFile>>) {
   const picker = page.waitForEvent("filechooser");
