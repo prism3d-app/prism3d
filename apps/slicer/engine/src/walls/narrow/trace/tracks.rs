@@ -161,10 +161,11 @@ fn junction(
     }
     let mut length = 0.;
     for (n, span) in branch.enumerate() {
-        if span.opposing && distance(span.from, span.to) > f64::from(settings.minimum_line.0) {
+        let len = distance(span.from, span.to);
+        if span.tip || (span.opposing && len > f64::from(settings.minimum_line.0)) {
             return Some((n, span.width));
         }
-        length += distance(span.from, span.to);
+        length += len;
         if length > f64::from(settings.width.0) * 2. {
             break;
         }
@@ -382,6 +383,7 @@ mod tests {
                 to: p,
                 width,
                 opposing: true,
+                tip: false,
                 count: settings.lines(width),
             }
         });

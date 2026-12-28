@@ -5,6 +5,8 @@ mod clearance;
 mod ribbon;
 mod trace;
 
+pub(super) use ribbon::compact;
+
 use std::collections::BTreeMap;
 
 use super::{Budget, Detail, DetailChange, Extrusion, Path, Role, WallError, WallSettings};
@@ -79,13 +81,15 @@ pub(super) fn candidates(
         out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
         return Ok(());
     }
-    if settings.lines(thickness) > 1 && uniform(&feature, &spine, thickness) {
+    let regular =
+        ribbon::compact(&feature, thickness, settings) || uniform(&feature, &spine, thickness);
+    if settings.lines(thickness) > 1 && regular {
         let centre = ribbon::centre(&feature, &spine);
         if ribbon::passes(&feature, (thickness, centre), island, settings, budget, out)? {
             return Ok(());
         }
     }
-    if let Some(path) = simple(&feature, &spine, thickness, settings) {
+    if let Some(path) = simple(&feature, &spine, thickness, settings, regular) {
         out.push(Candidate::line(island, at, path, thickness, settings));
         return Ok(());
     }
@@ -145,19 +149,18 @@ fn simple(
     spine: &[Region],
     thickness: Microns,
     settings: WallSettings,
+    regular: bool,
 ) -> Option<Path> {
     if settings.lines(thickness) > 1 {
         return None;
     }
     let width = thickness.max(settings.minimum_line);
     match feature.holes.as_slice() {
-        [] if feature.boundary.len() <= 6 && uniform(feature, spine, thickness) => {
+        [] if feature.boundary.len() <= 6 && regular => {
             let [ridge] = spine else { return None };
             Some(Path::Open(centre_line(ridge.boundary.clone())))
         }
-        [hole] if width > thickness || uniform(feature, spine, thickness) => {
-            annular(hole, thickness, feature, width)
-        }
+        [hole] if width > thickness || regular => annular(hole, thickness, feature, width),
         _ => None,
     }
 }

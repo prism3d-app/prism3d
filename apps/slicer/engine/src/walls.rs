@@ -188,17 +188,18 @@ async fn place(
     let mut narrow = Vec::new();
     for (island, region) in regions.iter().enumerate() {
         budget.checkpoint(progress, checkpoint).await?;
-        let split = separate(region, settings, budget)?;
+        let mut split = separate(region, settings, budget)?;
         if split.remainder.is_empty() {
             layer.loops(std::slice::from_ref(region), 0, settings, budget)?;
         } else if !split.wide.is_empty() {
+            let tapered = packing::prepare_mask(&mut split, region, settings);
             let first = narrow.len();
             narrow::branches(region, &split.wide, island, settings, budget, &mut narrow)?;
             // If only unprintable corner tips lie beyond the mask, let
             // the original mitres reach them instead of blunting the loops.
             if narrow.len() == first {
                 layer.loops(std::slice::from_ref(region), 0, settings, budget)?;
-            } else if packing::tapered(&split.core, settings) {
+            } else if tapered {
                 layer.loops(&split.wide, 0, settings, budget)?;
             } else {
                 layer.loops(&split.core, settings.opening().0, settings, budget)?;
@@ -232,6 +233,15 @@ fn separate(
     packing::stabilize_fill(&mut core, settings);
     let wide = polygon::wall_offset(&core, Microns(radius));
     budget.work(&wide)?;
+    // A core only a few grid cells across may lose the direction of
+    // its sides. Don't infer new corners from it on a compact island.
+    if !wide.is_empty() && narrow::compact(region, settings.fill_threshold(), settings) {
+        return Ok(Opening {
+            core,
+            wide,
+            remainder: Vec::new(),
+        });
+    }
     let mut remainder = polygon::difference(input, &wide);
     budget.work(&remainder)?;
     // A pair of rounded offsets can leave a sliver a few grid steps

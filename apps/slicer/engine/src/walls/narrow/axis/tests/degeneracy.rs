@@ -21,7 +21,7 @@ fn equidistant_contacts_meet_at_a_single_junction() {
             boundary,
             holes: vec![],
         };
-        let network = diagram(&part, 840., false, &mut Budget::default()).unwrap();
+        let network = diagram(&part, 840., 170., &mut Budget::default()).unwrap();
         assert_eq!(components(&network), 1);
         let arms = network
             .iter()
@@ -50,7 +50,7 @@ fn micron_edges_and_repeated_collinear_vertices_do_not_split_a_long_taper() {
         ],
         holes: vec![],
     };
-    let lines = diagram(&part, 840., false, &mut Budget::default()).unwrap();
+    let lines = diagram(&part, 840., 170., &mut Budget::default()).unwrap();
     assert_eq!(lines.len(), 1);
     assert!(dist(lines[0].a, lines[0].b) > 9_999_000.);
     for p in [lines[0].a, lines[0].b] {
@@ -107,7 +107,7 @@ fn exhausted_layer_reports_its_number_and_the_next_layer_starts_fresh() {
         ..Budget::default()
     };
     assert_eq!(
-        diagram(&part, 840., false, &mut budget).unwrap_err(),
+        diagram(&part, 840., 170., &mut budget).unwrap_err(),
         WallError::ComplexLayer(7)
     );
     let section = crate::Section {
@@ -117,7 +117,7 @@ fn exhausted_layer_reports_its_number_and_the_next_layer_starts_fresh() {
         warnings: vec![],
     };
     budget.validate(&section, 8).unwrap();
-    let lines = diagram(&section.regions[0], 840., false, &mut budget).unwrap();
+    let lines = diagram(&section.regions[0], 840., 170., &mut budget).unwrap();
     assert!(!lines.is_empty());
     assert!(budget.work < 100_000);
 }

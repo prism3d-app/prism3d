@@ -36,6 +36,35 @@ pub(super) fn perimeter(ring: &[Point]) -> f64 {
         .sum()
 }
 
+// When the last inset is a single grid cell its orientation is lost.
+// A compact polygon circumscribing a disc of diameter D has area
+// D * perimeter / 4. Require a nominal bead plus a feature of room and
+// corners within the regular mitre limit, so this can't swallow a fin.
+pub(in crate::walls) fn compact(
+    region: &Region,
+    thickness: Microns,
+    settings: WallSettings,
+) -> bool {
+    let ring = &region.boundary;
+    if !region.holes.is_empty() || thickness.0 < settings.width.0 + settings.minimum_feature.0 {
+        return false;
+    }
+    let diameter = f64::from(thickness.0);
+    let expected = 4. * trace::area(region) / perimeter(ring);
+    (diameter - expected).abs() <= 2.
+        && (0..ring.len()).all(|i| {
+            let (a, b, c) = (
+                ring[i],
+                ring[(i + 1) % ring.len()],
+                ring[(i + 2) % ring.len()],
+            );
+            let (x, y) = (f64::from(a.x.0 - b.x.0), f64::from(a.y.0 - b.y.0));
+            let (u, v) = (f64::from(c.x.0 - b.x.0), f64::from(c.y.0 - b.y.0));
+            let cross = y * u - x * v;
+            cross >= 0. && x * u + y * v <= cross + 2. * (x.hypot(y) + u.hypot(v))
+        })
+}
+
 fn line(
     island: usize,
     at: Point,

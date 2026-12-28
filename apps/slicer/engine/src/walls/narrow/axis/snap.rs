@@ -12,6 +12,7 @@ pub(in crate::walls::narrow) struct Span {
     pub to: Point,
     pub width: Microns,
     pub opposing: bool,
+    pub tip: bool,
     pub count: u8,
 }
 
@@ -50,13 +51,12 @@ pub(in crate::walls::narrow) fn spans(
     let mut nodes = Nodes::default();
     let mut out = Vec::new();
     let limit = f64::from(settings.opening().0 + settings.width.0);
-    // A clipped corner of the wide shell needs the bisector of the
-    // two sides meeting at its tip. Thin networks have no such cut.
-    let chords = diagram(region, limit, !wide.is_empty(), budget)?;
+    let minimum = f64::from(settings.minimum_line.0) / 2.;
+    let chords = diagram(region, limit, minimum, budget)?;
     let mut unprintable = 0.;
     for mut chord in super::mask::unfilled(chords, wide, budget)? {
-        if chord.tip {
-            unprintable += chord.trim_tip(f64::from(settings.minimum_line.0) / 2.);
+        if chord.tip && (chord.start.max(chord.end) >= minimum || !wide.is_empty()) {
+            unprintable += chord.trim_tip(minimum);
         }
         let a = nodes.node(chord.a)?;
         let b = nodes.node(chord.b)?;
@@ -176,6 +176,7 @@ impl Chord {
                 to: p.max(q),
                 width: Microns(width),
                 opposing: self.opposing_lines,
+                tip: self.tip,
                 count: settings.lines(Microns(width)),
             });
             p = q;

@@ -197,7 +197,7 @@ fn compare(s: &Shape, stats: &mut Stats, width: impl Fn(V) -> f64) {
         boundary: s.0.clone(),
         holes: s.1.clone(),
     };
-    let lines = diagram(&region, 840., false, &mut budget).unwrap();
+    let lines = diagram(&region, 840., 170., &mut budget).unwrap();
     assert!(budget.work < super::MAX_WORK);
     stats.max_work = stats.max_work.max(budget.work);
     let boundary = edges(s);

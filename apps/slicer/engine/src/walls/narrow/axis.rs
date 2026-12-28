@@ -193,14 +193,9 @@ fn bisectors(
     b: Edge,
     first: bool,
     (limit, corner): (f64, f64),
-    tips: bool,
 ) -> impl Iterator<Item = Arc> {
     [
-        if first {
-            Arc::lines(a, b, limit, tips)
-        } else {
-            None
-        },
+        if first { Arc::lines(a, b, limit) } else { None },
         if b.reflex {
             Arc::parabola(a, b, limit)
         } else {
@@ -219,7 +214,7 @@ fn bisectors(
 pub(super) fn diagram(
     s: &Region,
     limit: f64,
-    tips: bool,
+    minimum: f64,
     budget: &mut Budget,
 ) -> Result<Vec<Chord>, WallError> {
     let mut work = budget.work;
@@ -242,7 +237,7 @@ pub(super) fn diagram(
             .expanded(2. * radius.0.max(if a.reflex { radius.1 } else { 0. }));
         near.retain(|&j| search.overlaps(edges[j].bounds));
         for &j in near.iter().filter(|&&j| j != i) {
-            for arc in bisectors(a, edges[j], j > i, radius, tips) {
+            for arc in bisectors(a, edges[j], j > i, radius) {
                 diagram.trace(arc, &index, &edges, &near, &mut work);
             }
             if work > MAX_WORK || diagram.spans.len() > MAX_CHORDS {
@@ -251,5 +246,29 @@ pub(super) fn diagram(
         }
     }
     budget.charge(work - budget.work)?;
+    // Classify before clipping. A wide-shell cut must not decide
+    // whether a corner is a point or part of a flat end cap.
+    let continues = diagram
+        .spans
+        .iter()
+        .any(|c| !c.tip && c.start.max(c.end) >= minimum);
+    diagram
+        .spans
+        .retain(|c| !c.tip || c.projects(minimum, continues));
     Ok(diagram.spans)
+}
+
+impl Chord {
+    // Leave short bisectors to the end cap: a separate stroke must
+    // reach past the shared end disc with half a radius for the turn.
+    // A faceted curve can switch contact pairs before its first
+    // printable disc. Preserve that terminal direction until connected.
+    fn projects(self, minimum: f64, continues: bool) -> bool {
+        let radius = self.start.max(self.end);
+        let length = (self.b - self.a).norm2().sqrt();
+        if radius < minimum {
+            return continues && length > minimum && length > 2. * radius;
+        }
+        length * (radius - minimum) >= 1.5 * radius * radius
+    }
 }

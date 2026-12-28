@@ -90,6 +90,11 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   that expanding it restores the area and holes. Simple straight and bent ribs can
   follow that ribbon. A narrow annulus follows the opening, offset outwards by
   half a line plus two micrometres for rounding.
+  For a compact convex shape, the last grid cell can lose the orientation
+  of the sides. Check the diameter against four times area divided by
+  perimeter (the inscribed circle touches every side), within 2 µm.
+  Use this check only with room for a nominal line plus a minimum feature
+  and with angles that fit the regular 45° mitre limit.
 - For networks and changing widths, build a local segment Voronoi diagram.
   Use original boundary segments, including holes, not points sampled along them.
   A contour shortcut must follow the original run to within 5 µm, keep sharp
@@ -97,11 +102,14 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   A bounding-box tree finds sites within reach of the largest narrow-wall disc.
   For each pair, keep the part of the bisector where neither a segment nor
   an endpoint is closer. Test line/line, line/reflex vertex and vertex/vertex
-  pairs. Where a wide shell ends at a clipped acute point, also trace
-  the two adjacent sides. Keep their bisector from the first disc that
-  fits a minimum line to the shell cut. Exclude only the portion below
-  that diameter from the `Incomplete` area check. If the cut leaves no
-  printable branch, follow the original outline with the wall loops.
+  pairs. Trace the adjacent sides of acute points on both narrow and wide
+  islands. Before clipping, distinguish a point from a short turn at an
+  end cap: require the printable bisector to extend at least 1.5 times
+  the radius of the disc where the branch joins the rest of the part.
+  Start at the first disc that fits a minimum line. On a faceted curve
+  this can be several edges from the apex. Discount the sub-minimum
+  wedge from the `Incomplete` check. If the cut leaves no printable
+  branch, follow the original outline with the wall loops.
 - Approximate the resulting curves by chords with up to 5 µm centre deviation
   and 10 µm width interpolation error. Clip **after** finding the diagram,
   against material already covered by regular loops. Otherwise cutting a rib
@@ -119,7 +127,8 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   angles trims about 0.26 mm from each 0.6 mm arm. A broad junction can
   have its own perimeter loops. Derive them from the shrunken core to
   avoid amplifying rounding at the bevels. At a pointed taper, inset
-  from the same end face where the variable tracks stop. A remaining
+  from the same end face where the variable tracks stop, merging
+  rounding bevels of up to 2 µm per axis on the constructed mask. A remaining
   island must fit a minimum line to pass to fill. If a narrow isolated feature
   has no usable branch, try a minimum bead on the longest safe inset edge
   and report `Incomplete` even if that partial stroke fits.
@@ -155,6 +164,10 @@ The [point tests](../../apps/slicer/engine/tests/walls/thickness/tips.rs)
 subtract the union of round-ended moves and fill from the model and
 measure the distance to plastic at every tip. They check 5-, 6-, 8- and
 12-point stars and spikes from 8° to 90°, each at 0°, 7° and 17°.
+At 0°, 17° and 63°, sweep 10 mm fins (isolated and on a block) with
+0.6–4 mm bases and five-point stars of radius 2–10 mm, in 0.1 mm steps.
+Check that missing area changes by less than 0.25 mm² per step and that
+plastic starts within 20 µm of the first printable disc's leading edge.
 
 The [independent geometry checks](../../apps/slicer/engine/src/walls/narrow/axis/tests.rs)
 compare chord endpoints and midpoints to the two nearest distinct contacts on

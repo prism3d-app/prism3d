@@ -65,13 +65,13 @@ impl Arc {
         a.a == b.b || a.b == b.a
     }
 
-    pub(super) fn lines(a: Edge, b: Edge, limit: f64, tips: bool) -> Option<Self> {
+    pub(super) fn lines(a: Edge, b: Edge, limit: f64) -> Option<Self> {
         if a.a == b.a || a.b == b.b {
             return None;
         }
         // Only an acute convex point can project beyond a clipped
         // 90-degree mitre. Other adjacent pairs are just corners.
-        if Self::adjacent(a, b) && (!tips || a.dir.dot(b.dir) >= 0.) {
+        if Self::adjacent(a, b) && a.dir.dot(b.dir) >= 0. {
             return None;
         }
         let u = a.dir;

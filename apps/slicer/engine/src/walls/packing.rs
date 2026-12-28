@@ -1,11 +1,30 @@
 //! Fit the cross section of a ribbon, counting lines from *both* faces.
 
-use super::{Microns, Region, WallSettings};
+use super::{Microns, Opening, Point, Region, WallSettings};
+
+// A pointed shoulder can disappear from the eroded core entirely.
+// Test the source too so the shell always meets the same cut. Before
+// insetting, merge grid-sized bevels on the constructed mask only:
+// insetting a one-micron segment can amplify it into a long mitre.
+pub(super) fn prepare_mask(split: &mut Opening, source: &Region, settings: WallSettings) -> bool {
+    if !tapered(&split.core, settings) && !tapered(std::slice::from_ref(source), settings) {
+        return false;
+    }
+    let near = |a: Point, b: Point| a.x.0.abs_diff(b.x.0) <= 2 && a.y.0.abs_diff(b.y.0) <= 2;
+    for region in &mut split.wide {
+        let ring = &mut region.boundary;
+        ring.dedup_by(|a, b| near(*a, *b));
+        if ring.len() > 3 && near(ring[0], ring[ring.len() - 1]) {
+            ring.pop();
+        }
+    }
+    true
+}
 
 // An acute taper ends in a point after erosion. Its passes need
 // the same flat end face as the mask. Elsewhere expanding directly from
 // the core avoids magnifying tiny reflex bevels on a second offset.
-pub(super) fn tapered(core: &[Region], settings: WallSettings) -> bool {
+fn tapered(core: &[Region], settings: WallSettings) -> bool {
     let min = i64::from(settings.width.0).pow(2);
     core.iter().any(|r| {
         let ring = &r.boundary;
@@ -42,9 +61,13 @@ pub(super) fn stabilize_fill(core: &mut Vec<Region>, settings: WallSettings) {
 }
 
 impl WallSettings {
+    pub(super) fn fill_threshold(self) -> Microns {
+        Microns(2 * i32::from(self.count) * self.width.0 + self.minimum_line.0)
+    }
+
     // Leave room for the narrowest printable strip between nominal passes.
     pub(super) fn opening(self) -> Microns {
-        Microns(i32::from(self.count) * self.width.0 + (self.minimum_line.0 - 1) / 2)
+        Microns((self.fill_threshold().0 - 1) / 2)
     }
 
     /// Largest bead allowed during changes of count or at intersections.

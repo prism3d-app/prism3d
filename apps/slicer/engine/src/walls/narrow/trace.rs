@@ -125,6 +125,7 @@ fn walk(
                 chain.push(span);
             });
             let end = chain.last().expect("unvisited first edge").to;
+            trim_points(&mut chain, settings.minimum_line);
             tracks::stabilize(&mut chain, links[&start].len(), links[&end].len(), settings);
             let run = tracks::trim(&mut chain, spans, &links[&start], &links[&end])?;
             let caps = tracks::caps(run, feature, links[&start].len(), links[&end].len(), budget)?;
@@ -132,6 +133,23 @@ fn walk(
         }
     }
     Ok(())
+}
+
+// A faceted curve may switch nearest edges several times between its
+// apex and its first printable disc. Trim that whole end, not just
+// the first pair. A thin flat end still follows normal widening rules.
+fn trim_points(chain: &mut Vec<axis::Span>, minimum: Microns) {
+    let Some(first) = chain.iter().position(|s| s.width >= minimum) else {
+        return;
+    };
+    if chain[chain.len() - 1].tip {
+        while chain[chain.len() - 1].width < minimum {
+            chain.pop();
+        }
+    }
+    if chain[0].tip {
+        chain.drain(..first);
+    }
 }
 
 // A short convex patch can have only adjacent pairs of edges. Without a
