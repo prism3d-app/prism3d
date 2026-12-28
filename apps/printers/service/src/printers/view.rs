@@ -27,6 +27,9 @@ pub(super) struct PrinterView {
     job_state: Option<String>,
     pub(super) job_name: Option<String>,
     job_progress: Option<f64>,
+    /// The print selection routes are mounted, not evidence of a current job.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    print_readings: bool,
     nozzle_temp: Option<f64>,
     bed_temp: Option<f64>,
     model: &'static Model,
@@ -124,6 +127,7 @@ impl PrinterView {
     pub(super) fn shown(printer: store::Printer, filaments: &Catalog, sessions: &Sessions) -> Self {
         let id = printer.id;
         let mut view = Self::new(printer, filaments);
+        view.print_readings = sessions.history().observed().is_some();
         let job = view.job_name.as_deref();
         view.plate_image = sessions.plate_images().shown(id, job);
         view.finish_photo = sessions.finish_photos().shown(id, job);
@@ -163,10 +167,7 @@ impl PrinterView {
             &printer.address,
             printer.has_token,
         );
-        let camera_config = printer.external.config(printer.discovery.usb_id());
         let custom = printer.external.camera_url.is_some();
-        let camera_choices = (model.protocol == super::Protocol::Moonraker)
-            .then(|| printer.discovery.choices(custom));
         Self {
             id: printer.id,
             name: printer.name,
@@ -176,6 +177,7 @@ impl PrinterView {
             job_state: printer.job_state,
             job_name: printer.job_name,
             job_progress: printer.job_progress,
+            print_readings: false,
             nozzle_temp: printer.nozzle_temp,
             bed_temp: printer.bed_temp,
             model,
@@ -197,8 +199,9 @@ impl PrinterView {
             settable,
             camera,
             camera_rotation: printer.camera_rotation,
-            camera_config,
-            camera_choices,
+            camera_config: printer.external.config(printer.discovery.usb_id()),
+            camera_choices: (model.protocol == super::Protocol::Moonraker)
+                .then(|| printer.discovery.choices(custom)),
             job_ended_at: printer.job_ended_at,
             plate_cleared: printer.plate_cleared,
             preparation_result: printer.preparation_result,

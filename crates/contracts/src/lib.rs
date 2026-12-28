@@ -72,6 +72,9 @@ pub mod production {
 /// Shared retention policy for published owner recovery feeds.
 pub mod recovery_v1;
 
+/// One whole-plate interface for browser and server slicers.
+pub mod slicer_v1;
+
 /// Host-coordinated owner images and exact managed object versions.
 pub mod snapshots_v1;
 
