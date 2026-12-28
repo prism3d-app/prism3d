@@ -7,6 +7,9 @@ use std::collections::BTreeMap;
 use super::{Budget, Detail, DetailChange, Extrusion, Path, Role, WallError, WallSettings};
 use crate::{Microns, Point, Region, polygon};
 
+// Leave two grid steps for rounding on either side of a curved join.
+const HOLE_CLEARANCE: Microns = Microns(2);
+
 pub(super) struct Candidate {
     island: usize,
     at: Point,
@@ -42,7 +45,7 @@ pub(super) fn candidate(
             boundary,
             holes: vec![],
         };
-        let mut outside = polygon::offset(&[void], Microns((width.0 + 1) / 2));
+        let mut outside = polygon::offset(&[void], Microns((width.0 + 1) / 2 + HOLE_CLEARANCE.0));
         let outline = outside.pop().ok_or(WallError::Limit)?;
         Path::Closed(outline.boundary)
     } else {
@@ -125,13 +128,24 @@ fn centre_line(mut spine: Vec<Point>) -> Vec<Point> {
     line
 }
 
-#[derive(Default)]
 pub(super) struct Details {
     changes: Vec<Detail>,
     previous: BTreeMap<Point, usize>,
+    drift: Microns,
 }
 
+// Bound the storage of one-off changes even on highly textured parts.
+const MAX_DETAILS: usize = 300_000;
+
 impl Details {
+    pub(super) fn new(drift: Microns) -> Self {
+        Self {
+            changes: Vec::new(),
+            previous: BTreeMap::new(),
+            drift,
+        }
+    }
+
     pub(super) fn resolve(
         &mut self,
         layer: usize,
@@ -143,6 +157,7 @@ impl Details {
         candidates.sort_unstable_by_key(|c| (c.widened, c.at));
         let mut current = BTreeMap::new();
         let first = walls.len();
+        let mut clearance = clearance::Clearance::new(islands);
         for candidate in candidates {
             let Some(stroke) = candidate.stroke else {
                 self.record(
@@ -154,7 +169,7 @@ impl Details {
                 continue;
             };
             if candidate.widened
-                && !clearance::fits(&stroke, candidate.island, islands, &walls[first..], budget)?
+                && !clearance.fits(&stroke, candidate.island, &walls[first..], budget)?
             {
                 self.record(
                     layer,
@@ -167,6 +182,8 @@ impl Details {
             if candidate.widened {
                 self.record(layer, candidate.at, DetailChange::Widened, &mut current)?;
             }
+            budget.retain_paths(1, stroke.path.points().len())?;
+            clearance.keep(&stroke);
             walls.push(stroke);
         }
         self.previous = current;
@@ -180,15 +197,11 @@ impl Details {
         change: DetailChange,
         current: &mut BTreeMap<Point, usize>,
     ) -> Result<(), WallError> {
-        let index = if let Some(i) = self
-            .previous
-            .remove(&at)
-            .filter(|&i| self.changes[i].change == change)
-        {
+        let index = if let Some(i) = self.continuation(at, change) {
             self.changes[i].last_layer = layer;
             i
         } else {
-            if self.changes.len() >= 300_000 {
+            if self.changes.len() >= MAX_DETAILS {
                 return Err(WallError::Limit);
             }
             self.changes.push(Detail {
@@ -201,6 +214,37 @@ impl Details {
         };
         current.insert(at, index);
         Ok(())
+    }
+
+    // Match the closest prior location within one minimum feature size.
+    // Removing it makes the association one-to-one when nearby ribs split.
+    fn continuation(&mut self, at: Point, change: DetailChange) -> Option<usize> {
+        if self
+            .previous
+            .get(&at)
+            .is_some_and(|&i| self.changes[i].change == change)
+        {
+            return self.previous.remove(&at);
+        }
+        let drift = self.drift.0;
+        let low = Point {
+            x: Microns(at.x.0 - drift),
+            y: Microns(i32::MIN),
+        };
+        let high = Point {
+            x: Microns(at.x.0 + drift),
+            y: Microns(i32::MAX),
+        };
+        let distance =
+            |p: Point| i64::from(p.x.0 - at.x.0).pow(2) + i64::from(p.y.0 - at.y.0).pow(2);
+        let (&location, _) = self
+            .previous
+            .range(low..=high)
+            .filter(|&(&p, &i)| {
+                self.changes[i].change == change && distance(p) <= i64::from(drift).pow(2)
+            })
+            .min_by_key(|&(&p, _)| (distance(p), p))?;
+        self.previous.remove(&location)
     }
 
     pub(super) fn finish(self) -> Vec<Detail> {

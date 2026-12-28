@@ -63,7 +63,7 @@ pub fn square_tube() -> Vec<Triangle> {
 }
 
 /// Rational quarter circles keep the fixture coordinates identical across targets.
-fn radial(centre: Point, radius: i32, index: i32, sides: i32) -> Point {
+pub fn radial(centre: Point, radius: i32, index: i32, sides: i32) -> Point {
     let quarter = sides / 4;
     let t = i64::from(index % quarter);
     let n = i64::from(quarter);

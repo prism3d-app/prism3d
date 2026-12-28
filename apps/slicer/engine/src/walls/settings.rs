@@ -2,6 +2,13 @@ use thiserror::Error;
 
 use crate::Microns;
 
+// Cover the small and large nozzle profiles without allowing offsets that
+// approach the coordinate range. A line can be twice the largest nozzle.
+const NOZZLES: std::ops::RangeInclusive<i32> = 100..=2000;
+const MAX_LINE: Microns = Microns(4000);
+// Limit the number of successive offset operations requested by one profile.
+const MAX_WALLS: u8 = 32;
+
 /// Validated nozzle and process settings for generating walls.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WallSettings {
@@ -33,10 +40,10 @@ impl WallSettings {
     ///
     /// Rejects unsupported nozzles, widths or wall counts.
     pub fn try_new(nozzle: Microns, width: Microns, count: u8) -> Result<Self, WallSettingsError> {
-        if !(100..=2000).contains(&nozzle.0) {
+        if !NOZZLES.contains(&nozzle.0) {
             return Err(WallSettingsError::Nozzle);
         }
-        if !(1..=32).contains(&count) {
+        if !(1..=MAX_WALLS).contains(&count) {
             return Err(WallSettingsError::Count);
         }
         let minimum_feature = Microns((nozzle.0 * 25 + 99) / 100);
@@ -61,7 +68,7 @@ impl WallSettings {
         feature: Microns,
         line: Microns,
     ) -> Result<Self, WallSettingsError> {
-        if feature.0 <= 0 || line < feature || line > self.width || self.width.0 > 4000 {
+        if feature.0 <= 0 || line < feature || line > self.width || self.width > MAX_LINE {
             return Err(WallSettingsError::Widths);
         }
         self.minimum_feature = feature;

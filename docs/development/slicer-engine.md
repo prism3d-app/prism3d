@@ -1,7 +1,7 @@
 # Slicer engine
 
 [`slicer-engine`](../../apps/slicer/engine/src/lib.rs) is the Rust library for Prism3D's
-browser slicer. Its first step turns one placed mesh into layer outlines. There is no
+browser slicer. It turns one placed mesh into layer outlines, then plans wall paths. There is no
 file reader, worker, server job or printer output in the library. See
 [ADR 0034](../adr/0034-slicing.md) and [#1167](https://github.com/prism3d-app/prism3d/issues/1167).
 
@@ -36,6 +36,42 @@ bottom and top, islands of material with any holes, and the endpoints of any gap
   at the least XY point without repeating it at the end. Holes and islands are sorted
   by their vertices, not input face order.
 
+## Sections to walls
+
+Pass the sections, `WallSettings` and a checkpoint to `walls`. The returned `WallPlan`
+has one `WallLayer` for each input layer and a list of changes to details across layers.
+Each extrusion has a width, an outer or inner wall role and either an open stroke or a
+closed circuit. It does not choose a seam, travel move, material, speed or printer.
+`interior` is the remaining area for solid and sparse fill, not the original cross section.
+
+- Set nozzle diameter (0.1–2 mm), nominal width (at most 4 mm) and wall count (1–32).
+  `WallSettings::try_new` sets the minimum feature size to 25% of the nozzle diameter
+  and minimum line width to 85%, rounding up to the grid. `with_thresholds` replaces both
+  values. Require 0 < minimum feature ≤ minimum line ≤ nominal width.
+- Offset into material from every outside and hole, first by half a line, then by whole
+  widths until the requested count or the end of the available area. A hole's wall centre
+  is **outside** the opening. Compare spans including half a bead on each side against
+  the section, within 0.05 mm, excluding deliberately altered details.
+- To find narrow material, shrink and re-expand the region by a line width minus one
+  grid step. Ignore slivers up to four micrometres thick along the restored boundary
+  to avoid reporting rounding noise on curves. Never discard a separate island this way.
+  A narrow feature gets one line rather than overlapping circuits. Search for its last
+  surviving inset at doubled resolution and follow that thin ribbon between its end caps.
+  A narrow ring around a hole instead follows the opening, offset outwards by half a
+  line plus two micrometres for rounding.
+- With a 0.4 mm nozzle a 0.09 mm rib is skipped with a warning, a 0.15 mm rib gets a
+  0.34 mm line with a note, and a 0.34 mm rib keeps its width. Before widening, check
+  the footprint against holes, other islands and earlier strokes. Keep original-width
+  strokes first, then consider widened strokes in XY order. Skip an unsafe widening
+  with a distinct warning. If no wall survives, fail rather than return an empty plan.
+- A change names its first position and inclusive one-based layer range. Match it once
+  to the nearest location with the same change on the preceding layer, within one minimum
+  feature size. Ties break by XY. A break in the run starts a new group.
+
+This is not a variable-width solver. A connected narrow feature gets one uniform width.
+Branches or tapers that separate into several pieces at the last inset are not traced
+as a complete branching skeleton.
+
 ## Progress and limits
 
 The async checkpoint reports completed faces or layers and the total for that stage.
@@ -67,6 +103,11 @@ These are work and storage limits, not a guarantee of available browser memory.
 At the limits the input mesh occupies 162 MB, face records 36 MB before spare
 capacity, one plane of segments about 1 MB and output coordinates 96 MB, plus
 ring, warning and temporary working storage.
+
+Wall planning checks for cancellation before each layer. It limits one polygon input
+to 65,536 points and charges up to 128 million points and clearance comparisons across
+the plan. It retains at most 24 million output points, one million paths and interior rings,
+and 300,000 grouped detail changes. A failure returns no partial plan.
 
 ## Checks
 

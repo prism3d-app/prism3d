@@ -164,7 +164,7 @@ fn a_hollow_thin_wall_widens_outwards_keeping_the_opening_clear() {
     let result = plan(&[layer(vec![annulus])], settings()).unwrap();
     assert_eq!(result.details[0].change, DetailChange::Widened);
     let line = &result.layers[0].walls[0];
-    assert_eq!(line.path, Path::Closed(rectangle(-20, -20, 5040).to_vec()));
+    assert_eq!(line.path, Path::Closed(rectangle(-22, -22, 5044).to_vec()));
     assert_eq!(line.width, Microns(340));
 }
 
@@ -285,4 +285,162 @@ fn cancelling_during_walls_allows_a_fresh_plan() {
     let result = plan(&input, settings()).unwrap();
     assert_eq!(result.layers[1].walls.len(), 2);
     assert_eq!(result.layers[1].top, Microns(400));
+}
+
+#[test]
+fn a_round_hole_and_outside_keep_their_diameters_without_phantom_details() {
+    let ring = |r: i32| {
+        (0..128)
+            .map(|i| super::fixtures::radial(point(0, 0), r, i, 128))
+            .collect::<Vec<_>>()
+    };
+    let mut hole = ring(5000);
+    hole.reverse();
+    let region = Region {
+        boundary: ring(15_000),
+        holes: vec![hole],
+    };
+    let result = plan(&[layer(vec![region])], settings()).unwrap();
+    let paths = &result.layers[0].walls;
+    assert_eq!(paths.len(), 4);
+    assert!(
+        result.details.is_empty(),
+        "{} unexpected details",
+        result.details.len()
+    );
+    for (path, expected) in paths.iter().zip([29_600, 10_400, 28_800, 11_200]) {
+        let x = path.path.points().iter().map(|p| p.x.0);
+        let width = x.clone().max().unwrap() - x.min().unwrap();
+        assert!(
+            width.abs_diff(expected) <= 50,
+            "diameter {width}, expected {expected}"
+        );
+    }
+}
+
+#[test]
+fn a_thin_curved_tube_has_one_closed_line_outside_its_hole() {
+    let ring = |radius| {
+        (0..96)
+            .map(|i| super::fixtures::radial(point(0, 0), radius, i, 96))
+            .collect::<Vec<_>>()
+    };
+    let mut hole = ring(5000);
+    hole.reverse();
+    let region = Region {
+        boundary: ring(5150),
+        holes: vec![hole],
+    };
+    let result = plan(&[layer(vec![region])], settings()).unwrap();
+    assert_eq!(result.layers[0].walls.len(), 1);
+    let line = &result.layers[0].walls[0];
+    assert_eq!(line.width, Microns(340));
+    assert!(matches!(line.path, Path::Closed(_)));
+    let left = line.path.points().iter().map(|p| p.x.0).min().unwrap();
+    assert!(left.abs_diff(-5170) <= 10);
+    assert_eq!(result.details[0].change, DetailChange::Widened);
+}
+
+#[test]
+fn rotated_ribs_get_one_centred_line_along_their_length() {
+    // Rotate by a 3-4-5 triangle without rounding any input coordinates.
+    let mut diagonal = rib(0, 0, 150);
+    for p in &mut diagonal.boundary {
+        *p = point((3 * p.x.0 - 4 * p.y.0) / 5, (4 * p.x.0 + 3 * p.y.0) / 5);
+    }
+    let result = plan(&[layer(vec![diagonal])], settings()).unwrap();
+    let line = &result.layers[0].walls[0];
+    assert_eq!(line.width, Microns(340));
+    let centres = line.path.points();
+    for p in centres {
+        assert!((3 * p.y.0 - 4 * p.x.0 - 375).abs() < 10);
+    }
+    assert!(centres[0].x.0.abs_diff(centres[1].x.0) > 2850);
+}
+
+#[test]
+fn an_interruption_starts_a_new_group_for_the_same_detail() {
+    let layers = [
+        layer(vec![rib(0, 0, 120)]),
+        layer(vec![]),
+        layer(vec![rib(0, 0, 110)]),
+    ];
+    let result = plan(&layers, settings()).unwrap();
+    assert_eq!(result.details.len(), 2);
+    assert_eq!(result.details[0].last_layer, 1);
+    assert_eq!(result.details[1].first_layer, 3);
+}
+
+#[test]
+fn a_relaxed_width_threshold_can_keep_a_thin_rib_at_its_original_width() {
+    let custom = settings()
+        .with_thresholds(Microns(80), Microns(140))
+        .unwrap();
+    let result = plan(&[layer(vec![rib(0, 0, 150)])], custom).unwrap();
+    assert_eq!(result.layers[0].walls[0].width, Microns(150));
+    assert!(result.details.is_empty());
+}
+
+#[test]
+fn a_sloping_rib_needs_one_note_not_one_per_layer() {
+    let sections = [
+        layer(vec![rib(0, 0, 150)]),
+        layer(vec![rib(20, 40, 150)]),
+        layer(vec![rib(40, 80, 150)]),
+    ];
+    let result = plan(&sections, settings()).unwrap();
+    assert_eq!(
+        result.details,
+        [Detail {
+            first_layer: 1,
+            last_layer: 3,
+            change: DetailChange::Widened,
+            at: point(0, 0)
+        }]
+    );
+}
+
+#[test]
+fn a_single_widened_dot_has_a_nonzero_stroke() {
+    let dot = Region {
+        boundary: rectangle(0, 0, 150).to_vec(),
+        holes: vec![],
+    };
+    let result = plan(&[layer(vec![dot])], settings()).unwrap();
+    let bead = &result.layers[0].walls[0];
+    assert_eq!(bead.width, Microns(340));
+    assert_eq!(bead.path.points().len(), 2);
+    assert_ne!(bead.path.points()[0], bead.path.points()[1]);
+    assert_eq!(result.details[0].change, DetailChange::Widened);
+}
+
+#[test]
+fn wall_step_refuses_excessive_layers_or_points_from_a_replacement_step() {
+    let lots: Vec<_> = (0..10_001).map(|_| layer(vec![])).collect();
+    assert_eq!(plan(&lots, settings()), Err(WallError::Limit));
+    let huge = Region {
+        boundary: vec![point(0, 0); 65_537],
+        holes: vec![],
+    };
+    assert_eq!(
+        plan(&[layer(vec![huge])], settings()),
+        Err(WallError::Limit)
+    );
+}
+
+#[test]
+fn one_layer_of_the_dial_plate_still_has_a_wall_for_every_part() {
+    let mut mesh = super::fixtures::dial_plate();
+    for vertex in mesh.iter_mut().flat_map(|triangle| &mut triangle.0) {
+        vertex.z.0 /= 40;
+    }
+    let input = slice(&mesh, HEIGHTS).unwrap();
+    let result = plan(&input, settings()).unwrap();
+    let outer = result.layers[0]
+        .walls
+        .iter()
+        .filter(|e| matches!(e.path, Path::Closed(_)) && e.role == Role::OuterWall)
+        .count();
+    assert_eq!(outer, 100);
+    assert_eq!(result.layers[0].interior.len(), 100);
 }

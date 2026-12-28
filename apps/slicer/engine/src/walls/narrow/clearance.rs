@@ -1,37 +1,96 @@
 //! Test the swept bead rather than just its centre point.
 
+use i_overlay::i_float::int::rect::IntRect;
+
 use super::{Budget, Extrusion, Path, Point, Region, WallError};
 
-pub(super) fn fits(
-    stroke: &Extrusion,
-    owner: usize,
-    islands: &[Region],
-    accepted: &[Extrusion],
-    budget: &mut Budget,
-) -> Result<bool, WallError> {
-    for (index, island) in islands.iter().enumerate() {
-        let rings = island.rings().skip(usize::from(owner == index));
-        for ring in rings {
+// Compare segment distances only when two footprints' bounding boxes meet.
+fn bounds(points: &[Point], radius: i32) -> IntRect {
+    let mut rect = IntRect::new(i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+    for p in points {
+        rect.min_x = rect.min_x.min(p.x.0 - radius);
+        rect.max_x = rect.max_x.max(p.x.0 + radius);
+        rect.min_y = rect.min_y.min(p.y.0 - radius);
+        rect.max_y = rect.max_y.max(p.y.0 + radius);
+    }
+    rect
+}
+
+fn bead(line: &Extrusion) -> IntRect {
+    bounds(line.path.points(), (line.width.0 + 1) / 2)
+}
+
+pub(super) struct Clearance<'a> {
+    islands: Vec<(IntRect, &'a Region)>,
+    accepted: Vec<IntRect>,
+}
+
+impl<'a> Clearance<'a> {
+    pub(super) fn new(islands: &'a [Region]) -> Self {
+        Self {
+            islands: islands
+                .iter()
+                .map(|region| (bounds(&region.boundary, 0), region))
+                .collect(),
+            accepted: Vec::new(),
+        }
+    }
+
+    pub(super) fn keep(&mut self, stroke: &Extrusion) {
+        self.accepted.push(bead(stroke));
+    }
+
+    pub(super) fn fits(
+        &self,
+        stroke: &Extrusion,
+        owner: usize,
+        accepted: &[Extrusion],
+        budget: &mut Budget,
+    ) -> Result<bool, WallError> {
+        let footprint = bead(stroke);
+        budget.charge(self.islands.len() + self.accepted.len())?;
+        for (index, (rect, island)) in self.islands.iter().enumerate() {
+            if !rect.is_intersect_border_include(&footprint) {
+                continue;
+            }
             // Contact with a hole boundary is allowed, but not intrusion.
             let clearance = stroke.width.0 + i32::from(index != owner);
-            if too_close(&stroke.path, ring, true, clearance, budget)? {
+            let rings = island.rings().skip(usize::from(owner == index));
+            if conflicts(&stroke.path, rings, clearance, budget)? {
                 return Ok(false);
             }
         }
+        for (other, rect) in accepted.iter().zip(&self.accepted) {
+            if !rect.is_intersect_border_include(&footprint) {
+                continue;
+            }
+            let separation = stroke.width.0 + other.width.0 + 1;
+            if too_close(
+                &stroke.path,
+                other.path.points(),
+                matches!(other.path, Path::Closed(_)),
+                separation,
+                budget,
+            )? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
     }
-    for other in accepted {
-        let separation = stroke.width.0 + other.width.0 + 1;
-        if too_close(
-            &stroke.path,
-            other.path.points(),
-            matches!(other.path, Path::Closed(_)),
-            separation,
-            budget,
-        )? {
-            return Ok(false);
+}
+
+fn conflicts<'a>(
+    path: &Path,
+    rings: impl Iterator<Item = &'a Vec<Point>>,
+    clearance: i32,
+    budget: &mut Budget,
+) -> Result<bool, WallError> {
+    for ring in rings {
+        if too_close(path, ring, true, clearance, budget)? {
+            return Ok(true);
         }
     }
-    Ok(true)
+    Ok(false)
 }
 
 fn edges(points: &[Point], closed: bool) -> impl Iterator<Item = (Point, Point)> + '_ {
@@ -54,25 +113,23 @@ fn too_close(
         .len()
         .checked_mul(points.len())
         .ok_or(WallError::Limit)?;
-    budget.work = budget.work.checked_add(cost).ok_or(WallError::Limit)?;
-    if budget.work > 128_000_000 {
-        return Err(WallError::Limit);
-    }
+    budget.charge(cost)?;
     for (a, b) in edges(path.points(), matches!(path, Path::Closed(_))) {
         for (c, d) in edges(points, closed) {
-            if crosses(a, b, c, d) && crosses(c, d, a, b) {
-                return Ok(true);
-            }
-            if within(a, c, d, twice_distance)
-                || within(b, c, d, twice_distance)
-                || within(c, a, b, twice_distance)
-                || within(d, a, b, twice_distance)
-            {
+            if overlap(a, b, c, d, twice_distance) {
                 return Ok(true);
             }
         }
     }
     Ok(false)
+}
+
+fn overlap(a: Point, b: Point, c: Point, d: Point, twice_distance: i32) -> bool {
+    (crosses(a, b, c, d) && crosses(c, d, a, b))
+        || within(a, c, d, twice_distance)
+        || within(b, c, d, twice_distance)
+        || within(c, a, b, twice_distance)
+        || within(d, a, b, twice_distance)
 }
 
 fn vector(a: Point, b: Point) -> (i128, i128) {

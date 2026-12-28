@@ -7,6 +7,7 @@ use std::ops::ControlFlow;
 
 use thiserror::Error;
 
+use crate::cut::{EXTENT, MAX_LAYERS};
 use crate::{Microns, Point, Progress, Region, Section, polygon};
 pub use settings::{WallSettings, WallSettingsError};
 
@@ -142,11 +143,11 @@ pub async fn walls(
     mut checkpoint: impl AsyncFnMut(Progress) -> ControlFlow<()>,
 ) -> Result<WallPlan, WallError> {
     let total = sections.len();
-    if total > 10_000 {
+    if total > MAX_LAYERS {
         return Err(WallError::Limit);
     }
     let mut layers = Vec::with_capacity(total);
-    let mut details = narrow::Details::default();
+    let mut details = narrow::Details::new(settings.minimum_feature);
     let mut budget = Budget::default();
     for (done, section) in sections.iter().enumerate() {
         if checkpoint(Progress::Layers { done, total })
@@ -201,11 +202,26 @@ impl WallLayer {
         let core = polygon::offset(input, Microns(-radius));
         budget.work(&core)?;
         let wide = polygon::offset(&core, Microns(radius));
+        budget.work(&wide)?;
         let remainder = polygon::difference(input, &wide);
+        budget.work(&remainder)?;
+        let before = narrow.len();
         for feature in remainder {
+            // A pair of rounded offsets can leave a sliver a few grid
+            // steps thick on curves. Only discard these along a wide core;
+            // a detached tiny island must still receive a warning.
+            if !wide.is_empty()
+                && polygon::offset(std::slice::from_ref(&feature), ROUNDING_INSET).is_empty()
+            {
+                continue;
+            }
             narrow.push(narrow::candidate(feature, island, settings, budget)?);
         }
-        self.loops(&wide, settings, budget)
+        self.loops(
+            if narrow.len() == before { input } else { &wide },
+            settings,
+            budget,
+        )
     }
 
     fn loops(
@@ -251,16 +267,27 @@ impl WallLayer {
 struct Budget {
     work: usize,
     points: usize,
+    paths: usize,
 }
+
+// Erosion and expansion each round to the grid, once in each dimension.
+const ROUNDING_INSET: Microns = Microns(-2);
+// Allow the busiest section from the contour stage, and bound the cost of
+// repeated offsets and segment comparisons independently of output size.
+const MAX_PLANE_POINTS: usize = 65_536;
+const MAX_WORK: usize = 128_000_000;
+// 192 MB of XY data plus at most 1M path headers and their allocation overhead.
+const MAX_POINTS: usize = 24_000_000;
+const MAX_PATHS: usize = 1_000_000;
 
 impl Budget {
     fn validate(&mut self, section: &Section, layer: usize) -> Result<(), WallError> {
         self.work(&section.regions)?;
         for ring in section.regions.iter().flat_map(Region::rings) {
             if ring.len() < 3
-                || ring
-                    .iter()
-                    .any(|p| p.x.0.unsigned_abs() > 10_000_000 || p.y.0.unsigned_abs() > 10_000_000)
+                || ring.iter().any(|p| {
+                    !(-EXTENT..=EXTENT).contains(&p.x.0) || !(-EXTENT..=EXTENT).contains(&p.y.0)
+                })
             {
                 return Err(WallError::InvalidSection(layer));
             }
@@ -274,19 +301,33 @@ impl Budget {
             .flat_map(Region::rings)
             .map(Vec::len)
             .sum::<usize>();
-        // Bound the largest individual polygon operation and the total work.
-        if count > 65_536 || self.work + count > 128_000_000 {
+        if count > MAX_PLANE_POINTS {
             return Err(WallError::Limit);
         }
-        self.work += count;
+        self.charge(count)
+    }
+
+    fn charge(&mut self, count: usize) -> Result<(), WallError> {
+        self.work = self.work.checked_add(count).ok_or(WallError::Limit)?;
+        if self.work > MAX_WORK {
+            return Err(WallError::Limit);
+        }
         Ok(())
     }
 
     fn retain(&mut self, regions: &[Region]) -> Result<(), WallError> {
         let before = self.work;
         self.work(regions)?;
-        self.points += self.work - before;
-        if self.points > 24_000_000 {
+        self.retain_paths(
+            regions.iter().flat_map(Region::rings).count(),
+            self.work - before,
+        )
+    }
+
+    fn retain_paths(&mut self, paths: usize, points: usize) -> Result<(), WallError> {
+        self.paths += paths;
+        self.points += points;
+        if self.points > MAX_POINTS || self.paths > MAX_PATHS {
             return Err(WallError::Limit);
         }
         Ok(())
