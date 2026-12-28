@@ -161,7 +161,7 @@ impl Fixture {
     }
 }
 
-async fn serve(w: &Workshop, attempt: PrintAttempt, reader: Arc<Reopen>) -> String {
+async fn with_archives(w: &Workshop, reader: Arc<Reopen>) -> String {
     let options = common::Options {
         sessions: w
             .app
@@ -172,13 +172,16 @@ async fn serve(w: &Workshop, attempt: PrintAttempt, reader: Arc<Reopen>) -> Stri
             .with_print_archives(reader),
         ..Default::default()
     };
-    let app = common::serve_with(&w.db, options).await;
+    common::serve_with(&w.db, options).await.url
+}
+
+async fn serve(w: &Workshop, attempt: PrintAttempt, reader: Arc<Reopen>) -> String {
+    let base = with_archives(w, reader).await;
     let id = Uuid::from(attempt.target.machine);
     let job = Uuid::from(attempt.job);
     let channel = Uuid::from(attempt.binding.series.channel);
     format!(
-        "{}/api/printers/{id}/prints/{job}/archive?capability=temperature&channel={channel}",
-        app.url
+        "{base}/api/printers/{id}/prints/{job}/archive?capability=temperature&channel={channel}"
     )
 }
 
@@ -419,6 +422,34 @@ async fn changing_the_key_after_verification_withholds_the_result() {
     response(common::client().get(url), StatusCode::NOT_FOUND).await;
 }
 
+// Follow the browser's list → exact run → channel path. Knowing a recorder's
+// internal IDs would not prove the archive was still reachable from History.
+async fn from_history(base: &str, expected: &Value) -> String {
+    let page = read(&format!("{base}/api/printers/prints?limit=25")).await;
+    let [run] = page["prints"].as_array().unwrap().as_slice() else {
+        panic!("expected one qualified run");
+    };
+    assert_eq!(run["job_id"], expected["job_id"]);
+    assert_eq!(run["printer_id"], expected["printer_id"]);
+    assert_eq!(run["outcome"], "interrupted");
+    let printer = run["printer_id"].as_str().unwrap();
+    let job = run["job_id"].as_str().unwrap();
+    let path = format!("{base}/api/printers/{printer}/prints/{job}");
+    let detail = read(&path).await;
+    assert_eq!(detail["started_at"], expected["from"]);
+    assert_eq!(detail["ended_at"], expected["to"]);
+    let bed = &detail["channels"][0];
+    assert_eq!(bed["id"], expected["channel"]);
+    assert_eq!(bed["capability"], "temperature");
+    let channel = bed["id"].as_str().unwrap();
+    let query = format!("capability=temperature&channel={channel}");
+    let graph = read(&format!("{path}/graph?{query}")).await;
+    assert_eq!(graph["points"], json!([]));
+    assert_eq!(graph["stats"], Value::Null);
+    assert_eq!(graph["gaps"][0]["reason"], "expired");
+    format!("{path}/archive?{query}")
+}
+
 #[tokio::test]
 async fn the_same_recording_survives_pruning_a_tier_move_and_restarting_both_owners() {
     let mut f = Fixture::new().await;
@@ -436,13 +467,14 @@ async fn the_same_recording_survives_pruning_a_tier_move_and_restarting_both_own
     let storage = registry(&path, f.database.as_ref()).await;
     f.placement = Placement::new(Arc::new(storage));
     f.w.restart().await;
+    let base = with_archives(&f.w, f.reader(limits())).await;
+    let url = from_history(&base, &expected).await;
+    assert_eq!(read(&url).await, expected);
     f.w.app
         .state
         .printer
         .sessions()
         .stop(f.run.terminal.attempt.target.machine.into());
-    let url = f.serve(f.reader(limits())).await;
-    assert_eq!(read(&url).await, expected);
     // Only the new tier is authoritative. Do not fall back to the old
     // backing or return the graph if the current frame cannot be verified.
     let cold = path.join("cold");
