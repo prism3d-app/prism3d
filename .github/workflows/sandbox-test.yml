@@ -1,0 +1,66 @@
+name: Test sandbox
+on:
+  workflow_call:
+    inputs:
+      suites:
+        type: string
+        required: true
+      producers:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: E2E (${{ matrix.suite }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON(inputs.suites) }}
+    env:
+      SUITE: ${{ matrix.suite }}
+      PRISM3D_E2E_COMPOSED_IMAGE_PROJECT: prism3d-e2e-images-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: select
+        env:
+          IMAGE_ARTIFACTS: ${{ inputs.producers }}
+        run: python3 -B -m tools.e2e.images select "$SUITE"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ steps.select.outputs.ids }}
+          path: ${{ runner.temp }}/images
+          merge-multiple: true
+          digest-mismatch: error
+      - run: python3 -B -m tools.e2e.images restore "$SUITE"
+      - uses: ./.github/actions/ci-bun
+      - name: Install Chromium dependencies
+        working-directory: e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install-deps chromium
+      - name: Build the Printers-only release
+        if: startsWith(matrix.suite, 'printers-')
+        run: |
+          bun install --frozen-lockfile
+          python3 -B -m tools.e2e.hosted printers-web
+      - run: python3 -B -m tools.e2e.hosted test "$SUITE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ${{ matrix.suite }}-failure-${{ github.run_attempt }}
+          path: e2e/test-results
+      - run: python3 -B -m tools.ci.actions receipt "$SUITE"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-result-${{ matrix.suite }}
+          path: ${{ runner.temp }}/${{ matrix.suite }}
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true

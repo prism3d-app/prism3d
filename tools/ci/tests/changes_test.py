@@ -114,6 +114,11 @@ class Changes(unittest.TestCase):
             ("shared/snapshots/src/lib.rs", all_owners),
             ("tools/e2e/sandbox.py", all_owners),
             ("Dockerfile", all_owners),
+            ("deploy/container/build-dependencies.sh", all_owners),
+            (".github/workflows/sandbox-image.yml", all_owners),
+            (".github/workflows/sandbox-test.yml", all_owners),
+            (".github/workflows/sandbox-build.yml", all_owners),
+            (".github/workflows/e2e-cache.yml", all_owners),
             ("deploy/compose/postgres.yaml", {"printers", "projects"}),
             ("crates/contracts/src/machines/units_v1.rs", {"filament", "printers"}),
             ("storage/service/src/lib.rs", {"filament", "projects"}),
@@ -271,6 +276,7 @@ class Changes(unittest.TestCase):
     def test_coverage_tools_only_select_the_producers_they_exercise(self) -> None:
         for path, service, web in (
             ("tools/ci/rust_owners.py", SERVICES, set()),
+            ("tools/ci/rust_shards.py", SERVICES, set()),
             ("tools/ci/rust_postgres.py", SERVICES, set()),
             ("tools/ci/rust_fixtures.py", SERVICES, set()),
             ("tools/ci/web_owners.py", set(), WEB),

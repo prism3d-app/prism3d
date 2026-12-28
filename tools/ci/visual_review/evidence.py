@@ -17,7 +17,7 @@ from tools.ci.visual_review import github, identity, judge
 from tools.ci.visual_review.figma import TokenDiff
 from tools.ci.visual_review.github import MergeHead, Target
 from tools.ci.visual_review.prompt import patch_for
-from tools.ci.visual_review.report import read_report
+from tools.ci.visual_review.report import Report, read_report
 from tools.ci.visual_review.rules import Design, Note, Review, classify
 from tools.design.figma_tokens import SIZE_GROUPS, TokenFormatError, Tokens, from_text, to_text
 from tools.design.token_outputs import EXPORT
@@ -203,20 +203,25 @@ def review(pr: Target, intended: dict[str, str]) -> Review:
             root = Path(directory)
             selected = selection(pr, root)
             problem = Note.MERGE
-            merge, base, patches = tested(pr, root)
+            _, base, patches = tested(pr, root)
             files = set(patches)
             if not selected:
                 return Review(note=Note.SELECTION if any(map(visual_change, files)) else Note.SKIPPED)
             problem = Note.REPORT
             require_task(result, "visual-report")
             report = read_report(download(pr, root, "visual-report", "visual-report"), base)
-            if not report.changes:
-                return Review()
             problem = Note.EXPORT
-            match = design(merge, base, files)
-            rules = Review(tuple(classify(change, match, files, intended) for change in report.changes))
+            return classify_report(pr, report, base, patches, intended)
     except StaleMergeError:
         raise
     except INVALID:
         return Review(note=problem)
+
+
+def classify_report(pr: Target, report: Report, base: str, patches: dict[str, str], intended: dict[str, str]) -> Review:
+    if not report.changes:
+        return Review()
+    files = set(patches)
+    match = design(pr.merge, base, files)
+    rules = Review(tuple(classify(change, match, files, intended) for change in report.changes))
     return rules.judged(lambda code: judge.advise(pr, code, patches, report.images))

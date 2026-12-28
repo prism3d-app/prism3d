@@ -4,7 +4,7 @@ import hashlib
 import os
 import re
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from tools.ci.coverage import codecov
@@ -73,11 +73,11 @@ def patch_coverage(merge: MergeComparison, changes: Sequence[Change], files: Map
         if missed:
             print(f"Uncovered patch lines in {change.path}: {', '.join(missed)}")
     if not lines:
-        print("RWX patch: no changed executable lines")
+        print("Coverage patch: no changed executable lines")
         return
-    print(f"RWX patch: {hits}/{lines} lines, required {target}")
+    print(f"Coverage patch: {hits}/{lines} lines, required {target}")
     if hits * 100 < lines * required:
-        raise ToolError(f"RWX patch below {target}")
+        raise ToolError(f"Coverage patch below {target}")
 
 
 def total(files: Sequence[FileReport]) -> Totals:
@@ -118,7 +118,7 @@ def carryforward(base: Sequence[FileReport], omitted: Sequence[Owner]) -> list[F
     return carried
 
 
-def evaluate(env: Mapping[str, str]) -> None:
+def evaluate(env: Mapping[str, str], *, load_baseline: Callable[[str], Path] | None = None) -> None:
     merge = tested_merge(env)
     configured = read_owners()
     selected = select(env["COVERAGE_OWNERS"], configured)
@@ -130,13 +130,17 @@ def evaluate(env: Mapping[str, str]) -> None:
     head = file_reports(files)
     base: Sequence[FileReport] = ()
     if omitted or needs_baseline(changes, head):
-        if not env.get("BASELINE_DIR"):
+        if load_baseline is not None:
+            reports = validated(load_baseline(merge.base_sha), list(owners_at(merge.base_sha).values()))
+            base = file_reports(measurements(reports, settings.ignore))
+        elif not env.get("BASELINE_DIR"):
             raise ToolError(f"Missing RWX Main coverage artifact for {merge.base_sha}")
-        base = baseline(Path(env["BASELINE_DIR"]), merge.base_sha, settings.ignore)
+        else:
+            base = baseline(Path(env["BASELINE_DIR"]), merge.base_sha, settings.ignore)
     report_file_coverage(file_coverage(changes, head, base), len(changes))
     patch_coverage(merge, changes, files, settings.patch_target)
     totals = total(head + carryforward(base, omitted))
-    print(f"RWX project: {totals.hits}/{totals.lines} lines, required {settings.project_target}")
+    print(f"Coverage project: {totals.hits}/{totals.lines} lines, required {settings.project_target}")
     codecov.require_project(totals, settings.project_target)
 
 

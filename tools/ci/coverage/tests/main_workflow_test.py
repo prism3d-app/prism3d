@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import Any
 
 from tools.ci.coverage.owners import read_owners
+from tools.ci.tests.site_workflow_test import REPOSITORY, selected
 from tools.process import run
 from tools.workflows import load, step
 
@@ -18,8 +19,9 @@ class MainCoverageWorkflow(unittest.TestCase):
     def setUp(self) -> None:
         jobs: dict[str, Any] = load(".github/workflows/main-coverage.yml")["jobs"]
         self.publisher = jobs["coverage"]
-        self.collector = jobs[self.publisher["needs"]]
-        self.keep = step(self.collector, name="Keep validated Main coverage")["with"]
+        self.measurement = jobs[self.publisher["needs"]]
+        assembly = load(self.measurement["uses"])["jobs"]["assemble"]
+        self.keep = assembly["steps"][-1]["with"]
         self.fetch = step(self.publisher, name="Fetch validated Main coverage")["with"]
         self.publish = step(self.publisher, name="Publish coverage")
         action = load(self.publish["uses"] + "/action.yml")
@@ -28,53 +30,64 @@ class MainCoverageWorkflow(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
 
-    def test_only_a_main_push_can_publish_after_verified_rwx_collection(self) -> None:
+    def test_main_publication_waits_for_read_only_owner_measurement(self) -> None:
         workflow = load(".github/workflows/main-coverage.yml")
-        self.assertEqual(workflow["on"], {"push": {"branches": ["main"]}})
+        self.assertEqual(workflow["on"], {"push": {"branches": ["main"]}, "workflow_dispatch": None})
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {"contents": "read"})
         writers = {job for job, spec in jobs.items() if spec.get("permissions", {}).get("id-token") == "write"}
         self.assertEqual(writers, {"coverage"})
-        self.assertEqual(set(jobs), {"collect", "coverage", "ready"})
-        self.assertEqual(self.collector["environment"], "main-coverage")
+        self.assertEqual(set(jobs), {"snapshot", "select", "measured", "coverage", "ready"})
         self.assertNotIn("environment", self.publisher)
-        self.assertNotIn("needs", self.collector)
-        fetch = step(self.collector, name="Verify this push's RWX owner reports")
-        self.assertEqual(fetch["env"], {"RWX_ACCESS_TOKEN": "${{ secrets.RWX_ACCESS_TOKEN }}"})
-        self.assertNotIn("if", fetch)
-        self.assertNotIn("continue-on-error", fetch)
-        steps = self.collector["steps"]
-        self.assertLess(steps.index(fetch), steps.index(step(self.collector, name="Keep validated Main coverage")))
+        self.assertEqual(self.measurement["needs"], "select")
+        self.assertNotIn("secrets", self.measurement)
+        self.assertEqual(self.measurement["with"]["owners"], "all")
         self.assertEqual(self.keep["if-no-files-found"], "error")
         self.assertEqual(self.keep["retention-days"], 30)
-        self.assertNotIn("if", self.collector)
+        self.assertNotIn("if", self.measurement)
         self.assertNotIn("if", self.publisher)
         ready = jobs["ready"]
         self.assertEqual(ready["needs"], "coverage")
         self.assertFalse(any(s.get("uses") == self.publish["uses"] for s in ready["steps"]))
 
-    def test_a_non_push_stops_the_workflow_step_before_any_download(self) -> None:
-        result = run(
-            ["bash", "-e", "-c", step(self.collector, name="Verify this push's RWX owner reports")["run"]],
-            env={**os.environ, "GITHUB_EVENT_NAME": "pull_request", "RUNNER_TEMP": str(self.root)},
-            check=False,
-            capture=True,
-        )
-        self.assertEqual(result.returncode, 1)
-        self.assertFalse((self.root / "baseline").exists())
+    def test_only_the_independent_main_snapshot_can_save_dependencies(self) -> None:
+        snapshot = load(".github/workflows/main-coverage.yml")["jobs"]["snapshot"]
+        rust = load(self.measurement["uses"])["jobs"]["rust"]
+        self.assertNotIn("needs", snapshot)
+        for name in ("CARGO_PROFILE_TEST_DEBUG", "CARGO_INCREMENTAL"):
+            self.assertEqual(snapshot["env"][name], rust["env"][name])
+        action = load(".github/actions/ci-rust/action.yml")
+        cache = step(action["runs"], step_id="deps")["with"]
+        guard = cache["save-if"].removeprefix("${{ ").removesuffix(" }}")
+        context = {
+            "inputs.snapshot": snapshot["steps"][-1]["with"]["snapshot"],
+            "github.event_name": "push",
+            "github.repository": REPOSITORY,
+            "github.ref": "refs/heads/main",
+        }
+        self.assertTrue(selected(guard, context))
+        self.assertTrue(selected(guard, context | {"github.event_name": "workflow_dispatch"}))
+        for key, value in (
+            ("inputs.snapshot", action["inputs"]["snapshot"]["default"]),
+            ("github.event_name", "pull_request"),
+            ("github.ref", "refs/pull/17/merge"),
+            ("github.repository", "other/prism3d"),
+        ):
+            with self.subTest(key=key, value=value):
+                self.assertFalse(selected(guard, context | {key: value}))
 
     def keep_reports(self) -> Path:
         runner = self.root / "collector"
-        reports = runner / "baseline" / "reports"
+        reports = Path(self.keep["path"].replace("${{ runner.temp }}", str(runner)))
         reports.mkdir(parents=True)
         for owner in read_owners().values():
             suffix = "rs" if owner.language == "rust" else "ts"
             (reports / f"{owner.flag}.lcov").write_text(
                 f"SF:{owner.roots[0]}fixture.{suffix}\nDA:1,1\nend_of_record\n", encoding="utf-8"
             )
-        name = str(self.keep["name"]).replace("${{ github.sha }}", SHA)
+        name = str(self.measurement["with"]["artifact"]).replace("${{ github.sha }}", SHA)
         path = self.root / RUN / name
-        copytree(self.keep["path"].replace("${{ runner.temp }}", str(runner)), path)
+        copytree(reports, path)
         return path
 
     def validate_attempt(self, run_id: str, sha: str, attempt: int) -> tuple[int, list[str]]:
@@ -108,9 +121,9 @@ class MainCoverageWorkflow(unittest.TestCase):
         owners = json.loads(output.read_text().partition("=")[2]) if output.exists() else []
         return result.returncode, owners
 
-    def test_a_publication_retry_can_validate_reports_from_the_successful_collector(self) -> None:
-        self.keep_reports()  # Collection ran once. The artifact survives a failed publication attempt.
-        self.assertEqual(self.publisher["needs"], "collect")
+    def test_a_publication_retry_can_validate_reports_from_successful_measurement(self) -> None:
+        self.keep_reports()
+        self.assertEqual(self.publisher["needs"], "measured")
         self.assertEqual(self.validate_attempt(RUN, SHA, 2), (0, list(read_owners())))
 
     def test_retry_cannot_use_another_runs_artifact_or_a_different_shas_artifact(self) -> None:

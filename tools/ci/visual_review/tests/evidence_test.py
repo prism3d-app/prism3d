@@ -3,11 +3,14 @@ import json
 import os
 import tarfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from tools.ci.visual_review import anthropic, evidence, github, https
+from tools.ci import actions_artifacts
+from tools.ci.visual_review import actions, anthropic, evidence, github, https
 from tools.ci.visual_review.github import Document, Target
 from tools.ci.visual_review.report import CAPTURES, MAX_JSON, read_report
 from tools.ci.visual_review.rules import Advice, Note, Reason, Review, Skip, Verdict
@@ -86,6 +89,8 @@ class Evidence(unittest.TestCase):
     def read(self, path: str) -> Document:
         if path == "issues/42":
             return {"title": "Change the card layout", "body": "Move the controls."}
+        if path == f"git/commits/{MERGE}":
+            return {"sha": MERGE, "parents": [{"sha": sha} for sha in self.parents]}
         if path == f"compare/{BASE}...main?per_page=1&page=2":
             return {"status": "ahead"}
         if path == f"commits/{MERGE}?per_page=100&page=1":
@@ -111,6 +116,28 @@ class Evidence(unittest.TestCase):
         self.files.append({"filename": TOKEN_PATH})
         (change,) = evidence.review(PR, {}).findings
         self.assertEqual((change.change, change.reason), (COLOR, Reason.FIGMA))
+
+    def test_actions_reviews_a_bounded_zip_for_the_current_merge_and_distinguishes_a_missing_render(self) -> None:
+        pr = replace(PR, run_id="123")
+
+        def download(_: Document, destination: Path, _limit: int) -> None:
+            with ZipFile(destination, "w") as archive:
+                for path in self.report.rglob("*"):
+                    if path.is_file():
+                        archive.write(path, path.relative_to(self.report))
+
+        with (
+            patch.object(actions_artifacts, "find", return_value={"id": 123}) as find,
+            patch.object(actions_artifacts, "download", side_effect=download),
+        ):
+            self.assertEqual(actions.review(pr, {}).findings[0].reason, Reason.CODE)
+            find.assert_called_once_with(123, f"visual-report-{MERGE}")
+            find.return_value = None
+            self.assertEqual(actions.review(pr, {}).note, Note.REPORT)
+            self.files.clear()
+            self.assertEqual(actions.review(pr, {}).note, Note.SKIPPED)
+            self.parents.reverse()
+            self.assertEqual(actions.review(pr, {}).note, Note.MERGE)
 
     def test_a_change_to_every_measurement_on_every_screen_still_fits_the_reader(self) -> None:
         sources = [CARD, *(f"apps/printers/web/src/elements/card/a-long-source-name-{i}.css" for i in range(4))]

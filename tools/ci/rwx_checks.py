@@ -67,7 +67,7 @@ def prepare(job: str, checks: set[str], temp: Path, env: dict[str, str]) -> None
         env["PATH"] = f"{temp}/linux-amd64:{env['PATH']}"
 
 
-def run_job(job: str) -> None:
+def run_job(job: str, *, captain: bool = True) -> None:
     """Run each selected step in its own shell, stopping on the first failure."""
     if "CHECKS" not in os.environ or (job == "lint" and "WEB_OWNERS" not in os.environ):
         raise ToolError(f"Missing selection for RWX task {job}")
@@ -75,7 +75,7 @@ def run_job(job: str) -> None:
     if unknown := checks - CHECKS:
         raise ToolError(f"Unknown checks: {sorted(unknown)}")
     web = bool(json.loads(os.environ.get("WEB_OWNERS", "[]")))
-    chosen = selected_steps(job, checks, web)
+    chosen = selected_steps(job, checks, web, captain=captain)
     with TemporaryDirectory() as temp:
         env = {**os.environ, "RUNNER_TEMP": temp}
         prepare(job, checks, Path(temp), env)
@@ -86,10 +86,10 @@ def run_job(job: str) -> None:
 
 
 def main(argv: Sequence[str]) -> int:
-    if len(argv) != 1 or argv[0] not in JOBS:
-        print("Usage: python3 -m tools.ci.rwx_checks scripts|lint|package", file=sys.stderr)
+    if len(argv) not in (1, 2) or argv[0] not in JOBS or (len(argv) == 2 and argv[1] != "--no-captain"):
+        print("Usage: python3 -m tools.ci.rwx_checks scripts|lint|package [--no-captain]", file=sys.stderr)
         return 2
-    return exit_status(lambda: run_job(argv[0]))
+    return exit_status(lambda: run_job(argv[0], captain=len(argv) == 1))
 
 
 if __name__ == "__main__":

@@ -1,5 +1,6 @@
 import io
 import json
+import sys
 import unittest
 from contextlib import redirect_stdout
 from pathlib import Path
@@ -21,8 +22,9 @@ from tools.ci.lit_build import (
 from tools.process import ROOT, ToolError
 
 SOURCES = [(ROOT / name).read_text() for name in (SPOOL, MANIFEST, CONFIG)]
-PASS = ("python3", "-c", "")
-FAIL = ("python3", "-c", "raise SystemExit(1)")
+# The probe runs with an empty environment, including no PATH for a managed Python.
+PASS = (sys.executable, "-c", "")
+FAIL = (sys.executable, "-c", "raise SystemExit(1)")
 
 
 class Gates(unittest.TestCase):
