@@ -2,6 +2,7 @@ mod provider;
 mod publication;
 mod races;
 mod recovery;
+mod temperature;
 
 use std::{
     future::Future,
@@ -346,18 +347,21 @@ impl Rig {
     }
 
     async fn submit(&self, samples: &[(i64, Option<f64>, f64)]) {
-        let (&(second, watts, kwh), rest) = samples.split_first().unwrap();
-        self.peer.report(Point {
+        self.submit_points(samples.iter().map(|&(second, watts, kwh)| Point {
             at: self.at(second),
             watts,
             kwh,
-        });
+        }))
+        .await;
+    }
+
+    async fn submit_points(&self, mut points: impl Iterator<Item = Point>) {
+        self.peer.report(points.next().unwrap());
         let monitor = self.publisher().start();
         let mut reports = monitor.reports();
         publication::accepted(&mut reports).await;
-        for &(second, watts, kwh) in rest {
-            let at = self.at(second);
-            self.peer.report(Point { at, watts, kwh });
+        for point in points {
+            self.peer.report(point);
             monitor.changed();
             publication::accepted(&mut reports).await;
         }

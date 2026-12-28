@@ -77,7 +77,7 @@ test("physical print history and playable layer capture survive reload and rende
   const bytes = await page.request.get(`${api}/${original.id}/video`, { headers: { Range: "bytes=0-7" } });
   expect(bytes.status()).toBe(206);
   expect((await bytes.body()).subarray(4).toString()).toBe("ftyp");
-  await page.goto("/timelapses");
+  await page.goto("/printers/timelapses");
   const thumbnail = page.getByRole("button", { name: "Watch Vase.gcode" });
   await expect(thumbnail).toBeVisible();
   await page.reload();

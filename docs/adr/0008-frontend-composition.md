@@ -163,19 +163,19 @@ Where **My Designs** belongs, the private list Workspace opens, is not decided. 
 
 Keep the canonical short routes (`/library`, `/library/discover`, `/library/import`, `/library/{id}` and `/workspace`), the legacy `/projects` aliases, and their labels until an approved design changes them. Today the proxy sends all of them, and `/api/projects/`, to the `project-service`. Keep the same [profile check and sign-in return](0015-filament-service-process.md) when the host serves the HTML. Do not add another top-level path for these pages. Do not redirect the old Discover entry point to the Library default.
 
-Workspace is not Production's screen. `/workspace` opens My Designs and stays a Projects page. The approved design shows the Production Queue beside it when that workflow is available, and that placement stays until a design changes it. Who owns the queue's data is a boundary, not a change to the navigation. Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here ([#569](https://github.com/prism3d-app/prism3d/issues/569), [#572](https://github.com/prism3d-app/prism3d/issues/572)). Preserve deep links on direct loads and history navigation; the [navigation rules](../design/projects.md#library-and-workspace) specify their destinations.
+Workspace is not the Print queue. `/workspace` opens Library and stays a Projects page. Print queue is under Printers when the workflow is installed. Production still owns the queue and its data. Preserve deep links on direct loads and history navigation; the [navigation rules](../design/projects.md#library-and-workspace) specify Workspace's destinations.
 
 A structural refactor that changes no screen needs no Figma work. A change to the navigation, or to what a screen shows, goes to the Figma thread first ([which designs to use](../design/README.md#which-designs-to-use)).
 
-Projects by Prism3D does not depend on Printers, Filament or Production. The shared Production Queue is Production's, not a second personal list, and is shown only where Production is installed. See [ADR 0023](0023-project-app.md#personal-work-is-not-project-membership) for the data boundary.
+Projects by Prism3D does not depend on Printers, Filament or Production. The shared Print queue is Production's, not a second personal list, and is shown only where Production is installed. See [ADR 0023](0023-project-app.md#personal-work-is-not-project-membership) for the data boundary.
 
-### Bundle-only Production placeholder
+### Bundle-only Print queue placeholder
 
 > Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here.
 
 ~~Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here.~~
 
-[#572](https://github.com/prism3d-app/prism3d/issues/572) publishes a [Production placeholder](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1157-3659) at `/production`. The Host lists it after Workspace and admits the page under `ViewProduction` (signed-in Member or Admin). It is available only in the bundle with Printers, Projects and a registered Production workflow. Other releases omit it from the document and return `404` for the route. It makes no Production API requests and does not replace any Workspace page or approve workflow controls.
+[#1319](https://github.com/prism3d-app/prism3d/issues/1319) publishes the [Print queue placeholder](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1157-3659) at `/printers/queue`, under Printers. The Host admits the page under `ViewProduction` (signed-in Member or Admin), independently of Projects' profile check. It is available only in the bundle with Printers, Projects and a registered Production workflow. Other releases omit it from the document and return `404` for the route. It makes no Production API requests and does not replace any Workspace page or approve workflow controls.
 
 ### One slicer interface, two execution locations
 

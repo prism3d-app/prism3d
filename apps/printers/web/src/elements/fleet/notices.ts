@@ -82,7 +82,7 @@ export function fleetHeading(host: HTMLElement, admin: boolean, fleet: Options["
       history || admin
         ? html`<div class="printer-actions printers-fleet-actions">
       ${history ? html`<button type="button" class="chip printers-fleet-history" @click=${openHistory}>Print history</button>` : nothing}
-      ${admin ? adminActions(printerHref(host.ownerDocument, "/timelapses"), add) : nothing}
+      ${admin ? adminActions(printerHref(host.ownerDocument, "/printers/timelapses"), add) : nothing}
     </div>`
         : nothing
     }

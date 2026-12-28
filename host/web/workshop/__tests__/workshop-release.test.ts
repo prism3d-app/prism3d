@@ -42,17 +42,20 @@ test("Workshop opens the owner fleet with the correct navigation selected", asyn
   await screen.findByRole("heading", { name: "No printers yet" });
   expect(document.getElementsByTagName("main")).toHaveLength(1);
   expect(api.sent("GET", "/api/printers")[0]?.headers.get("X-Filament-If-Profile")).toBe("ada");
-  expect(screen.getByRole("link", { name: "Printers" }).getAttribute("aria-current")).toBe("page");
+  const nav = within(screen.getByRole("navigation", { name: "Main" }));
+  expect(nav.getByRole("link", { name: "All printers" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
-  expect(screen.getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe("/timelapses");
+  expect(within(screen.getByRole("main")).getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe(
+    "/printers/timelapses",
+  );
 });
 
 test("an open workshop offers read-only monitoring and not private routes", async () => {
   fakeApi({ ...fleet, [permissions]: { body: guest } });
   await open();
   await screen.findByRole("link", { name: "Sign in" });
-  for (const name of ["Printers", "Filament"]) expect(screen.getAllByRole("link", { name })).toHaveLength(1);
-  for (const name of ["Workspace", "Settings", "Library", "Production"])
+  for (const name of ["Printers", "Filament"]) expect(screen.getAllByRole("button", { name })).toHaveLength(1);
+  for (const name of ["Settings", "Library", "Print queue", "Maintenance", "Parts & supplies", "Timelapses"])
     expect(screen.queryByRole("link", { name })).toBeNull();
 });
 
@@ -66,6 +69,7 @@ test("a verified admin can open a single printer's calibration", async () => {
   await open("/plate-check/one");
   await screen.findByRole("heading", { name: "Plate check" });
   await screen.findByRole("button", { name: "Take new photo" });
+  expect(screen.getByRole("link", { name: "All printers" }).getAttribute("aria-current")).toBe("page");
 });
 
 test("an admin opens the timelapse gallery without reading the fleet", async () => {
@@ -73,15 +77,17 @@ test("an admin opens the timelapse gallery without reading the fleet", async () 
     [permissions]: { body: admin },
     "GET /api/printers/timelapses": { body: { printers: [], clips: [] } },
   });
-  await open("/timelapses");
+  await open("/printers/timelapses");
   await screen.findByRole("heading", { name: "No timelapses yet" });
-  expect(screen.getByRole("link", { name: "Capture settings" }).getAttribute("href")).toBe("/timelapses?view=settings");
+  expect(screen.getByRole("link", { name: "Capture settings" }).getAttribute("href")).toBe(
+    "/printers/timelapses?view=settings",
+  );
   expect(api.sent("GET", "/api/printers")).toEqual([]);
 });
 
 test("a member cannot open recordings or capture settings by direct link", async () => {
   fakeApi({ ...fleet, [permissions]: { body: member } });
-  await open("/timelapses?view=settings");
+  await open("/printers/timelapses?view=settings");
   await screen.findByRole("heading", { name: "Printers" });
   expect(screen.queryByRole("link", { name: "Timelapses" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Capture settings" })).toBeNull();
@@ -103,12 +109,19 @@ test.each([
   expect(api.sent("GET", "/api/printers")).toEqual([]);
 });
 
-test("Production places the built publication in the frame without reading Production or Printers", async () => {
+test.each([
+  ["/printers/queue", "production-page", "Print queue"],
+  ["/printers/maintenance", "printers-maintenance", "Maintenance"],
+  ["/printers/parts", "printers-parts", "Parts & supplies"],
+])("%s places a read-only placeholder without opening the fleet or queue API", async (path, tag, label) => {
   const api = fakeApi({ [permissions]: { body: admin } });
-  await open("/production");
-  const heading = await screen.findByRole("heading", { name: "Production" });
-  expect(heading.closest("production-page") !== null).toBe(true);
-  expect(screen.getByRole("link", { name: "Production" }).getAttribute("aria-current")).toBe("page");
+  await open(path);
+  const main = within(screen.getByRole("main"));
+  const heading = await main.findByRole("heading", { name: label, level: 1 });
+  expect(heading.closest(tag)?.localName).toBe(tag);
+  expect(main.getAllByRole("heading", { level: 2 })).toHaveLength(1);
+  for (const role of ["button", "link", "textbox"]) expect(main.queryByRole(role)).toBeNull();
+  expect(screen.getByRole("link", { name: label }).getAttribute("aria-current")).toBe("page");
   expect(screen.queryByRole("status")).toBeNull();
   expect(api.sent("GET", "/api/production/queue")).toEqual([]);
   expect(api.sent("GET", "/api/printers")).toEqual([]);
@@ -117,7 +130,7 @@ test("Production places the built publication in the frame without reading Produ
 test.each([
   ["/", "printers"],
   ["/help", "help"],
-  ["/production", "production"],
+  ["/printers/queue", "production"],
 ])("a missing publication at %s never falls back to the fleet", async (path, omitted) => {
   const api = fakeApi({ [permissions]: { body: admin } });
   const installed = ["printers", "projects", "production"].filter((owner) => owner !== omitted);
@@ -181,7 +194,7 @@ test.each([null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member
   },
 );
 
-test.each(["/settings", "/production", "/workspace/cad"])(
+test.each(["/settings", "/printers/queue", "/workspace/cad"])(
   "a guest never mounts a profile-required %s document",
   async (path) => {
     const api = fakeApi({ [permissions]: { body: guest } });

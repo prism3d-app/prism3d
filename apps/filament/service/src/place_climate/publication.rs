@@ -1,6 +1,8 @@
 //! Source-specific reverse reads. Only the second snapshot holds place locks;
 //! the producer must never keep a transaction across provider I/O.
 
+mod temperature;
+
 use std::{collections::HashMap, future::Future, pin::Pin};
 
 use chrono::{DateTime, Utc};
@@ -24,13 +26,18 @@ use crate::database::{Pool, Transaction, query_tx};
 pub struct PublisherBindings {
     pool: Pool,
     access: SensorBindingAccess,
+    temperature: temperature::Writes,
 }
 
 impl PublisherBindings {
     /// Register a single generation. Retire the registration on replacement.
     #[must_use]
     pub fn new(pool: Pool, access: SensorBindingAccess) -> Self {
-        Self { pool, access }
+        Self {
+            pool,
+            access,
+            temperature: temperature::Writes::default(),
+        }
     }
 
     async fn snapshot(
@@ -68,7 +75,7 @@ impl PublisherBindings {
     }
 }
 
-fn unavailable(error: sqlx::Error) -> SensorBindingError {
+fn unavailable(error: impl std::fmt::Display) -> SensorBindingError {
     tracing::warn!(%error, "cannot establish place sensor assignments");
     SensorBindingError::Unavailable
 }
@@ -95,7 +102,7 @@ impl SensorBindings for PublisherBindings {
             super::projection::set_statement_timeout(&mut db)
                 .await
                 .map_err(unavailable)?;
-            lock_published_places(&mut db, before)
+            lock_published_places(&mut db, before.channels())
                 .await
                 .map_err(unavailable)?;
             let current = self.snapshot(&mut db, grant, source).await?;
@@ -109,15 +116,12 @@ impl SensorBindings for PublisherBindings {
 // ones in stable order, including those with a removed role.
 async fn lock_published_places(
     db: &mut Transaction<'_>,
-    before: &SensorBindingSnapshot,
+    channels: &[BindingScope],
 ) -> sqlx::Result<()> {
-    let places = before
-        .channels()
-        .iter()
-        .filter_map(|row| match row.resource {
-            Resource::Place(place) => Some(Uuid::from(place)),
-            Resource::Machine(_) => None,
-        });
+    let places = channels.iter().filter_map(|row| match row.resource {
+        Resource::Place(place) => Some(Uuid::from(place)),
+        Resource::Machine(_) => None,
+    });
     let _: Vec<Uuid> = query_tx!(
         db,
         Query::select()

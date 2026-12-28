@@ -2,10 +2,10 @@ import { expect, test } from "@playwright/test";
 import { reducedSandbox } from "./composed-sandbox";
 import { verifyWorkshopDatabases } from "./owner-database";
 import { releaseManifest } from "./release-document";
-import { workspaceButton, workspaceLink } from "./shell-navigation";
+import { groupLink, workspaceButton, workspaceLink } from "./shell-navigation";
 import { setUpWorkshop, setupCode } from "./sign-in";
 
-test("the reduced Workshop omits Production and keeps the destinations it installed", async ({
+test("the reduced Workshop omits Print queue and keeps the destinations it installed", async ({
   page,
   baseURL,
 }, info) => {
@@ -28,7 +28,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
   verifyWorkshopDatabases(sandbox.profile);
   const nav = page.getByRole("navigation", { name: "Main" });
   async function expectSelection() {
-    await expect(nav.getByRole("link", { name: "Production", exact: true })).toHaveCount(0);
+    await expect(nav.getByRole("link", { name: "Print queue", exact: true, includeHidden: true })).toHaveCount(0);
     expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(expectedApps);
     const map = JSON.parse((await page.locator('script[type="importmap"]').textContent()) ?? "{}");
     const omitted = projects ? ["production"] : ["production", "projects", "cad"];
@@ -39,9 +39,9 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
   const help = page.getByRole("main");
   await expect(help.getByRole("region")).toHaveCount(expectedApps.length);
   await expect(help.getByRole("list")).toHaveCount(expectedApps.length);
-  await expect(help.getByRole("region", { name: "Production" })).toHaveCount(0);
+  await expect(help.getByRole("region", { name: "Print queue" })).toHaveCount(0);
   await expect(help.getByRole("region", { name: "Library" })).toHaveCount(projects ? 1 : 0);
-  await nav.getByRole("link", { name: "Filament" }).click();
+  await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
   await expectSelection();
   if (projects) {
@@ -52,7 +52,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     await expectSelection();
   } else {
     await expect(workspaceButton(nav)).toHaveCount(0);
-    await expect(nav.getByRole("link")).toHaveCount(2);
+    await expect(nav.getByRole("link")).toHaveCount(3);
     await page.goto("/settings?category=projects");
     const categories = page.getByRole("navigation", { name: "Settings categories" });
     await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
@@ -65,6 +65,6 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }
   expect(omittedRequests).toEqual([]);
-  expect((await page.request.get("/production", { maxRedirects: 0 })).status()).toBe(404);
+  expect((await page.request.get("/printers/queue", { maxRedirects: 0 })).status()).toBe(404);
   expect((await page.request.get("/api/production/queue", { maxRedirects: 0 })).status()).toBe(404);
 });

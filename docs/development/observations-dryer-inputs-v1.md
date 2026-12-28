@@ -118,11 +118,14 @@ admission. Never start a second monitor to collect the other meter.
   then intersects the original snapshot under Filament's lock. A closed
   scope cannot pass its projection to a new assignment. The monitor owns
   submissions until they finish even when the shutdown waiter goes away.
-  Assisted temperature needs a future release callback in `PowerRefresh::poll`:
-  the public registration does not expose the pre-poll snapshot or batch.
+- [Assisted temperature](assisted-temperature.md) is a separate write.
+  It needs a future release callback in `PowerRefresh::poll`: the public
+  registration does not expose the pre-poll snapshot or batch.
   Pass the same registration, snapshot and immutable samples **before**
   paired dispatch. Use a separate source hold and finish that local
   transaction before acquiring the pair's hold; never nest inventory writers.
+  Stop the producer and await `PublisherBindings::retire_assisted_temperature`
+  before dropping the registration. Draining the pair does not join that write.
 - Inspect `Refresh::dryers` on the latest report separately from transport
   health. `Refused` retries the exact input at the next poll. Recovery stays
   behind a refused outage. A single FIFO retains up to 64 polls per source,

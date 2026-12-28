@@ -13,7 +13,7 @@ test("a mobile My Designs bookmark keeps its address and restores Browse Library
   await expect(page).toHaveURL(bookmark);
   await expect(page.locator("prism3d-frame,settings-page")).toHaveCount(0);
   await expect(page.getByRole("navigation", { name: "Main", exact: true })).toHaveCount(0);
-  await expect(page.getByRole("heading", { name: "Production Queue", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Print queue", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toHaveAttribute("aria-current", "page");
   const browse = page.getByRole("link", { name: "Browse Library" });
   await browse.click();

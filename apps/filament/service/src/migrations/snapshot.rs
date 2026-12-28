@@ -65,6 +65,7 @@ const TABLES: &[&str] = &[
     "dryer_completions",
     "assisted_visits",
     "assisted_temperatures",
+    "assisted_channel_temperatures",
     "drying_entries",
     "drying_entry_spools",
     "api_clients",

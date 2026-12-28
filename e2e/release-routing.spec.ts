@@ -1,8 +1,8 @@
 import { expect, test } from "@playwright/test";
 import { cadPath, expectNoCadOnPhone, startBlankDesign } from "./cad-page";
-import { expectProductionPlaceholder } from "./production-placeholder";
+import { expectPrintQueue } from "./production-placeholder";
 import { publishedUrl } from "./release-document";
-import { workspaceLink } from "./shell-navigation";
+import { groupLink, workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 test("the Host answers admitted Filament documents while keeping the app asset boundary", async ({ page }) => {
@@ -80,20 +80,17 @@ test("the frame, Settings and owner sections load the same Lit runtime", async (
   expect(copies).toEqual([1, 1, 1]);
 });
 
-test("the workflow-enabled Workshop mounts the same Production publication from its release document", async ({
-  page,
-  request,
-}) => {
-  const signedOut = await request.get("/production?from=bookmark", { maxRedirects: 0 });
+test("the workflow-enabled Workshop mounts Print queue from its release document", async ({ page, request }) => {
+  const bookmark = "/printers/queue?from=bookmark";
+  const signedOut = await request.get(bookmark, { maxRedirects: 0 });
   expect(signedOut.status()).toBe(303);
-  expect(new URL(signedOut.headers()["location"] ?? "", signedOut.url()).searchParams.get("next")).toBe(
-    "/production?from=bookmark",
-  );
+  expect(new URL(signedOut.headers()["location"] ?? "", signedOut.url()).searchParams.get("next")).toBe(bookmark);
   await signIn(page);
   // Printers may still be reading when it appears. Help calls no API.
   await page.goto("/help");
   const nav = page.getByRole("navigation", { name: "Main" });
-  const destination = nav.getByRole("link", { name: "Production", exact: true });
+  const destination = await groupLink(nav, "Printers", "Print queue");
+  await expect(destination).toHaveAttribute("href", "/printers/queue");
   const url = await publishedUrl(page, "@prism3d/production/page");
   expect(url).toBe("/assets/apps/production/elements/production-page.js");
   const api: string[] = [];
@@ -104,21 +101,43 @@ test("the workflow-enabled Workshop mounts the same Production publication from 
   const load = page.waitForResponse((response) => new URL(response.url()).pathname === url);
   await destination.click();
   expect((await load).ok()).toBe(true);
-  const production = await expectProductionPlaceholder(page);
+  const production = await expectPrintQueue(page);
   await expect(destination).toHaveAttribute("aria-current", "page");
   expect(api).toEqual([]);
 
   await (await workspaceLink(nav, "Library")).click();
   await expect(page).toHaveURL("/workspace/library");
   await expect(page.getByRole("main").getByRole("link", { name: "My Designs", exact: true })).toBeVisible();
-  await expect(destination).toHaveAttribute("href", "/production");
 
   await page.route(url, (route) => route.fulfill({ status: 503 }));
-  expect((await page.goto("/production?from=bookmark"))?.status()).toBe(200);
+  expect((await page.goto(bookmark))?.status()).toBe(200);
   await expect(page.getByRole("main").getByRole("alert")).toBeVisible();
   await expect(production).toHaveCount(0);
   await expect(destination).toHaveAttribute("aria-current", "page");
   await page.unroute(url);
   await page.reload();
-  await expect(production.getByRole("heading", { name: "Production is on its way" })).toBeVisible();
+  await expectPrintQueue(page);
+});
+
+for (const [bookmark, heading] of [
+  ["/printers/maintenance?from=bookmark", "Maintenance"],
+  ["/printers/parts", "Parts & supplies"],
+  ["/printers/timelapses?view=settings", "Capture settings"],
+  ["/printers/queue?from=bookmark", "Print queue"],
+] as const) {
+  test(`sign-in returns to ${bookmark} and reload keeps that page`, async ({ page }) => {
+    await page.goto(bookmark);
+    expect(new URL(page.url()).searchParams.get("next")).toBe(bookmark);
+    await page.getByRole("link", { name: "Continue with Sandbox" }).click();
+    await expect(page).toHaveURL(bookmark);
+    await expect(page.getByRole("main").getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    expect((await page.reload())?.status()).toBe(200);
+    await expect(page.getByRole("main").getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  });
+}
+
+test("retired addresses and missing Printer assets return 404 without redirects", async ({ request }) => {
+  for (const path of ["/production", "/timelapses", "/assets/apps/printers/missing.js"]) {
+    expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(404);
+  }
 });

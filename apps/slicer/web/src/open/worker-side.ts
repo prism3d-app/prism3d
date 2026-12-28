@@ -39,6 +39,7 @@ const LABEL_LENGTH = 256;
 const label = (text: string | null) => text?.slice(0, LABEL_LENGTH) ?? null;
 
 function notice(row: Notice): Notice {
+  if (row.kind === "step") return { ...row, name: label(row.name) };
   if (row.kind === "settings") return { ...row, key: label(row.key) };
   if (row.kind === "feature") return { ...row, feature: row.feature.slice(0, LABEL_LENGTH) };
   if (row.kind === "paint") return { ...row, attribute: row.attribute.slice(0, LABEL_LENGTH) };
@@ -55,7 +56,7 @@ function summary(model: Model): Opened {
           items: p.items.length,
           outside: p.outside.length,
         }))
-      : [{ number: 1, name: null, items: format === "cad" ? model.bodies.length : 1, outside: 0 }];
+      : [{ number: 1, name: null, items: format === "stl" ? 1 : model.bodies.length, outside: 0 }];
   return { status: "ready", format, plates, warnings: warnings.length };
 }
 
@@ -75,7 +76,7 @@ function items(model: Model, name: string, plate: number, offset: number): Item[
   if (model.format === "stl") return offset ? [] : [{ index: 0, name: label(name), printable: true }];
   return model.bodies.slice(offset, offset + PAGE).map((body, i) => ({
     index: offset + i,
-    name: body.name,
+    name: label(body.name),
     printable: true,
   }));
 }

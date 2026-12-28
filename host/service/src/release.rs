@@ -58,7 +58,7 @@ impl WorkshopProfile {
         if matches!(self, Self::WithWorkflow) {
             routes = routes.merge(
                 Router::new()
-                    .route("/production", get(production::page))
+                    .route("/printers/queue", get(production::page))
                     .with_state(host.clone()),
             );
         }
@@ -72,6 +72,14 @@ impl WorkshopProfile {
 #[cfg(test)]
 mod tests {
     use super::WorkshopProfile;
+
+    #[test]
+    fn the_configured_release_cannot_enable_the_queue_without_its_module() {
+        assert_ne!(
+            WorkshopProfile::configured(false).document(),
+            "with-workflow.html"
+        );
+    }
 
     #[test]
     fn the_workshop_document_follows_registered_workflow_and_projects() {
