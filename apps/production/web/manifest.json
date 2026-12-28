@@ -1,10 +1,14 @@
 {
   "id": "production",
   "label": "Print queue",
-  "help": ["production.availability"],
-  "routes": [{ "path": "/printers/queue", "element": "production-page" }],
+  "help": ["production.availability", "production.print-uploads"],
+  "routes": [
+    { "path": "/printers/queue", "element": "production-page" },
+    { "path": "/printers/queue/uploads", "element": "production-uploads", "returns": false },
+    { "path": "/printers/queue/uploads/{id}", "element": "production-uploads", "returns": false }
+  ],
   "sidebar": [{ "path": "/printers/queue", "label": "Print queue", "group": "printers", "order": 1, "access": "user" }],
   "settingsSections": [],
-  "elements": [{ "tag": "production-page" }],
-  "uses": []
+  "elements": [{ "tag": "production-page" }, { "tag": "production-uploads" }],
+  "uses": ["projects"]
 }

@@ -6,7 +6,6 @@ import {
   DISCOVER,
   IMPORT_PROJECT,
   inLibrary,
-  inUploads,
   isLibraryList,
   LIBRARY,
   type ProjectNavigation,
@@ -31,7 +30,6 @@ function placement(
   memory: RouteMemory,
   referenceReturn?: string,
 ): Placement | undefined {
-  if (inUploads(path)) return { tag: "projects-print-uploads", inputs: { path, point, arrived } };
   if (path === DISCOVER) return { tag: "projects-discover", inputs: { arrived } };
   if (isLibraryList(path)) return { tag: "projects-library", inputs: { view: memory.view, arrived, point } };
   if (path === IMPORT_PROJECT) return { tag: "projects-import-project", inputs: { arrived, context, referenceReturn } };
@@ -42,9 +40,7 @@ function placement(
 /** Only standalone Projects also opens at its root. In the full app that is Printers. */
 function ownsAddress(page: Document, standalone: boolean) {
   const path = projectPath(page.location.pathname, page);
-  return (
-    path === DISCOVER || inLibrary(path) || inUploads(path) || (standalone && (path === "" || path === "/index.html"))
-  );
+  return path === DISCOVER || inLibrary(path) || (standalone && (path === "" || path === "/index.html"));
 }
 
 /** The page owns only the visit and which owner element is placed for it. */
@@ -127,11 +123,6 @@ class ProjectsPage extends LitElement {
 
   #show(current: Visit, resumed?: HTMLElement) {
     const target = placement(current, this.#memory, this.#reference?.address);
-    if (target?.tag === "projects-print-uploads" && this.#tag === target.tag && this.#screen) {
-      Object.assign(this.#screen, target.inputs);
-      this.#announce();
-      return;
-    }
     this.#screen = resumed;
     this.#placementFailed = false;
     this.#tag = target?.tag;
@@ -158,7 +149,7 @@ class ProjectsPage extends LitElement {
   #announce() {
     if (!this.#visit) return;
     const path = this.#visit.path;
-    const destination = path === DISCOVER ? "Discover" : inUploads(path) ? "Print uploads" : "Library";
+    const destination = path === DISCOVER ? "Discover" : "Library";
     this.ownerDocument.title = `${destination} · ${this.standalone ? "Projects" : "Prism3D"}`;
     this.dispatchEvent(new Event("projects-destination", { bubbles: true }));
   }

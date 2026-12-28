@@ -17,6 +17,12 @@ const peers: ReadonlyMap<string, AppOwner> = new Map([
   ["slicer", "projects"],
 ]);
 
+// The release owns these documents; the isolated fixture opens just their Projects publication.
+const projectsUploadRoutes = [
+  { path: "/printers/queue/uploads", element: "projects-print-uploads" },
+  { path: "/printers/queue/uploads/{id}", element: "projects-print-uploads" },
+];
+
 export function isolatedPublications(owner: ReturnType<typeof browserApp>, scratch: string): Plugin {
   const latest = readAppBuild(owner);
   const owned = { ...latest, base: `/published/owner/${owner}/` };
@@ -77,7 +83,9 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
         const url = new URL(originalUrl ?? "/", "http://localhost");
         const apps = standIn && url.searchParams.get(standIn.manifest.id) === "stand-in" ? [owned, standIn] : [owned];
         const { importMap, manifest } = releaseDocument(apps, shared);
-        const route = matchedRoute(owned.manifest.routes, url.pathname);
+        const routes =
+          owner === "projects" ? [...owned.manifest.routes, ...projectsUploadRoutes] : owned.manifest.routes;
+        const route = matchedRoute(routes, url.pathname);
         return [
           {
             tag: "script",

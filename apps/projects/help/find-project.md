@@ -32,7 +32,6 @@ To share one note with everyone signed into this workspace, choose **Show this n
 ## Where did I save it?
 
 - **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. To search model sites instead, open **Discover** from the **Workspace** menu. A Library search never sends your query to a model site.
-- [Print uploads](help:projects.print-uploads) are private and separate from Library, even if an uploaded file has the same name as a Library file.
 - A server slice isn't a Library save. Only you can open your temporary results. They expire 24 hours after the job ends. Saving a result to Library makes that copy shared.
 
 ## Do I need a printer to slice?

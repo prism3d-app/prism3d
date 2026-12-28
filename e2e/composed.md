@@ -32,10 +32,13 @@ the process start time and health; databases and volumes stay in place. A random
 session key keeps the other scenarios' sessions valid without reaching the test process.
 
 The full Workshop opts into the [read-only Production queue](../docs/development/production-queue.md).
-Its page is still a placeholder. The tests call `/api/production/queue` through the package
-proxy, checking the fresh empty queue as Admin and User, refusal before sign-in and after
-suspension, and rejection of an Admin write. Seeded queue entries and the internal preparation
-journal belong to the service integration suites, not this browser fixture.
+The tests call `/api/production/queue` through the package proxy, checking the fresh empty queue
+as Admin and User, refusal before sign-in and after suspension, and rejection of an Admin write.
+From the queue's **Your print uploads** card, a separate scenario uses the installed Projects
+publication and API to upload a sliced file, cancel discard, recover after reloading a phone
+bookmark, pin, and read the stored original bytes. Following the same bookmark from an invited
+profile exposes neither the upload's name nor its details. Active and uncertain print holds and
+the internal preparation journal are covered by the owner tests, not seeded in this browser fixture.
 
 Both reduced releases verify the installed manifest, imports, navigation, native stores and
 absence of the Production page and queue. `without-projects` also omits Library, Workspace

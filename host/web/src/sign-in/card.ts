@@ -1,4 +1,5 @@
 import { html, nothing } from "lit";
+import { isPrintUploads, PRINT_QUEUE } from "../../../../shared/web/src/print-uploads";
 import { signInError } from "./flow";
 
 const products = {
@@ -30,7 +31,7 @@ export function intro(product: Product, setup: boolean, passkeys: boolean, next:
 function profileDestination(next: string) {
   const path = next.split(/[?#]/, 1)[0] ?? "";
   if (/^\/workspace(?:\/discover|\/library(?:\/import|\/projects\/[^/]+)?)?$/.test(path)) return "Library";
-  if (/^\/workspace\/uploads(?:\/[^/]+)?$/.test(path)) return "Workspace";
+  if (path === PRINT_QUEUE || isPrintUploads(path)) return "Print queue";
   if (path === "/workspace/cad") return "CAD";
   if (path === "/workspace/slicer") return "Slicer";
   return null;

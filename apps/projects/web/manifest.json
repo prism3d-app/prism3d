@@ -4,7 +4,6 @@
     "projects.find-project",
     "projects.import",
     "projects.revisions",
-    "projects.print-uploads",
     "projects.storage-locations",
     "projects.placement",
     "projects.search-providers",
@@ -31,14 +30,7 @@
     { "path": "/workspace/library", "element": "projects-page" },
     { "path": "/workspace/discover", "element": "projects-page" },
     { "path": "/workspace/library/import", "element": "projects-page", "returns": false },
-    { "path": "/workspace/library/projects/{id}", "element": "projects-page" },
-    { "path": "/workspace/uploads", "element": "projects-page", "sidebarPath": "/workspace/library", "returns": false },
-    {
-      "path": "/workspace/uploads/{id}",
-      "element": "projects-page",
-      "sidebarPath": "/workspace/library",
-      "returns": false
-    }
+    { "path": "/workspace/library/projects/{id}", "element": "projects-page" }
   ],
   "sidebar": [
     { "path": "/workspace/library", "label": "Library", "group": "workspace" },

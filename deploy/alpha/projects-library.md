@@ -43,7 +43,7 @@ printer or open a private print upload.
 
 **Search projects** matches the title, creator, source and initial file license. If the initial save has no license text, Library shows its supplied license URL instead. You can search for part of that address without opening it. Other files can have different terms; expand [Attribution](#check-attribution) on the relevant save to see them.
 
-**Print uploads** are separate from Library. Existing private upload bookmarks and the direct `/workspace/uploads` address remain available. Only the uploading profile can see the files. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
+**Print uploads** are separate from Library. In a workflow-enabled Workshop, open **Printers → Print queue → Your print uploads**. Only the uploading profile can see the files. Standalone Workspace has no Print uploads page. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
 
 If you open a bookmark while signed out, sign in to continue to the requested page. On a phone, open **Menu** to switch destinations.
 

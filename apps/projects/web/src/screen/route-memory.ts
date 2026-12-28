@@ -7,7 +7,6 @@ import {
   type ProjectNavigation,
   projectPath,
   type ReturnPoint,
-  UPLOADS,
 } from "./navigation";
 
 export interface Visit {
@@ -62,7 +61,7 @@ export class RouteMemory {
   }
 
   #remember(from: Visit, to: Visit, point: RememberedPoint) {
-    if (isLibraryList(from.path) || from.path === UPLOADS) {
+    if (isLibraryList(from.path)) {
       this.#positions.set(from.entry, point);
     }
     if (inLibrary(from.path) && inLibrary(to.path)) {

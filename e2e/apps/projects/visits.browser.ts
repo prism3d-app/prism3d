@@ -42,7 +42,7 @@ for (const [address, heading] of [
   ["/workspace/library", "No saved projects yet"],
   ["/workspace/library/import", "Other places to get files"],
   ["/workspace/library/projects/clamp", "clamp.step"],
-  ["/workspace/uploads", "Your print uploads"],
+  ["/printers/queue/uploads", "Your print uploads"],
 ] as const) {
   test(`opening and leaving ${address} repeatedly leaves nothing running`, async ({ page }) => {
     await serve(page);

@@ -47,7 +47,13 @@ test("the Projects gate admits canonical Workspace documents without exposing it
 
 test("retired Projects pages and unknown Workspace paths return 404", async ({ page, request }) => {
   await signIn(page);
-  const paths = ["/library", "/projects/discover", "/workspace/slicer/more"];
+  const paths = [
+    "/library",
+    "/projects/discover",
+    "/workspace/slicer/more",
+    "/workspace/uploads",
+    "/workspace/uploads/a-plate",
+  ];
   for (const session of [request, page.request]) {
     for (const path of paths) {
       expect((await session.get(path, { maxRedirects: 0 })).status(), path).toBe(404);

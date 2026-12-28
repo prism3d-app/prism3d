@@ -182,7 +182,7 @@ test("Library and Discover have separate returns, even though they share one dis
   moveTo(project);
   expect(await choose("Discover")).toBe("/workspace/discover");
   moveTo("/workspace/discover?view=web");
-  moveTo("/workspace/uploads");
+  moveTo(`${queue}/uploads`);
   await choose("Production");
   expect(await choose("Library")).toBe(project);
   expect(await choose("Discover")).toBe("/workspace/discover?view=web");

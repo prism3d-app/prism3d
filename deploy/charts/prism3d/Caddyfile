@@ -39,7 +39,7 @@
 (projects_app_paths) {
         # Keep the installed page shapes in sync with project-service.
         method GET HEAD
-        path_regexp ^/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|slicer|uploads(/[^/]+)?))?$
+        path_regexp ^/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|slicer))?$
 }
 
 (without_projects_document) {
@@ -103,7 +103,8 @@
                 }
         }
 
-        @workflow path /printers/queue /api/production/*
+        # Host validates upload IDs and admits these documents with Print queue.
+        @workflow path /printers/queue /printers/queue/uploads /printers/queue/uploads/* /api/production/*
         handle @workflow {
                 import {$WORKFLOW_PROFILE:with_workflow}
         }
