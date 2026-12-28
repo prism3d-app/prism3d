@@ -3,20 +3,25 @@
 mod axis;
 mod clearance;
 mod ribbon;
+#[cfg(test)]
+mod tests;
 mod trace;
 
+pub(super) use clearance::Work;
 pub(super) use ribbon::compact;
 
 use std::collections::BTreeMap;
+use std::ops::ControlFlow;
 
 use super::{Budget, Detail, DetailChange, Extrusion, Path, Role, WallError, WallSettings};
-use crate::{Microns, Point, Region, polygon};
+use crate::{Microns, Point, Progress, Region, polygon};
 
 // Leave two grid steps for rounding on either side of a curved join.
 const HOLE_CLEARANCE: Microns = Microns(2);
 
 pub(super) struct Candidate {
     island: usize,
+    connection: Point,
     feature: Point,
     at: Point,
     stroke: Option<Extrusion>,
@@ -28,6 +33,7 @@ impl Candidate {
     fn omit(island: usize, at: Point, change: DetailChange) -> Self {
         Self {
             island,
+            connection: at,
             feature: at,
             at,
             stroke: None,
@@ -49,6 +55,7 @@ impl Candidate {
         let width = thickness.clamp(settings.minimum_line, settings.maximum_line());
         Self {
             island,
+            connection: at,
             feature: at,
             at,
             stroke: Some(Extrusion::uniform(Role::OuterWall, path, width)),
@@ -106,6 +113,9 @@ pub(super) fn branches(
     let start = out.len();
     trace::network(feature, wide, island, settings, budget, out)?;
     for candidate in &mut out[start..] {
+        if wide.is_empty() {
+            candidate.connection = feature.boundary[0];
+        }
         candidate.feature = if wide.is_empty() {
             feature.boundary[0]
         } else if candidate.change == Some(DetailChange::Widened) {
@@ -243,9 +253,11 @@ fn centre_line(mut spine: Vec<Point>) -> Vec<Point> {
 
 pub(super) struct Details {
     changes: Vec<Detail>,
-    previous: BTreeMap<Point, usize>,
+    previous: Reports,
     drift: Microns,
 }
+
+type Reports = BTreeMap<(DetailChange, Point), usize>;
 
 // Bound the storage of one-off changes even on highly textured parts.
 const MAX_DETAILS: usize = 300_000;
@@ -267,13 +279,12 @@ impl Details {
         }
     }
 
-    pub(super) fn resolve(
+    pub(super) async fn resolve(
         &mut self,
-        layer: usize,
         candidates: Vec<Candidate>,
         islands: &[Region],
         walls: &mut Vec<Extrusion>,
-        budget: &mut Budget,
+        work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
     ) -> Result<(), WallError> {
         let mut order: Vec<_> = candidates.iter().enumerate().collect();
         order.sort_by_key(|(_, c)| (c.change == Some(DetailChange::Widened), c.at));
@@ -281,9 +292,10 @@ impl Details {
         let mut current = BTreeMap::new();
         let mut clearance = clearance::Clearance::new(islands);
         for (index, candidate) in order {
+            work.charge(1).await?;
             let Some(stroke) = &candidate.stroke else {
                 self.record(
-                    layer,
+                    work.budget,
                     candidate.at,
                     candidate.change.expect("omitted detail has a reason"),
                     &mut current,
@@ -291,10 +303,12 @@ impl Details {
                 continue;
             };
             if candidate.change == Some(DetailChange::Widened)
-                && !clearance.fits(stroke, candidate.island, candidate.feature, budget)?
+                && !clearance
+                    .fits(stroke, candidate.island, candidate.connection, work)
+                    .await?
             {
                 self.record(
-                    layer,
+                    work.budget,
                     candidate.at,
                     DetailChange::InsufficientClearance,
                     &mut current,
@@ -302,12 +316,13 @@ impl Details {
                 continue;
             }
             if let Some(change) = candidate.change {
-                self.record(layer, candidate.feature, change, &mut current)?;
+                self.record(work.budget, candidate.feature, change, &mut current)?;
             }
-            budget.retain_paths(1, stroke.path.points().len())?;
-            clearance.keep(candidate.feature, stroke);
+            work.budget.retain_paths(1, stroke.path.points().len())?;
+            clearance.keep(candidate.connection, stroke);
             accepted[index] = true;
         }
+        work.charge(0).await?;
         trace::emit(candidates, accepted, walls);
         self.previous = current;
         Ok(())
@@ -315,18 +330,16 @@ impl Details {
 
     fn record(
         &mut self,
-        layer: usize,
+        budget: &mut Budget,
         at: Point,
         change: DetailChange,
-        current: &mut BTreeMap<Point, usize>,
+        current: &mut Reports,
     ) -> Result<(), WallError> {
-        if current
-            .get(&at)
-            .is_some_and(|&i| self.changes[i].change == change)
-        {
+        if current.contains_key(&(change, at)) {
             return Ok(());
         }
-        let index = if let Some(i) = self.continuation(at, change) {
+        let layer = budget.layer;
+        let index = if let Some(i) = self.continuation(at, change, budget)? {
             self.changes[i].last_layer = layer;
             i
         } else {
@@ -341,19 +354,20 @@ impl Details {
             });
             self.changes.len() - 1
         };
-        current.insert(at, index);
+        current.insert((change, at), index);
         Ok(())
     }
 
     // Match the closest prior location within one minimum feature size.
     // Removing it makes the association one-to-one when nearby ribs split.
-    fn continuation(&mut self, at: Point, change: DetailChange) -> Option<usize> {
-        if self
-            .previous
-            .get(&at)
-            .is_some_and(|&i| self.changes[i].change == change)
-        {
-            return self.previous.remove(&at);
+    fn continuation(
+        &mut self,
+        at: Point,
+        change: DetailChange,
+        budget: &mut Budget,
+    ) -> Result<Option<usize>, WallError> {
+        if let Some(index) = self.previous.remove(&(change, at)) {
+            return Ok(Some(index));
         }
         let drift = self.drift.0;
         let low = Point {
@@ -366,14 +380,15 @@ impl Details {
         };
         let distance =
             |p: Point| i64::from(p.x.0 - at.x.0).pow(2) + i64::from(p.y.0 - at.y.0).pow(2);
-        let (&location, _) = self
-            .previous
-            .range(low..=high)
-            .filter(|&(&p, &i)| {
-                self.changes[i].change == change && distance(p) <= i64::from(drift).pow(2)
-            })
-            .min_by_key(|&(&p, _)| (distance(p), p))?;
-        self.previous.remove(&location)
+        let mut nearest = None;
+        for (&(_, p), _) in self.previous.range((change, low)..=(change, high)) {
+            budget.charge(1)?;
+            let d = distance(p);
+            if d <= i64::from(drift).pow(2) && nearest.is_none_or(|best| (d, p) < best) {
+                nearest = Some((d, p));
+            }
+        }
+        Ok(nearest.and_then(|(_, p)| self.previous.remove(&(change, p))))
     }
 
     pub(super) fn finish(self) -> Vec<Detail> {

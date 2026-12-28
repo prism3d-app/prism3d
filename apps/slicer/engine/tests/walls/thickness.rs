@@ -13,7 +13,6 @@ use i_overlay::i_float::int::angle::Angle;
 use i_overlay::i_float::int::point::IntPoint;
 use i_overlay::i_shape::int::shape::{IntShape, IntShapes};
 use i_overlay::mesh::int::style::{IntLineJoin, IntStrokeStyle};
-use i_overlay::mesh::int::variable_stroke::{IntStrokeVertex, IntVariableStrokeStyle};
 use num_traits::ToPrimitive;
 use slicer_engine::{Extrusion, Microns, Path, Point, Region, WallLayer, WallSettings};
 
@@ -54,28 +53,68 @@ fn footprint(w: &Extrusion, output: &mut IntShapes<i32>) {
             matches!(w.path, Path::Closed(_)),
         ));
     } else {
-        // A continuous variable stroke shares each join. Independent butt
-        // caps at every chord would measure artificial gaps on curves.
-        let pts = contour(w.path.points());
-        let mut path = Vec::new();
+        // Each move has one width, not interpolated vertex widths.
+        // Keep end caps flat and join consecutive moves at a shared
+        // cross section. A round cap on each short chord would extend
+        // well past the actual end of a taper.
+        let mut pieces = Vec::new();
         let closed = matches!(w.path, Path::Closed(_));
-        for (i, &p) in pts.iter().enumerate() {
-            let before = if i == 0 && closed {
-                w.widths.len() - 1
+        let points = w.path.points();
+        let normal = |a: Point, b: Point| {
+            let (x, y) = (f64::from(b.x.0 - a.x.0), f64::from(b.y.0 - a.y.0));
+            let length = x.hypot(y).max(1.);
+            (-y / length, x / length)
+        };
+        let corner = |i: usize, d: i32| {
+            let n = points.len();
+            let p = points[i % n];
+            let before = normal(points[(i + n - 1) % n], p);
+            let after = normal(p, points[(i + 1) % n]);
+            let (x, y) = if !closed && i == 0 {
+                after
+            } else if !closed && i + 1 == n {
+                before
             } else {
-                i.saturating_sub(1)
+                let scale = (1. + before.0 * after.0 + before.1 * after.1).max(0.5);
+                ((before.0 + after.0) / scale, (before.1 + after.1) / scale)
             };
-            let after = i.min(w.widths.len() - 1);
-            path.push(IntStrokeVertex::new(
-                p,
-                w.widths[before].0 + w.widths[after].0,
-            ));
+            IntPoint::new(
+                2 * p.x.0 + (x * f64::from(d)).round().to_i32().unwrap(),
+                2 * p.y.0 + (y * f64::from(d)).round().to_i32().unwrap(),
+            )
+        };
+        for (i, width) in w.widths.iter().enumerate() {
+            let d = width.0;
+            pieces.push(vec![vec![
+                corner(i, -d),
+                corner(i + 1, -d),
+                corner(i + 1, d),
+                corner(i, d),
+            ]]);
         }
-        if closed {
-            path.push(path[0]);
-        }
-        output.extend(overlay.variable_stroke(&path, IntVariableStrokeStyle::new()));
+        output.extend(Overlay::from_subj(&pieces).overlay(OverlayRule::Subject, FillRule::NonZero));
     }
+}
+
+#[test]
+fn alternating_widths_leave_distinct_footprints() {
+    let sweep = |widths: [i32; 4]| {
+        let mut shape = vec![];
+        footprint(
+            &Extrusion {
+                role: slicer_engine::Role::OuterWall,
+                path: Path::Closed(rectangle(0, 0, 5000).to_vec()),
+                widths: widths.map(Microns).to_vec(),
+            },
+            &mut shape,
+        );
+        shape
+    };
+    let a = sweep([340, 660, 340, 660]);
+    let b = sweep([660, 340, 660, 340]);
+    let changed =
+        Overlay::from_subj_and_clip(&a, &b).overlay(OverlayRule::Difference, FillRule::NonZero);
+    assert!(area(&changed) > 2_000_000.);
 }
 
 #[derive(Debug, Default)]

@@ -65,14 +65,20 @@ pub(super) fn check(
 ) {
     let swept = deposited(layer);
     let mut worst = (0., 0.);
+    let mut worst_overlap = (0., 0.);
     for sample in range.step_by(50) {
         let x = f64::from(sample) + 0.25;
         let (mut edge, end) = limits(x);
         let slices = intervals(&swept, x);
         let mut gap = 0.;
+        let mut overlap = 0.;
         for &(low, high) in &slices {
             gap += (low - edge).max(0.);
+            overlap += (edge.min(high) - low).max(0.);
             edge = edge.max(high);
+        }
+        if overlap > worst_overlap.0 {
+            worst_overlap = (overlap, x);
         }
         gap += (end - edge).max(0.);
         if gap > worst.0 {
@@ -80,8 +86,13 @@ pub(super) fn check(
         }
     }
     eprintln!(
-        "worst cross section: {:.1} µm at {:.1} µm",
-        worst.0, worst.1
+        "worst cross section: {:.1} µm gap at {:.1} µm; {:.1} µm overlap at {:.1} µm",
+        worst.0, worst.1, worst_overlap.0, worst_overlap.1
+    );
+    assert!(
+        worst_overlap.0 <= 50.,
+        "{worst_overlap:?}: {:?}",
+        intervals(&swept, worst_overlap.1)
     );
     assert!(
         worst.0 <= 50.,

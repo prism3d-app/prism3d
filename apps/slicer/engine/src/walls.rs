@@ -14,7 +14,7 @@ use crate::{Extrusion, Microns, Path, Point, Progress, Region, Role, Section, po
 pub use settings::{WallSettings, WallSettingsError};
 
 /// The outcome for material too narrow for the requested walls.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
 pub enum DetailChange {
     /// One minimum-width stroke replaces a narrower feature.
     Widened,
@@ -154,19 +154,26 @@ pub async fn walls(
             &mut budget,
         )
         .await?;
-        details.resolve(
-            done + 1,
-            narrow,
-            &section.regions,
-            &mut layer.walls,
-            &mut budget,
-        )?;
+        let mut work = narrow::Work {
+            progress,
+            budget: &mut budget,
+            checkpoint: &mut checkpoint,
+        };
+        details
+            .resolve(narrow, &section.regions, &mut layer.walls, &mut work)
+            .await?;
         layers.push(WallLayer {
             bottom: section.bottom,
             top: section.top,
             walls: layer.walls.into(),
             interior: layer.interior.into(),
         });
+    }
+    if checkpoint(Progress::Layers { done: total, total })
+        .await
+        .is_break()
+    {
+        return Err(WallError::Cancelled);
     }
     if layers.iter().all(|layer| layer.walls.is_empty()) {
         return Err(WallError::Empty);
@@ -247,9 +254,7 @@ fn separate(
     // A pair of rounded offsets can leave a sliver a few grid steps
     // thick on curves. Never discard a detached tiny island this way.
     if !wide.is_empty() {
-        remainder.retain(|feature| {
-            !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
-        });
+        remainder.retain(|feature| settings.significant(feature));
     }
     Ok(Opening {
         core,
@@ -312,8 +317,6 @@ struct Budget {
     last_yield: usize,
 }
 
-// Erosion and expansion each round to the grid, once in each dimension.
-const ROUNDING_INSET: Microns = Microns(-2);
 // Allow the busiest section from the contour stage, and bound the cost of
 // repeated offsets and segment comparisons independently of output size.
 const MAX_PLANE_POINTS: usize = 65_536;

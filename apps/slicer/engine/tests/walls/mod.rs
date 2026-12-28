@@ -1,4 +1,5 @@
 mod coverage;
+mod details;
 mod sizes;
 mod thickness;
 mod varied;

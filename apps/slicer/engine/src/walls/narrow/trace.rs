@@ -129,7 +129,13 @@ fn walk(
             tracks::stabilize(&mut chain, links[&start].len(), links[&end].len(), settings);
             let run = tracks::trim(&mut chain, spans, &links[&start], &links[&end])?;
             let caps = tracks::caps(run, feature, links[&start].len(), links[&end].len(), budget)?;
+            let first = out.len();
             place(run, island, settings, out, caps)?;
+            // All runs of a branch share a connection, even if the
+            // representative position of a warning moves to its shoulder.
+            for candidate in &mut out[first..] {
+                candidate.connection = start;
+            }
         }
     }
     Ok(())
@@ -286,6 +292,7 @@ fn place(
                 Candidate {
                     island,
                     at,
+                    connection: at,
                     feature: at,
                     stroke: Some(Extrusion {
                         role: Role::OuterWall,

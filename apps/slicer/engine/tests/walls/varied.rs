@@ -4,6 +4,7 @@ use super::{layer, plan};
 use crate::fixtures::point;
 use num_traits::ToPrimitive;
 use slicer_engine::{Microns, Point, Region, WallLayer, WallSettings};
+use std::collections::HashMap;
 
 fn xy(x: f64, y: f64) -> Point {
     point(x.round().to_i32().unwrap(), y.round().to_i32().unwrap())
@@ -115,11 +116,51 @@ fn area(l: &WallLayer) -> f64 {
     (bead + interior) / 1e6
 }
 
+// Rotation can change vertex ordering and how a line is subdivided.
+// Index the unturned segments once, then compare actual centres in
+// model coordinates. Only segments within 50 µm can touch a test cell.
+type Grid = HashMap<(i32, i32), Vec<(Point, Point)>>;
+fn index(layer: &WallLayer) -> Grid {
+    let mut cells = Grid::new();
+    let range =
+        |a: i32, b: i32| (a.min(b) - 50).div_euclid(1000)..=(a.max(b) + 50).div_euclid(1000);
+    for (a, b, _) in layer.walls.iter().flat_map(|line| line.segments()) {
+        for x in range(a.x.0, b.x.0) {
+            for y in range(a.y.0, b.y.0) {
+                cells.entry((x, y)).or_default().push((a, b));
+            }
+        }
+    }
+    cells
+}
+
+fn separation(p: Point, a: Point, b: Point) -> f64 {
+    let (x, y) = (f64::from(p.x.0 - a.x.0), f64::from(p.y.0 - a.y.0));
+    let (u, v) = (f64::from(b.x.0 - a.x.0), f64::from(b.y.0 - a.y.0));
+    let t = ((x * u + y * v) / (u * u + v * v).max(1.)).clamp(0., 1.);
+    (x - t * u).powi(2) + (y - t * v).powi(2)
+}
+
+fn positions(grid: &Grid, layer: &WallLayer, degrees: f64) {
+    let (s, c) = degrees.to_radians().sin_cos();
+    for p in layer.walls.iter().flat_map(|line| line.path.points()) {
+        let (x, y) = (f64::from(p.x.0), f64::from(p.y.0));
+        let q = xy(x * c + y * s, y * c - x * s);
+        let cell = (q.x.0.div_euclid(1000), q.y.0.div_euclid(1000));
+        assert!(
+            grid.get(&cell)
+                .is_some_and(|near| near.iter().any(|&(a, b)| separation(q, a, b) <= 50. * 50.)),
+            "{degrees}° {p:?} maps to {q:?} off the reference walls"
+        );
+    }
+}
+
 fn check(shape: Region) {
     let options = WallSettings::try_new(Microns(400), Microns(420), 2).unwrap();
     let baseline = plan(&[layer(vec![turn(&shape, 0.)])], options).unwrap();
     assert!(baseline.details.is_empty());
     let reference = area(&baseline.layers[0]);
+    let grid = index(&baseline.layers[0]);
     let paths = baseline.layers[0].walls.len();
     for (angle, twist) in [(10., false), (37., false), (10., true), (37., true)] {
         // The debug suite still exercises reuse and non-reuse. In release
@@ -153,7 +194,10 @@ fn check(shape: Region) {
         let mut min = usize::MAX;
         let mut max = 0;
         let mut change = 0.0_f64;
-        for l in &plan.layers {
+        for (i, l) in plan.layers.iter().enumerate() {
+            if twist || i == 0 {
+                positions(&grid, l, angle + i.to_f64().unwrap() * 0.1);
+            }
             let error = (area(l) / reference - 1.).abs();
             change = change.max(error);
             min = min.min(l.walls.len());

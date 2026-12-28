@@ -61,6 +61,12 @@ pub(super) fn stabilize_fill(core: &mut Vec<Region>, settings: WallSettings) {
 }
 
 impl WallSettings {
+    // Erosion and expansion each round to the grid in both dimensions.
+    // Never discard a remainder wide enough to be a requested feature.
+    pub(super) fn significant(self, region: &Region) -> bool {
+        region.fits(Microns(self.minimum_feature.0.min(5)))
+    }
+
     pub(super) fn fill_threshold(self) -> Microns {
         Microns(2 * i32::from(self.count) * self.width.0 + self.minimum_line.0)
     }
@@ -82,9 +88,11 @@ impl WallSettings {
 
     pub(super) fn lines(self, t: Microns) -> u8 {
         let nearest = (t.0 + self.width.0 / 2) / self.width.0;
+        let widest = self.maximum_line().0;
         let limit = i32::from(self.count) * 2;
         let n = nearest
             .max(2)
+            .max((t.0 + widest - 1) / widest)
             .min(limit)
             .min(t.0 / self.minimum_line.0)
             .max(1);

@@ -7,11 +7,11 @@ use super::{
 };
 use num_traits::ToPrimitive;
 
-// The tube check already ruled out a uniform shell. Once any part
-// holds two lines it cannot use the one-line annular shortcut either.
+// The tube check already ruled out a uniform shell. A variable annulus
+// must not be accepted again on the strength of its mean width.
 // Avoid a binary search of full-contour offsets on a noisy scan.
 pub(super) fn needs_local_widths(feature: &Region, settings: WallSettings) -> bool {
-    feature.holes.len() == 1 && feature.fits(Microns(2 * settings.minimum_line.0))
+    feature.holes.len() == 1 && feature.fits(settings.minimum_line)
 }
 
 // With rounded input a uniform strip can lose most of its last inset.
@@ -114,7 +114,12 @@ pub(super) fn tube(
     budget.work(&excess)?;
     budget.work(&missing)?;
     let error = excess.iter().chain(&missing).map(trace::area).sum::<f64>();
-    if error > p {
+    if error > p
+        || excess
+            .iter()
+            .chain(&missing)
+            .any(|r| r.fits(settings.minimum_feature))
+    {
         return Ok(false);
     }
     let pack = Pack::new(thickness, settings.lines(thickness), settings);

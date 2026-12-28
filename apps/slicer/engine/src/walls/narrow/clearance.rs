@@ -2,7 +2,20 @@
 
 use i_overlay::i_float::int::rect::IntRect;
 
-use super::{Budget, Extrusion, Path, Point, Region, WallError};
+use super::{Budget, ControlFlow, Extrusion, Path, Point, Progress, Region, WallError};
+
+pub(in crate::walls) struct Work<'a, F> {
+    pub progress: Progress,
+    pub budget: &'a mut Budget,
+    pub checkpoint: &'a mut F,
+}
+
+impl<F: AsyncFnMut(Progress) -> ControlFlow<()>> Work<'_, F> {
+    pub(super) async fn charge(&mut self, cost: usize) -> Result<(), WallError> {
+        self.budget.charge(cost)?;
+        self.budget.checkpoint(self.progress, self.checkpoint).await
+    }
+}
 
 // Compare segment distances only when two footprints' bounding boxes meet.
 fn bounds(points: &[Point], radius: i32) -> IntRect {
@@ -41,15 +54,16 @@ impl<'a> Clearance<'a> {
         self.accepted.push((feature, bead(stroke), stroke));
     }
 
-    pub(super) fn fits(
+    pub(super) async fn fits(
         &self,
         stroke: &Extrusion,
         owner: usize,
         feature: Point,
-        budget: &mut Budget,
+        work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
     ) -> Result<bool, WallError> {
         let footprint = bead(stroke);
-        budget.charge(self.islands.len() + self.accepted.len())?;
+        work.charge(self.islands.len() + self.accepted.len())
+            .await?;
         for (index, (rect, island)) in self.islands.iter().enumerate() {
             if !rect.is_intersect_border_include(&footprint) {
                 continue;
@@ -58,7 +72,7 @@ impl<'a> Clearance<'a> {
             // Only minimum-width runs are submitted for widening.
             let clearance = stroke.widths[0].0 + i32::from(index != owner);
             let rings = island.rings().skip(usize::from(owner == index));
-            if conflicts(&stroke.path, rings, clearance, budget)? {
+            if conflicts(&stroke.path, rings, clearance, work).await? {
                 return Ok(false);
             }
         }
@@ -68,7 +82,7 @@ impl<'a> Clearance<'a> {
             if feature == *source || !rect.is_intersect_border_include(&footprint) {
                 continue;
             }
-            if beads_touch(stroke, other, budget)? {
+            if beads_touch(stroke, other, work).await? {
                 return Ok(false);
             }
         }
@@ -76,13 +90,13 @@ impl<'a> Clearance<'a> {
     }
 }
 
-fn beads_touch(
+async fn beads_touch(
     stroke: &Extrusion,
     other: &Extrusion,
-    budget: &mut Budget,
+    work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
 ) -> Result<bool, WallError> {
     for (a, b, width) in stroke.segments() {
-        budget.charge(other.widths.len())?;
+        work.charge(other.widths.len()).await?;
         if other
             .segments()
             .any(|(c, d, w)| overlap(a, b, c, d, width.0 + w.0 + 1))
@@ -93,14 +107,14 @@ fn beads_touch(
     Ok(false)
 }
 
-fn conflicts<'a>(
+async fn conflicts<'a>(
     path: &Path,
     rings: impl Iterator<Item = &'a Vec<Point>>,
     clearance: i32,
-    budget: &mut Budget,
+    work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
 ) -> Result<bool, WallError> {
     for ring in rings {
-        if too_close(path, ring, clearance, budget)? {
+        if too_close(path, ring, clearance, work).await? {
             return Ok(true);
         }
     }
@@ -115,19 +129,14 @@ fn edges(points: &[Point], closed: bool) -> impl Iterator<Item = (Point, Point)>
     points.iter().copied().zip(ends.copied())
 }
 
-fn too_close(
+async fn too_close(
     path: &Path,
     points: &[Point],
     twice_distance: i32,
-    budget: &mut Budget,
+    work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
 ) -> Result<bool, WallError> {
-    let cost = path
-        .points()
-        .len()
-        .checked_mul(points.len())
-        .ok_or(WallError::Limit)?;
-    budget.charge(cost)?;
     for (a, b) in edges(path.points(), matches!(path, Path::Closed(_))) {
+        work.charge(points.len()).await?;
         for (c, d) in edges(points, true) {
             if overlap(a, b, c, d, twice_distance) {
                 return Ok(true);

@@ -1,6 +1,8 @@
 //! One local balance at each six-way junction, independent of the frame.
 
-use super::{Microns, Point, Region, ToPrimitive, WallSettings, layer, measure, plan, point};
+use super::{
+    Microns, Point, Region, ToPrimitive, WallLayer, WallSettings, layer, measure, plan, point,
+};
 
 fn xy(x: f64, y: f64) -> Point {
     point(x.round().to_i32().unwrap(), y.round().to_i32().unwrap())
@@ -57,6 +59,35 @@ fn inside(a: Point, b: Point, p: Point, r: f64) -> f64 {
     (projection + half).clamp(0., len) - (projection - half).clamp(0., len)
 }
 
+fn passes_at(walls: &WallLayer, p: Point) -> usize {
+    walls
+        .walls
+        .iter()
+        .filter(|line| {
+            line.segments()
+                .any(|(a, b, w)| inside(a, b, p, 0.5 * f64::from(w.0)) > 0.)
+        })
+        .count()
+}
+
+// A missing arm and an equally long duplicated arm balance in total.
+// Check each sector independently, including both edges of the strip.
+fn sectors(walls: &WallLayer, centre: Point) {
+    for arm in 0..6 {
+        let (s, c) = (f64::from(arm) * std::f64::consts::FRAC_PI_3).sin_cos();
+        for along in [650., 1000., 1800.] {
+            for across in [-250., 0., 250.] {
+                let p = xy(
+                    f64::from(centre.x.0) + along * c - across * s,
+                    f64::from(centre.y.0) + along * s + across * c,
+                );
+                let passes = passes_at(walls, p);
+                assert_eq!(passes, 1, "junction {centre:?} sector {arm} at {p:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn branches_share_material_at_every_six_way_junction() {
     let part = lattice(8);
@@ -78,6 +109,7 @@ fn branches_share_material_at_every_six_way_junction() {
                 f64::from(2 * i + j) * 6000.,
                 f64::from(j) * 6000. * 3f64.sqrt(),
             );
+            sectors(walls, p);
             let area = walls
                 .walls
                 .iter()

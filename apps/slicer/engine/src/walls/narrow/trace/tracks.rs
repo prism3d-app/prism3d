@@ -191,21 +191,25 @@ pub(super) fn stabilize(chain: &mut [Span], start: usize, end: usize, settings: 
     bends(chain, settings);
     // Re-use a count near the switch point only while the new thickness
     // still fits between that count's lower and upper bounds.
-    // XY ordering can reverse a taper as the part rotates. Start the
-    // hysteresis at its narrow end, without reversing the output path.
-    let descending = chain[0].width > chain[chain.len() - 1].width
-        && chain.windows(2).all(|w| w[0].width >= w[1].width);
-    if descending {
-        chain.reverse();
-    }
-    hold_count(chain, settings);
-    if descending {
-        chain.reverse();
-    }
+    // XY order reverses with rotation. A neck between two junctions
+    // can have a taper at both ends. Work outwards from its narrowest
+    // cross section rather than picking one of two similar shoulders.
+    let waist = chain
+        .iter()
+        .enumerate()
+        .min_by_key(|(_, s)| s.width)
+        .expect("a traced branch has at least one move")
+        .0;
+    let count = chain[waist].count;
+    hold_count(chain[..waist].iter_mut().rev(), count, settings);
+    hold_count(chain[waist..].iter_mut(), count, settings);
 }
 
-fn hold_count(chain: &mut [Span], settings: WallSettings) {
-    let mut previous = chain[0].count;
+fn hold_count<'a>(
+    chain: impl Iterator<Item = &'a mut Span>,
+    mut previous: u8,
+    settings: WallSettings,
+) {
     for span in chain {
         let n = i32::from(previous);
         if span.count != previous
@@ -305,6 +309,16 @@ fn normals(points: &[Point], half: f64) -> Vec<(f64, f64)> {
 
 fn position(packs: &[Pack], pass: u8, i: usize, closed: bool) -> f64 {
     let last = packs.len() - 1;
+    // End all lanes in the same cross-section: on the last move
+    // keep the offset constant so the butt ends are parallel.
+    if !closed && last > 2 {
+        if i == 1 {
+            return f64::from(packs[0].line(pass).1) / 2.;
+        }
+        if i == last {
+            return f64::from(packs[last].line(pass).1) / 2.;
+        }
+    }
     let before = if closed && i == 0 {
         last
     } else {
@@ -352,6 +366,7 @@ pub(super) fn place(
         out.push(Candidate {
             island,
             at: points[0],
+            connection: points[0],
             feature: points[0],
             stroke: Some(Extrusion {
                 role,
@@ -366,34 +381,4 @@ pub(super) fn place(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn held_counts_redistribute_the_actual_width_and_change_at_the_limit() {
-        let settings = WallSettings::try_new(Microns(400), Microns(420), 2).unwrap();
-        let p = Point {
-            x: Microns(0),
-            y: Microns(0),
-        };
-        let mut spans = [1000, 1051, 1119, 1121, 1049, 1019, 679, 680].map(|t| {
-            let width = Microns(t);
-            Span {
-                from: p,
-                to: p,
-                width,
-                opposing: true,
-                tip: false,
-                count: settings.lines(width),
-            }
-        });
-        hold_count(&mut spans, settings);
-        assert_eq!(spans.map(|s| s.count), [2, 2, 2, 3, 3, 2, 1, 2]);
-        for s in spans {
-            let pack = Pack::new(s.width, s.count, settings);
-            let widths = (0..s.count).map(|i| pack.line(i).0.0);
-            assert!(widths.clone().all(|w| (340..=679).contains(&w)));
-            assert_eq!(widths.sum::<i32>(), s.width.0);
-        }
-    }
-}
+mod tests;
