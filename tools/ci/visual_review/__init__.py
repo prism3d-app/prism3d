@@ -1,1 +1,1 @@
-"""Advisory review of RWX visual reports, separate from PR execution."""
+"""Advisory review of Actions visual reports, separate from PR execution."""

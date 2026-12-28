@@ -192,7 +192,7 @@ class Provider(unittest.TestCase):
         self.assertEqual(self.result().advice, Advice.CONSISTENT)
 
     def test_only_selected_public_evidence_and_two_inline_images_reach_the_fixed_endpoint(self) -> None:
-        with patch.dict(os.environ, GITHUB_TOKEN="fixture-writer", RWX_ACCESS_TOKEN="fixture-reader"):
+        with patch.dict(os.environ, GITHUB_TOKEN="fixture-writer"):
             patches = {CARD: PATCH, "unrelated.ts": "hidden"}
             images = IMAGES | {"other.png": b"unrelated"}
             result = judge.advise(PR, (COLOR,), patches, images)
@@ -209,7 +209,7 @@ class Provider(unittest.TestCase):
                 "authorization": "Bearer fixture-credential",
             },
         )
-        for token in (b"fixture-credential", b"fixture-writer", b"fixture-reader", b"fixture-runner", b"runner.token"):
+        for token in (b"fixture-credential", b"fixture-writer", b"fixture-runner", b"runner.token"):
             self.assertNotIn(token, data or b"")  # allow-text-assert: credentials must not reach the prompt
         body = json.loads(data or b"")
         self.assertEqual(body["model"], "claude-sonnet-5-6")

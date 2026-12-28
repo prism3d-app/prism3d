@@ -1,8 +1,7 @@
-"""Read bounded regular files from an RWX tar without extracting PR paths."""
+"""Verify visual reports against every capture in the Actions artifact."""
 
 import hashlib
 import json
-import tarfile
 from dataclasses import asdict, dataclass
 from itertools import product
 from pathlib import Path
@@ -19,35 +18,9 @@ MAX_JSON = 4 * 1024 * 1024  # A report that reaches MAX_CHANGES, each naming sev
 MAX_CHANGES = 4000  # 78 mapped targets x 2 profiles x 21 measurements today, with some headroom.
 
 
-def member(bundle: tarfile.TarFile, entry: tarfile.TarInfo) -> bytes:
-    limit = MAX_JSON if entry.name.endswith(".json") else MAX_ARCHIVE
-    if not entry.isreg() or not 0 < entry.size <= limit or entry.issparse():
-        raise ValueError
-    source = bundle.extractfile(entry)
-    if source is None:
-        raise ValueError
-    with source:
-        return source.read()
-
-
 def expected_files() -> set[str]:
     expected = {f"{side}/{s}/{p}.{ext}" for s, p in CAPTURES for side, ext in product(SIDES, ("png", "json"))}
     return expected | {"report.json"}
-
-
-def archive(path: Path) -> dict[str, bytes]:
-    expected = expected_files()
-    files = {}
-    with tarfile.open(path, "r:") as bundle:
-        for entry in bundle:
-            if entry.isdir():
-                continue
-            name = entry.name.removeprefix("./")
-            expected.remove(name)  # Reject unexpected files and duplicates.
-            files[name] = member(bundle, entry)
-    if expected:
-        raise ValueError
-    return files
 
 
 def elements(data: bytes) -> dict[str, Element]:
@@ -97,14 +70,8 @@ class Report:
     images: dict[str, bytes]
 
 
-def read_report(path: Path, base: str) -> Report:
-    """Cross-check even an empty report against every pair. Never trust descriptions."""
-    if path.stat().st_size > MAX_ARCHIVE:
-        raise ValueError
-    return from_files(archive(path), base)
-
-
 def from_files(files: dict[str, bytes], base: str) -> Report:
+    """Cross-check even an empty report against every pair. Never trust descriptions."""
     if any(len(data) > MAX_JSON for name, data in files.items() if name.endswith(".json")):
         raise ValueError("Oversized visual capture JSON")
     report = json.loads(files["report.json"])

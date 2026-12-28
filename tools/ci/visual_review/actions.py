@@ -7,10 +7,10 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile
 
+from tools.ci import REPOSITORY
 from tools.ci import actions_artifacts as artifacts
 from tools.ci.actions import emit
 from tools.ci.changes import visual_change
-from tools.ci.coverage.from_rwx import REPOSITORY
 from tools.ci.visual_review import comment, evidence, github, report
 from tools.ci.visual_review.rules import Note, Review
 from tools.process import ToolError, exit_status
@@ -26,9 +26,9 @@ def review(pr: github.Target, intended: dict[str, str]) -> Review:
         ancestry = github.request(f"compare/{base}...main?per_page=1&page=2")
         if ancestry["status"] not in ("ahead", "identical"):
             raise ValueError
-        patches = evidence.merge_files(pr, pr.merge, base)
+        patches = evidence.merge_files(pr, base)
         problem = Note.REPORT
-        artifact = artifacts.find(int(pr.run_id), f"visual-report-{pr.merge}")
+        artifact = artifacts.find(pr.run_id, f"visual-report-{pr.merge}")
         if not artifact:
             return Review(note=Note.REPORT if any(map(visual_change, patches)) else Note.SKIPPED)
         with TemporaryDirectory() as scratch:
@@ -65,7 +65,7 @@ def publish() -> None:
     run, attempt = int(os.environ["PR_RUN"]), int(os.environ["PR_ATTEMPT"])
     if not artifacts.current(merge, run, attempt):
         return
-    pr = github.Target(merge.number, merge.head, merge.merge, str(run))
+    pr = github.Target(merge.number, merge.head, merge.merge, run)
     entries = github.comments(pr.number)
     result = review(pr, comment.intended(entries))
     if artifacts.current(merge, run, attempt):

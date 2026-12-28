@@ -1,252 +1,142 @@
-import io
 import json
 import os
-import resource
-import tarfile
+import sys
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from tools.ci.coverage import codecov, pr_publish
-from tools.ci.coverage.from_rwx import DEFINITION, REPOSITORY, RWX_URL
-from tools.ci.visual_review import evidence, github
-from tools.ci.visual_review.github import MergeHead, Target
+from tools.ci import REPOSITORY, actions_artifacts
+from tools.ci.coverage import actions, codecov, pr_publish
+from tools.ci.tests.actions_artifacts_test import HEAD, MERGE, PR, PULL, RUN
+from tools.ci.visual_review import github
+from tools.ci.visual_review.github import MergeHead
 from tools.process import ToolError, output
 from tools.workflows import load, step
 
-BASE, MERGE, HEAD = "a" * 40, "b" * 40, "c" * 40
+BASE = "c" * 40
 TREE = "e" * 40
-PR = Target(17, HEAD, MERGE, "d" * 32)
-RECEIPT = {"id": 31, "run": PR.run_id, "unrelated": []}
+RECEIPT = {"id": 1001, "attempt": 1}
+TARGET = {"head": HEAD, "number": 17, "merge": MERGE, "base": BASE, "actions": RECEIPT}
 REPORT = b"TN:\nSF:apps/printers/web/src/new.ts\nDA:1,1\nLF:1\nLH:1\nend_of_record\n"
-RUN_OK = {"Result": "succeeded"}
-TASK_OK = RUN_OK | {"FinishedSubStatus": "executed"}
 
 
 class Publication(unittest.TestCase):
     def setUp(self) -> None:
         self.root = Path(self.enterContext(TemporaryDirectory()))
-        self.event_path = self.root / "event.json"
-        self.env = {
-            "GITHUB_REPOSITORY": REPOSITORY,
-            "GITHUB_REF": "refs/heads/main",
-            "GITHUB_EVENT_NAME": "status",
-            "GITHUB_EVENT_PATH": str(self.event_path),
-            "GITHUB_OUTPUT": str(self.root / "output"),
-            "RUNNER_TEMP": str(self.root),
-            "PR_NUMBER": str(PR.number),
-            "PR_HEAD": HEAD,
-            "PR_MERGE": MERGE,
-            "PR_BASE": BASE,
-            "RWX_RECEIPT": json.dumps(RECEIPT),
-            "RWX_ACCESS_TOKEN": "read-only",
-        }
-        self.pull: github.Document = {
-            "state": "open",
-            "head": {"sha": HEAD, "repo": {"full_name": "external/prism3d"}},
-            "base": {"ref": "main"},
-            "merge_commit_sha": MERGE,
-            "mergeable": True,
-        }
+        self.event = self.root / "event.json"
+        self.event.write_text(json.dumps({"workflow_run": RUN}))
+        self.output = self.root / "output"
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                GITHUB_REPOSITORY=REPOSITORY,
+                GITHUB_REF="refs/heads/main",
+                GITHUB_EVENT_NAME="workflow_run",
+                GITHUB_EVENT_PATH=str(self.event),
+                GITHUB_OUTPUT=str(self.output),
+                RUNNER_TEMP=str(self.root),
+            )
+        )
+        self.pull: github.Document = PULL | {"number": 17}
         self.commit: github.Document = {"sha": MERGE, "parents": [{"sha": BASE}, {"sha": HEAD}]}
         self.comparison: github.Document = {"merge_base_commit": {"sha": BASE}}
-        self.statuses = [
-            {
-                "id": 31,
-                "state": "success",
-                "context": "RWX: Prism3D",
-                "target_url": RWX_URL + PR.run_id,
-                "creator": {"login": "rwx-integration[bot]"},
-            }
+        self.runs: list[github.Document] = [RUN]
+        self.jobs = [{"name": "coverage", "conclusion": "success"}]
+        self.artifacts = [
+            {"name": f"tested-merge-{MERGE}", "expired": False},
+            {"name": f"pr-coverage-{MERGE}", "expired": False, "id": 99},
         ]
-        self.event = {
-            "id": 31,
-            "state": "success",
-            "context": "RWX: Prism3D",
-            "target_url": RWX_URL + PR.run_id,
-            "sha": HEAD,
-            "sender": {"login": "rwx-integration[bot]"},
-        }
-        self.event_path.write_text(json.dumps(self.event))
-        self.run_prs = {PR.run_id: PR.number}
-        self.tasks = dict.fromkeys(("selection", "coverage", "coverage-gate"), TASK_OK)
-        self.run_status = RUN_OK
-        self.merge_receipt = f"{MERGE} {BASE} {HEAD}\n"
-        self.selected = 'coverage-owners=["printers-web"]\n'
-        self.archive = [("printers-web.lcov", REPORT)]
-        self.targeted: list[str] = []
-        self.downloaded: list[str] = []
+        self.archive = {"printers-web.lcov": REPORT}
         self.baseline = self.enterContext(patch.object(codecov, "wait_for_baseline"))
-        self.enterContext(patch.object(github, "request", self.request))
-        self.enterContext(patch.object(github, "listing", return_value=self.statuses))
-        self.rwx_cli = self.enterContext(patch.object(evidence, "rwx", side_effect=self.rwx))
-        self.enterContext(patch.object(resource, "setrlimit"))
+        self.enterContext(patch.object(github, "send", self.read))
+        self.download = self.enterContext(patch.object(actions_artifacts, "download", side_effect=self.write_zip))
 
-    def request(self, path: str) -> github.Document:
-        return {
+    def read(self, path: str) -> github.Document | list[github.Document]:
+        responses: dict[str, github.Document | list[github.Document]] = {
             "pulls/17": self.pull,
+            f"commits/{HEAD}/pulls?per_page=100": [self.pull],
+            f"actions/workflows/ci.yml/runs?event=pull_request&head_sha={HEAD}&per_page=100": {
+                "workflow_runs": self.runs,
+                "total_count": len(self.runs),
+            },
+            "actions/runs/1001/jobs?per_page=100": {"jobs": self.jobs},
+            f"actions/runs/1001/artifacts?name=tested-merge-{MERGE}&per_page=100": {"artifacts": self.artifacts},
+            f"actions/runs/1001/artifacts?name=pr-coverage-{MERGE}&per_page=100": {"artifacts": self.artifacts},
             f"git/commits/{MERGE}": self.commit,
             f"compare/{BASE}...{HEAD}?per_page=1&page=2": self.comparison,
-        }[path]
+        }
+        return responses[path]
 
-    def rwx(self, *args: str) -> str:
-        match args:
-            case ("results", run_id, "--json"):
-                number = str(self.run_prs[run_id])
-                return json.dumps(
-                    {
-                        "RunID": run_id,
-                        "RepositorySlug": REPOSITORY,
-                        "DefinitionPath": DEFINITION,
-                        "Trigger": "github.pull_request",
-                        "CommitSha": HEAD,
-                        "TargetedTaskKeys": self.targeted,
-                        "Init": {"pr-number": number, "head-sha": HEAD, "merge-sha": f"refs/pull/{number}/merge"},
-                        "Status": self.run_status,
-                        "Tasks": [{"Key": k, "Status": v} for k, v in self.tasks.items()],
-                    }
-                )
-            case ("artifacts", "download", PR.run_id, "--task", "selection", key, "--output", destination):
-                self.downloaded.append(key)
-                Path(destination).write_text({"selection": self.selected, "merge": self.merge_receipt}[key])
-            case ("artifacts", "download", PR.run_id, "--task", "coverage", "owner-reports", "--output", destination):
-                self.downloaded.append("owner-reports")
-                with tarfile.open(destination, "w:gz") as archive:
-                    for name, contents in self.archive:
-                        info = tarfile.TarInfo(name)
-                        info.size = len(contents)
-                        archive.addfile(info, io.BytesIO(contents))
-            case _:
-                raise AssertionError(args)
-        return ""
+    def write_zip(self, artifact: github.Document, destination: Path, _limit: int) -> None:
+        self.assertEqual(artifact["id"], 99)
+        with ZipFile(destination, "w") as archive:
+            for name, data in self.archive.items():
+                archive.writestr(name, data)
 
-    def outputs(self) -> dict[str, str]:
-        path = Path(self.env["GITHUB_OUTPUT"])
-        return dict(line.split("=", 1) for line in path.read_text().splitlines()) if path.exists() else {}
-
-    def authorize_notification(self, target: str) -> dict[str, str]:
-        output_file = self.root / "notification-output"
-        output_file.unlink(missing_ok=True)
-        pr_publish.execute("notification-target", self.env | {"PR_TARGET": target, "GITHUB_OUTPUT": str(output_file)})
-        return dict(line.split("=", 1) for line in output_file.read_text().splitlines()) if output_file.exists() else {}
+    def execute(self, command: str, target: str = "") -> dict[str, str]:
+        self.output.unlink(missing_ok=True)
+        with patch.dict(os.environ, PR_TARGET=target), patch.object(sys, "argv", ["coverage.actions", command]):
+            actions.main()
+        return dict(line.split("=", 1) for line in self.output.read_text().splitlines()) if self.output.exists() else {}
 
     def test_only_verified_reports_for_the_tested_merge_reach_the_publisher(self) -> None:
-        pr_publish.execute("collect", self.env)
-        self.assertEqual(
-            self.outputs(),
-            {
-                "number": "17",
-                "head": HEAD,
-                "merge": MERGE,
-                "base": BASE,
-                "owners": '["printers-web"]',
-                "receipt": json.dumps(RECEIPT),
-            },
-        )
+        outputs = self.execute("collect")
+        self.assertEqual(json.loads(outputs.pop("target")), TARGET)
+        self.assertEqual(outputs, {"number": "17", "owners": '["printers-web"]'})
         (lcov,) = (self.root / "pr-coverage").iterdir()
-        self.assertEqual(lcov.read_bytes(), REPORT)
-        self.assertEqual(self.downloaded, ["merge", "selection", "owner-reports"])
+        self.assertEqual((lcov.name, lcov.read_bytes()), ("printers-web.lcov", REPORT))
         self.assertEqual(self.baseline.call_args.args[1:3], (BASE, REPOSITORY))
         self.assertIn("printers-web", self.baseline.call_args.args[3])
         self.assertIn("host-web", self.baseline.call_args.args[3])
 
     def test_a_lightweight_run_with_no_selected_coverage_skips_publication(self) -> None:
-        self.selected = "coverage-owners=[]\n"
-        self.tasks = {"selection": TASK_OK}
-        pr_publish.execute("collect", self.env)
-        self.assertEqual(self.outputs(), {})
-        self.assertEqual(self.downloaded, ["merge", "selection"])
+        self.jobs[0]["conclusion"] = "skipped"
+        self.assertEqual(self.execute("collect"), {})
+        self.download.assert_not_called()
         self.baseline.assert_not_called()
 
     def test_manual_dispatch_can_republish_the_current_completed_run(self) -> None:
-        self.event_path.write_text(json.dumps({"inputs": {"pr_number": "17"}}))
-        pr_publish.execute("collect", self.env | {"GITHUB_EVENT_NAME": "workflow_dispatch"})
-        self.assertEqual(self.outputs()["merge"], MERGE)
+        self.event.write_text(json.dumps({"inputs": {"pr_number": "17"}}))
+        with patch.dict(os.environ, GITHUB_EVENT_NAME="workflow_dispatch"):
+            self.assertEqual(json.loads(self.execute("collect")["target"]), TARGET)
 
-    def test_empty_selection_cannot_hide_coverage_tasks(self) -> None:
-        self.selected = "coverage-owners=[]\n"
-        with self.assertRaises(pr_publish.CoverageEvidenceError):
-            pr_publish.execute("collect", self.env)
-        self.assertEqual(self.downloaded, ["merge", "selection"])
-        self.assertEqual(self.outputs(), {})
+    def test_missing_duplicate_or_failed_coverage_jobs_are_not_valid_evidence(self) -> None:
+        for jobs in ([], self.jobs * 2, [{"name": "coverage", "conclusion": "failure"}]):
+            with self.subTest(jobs=jobs), self.assertRaises(ToolError):
+                self.jobs = jobs
+                self.execute("collect")
+        self.download.assert_not_called()
+        self.assertFalse(self.output.exists())
 
-    def test_missing_or_cached_coverage_tasks_are_not_valid_evidence(self) -> None:
-        for tasks in (
-            {"selection": TASK_OK, "coverage": TASK_OK},
-            self.tasks | {"coverage": {"Result": "succeeded", "FinishedSubStatus": "cache-hit"}},
-            self.tasks | {"coverage-gate": {"Result": "failed", "FinishedSubStatus": "executed"}},
-        ):
-            with self.subTest(tasks=tasks), self.assertRaisesRegex(ToolError, "coverage evidence"):
-                self.tasks = tasks
-                pr_publish.execute("collect", self.env)
-        self.assertNotIn("owner-reports", self.downloaded)
-        self.assertEqual(self.outputs(), {})
-
-    def test_failed_and_cancelled_runs_cannot_publish(self) -> None:
-        self.event_path.write_text(json.dumps({"inputs": {"pr_number": "17"}}))
-        manual = self.env | {"GITHUB_EVENT_NAME": "workflow_dispatch"}
-        for status in ("failed", "cancelled"):
-            with self.subTest(status=status):
-                self.run_status = {"Result": status}
-                pr_publish.execute("collect", manual)
-        self.assertEqual(self.downloaded, [])
-        self.assertEqual(self.outputs(), {})
-
-    def test_pending_latest_run_does_not_fall_back(self) -> None:
-        terminal = self.statuses[0]
-        self.statuses[:] = [terminal | {"state": "pending"}, terminal]
-        pr_publish.execute("collect", self.env)
-        self.assertEqual(self.downloaded, [])
-        self.assertEqual(self.outputs(), {})
-
-    def test_targeted_latest_run_is_not_publishable(self) -> None:
-        self.targeted = ["coverage"]
-        with self.assertRaises(ValueError):
-            pr_publish.execute("collect", self.env)
-        self.assertEqual(self.downloaded, [])
-        self.assertEqual(self.outputs(), {})
-
-    def test_rwx_read_failure_after_discovery_is_not_a_successful_skip(self) -> None:
-        self.rwx_cli.side_effect = [self.rwx("results", PR.run_id, "--json"), ValueError]
-        with self.assertRaises(ToolError):
-            pr_publish.execute("collect", self.env)
-        self.assertEqual(self.downloaded, [])
-        self.assertEqual(self.outputs(), {})
-
-    def test_non_success_and_unrelated_statuses_never_read_rwx(self) -> None:
+    def test_failed_cancelled_or_superseded_runs_cannot_publish(self) -> None:
         for change in (
-            {"state": "pending"},
-            {"state": "failure"},
-            {"state": "error"},
-            {"context": "RWX: Prism3D Main coverage"},
-            {"sender": {"login": "other-bot"}},
+            {"conclusion": "failure"},
+            {"conclusion": "cancelled"},
+            {"id": 1002, "status": "in_progress"},
+            {"id": 1002},
+            {"run_attempt": 2},
         ):
             with self.subTest(change=change):
-                self.event_path.write_text(json.dumps(self.event | change))
-                pr_publish.execute("collect", self.env)
-        self.rwx_cli.assert_not_called()
-        self.assertEqual(self.outputs(), {})
+                self.runs = [RUN | change]
+                self.assertEqual(self.execute("collect"), {})
+        self.download.assert_not_called()
 
-    def test_a_lookalike_run_url_cannot_be_read(self) -> None:
-        self.event_path.write_text(json.dumps(self.event | {"target_url": "https://example.org/" + PR.run_id}))
-        with self.assertRaises(ValueError):
-            pr_publish.execute("collect", self.env)
-        self.rwx_cli.assert_not_called()
+    def test_a_newer_run_for_another_fork_on_the_same_head_does_not_hide_this_run(self) -> None:
+        self.runs.append(RUN | {"id": 1002, "head_repository": {"full_name": "other/prism3d"}})
+        collected = self.execute("collect")["target"]
+        self.assertEqual(json.loads(collected), TARGET)
+        with patch.object(pr_publish, "index_merge", return_value=(TREE, TREE)):
+            prepared = self.execute("prepare", collected)["target"]
+        self.assertEqual(self.execute("notify", prepared), {"commit": HEAD})
 
-    def test_success_event_does_not_adopt_a_newer_run_on_the_same_pr(self) -> None:
-        newer = "f" * 32
-        self.run_prs[newer] = PR.number
-        self.statuses.insert(0, self.statuses[0] | {"id": 32, "target_url": RWX_URL + newer})
-        pr_publish.execute("collect", self.env)
-        self.assertEqual(self.outputs(), {})
-        self.assertEqual(self.downloaded, [])
-
-    def test_success_event_for_an_old_head_skips_the_updated_pr(self) -> None:
-        self.pull["head"]["sha"] = "0" * 40
-        pr_publish.execute("collect", self.env)
-        self.assertEqual(self.outputs(), {})
-        self.assertEqual(self.downloaded, [])
+    def test_success_event_for_an_old_head_or_old_merge_cannot_publish(self) -> None:
+        with patch.dict(self.pull, head=self.pull["head"] | {"sha": "0" * 40}):
+            self.assertEqual(self.execute("collect"), {})
+        self.artifacts[0]["name"] = f"tested-merge-{'0' * 40}"
+        self.assertEqual(self.execute("collect"), {})
+        self.download.assert_not_called()
 
     def test_success_event_waits_briefly_for_unknown_mergeability(self) -> None:
         self.pull["mergeable"] = None
@@ -254,75 +144,61 @@ class Publication(unittest.TestCase):
         def ready(_: int) -> None:
             self.pull["mergeable"] = True
 
-        with patch("tools.ci.visual_review.github.sleep", side_effect=ready) as delay:
-            pr_publish.execute("collect", self.env)
+        with patch.object(github, "sleep", side_effect=ready) as delay:
+            self.assertEqual(json.loads(self.execute("collect")["target"]), TARGET)
         delay.assert_called_once_with(2)
-        self.assertEqual(self.outputs()["merge"], MERGE)
 
     def test_unsettled_mergeability_blocks_publication_after_bounded_retries(self) -> None:
         self.pull["mergeable"] = None
-        with (
-            patch("tools.ci.visual_review.github.sleep") as delay,
-            self.assertRaisesRegex(ToolError, "has not computed mergeability"),
-        ):
-            pr_publish.execute("collect", self.env)
+        with patch.object(github, "sleep") as delay, self.assertRaises(ToolError):
+            self.execute("collect")
         self.assertEqual(delay.call_count, 3)
-        self.assertEqual(self.downloaded, [])
-        self.assertEqual(self.outputs(), {})
-
-    def test_newer_status_from_another_pr_on_the_same_head_does_not_hide_the_notified_run(self) -> None:
-        newer = "f" * 32
-        self.run_prs[newer] = 18
-        self.statuses.insert(0, self.statuses[0] | {"id": 32, "target_url": RWX_URL + newer})
-        pr_publish.execute("collect", self.env)
-        outputs = self.outputs()
-        self.assertEqual(outputs["number"], "17")
-        self.assertEqual(json.loads(outputs["receipt"]), RECEIPT | {"unrelated": [newer]})
-        with patch.object(pr_publish, "index_merge", return_value=(TREE, TREE)):
-            pr_publish.execute("prepare", self.env | {"RWX_RECEIPT": outputs["receipt"]})
-        self.assertEqual(self.authorize_notification(self.outputs()["target"]), {"commit": HEAD})
-
-    def test_same_head_with_a_new_test_merge_cannot_use_old_reports(self) -> None:
-        self.merge_receipt = f"{'0' * 40} {BASE} {HEAD}"
-        pr_publish.execute("collect", self.env)
-        self.assertEqual(self.downloaded, ["merge"])
-        self.assertEqual(self.outputs(), {})
+        self.download.assert_not_called()
+        self.assertFalse(self.output.exists())
 
     def test_report_inputs_reject_a_wrong_parent_or_forged_owner_file(self) -> None:
-        parents = self.commit["parents"]
-        self.commit["parents"] = [{"sha": HEAD}, {"sha": BASE}]
-        with self.assertRaisesRegex(ToolError, "coverage evidence"):
-            pr_publish.execute("collect", self.env)
-        self.commit["parents"] = parents
-        self.archive = [("../printers-web.lcov", REPORT)]
-        with self.assertRaisesRegex(ToolError, "coverage evidence"):
-            pr_publish.execute("collect", self.env)
+        with patch.dict(self.commit, parents=[{"sha": HEAD}, {"sha": BASE}]), self.assertRaises(ToolError):
+            self.execute("collect")
+        self.download.assert_not_called()
+        self.archive = {"../printers-web.lcov": REPORT}
+        with self.assertRaises(ToolError):
+            self.execute("collect")
         self.assertFalse((self.root / "printers-web.lcov").exists())
-        self.assertEqual(self.outputs(), {})
+        self.assertFalse(self.output.exists())
 
-    def test_a_missing_report_cannot_trigger_publication(self) -> None:
-        self.archive = []
-        with self.assertRaisesRegex(ToolError, "coverage evidence"):
-            pr_publish.execute("collect", self.env)
-        self.assertEqual(self.outputs(), {})
+    def test_a_missing_or_empty_report_cannot_trigger_publication(self) -> None:
+        self.artifacts[1]["expired"] = True
+        self.assertEqual(self.execute("collect"), {})
+        self.artifacts[1]["expired"] = False
+        self.archive.clear()
+        with self.assertRaises(ToolError):
+            self.execute("collect")
+        self.assertFalse(self.output.exists())
+        self.baseline.assert_not_called()
+
+    def test_bad_lcov_is_not_logged_or_published(self) -> None:
+        self.archive["printers-web.lcov"] = b"untrusted input"
+        with self.assertRaises(ToolError) as failure:
+            self.execute("collect")
+        self.assertNotIn("untrusted input", str(failure.exception))  # allow-text-assert: keep PR data out of logs
+        self.assertFalse(self.output.exists())
         self.baseline.assert_not_called()
 
     def test_a_partial_report_cannot_publish_without_the_exact_base(self) -> None:
         self.baseline.side_effect = ToolError("no baseline for the exact first parent")
-        with self.assertRaisesRegex(ToolError, "exact first parent"):
-            pr_publish.execute("collect", self.env)
-        self.assertEqual(self.outputs(), {})
+        with self.assertRaises(ToolError) as failure:
+            self.execute("collect")
+        self.assertIs(failure.exception, self.baseline.side_effect)
+        self.assertFalse(self.output.exists())
 
     def test_no_upload_or_notification_if_the_open_pr_changed(self) -> None:
         with patch.object(pr_publish, "index_merge", return_value=(TREE, TREE)) as index:
             self.pull["merge_commit_sha"] = "0" * 40
-            pr_publish.execute("prepare", self.env)
+            self.assertEqual(self.execute("prepare", json.dumps(TARGET)), {})
             index.assert_not_called()
-            self.assertEqual(self.outputs(), {})
             self.pull["merge_commit_sha"] = MERGE
-            pr_publish.execute("prepare", self.env)
-            index.assert_called_once_with(MergeHead(17, HEAD, MERGE), self.root / "pr-coverage-tree", self.env)
-        upload_target = self.outputs()["target"]
+            upload_target = self.execute("prepare", json.dumps(TARGET))["target"]
+            index.assert_called_once_with(PR, self.root / "pr-coverage-tree", os.environ)
         self.assertEqual(
             json.loads(upload_target),
             {
@@ -333,52 +209,66 @@ class Publication(unittest.TestCase):
                 "number": "17",
                 "branch": "pr17:main",
                 "network": str(self.root / "pr-coverage-tree"),
-                "rwx": RECEIPT,
+                "actions": RECEIPT,
             },
         )
-        self.assertEqual(self.authorize_notification(upload_target), {"commit": HEAD})
+        self.assertEqual(self.execute("notify", upload_target), {"commit": HEAD})
         self.pull["merge_commit_sha"] = "0" * 40
-        self.assertEqual(self.authorize_notification(upload_target), {})
+        self.assertEqual(self.execute("notify", upload_target), {})
         self.pull["merge_commit_sha"] = MERGE
         self.pull["state"] = "closed"
-        self.assertEqual(self.authorize_notification(upload_target), {})
+        self.assertEqual(self.execute("notify", upload_target), {})
 
-    def test_new_rwx_status_for_the_same_merge_blocks_upload_and_notification(self) -> None:
+    def test_new_attempt_for_the_same_merge_blocks_upload_and_notification(self) -> None:
         with patch.object(pr_publish, "index_merge", return_value=(TREE, TREE)) as index:
-            pr_publish.execute("prepare", self.env)
-            upload_target = self.outputs()["target"]
-            Path(self.env["GITHUB_OUTPUT"]).unlink()
-            self.statuses.insert(0, self.statuses[0] | {"id": 32})
-            pr_publish.execute("prepare", self.env)
+            upload_target = self.execute("prepare", json.dumps(TARGET))["target"]
+            self.runs = [RUN | {"run_attempt": 2}]
+            self.assertEqual(self.execute("prepare", json.dumps(TARGET)), {})
             index.assert_called_once()
-        self.assertEqual(self.outputs(), {})
-        self.assertEqual(self.authorize_notification(upload_target), {})
+        self.assertEqual(self.execute("notify", upload_target), {})
 
     def test_different_trees_or_merge_bases_can_only_publish_a_merge_report(self) -> None:
         for tree, merge_base in (("f" * 40, BASE), (TREE, "0" * 40)):
             with self.subTest(tree=tree, merge_base=merge_base):
                 self.comparison["merge_base_commit"] = {"sha": merge_base}
                 with patch.object(pr_publish, "index_merge", return_value=(TREE, tree)):
-                    pr_publish.execute("prepare", self.env)
-                upload_target = self.outputs()["target"]
+                    upload_target = self.execute("prepare", json.dumps(TARGET))["target"]
                 target = json.loads(upload_target)
                 self.assertEqual((target["commit"], target["head"], target["base"]), (MERGE, HEAD, BASE))
-                self.assertEqual(self.authorize_notification(upload_target), {"commit": MERGE})
+                self.assertEqual(self.execute("notify", upload_target), {"commit": MERGE})
 
     def test_notification_rejects_a_commit_outside_the_verified_pair(self) -> None:
-        target = json.dumps({"number": "17", "head": HEAD, "merge": MERGE, "commit": BASE})
-        with self.assertRaises(ValueError):
-            self.authorize_notification(target)
-        self.assertFalse((self.root / "notification-output").exists())
+        with self.assertRaises(ToolError):
+            self.execute("notify", json.dumps(TARGET | {"commit": BASE}))
+        self.assertFalse(self.output.exists())
 
     def test_untrusted_workflow_cannot_collect_or_prepare(self) -> None:
-        for command in ("collect", "prepare", "notification-target"):
-            with self.assertRaisesRegex(ToolError, "trusted main"):
-                pr_publish.execute(command, self.env | {"GITHUB_REF": "refs/pull/17/merge"})
-        self.assertEqual(self.downloaded, [])
+        with patch.object(actions, "dispatch") as dispatch:
+            for change in ({"GITHUB_REF": "refs/pull/17/merge"}, {"GITHUB_REPOSITORY": "fork/prism3d"}):
+                for command in ("collect", "prepare", "notify"):
+                    with patch.dict(os.environ, change), self.assertRaises(ToolError):
+                        self.execute(command)
+            dispatch.assert_not_called()
+        self.download.assert_not_called()
 
 
 class TreeIndex(unittest.TestCase):
+    def test_git_never_receives_the_publisher_or_oidc_credentials(self) -> None:
+        env = {
+            "GITHUB_TOKEN": "writer",
+            "ACTIONS_ID_TOKEN_REQUEST_URL": "https://runner",
+            "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "identity",
+            "PATH": "/bin",
+        }
+        with (
+            TemporaryDirectory() as root,
+            patch.object(pr_publish, "run") as git,
+            patch.object(pr_publish, "output", side_effect=[MERGE, f"{TREE} {TREE}"]) as read,
+        ):
+            pr_publish.index_merge(PR, Path(root) / "index", env)
+            for call in git.call_args_list + read.call_args_list:
+                self.assertEqual(call.kwargs["env"], {"PATH": "/bin"})
+
     def test_file_network_includes_new_files_without_writing_pr_files(self) -> None:
         root = Path(self.enterContext(TemporaryDirectory()))
         source = root / "source"

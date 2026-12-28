@@ -1,9 +1,6 @@
-"""Enforce coverage on RWX's tested merge. Only untouched owners can borrow Main's measurements."""
+"""Enforce LCOV thresholds on the tested merge. Only untouched owners can borrow Main's measurements."""
 
-import hashlib
-import os
 import re
-import sys
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
@@ -20,10 +17,10 @@ from tools.ci.coverage.file_floors import (
     report_file_coverage,
 )
 from tools.ci.coverage.owners import Owner, owners_at, read_owners, select
-from tools.ci.coverage.reports import entries, validated
+from tools.ci.coverage.reports import validated
 from tools.ci.coverage.web_lcov import parse_lcov
 from tools.ci.pr_merge import MergeComparison, tested_merge
-from tools.process import ToolError, exit_status, output
+from tools.process import ToolError, output
 
 Lines = dict[int, bool]
 
@@ -89,25 +86,6 @@ def file_reports(files: Mapping[str, Lines]) -> list[FileReport]:
     return [FileReport(path, Totals(sum(lines.values()), len(lines))) for path, lines in files.items()]
 
 
-def baseline(root: Path, sha: str, ignore: Sequence[str]) -> list[FileReport]:
-    """Verify the complete Main artifact against the merge, never against a moving branch tip."""
-    entries(root, {"commit", "checksums", "reports"})
-    for name in ("commit", "checksums"):
-        if not (root / name).is_file() or (root / name).is_symlink():
-            raise ToolError(f"Invalid Main coverage {name} for {sha}")
-    commit = (root / "commit").read_bytes()
-    if commit != f"{sha}\n".encode():
-        raise ToolError(f"Expected Main coverage for first parent {sha}")
-    reports = validated(root / "reports", list(owners_at(sha).values()))
-    # Derive paths from the validated owner set, never follow filenames supplied by the artifact.
-    contents = {"commit": commit, **{f"reports/{owner.flag}.lcov": text.encode() for owner, text in reports.items()}}
-    expected = "".join(f"{hashlib.sha256(data).hexdigest()}  {path}\n" for path, data in sorted(contents.items()))
-    if (root / "checksums").read_bytes() != expected.encode():
-        raise ToolError(f"Inconsistent Main coverage checksums for {sha}")
-    print(f"Verified RWX Main coverage for {sha}: {len(reports)} owners")
-    return file_reports(measurements(reports, ignore))
-
-
 def carryforward(base: Sequence[FileReport], omitted: Sequence[Owner]) -> list[FileReport]:
     carried = []
     for owner in omitted:
@@ -118,7 +96,7 @@ def carryforward(base: Sequence[FileReport], omitted: Sequence[Owner]) -> list[F
     return carried
 
 
-def evaluate(env: Mapping[str, str], *, load_baseline: Callable[[str], Path] | None = None) -> None:
+def evaluate(env: Mapping[str, str], *, load_baseline: Callable[[str], Path]) -> None:
     merge = tested_merge(env)
     configured = read_owners()
     selected = select(env["COVERAGE_OWNERS"], configured)
@@ -130,19 +108,10 @@ def evaluate(env: Mapping[str, str], *, load_baseline: Callable[[str], Path] | N
     head = file_reports(files)
     base: Sequence[FileReport] = ()
     if omitted or needs_baseline(changes, head):
-        if load_baseline is not None:
-            reports = validated(load_baseline(merge.base_sha), list(owners_at(merge.base_sha).values()))
-            base = file_reports(measurements(reports, settings.ignore))
-        elif not env.get("BASELINE_DIR"):
-            raise ToolError(f"Missing RWX Main coverage artifact for {merge.base_sha}")
-        else:
-            base = baseline(Path(env["BASELINE_DIR"]), merge.base_sha, settings.ignore)
+        reports = validated(load_baseline(merge.base_sha), list(owners_at(merge.base_sha).values()))
+        base = file_reports(measurements(reports, settings.ignore))
     report_file_coverage(file_coverage(changes, head, base), len(changes))
     patch_coverage(merge, changes, files, settings.patch_target)
     totals = total(head + carryforward(base, omitted))
     print(f"Coverage project: {totals.hits}/{totals.lines} lines, required {settings.project_target}")
     codecov.require_project(totals, settings.project_target)
-
-
-if __name__ == "__main__":
-    sys.exit(exit_status(lambda: evaluate(os.environ)))

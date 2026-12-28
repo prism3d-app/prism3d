@@ -1,18 +1,16 @@
 import base64
 import json
 import os
-import tarfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from zipfile import ZipFile
+from zipfile import ZipFile, ZipInfo
 
 from tools.ci import actions_artifacts
 from tools.ci.visual_review import actions, anthropic, evidence, github, https
 from tools.ci.visual_review.github import Document, Target
-from tools.ci.visual_review.report import CAPTURES, MAX_JSON, read_report
+from tools.ci.visual_review.report import CAPTURES, MAX_JSON
 from tools.ci.visual_review.rules import Advice, Note, Reason, Review, Skip, Verdict
 from tools.ci.visual_review.tests.rules_test import CARD, COLOR, NEW, OLD
 from tools.design.figma_tokens import to_text
@@ -21,31 +19,13 @@ from tools.e2e.visual_report import write_report
 
 BASE = "a" * 40
 MERGE = "b" * 40
-PR = Target(17, "c" * 40, MERGE, "d" * 32)
+PR = Target(17, "c" * 40, MERGE, 123)
 CONFIG = {
     "VISUAL_REVIEW_PROVIDER": "anthropic",
     "VISUAL_REVIEW_FEDERATION_RULE": "fdrl_fixture",
     "VISUAL_REVIEW_ORGANIZATION": "00000000-0000-0000-0000-000000000000",
 }
 TOKEN_PATH = "shared/web/figma-tokens.json"
-SUCCESS = {"Result": "succeeded", "FinishedSubStatus": "executed"}
-
-
-class ReaderCredentials(unittest.TestCase):
-    def test_rwx_receives_only_its_read_token_and_not_the_github_writer(self) -> None:
-        root = Path(self.enterContext(TemporaryDirectory()))
-        tool = root / "rwx"
-        tool.write_text(
-            '#!/bin/sh\n[ "$RWX_ACCESS_TOKEN" = reader ] || exit 1\n'
-            'withheld="$GITHUB_TOKEN$ACTIONS_ID_TOKEN_REQUEST_TOKEN$ACTIONS_ID_TOKEN_REQUEST_URL"\n'
-            'if [ -z "$withheld" ] && [ "$#" = 3 ]; then echo true; else echo false; fi\n'
-        )
-        tool.chmod(0o755)
-        runner = {"ACTIONS_ID_TOKEN_REQUEST_TOKEN": "identity", "ACTIONS_ID_TOKEN_REQUEST_URL": "https://runner"}
-        with patch.dict(os.environ, runner, PATH=str(root), RWX_ACCESS_TOKEN="reader", GITHUB_TOKEN="writer"):
-            self.assertIs(json.loads(evidence.rwx("results", PR.run_id, "--json")), True)
-        with patch.dict(os.environ, PATH=str(root), RWX_ACCESS_TOKEN=""), self.assertRaises(ValueError):
-            evidence.rwx("results", PR.run_id, "--json")
 
 
 class Evidence(unittest.TestCase):
@@ -54,20 +34,12 @@ class Evidence(unittest.TestCase):
         self.root = Path(self.enterContext(TemporaryDirectory()))
         self.report = self.root / "report"
         self.paper = self.root / "after/fleet/desktop-light"
-        self.run_info: Document = {
-            "RunID": PR.run_id,
-            "RepositorySlug": "prism3d-app/prism3d",
-            "DefinitionPath": ".rwx/benchmark.yml",
-            "Trigger": "github.pull_request",
-            "CommitSha": PR.head,
-            "Init": {"pr-number": "17", "head-sha": PR.head, "merge-sha": "refs/pull/17/merge"},
-            "Tasks": [{"Key": key, "Status": SUCCESS} for key in ("selection", "visual-report")],
-        }
-        self.artifacts = {"merge": f"{MERGE} {BASE} {PR.head}", "selection": "checks=[]\nvisual=true\n"}
         self.files = [{"filename": CARD}]
         self.parents = [BASE, PR.head]
         self.enterContext(patch.object(github, "request", self.read))
-        self.enterContext(patch.object(evidence, "rwx", self.cli))
+        self.find = self.enterContext(patch.object(actions_artifacts, "find", return_value={"id": 456}))
+        self.enterContext(patch.object(actions_artifacts, "download", self.download))
+        self.extra = ""
         for screen in SCREENS:
             for profile in ("desktop-light", "phone-dark"):
                 for side in ("before", "after"):
@@ -99,45 +71,33 @@ class Evidence(unittest.TestCase):
         data = to_text(exports[path]).encode()
         return {"encoding": "base64", "size": len(data), "content": base64.b64encode(data).decode()}
 
-    def cli(self, *args: str) -> str:
-        match args:
-            case ("results", PR.run_id, "--json"):
-                return json.dumps(self.run_info)
-            case ("artifacts", "download", PR.run_id, "--task", "selection", key, "--output", path):
-                Path(path).write_text(self.artifacts[key])
-            case ("artifacts", "download", PR.run_id, "--task", "visual-report", "visual-report", "--output", path):
-                with tarfile.open(path, "w") as archive:
-                    archive.add(self.report, arcname=".")
-            case _:
-                raise AssertionError(args)
-        return ""
+    def download(self, _: Document, destination: Path, _limit: int) -> None:
+        with ZipFile(destination, "w") as archive:
+            for path in self.report.rglob("*"):
+                name = path.relative_to(self.report).as_posix()
+                if path.is_symlink():
+                    link = ZipInfo(name)
+                    link.external_attr = path.lstat().st_mode << 16
+                    archive.writestr(link, str(path.readlink()))
+                elif path.is_file():
+                    archive.write(path, name)
+            if self.extra:
+                archive.writestr(self.extra, b"extra")
 
     def test_exact_merge_token_diff_beats_changed_source(self) -> None:
         self.files.append({"filename": TOKEN_PATH})
-        (change,) = evidence.review(PR, {}).findings
+        (change,) = actions.review(PR, {}).findings
         self.assertEqual((change.change, change.reason), (COLOR, Reason.FIGMA))
 
     def test_actions_reviews_a_bounded_zip_for_the_current_merge_and_distinguishes_a_missing_render(self) -> None:
-        pr = replace(PR, run_id="123")
-
-        def download(_: Document, destination: Path, _limit: int) -> None:
-            with ZipFile(destination, "w") as archive:
-                for path in self.report.rglob("*"):
-                    if path.is_file():
-                        archive.write(path, path.relative_to(self.report))
-
-        with (
-            patch.object(actions_artifacts, "find", return_value={"id": 123}) as find,
-            patch.object(actions_artifacts, "download", side_effect=download),
-        ):
-            self.assertEqual(actions.review(pr, {}).findings[0].reason, Reason.CODE)
-            find.assert_called_once_with(123, f"visual-report-{MERGE}")
-            find.return_value = None
-            self.assertEqual(actions.review(pr, {}).note, Note.REPORT)
-            self.files.clear()
-            self.assertEqual(actions.review(pr, {}).note, Note.SKIPPED)
-            self.parents.reverse()
-            self.assertEqual(actions.review(pr, {}).note, Note.MERGE)
+        self.assertEqual(actions.review(PR, {}).findings[0].reason, Reason.CODE)
+        self.find.assert_called_once_with(123, f"visual-report-{MERGE}")
+        self.find.return_value = None
+        self.assertEqual(actions.review(PR, {}).note, Note.REPORT)
+        self.files.clear()
+        self.assertEqual(actions.review(PR, {}).note, Note.SKIPPED)
+        self.parents.reverse()
+        self.assertEqual(actions.review(PR, {}).note, Note.MERGE)
 
     def test_a_change_to_every_measurement_on_every_screen_still_fits_the_reader(self) -> None:
         sources = [CARD, *(f"apps/printers/web/src/elements/card/a-long-source-name-{i}.css" for i in range(4))]
@@ -147,7 +107,7 @@ class Evidence(unittest.TestCase):
                 path = self.root / side / screen / f"{profile}.json"
                 path.write_text(json.dumps({f"mapped-element-{i}": row for i in range(8)}))
         self.render()
-        self.assertEqual(len(evidence.review(PR, {}).findings), len(CAPTURES) * 8 * 21)
+        self.assertEqual(len(actions.review(PR, {}).findings), len(CAPTURES) * 8 * 21)
 
     def test_verified_code_changes_receive_advice_but_the_provider_cannot_erase_an_unexplained_failure(self) -> None:
         self.files[0]["patch"] = "@@ -1 +1 @@\n-.card {display:grid}\n+.card {display:flex}"
@@ -164,15 +124,15 @@ class Evidence(unittest.TestCase):
         row = {"id": COLOR.key, "advice": "side_effect", "summary": "Unexpected color change."}
         block = {"type": "text", "text": json.dumps({"results": [row]})}
         post.return_value = json.dumps({"stop_reason": "end_turn", "content": [block]}).encode()
-        reviewed = evidence.review(PR, {})
+        reviewed = actions.review(PR, {})
         self.assertEqual(reviewed.verdict, Verdict.FAIL)
         self.assertEqual(reviewed.findings[0].assessment.advice, Advice.SIDE_EFFECT)
         post.side_effect = TimeoutError
-        failed = evidence.review(PR, {})
+        failed = actions.review(PR, {})
         self.assertEqual(failed.verdict, Verdict.NEUTRAL)
         self.assertEqual(failed.findings[0].assessment.skip, Skip.PROVIDER)
         self.files.clear()
-        self.assertEqual(evidence.review(PR, {}).verdict, Verdict.FAIL)
+        self.assertEqual(actions.review(PR, {}).verdict, Verdict.FAIL)
 
     def test_noncanonical_size_groups_are_not_silently_rewritten(self) -> None:
         for group, entry in (("space", "16"), ("radius", "pill")):
@@ -187,75 +147,54 @@ class Evidence(unittest.TestCase):
         self.record(self.paper, COLOR.before)
         self.paper.with_suffix(".png").write_bytes(b"first")
         self.render()
-        (item,) = evidence.review(PR, {}).findings
+        (item,) = actions.review(PR, {}).findings
         self.assertEqual((item.change.name, item.reason), ("image", Reason.CODE))
         self.files.clear()
         intent = {item.change.key: "writer"}
-        self.assertEqual(evidence.review(PR, intent).verdict, Verdict.NEUTRAL)
+        self.assertEqual(actions.review(PR, intent).verdict, Verdict.NEUTRAL)
         self.paper.with_suffix(".png").write_bytes(b"second")
         self.render()
-        self.assertEqual(evidence.review(PR, intent).verdict, Verdict.FAIL)
-
-    def test_only_an_explicit_skip_without_web_edits_counts_as_no_render(self) -> None:
-        self.artifacts["selection"] = "visual=false"
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.SELECTION))
-        self.files.clear()
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.SKIPPED))
-        self.artifacts["selection"] = ""
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.RUN))
-
-    def test_wrong_run_or_cancelled_task_is_not_evidence(self) -> None:
-        for field, value in (("Trigger", "cli"), ("RunID", "0" * 32), ("TargetedTaskKeys", ["selection"])):
-            with patch.dict(self.run_info, {field: value}):
-                self.assertEqual(evidence.review(PR, {}), Review(note=Note.RUN))
-        self.run_info["Tasks"][1]["Status"] = {"Result": "cancelled"}
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
+        self.assertEqual(actions.review(PR, intent).verdict, Verdict.FAIL)
 
     def test_rejects_stale_head_and_wrong_parent_order(self) -> None:
-        with patch.dict(self.artifacts, merge=f"{MERGE} {BASE} {BASE}"):
-            self.assertEqual(evidence.review(PR, {}), Review(note=Note.MERGE))
-        self.parents.reverse()
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.MERGE))
-
-    def test_a_run_for_an_old_test_merge_cannot_publish_a_verdict_on_the_current_merge(self) -> None:
-        old = f"{'0' * 40} {BASE} {PR.head}"
-        with patch.dict(self.artifacts, merge=old), self.assertRaises(evidence.StaleMergeError):
-            evidence.review(PR, {})
+        for parents in ([BASE, "0" * 40], [PR.head, BASE]):
+            self.parents = parents
+            self.assertEqual(actions.review(PR, {}), Review(note=Note.MERGE))
+        self.find.assert_not_called()
 
     def test_report_base_missing_capture_links_and_bad_json_are_neutral_until_repaired(self) -> None:
         report = self.report / "report.json"
         for data in ("{", '{"version":1,"changes":[]}', report.read_text().replace(BASE, MERGE)):
             report.write_text(data)
-            self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
+            self.assertEqual(actions.review(PR, {}), Review(note=Note.REPORT))
         self.render()
         first = self.report / "before/fleet/desktop-light.png"
         first.unlink()
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
+        self.assertEqual(actions.review(PR, {}), Review(note=Note.REPORT))
         first.symlink_to(self.paper.with_suffix(".png"))
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
+        self.assertEqual(actions.review(PR, {}), Review(note=Note.REPORT))
         first.unlink()
         self.render()
-        self.assertEqual(evidence.review(PR, {}).verdict, Verdict.NEUTRAL)
-        self.assertEqual(evidence.review(PR, {}).findings[0].reason, Reason.CODE)
+        self.assertEqual(actions.review(PR, {}).verdict, Verdict.NEUTRAL)
+        self.assertEqual(actions.review(PR, {}).findings[0].reason, Reason.CODE)
 
     def test_extra_duplicate_or_oversized_entries_never_become_a_pass(self) -> None:
         self.record(self.paper, COLOR.before)
         self.render()
-        archive = self.root / "visual.tar"
         report = self.report / "report.json"
-        for name in ("../file", "report.json"):
-            with tarfile.open(archive, "w") as bundle:
-                bundle.add(self.report, arcname=".")
-                bundle.add(report, arcname=name)
-            with self.assertRaises(KeyError):
-                read_report(archive, BASE)
+        self.extra = "../file"
+        self.assertEqual(actions.review(PR, {}), Review(note=Note.REPORT))
+        self.extra = "report.json"
+        with self.assertWarns(UserWarning):
+            self.assertEqual(actions.review(PR, {}), Review(note=Note.REPORT))
+        self.extra = ""
         report.write_bytes(report.read_bytes() + b" " * MAX_JSON)
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
+        self.assertEqual(actions.review(PR, {}), Review(note=Note.REPORT))
 
     def test_empty_report_must_agree_with_measurements(self) -> None:
         report = self.report / "report.json"
         report.write_text(json.dumps({"version": 1, "base": BASE, "changes": []}))
-        self.assertEqual(evidence.review(PR, {}), Review(note=Note.REPORT))
+        self.assertEqual(actions.review(PR, {}), Review(note=Note.REPORT))
         self.record(self.paper, COLOR.before)
         self.render()
-        self.assertEqual(evidence.review(PR, {}), Review())
+        self.assertEqual(actions.review(PR, {}), Review())

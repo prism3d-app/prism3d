@@ -4,7 +4,7 @@ import json
 import re
 from dataclasses import dataclass
 
-from tools.ci.coverage.from_rwx import REPOSITORY
+from tools.ci import REPOSITORY
 from tools.ci.visual_review import github
 from tools.ci.visual_review.rules import Change, Skip
 
