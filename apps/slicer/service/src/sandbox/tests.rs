@@ -367,6 +367,40 @@ async fn a_runaway_tool_is_reaped_before_its_directory_is_released() {
 }
 
 #[tokio::test]
+async fn a_missing_sample_requires_a_real_exit_before_the_next_sample() {
+    let mut done = tokio::process::Command::new("/bin/true").spawn().unwrap();
+    let status = done.wait().await.unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    assert_eq!(
+        after_sample(&mut done, deadline, Ok(None)).await,
+        Ok(Some(status))
+    );
+    assert_eq!(
+        after_sample(&mut done, deadline, Ok(Some(()))).await,
+        Ok(None)
+    );
+    assert_eq!(
+        after_sample(&mut done, deadline, Err(Failure::Memory)).await,
+        Err(Failure::Memory)
+    );
+
+    let mut running = tokio::process::Command::new("/bin/sleep")
+        .arg("60")
+        .kill_on_drop(true)
+        .spawn()
+        .unwrap();
+    assert_eq!(
+        after_sample(&mut running, Instant::now(), Ok(None)).await,
+        Err(Failure::Timeout)
+    );
+    assert_eq!(
+        after_sample(&mut running, deadline, Ok(None)).await,
+        Err(Failure::Memory)
+    );
+    running.kill().await.unwrap();
+}
+
+#[tokio::test]
 async fn admission_cannot_turn_a_failed_probe_into_an_unconfined_run() {
     let missing = Sandbox {
         scratch: "/no-mount".into(),
