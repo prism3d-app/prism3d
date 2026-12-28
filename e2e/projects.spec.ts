@@ -69,7 +69,7 @@ test("a protected My Designs bookmark returns after sign-in and keeps mobile his
   await expect(page.getByRole("heading", { name: "Library", level: 1 })).toBeVisible();
   await menu.click();
   await main.getByRole("link", { name: "Workspace" }).click();
-  await expect(page).toHaveURL("/workspace/designs");
+  await expect(page).toHaveURL(bookmark);
   await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
   await expect(main).toBeHidden();
 });
