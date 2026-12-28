@@ -39,6 +39,7 @@ export class GroupedIntake {
   private readonly location: LocationChoice;
   private readonly openCredits = new Set<string>();
   private scope: string | undefined;
+  private fixedProject: string | undefined;
 
   constructor(private readonly host: ReactiveControllerHost & HTMLElement) {
     this.device = new DevicePicker(host);
@@ -48,8 +49,14 @@ export class GroupedIntake {
     this.save = new IntakeTransfer(host);
   }
 
-  use(runtime?: BrowserRuntime, library?: Library) {
+  get review() {
     const review = this.device.review;
+    return this.fixedProject && review ? { ...review, projectId: this.fixedProject } : review;
+  }
+
+  use(runtime?: BrowserRuntime, library?: Library, fixedProject?: string) {
+    this.fixedProject = fixedProject;
+    const review = this.review;
     this.inbox.use(review ? undefined : runtime, library?.inboxes);
     this.project.use(runtime, review?.projectId);
     this.location.use(review && !review.projectId ? runtime : undefined);
@@ -99,7 +106,11 @@ export class GroupedIntake {
       <form class=${intakeClass("grid")} aria-label="Review import" data-unsaved novalidate @submit=${preventSubmit}>
         <fieldset class=${`card ${intakeClass("panel")}`} ?disabled=${disabled}>
           ${selectionSummary(review.entries)}
-          ${projectChoice(review, options.library, this.device.update)}
+          ${
+            this.fixedProject
+              ? html`<p>Project: <strong>${this.project.current?.project.title ?? "Checking project…"}</strong></p>`
+              : projectChoice(review, options.library, this.device.update)
+          }
           ${this.rows(review, plan)}
           ${plan.invalidPlacement ? alert("invalid_placement", "Choose only one update per file and check the selected revisions.") : nothing}
           ${this.save.pinned ? nothing : this.device.render(options.listing)}

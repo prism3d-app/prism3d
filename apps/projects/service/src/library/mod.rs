@@ -20,6 +20,7 @@ mod presentation;
 mod settings;
 mod slots;
 mod snapshots;
+mod start;
 mod storage;
 mod store;
 mod transfer;
@@ -134,8 +135,19 @@ fn uploads() -> Router<Library> {
         .layer(DefaultBodyLimit::disable())
 }
 
-fn public_routes() -> Router<Library> {
+fn intake_routes() -> Router<Library> {
     uploads()
+        .merge(start::routes())
+        .merge(grouped::routes())
+        .route(
+            "/api/projects/library/receipts/{import_id}",
+            get(intake::receipt),
+        )
+        .route("/api/projects/inbox", get(inbox::list))
+}
+
+fn public_routes() -> Router<Library> {
+    intake_routes()
         .route("/api/projects/artifacts/{id}", get(artifacts::detail))
         .route(
             "/api/projects/artifacts/{id}/original",
@@ -148,12 +160,6 @@ fn public_routes() -> Router<Library> {
                 .layer(DefaultBodyLimit::max(4096)),
         )
         .route("/api/projects/library", get(list))
-        .merge(grouped::routes())
-        .route(
-            "/api/projects/library/receipts/{import_id}",
-            get(intake::receipt),
-        )
-        .route("/api/projects/inbox", get(inbox::list))
         .route("/api/projects/library/{id}", get(detail))
         .route("/api/projects/library/{id}/usage", get(accounting::usage))
         .route(

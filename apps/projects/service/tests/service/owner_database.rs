@@ -26,7 +26,7 @@ async fn a_clean_database_records_the_projects_migrations_and_restarts_without_r
         .iter()
         .map(|(v, success, _)| (*v, *success))
         .collect();
-    assert_eq!(versions, [1, 2, 3, 4, 5].map(|version| (version, true)));
+    assert_eq!(versions, [1, 2, 3, 4, 5, 6].map(|version| (version, true)));
     assert!(table_exists(&db.pool, "project_tier_moves").await);
     assert!(!table_exists(&db.pool, "project_members").await);
     assert!(!table_exists(&db.pool, "_project_migrations").await);

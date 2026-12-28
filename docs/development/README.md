@@ -446,6 +446,9 @@ or individual projects' usage in a workshop-wide report.
   rule uses the source's remaining admission budget. Thresholds include
   equality. A default change or a policy without a transition never moves
   existing files.
+- Projects without a retained save have no tier policy choices. They can
+  move manually, but choosing an automatic rule requires a retained file
+  to review.
 - The supervised worker waits ten seconds before its first attempt and
   starts the next wait only after `run_once` finishes. It rotates past blocked
   projects. `run_once` returns `Stay`, `Switched`, or

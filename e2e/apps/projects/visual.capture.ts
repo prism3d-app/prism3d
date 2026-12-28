@@ -27,7 +27,7 @@ const projectRoute = required(
 
 const root = "apps/projects/web/src";
 const shared = "shared/web/document.css";
-const bracket: Project = {
+const bracket = {
   id: "bracket",
   title: "Desk bracket",
   kind: "print",
@@ -42,7 +42,7 @@ const bracket: Project = {
   location_revision: "one",
   can_move: true,
   details: { description: "Holds a shelf under a desk.", plate_count: 2 },
-};
+} satisfies Project;
 const hook: Project = {
   ...bracket,
   id: "hook",

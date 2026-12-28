@@ -7,6 +7,8 @@ Open the project in **Library** and choose **Placement**. Both Members and Admin
 
 Use **Move project** for a one-time move. For an automatic move, choose **Choose policy** and pick a rule that starts at the project’s current location. If none are available, ask an Admin to check the locations and policies in Settings. Selecting a policy opens a preview. It does not reserve space or approve anything.
 
+If you started with an idea or a saved link, save a file before choosing a policy. You can move the empty project manually.
+
 ## Review the whole project
 
 - **Stay here:** The rule has no move or its condition has not been met. A rule with a condition can move the project later if you approve it. Age starts at the newest retained save. A space rule uses the remaining storage budget at the source, not free disk space.

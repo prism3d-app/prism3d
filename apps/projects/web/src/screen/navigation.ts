@@ -32,6 +32,8 @@ export function projectPath(pathname: string, page = document) {
 }
 
 export const projectAddress = (id: string) => `${PROJECTS}/${encodeURIComponent(id)}`;
+export const referenceAddress = `${IMPORT_PROJECT}?source=reference`;
+export const attachAddress = (id: string) => `${IMPORT_PROJECT}?project=${encodeURIComponent(id)}`;
 export const uploadAddress = (id: string) => `${UPLOADS}/${encodeURIComponent(id)}`;
 export const uploadId = (path: string) => {
   const segment = uploadDetails.exec(path)?.[1];

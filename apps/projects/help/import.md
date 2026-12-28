@@ -5,6 +5,12 @@ title: Add files to Library
 
 Open **Workspace → Library**, then choose **Add to Library**. You can start with a file on your device. You don't need a listing, a community account or a printer.
 
+## Start with an idea or link
+
+Choose **Write an idea** to save a title, or **Save a link only** to save a web address with optional title, creator and license. Check **Save to**, then choose **Save to Library**. Anyone signed in to the workspace can open the project. Prism3D does not visit the address, download a file or create a file revision.
+
+When you have files, reopen the project and choose **Add files**. Review and save to attach the files to that same project. The saved link and its credit stay on the project. Enter credit for each file separately.
+
 ## Choose the files
 
 Drop completed files or use **Choose files**. You can review the selection on your device before sending anything.
@@ -31,10 +37,10 @@ To add to an existing workspace project, select it under **Project** instead. It
 3. Return to Discover. Drop the completed files or use **Choose files**. If dragging from your browser gives you a link, drag from your file manager instead.
 4. Review the files and save as above. Check the listing on each file, especially if you downloaded a different print profile. Projects can't see which files you chose on the site.
 
-Already have one 3MF and its listing address? Use **Discover → Import 3MF**, select the file, enter the **Original listing URL**, check **Save to** and choose **Save project**. To bookmark a result without importing anything, choose **Save a link only**, then **Save link** in [My Designs](help:projects.my-designs).
+Already have one 3MF and its listing address? Use **Discover → Import 3MF**, select the file, enter the **Original listing URL**, check **Save to** and choose **Save project**. To save a result in the shared Library without importing a file, choose **Save a link only** and review the title, link and storage location.
 
 ## If the save doesn't finish
 
-If confirmation is lost, use **Check receipt** when offered. This checks whether the save went through without uploading again. Use **Retry import** for the same selection rather than starting over. If you left the page, [look in Library](help:projects.find-project) first.
+If confirmation is lost, use **Check receipt** when offered. This checks whether the save went through without uploading again. Use **Retry import** for the same file selection or **Retry save** for the same idea or link, rather than starting over. If you left the page, [look in Library](help:projects.find-project) first.
 
 If **Add to Library** is missing or no destination is available, ask an Admin to [check the storage locations](help:projects.storage-locations).
