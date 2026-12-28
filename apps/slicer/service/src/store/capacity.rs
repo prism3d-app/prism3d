@@ -80,7 +80,8 @@ impl Store {
     }
 
     // Only a successful publication displaces earlier results. Limit the
-    // release to this submitter, logical file and plate, not their siblings.
+    // release to this submitter, logical file, printer selection and plate.
+    // Different tools or settings on the same printer can replace a result.
     pub(super) async fn superseded(
         &self,
         record: &Record,
@@ -92,6 +93,7 @@ impl Store {
         for mut row in records
             .into_iter()
             .take_while(|row| row.job.request.id != request.id)
+            .filter(|row| row.job.request.printer == request.printer)
         {
             let Ok(previous) = row.job.plate(plate) else {
                 continue;

@@ -15,6 +15,93 @@ fn saved(revision: u128) -> Source {
     }
 }
 
+fn two_tools(tool: &Arc<Tool>) -> Engines {
+    let mut tools = engines(tool);
+    tools.insert(Server::OrcaSlicer, tool.clone());
+    tools
+}
+
+async fn slice_for(
+    f: &mut Fixture,
+    number: u128,
+    printer: Printer,
+    server: Server,
+    settings: Settings,
+) {
+    let plan = Request {
+        id: JobId(id(number)),
+        printer,
+        choice: Some(server),
+        settings,
+        ..request()
+    };
+    f.jobs
+        .submit(&f.user, plan, uploads(&[FIRST]))
+        .await
+        .unwrap();
+    assert!(f.worker.step().await.unwrap());
+}
+
+#[tokio::test]
+async fn only_the_same_printer_selection_displaces_a_plate_even_when_the_slicer_changes() {
+    for pg in [false, true] {
+        let mut f = Fixture::with_tools(pg, two_tools).await;
+        let first = Printer {
+            connected: Some(PrinterId(id(100))),
+            ..request().printer
+        };
+        let second = Printer {
+            connected: Some(PrinterId(id(101))),
+            ..first.clone()
+        };
+        let mut other_nozzle = first.clone();
+        other_nozzle.target.nozzle_microns = 600.try_into().unwrap();
+        let mut other_model = request().printer;
+        other_model.target.model = "MK4S".into();
+        for (number, printer) in [
+            (1, first.clone()),
+            (2, second),
+            (3, other_nozzle),
+            (4, other_model),
+            (5, request().printer),
+        ] {
+            slice_for(&mut f, number, printer, Server::PrusaSlicer, layer("0.2")).await;
+        }
+        assert_eq!(f.db.plate_count().await, 5);
+        slice_for(
+            &mut f,
+            6,
+            first,
+            Server::OrcaSlicer,
+            Settings::OrcaSlicer(profiles()),
+        )
+        .await;
+        assert_eq!(f.db.plate_count().await, 5);
+        assert!(matches!(
+            f.jobs.download(&f.user, JobId(id(1)), FIRST).await,
+            Err(Error::Missing)
+        ));
+        for number in 2..6 {
+            assert_eq!(
+                f.jobs
+                    .download(&f.user, JobId(id(number)), FIRST)
+                    .await
+                    .unwrap()
+                    .bytes,
+                b"\x04*0.2"
+            );
+        }
+        assert_eq!(
+            f.jobs
+                .download(&f.user, JobId(id(6)), FIRST)
+                .await
+                .unwrap()
+                .bytes,
+            vec![4, 42]
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_revision_save_keeps_the_slice_only_for_unchanged_plates_and_settings() {
     let mut f = Fixture::new(false).await;
@@ -41,12 +128,12 @@ async fn a_revision_save_keeps_the_slice_only_for_unchanged_plates_and_settings(
             OpenPlate {
                 id: FIRST,
                 checksum: job.plates[0].checksum,
-                settings: layer("0.20"),
+                settings_digest: job.plates[0].settings_digest,
             },
             OpenPlate {
                 id: SECOND,
                 checksum: job.plates[1].checksum,
-                settings: layer("0.16"),
+                settings_digest: job.plates[1].settings_digest,
             },
         ],
     };
@@ -60,12 +147,12 @@ async fn a_revision_save_keeps_the_slice_only_for_unchanged_plates_and_settings(
         f.jobs.download(&f.user, JOB, SECOND).await.unwrap().bytes,
         b"\x05*0.16"
     );
-    lookup.plates[0].settings = layer("0.16");
+    lookup.plates[0].settings_digest = job.plates[1].settings_digest;
     assert_eq!(lookup.current(&job), vec![SECOND]);
     lookup.plates[1].checksum = job.plates[0].checksum;
     assert!(lookup.current(&job).is_empty());
     lookup.server = Server::BambuStudio;
-    lookup.plates[0].settings = layer("0.20");
+    lookup.plates[0].settings_digest = job.plates[0].settings_digest;
     assert!(lookup.current(&job).is_empty());
 }
 
@@ -190,7 +277,7 @@ async fn refuse_hooks_unknown_settings_wrong_engines_and_excessive_overrides_bef
             Err(Error::Invalid)
         ));
     }
-    for settings in [Settings::OrcaSlicer(profiles()), layer(&"x".repeat(257))] {
+    for settings in [Settings::OrcaSlicer(profiles()), layer(&"x".repeat(131072))] {
         let mut plates = uploads(&[FIRST]);
         plates[0].settings = Some(settings);
         assert!(matches!(

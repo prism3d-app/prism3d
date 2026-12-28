@@ -70,7 +70,9 @@ fn scope_access(scope: Scope<'_>, owner: Owner) -> Result<(), Error> {
         return Err(Error::Missing);
     }
     if let Scope::Slice(_, printer) = scope
-        && printer.connected.is_some()
+        && printer
+            .connected
+            .is_some_and(|p| p.0 != id(100) && p.0 != id(101))
     {
         return Err(Error::Dependency);
     }
@@ -134,7 +136,7 @@ struct Tool {
 impl Engine for Tool {
     fn availability(&self, _: &Target, settings: &Settings) -> Availability {
         if let Settings::PrusaSlicer(native) = settings
-            && native.overrides.keys().any(|key| key != "layer_height")
+            && native.overrides.contains_key("unknown")
         {
             return Availability::Unavailable(Unavailable::UnsupportedSettings);
         }
@@ -259,6 +261,10 @@ struct Fixture {
 
 impl Fixture {
     async fn new(pg: bool) -> Self {
+        Self::with_tools(pg, engines).await
+    }
+
+    async fn with_tools(pg: bool, tools: fn(&Arc<Tool>) -> Engines) -> Self {
         let db = Db::new(pg).await;
         let (issuer, audience) = bind_caller_audience();
         let host = Arc::new(Host {
@@ -267,7 +273,7 @@ impl Fixture {
             version: AtomicUsize::new(1),
         });
         let tool = Arc::new(Tool::default());
-        let (jobs, worker) = db.open(host.clone(), engines(&tool)).await;
+        let (jobs, worker) = db.open(host.clone(), tools(&tool)).await;
         Self {
             jobs,
             worker,

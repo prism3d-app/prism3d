@@ -1,7 +1,7 @@
 //! File identity survives a save. A plate needs an exact edited input and
 //! effective native settings match, even within the same revision.
 
-use prism3d_contracts::slicer_v1::{PlateId, Settings};
+use prism3d_contracts::slicer_v1::PlateId;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Checksum, Job, Printer, Server, Source, State};
@@ -22,7 +22,7 @@ pub struct Lookup {
 pub struct OpenPlate {
     pub id: PlateId,
     pub checksum: Checksum,
-    pub settings: Settings,
+    pub settings_digest: Checksum,
 }
 
 impl Lookup {
@@ -42,7 +42,7 @@ impl Lookup {
                     && self.plates.iter().any(|open| {
                         open.id == plate.id
                             && open.checksum == plate.checksum
-                            && open.settings == plate.settings
+                            && open.settings_digest == plate.settings_digest
                     })
             })
             .map(|p| p.id)

@@ -22,7 +22,9 @@ async fn call(router: Router, path: &str, data: Value, status: StatusCode) -> Va
         response.headers()[header::CACHE_CONTROL],
         "private, no-store"
     );
-    let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+    let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
     serde_json::from_slice(&bytes).unwrap()
 }
 
@@ -43,10 +45,57 @@ fn multipart(plan: &str, fields: &[&str]) -> HttpRequest<Body> {
 async fn submit(router: Router, request: HttpRequest<Body>, expected: StatusCode) -> Value {
     let response = router.oneshot(request).await.unwrap();
     let status = response.status();
-    let bytes = to_bytes(response.into_body(), 65536).await.unwrap();
+    let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
     let value: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(status, expected, "{value}");
     value
+}
+
+#[tokio::test]
+async fn a_large_file_reopens_with_digests_instead_of_resending_each_plates_profile() {
+    let mut f = Fixture::new(false).await;
+    let mut plates = Vec::new();
+    let ids: Vec<_> = (100..116).map(|n| id(n).to_string()).collect();
+    for plate in &ids {
+        let mut values = profiles();
+        for n in 0..500 {
+            values
+                .overrides
+                .insert(format!("print_setting_{n}"), plate.clone());
+        }
+        values
+            .overrides
+            .insert("nullable_value".into(), String::new());
+        plates.push(json!({"id":plate,"encoding":"stl","settings":Settings::PrusaSlicer(values)}));
+    }
+    let plan = json!({"request":request(),"plates":plates}).to_string();
+    assert!(plan.len() > 400_000);
+    let fields: Vec<_> = ids.iter().map(String::as_str).collect();
+    let receipt = submit(api(&f), multipart(&plan, &fields), StatusCode::OK).await;
+    assert_eq!(
+        receipt["plates"][0]["settings"]["profiles"]["overrides"]["nullable_value"],
+        ""
+    );
+    assert!(f.worker.step().await.unwrap());
+    assert!(f.worker.step().await.unwrap());
+    let mut open: Vec<_> = (100..200)
+        .map(|n| {
+            json!({
+                "id":id(n),
+                "checksum":receipt["plates"][0]["checksum"],
+                "settings_digest":receipt["plates"][0]["settings_digest"]
+            })
+        })
+        .collect();
+    let lookup = |plates: &[Value]| json!({"source":FILE,"printer":request().printer,"server":"prusa_slicer","plates":plates});
+    // The second plate has different settings, despite identical STL bytes.
+    let stale = call(api(&f), "jobs/file", lookup(&open), StatusCode::OK).await;
+    assert_eq!(stale[0]["current"], json!([id(100)]));
+    open[1]["settings_digest"] = receipt["plates"][1]["settings_digest"].clone();
+    let matched = call(api(&f), "jobs/file", lookup(&open), StatusCode::OK).await;
+    assert_eq!(matched[0]["current"], json!([id(100), id(101)]));
 }
 
 #[tokio::test]
@@ -85,7 +134,7 @@ async fn preview_before_upload_and_reopen_to_download_the_exact_result() {
     assert_eq!(queued["request"]["id"], json!(JOB));
     assert!(f.worker.step().await.unwrap());
     let lookup = json!({"source":FILE,"printer":request().printer,"server":"prusa_slicer",
-        "plates":[{"id":FIRST,"checksum":queued["plates"][0]["checksum"],"settings":request().settings}]});
+        "plates":[{"id":FIRST,"checksum":queued["plates"][0]["checksum"],"settings_digest":queued["plates"][0]["settings_digest"]}]});
     let list = call(api(&f), "jobs/file", lookup, StatusCode::OK).await;
     assert_eq!(list[0]["current"], json!([FIRST]));
     assert_eq!(
@@ -230,7 +279,7 @@ async fn malformed_and_ambiguous_plate_lists_leave_no_partial_job() {
         submit(api(&f), form, StatusCode::FORBIDDEN).await["code"],
         "forbidden"
     );
-    let large = multipart(&"x".repeat(65537), &[]);
+    let large = multipart(&"x".repeat(3 * 1024 * 1024), &[]);
     assert_eq!(
         submit(api(&f), large, StatusCode::PAYLOAD_TOO_LARGE).await["code"],
         "limit"

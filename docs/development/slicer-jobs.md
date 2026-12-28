@@ -18,9 +18,13 @@ split a project. Check target and native profile support before launch.
 Resolve profile names and `overrides` against the trusted catalog of the
 pinned build, never as commands or paths. The override map holds native
 setting names and values as strings, such as `{"layer_height":"0.16"}`.
-Use at most 256 entries of up to 256 bytes per name or value. Reject unknown
-names and unsupported values in the adapter. Never run scripts or custom
-G-code hooks. Treat all file contents as untrusted. A production
+Budget 128 KiB of compact JSON per effective native selection, including
+profile names and overrides. This allows for more than the 446 entries
+(about 45 KiB, eight empty strings) in the [OrcaSlicer 2.5.5 calibration
+example](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.5/resources/calib/pressure_advance/auto_pa_line_dual.3mf).
+An empty string can be a native value. Reject unknown names and unsupported
+values in the adapter. Never run scripts or custom G-code hooks.
+Treat all file contents as untrusted. A production
 adapter must isolate the CLI, disable profile scripts, bound its output
 before buffering and return only normalized messages. Dropping an invocation
 must stop the work. Browser execution stays local; failure is not permission
@@ -82,12 +86,22 @@ shared preference without changing it. If the settings tag does not match the
 chosen server, select its own profiles instead of translating or falling back.
 
 Use stable plate IDs and deterministic single-plate input bytes. Hash those
-bytes with SHA-256, not the enclosing project ZIP or a revision ID. Reopening
-after a save finds the same private job for the logical file. Match each plate's
+bytes with SHA-256, not the enclosing project ZIP or a revision ID. For
+`settings_digest` use SHA-256 of the effective `Settings` serialized as
+compact UTF-8 JSON, with `slicer` then `profiles`, and in profiles `printer`,
+`process`, `filaments`, `overrides` in that order. Sort override names in ASCII
+order. Both digests are arrays of 32 bytes. Reopening sends the two digests
+and plate ID, never the full native selection for every plate. A lookup may
+include more plates than a single job; split lookups larger than 256 KiB.
+Reopening after a save finds the same private job for the logical file.
+Match each plate's
 digest and effective settings plus the target and slicer; changing one plate
 does not invalidate its siblings. The original revision is still checked on
 access. Only a **successful** newer slice releases older temporary bytes of
-that plate for that profile and file. Earlier jobs report `superseded`.
+that plate for that profile, file **and printer selection** (including connected
+ID, model, maker and nozzle). Switching slicer or settings on the same printer
+can replace that result. Slicing for a different printer never does.
+Earlier jobs report `superseded` for only the replaced plates.
 
 ## Recovery and limits
 

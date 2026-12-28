@@ -20,6 +20,9 @@ pub(crate) const INPUT_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const OUTPUT_BYTES: usize = 64 * 1024 * 1024;
 // Bound the worker's uninterrupted run of plates and the size of the status document.
 pub(crate) const PLATES: usize = 16;
+// The OrcaSlicer calibration project has 446 settings in about 45 KiB.
+// Budget the complete selection rather than guessing a fixed property count.
+pub(crate) const SETTINGS_BYTES: usize = 128 * 1024;
 
 macro_rules! id {
     ($name:ident, $doc:literal) => {
@@ -97,7 +100,7 @@ impl Server {
         };
         if profiles.filaments.is_empty()
             || profiles.filaments.len() > 16
-            || profiles.overrides.len() > 256
+            || serde_json::to_vec(settings)?.len() > SETTINGS_BYTES
             || profiles
                 .overrides
                 .iter()
@@ -118,7 +121,7 @@ impl Server {
 fn setting(name: &str, value: &str) -> bool {
     let key = name.to_ascii_lowercase().replace('_', "");
     valid_name(name)
-        && valid_name(value)
+        && !value.contains(char::is_control)
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         && !["script", "gcode", "postprocess", "command", "hook"]
             .iter()
@@ -227,6 +230,7 @@ pub struct PlateStatus {
     pub checksum: Checksum,
     pub input_bytes: u64,
     pub settings: Settings,
+    pub settings_digest: Checksum,
     pub restarted: bool,
     pub state: State,
 }
@@ -371,15 +375,14 @@ pub(crate) fn describe(request: &Request, uploads: &[Upload]) -> Result<Vec<Plat
                 return Err(Error::Invalid);
             }
             budget = budget.checked_sub(upload.bytes.len()).ok_or(Error::Limit)?;
+            let settings = upload.settings.as_ref().unwrap_or(&request.settings);
             Ok(PlateStatus {
                 id: upload.plate,
                 encoding: upload.encoding,
                 checksum: Checksum::of(&upload.bytes),
                 input_bytes: u64::try_from(upload.bytes.len()).or(Err(Error::Limit))?,
-                settings: upload
-                    .settings
-                    .clone()
-                    .unwrap_or_else(|| request.settings.clone()),
+                settings: settings.clone(),
+                settings_digest: Checksum::of(&serde_json::to_vec(settings)?),
                 restarted: false,
                 state: State::Waiting,
             })

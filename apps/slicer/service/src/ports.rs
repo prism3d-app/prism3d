@@ -52,8 +52,8 @@ pub struct Save {
     pub save_id: Uuid,
 }
 
-/// Trusted, release-bound Host and Projects ports. The background adapter
-/// has no session or generic access to files, credentials or machine control.
+/// Workspace supplies trusted request admission and Library operations.
+/// The worker has no session or Library access.
 pub trait Access: Send + Sync {
     /// UTC time shared by expiry and the worker.
     fn now(&self) -> DateTime<Utc>;

@@ -1,5 +1,5 @@
-//! Mount only behind Host's verified Caller extension. No supplied profile
-//! header, cookie or owner ID is interpreted by the slicing module.
+//! Workspace inserts the verified caller after trusted proxy admission.
+//! Slicer interprets no identity headers, cookies or browser-supplied owner.
 
 use std::{sync::Arc, time::Duration};
 
@@ -24,7 +24,9 @@ use crate::{
 };
 
 // Bound metadata and multipart framing separately from the plate budget.
-const METADATA: usize = 64 * 1024;
+const METADATA: usize = 256 * 1024;
+// One default and up to 16 distinct native selections, plus framing.
+const PLAN: usize = (model::PLATES + 1) * model::SETTINGS_BYTES + METADATA;
 // As with Library uploads, do not let an abandoned upload hold a slot forever.
 const UPLOAD_TIME: Duration = Duration::from_secs(120);
 type User = Extension<Arc<Caller>>;
@@ -43,7 +45,7 @@ pub fn routes(jobs: Arc<Jobs>) -> Router {
         .layer(DefaultBodyLimit::max(METADATA))
         .route(
             "/jobs",
-            post(submit).layer(DefaultBodyLimit::max(model::INPUT_BYTES + METADATA)),
+            post(submit).layer(DefaultBodyLimit::max(model::INPUT_BYTES + PLAN)),
         )
         .layer(middleware::from_fn(admit))
         .layer(SetResponseHeaderLayer::overriding(
@@ -270,7 +272,7 @@ async fn read(mut upload: Multipart) -> Result<(model::Request, Vec<Upload>), Ap
         return Err(Error::Invalid.into());
     }
     let bytes = field.bytes().await?;
-    if bytes.len() > METADATA {
+    if bytes.len() > PLAN {
         return Err(Error::Limit.into());
     }
     let plan: Plan = serde_json::from_slice(&bytes)?;

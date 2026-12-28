@@ -1,4 +1,4 @@
-//! Private server slicing. The release supplies Host, Projects and the installed tools.
+//! Private server slicing. Workspace supplies request access, Library and installed tools.
 
 mod http;
 mod lookup;
@@ -119,7 +119,7 @@ impl Jobs {
         self.store.preferred(printer).await
     }
 
-    /// Set a shared preference under the Host administration fence.
+    /// Set a shared preference after checking Workspace administration.
     /// # Errors
     /// Refuses non-Admins and inaccessible printers.
     pub async fn prefer(
