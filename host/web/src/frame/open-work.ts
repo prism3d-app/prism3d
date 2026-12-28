@@ -6,8 +6,8 @@ import "./open-work.css";
 
 /** A session as the frame shows it. */
 export interface RunningWork extends Pick<OpenSession, "name" | "address" | "state"> {
-  /** The sidebar destination its page belongs to, which shows the session itself. */
-  readonly section: string | undefined;
+  /** The address of the child destination that shows the session, not its display label or group. */
+  readonly destination: string;
 }
 
 type Host = LitElement & { readonly current: string | null };
@@ -43,6 +43,7 @@ export class OpenWorkView implements ReactiveController {
   constructor(
     private readonly frame: Host,
     private readonly tips: SidebarTooltips,
+    private readonly currentDestination: () => string,
   ) {
     frame.addController(this);
   }
@@ -57,7 +58,7 @@ export class OpenWorkView implements ReactiveController {
     this.frame.requestUpdate();
   }
 
-  /** A section reads out its own session. */
+  /** The current child destination reads out its own session. */
   hostUpdate() {
     if (!this.#elsewhere.some(({ address }) => address === this.#announced)) this.#announced = undefined;
   }
@@ -68,7 +69,8 @@ export class OpenWorkView implements ReactiveController {
   }
 
   get #elsewhere() {
-    return this.#items.filter(({ section }) => section === undefined || section !== this.frame.current);
+    const current = this.currentDestination();
+    return this.#items.filter(({ destination }) => destination !== current);
   }
 
   links(collapsed: boolean) {
