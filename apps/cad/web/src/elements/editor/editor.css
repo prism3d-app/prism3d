@@ -26,6 +26,11 @@ cad-editor .cad-editor-tools {
   padding-inline: var(--space-20);
 }
 
+cad-editor .cad-editor-measure-tool[aria-pressed="true"] {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
 cad-editor .cad-editor-status {
   min-height: 2.75rem;
   gap: var(--space-12);

@@ -7,7 +7,7 @@ import { icon } from "./icons";
 import type { DragMode } from "./input";
 import type { SceneResult } from "./scene";
 import { type RenderStatus, Viewport } from "./viewport";
-import { compass, viewControlsHelp, viewOptions } from "./views";
+import { compass, viewControlsHelp, viewNotice, viewOptions } from "./views";
 
 export class ViewportView extends LitElement {
   static override properties = {
@@ -15,6 +15,7 @@ export class ViewportView extends LitElement {
     marks: { attribute: false },
     appearance: { attribute: false },
     tools: { attribute: false },
+    toolPanel: { attribute: false },
     insets: { attribute: false },
     fitBounds: { attribute: false },
     boxSelection: { type: Boolean, attribute: "box-selection" },
@@ -27,6 +28,8 @@ export class ViewportView extends LitElement {
   declare appearance: ViewAppearance;
   /** App-owned controls beside Views. The owner keeps their behavior and accessible labels. */
   declare tools: HTMLElement | undefined;
+  /** An app-owned card below Views and the adjacent tools. */
+  declare toolPanel: HTMLElement | undefined;
   declare insets: Insets;
   declare fitBounds: Bounds | undefined;
   declare boxSelection: boolean;
@@ -217,16 +220,9 @@ export class ViewportView extends LitElement {
     </div>`;
   }
 
-  #notice() {
-    if (this.#status === "unavailable") return "3D preview is unavailable.";
-    if (this.#scene === "invalid") return "This geometry can’t be shown.";
-    if (this.#scene === "too-large") return "This model is too large to show here.";
-    return "";
-  }
-
   protected override render() {
     const { left = 0, right = 0, top = 0, bottom = 0 } = this.insets;
-    const notice = this.#notice();
+    const notice = viewNotice(this.#status, this.#scene);
     const area = `--view-left:${left}px;--view-right:${right}px;--view-top:${top}px;--view-bottom:${bottom}px`;
     return html`
       <div class="viewport-view-area" style=${area}>
@@ -234,13 +230,14 @@ export class ViewportView extends LitElement {
         ${this.#dock()}
         ${notice ? html`<p class="viewport-view-notice" role="status">${notice}</p>` : nothing}
       </div>
-      <div class="viewport-view-chooser-area" style=${area}>
+      <div class="viewport-view-chooser-area" style=${area} ?data-tool-panel=${!!this.toolPanel}>
         <div class="viewport-view-chooser" @focusout=${this.#viewBlur} @keydown=${this.#viewKey}>
           <button type="button" class="chip viewport-view-views-button" aria-expanded=${this.#views}
             @click=${() => (this.#views ? this.#closeViews(true) : this.#openViews())}>Views</button>
           ${this.#views ? viewOptions(this.#camera, this.#choose) : nothing}
         </div>
         ${this.tools ? html`<div class="viewport-view-tools">${this.tools}</div>` : nothing}
+        ${this.toolPanel ? html`<div class="viewport-view-tool-panel">${this.toolPanel}</div>` : nothing}
       </div>
       ${viewControlsHelp()}`;
   }

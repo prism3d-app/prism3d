@@ -1,4 +1,5 @@
 import type { FacePick } from "../build/face-repair";
+import type { Measurement, ViewPart } from "../build/measurement";
 import type { Design } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import type { Snapshot } from "../session/session";
@@ -31,6 +32,8 @@ export type ToWorker =
   | { readonly type: "undo" | "redo"; readonly id: number }
   | { readonly type: "pause" }
   | { readonly type: "retry" }
+  /** A query against the view's number, which need not be the current design number. */
+  | { readonly type: "measure"; readonly id: number; readonly seen: number; readonly picks: readonly ViewPart[] }
   | { readonly type: "prepare-face-repair"; readonly id: number; readonly seen: number }
   | { readonly type: "replace-face"; readonly id: number; readonly seen: number; readonly part: FacePick }
   /** Answered with `packed`, once what is building is built. */
@@ -72,6 +75,7 @@ export type FromWorker =
   | { readonly type: "closed" }
   /** The `.cad` file of the state with that number. Without a file it is too large, or it could not be written. */
   | { readonly type: "packed"; readonly id: number; readonly number: number; readonly file?: Blob | undefined }
+  | { readonly type: "measured"; readonly id: number; readonly measurement: Measurement | undefined }
   /** A separate draw packet, never part of the published drawing stream. */
   | { readonly type: "face-repair-drawn"; readonly id: number; readonly drawing?: Drawn | undefined }
   /** An undo or redo has no outcome. */

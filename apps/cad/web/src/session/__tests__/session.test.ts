@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readSavedBodies } from "@prism3d/shared/cad";
 import { leftEdge, OtherEngine, renumbered, rounded, slotted, types } from "../../build/__tests__/steps";
+import type { ViewPart } from "../../build/measurement";
 import type { Design, Json } from "../../design/design";
 import { writeDesign } from "../../design/document";
 import type { PartReference } from "../../design/references";
@@ -52,6 +53,14 @@ function clicked(session: DesignSession) {
   const edges = session.snapshot.view?.bodies[0]?.topology.edges ?? [];
   const index = edges.findIndex(({ centre: [x, y, z] }) => x < 15 && y === 0 && z === 10);
   return session.referenceTo("edge", { body: 0, index });
+}
+
+/** The front edge on the left side of the slot changes length when the slot moves. */
+function leftFront({ view }: DesignSession["snapshot"], slotAt: number): ViewPart {
+  const body = view?.bodies[0];
+  const index = body?.topology.edges.findIndex(({ centre: [x, y, z] }) => x === slotAt / 2 && y === 0 && z === 10);
+  if (!body || index === undefined || index < 0) throw new Error("Missing front edge");
+  return { body: body.id, kind: "edge", index };
 }
 
 describe("an open design", () => {
@@ -146,6 +155,76 @@ describe("an open design", () => {
     await Promise.resolve();
     expect(faults).toEqual([]);
   });
+});
+
+test("undo after a failed rebuild can still measure the last solid without building it again", async () => {
+  let fail = false;
+  const engine = new OtherEngine((step) => {
+    if (fail && step === "s_slot") throw new EngineFailure("impossible");
+  });
+  const { session, send } = open({ start: async () => engine });
+  const initial = await settled(session);
+  const edge = leftFront(initial, 15);
+  fail = true;
+  send(slot("20 mm"));
+  const failed = await settled(session);
+  expect(failed.failures.get("s_slot")?.reason).toBe("impossible");
+  expect(session.measure(2, [edge])).toBeUndefined();
+  expect(session.measure(1, [edge])).toEqual({ kind: "length", mm: 15 });
+  session.undo();
+  expect(session.snapshot.view?.bodies).toBe(initial.view?.bodies);
+  expect(session.measure(3, [edge])).toEqual({ kind: "length", mm: 15 });
+  expect(session.measure(1, [edge])).toBeUndefined();
+});
+
+test("measurement refuses picks that cannot describe an edge length or a distance between parts in the view", async () => {
+  const { session } = open();
+  const edge = leftFront(await settled(session), 15);
+  const invalid: readonly unknown[] = [
+    null,
+    [],
+    [null, edge],
+    [{ ...edge, kind: "body" }],
+    [{ ...edge, kind: "face" }],
+    [{ ...edge, body: "s_other/1" }],
+    [{ ...edge, index: -1 }],
+    [{ ...edge, index: 1.5 }],
+    [{ ...edge, index: 100 }],
+    [edge, edge],
+    [edge, edge, edge],
+  ];
+  for (const picks of invalid) expect(session.measure(1, picks)).toBeUndefined();
+  expect(session.measure(1, [edge])).toEqual({ kind: "length", mm: 15 });
+});
+
+test("a faulty engine's drawing can be shown again on undo but its handles cannot be queried", async () => {
+  let fail = false;
+  const engine = new OtherEngine((step) => {
+    if (fail && step === "s_slot") throw new EngineFailure("memory");
+  });
+  const { session, send } = open({ start: async () => engine });
+  const initial = await settled(session);
+  const edge = leftFront(initial, 15);
+  fail = true;
+  send(slot("20 mm"));
+  expect((await settled(session)).stopped).toBe("memory");
+  expect(session.measure(1, [edge])).toBeUndefined();
+  session.undo();
+  expect(session.snapshot.view?.bodies).toBe(initial.view?.bodies);
+  expect(session.measure(3, [edge])).toBeUndefined();
+});
+
+test("publishing another successful view releases solids that only the previous view retained", async () => {
+  const engine = new OtherEngine();
+  const { session, send } = open({ start: async () => engine });
+  await settled(session);
+  for (const width of [20, 21, 22]) {
+    send(slot(`${width} mm`));
+    const latest = await settled(session);
+    expect(session.measure(latest.state.number, [leftFront(latest, width)])).toEqual({ kind: "length", mm: width });
+    // The extruded plate is still reusable; only the currently shown cut of it should be alive beside it.
+    expect(engine.held).toBe(2);
+  }
 });
 
 test("a saved design after a failed step cannot supply the earlier shape for slicing", async () => {

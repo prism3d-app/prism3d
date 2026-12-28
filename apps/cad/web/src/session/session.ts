@@ -58,8 +58,7 @@ export class DesignSession {
   readonly #listeners = new Set<() => void>();
   #builder: Promise<Builder> | undefined;
   #result: Result = { isBuilding: false, isPaused: false, failures: new Map() };
-  /** What the view shows. */
-  #viewed: Design | undefined;
+  #viewed: { readonly design: Design; readonly builder?: Builder } | undefined;
   #snapshot: Snapshot;
   #isClosed = false;
 
@@ -85,6 +84,11 @@ export class DesignSession {
     const outcome = this.#history.run(command, seen, by);
     if (outcome.ok) this.#rebuild();
     return outcome;
+  }
+
+  measure(seen: number, picks: unknown) {
+    if (this.#isClosed || seen !== this.#result.view?.number) return undefined;
+    return this.#viewed?.builder?.measure(picks);
   }
 
   prepareFaceRepair(seen: number) {
@@ -161,7 +165,7 @@ export class DesignSession {
   /** After an undo the view can be right as it is. Then nothing is built, whatever the engine is doing. */
   #showAgain(number: number, design: Design) {
     const { view } = this.#result;
-    if (!view || design !== this.#viewed) return false;
+    if (!view || design !== this.#viewed?.design) return false;
     this.#cancel();
     this.#publish({
       view: { ...view, number },
@@ -182,23 +186,32 @@ export class DesignSession {
   }
 
   async #build(number: number, design: Design) {
-    const isWanted = () => this.#result.isBuilding && number === this.#history.state.number && !this.#isClosed;
     this.#builder ??= this.#start();
     const starting = this.#builder;
     try {
       const builder = await starting;
-      if (!isWanted()) return;
+      if (!this.#isWanted(number)) return;
       const built = await builder.build(design, this.#options.onStep);
-      if (built && isWanted()) this.#built(number, design, built);
+      if (built && this.#isWanted(number) && this.#builder === starting) this.#built(number, design, builder, built);
     } catch (error) {
-      if (this.#builder === starting) this.#builder = undefined;
-      if (isWanted()) this.#stop(error);
+      if (this.#builder === starting) this.#forgetEngine();
+      if (this.#isWanted(number)) this.#stop(error);
     }
   }
 
-  #built(number: number, design: Design, built: Built) {
+  #isWanted(number: number) {
+    return this.#result.isBuilding && number === this.#history.state.number && !this.#isClosed;
+  }
+
+  #forgetEngine() {
+    this.#builder = undefined;
+    if (this.#viewed) this.#viewed = { design: this.#viewed.design }; // Keep the drawing, not its solids.
+  }
+
+  #built(number: number, design: Design, builder: Builder, built: Built) {
     if (!built.ok) return this.#publish({ isBuilding: false, failures: built.failures, repairSite: built.repair });
-    this.#viewed = design;
+    builder.show(built.bodies);
+    this.#viewed = { design, builder };
     this.#publish({ isBuilding: false, view: { number, bodies: built.bodies }, failures: new Map() });
   }
 

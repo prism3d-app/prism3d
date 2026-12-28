@@ -36,6 +36,13 @@ export interface Body {
   readonly handle: number;
 }
 
+/** A pick by its current index in the body's topology. */
+export interface MeasurePart {
+  readonly body: Body;
+  readonly kind: "face" | "edge" | "corner";
+  readonly index: number;
+}
+
 export type Plane = "xy" | "xz" | "yz";
 type Flat = readonly [number, number];
 
@@ -106,6 +113,10 @@ export interface Engine {
   round(step: string, body: Body, edges: readonly { item: string; edge: number }[], radius: number): Body;
   topology(body: Body): Topology;
   draw(body: Body, tolerance: number): BodyDrawing;
+  /** Length along the selected edge, in millimetres, or undefined if it cannot be measured. */
+  edgeLength(body: Body, edge: number): number | undefined;
+  /** Minimum distance between the selected parts, in millimetres, or undefined if it cannot be measured. */
+  shortestDistance(first: MeasurePart, second: MeasurePart): number | undefined;
   /** In cubic millimetres. */
   volume(body: Body): number;
   centre(body: Body): Point;

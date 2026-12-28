@@ -1,9 +1,10 @@
+import { type Measurement, readMeasurement, type ViewPart } from "../build/measurement";
 import type { Drawn } from "./drawing";
-import { Requests } from "./requests";
+import { LAST_WRITE, Requests } from "./requests";
 import type { DesignWorker } from "./start-worker";
 import type { Answer, FromWorker, ToWorker } from "./worker-messages";
 
-export type WorkerNote = Exclude<FromWorker, { type: "face-repair-drawn" }>;
+export type WorkerNote = Exclude<FromWorker, { type: "face-repair-drawn" | "measured" }>;
 type ChangeRequest = Extract<ToWorker, { type: "run" | "undo" | "redo" | "replace-face" }>;
 
 /** Request replies belong to one worker, not to the next one that opens the design. */
@@ -11,6 +12,8 @@ export class OpenWorker {
   readonly #changes = new Requests<Answer>();
   readonly #files = new Requests<Blob>();
   readonly #repairs = new Requests<Drawn>();
+  readonly #measurements = new Requests<Measurement>();
+  #lastWrite: ReturnType<typeof setTimeout> | undefined;
 
   constructor(
     private readonly worker: DesignWorker,
@@ -19,6 +22,7 @@ export class OpenWorker {
   ) {
     worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
       if (data.type === "face-repair-drawn") return this.#repairs.answer(data.id, data.drawing);
+      if (data.type === "measured") return this.#measurements.answer(data.id, readMeasurement(data.measurement));
       if (data.type === "packed") this.#files.answer(data.id, data.file);
       if (data.type === "answer") this.#changes.answer(data.id, data.outcome);
       tell(data);
@@ -44,14 +48,35 @@ export class OpenWorker {
     return this.#repairs.ask((id) => this.send({ type: "prepare-face-repair", id, seen }));
   }
 
-  dropAnswers() {
+  async measure(seen: number, picks: readonly ViewPart[], isShown: () => boolean) {
+    this.#measurements.drop();
+    if (!isShown()) return undefined;
+    try {
+      const measurement = await this.#measurements.ask((id) => this.send({ type: "measure", id, seen, picks }));
+      return isShown() ? measurement : undefined;
+    } catch {
+      // A request that could not be posted has no reply to wait for.
+      this.#measurements.drop();
+      return undefined;
+    }
+  }
+
+  finish(end: () => void) {
+    this.send({ type: "close" });
+    this.#dropAnswers();
+    this.#lastWrite = setTimeout(end, LAST_WRITE);
+  }
+
+  #dropAnswers() {
     this.#changes.drop();
     this.#files.drop();
     this.#repairs.drop();
+    this.#measurements.drop();
   }
 
   end() {
+    clearTimeout(this.#lastWrite);
     this.worker.terminate();
-    this.dropAnswers();
+    this.#dropAnswers();
   }
 }

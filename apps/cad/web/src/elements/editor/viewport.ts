@@ -5,6 +5,7 @@ import type { OpenDesign } from "../../open/open-design";
 import type { CadEditor } from "./editor";
 import type { FaceRepair } from "./face-repair";
 import type { CadInspection } from "./inspection";
+import type { CadMeasure } from "./measure";
 import "./viewport.css";
 
 /** Keeps editor placement and the open design's draw snapshots out of the shared viewer. */
@@ -20,6 +21,7 @@ export class CadViewport implements ReactiveController {
     private readonly host: CadEditor,
     private readonly inspection: CadInspection,
     private readonly repair: FaceRepair,
+    private readonly measure: CadMeasure,
   ) {
     host.addController(this);
   }
@@ -83,9 +85,10 @@ export class CadViewport implements ReactiveController {
   #update(view: ViewportView, design: OpenDesign) {
     this.#insets();
     view.bodies = (this.host.drawing ?? design.drawing).bodies;
-    view.boxSelection = !this.repair.phase;
+    view.boxSelection = !this.repair.phase && !this.measure.active;
     view.partContext = !this.repair.phase;
     view.appearance = this.inspection.appearance;
+    view.toolPanel = this.measure.panel;
     if (this.#hasFit || !view.bodies.length) return;
     this.#hasFit = true;
     // Fit once for a newly opened design, not again on a rebuild, undo, or progress update.
