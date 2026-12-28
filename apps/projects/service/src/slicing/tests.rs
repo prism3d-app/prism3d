@@ -74,6 +74,14 @@ impl Drop for Fixture {
 }
 
 async fn fixture(selection: Selection, engines: Engines) -> Fixture {
+    with_projects(selection, engines, None).await
+}
+
+async fn with_projects(
+    selection: Selection,
+    engines: Engines,
+    postgres: Option<&test_support::Postgres>,
+) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -85,7 +93,10 @@ async fn fixture(selection: Selection, engines: Engines) -> Fixture {
         Selection::Sqlite(path) => Selection::Sqlite(root.join(path)),
         other => other,
     };
-    let db = project_service::Database::Sqlite(root.join("projects.sqlite3"));
+    let db = match postgres {
+        Some(server) => project_service::Database::Postgres(server.url.clone()),
+        None => project_service::Database::Sqlite(root.join("projects.sqlite3")),
+    };
     let (_, router, staging) =
         project_service::start_database(&db, "127.0.0.1:0".parse().unwrap(), config)
             .await

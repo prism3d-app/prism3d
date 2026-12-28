@@ -1,5 +1,55 @@
 use super::*;
 
+#[tokio::test]
+async fn device_uploads_and_server_saves_cannot_replay_each_other() {
+    let pg = test_support::postgres().await;
+    for server in [None, Some(&pg)] {
+        // Keep identity, project, filename and bytes identical. Only the
+        // server result IDs distinguish a slice save from a normal upload.
+        let (engine, engines) = tool();
+        let f = with_projects(Selection::Sqlite("slicer.sqlite3".into()), engines, server).await;
+        wait_for(&f.api, "installed").await;
+        let project = create_project(&f.api).await;
+        engine.finish.notify_one();
+        assert_eq!(
+            request(&f.api, submission(json!({"device":JOB}))).await.0,
+            StatusCode::OK
+        );
+        ready(&f.api, FIRST).await;
+        verify_save_ids(&f.api, &project).await;
+    }
+}
+
+async fn verify_save_ids(api: &Router, project: &Value) {
+    let destination = project["id"].as_str().unwrap();
+    let path = format!("/api/projects/library/{destination}/files");
+    let upload = |id: Uuid| {
+        form(
+            &path,
+            &[
+                ("save_id", id.to_string().as_bytes(), None),
+                ("file", b"G1 X1", Some("Spool holder.gcode")),
+            ],
+        )
+    };
+    let save = |id: Uuid| {
+        json_request(
+            &format!("/api/slicer/jobs/{JOB}/{FIRST}/save"),
+            json!({"destination":destination,"save_id":id,"name":"Spool holder"}),
+        )
+    };
+    let local = Uuid::new_v4();
+    let (status, receipt) = request(api, upload(local)).await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(request(api, upload(local)).await, (StatusCode::OK, receipt));
+    assert_eq!(request(api, save(local)).await.0, StatusCode::CONFLICT);
+    let server = Uuid::new_v4();
+    let result = request(api, save(server)).await;
+    assert_eq!(result.0, StatusCode::OK);
+    assert_eq!(request(api, save(server)).await, result);
+    assert_eq!(request(api, upload(server)).await.0, StatusCode::CONFLICT);
+}
+
 pub(super) async fn check_name_and_replay(api: &Router, project: &Value, url: &str, save_id: Uuid) {
     let destination = project["id"].clone();
     let path = format!(

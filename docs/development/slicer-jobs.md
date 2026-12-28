@@ -190,8 +190,10 @@ Hide an empty option; show an unavailable reason. A registered adapter still
 needs the per-target availability check.
 
 Explicit Save binds the submitter's `save_id` to the job, plate, destination,
-name and exact result bytes. Replaying a changed intent returns 409, even if
-two plates happen to produce identical G-code. A Library rejection of an
+name and exact result bytes. The editor should remove a suggested `.3mf`,
+`.gcode` or `.bgcode` suffix before submitting the stem. Replaying a changed
+intent returns 409, even if two plates happen to produce identical G-code.
+An ordinary upload and a server save cannot replay one another. A Library rejection of an
 oversized or over-expanded 3MF returns `413 limit`, not a temporary outage.
 
 For a local 257 MiB transfer in each direction with both actual Caddyfiles,
