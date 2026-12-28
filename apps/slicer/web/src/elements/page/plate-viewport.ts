@@ -3,10 +3,12 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import type { PlatePreview } from "../../open/preview";
 import { plateLines } from "./grid";
+import { PlateMeasure } from "./plate-measure";
 
 /** One placement per visible plate workspace, independent of the retained file session. */
 export class PlateViewport {
   #view: ViewportView | undefined;
+  #measure: PlateMeasure | undefined;
   #observer: ResizeObserver | undefined;
   #area: HTMLElement | undefined;
   #load: Promise<void> | undefined;
@@ -31,6 +33,7 @@ export class PlateViewport {
         const view = placed as ViewportView;
         view.label = "3D plate";
         this.#view = view;
+        this.#measure = new PlateMeasure(view);
         this.#observer = new ResizeObserver(() => this.#insets());
         if (this.#area) this.#observer.observe(this.#area);
         update();
@@ -45,6 +48,7 @@ export class PlateViewport {
   }
 
   #draw(view: ViewportView, preview: PlatePreview | undefined) {
+    this.#measure?.show(preview?.status === "ready" ? preview.bodies : undefined);
     if (preview?.status !== "ready") {
       view.bodies = [];
       view.fitBounds = undefined;
@@ -80,7 +84,13 @@ export class PlateViewport {
       ${notice ? html`<p class="slicer-page-preview-note" role="status" data-preview=${preview?.status ?? "unavailable"}>${notice}</p>` : nothing}`;
   }
 
+  escape(event: KeyboardEvent) {
+    this.#measure?.escape(event);
+  }
+
   disconnect() {
+    this.#measure?.dispose();
+    this.#measure = undefined;
     this.#observer?.disconnect();
     this.#observer = undefined;
     this.#area = undefined;

@@ -93,6 +93,15 @@ The page draws the plate outline and grid as lines, uses the plate bounds for Fi
 motion, collapse and keyboard behavior. An accepted file can still contain a plate too large
 to draw; its part list and imported settings remain usable.
 
+Slicer's **Measure** uses the same card as CAD but not the solid-geometry query. It intersects the
+clicked sight line with the visible triangles of the active plate, applying each occurrence's
+draw transform and taking the frontmost hit. It reports approximate straight-line distance between
+two hit points and, when both triangles define planes, the smaller angle between those planes.
+It does not report whole-face distances or infer diameters from triangle edges. The picker scans
+only on a click, with a 100,000-triangle limit across visible occurrences. A plate or geometry
+change discards the picks; toolpaths have no Measure control. The measurement never changes the
+open file or its placements.
+
 ## Opening from Library
 
 Projects owns `projects-choose-file`, which takes an extension set and a branch-tip or full-history

@@ -93,6 +93,7 @@ test("cancelling an in-flight read keeps a late result out of a replacement prev
   expect(await page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies[0]?.geometry.points[3])).toBe(
     90,
   );
+  await expect(page.getByRole("button", { name: "Measure", exact: true })).toHaveCount(0);
 });
 
 test("no WebGL still allows layer navigation and download, without a print or upload request", async ({ page }) => {
