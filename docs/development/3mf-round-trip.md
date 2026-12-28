@@ -22,8 +22,11 @@ and retain their original names and bytes.
   preview. Bound the file before reading its bytes, and pass the maximum
   triangle count. Both ASCII and binary return XYZ triples in facet order;
   STL has no unit. A nonzero binary attribute word is reported, not interpreted
-  as a particular producer's color. Reject incomplete facets, non-finite or
-  out-of-range coordinates, and triangles that collapse at float32 precision.
+  as a particular producer's color. Join ASCII solids into one part and
+  ignore stored normals and bytes after the declared binary facets. Reject
+  incomplete facets and non-finite or out-of-range coordinates. Skip and count
+  triangles that collapse at float32 precision. They still count against the
+  input limit. A file with no usable triangles is damaged.
 
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./shared/web/src/model`
 for invented packages and meshes, including refusal cases. These readers do
