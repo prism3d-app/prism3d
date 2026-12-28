@@ -23,12 +23,6 @@ projects-library .projects-library-title {
   overflow-wrap: anywhere;
 }
 
-projects-library .projects-library-heading-note {
-  margin: var(--space-4) 0 0;
-  color: var(--muted);
-  font: var(--type-body);
-}
-
 projects-library .projects-library-panel {
   display: grid;
   gap: var(--space-8);

@@ -1,12 +1,12 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
-import { html, LitElement, nothing } from "lit";
+import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { isEngineIssue } from "../../discover/data";
 import { engineIssue, hasBuiltIn, providerChoices } from "../../discover/providers";
 import { SubmittedSearch } from "../../discover/search";
 import { DiscoverHandoff } from "../../intake/discover-handoff";
 import { signInHref } from "../../screen/navigation";
 import { projectsHref, projectsIngress } from "../../screen/owner";
-import { banner, importLink, librarySections } from "../../screen/ui";
+import { banner, importLink } from "../../screen/ui";
 import type { DiscoverSettings } from "../../settings/discover/api";
 import { DiscoverConnections } from "./connections";
 import { chip, searchForm } from "./controls";
@@ -20,14 +20,14 @@ import "./details.css";
 import "../../intake/discover-handoff.css";
 
 let nextDiscover = 0;
-const librarySettings = "/settings?category=projects";
-
 class ProjectsDiscover extends LitElement {
   static override properties = {
     runtime: { attribute: false },
+    arrived: { type: Boolean },
   };
 
   declare runtime: BrowserRuntime | undefined;
+  declare arrived: boolean | undefined;
   private activeRuntime: BrowserRuntime | undefined;
   private session: BrowserRuntime["session"] | undefined;
   private readonly connections = new DiscoverConnections(this);
@@ -61,7 +61,8 @@ class ProjectsDiscover extends LitElement {
     this.handoff.use(this.signedOut ? undefined : runtime, this.connections.intakeLibrary);
   }
 
-  protected override updated() {
+  protected override updated(changed: PropertyValues<this>) {
+    if (changed.has("arrived") && this.arrived) this.querySelector<HTMLElement>("h1")?.focus();
     this.details.sync(!this.signedOut);
     if (this.signedOut && this.session && this.session.access.role !== "guest") this.requireSignIn();
   }
@@ -91,10 +92,9 @@ class ProjectsDiscover extends LitElement {
     const importAction: ImportAction = (result) => (canImport ? this.handoff.action(result) : nothing);
     return html`
       <header class="projects-discover-view-header">
-        <h1 class="projects-discover-view-title">Library</h1>
+        <h1 class="projects-discover-view-title" tabindex="-1">Discover</h1>
         ${canImport ? importLink({ results }, "projects-discover-view-primary") : nothing}
       </header>
-      ${librarySections(true, "projects-discover-view-chip")}
       ${this.body(importAction)}
       ${this.signedOut ? nothing : this.details.render(importAction)}
       ${this.signedOut ? nothing : this.handoff.render()}
@@ -119,7 +119,7 @@ class ProjectsDiscover extends LitElement {
     if (checkingEngines && this.needsInitialEngineChoice(settings))
       return html`<p role="status">Loading search providers…</p>`;
     const providers = providerChoices(settings, catalog, checkingEngines, this.search.blocked, this.selected);
-    const settingsHref = projectsHref(this.ownerDocument, librarySettings);
+    const settingsHref = projectsHref(this.ownerDocument, "/settings?category=projects");
     if (!providers.active) return setup(settings, settingsHref);
     const recovery = {
       settings: settingsHref,
