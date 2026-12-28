@@ -119,7 +119,10 @@ export class CadStart extends LitElement {
   #fromLibrary = async () => {
     try {
       const chooser = await this.#runtime.place("projects", "projects-choose-file");
-      this.chooser = Object.assign(chooser, { runtime: this.#runtime, extension: "cad", noun: "CAD design" });
+      this.chooser = Object.assign(chooser, {
+        runtime: this.#runtime,
+        choice: { extensions: ["cad"], noun: "CAD design" },
+      });
       this.status = undefined;
     } catch (error) {
       console.error(error);

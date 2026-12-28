@@ -65,7 +65,7 @@ export function projectDownload(
   return `${projectApi(id)}/revisions/${encodeURIComponent(revision_id)}/${endpoint}`;
 }
 
-/** With an extension, such as `cad`, only the projects that have a file of that type. */
+/** Optional comma-separated extension filter from the Projects listing API. */
 export function libraryResource(extension?: string): Resource<Library> {
   const path = extension === undefined ? "library" : `library?extension=${encodeURIComponent(extension)}`;
   return {

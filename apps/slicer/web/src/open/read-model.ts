@@ -2,6 +2,7 @@ import { unreadable } from "@prism3d/shared/archive";
 import { readSavedBodies } from "@prism3d/shared/cad";
 import { readStl } from "@prism3d/shared/stl";
 import { readPlates } from "../import/plates";
+import { fileExtension } from "./kinds";
 import { stepNotices } from "./step-notices";
 
 // Two million binary facets fit. ASCII often hits the byte limit sooner: the worker needs room
@@ -43,16 +44,16 @@ async function step(file: Blob, kernelBase?: string) {
 
 /** Read once inside the worker. Geometry and raw settings never leave it during opening. */
 export async function readModel(name: string, file: Blob, kernelBase?: string) {
-  const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
-  if (extension === ".gcode" || extension === ".bgcode") return { status: "sliced" } as const;
-  if (extension === ".stl") return stl(file);
-  if (extension === ".step" || extension === ".stp") return step(file, kernelBase);
-  if (extension === ".cad") {
+  const extension = fileExtension(name);
+  if (extension === "gcode" || extension === "bgcode") return { status: "sliced" } as const;
+  if (extension === "stl") return stl(file);
+  if (extension === "step" || extension === "stp") return step(file, kernelBase);
+  if (extension === "cad") {
     const result = await readSavedBodies(file);
     if (result.status !== "ready") return result;
     return { status: "ready", model: { format: "cad", bodies: result.bodies, warnings: [] } } as const;
   }
-  if (extension === ".3mf") {
+  if (extension === "3mf") {
     const project = await readPlates(file);
     if (project.status !== "ready") return project;
     return { status: "ready", model: { format: "3mf", project, warnings: project.warnings } } as const;

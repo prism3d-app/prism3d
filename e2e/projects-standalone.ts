@@ -8,6 +8,7 @@ import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
 import { checkStandaloneTarget } from "./slice-target";
+import { openEarlierFromLibrary } from "./slicer-library";
 import { openStep } from "./slicer-page";
 import { installStandIn, standInCad } from "./stand-in-app";
 
@@ -96,8 +97,9 @@ async function enterWorkspace(page: Page) {
 }
 
 test("standalone Projects uses verified identity, the release frame and its own Settings sections", async ({
+  browserName,
   page,
-}) => {
+}, info) => {
   const nav = await enterWorkspace(page);
   const same = samePage(page);
   await (await workspaceLink(nav, "Slicer")).click();
@@ -162,6 +164,9 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await policy.click();
   await expect(capture).toHaveValue("every");
   expect((await page.request.get("/projects/assets/absent.js")).status()).toBe(404);
+
+  // Seeding this fixture deliberately visits two documents, outside the shell's same-page check.
+  await openEarlierFromLibrary(page, browserName, info);
 });
 
 test("standalone Library navigation and access checks stay beneath a Supervisor prefix", async ({ page }) => {

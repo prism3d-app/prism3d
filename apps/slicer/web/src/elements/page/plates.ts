@@ -167,12 +167,13 @@ class Plates {
         ([title, value]) =>
           html`<div class="slicer-page-setting"><dt class="slicer-page-caption">${title}</dt><dd class="slicer-page-setting-value">${value ?? "Not supplied"}</dd></div>`,
       )}</dl>
-      <p class="slicer-page-caption slicer-page-source">${this.ready.format.toUpperCase()} · Local file</p>
+      <p class="slicer-page-caption slicer-page-source">${this.ready.format.toUpperCase()} · ${this.model.library ? "Library revision" : "Local file"}</p>
     </section>`;
   }
 
   render(viewport: TemplateResult) {
     const plate = this.#selected;
+    const saved = this.model.library?.saved;
     return html`
       <div class="slicer-page-editor">
       <div class="slicer-page-tools" role="group" aria-label="Side panels">
@@ -187,8 +188,8 @@ class Plates {
           ${this.ready.plates.map((entry) => this.#plate(entry))}
           <div class="slicer-page-source">
             <span class="slicer-page-caption">Source</span>
-            <p>Not supplied</p>
-            <span class="slicer-page-caption">Local file</span>
+            <p>${saved?.projectTitle ?? "Not supplied"}</p>
+            <span class="slicer-page-caption">${saved ? `Revision ${saved.revision}` : "Local file"}</span>
           </div>
         </section>`
             : nothing
