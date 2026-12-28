@@ -59,26 +59,44 @@ function directory(value: unknown): value is Channel[] {
   return true;
 }
 
-export function readSelection(value: unknown, printerId: string): PrintSelection {
-  valid(record(value));
-  const { job_id, printer_id, name, printer_name, started_at, recorded, recorded_at, threshold, channels } = value;
-  valid(printer_id === printerId && printerId.length > 0 && text(job_id) && UUID.test(job_id));
-  valid(caption(name) && caption(printer_name) && directory(channels));
-  valid(name === null || !/[/\\]/.test(name));
+function opening(value: Record<string, unknown>) {
+  const { started_at, recorded, recorded_at, threshold } = value;
   valid(value["ended_at"] === null && value["outcome"] === null && text(started_at));
   const start = instant(started_at);
   valid(threshold === "acceptance" || threshold === "first_flow" || threshold === "completion");
   valid(typeof recorded === "boolean");
   if (recorded) {
-    valid(text(recorded_at) && threshold !== "completion");
+    valid(text(recorded_at));
+    valid(threshold !== "completion");
     const at = instant(recorded_at);
     valid(threshold === "acceptance" ? at === start : at >= start);
   } else {
     valid(recorded_at === null && threshold !== "acceptance");
   }
+  return { started_at, recorded, threshold } as const;
+}
+
+function preferredChannel(value: Record<string, unknown>, channels: readonly Channel[]) {
   const preferred = value["preferred"] ?? null;
   valid(preferred === null || (key(preferred) && hasChannel(channels, preferred)));
-  return { printer_id, job_id, printer_name, name, started_at, recorded, threshold, channels, preferred };
+  return preferred;
+}
+
+export function readSelection(value: unknown, printerId: string): PrintSelection {
+  valid(record(value));
+  const { job_id, printer_id, name, printer_name, channels } = value;
+  valid(printer_id === printerId && printerId.length > 0 && text(job_id) && UUID.test(job_id));
+  valid(caption(name) && caption(printer_name) && directory(channels));
+  valid(name === null || !/[/\\]/.test(name));
+  return {
+    printer_id,
+    job_id,
+    printer_name,
+    name,
+    ...opening(value),
+    channels,
+    preferred: preferredChannel(value, channels),
+  };
 }
 
 function resolution(value: unknown): value is number | null {
@@ -88,35 +106,40 @@ function resolution(value: unknown): value is number | null {
 function stats(value: unknown): value is Stats {
   if (!record(value)) return false;
   const { count, mean, min, max } = value;
-  if (!number(count) || !Number.isInteger(count) || count < 1 || count > MAX_INPUTS) return false;
+  if (!validCount(count)) return false;
   return number(mean) && number(min) && number(max) && min <= mean && mean <= max;
+}
+
+function validCount(count: unknown) {
+  return number(count) && Number.isInteger(count) && count >= 1 && count <= MAX_INPUTS;
+}
+
+function optionalTarget(target: unknown) {
+  return target === null || number(target);
 }
 
 function sample(value: unknown): value is Sample {
   if (!record(value) || !text(value["at"])) return false;
-  if ("from" in value || "to" in value || "stats" in value || "last_target" in value || "resolution_seconds" in value) {
-    return false;
-  }
+  if (["from", "to", "stats", "last_target", "resolution_seconds"].some((field) => field in value)) return false;
   const { quality, target } = value;
   if (quality === "unavailable") return !("value" in value || "target" in value);
+  if (quality !== "measured" && quality !== "estimated") return false;
+  return number(value["value"]) && optionalTarget(target);
+}
+
+function mean(value: Record<string, unknown>) {
+  const { from, to, last_target, resolution_seconds } = value;
+  if (["quality", "value", "target"].some((field) => field in value)) return false;
   return (
-    (quality === "measured" || quality === "estimated") && number(value["value"]) && (target === null || number(target))
+    text(from) && text(to) && stats(value["stats"]) && optionalTarget(last_target) && resolution(resolution_seconds)
   );
 }
 
 function point(value: unknown): value is PrintPoint {
   if (!record(value)) return false;
-  const { break_before, from, to, last_target, resolution_seconds } = value;
+  const { break_before } = value;
   if (break_before !== undefined && typeof break_before !== "boolean") return false;
-  if ("at" in value) return sample(value);
-  return (
-    !("quality" in value || "value" in value || "target" in value) &&
-    text(from) &&
-    text(to) &&
-    stats(value["stats"]) &&
-    (last_target === null || number(last_target)) &&
-    resolution(resolution_seconds)
-  );
+  return "at" in value ? sample(value) : mean(value);
 }
 
 function gap(value: unknown): value is Gap {
@@ -146,19 +169,8 @@ function ordered(rows: readonly (PrintPoint | Gap)[], start: bigint, end: bigint
   }
 }
 
-export function readGraph(value: unknown, print: PrintSelection, selected: Channel): PrintGraph {
-  valid(record(value));
-  const { printer_id, job_id, channel, from, to, as_of } = value;
-  const { capability } = selected;
-  const unit = capability === "temperature" ? "celsius" : "percent";
-  valid(printer_id === print.printer_id && job_id === print.job_id);
-  valid(channel === selected.id && value["capability"] === capability && value["unit"] === unit);
-  valid(text(from) && text(to) && text(as_of));
-  const start = instant(from);
-  const end = instant(to);
-  valid(start === instant(print.started_at) && start < end && end === instant(as_of));
-
-  const { latest, age_seconds, stats: summary, resolution_seconds, points, gaps } = value;
+function display(value: Record<string, unknown>, start: bigint, end: bigint) {
+  const { stats: summary, resolution_seconds, points, gaps } = value;
   valid(Array.isArray(points) && Array.isArray(gaps) && points.length + gaps.length <= MAX_DISPLAY_ITEMS);
   valid(points.every(point) && gaps.every(gap));
   ordered(points, start, end);
@@ -166,27 +178,38 @@ export function readGraph(value: unknown, print: PrintSelection, selected: Chann
   const measured = points.some((row) => !("at" in row) || row.quality === "measured");
   valid(measured === (summary !== null));
   valid(resolution(resolution_seconds) && (summary === null || stats(summary)));
+  return { stats: summary, resolution_seconds, points, gaps };
+}
+
+function lastSample(value: Record<string, unknown>, start: bigint, end: bigint, empty: boolean) {
+  const { latest, age_seconds } = value;
   valid(latest === null || sample(latest));
   valid(age_seconds === null || (number(age_seconds) && age_seconds >= 0));
-  valid((latest === null) === (age_seconds === null) && (latest === null) === (points.length === 0));
+  valid((latest === null) === (age_seconds === null) && (latest === null) === empty);
   if (latest !== null) {
     const at = instant(latest.at);
     valid(start <= at && at < end);
   }
-  return {
-    printer_id,
-    job_id,
-    channel,
-    capability,
-    unit,
-    from,
-    to,
-    as_of,
-    latest,
-    age_seconds,
-    stats: summary,
-    resolution_seconds,
-    points,
-    gaps,
-  };
+  return { latest, age_seconds };
+}
+
+function scope(value: Record<string, unknown>, print: PrintSelection, selected: Channel) {
+  const { printer_id, job_id, channel } = value;
+  const { capability } = selected;
+  const unit = capability === "temperature" ? "celsius" : "percent";
+  valid(printer_id === print.printer_id && job_id === print.job_id);
+  valid(channel === selected.id && value["capability"] === capability && value["unit"] === unit);
+  return { printer_id, job_id, channel, capability, unit } as const;
+}
+
+export function readGraph(value: unknown, print: PrintSelection, selected: Channel): PrintGraph {
+  valid(record(value));
+  const identity = scope(value, print, selected);
+  const { from, to, as_of } = value;
+  valid(text(from) && text(to) && text(as_of));
+  const start = instant(from);
+  const end = instant(to);
+  valid(start === instant(print.started_at) && start < end && end === instant(as_of));
+  const series = display(value, start, end);
+  return { ...identity, from, to, as_of, ...series, ...lastSample(value, start, end, series.points.length === 0) };
 }

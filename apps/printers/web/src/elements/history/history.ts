@@ -93,19 +93,27 @@ class PrintersHistory extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>) {
     if (!this.isConnected) return;
     const runtime = runtimeFor(this.ownerDocument);
+    this.resetScope(changed, runtime.session);
+    if (this.printReadings && this.range === "print" && this.printerId && this.series) {
+      this.showPrint(this.live.read(runtime, this.printerId, this.series, this.printStart));
+      return;
+    }
+    this.showDevice(runtime);
+  }
+
+  private resetScope(changed: PropertyValues<this>, session: Session | null) {
     const scopeChanged = changed.has("printerId") || changed.has("series") || changed.has("printReadings");
     if (scopeChanged) this.watchedRange = undefined;
-    if (scopeChanged || runtime.session !== this.session) {
-      this.session = runtime.session;
+    if (scopeChanged || session !== this.session) {
+      this.session = session;
       this.live.stop(true);
       this.view = { status: "loading" };
       this.pointer = undefined;
     }
     if (changed.has("printStart")) this.live.stop(true);
-    if (this.printReadings && this.range === "print" && this.printerId && this.series) {
-      this.showPrint(this.live.read(runtime, this.printerId, this.series, this.printStart));
-      return;
-    }
+  }
+
+  private showDevice(runtime: ReturnType<typeof runtimeFor>) {
     this.live.stop(false);
     this.print = undefined;
     this.readRange(runtime);
@@ -121,9 +129,8 @@ class PrintersHistory extends LitElement {
 
   protected override updated() {
     const status = this.print?.status ?? this.view.status;
-    const restricted =
-      status === "denied" || status === "signed-out" || status === "changed" || status === "unavailable";
-    if (restricted !== this.restricted && (restricted || status === "ready" || status === "idle")) {
+    const restricted = ["denied", "signed-out", "changed", "unavailable"].includes(status);
+    if (restricted !== this.restricted && (restricted || ["ready", "idle", "choose"].includes(status))) {
       this.restricted = restricted;
       this.dispatchEvent(new CustomEvent("printers-history-restricted", { bubbles: true, detail: restricted }));
     }

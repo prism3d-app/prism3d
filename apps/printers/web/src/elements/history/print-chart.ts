@@ -100,6 +100,10 @@ function pointRow(item: PrintPoint, columns: Columns) {
   </tr>`;
 }
 
+function needsBreak(previous: PrintPoint | Gap | undefined) {
+  return previous && !("reason" in previous) && !("quality" in previous && previous.quality === "unavailable");
+}
+
 function tableRow(item: PrintPoint | Gap, columns: Columns, previous: PrintPoint | Gap | undefined) {
   if ("reason" in item) {
     return html`<tr class="printers-history-interruption" data-gap=${item.reason}>
@@ -109,10 +113,7 @@ function tableRow(item: PrintPoint | Gap, columns: Columns, previous: PrintPoint
   }
   const before = "at" in item ? item.at : item.from;
   return html`${
-    item.break_before &&
-    previous &&
-    !("reason" in previous) &&
-    !("quality" in previous && previous.quality === "unavailable")
+    item.break_before && needsBreak(previous)
       ? html`<tr data-break-before>
     <th class="printers-history-cell" scope="row">${time(before, columns)}</th>
     <td class="printers-history-cell" colspan=${columns.targets ? 2 : 1}>Break before this reading</td>
@@ -121,14 +122,18 @@ function tableRow(item: PrintPoint | Gap, columns: Columns, previous: PrintPoint
   }${pointRow(item, columns)}`;
 }
 
+export function hasTargets(graph: PrintGraph) {
+  return graph.points.some((item) =>
+    "stats" in item ? item.last_target !== null : "target" in item && item.target !== null,
+  );
+}
+
 function tableView(
   { graph, name, table }: PrintChartView,
   { rows }: ReturnType<typeof timeline>,
   includeDate: boolean,
 ) {
-  const targets = graph.points.some((item) =>
-    "stats" in item ? item.last_target !== null : "target" in item && item.target !== null,
-  );
+  const targets = hasTargets(graph);
   const measuredOnly = graph.points.every((item) => "quality" in item && item.quality === "measured");
   const columns = { unit: graph.unit, includeDate, targets, measuredOnly };
   return html`<div class=${table ? "printers-history-print-table" : "printers-history-visually-hidden"}

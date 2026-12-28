@@ -1,6 +1,6 @@
 import { html, nothing } from "lit";
 import { clockAt, duration } from "../../fleet-data/card-text";
-import { gapLabel } from "./print-chart";
+import { gapLabel, hasTargets } from "./print-chart";
 import type { Channel, Gap, PrintGraph, PrintSelection } from "./print-data";
 
 export function channelName(channel: Channel, all: readonly Channel[]) {
@@ -64,9 +64,7 @@ function gapNote(gap: Gap) {
 function coverage(graph: PrintGraph) {
   const { gaps, stats, points } = graph;
   const reduced = points.some((p) => "stats" in p);
-  const targets = points.some((p) =>
-    "last_target" in p ? p.last_target !== null : p.quality !== "unavailable" && p.target !== null,
-  );
+  const targets = hasTargets(graph);
   return html`<div class="printers-history-coverage" data-resolution=${reduced ? "reduced" : "raw"}>
     ${stats ? html`<p class="printers-history-note">${stats.count} measured ${stats.count === 1 ? "value" : "values"}${targets ? " · Dashed: target" : ""}</p>` : nothing}
     <div role="status" aria-atomic="true">

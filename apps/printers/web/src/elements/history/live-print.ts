@@ -100,7 +100,10 @@ export class LivePrint {
       }
       return { status: current?.status ?? "loading" };
     }
-    const print = current.data;
+    return this.select(runtime, current.data);
+  }
+
+  private select(runtime: BrowserRuntime, print: PrintSelection): PrintView {
     if (this.choice?.job !== print.job_id) this.choice = undefined;
     const chosen = this.choice?.channel ?? (print.preferred && key(print.preferred));
     const channel = print.channels.find((option) => key(option) === chosen);

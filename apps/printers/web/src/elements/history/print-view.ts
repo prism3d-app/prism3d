@@ -40,8 +40,6 @@ function message(view: Exclude<PrintView, { status: "ready" }>) {
 export function printContent(view: PrintView, live: LivePrint, paused: boolean, plot: Plot) {
   const print = "print" in view ? view.print : undefined;
   const current = "channel" in view ? view.channel : undefined;
-  const retry = view.status === "changed" || view.status === "failed";
-  const denied = view.status === "denied" || view.status === "signed-out";
   return html`<section aria-label="This print" class="printers-history-print" data-job=${print?.job_id ?? nothing}>
     ${print ? printTitle(print, paused) : nothing}
     ${
@@ -57,16 +55,18 @@ export function printContent(view: PrintView, live: LivePrint, paused: boolean, 
     </div>`
         : nothing
     }
-    ${
-      view.status === "ready"
-        ? results(view, live, plot)
-        : html`
+    ${view.status === "ready" ? results(view, live, plot) : notice(view, live)}
+  </section>`;
+}
+
+function notice(view: Exclude<PrintView, { status: "ready" }>, live: LivePrint) {
+  const retry = view.status === "changed" || view.status === "failed";
+  const denied = view.status === "denied" || view.status === "signed-out";
+  return html`
       <p class="printers-history-note" role=${denied || retry || view.status === "budget" ? "alert" : "status"}
         tabindex="-1">${message(view)}</p>
       ${retry ? html`<button type="button" data-action="secondary" @click=${live.retry}>Try again</button>` : nothing}
-    `
-    }
-  </section>`;
+    `;
 }
 
 function results(view: Extract<PrintView, { status: "ready" }>, live: LivePrint, plot: Plot) {

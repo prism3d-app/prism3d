@@ -1,4 +1,4 @@
-import { expect } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
 import { test } from "./browser-stream";
 import { card, printer, workshopApi } from "./workshop-fixture";
 
@@ -50,40 +50,43 @@ function answer(channel: typeof bed) {
   };
 }
 
+async function openReadings(page: Page, events: string) {
+  await workshopApi(
+    page,
+    () => [
+      printer("atlas", "Atlas", {
+        print_readings: true,
+        job_state: "printing",
+        job_name: "Cable chain bracket",
+        job_progress: 0.5,
+        job_started_at: Date.parse(start) / 1000,
+        bed_temp: 62,
+      }),
+    ],
+    { access: { role: "guest" } },
+  );
+  await page.route("**/api/printers/events", (route) => route.fulfill({ status: 307, headers: { location: events } }));
+  let allowed = true;
+  await page.route("**/api/printers/atlas/prints/current?series=bed", (route) =>
+    allowed ? route.fulfill({ json: selection }) : route.fulfill({ status: 403 }),
+  );
+  await page.route(`**/api/printers/atlas/prints/${job}/graph?*`, (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    const channel = [bed, fan].find((c) => c.id === params.get("channel") && c.capability === params.get("capability"));
+    return channel ? route.fulfill({ json: answer(channel) }) : route.fallback();
+  });
+  const connected = page.waitForResponse(events);
+  await page.goto("/");
+  await connected;
+  return () => {
+    allowed = false;
+  };
+}
+
 for (const width of [1280, 390]) {
   test(`This print keeps keyboard access, chart gaps and focus return at ${width}px`, async ({ page, stream }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 980 });
-    await workshopApi(
-      page,
-      () => [
-        printer("atlas", "Atlas", {
-          print_readings: true,
-          job_state: "printing",
-          job_name: "Cable chain bracket",
-          job_progress: 0.5,
-          job_started_at: Date.parse(start) / 1000,
-          bed_temp: 62,
-        }),
-      ],
-      { access: { role: "guest" } },
-    );
-    await page.route("**/api/printers/events", (route) =>
-      route.fulfill({ status: 307, headers: { location: stream.url } }),
-    );
-    let allowed = true;
-    await page.route("**/api/printers/atlas/prints/current?series=bed", (route) =>
-      allowed ? route.fulfill({ json: selection }) : route.fulfill({ status: 403 }),
-    );
-    await page.route(`**/api/printers/atlas/prints/${job}/graph?*`, (route) => {
-      const params = new URL(route.request().url()).searchParams;
-      const channel = [bed, fan].find(
-        (c) => c.id === params.get("channel") && c.capability === params.get("capability"),
-      );
-      return channel ? route.fulfill({ json: answer(channel) }) : route.fallback();
-    });
-    const connected = page.waitForResponse(stream.url);
-    await page.goto("/");
-    await connected;
+    const revoke = await openReadings(page, stream.url);
     const tile = card(page, "Atlas").getByRole("button", { name: /^Bed / });
     await tile.focus();
     await page.keyboard.press("Enter");
@@ -109,7 +112,7 @@ for (const width of [1280, 390]) {
     expect(await panel.evaluate((node) => node.scrollWidth <= node.clientWidth)).toBe(true);
     await page.keyboard.press("Shift+Tab");
     await expect(graph.getByRole("region", { name: "Part fan samples" })).toBeFocused();
-    allowed = false;
+    revoke();
     stream.publish("sampled", { ids: ["atlas"] });
     const warning = page.getByRole("dialog", { name: "Readings unavailable" });
     await expect(warning.getByRole("alert")).toBeFocused();

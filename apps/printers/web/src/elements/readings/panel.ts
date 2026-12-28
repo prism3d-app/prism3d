@@ -63,7 +63,7 @@ class ReadingPanel extends LitElement {
 
   protected override render() {
     const { view, run } = this;
-    const { title, badge, message, monitoring, printerId, history, unit } = view;
+    const { title, badge, message, printerId, history, unit } = view;
     const heading = this.restricted ? "Readings unavailable" : title;
     return html`
       <dialog class="printers-readings-panel" ?data-print-readings=${!!history.print} aria-label=${heading} tabindex="-1" @cancel=${this.cancel}
@@ -83,11 +83,15 @@ class ReadingPanel extends LitElement {
               paused: history.print?.paused,
             },
           })}
-          ${monitoring && !this.restricted ? monitoringNotice(monitoring, view.canEdit ? this.edit : undefined) : nothing}
-          ${this.restricted ? nothing : this.more(view, run)}
+          ${this.restricted ? nothing : this.details(view, run)}
         </div>
       </dialog>
     `;
+  }
+
+  private details(view: PanelView, run: RunCommand) {
+    return html`${view.monitoring ? monitoringNotice(view.monitoring, view.canEdit ? this.edit : undefined) : nothing}
+      ${this.more(view, run)}`;
   }
 
   private restrict(event: CustomEvent<boolean>) {

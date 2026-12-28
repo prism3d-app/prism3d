@@ -168,6 +168,12 @@ export function printSeries({ rows, from, to, origin }: ReturnType<typeof timeli
   return { origin, from, to, bands, means, readings };
 }
 
+function covers(run: readonly ReadingPoint[], at: number) {
+  const first = run[0];
+  const last = run.at(-1);
+  return first && last && at >= first.at && at <= last.at;
+}
+
 /** Never snap across an interruption, or beyond either end of the recorded series. */
 export function printHover(series: ReturnType<typeof printSeries>, pointer: number | undefined) {
   if (pointer === undefined) return undefined;
@@ -175,10 +181,6 @@ export function printHover(series: ReturnType<typeof printSeries>, pointer: numb
   if (series.bands.some(([from, to]) => at >= from && at < to)) return undefined;
   const mean = series.means.find(({ from, to }) => at >= from && at < to);
   if (mean) return { at, value: mean.value, item: mean.item };
-  const covering = series.readings.find((run) => {
-    const first = run[0];
-    const last = run.at(-1);
-    return first && last && at >= first.at && at <= last.at;
-  });
+  const covering = series.readings.find((run) => covers(run, at));
   return covering && nearestReading(covering, at);
 }
