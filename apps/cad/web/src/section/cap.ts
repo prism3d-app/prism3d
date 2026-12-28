@@ -69,6 +69,11 @@ export function sectionCap(
   if (!frame) return undefined;
   const loops = sectionLoops(mesh, frame);
   if (!loops?.length) return undefined;
+  const fill = fillOf(loops);
+  return fill && { mesh: fill, outline: outlineOf(loops) };
+}
+
+function fillOf(loops: readonly (readonly ContourPoint[])[]): Mesh | undefined {
   const regions = materialRegions(loops);
   if (!regions) return undefined;
 
@@ -85,8 +90,5 @@ export function sectionCap(
     if (!indices || !appendTriangles(triangles, points.length / 3, corners, indices)) return undefined;
     for (const { world } of corners) points.push(...world);
   }
-  return {
-    mesh: { points: new Float32Array(points), triangles: new Uint32Array(triangles) },
-    outline: outlineOf(loops),
-  };
+  return { points: new Float32Array(points), triangles: new Uint32Array(triangles) };
 }

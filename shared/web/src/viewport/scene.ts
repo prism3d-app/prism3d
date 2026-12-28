@@ -67,6 +67,9 @@ function modelMatrix(transform: typeof IDENTITY) {
   return matrix.every(Number.isFinite) ? matrix.subarray(0, 9) : null;
 }
 
+const tintable = (bodies: readonly ViewBody[]) =>
+  new Set(bodies.flatMap(({ geometry, transform }) => (transform ? [] : [geometry])));
+
 /** Keeps only render snapshots, not model state. A refused snapshot leaves the last good view intact. */
 export class Scene {
   readonly #boxes = new WeakMap<Geometry, Bounds>();
@@ -112,7 +115,7 @@ export class Scene {
     }
     this.#visible = visible;
     this.#retained = new Set(bodies.map(({ geometry }) => geometry));
-    this.#tintable = new Set(visible.flatMap(({ geometry, transform }) => (transform ? [] : [geometry])));
+    this.#tintable = tintable(visible);
     this.#bounds = bounds;
     return "ready";
   }

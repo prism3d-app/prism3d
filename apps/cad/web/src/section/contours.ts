@@ -45,17 +45,21 @@ class WeldedPoints {
     return point;
   }
 
-  #nearby(column: number, row: number, [x, y]: PlanePoint) {
+  #nearby(column: number, row: number, at: PlanePoint) {
     // A cell can only contain a few representatives: each new one is > tolerance from the others.
     for (let i = column - 1; i <= column + 1; i++) {
       for (let j = row - 1; j <= row + 1; j++) {
-        for (const candidate of this.#cells.get(cellKey(i, j)) ?? []) {
-          const [u, v] = candidate.precise;
-          if ((u - x) ** 2 + (v - y) ** 2 <= SEAM_TOLERANCE_MM ** 2) return candidate.point;
-        }
+        const near = this.#inCell(i, j, at);
+        if (near) return near;
       }
     }
     return undefined;
+  }
+
+  #inCell(column: number, row: number, [x, y]: PlanePoint) {
+    return this.#cells
+      .get(cellKey(column, row))
+      ?.find(({ precise: [u, v] }) => (u - x) ** 2 + (v - y) ** 2 <= SEAM_TOLERANCE_MM ** 2)?.point;
   }
 }
 

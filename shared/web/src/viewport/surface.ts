@@ -95,12 +95,16 @@ export class ViewportView extends LitElement {
       this.#scene = this.#view.setBodies(this.bodies);
       this.requestUpdate();
     }
-    if (mounting || changed.has("marks")) this.#view.setMarks(this.marks);
-    if (mounting || changed.has("appearance")) this.#view.setAppearance(this.appearance);
+    this.#updatePresentation(this.#view, changed, mounting);
     if (mounting) {
       this.#view.setDragMode(this.#mode);
       this.#view.reset();
     }
+  }
+
+  #updatePresentation(view: Viewport, changed: PropertyValues, mounting: boolean) {
+    if (mounting || changed.has("marks")) view.setMarks(this.marks);
+    if (mounting || changed.has("appearance")) view.setAppearance(this.appearance);
   }
 
   /** The owner chooses when a new model should fit. Ordinary body updates preserve the camera. */

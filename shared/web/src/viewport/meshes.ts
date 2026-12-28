@@ -52,16 +52,22 @@ export class Meshes {
     return this.#buffers.get(geometry);
   }
 
+  #capBox(geometry: Geometry) {
+    if (!geometry.triangles || geometry.lines) return null;
+    const prior = this.#capBoxes.get(geometry);
+    if (prior !== undefined) return prior;
+    const box = boundsOf(geometry);
+    this.#capBoxes.set(geometry, box);
+    return box;
+  }
+
   #setCaps(caps: readonly Geometry[] | undefined) {
     if (caps === this.#requestedCaps) return;
     this.#requestedCaps = caps;
     this.#caps.clear();
     this.#capBounds = null;
     for (const geometry of caps ?? []) {
-      if (!geometry.triangles || geometry.lines) continue;
-      const cached = this.#capBoxes.get(geometry);
-      const box = cached === undefined ? boundsOf(geometry) : cached;
-      if (cached === undefined) this.#capBoxes.set(geometry, box);
+      const box = this.#capBox(geometry);
       if (!box) continue;
       this.#caps.add(geometry);
       this.#capBounds = this.#capBounds ? unionBounds(this.#capBounds, box) : box;

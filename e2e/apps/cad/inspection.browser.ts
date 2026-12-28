@@ -165,14 +165,15 @@ test("See-through changes the view without changing the bodies or camera", async
   const before = await stateOf(page);
   const camera = await model(page).evaluate((view: ViewportView) => view.camera);
   const see = page.getByRole("button", { name: "See-through" });
-  const shot = async () => (await canvas(page).screenshot()).toString("base64");
-  const solid = graphics ? await shot() : "";
+  // Focus and pressed-state styling live over the canvas; compare only a point on the part.
+  const surface = () => pixels(page, [[40, 15, 10]]);
+  const solid = graphics ? await surface() : [];
   await see.press("Space");
   await expect(see).toHaveAttribute("aria-pressed", "true");
-  if (graphics) await expect.poll(shot).not.toBe(solid);
+  if (graphics) await expect.poll(surface).not.toEqual(solid);
   await see.press("Enter");
   await expect(see).toHaveAttribute("aria-pressed", "false");
-  if (graphics) await expect.poll(shot).toBe(solid);
+  if (graphics) await expect.poll(surface).toEqual(solid);
   expect(await model(page).evaluate((view: ViewportView) => view.camera)).toEqual(camera);
   expect(await stateOf(page)).toEqual(before);
 });

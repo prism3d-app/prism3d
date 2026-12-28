@@ -40,6 +40,10 @@ function doublesBack(a: PlanePoint, b: PlanePoint, c: PlanePoint) {
   return (a[0] - b[0]) * (c[0] - b[0]) + (a[1] - b[1]) * (c[1] - b[1]) > 0;
 }
 
+function degenerateEdge(before: PlanePoint, from: PlanePoint, to: PlanePoint) {
+  return (from[0] === to[0] && from[1] === to[1]) || doublesBack(before, from, to);
+}
+
 function ringOf(points: readonly ContourPoint[], edges: Edge[]): Ring | undefined {
   const anchor = points[0]?.flat;
   let before = points.at(-2)?.flat;
@@ -51,8 +55,7 @@ function ringOf(points: readonly ContourPoint[], edges: Edge[]): Ring | undefine
   let top = -Infinity;
   let twiceArea = 0;
   for (const { flat: to } of points) {
-    if (from[0] === to[0] && from[1] === to[1]) return undefined;
-    if (doublesBack(before, from, to)) return undefined;
+    if (degenerateEdge(before, from, to)) return undefined;
     edges.push(edgeOf(from, to));
     left = Math.min(left, to[0]);
     bottom = Math.min(bottom, to[1]);
@@ -88,8 +91,13 @@ function simpleBoundaries(edges: Edge[]) {
   return true;
 }
 
-function contains(ring: Ring, [x, y]: PlanePoint) {
-  if (x <= ring.left || x >= ring.right || y <= ring.bottom || y >= ring.top) return false;
+function inBounds(ring: Ring, [x, y]: PlanePoint) {
+  return x > ring.left && x < ring.right && y > ring.bottom && y < ring.top;
+}
+
+function contains(ring: Ring, at: PlanePoint) {
+  if (!inBounds(ring, at)) return false;
+  const [x, y] = at;
   let previous = ring.points.at(-1)?.flat;
   let inside = false;
   if (!previous) return false;

@@ -27,18 +27,25 @@ export class InspectionDrawing {
 
   show(models: readonly Model[], section: Section | undefined, seeThrough: boolean): InspectionAppearance {
     if (this.#lastModels === models && this.#lastSection === section && this.#lastSee === seeThrough) return this.#last;
+    this.#last = this.#make(models, section, seeThrough);
+    this.#lastModels = models;
+    this.#lastSection = section;
+    this.#lastSee = seeThrough;
+    return this.#last;
+  }
+
+  #make(models: readonly Model[], section: Section | undefined, seeThrough: boolean): InspectionAppearance {
     const clip = section && planeOf(section);
+    if (!clip) {
+      this.#caps = NO_CAPS;
+      return { seeThrough };
+    }
     const sameCut =
       models === this.#lastModels &&
       this.#lastSection?.anchor === section?.anchor &&
       this.#lastSection?.distance === section?.distance;
-    if (!clip) this.#caps = NO_CAPS;
-    else if (!sameCut) this.#caps = cutModels(models, clip);
-    this.#lastModels = models;
-    this.#lastSection = section;
-    this.#lastSee = seeThrough;
-    this.#last = clip ? { clip, seeThrough, ...this.#caps } : { seeThrough };
-    return this.#last;
+    if (!sameCut) this.#caps = cutModels(models, clip);
+    return { clip, seeThrough, ...this.#caps };
   }
 }
 
