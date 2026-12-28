@@ -1,8 +1,8 @@
-//! The printer API. Every route here needs a session while sign-in is required.
+//! The printer API. Every route here needs a session.
 //!
 //! Writes require JSON or (for audio uploads) a custom header. A form post is a "simple" cross-site request that a browser sends
 //! without asking, so accepting one would let any page on the network add or re-point a
-//! printer while sign-in is off.
+//! printer on behalf of the signed-in profile.
 
 mod bambu_setup;
 mod creation;
@@ -89,8 +89,7 @@ async fn list(
         .map(|printer| PrinterView::shown(printer, &state.filaments, &state.sessions))
         .map(|view| match access {
             Access::Admin { .. } => view,
-            Access::Member { .. } => view.monitoring(true),
-            Access::Guest => view.monitoring(false),
+            Access::User { .. } => view.monitoring(),
         })
         .collect();
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(views)))

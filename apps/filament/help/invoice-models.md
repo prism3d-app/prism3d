@@ -3,7 +3,7 @@ id: filament.invoice-models
 title: Connect an AI provider for invoices
 ---
 
-You can [add spools manually](help:filament.add-spool) without AI. Filament tries its built-in readers first for Bambu Lab and Prusa invoices. For a photo or a document those readers don't recognize, a Member or Admin can choose a model for their own profile.
+You can [add spools manually](help:filament.add-spool) without AI. Filament tries its built-in readers first for Bambu Lab and Prusa invoices. For a photo or a document those readers don't recognize, you can choose a model for your own profile.
 
 > [!WARNING]
 > Choosing a file can send purchase details, including names and addresses, to a provider before you see the review. A backup model can receive the same information automatically, even at another provider. Check both providers' data policies and costs first. If you can't share the document, enter the spools manually.

@@ -14,7 +14,7 @@ use std::{
 use axum::{
     Json, Router,
     extract::{Request, State},
-    http::{Method, StatusCode, header},
+    http::{Method, StatusCode},
     response::{IntoResponse, Response},
     routing::any,
 };
@@ -23,9 +23,9 @@ use prism3d_contracts::{
     storage::objects_v1::{LocationId, bind_owner},
 };
 use prism3d_storage::registry::LocalRegistry;
-use project_service::{Profile, SliceLibrary};
+use project_service::{SliceLibrary, VerifiedProfile};
 use serde_json::json;
-use slicer_service::{Database, Engines, Jobs, StartError, Temporary, model::Server, ports::Owner};
+use slicer_service::{Database, Engines, Jobs, StartError, Temporary, model::Server};
 use tokio::{
     sync::watch,
     task::JoinHandle,
@@ -35,7 +35,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 use crate::release_storage::{postgres_destination, postgres_options};
-use access::{Admission, Workspace};
+use access::Workspace;
 
 const OWNER: Uuid = Uuid::from_u128(0xa1f78a02_8b8e_4766_9c5b_fec3c862379b);
 const ROOT: &str = "/api/slicer";
@@ -144,6 +144,7 @@ impl Setup {
         let routes = Router::new()
             .route(ROOT, any(dispatch))
             .route("/api/slicer/{*path}", any(dispatch))
+            .layer(axum::middleware::from_fn(project_service::private_request))
             .with_state(guard);
         let access = Arc::new(Workspace {
             library,
@@ -253,21 +254,13 @@ fn private_mode(path: &Path) -> Result<(), ()> {
 
 async fn dispatch(
     State(route): State<AdmissionRoute>,
-    profile: Profile,
+    axum::Extension(identity): axum::Extension<VerifiedProfile>,
     mut request: Request,
 ) -> Response {
-    let mut roles = request.headers().get_all("x-prism3d-role").iter();
-    let admin = match (roles.next().map(|s| s.as_bytes()), roles.next()) {
-        (Some(b"member"), None) => false,
-        (Some(b"admin"), None) => true,
-        _ => return StatusCode::UNAUTHORIZED.into_response(),
-    };
     let state = route.service.borrow().clone();
-    let private = [(header::CACHE_CONTROL, "private, no-store")];
     match state {
         Service::Down(reason) => (
             StatusCode::SERVICE_UNAVAILABLE,
-            private,
             Json(json!({"state":"unavailable","reason":reason})),
         )
             .into_response(),
@@ -279,13 +272,10 @@ async fn dispatch(
             } else {
                 "installed"
             };
-            (private, Json(json!({"state":state,"installed":installed}))).into_response()
+            Json(json!({"state":state,"installed":installed})).into_response()
         }
         Service::Ready { router, .. } => {
-            let caller = route.issuer.issue(Admission {
-                owner: Owner(profile.id()),
-                admin,
-            });
+            let caller = route.issuer.issue(identity);
             // The inner router matches the original URI. Don't forward the
             // outer catch-all path parameter or other routing extensions.
             request.extensions_mut().clear();

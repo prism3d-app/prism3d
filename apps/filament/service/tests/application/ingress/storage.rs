@@ -35,10 +35,10 @@ async fn storage_catalog_failure_keeps_ingress_inventory_and_admin_checks_live()
     let app = installation(&disk, Arc::new(AtomicBool::new(true))).await;
     let (human, task) = listen_owned(from_supervisor(app.ingress.1)).await;
     let url = format!("{human}/api/storage/admin");
-    let member = browser(MEMBER);
-    expect(member.get(format!("{human}/api/filament/spools")), 200).await;
-    expect(member.get(&url), 403).await;
-    expect(member.put(&url), 403).await;
+    let user = browser(USER);
+    expect(user.get(format!("{human}/api/filament/spools")), 200).await;
+    expect(user.get(&url), 403).await;
+    expect(user.put(&url), 403).await;
     let admin = browser(ADMIN);
     let edit = json!({"action":"add_filesystem","name":"Vault","root":"archive"});
     for request in [admin.get(&url), admin.put(&url).json(&edit)] {
@@ -62,11 +62,11 @@ async fn storage_requires_current_supervisor_administration_on_the_human_listene
     let (machines, machines_task) = listen_owned(app.integrations.unwrap().1).await;
     let url = format!("{human}/api/storage/admin");
     let admin = browser(ADMIN);
-    let member = browser(MEMBER);
+    let user = browser(USER);
     expect(admin.get(format!("{machines}/api/storage/admin")), 404).await;
     expect(admin.get(format!("{direct}/api/storage/admin")), 403).await;
-    expect(member.get(&url), 403).await;
-    expect(member.put(&url), 403).await;
+    expect(user.get(&url), 403).await;
+    expect(user.put(&url), 403).await;
     let view = expect(admin.get(&url), 200).await;
     assert_eq!(view.headers()[header::CACHE_CONTROL], "private, no-store");
     let overview: Value = view.json().await.unwrap();
@@ -78,7 +78,7 @@ async fn storage_requires_current_supervisor_administration_on_the_human_listene
     let stale = admin
         .put(&url)
         .json(&edit)
-        .header("x-filament-if-profile", MEMBER);
+        .header("x-filament-if-profile", USER);
     let denied = expect(stale, 401).await;
     assert_eq!(denied.headers()["x-filament-access"], "denied");
     expect(admin.put(&url).json(&edit), 204).await;

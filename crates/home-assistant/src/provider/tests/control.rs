@@ -4,7 +4,7 @@ use prism3d_contracts::{
         devices_v1::{
             Authority, BindingHold, BindingKey, BindingOwner, Outlet, PermissionHold, bind_devices,
         },
-        identity_v1::{Action, Admission, Caller, bind_caller_audience},
+        identity_v1::{Action, Caller, ProfileId, bind_caller_audience},
     },
     observations::measurements_v1::ResourceOwner,
 };
@@ -213,10 +213,11 @@ struct Owners {
 }
 
 impl Authority for Owners {
-    fn hold<'a>(&'a self, _: &'a Caller, _: Action) -> Operation<'a, PermissionHold> {
+    fn hold<'a>(&'a self, _: &'a Caller, action: Action) -> Operation<'a, PermissionHold> {
+        assert_eq!(action, Action::Administer);
         Box::pin(async {
             Ok(PermissionHold::from_guard(
-                Admission::Profile(Uuid::from_u128(8).into()),
+                Uuid::from_u128(8).into(),
                 self.admin.clone().lock_owned().await,
             ))
         })
@@ -224,7 +225,8 @@ impl Authority for Owners {
 }
 
 impl BindingOwner for Owners {
-    fn hold(&self, _: Admission, _: BindingKey) -> Operation<'_, BindingHold> {
+    fn hold(&self, profile: ProfileId, _: BindingKey) -> Operation<'_, BindingHold> {
+        assert_eq!(profile, Uuid::from_u128(8).into());
         Box::pin(async {
             Ok(BindingHold::new(
                 assignment(Capability::Switch),

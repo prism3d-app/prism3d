@@ -77,7 +77,7 @@ class ProjectsDiscover extends LitElement {
     this.reference.restore(
       Boolean(this.connections.intakeLibrary && this.querySelector(".projects-discover-view-results")),
     );
-    if (this.signedOut && this.session && this.session.access.role !== "guest") this.requireSignIn();
+    if (this.signedOut && this.session) this.requireSignIn();
   }
 
   parkForReference(point: ReturnPoint) {

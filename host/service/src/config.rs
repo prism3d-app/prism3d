@@ -251,6 +251,7 @@ impl LocalSignIn {
             providers: Arc::new(self.providers),
             http,
             web_index,
+            login_index: None,
         }
     }
 }

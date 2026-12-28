@@ -73,19 +73,12 @@ impl CallerAudience {
 /// A gate selected by the calling module, never by an input header.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AdmissionTarget {
-    /// Existing workshop/Filament inventory admission; an open Guest may monitor.
+    /// Shared workshop and Filament inventory.
     Inventory,
-    /// A personal area such as Projects; never admits a Guest.
+    /// A personal area such as Projects.
     Profile,
-    /// Filament integration-client management; requires sign-in policy and Admin.
+    /// Filament integration-client management; requires Admin.
     FilamentClients,
-}
-
-/// Result of an admission check, not input to a permission check.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Admission {
-    Guest,
-    Profile(ProfileId),
 }
 
 /// Workshop permission to recheck against current Host state.
@@ -125,8 +118,7 @@ pub enum IdentityError {
 
 /// Host interface bound to one registered caller audience by the release.
 pub trait Identity: Send + Sync {
-    /// Verify the request context and current admission. A stale profile proof
-    /// is not silently converted to a Guest; an outage is not open mode.
+    /// Return the active profile verified for this request and target.
     ///
     /// # Errors
     /// Rejects invalid admission, forbidden targets and unavailable verification.
@@ -134,7 +126,7 @@ pub trait Identity: Send + Sync {
         &'a self,
         caller: &'a Caller,
         target: AdmissionTarget,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
     /// Check current admission, credential validity and workshop permission.
     /// Success is a decision for this check, not a lease through a separate
@@ -146,5 +138,5 @@ pub trait Identity: Send + Sync {
         &'a self,
         caller: &'a Caller,
         action: Action,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 }

@@ -2,7 +2,7 @@
 
 The opt-in workflow profile registers `GET /api/production/queue`. This is
 inactive scaffolding, not a current Production workflow. With it installed,
-a signed-in Member or Admin can read operational
+a signed-in User or Admin can read operational
 counts and reservation status, not submitter IDs or links to files. The
 `after` cursor is a queue position; a page still contains at most 50 requests.
 It does not accept a write. The no-workflow and no-Projects releases register

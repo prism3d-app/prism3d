@@ -1,11 +1,13 @@
 import type { ViewportBox, ViewportClick, ViewportPoint } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import type { ReactiveController } from "lit";
+import type { InspectionAppearance } from "../../section/appearance";
 import { marksOf } from "../../select/marks";
 import type { Picked } from "../../select/parts";
 import { partsAt, pickAt } from "../../select/pick";
 import type { Selection } from "../../select/selection";
 import type { CadEditor } from "./editor";
+import type { CadInspection } from "./inspection";
 import type { PartMenu } from "./part-menu";
 import { boxParts } from "./selection-box";
 
@@ -15,9 +17,10 @@ const busy = "input, textarea, select, dialog, [contenteditable]";
 type Displayed = Pick<Selection, "models" | "picked" | "pointed" | "wanted"> & {
   readonly view: ViewportView;
   readonly preview: readonly Picked[];
+  readonly appearance: InspectionAppearance;
 };
 
-const drawInputs = ["view", "models", "picked", "pointed", "wanted", "preview"] as const;
+const drawInputs = ["view", "models", "picked", "pointed", "wanted", "preview", "appearance"] as const;
 
 function isClear({ key, target, defaultPrevented }: KeyboardEvent) {
   return key === "Escape" && !defaultPrevented && !(target instanceof Element && target.closest(busy));
@@ -37,6 +40,7 @@ export class Picking implements ReactiveController {
   constructor(
     private readonly host: CadEditor,
     private readonly menu: PartMenu,
+    private readonly inspection: CadInspection,
   ) {
     host.addEventListener("viewport-point", this.#point);
     host.addEventListener("viewport-click", this.#click);
@@ -69,13 +73,20 @@ export class Picking implements ReactiveController {
     const selection = this.#selection;
     if (!view || !selection) return;
     const { models, picked, pointed, wanted } = selection;
-    const next: Displayed = { view, models, picked, pointed, wanted, preview: this.#preview };
+    const appearance = this.inspection.appearance;
+    const next: Displayed = { view, models, picked, pointed, wanted, preview: this.#preview, appearance };
     if (drawInputs.every((input) => next[input] === this.#marked[input])) return;
     // What is under a resting pointer can be another part of another model now.
-    if (models !== this.#marked.models || wanted !== this.#marked.wanted) this.#later();
+    this.#follow(next);
     this.#view = view;
     this.#marked = next;
-    view.marks = marksOf(selection, this.#preview);
+    const marks = marksOf(selection, this.#preview);
+    view.marks = appearance.outlines ? { ...marks, strokes: [...marks.strokes, ...appearance.outlines] } : marks;
+  }
+
+  #follow({ models, wanted, appearance }: Displayed) {
+    if (models !== this.#marked.models || wanted !== this.#marked.wanted || appearance !== this.#marked.appearance)
+      this.#later();
   }
 
   get #selection() {
@@ -85,7 +96,10 @@ export class Picking implements ReactiveController {
   #partAt(at: ViewportPoint | undefined) {
     const sight = this.#view?.sight;
     const selection = this.#selection;
-    return at && sight && selection && pickAt(selection.models, sight, at, selection.wanted);
+    if (!at || !sight || !selection) return undefined;
+    const section = this.inspection.section;
+    const part = pickAt(selection.models, sight, at, section ? "face" : selection.wanted, this.inspection.appearance);
+    return section && !this.inspection.canStartAt(part) ? undefined : part;
   }
 
   /** At most once for each picture: a mouse can report its place far more often. */
@@ -101,7 +115,7 @@ export class Picking implements ReactiveController {
     if (this.#isMoving || this.menu.isOpen) return;
     const selection = this.#selection;
     if (!this.#box || !this.#view || !selection) return this.#show(this.#at);
-    this.#preview = boxParts(this.#view, selection, this.#box);
+    this.#preview = boxParts(this.#view, selection, this.#box, this.inspection.appearance);
     this.host.requestUpdate();
   }
 
@@ -125,6 +139,10 @@ export class Picking implements ReactiveController {
 
   #click = ({ detail }: CustomEvent<ViewportClick>) => {
     const part = this.#partAt(detail);
+    if (this.inspection.section) {
+      this.inspection.startAt(part);
+      return;
+    }
     this.#selection?.[detail.count > 1 ? "clickAgain" : "click"](part, detail.isShift);
     this.host.requestUpdate();
   };
@@ -135,7 +153,8 @@ export class Picking implements ReactiveController {
       this.#box = detail;
       this.#later();
     } else {
-      if (detail && this.#view && this.#selection) this.#selection.add(boxParts(this.#view, this.#selection, detail));
+      if (detail && this.#view && this.#selection)
+        this.#selection.add(boxParts(this.#view, this.#selection, detail, this.inspection.appearance));
       this.#box = undefined;
       this.#preview = [];
     }
@@ -148,7 +167,7 @@ export class Picking implements ReactiveController {
     const canvas = view?.querySelector("canvas");
     const sight = view?.sight;
     if (!sight || !canvas || !selection) return;
-    const hits = partsAt(selection.models, sight, event.detail);
+    const hits = partsAt(selection.models, sight, event.detail, this.inspection.appearance);
     const first = hits[0];
     if (!first) return;
     event.preventDefault();
@@ -158,7 +177,7 @@ export class Picking implements ReactiveController {
 
   #key = (event: KeyboardEvent) => {
     if (!isClear(event)) return;
-    if (this.menu.close()) return event.preventDefault();
+    if (this.menu.close() || this.inspection.escape()) return event.preventDefault();
     if (!this.#selection?.picked.length) return;
     event.preventDefault();
     this.#selection.clear();

@@ -48,7 +48,7 @@ Keep secrets in protected storage separate from the data. Treat backups like cre
 
 Start only the restored installation, still isolated. Check `/health` for the workshop and `/api/filament/health` for Filament. Health alone doesn't prove the right data came back.
 
-- Sign in at the original name. Verify the Admin roster, Member restrictions and signed-out access. If asked to set up again, stop and check the Host database.
+- Sign in at the original name. Verify the Admin roster and User restrictions. In a signed-out window, check that a workshop bookmark leads to sign-in, not workshop data. If asked to set up again, stop and check the Host database.
 - Open a known spool and check its weight, location and label. With Projects, open a known saved file and check its contents, not just the listing.
 - Check private logs for key or migration errors. Review restored network access and credentials for changes made since the backup. Don't send or replay equipment commands as a test.
 

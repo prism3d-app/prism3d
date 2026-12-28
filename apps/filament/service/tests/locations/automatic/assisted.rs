@@ -1,4 +1,4 @@
-//! A Member's plan is neither a measurement nor a stop signal (ADR 0028).
+//! A User's plan is neither a measurement nor a stop signal (ADR 0028).
 
 mod observed;
 
@@ -28,8 +28,8 @@ impl Dryer {
         self.service.url(&format!("{ASSISTED}/{}", self.code))
     }
 
-    async fn start_plan(&self, member: &Client, form: &Value) -> Uuid {
-        let created = expect(member.post(self.start_url()).json(form), 201).await;
+    async fn start_plan(&self, user: &Client, form: &Value) -> Uuid {
+        let created = expect(user.post(self.start_url()).json(form), 201).await;
         serde_json::from_value(created["id"].clone()).expect("session id")
     }
 
@@ -121,11 +121,11 @@ impl Dryer {
         .expect("database time")
     }
 
-    async fn finish_plan(&self, member: &Client, active: &Value) -> Value {
+    async fn finish_plan(&self, user: &Client, active: &Value) -> Value {
         let id: Uuid = serde_json::from_value(active["id"].clone()).unwrap();
         let url = format!("{}/{id}/finish", self.start_url());
         let before = self.database_time().await;
-        expect(member.post(url).json(&finish_body(active)), 204).await;
+        expect(user.post(url).json(&finish_body(active)), 204).await;
         let saved = self.only_session(id, "recorded").await;
         let end: DateTime<Utc> = serde_json::from_value(saved["ended_at"].clone()).unwrap();
         assert!((before..=self.database_time().await).contains(&end));
@@ -138,16 +138,16 @@ impl Dryer {
 }
 
 #[tokio::test]
-async fn standalone_member_can_finish_early_without_home_assistant_but_guest_cannot() {
-    let (service, person) = support::local::with_member().await;
+async fn standalone_user_can_finish_early_without_home_assistant_but_not_after_sign_out() {
+    let (service, person) = support::local::with_user().await;
     let dryer = Dryer::without_ha(service).await;
-    let member = person.client(0);
-    let guest = Client::new();
+    let user = person.client(0);
+    let signed_out = Client::new();
     let first = dryer.spool(None).await;
     let second = dryer.spool(None).await;
     let form = plan(&[&first, &second]);
-    expect(guest.post(dryer.start_url()).json(&form), 403).await;
-    let id = dryer.start_plan(&member, &form).await;
+    expect(signed_out.post(dryer.start_url()).json(&form), 401).await;
+    let id = dryer.start_plan(&user, &form).await;
     dryer.backdate(id, -1800, 2).await;
     let active = dryer.only_session(id, "active").await;
     assert_eq!(active["started_at"], json!(dryer.at(-1800)));
@@ -165,10 +165,10 @@ async fn standalone_member_can_finish_early_without_home_assistant_but_guest_can
         assert!(dryer.history(code).await.is_empty());
     }
     let spool = dryer.service.url(&format!("/api/filament/spools/{first}"));
-    expect(member.delete(spool), 409).await;
+    expect(user.delete(spool), 409).await;
     let finish = format!("{}/{id}/finish", dryer.start_url());
-    expect(guest.post(finish).json(&finish_body(&active)), 403).await;
-    let saved = dryer.finish_plan(&member, &active).await;
+    expect(signed_out.post(finish).json(&finish_body(&active)), 401).await;
+    let saved = dryer.finish_plan(&user, &active).await;
     for code in [&first, &second] {
         dryer.assert_history(code, &saved).await;
     }
@@ -177,15 +177,15 @@ async fn standalone_member_can_finish_early_without_home_assistant_but_guest_can
 #[tokio::test]
 async fn bundled_overrun_survives_restart_and_only_the_current_revision_can_finish_once() {
     let dryer = Dryer::without_ha(support::service().await).await;
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let spool = dryer.spool(None).await;
     let form = plan(&[&spool]);
-    let id = dryer.start_plan(&member, &form).await;
+    let id = dryer.start_plan(&user, &form).await;
     dryer.backdate(id, -7200, 1).await;
 
     let restarted = support::service_on_shared(&dryer.service).await;
     let url = format!("http://{restarted}{}", dryer.path);
-    let page = expect(member.get(url), 200).await;
+    let page = expect(user.get(url), 200).await;
     assert_eq!(page["power_linked"], false);
     let active = dryer.only_session(id, "active").await;
     assert_eq!(page["sessions"], json!([active]));
@@ -195,25 +195,25 @@ async fn bundled_overrun_survives_restart_and_only_the_current_revision_can_fini
 
     let base = format!("http://{restarted}{ASSISTED}");
     let start = format!("{base}/{}", dryer.code);
-    expect(member.post(&start).json(&form), 409).await;
+    expect(user.post(&start).json(&form), 409).await;
     let finish = format!("{start}/{id}/finish");
     let stale = json!({"revision": Uuid::new_v4()});
-    expect(member.post(&finish).json(&stale), 409).await;
+    expect(user.post(&finish).json(&stale), 409).await;
     let review = dryer.review_url(&active);
     let edit = dryer.correction(&active, &spool, -7200, -60);
-    expect(member.put(&review).json(&edit), 409).await;
+    expect(user.put(&review).json(&edit), 409).await;
     let revision = active["revision"].as_str().unwrap();
-    expect(member.delete(format!("{review}?revision={revision}")), 409).await;
+    expect(user.delete(format!("{review}?revision={revision}")), 409).await;
     assert!(dryer.history(&spool).await.is_empty());
-    let saved = dryer.finish_plan(&member, &active).await;
-    expect(member.post(finish).json(&finish_body(&active)), 409).await;
+    let saved = dryer.finish_plan(&user, &active).await;
+    expect(user.post(finish).json(&finish_body(&active)), 409).await;
     dryer.assert_history(&spool, &saved).await;
 }
 
 #[tokio::test]
 async fn invalid_targets_participants_or_detection_leave_no_timer() {
     let dryer = Dryer::without_ha(support::service().await).await;
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let code = dryer.spool(None).await;
     for (field, value, status) in [
         ("spools", json!([]), 422),
@@ -228,7 +228,7 @@ async fn invalid_targets_participants_or_detection_leave_no_timer() {
     ] {
         let mut form = plan(&[&code]);
         form[field] = value;
-        expect(member.post(dryer.start_url()).json(&form), status).await;
+        expect(user.post(dryer.start_url()).json(&form), status).await;
     }
     assert!(dryer.sessions().await.is_empty());
     assert!(dryer.history(&code).await.is_empty());

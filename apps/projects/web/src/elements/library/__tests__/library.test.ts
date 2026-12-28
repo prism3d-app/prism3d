@@ -205,7 +205,7 @@ test("a verified profile change withdraws the previous Library view and draft", 
   expect(view.view).toMatchObject({ query: "Ada", layout: "list" });
   expect(screen.queryByRole("link", { name: clip.title })).toBeNull();
   api.route(`GET ${path}`, { ...list(clip), headers: { "X-Prism3D-Import-Scope": "bob" } });
-  api.runtime.setSession({ epoch: 2, access: { role: "member", profile: "bob", version: 1, printer_ids: null } });
+  api.runtime.setSession({ epoch: 2, access: { role: "user", profile: "bob", version: 1, printer_ids: null } });
   await waitFor(() => expect(view.view).toMatchObject({ query: "", layout: "gallery" }));
   expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
   expect(screen.getByRole("link", { name: clip.title }).getAttribute("href")).toBe(

@@ -42,12 +42,14 @@ test("Learn more is a compact chip beside the card title, and keyboard-focusable
       expect(chip.y + chip.height / 2).toBeLessThan(title.y + title.height);
     }).toPass();
   }
-  await card.getByRole("button", { name: "Help for Require sign-in" }).press("Enter");
+  const people = page.getByRole("region", { name: "People" });
+  await people.getByRole("button", { name: "Help for Account recovery" }).press("Enter");
   await page.keyboard.press("Tab");
-  await expect(more.last()).toBeFocused();
-  await expect(more.last()).toHaveCSS("outline-width", "2px");
-  await expect(more.last()).toHaveCSS("outline-offset", "2px");
-  await expect(more.last()).toBeInViewport({ ratio: 1 });
+  const action = people.getByRole("button", { name: "Learn more" }).last();
+  await expect(action).toBeFocused();
+  await expect(action).toHaveCSS("outline-width", "2px");
+  await expect(action).toHaveCSS("outline-offset", "2px");
+  await expect(action).toBeInViewport({ ratio: 1 });
   await page.keyboard.press("Enter");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 });
@@ -56,28 +58,31 @@ test("a setting's ? is a superscript after its label and its description opens u
   await openAsAdmin(page);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
-    const question = page.getByRole("button", { name: "Help for Require sign-in" });
-    const label = question.locator("xpath=ancestor::p[1]");
+    const question = page.getByRole("button", { name: "Help for Account recovery" });
+    const label = page.getByRole("button", { name: "Recovery code" });
+    await question.evaluate((element) => element.scrollIntoView({ block: "center" }));
     // The page lays out again after the resize, so measure until it has settled.
     await expect(async () => {
       const mark = await question.boundingBox();
       const line = await label.boundingBox();
-      if (!mark || !line) throw new Error("The Require sign-in row was not laid out");
+      if (!mark || !line) throw new Error("The Account recovery row was not laid out");
       expect(mark.width).toBe(14);
       expect(mark.height).toBe(14);
       // Raised above the label's middle, and on the label's own line, not in a column of its own.
+      expect(mark.y).toBeGreaterThanOrEqual(line.y);
       expect(mark.y + mark.height / 2).toBeLessThan(line.y + line.height / 2);
-      expect(mark.x + mark.width).toBeLessThanOrEqual(line.x + line.width);
-      expect(mark.x - line.x).toBeLessThan(140);
+      const gap = mark.x - (line.x + line.width);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(8);
     }).toPass();
     const mark = await question.boundingBox();
-    if (!mark) throw new Error("The Require sign-in row was not laid out");
+    if (!mark) throw new Error("The Account recovery row was not laid out");
     // The target reaches 5px past the 14px circle on every side: 24px in all.
     const reached = await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.getAttribute("aria-label"), [
       mark.x - 4.5,
       mark.y - 4.5,
     ] as const);
-    expect(reached).toBe("Help for Require sign-in");
+    expect(reached).toBe("Help for Account recovery");
     await question.click();
     const tip = page.getByRole("tooltip");
     await expect(tip).toBeInViewport({ ratio: 1 });
@@ -85,24 +90,32 @@ test("a setting's ? is a superscript after its label and its description opens u
     if (!popover) throw new Error("The description did not open");
     expect(popover.y).toBeGreaterThanOrEqual(mark.y + mark.height);
     expect(popover.y - (mark.y + mark.height)).toBeLessThan(16);
-    if (width === 1280) expect(Math.abs(popover.x - mark.x)).toBeLessThan(2);
+    if (width === 1280) {
+      // Keep the popover under its trigger; flip to the other edge if it would overflow.
+      const expectedLeft = mark.x + popover.width <= width ? mark.x : mark.x + mark.width - popover.width;
+      expect(Math.abs(popover.x - expectedLeft)).toBeLessThan(2);
+    }
     await page.keyboard.press("Escape");
     await expect(tip).toHaveCount(0);
   }
 });
 
-test("description popovers are mutually exclusive and dismiss without operating a setting", async ({ page }) => {
+test("account help dismisses other popovers and can be closed without issuing a recovery code", async ({ page }) => {
   const unexpected = await openAsAdmin(page);
   const recovery = page.getByRole("button", { name: "Help for Account recovery" });
-  const signIn = page.getByRole("button", { name: "Help for Require sign-in" });
-  await expect(page.getByRole("button", { name: "Set up HTTPS" })).toHaveCount(0);
+  // General has only one description now. Open an unrelated native popover to check mutual exclusion.
+  const other = await page.evaluateHandle(() => {
+    const panel = document.createElement("div");
+    panel.popover = "auto";
+    document.body.append(panel);
+    panel.showPopover();
+    return panel;
+  });
   const tip = page.getByRole("tooltip");
-  await recovery.press("Enter");
+  await recovery.evaluate((button: HTMLButtonElement) => button.click());
   await expect(tip).toBeInViewport({ ratio: 1 });
   await expect(tip).toHaveAttribute("id", (await recovery.getAttribute("aria-describedby")) ?? "");
-  await signIn.click();
-  await expect(tip).toHaveCount(1);
-  await expect(tip).toHaveAttribute("id", (await signIn.getAttribute("aria-describedby")) ?? "");
+  expect(await other.evaluate((panel) => panel.matches(":popover-open"))).toBe(false);
   await page.keyboard.press("Escape");
   await expect(tip).toHaveCount(0);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -110,23 +123,21 @@ test("description popovers are mutually exclusive and dismiss without operating 
   await expect(tip).toBeInViewport({ ratio: 1 });
   await page.getByRole("heading", { name: "People" }).click();
   await expect(tip).toHaveCount(0);
-  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
+  await expect(page.getByRole("status").locator("code")).toHaveCount(0);
   expect(unexpected).toEqual([]);
 });
 
-test("Settings keeps platform categories without contributors and never probes Storage as a Member", async ({
-  page,
-}) => {
+test("Settings keeps platform categories without contributors and never probes Storage as a User", async ({ page }) => {
   const unexpected = await openSettings(page);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["settings"]);
   const categories = page.getByRole("navigation", { name: "Settings categories" });
   await expect(categories.getByRole("link")).toHaveText(["General", "Storage"]);
   await expect(categories.getByRole("link", { name: "General" })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("navigation", { name: "Main" })).toHaveCount(0);
-  await expect(page.getByRole("switch", { name: "Require sign-in" })).toHaveCount(0);
+  await expect(page.getByRole("region", { name: "Sign-in" })).toHaveCount(0);
   await categories.getByRole("link", { name: "Storage" }).press("Enter");
   const notice = page.locator("#storage").getByRole("status");
-  await expect(notice).toHaveAttribute("data-state", "member");
+  await expect(notice).toHaveAttribute("data-state", "user");
   await expect(notice).toBeVisible();
   await expect(page.getByRole("button", { name: "Check all" })).toHaveCount(0);
   expect(unexpected).toEqual([]);
@@ -141,30 +152,23 @@ test("Settings has no theme or Sign out: the shell's sidebar owns both", async (
   expect(unexpected).toEqual([]);
 });
 
-test("a refused sign-in policy write keeps the current switch state and retry survives reload", async ({ page }) => {
-  let required = false;
-  let acceptWrite = false;
-  await page.route("**/api/sign-in-policy", async (route) => {
-    if (route.request().method() === "GET") return route.fulfill({ json: { required } });
-    expect(route.request().method()).toBe("POST");
-    expect(route.request().postDataJSON()).toEqual({ required: true });
-    if (!acceptWrite) return route.fulfill({ status: 503, json: { code: "unavailable" } });
-    required = true;
-    return route.fulfill({ status: 204 });
+test("an Admin can reload unavailable sign-in providers but cannot disable authentication", async ({ page }) => {
+  const provider = { id: "sandbox", name: "Sandbox", protocol: "oidc" };
+  let available = false;
+  await page.route("**/api/identity-providers", (route) => {
+    expect(route.request().method()).toBe("GET");
+    return available ? route.fulfill({ json: [provider] }) : route.fulfill({ status: 503 });
   });
   const unexpected = await openSettings(page, "admin");
-  const toggle = page.getByRole("switch", { name: "Require sign-in" });
-  const refused = page.getByRole("alert").and(page.locator('[data-code="failed"]'));
-  await expect(toggle).not.toBeChecked();
-  await toggle.click();
-  await expect(refused).toBeVisible();
-  await expect(toggle).not.toBeChecked();
-  acceptWrite = true;
-  await toggle.click();
-  await expect(refused).toHaveCount(0);
-  await expect(toggle).toBeChecked();
+  const card = page.getByRole("region", { name: "Sign-in" });
+  const switches = card.getByRole("switch", { includeHidden: true });
+  await expect(card.getByRole("alert")).toHaveAttribute("data-code", "unread");
+  await expect(switches).toHaveCount(0);
+  available = true;
   await page.reload();
-  await expect(toggle).toBeChecked();
+  await expect(card.getByRole("article", { name: provider.name })).toBeVisible();
+  await expect(card.getByRole("alert")).toHaveCount(0);
+  await expect(switches).toHaveCount(0);
   expect(unexpected).toEqual([]);
 });
 

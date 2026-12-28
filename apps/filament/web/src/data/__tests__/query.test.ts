@@ -10,7 +10,7 @@ type Answer = ReturnType<typeof Promise.withResolvers<string>>;
 function replies() {
   const pending: Answer[] = [];
   const runtime = new BrowserRuntime({ installed: [{ id: "filament", apiBase: "/api/filament/" }] });
-  runtime.setSession({ epoch: 0, access: { role: "guest" } });
+  runtime.setSession({ epoch: 0, access: { role: "user", profile: "reader", version: 1, printer_ids: [] } });
   const answer = resource(["shelf"], () => {
     const next = Promise.withResolvers<string>();
     pending.push(next);

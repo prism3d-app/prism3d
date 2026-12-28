@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
-use prism3d_contracts::host::identity_v1::{Action, Admission, Caller, IdentityError};
+use prism3d_contracts::host::identity_v1::{Action, Caller, IdentityError};
 use prism3d_contracts::machines::materials_v1::ReportedTag;
 use prism3d_contracts::machines::readiness_v1::{
     FilamentPlacementGrant, MachinesPlacementAccess, PlacementCheck, PlacementError, PlacementHold,
@@ -14,7 +14,7 @@ use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
 use crate::database::{Pool, Transaction, query_tx};
-use crate::permissions::{Access, Authority, GrantHold};
+use crate::permissions::{Authority, GrantHold};
 
 use super::feed::{Presence, STREAM};
 use super::positions::{FALLBACK, MachineRow, SlotRow, slot_rows};
@@ -43,9 +43,11 @@ impl PlacementPort {
         self.access.authorize(grant)?;
         for action in actions(target) {
             match self.identity.authorize(caller, action).await {
-                Ok(Admission::Profile(_)) => {}
+                Ok(_) => {}
                 Err(IdentityError::Unavailable) => return Err(PlacementError::Unavailable),
-                _ => return Err(PlacementError::Forbidden),
+                Err(IdentityError::NotAdmitted | IdentityError::Forbidden) => {
+                    return Err(PlacementError::Forbidden);
+                }
             }
         }
         Ok(())
@@ -58,15 +60,12 @@ impl PlacementPort {
     ) -> Result<GrantHold, PlacementError> {
         // Keep these Host proofs through the inventory commit. Equipment edits
         // take their Host fence before touching Machines rows too.
-        match self
-            .identity
+        self.identity
             .hold(caller, &actions(target))
             .await
             .map_err(unavailable)?
-        {
-            Some((Access::Member { .. } | Access::Admin { .. }, hold)) => Ok(hold),
-            _ => Err(PlacementError::Forbidden),
-        }
+            .map(|(_, hold)| hold)
+            .ok_or(PlacementError::Forbidden)
     }
 }
 

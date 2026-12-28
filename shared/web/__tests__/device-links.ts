@@ -37,12 +37,10 @@ export function bindingTest(element: DeviceBindings, owner: Owner, initial?: Can
       installed: [],
       ingressPath: "",
       standaloneFilament: false,
-      policy: "required",
       climate: false,
       invoiceAi: false,
       returnUrl: new URL(location.href),
       navigate() {},
-      reportPolicy() {},
       reportAvailable() {},
     };
     element.settings = settings;

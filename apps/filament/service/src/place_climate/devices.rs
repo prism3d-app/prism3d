@@ -94,8 +94,7 @@ impl PlaceDevices {
         self.channels.lookup(place, role).await
     }
 
-    /// Read only the current role of a visible place, including for an
-    /// admitted open-workshop Guest.
+    /// Read only the current role of a place visible to this profile.
     ///
     /// # Errors
     /// A changed assignment or source, lost permission or unavailable

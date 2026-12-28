@@ -60,7 +60,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function filamentHeaders({ session }: RequestContext) {
   const headers = new Headers({ Accept: "application/json" });
-  if (session.access.role !== "guest") headers.set("X-Filament-If-Profile", session.access.profile);
+  headers.set("X-Filament-If-Profile", session.access.profile);
   return headers;
 }
 

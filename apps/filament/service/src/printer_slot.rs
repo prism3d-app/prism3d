@@ -113,12 +113,11 @@ struct Tagged {
 async fn slot(
     State(state): State<AppState>,
     Query(slot): Query<Slot>,
-    axum::Extension(access): axum::Extension<crate::access::Inventory>,
     caller: Option<Extension<Arc<Caller>>>,
 ) -> Result<Response, Failure> {
-    let (selected, report) = select(&state, slot, access.can_edit).await?;
-    let review = match (access.can_edit, &state.machines, &caller, &selected) {
-        (true, Some(machines), Some(caller), Some(selected)) => machines
+    let (selected, report) = select(&state, slot).await?;
+    let review = match (&state.machines, &caller, &selected) {
+        (Some(machines), Some(caller), Some(selected)) => machines
             .screen_reviews(&state.pool, &caller.0, std::slice::from_ref(selected))
             .await
             .pop()
@@ -150,11 +149,7 @@ async fn slot(
     .into_response())
 }
 
-async fn select(
-    state: &AppState,
-    slot: Slot,
-    editor: bool,
-) -> Result<(Option<SelectedSlot>, Report), Failure> {
+async fn select(state: &AppState, slot: Slot) -> Result<(Option<SelectedSlot>, Report), Failure> {
     let Some(printer) = slot.printer else {
         return Ok((
             None,
@@ -167,9 +162,7 @@ async fn select(
             },
         ));
     };
-    if editor {
-        state.reconcile_moves().await?;
-    }
+    state.reconcile_moves().await?;
     let selected = SelectedSlot::by_slot(
         (&state.pool).into(),
         printer,

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { resolveObjectURL } from "node:buffer";
 import { fireEvent, within } from "@testing-library/dom";
-import { api, fixture, linked, member, printer, settle, status, target } from "./fixture";
+import { api, fixture, linked, printer, settle, status, target, user } from "./fixture";
 
 const SAVE = { name: "Save changes" };
 const CAMERA = { name: "Buddy3D camera IP (optional)" };
@@ -77,7 +77,7 @@ test("forgetting a camera is reversible before save and sends null only when con
   expect(host.calls[0]?.body).toEqual({ ...target, ...labels, buddy_camera: null });
 });
 
-test("a member can turn off snapshots without Buddy3D access and an open photo is revoked before a fleet reload", async () => {
+test("a user can turn off snapshots without Buddy3D access and an open photo is revoked before a fleet reload", async () => {
   const source = { ...linked, can_manage_camera: false };
   const host = fixture(
     ({ path }) =>
@@ -90,7 +90,7 @@ test("a member can turn off snapshots without Buddy3D access and an open photo i
             },
           })
         : status(204),
-    member,
+    user,
   );
   const photo = host.mount("snapshot", source);
   await photo.click("View snapshot");

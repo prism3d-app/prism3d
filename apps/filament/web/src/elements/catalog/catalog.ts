@@ -49,6 +49,11 @@ class FilamentCatalog extends LitElement {
   }
 
   protected override render() {
+    if (!runtimeFor(this.ownerDocument).session) return nothing;
+    return this.catalog();
+  }
+
+  private catalog() {
     const filters = filtersFrom(this.search);
     const { value: overview, error } = readValue(this.overview.value);
     const { found, error: resultsError } = this.results;

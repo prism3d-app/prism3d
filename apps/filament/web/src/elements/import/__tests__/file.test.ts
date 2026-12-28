@@ -31,6 +31,12 @@ test("an unverified visitor cannot open a file to import", async () => {
   expect(screen.queryByLabelText("Choose a file")).toBeNull();
 });
 
+test("a signed-out Supervisor import does not offer local sign-in", async () => {
+  await mountImport({}, { access: "signed-out", ingress: "/api/hassio_ingress/fixture" });
+  expect(screen.queryAllByRole("link")).toHaveLength(0);
+  expect(screen.queryByLabelText("Choose a file")).toBeNull();
+});
+
 test("a file picked first is previewed with the source chosen afterward", async () => {
   const { sent } = await mountImport();
   upload();

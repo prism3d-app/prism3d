@@ -15,7 +15,7 @@ export function list<T>(value: unknown, item: (value: unknown) => value is T): v
   return Array.isArray(value) && value.every(item);
 }
 
-export const destinationAccess = ["member", "admin"] as const;
+export const destinationAccess = ["user", "admin"] as const;
 
 export function placement({ access, order }: Record<string, unknown>) {
   return (

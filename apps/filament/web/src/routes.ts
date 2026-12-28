@@ -16,11 +16,9 @@ export interface Route {
   readonly tag: string;
   readonly id?: string;
   readonly keepScroll?: boolean;
-  readonly requiresMember?: boolean;
 }
 
 const keepScroll = new Set([MY_SPOOLS, CATALOG, places]);
-const guarded = new Set(["filament-add-spool", "filament-import", "filament-invoice", "filament-receive"]);
 const code = /^\/filament\/spools\/([A-HJKMNP-Z2-9]{5})$/i;
 const place = /^\/filament\/places\/([A-HJKMNP-Z2-9]{3})$/i;
 const scanned = /^\/filament\/s\/([A-HJKMNP-Z2-9]{5})$/i;
@@ -42,7 +40,7 @@ export function scannedSpool(path: string) {
 
 export function routeAt(path: string): Route | undefined {
   const tag = exact.get(path);
-  if (tag) return { tag, keepScroll: keepScroll.has(path), requiresMember: guarded.has(tag) };
+  if (tag) return { tag, keepScroll: keepScroll.has(path) };
   const spool = code.exec(path)?.[1]?.toUpperCase();
   if (spool) return { id: spool, tag: "filament-spool-detail" };
   const location = place.exec(path)?.[1]?.toUpperCase();

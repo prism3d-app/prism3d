@@ -135,7 +135,7 @@ class ReviewSession extends DryerEditor {
   }
 
   protected override render() {
-    if (this.runtime.session?.access.role === "guest") return nothing;
+    if (!this.runtime.session) return nothing;
     const review = this.review;
     if (!review) return this.unopened();
     const { session, step } = review;

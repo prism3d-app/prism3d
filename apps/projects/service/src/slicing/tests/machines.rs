@@ -60,7 +60,9 @@ impl Peer {
             assert_eq!(id, MACHINE);
             assert_eq!(body, json!({"maker":"prusa","model":"prusa-mk4s"}));
             assert!(!headers.contains_key(header::COOKIE));
+            assert!(!headers.contains_key(header::AUTHORIZATION));
             assert!(!headers.contains_key("x-prism3d-profile"));
+            assert!(!headers.contains_key("x-prism3d-role"));
             let status = decide();
             if status == StatusCode::REQUEST_TIMEOUT {
                 return std::future::pending().await;
@@ -93,7 +95,7 @@ async fn connected_preferences_require_a_fresh_decision_and_pass_no_credentials(
     let preferred = || {
         let mut req = json_request("/api/slicer/preferred", connected()["printer"].clone());
         req.headers_mut()
-            .insert(header::COOKIE, "example=private".parse().unwrap());
+            .insert(header::AUTHORIZATION, "Bearer private".parse().unwrap());
         req
     };
     assert_eq!(

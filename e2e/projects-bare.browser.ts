@@ -6,7 +6,7 @@ async function configureProjectSession(page: Page) {
     const { runtimeFor } = await import(name);
     runtimeFor(document).setSession({
       epoch: 0,
-      access: { role: "member", profile: "fixture", version: 1, printer_ids: null },
+      access: { role: "user", profile: "fixture", version: 1, printer_ids: null },
     });
   });
 }

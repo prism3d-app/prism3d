@@ -1,5 +1,5 @@
 import type { ReactiveController, ReactiveControllerHost } from "lit";
-import { signInError } from "./flow";
+import { safeNext, signInError } from "./flow";
 import type { PasskeyResult } from "./passkey";
 
 /** Each form keeps its own pending attempt and error; a second submit cannot start the same flow. */
@@ -30,8 +30,7 @@ export class Ceremony implements ReactiveController {
     const result = await act(signal).catch((): PasskeyResult => ({ kind: "refused", error: "unavailable" }));
     if (signal.aborted) return;
     if (result.kind === "signed-in") {
-      // safeNext has already checked the path; anchoring it here fixes the origin.
-      window.location.assign(`${window.location.origin}${next}`);
+      window.location.assign(`${window.location.origin}${safeNext(next)}`);
       return;
     }
     this.attempt = null;

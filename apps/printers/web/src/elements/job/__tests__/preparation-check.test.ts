@@ -53,10 +53,8 @@ test.each<Partial<Printer>>([
   expect(screen.queryByRole("status", statusName)).toBeNull();
 });
 
-test.each<Session["access"]>([
-  { role: "guest" },
-  { role: "member", profile: "fixture", version: 0, printer_ids: null },
-])("withholds an advisory from a $role even when present in the prop", async (access) => {
+test("withholds an advisory from a User even with grants on all printers", async () => {
+  const access: Session["access"] = { role: "user", profile: "fixture", version: 0, printer_ids: null };
   const { screen, summary } = await mount(
     { ...preparing, preparation_result: "change" },
     { session: { epoch: 1, access } },

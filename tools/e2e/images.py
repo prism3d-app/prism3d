@@ -77,6 +77,7 @@ def payloads(group: str, root: Path) -> dict[str, str]:
         binary / "usr/local/bin" / BINARIES[group],
         *(web / path / "index.html" for path in ("filament", "projects", "projects-standalone", "workshop")),
         web / "projects/with-workflow.html",
+        web / "projects-standalone/login.html",
     ]
     for path in required:
         if not path.is_file() or path.is_symlink() or not path.stat().st_size:

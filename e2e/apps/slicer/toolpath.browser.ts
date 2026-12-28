@@ -1,14 +1,13 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { framePath } from "../../slicer-toolpath";
+import { userSession } from "../session";
 
 const original = "/api/projects/library/fixture/revisions/early/original";
 const chooser = (page: Page) => page.locator("projects-choose-file");
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) =>
-    route.fulfill({ json: { role: "member", profile: "fixture", version: 1, printer_ids: null } }),
-  );
+  await userSession(page, "fixture");
   await page.route("**/api/projects/library?*", (route) =>
     route.fulfill({ json: { projects: [{ id: "fixture", title: "Layer fixture" }] } }),
   );

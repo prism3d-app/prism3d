@@ -4,6 +4,7 @@ async fn review(case: &LibraryMove, route: &str, body: Value) -> Response {
     case.api
         .project_request(Method::POST, project_id(&case.project), route)
         .header("X-Prism3D-Profile", case.writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .json(&body)
         .send()
         .await

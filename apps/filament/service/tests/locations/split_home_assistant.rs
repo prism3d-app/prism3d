@@ -10,7 +10,6 @@ use prism3d_contracts::host::{
 };
 use prism3d_home_assistant::{HomeAssistantMonitor, manual_routes};
 use prism3d_host::{HostPool, HostSourceConfiguration, LocalConfig, LocalIdentity, Product};
-use prism3d_identity::cookie::{Way, way_cookie};
 use reqwest::{Client, Method, StatusCode};
 use serde_json::{Value, json};
 use test_support::HostDatabase;
@@ -18,6 +17,7 @@ use tokio::{net::TcpListener, task::JoinHandle};
 use uuid::Uuid;
 
 use super::{DEVICES, READINGS, SETTINGS, readings, remote, wait_for};
+use crate::place_devices::fixture;
 use crate::sensors;
 use crate::support::{OwnerDatabase, settings};
 
@@ -47,6 +47,7 @@ impl Drop for Server {
 struct Split {
     server: Server,
     admin: Client,
+    user: Client,
     filament: OwnerDatabase,
     _host_db: HostDatabase,
     dryer: Uuid,
@@ -77,7 +78,7 @@ impl Split {
         )
         .await
         .unwrap();
-        let (host, admin) = host_admin(&host_db.pool).await;
+        let (host, admin, user) = host_profiles(&host_db.pool).await;
         let settings = settings(&filament, test_support::catalog().to_path_buf());
         let dryer = Uuid::new_v4();
         let added = crate::owner_sql!(
@@ -112,6 +113,7 @@ impl Split {
             filament,
             server: Server::start(routes).await,
             admin,
+            user,
             dryer,
         }
     }
@@ -201,7 +203,7 @@ fn matching_session(body: &Value, expected: &str, watts: Option<f64>) -> Option<
     Some(session.clone())
 }
 
-async fn host_admin(pool: &HostPool) -> (prism3d_host::Host, Client) {
+async fn host_profiles(pool: &HostPool) -> (prism3d_host::Host, Client, Client) {
     let key = [7; 32];
     let prepared = prism3d_host::prepare_local(
         LocalConfig {
@@ -217,41 +219,16 @@ async fn host_admin(pool: &HostPool) -> (prism3d_host::Host, Client) {
     )
     .await
     .unwrap();
-    let profile = Uuid::from_u128(1);
-    let passkey = Uuid::from_u128(2);
-    macro_rules! install_admin {
-        ($pool:expr) => {{
-            sqlx::query(
-                "insert into profiles (id, name, workshop_role) values ($1, 'Test admin', 'admin')",
-            )
-            .bind(profile)
-            .execute($pool)
-            .await
-            .unwrap();
-            sqlx::query(
-                "insert into passkeys(id, profile_id, credential_id, credential, label)
-                 values ($1, $2, $3, '{}', 'Test key')",
-            )
-            .bind(passkey)
-            .bind(profile)
-            .bind(passkey.as_bytes().as_slice())
-            .execute($pool)
-            .await
-            .unwrap();
-        }};
-    }
-    match pool {
-        HostPool::Postgres(pool) => install_admin!(pool),
-        HostPool::Sqlite(pool) => install_admin!(pool),
-    }
-    let cookie = way_cookie(&key, Way::Passkey(passkey), profile, 0);
-    let mut defaults = reqwest::header::HeaderMap::new();
-    let name = prism3d_identity::cookie_headers::SESSION_COOKIE;
-    defaults.insert("cookie", format!("{name}={cookie}").parse().unwrap());
-    (
-        prepared.identity,
-        Client::builder().default_headers(defaults).build().unwrap(),
-    )
+    let identity = LocalIdentity::new(prepared.identity.clone());
+    fixture::person(pool, &identity, 10, "admin").await;
+    fixture::person(pool, &identity, 20, "user").await;
+    let client = |id| {
+        Client::builder()
+            .default_headers(fixture::headers(id))
+            .build()
+            .unwrap()
+    };
+    (prepared.identity, client(10), client(20))
 }
 
 async fn assert_separate_stores(pool: &Database) {
@@ -370,7 +347,8 @@ async fn split_source_cannot_disconnect_while_its_binding_exists() {
     let (status, _) = split.send(Method::DELETE, &settings, None).await;
     assert_eq!(status, 409);
     assert_eq!(split.send(Method::GET, SETTINGS, None).await.1, connection);
-    let reading = Client::new()
+    let reading = split
+        .user
         .post(split.url(READINGS))
         .json(&sensors::request())
         .send()
@@ -395,9 +373,16 @@ async fn monitoring_only_reads_bound_climate_and_hides_the_connection() {
     let address = remote(sensors::Sensors::default()).await;
     let (_, devices) = split.connect(&address).await;
     split.bind(&devices).await;
-    let guest = Client::new();
+    let denied = Client::new()
+        .post(split.url(READINGS))
+        .json(&sensors::request())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(denied.status(), 401);
     let read = |entities: Value| {
-        guest
+        split
+            .user
             .post(split.url(READINGS))
             .json(&json!({"entities":entities}))
             .send()
@@ -426,7 +411,8 @@ async fn split_source_replacement_revokes_readings_while_a_provider_read_is_in_f
     split.expect_reading(Some(0.0), Some(1.2)).await;
 
     sensors.paused.store(true, Ordering::SeqCst);
-    let reading = Client::new()
+    let reading = split
+        .user
         .post(split.url(READINGS))
         .json(&sensors::request())
         .send();

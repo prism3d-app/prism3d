@@ -54,10 +54,8 @@ export function settings(
     climate: false,
     invoiceAi: false,
     visible: true,
-    policy: "loading",
     returnUrl: new URL("http://localhost/settings"),
     reportAvailable() {},
-    reportPolicy() {},
     navigate() {},
     ...input,
   };

@@ -9,6 +9,7 @@ import { html, type LitElement, nothing, type TemplateResult } from "lit";
 import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
+import { loginPath } from "../../app-path";
 import { admissionLost } from "../../settings/transport";
 
 export type Content = string | TemplateResult | typeof nothing;
@@ -78,8 +79,8 @@ export abstract class Card {
   protected get loginHref() {
     const context = this.context;
     if (!context || context.ingressPath) return undefined;
-    const { pathname, search, hash } = context.returnUrl;
-    return `/login?next=${encodeURIComponent(`${pathname}${search}${hash}`)}`;
+    const { pathname, search } = context.returnUrl;
+    return loginPath(pathname + search);
   }
 }
 

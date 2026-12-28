@@ -200,9 +200,9 @@ function sharingPreview({ name, model, location }: Details) {
     <dt>Model</dt><dd class="printers-editor-share-value">${model.name}</dd>
     <dt>Location</dt><dd class="printers-editor-share-value">${location ?? "No location"}</dd>
   </dl>
-  <p class="printers-editor-hint">Everyone in the workshop, including guests in open workshops, can see these details, the local address,
+  <p class="printers-editor-hint" data-audience="workshop">Everyone in the workshop can see these details, the local address,
     printer status and jobs. Workshop permissions determine who can control the printer.</p>
-  <p class="printers-editor-hint">Your Prusa Connect account and any Buddy3D camera feed stay private.</p>
+  <p class="printers-editor-hint" data-audience="private">Your Prusa Connect account and any Buddy3D camera feed stay private.</p>
   <p class="printers-editor-hint">Prism3D checks that both connections identify the same printer before sharing it.</p>`;
 }
 

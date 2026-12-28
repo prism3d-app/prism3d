@@ -79,7 +79,7 @@ async fn only_a_token_with_places_read_reads_places() {
 
 #[tokio::test]
 async fn standalone_only_lists_and_opens_places_with_places_read() {
-    check_places_scope(support::local::required().await).await;
+    check_places_scope(support::standalone().await).await;
 }
 
 async fn check_places_scope(service: Service) {

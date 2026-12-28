@@ -1,6 +1,6 @@
 //! The Spoolman-compatible API's allowlist (ADR 0014), as settings lists and changes it, and the
-//! only code that reads or writes `spoolman_addresses`. It works whether or not the workshop
-//! requires sign-in: the programs it admits can't sign in, so their address is the only check.
+//! only code that reads or writes `spoolman_addresses`. Only Admins manage this list.
+//! The programs it admits authenticate by address, not by browser session.
 
 use axum::Json;
 use axum::Router;

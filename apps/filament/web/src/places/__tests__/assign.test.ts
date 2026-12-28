@@ -326,24 +326,26 @@ const sensed: PlaceCard = {
 };
 const recover = "/api/filament/spools/ABCDE/place";
 
-async function holders(extra: PlaceCard[], guest = false) {
-  const { api } = await mountPlaces(
+async function holders(extra: PlaceCard[]) {
+  const { api, runtime } = await mountPlaces(
     { [`GET ${path}`]: { body: { places: [former, ...extra], not_placed: [] } } },
     {
       beforeMount: (api) => {
         api.stream(streamPath);
       },
-      ...(guest ? { access: { role: "guest" } } : {}),
     },
   );
   await screen.findByRole("region", { name: former.name });
-  return { api, stream: api.stream(streamPath) };
+  return { api, runtime, stream: api.stream(streamPath) };
 }
 
-test("guests can see manual assignments but cannot move or replace them", async () => {
-  await holders([current, { ...current, code: "ALT", name: "Other External", spools: [white] }], true);
+test("sign-out removes manual assignments and the controls to move or replace them", async () => {
+  const { runtime } = await holders([current, { ...current, code: "ALT", name: "Other External", spools: [white] }]);
   expect(region(former.name).getByRole("link", { name: /ABCDE/ }).getAttribute("href")).toBe("/filament/spools/ABCDE");
   expect(screen.getByRole("link", { name: /FGHJK/ }).getAttribute("href")).toBe("/filament/spools/FGHJK");
+  runtime.setSession(null);
+  await screen.findByRole("status");
+  expect(screen.queryByRole("region", { name: former.name })).toBeNull();
   expect(screen.queryByRole("button", { name: /Move to printer|Assign a spool|Change spool/ })).toBeNull();
 });
 

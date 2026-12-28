@@ -66,7 +66,7 @@ export class ProjectNotes {
 
   private open = () => {
     const { record, runtime } = this.visit;
-    if (!record || !runtime?.session || runtime.session.access.role === "guest") return;
+    if (!record || !runtime?.session) return;
     this.observe(runtime, record.id);
     this.updateFocus(this.heading);
   };

@@ -90,7 +90,6 @@ async fn standalone_allows_a_listed_client_to_read_locations_move_and_use_a_spoo
     assert_eq!(status, 201, "{entry}");
 
     assert_eq!(get(&service, "/location").await, (200, json!(["Shelf A"])));
-    support::local::set_required(&service, true).await;
     // A human Admin session is neither necessary nor sufficient on the compatibility API.
     assert_eq!(service.fetch("/spoolman/api/v1/spool").await.status(), 403);
     assert!(!admitted(&service, "192.168.1.43").await);

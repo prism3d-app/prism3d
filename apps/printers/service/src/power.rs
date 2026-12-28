@@ -15,7 +15,7 @@ use prism3d_contracts::{
             Capability, Catalog, DeviceError, DeviceGrant, Devices, Operation, Outlet,
             SwitchOutcome, SwitchState, Target, Transition,
         },
-        identity_v1::{Admission, Caller},
+        identity_v1::{Caller, ProfileId},
     },
     machines::MachineId,
     observations::measurements_v1::{
@@ -205,9 +205,8 @@ pub enum HistoryError {
 struct Bindings(Pool);
 
 impl BindingOwner for Bindings {
-    fn hold(&self, _admission: Admission, key: BindingKey) -> Operation<'_, BindingHold> {
-        // All shared fleet rows are visible to admitted viewers, including
-        // Guests. Personal cloud printers are not in the printers table.
+    fn hold(&self, _profile: ProfileId, key: BindingKey) -> Operation<'_, BindingHold> {
+        // All profiles can monitor the fleet. Personal cloud printers are not in this table.
         Box::pin(async move {
             let (row, tx) = bounded(store::hold(&self.0, key)).await?;
             let outlet = if key.capability == Capability::Switch {

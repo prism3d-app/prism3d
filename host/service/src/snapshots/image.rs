@@ -22,11 +22,9 @@ pub(super) fn participant(pool: &HostPool, config: Config) -> Participant {
 const TABLES: &[&str] = &[
     "_sqlx_migrations",
     "login_attempts",
-    "sign_in_policy",
     "profiles",
     "profile_sign_ins",
     "passkeys",
-    "workshop_admin_bootstrap",
     "join_codes",
     "ai_providers",
     "ai_settings_key_check",

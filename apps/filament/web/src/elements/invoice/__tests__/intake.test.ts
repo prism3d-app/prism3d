@@ -26,6 +26,15 @@ test("dropping an invoice sends its original bytes to the parser and opens a rev
   expect(api.sent("POST", "/api/ai/invoices/read")).toEqual([]);
 });
 
+test("signing out removes a parser-only invoice picker without starting an upload", async () => {
+  const { runtime, api } = await open({}, { host: false });
+  const picker = chooser();
+  runtime.setSession(null);
+  await waitFor(() => expect(picker.isConnected).toBe(false));
+  expect(screen.queryAllByRole("heading")).toHaveLength(0);
+  expect(api.sent("POST", "/api/filament/invoices/review")).toEqual([]);
+});
+
 test("a repeated order is called out once without silently dropping a line", async () => {
   await openReview({ [REVIEW]: { body: { ...review, repeat: { added_on: "2026-12-18", spools: 5 } } } });
   expect(screen.getAllByRole("note", { name: "Already imported" })).toHaveLength(1);

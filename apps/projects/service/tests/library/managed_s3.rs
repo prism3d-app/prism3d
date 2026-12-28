@@ -137,7 +137,8 @@ impl Fixture {
         let mut request = Request::builder()
             .method(method)
             .uri(format!("{LIBRARY_PATH}/{id}/{resource}"))
-            .header("X-Prism3D-Profile", self.writer.to_string());
+            .header("X-Prism3D-Profile", self.writer.to_string())
+            .header("X-Prism3D-Role", "user");
         let body = if let Some(json_body) = json_body {
             request = request.header("Content-Type", "application/json");
             Body::from(json_body.to_string())

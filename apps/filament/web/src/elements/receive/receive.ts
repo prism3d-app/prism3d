@@ -6,7 +6,7 @@ import { getOnOrder, type OnOrderSpool, receiveSpools, receiving } from "../../d
 import { getPlaces } from "../../data/places";
 import { keys, readValue, resource } from "../../data/query";
 import { MY_SPOOLS } from "../../data/remembered-search";
-import { access, capabilities } from "../../host";
+import { capabilities } from "../../host";
 import { link } from "../../link";
 import { choosePlace } from "../../receive/choose-place";
 import { confirmReceipt, type Receipt, received, waitingOf } from "../../receive/receipt";
@@ -85,7 +85,7 @@ class Receive extends LitElement {
     if (this.orders.value?.status === "not-installed") {
       return html`<p role="status">Filament is not installed.</p>`;
     }
-    if (!this.session || access().role === "guest") return html`<p role="status">You cannot receive spools.</p>`;
+    if (!this.session) return html`<p role="status">You cannot receive spools.</p>`;
     if (this.step.kind === "done") return received(this.step.receipt);
     if (!all) {
       return this.orders.value?.status === "loading" ? html`<p class="quiet" role="status">Loading…</p>` : nothing;

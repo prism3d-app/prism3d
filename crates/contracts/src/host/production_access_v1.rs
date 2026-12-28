@@ -94,7 +94,7 @@ pub trait ProductionSubmitters: Send + Sync {
     ///
     /// # Errors
     /// Refuses invalid registrations or admission, denied submission and
-    /// unavailable Host verification; never captures a Guest.
+    /// unavailable Host verification.
     fn capture_submitter<'a>(
         &'a self,
         grant: &'a ProductionAccessGrant,

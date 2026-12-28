@@ -3,7 +3,7 @@ import { chromiumForSetup } from "./chromium-for-setup";
 import { verifyWorkshopDatabases } from "./owner-database";
 import { expectEmptySlicer } from "./projects-release-storage";
 import { required } from "./required";
-import { requireWorkshopSignIn, setUpWorkshop } from "./sign-in";
+import { expectUnauthorized, setUpWorkshop } from "./sign-in";
 
 export const composedState = "PRISM3D_E2E_COMPOSED_STORAGE";
 
@@ -13,8 +13,8 @@ export default async function setupComposed(config: FullConfig) {
   const browser = await chromiumForSetup();
   try {
     const page = await browser.newPage({ baseURL });
+    await expectUnauthorized(page.request, ["/api/printers", "/api/filament/spools", "/api/projects/library"]);
     await setUpWorkshop(page, code);
-    await requireWorkshopSignIn(page);
     await expectEmptySlicer(page);
     verifyWorkshopDatabases();
     // Reuse the provisioning session for handoffs, but exercise one returning sign-in in a clean context.

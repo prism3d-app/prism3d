@@ -41,6 +41,7 @@ impl Library {
         let response = self
             .post(self.id, form)
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Upload", "1")
             .send()
             .await
@@ -334,6 +335,7 @@ async fn concurrent_retries_publish_once_and_never_reassign_a_save_id() {
     let submit = || {
         case.post(case.id, upload(save_id, "notes.txt", b"one", None))
             .header("X-Prism3D-Profile", case.writer.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Upload", "1")
             .send()
     };
@@ -472,12 +474,14 @@ async fn assert_rejected_writes(case: &Library, revision: Uuid, other: Uuid, edi
     response_json(anonymous.send().await.unwrap(), 401).await;
     let unmarked = case
         .post(case.id, save())
-        .header("X-Prism3D-Profile", editor.to_string());
+        .header("X-Prism3D-Profile", editor.to_string())
+        .header("X-Prism3D-Role", "user");
     response_json(unmarked.send().await.unwrap(), 403).await;
     for id in [other, Uuid::new_v4()] {
         let response = case
             .post(id, save())
             .header("X-Prism3D-Profile", editor.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Upload", "1")
             .send()
             .await

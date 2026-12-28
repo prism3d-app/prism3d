@@ -97,7 +97,7 @@ async fn role(pool: &HostPool, profile: Uuid) -> sqlx::Result<String> {
 }
 
 #[tokio::test]
-async fn invitation_rechecks_issuer_and_only_creates_a_member() -> sqlx::Result<()> {
+async fn invitation_rechecks_issuer_and_only_creates_a_user() -> sqlx::Result<()> {
     let database = database().await;
     let pool = &database.pool;
     let admin = enroll(pool, "Ada", setup(pool).await?).await?;
@@ -107,11 +107,11 @@ async fn invitation_rechecks_issuer_and_only_creates_a_member() -> sqlx::Result<
     invite(pool, admin, &profiles::code_hash(&first), valid).await?;
     invite(pool, admin, &profiles::code_hash(&pending), valid).await?;
     let code = profiles::good_code(pool, &first).await?.unwrap();
-    let member = enroll(pool, "Grace", code).await?;
-    assert_eq!(role(pool, member).await?, "member");
+    let user = enroll(pool, "Grace", code).await?;
+    assert_eq!(role(pool, user).await?, "user");
     assert!(profiles::good_code(pool, &first).await?.is_none());
     // Losing authority during a provider redirect also invalidates left-behind invitations.
-    let guest = arrival(
+    let invitee = arrival(
         "Lin",
         Some(profiles::good_code(pool, &pending).await?.unwrap()),
     );
@@ -121,7 +121,7 @@ async fn invitation_rechecks_issuer_and_only_creates_a_member() -> sqlx::Result<
         "update profiles set suspended=true where id=$1",
         admin
     )?;
-    assert_eq!(profiles::admit(pool, &guest).await?, Admission::CodeGone);
+    assert_eq!(profiles::admit(pool, &invitee).await?, Admission::CodeGone);
     let ada = arrival("Ada", None);
     assert_eq!(profiles::admit(pool, &ada).await?, Admission::Linked(admin));
     assert!(matches!(
@@ -260,14 +260,13 @@ async fn personal_recovery_rolls_back_with_failed_enrollment() -> sqlx::Result<(
 async fn setup_and_invitations_depend_on_the_current_roster() -> sqlx::Result<()> {
     let database = database().await;
     let pool = &database.pool;
-    let initial: (bool, i64, i64, i64) = fixture_query!(
+    let initial: (i64, i64) = fixture_query!(
         pool,
         query_as,
         fetch_one,
-        "select required, (select count(*) from profiles), (select count(*) from join_codes),
-                (select count(*) from workshop_admin_bootstrap) from sign_in_policy",
+        "select (select count(*) from profiles), (select count(*) from join_codes)",
     )?;
-    assert_eq!(initial, (false, 0, 0, 0));
+    assert_eq!(initial, (0, 0));
     fixture_query!(
         execute,
         pool,
@@ -286,7 +285,7 @@ async fn setup_and_invitations_depend_on_the_current_roster() -> sqlx::Result<()
     )?;
     assert_eq!(
         (role.as_str(), suspended, version, all_printers),
-        ("member", false, 0, true)
+        ("user", false, 0, true)
     );
     let now = Utc::now();
     invite(pool, id, "active", now + Duration::hours(1)).await?;
@@ -318,7 +317,6 @@ async fn grants_and_credentials_survive_restart_not_removal() -> sqlx::Result<()
     let mut tx = lock_owner(pool, profile).await?;
     device_codes::make(&mut tx, device_codes::Kind::Recovery, profile).await?;
     tx.commit().await?;
-    fixture_query!(execute, pool, "update sign_in_policy set required=true")?;
     fixture_query!(
         execute,
         pool,
@@ -339,16 +337,16 @@ async fn grants_and_credentials_survive_restart_not_removal() -> sqlx::Result<()
     let path = database.sqlite_path().unwrap_or_default();
     let reopened = HostPool::connect_existing(database.postgres_url(), &path).await?;
     prism3d_host::migrate(&reopened).await.unwrap();
-    let saved: (bool, String, i64, Uuid) = fixture_query!(
+    let saved: (String, i64, Uuid) = fixture_query!(
         &reopened,
         query_as,
         fetch_one,
-        "select required, p.workshop_role, p.access_version, s.link_id
+        "select p.workshop_role, p.access_version, s.link_id
          from profiles p join profile_sign_ins s on p.id=s.profile_id
          join passkeys k on k.profile_id=p.id join join_codes c on c.for_profile=p.id
-         cross join sign_in_policy where c.kind='recovery'",
+         where c.kind='recovery'",
     )?;
-    assert_eq!(saved, (true, "admin".into(), 3, link));
+    assert_eq!(saved, ("admin".into(), 3, link));
     fixture_query!(execute, &reopened, "delete from profiles")?;
     let remaining: i64 = fixture_query!(
         &reopened,

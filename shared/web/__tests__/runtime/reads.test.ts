@@ -236,7 +236,7 @@ test("an unchanged permission snapshot preserves the cache; an explicit same-pro
   expect(runtime.session).toBeNull();
 });
 
-test("a guest preview never comes from an uninitialized runtime", () => {
+test("an uninitialized runtime never grants access", () => {
   const runtime = new BrowserRuntime({ installed: [{ id: "inventory", apiBase: "/api/inventory/" }] });
   const shown = reader(runtime, record("red"));
   expect(shown.values).toEqual([{ status: "signed-out" }]);

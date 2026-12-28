@@ -61,7 +61,13 @@ LOCAL_DATABASES = {
 }
 DATABASE_DIR = "/var/lib/filament/database"
 DATABASE_VOLUME = "filament_database"
-SESSION_PATHS = ("/login", "/filament", "/api/filament/clients", "/api/filament/spoolman/addresses")
+SESSION_PATHS = (
+    "/login",
+    "/api/session/profile",
+    "/filament",
+    "/api/filament/clients",
+    "/api/filament/spoolman/addresses",
+)
 MACHINE_PATHS = ("/api/filament/v1", "/api/filament/v1/spools", "/spoolman", "/spoolman/api/v1/spool")
 CHART_OPTIONS: tuple[dict[str, object], ...] = (
     {},

@@ -128,6 +128,7 @@ async fn workshop_and_standalone_mount_the_same_worker_under_local_sign_in() {
             providers: Arc::default(),
             http: Client::new(),
             web_index: None,
+            login_index: None,
         };
         let identity = Arc::new(LocalIdentity::new(host.clone()));
         let _admin = fixture::person(&db.pool, &identity, 10, "admin").await;
@@ -146,7 +147,7 @@ async fn workshop_and_standalone_mount_the_same_worker_under_local_sign_in() {
             .send()
             .await
             .unwrap();
-        assert!(matches!(spoof.status().as_u16(), 401 | 403));
+        assert_eq!(spoof.status(), 401);
         assert_eq!(rig.checkpoint().await, (4, true));
     }
 }

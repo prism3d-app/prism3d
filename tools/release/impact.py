@@ -125,7 +125,6 @@ def _contract(path: str, owners: set[str]) -> frozenset[str] | None:
     if module.startswith("snapshots_v1/") or module in {
         "host/ai_v1.rs",
         "host/configuration_v1.rs",
-        "host/filament_access_v1.rs",
         "host/identity_v1.rs",
         "automations_v1.rs",
         "host/source_bindings_v1.rs",

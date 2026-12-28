@@ -165,8 +165,15 @@ async fn a_job_that_had_ended_before_prism3d_saw_it_has_no_end_time() {
     let finished = listed_when(&app, |shown| shown["job_state"] == "complete").await;
     assert!(finished["job_ended_at"].is_null());
     assert_eq!(finished["plate_cleared"], false);
+    let signed_out = common::with_cookie(&app, None).await;
     assert_eq!(
-        clear(&app, &id, &Value::Null).await,
+        clear(&signed_out, &id, &Value::Null).await,
+        reqwest::StatusCode::UNAUTHORIZED
+    );
+    let user = common::as_user(&app).await;
+    assert_eq!(listed_when(&user, |_| true).await["plate_cleared"], false);
+    assert_eq!(
+        clear(&user, &id, &Value::Null).await,
         reqwest::StatusCode::NO_CONTENT,
         "an end Prism3D did not see is matched as null"
     );

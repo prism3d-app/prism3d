@@ -168,17 +168,16 @@ export async function configureDetection(page: Page, place: string, prefix = "")
   expect(await detection()).toMatchObject({ config: thresholds, sessions: [] });
 }
 
-export async function monitorDryer(page: Page, binding: Binding, role: "guest" | "member", prefix = "") {
+export async function monitorDryer(page: Page, binding: Binding, role: "signed-out" | "user", prefix = "") {
   const { place, revision, device_id, device_name, source, source_id } = binding;
   const detection = `${prefix}${automatic}/${place}`;
-  expect(await (await page.request.get(detection)).json()).toMatchObject({ power_linked: true });
-  expect((await page.request.put(detection, { data: thresholds })).status()).toBe(403);
-  expect((await page.request.delete(detection)).status()).toBe(403);
+  const denied = role === "signed-out" ? 401 : 403;
+  expect((await page.request.put(detection, { data: thresholds })).status()).toBe(denied);
+  expect((await page.request.delete(detection)).status()).toBe(denied);
   const target = `${prefix}${climate}/${place}?revision=${revision}`;
   const data = { device_id, device_name, source, source_id, entities: { humidity: entities.humidity } };
-  expect((await page.request.put(target, { data })).status()).toBe(403);
-  expect((await page.request.delete(target)).status()).toBe(403);
-  const denied = role === "guest" ? 401 : 403;
+  expect((await page.request.put(target, { data })).status()).toBe(denied);
+  expect((await page.request.delete(target)).status()).toBe(denied);
   const discovery = await page.request.get(`${prefix}${connection}/devices`, { maxRedirects: 0 });
   expect(discovery.status()).toBe(denied);
   if (!prefix) {
@@ -186,8 +185,15 @@ export async function monitorDryer(page: Page, binding: Binding, role: "guest" |
     expect((await page.request.put(connection, { data: { url: manualUrl } })).status()).toBe(denied);
   }
   const mixed = { entities: [entities.humidity, "sensor.room_temperature"] };
-  expect((await page.request.post(prefix + readings, { data: mixed })).status()).toBe(403);
+  expect((await page.request.post(prefix + readings, { data: mixed })).status()).toBe(denied);
   const snapshot = await page.request.post(prefix + readings, { data: { entities: Object.values(entities) } });
+  if (role === "signed-out") {
+    expect(snapshot.status()).toBe(401);
+    expect((await page.request.get(detection)).status()).toBe(401);
+    expect((await page.request.get(prefix + climate)).status()).toBe(401);
+    return;
+  }
+  expect(await (await page.request.get(detection)).json()).toMatchObject({ power_linked: true });
   expect(await snapshot.json()).toMatchObject({
     source: "",
     source_id,

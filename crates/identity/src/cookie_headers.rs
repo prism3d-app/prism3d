@@ -11,9 +11,8 @@ pub const CEREMONY_COOKIE: &str = "prism3d_passkey";
 pub fn named_cookie(headers: &HeaderMap, cookie_name: &str) -> Option<String> {
     let mut found = None;
     for value in headers.get_all(header::COOKIE) {
-        let Ok(header) = value.to_str() else {
-            continue;
-        };
+        // An unreadable field may hide a second credential.
+        let header = value.to_str().ok()?;
         for part in header.split(';') {
             let Some((name, value)) = part.trim().split_once('=') else {
                 continue;
@@ -102,18 +101,18 @@ mod tests {
     }
 
     #[test]
-    fn cookie_skips_unreadable_headers_and_preserves_equals_in_the_value() {
+    fn an_unreadable_field_cannot_hide_a_duplicate_cookie() {
         let mut headers = HeaderMap::new();
-        headers.append(
-            header::COOKIE,
-            http::HeaderValue::from_bytes(b"\xff").unwrap(),
-        );
         headers.append(
             header::COOKIE,
             "other=x; prism3d_login=a=b".parse().unwrap(),
         );
         assert_eq!(named_cookie(&headers, LOGIN_COOKIE).as_deref(), Some("a=b"));
-        assert_eq!(named_cookie(&headers, SESSION_COOKIE), None);
+        headers.append(
+            header::COOKIE,
+            http::HeaderValue::from_bytes(b"prism3d_login=\xff").unwrap(),
+        );
+        assert_eq!(named_cookie(&headers, LOGIN_COOKIE), None);
     }
 
     #[test]

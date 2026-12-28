@@ -10,7 +10,7 @@ same path. There is no second copy of observations or archive IDs in Machines.
 When Machines is bound to Observations, the [Printers routes](../../apps/printers/service/src/printers/http/prints.rs)
 offer three read-only selections. They require Host `ViewWorkshop` before
 the read and again for the same caller before returning private, non-cacheable
-results. An open workshop admits an anonymous Guest, not an invalid cookie.
+results. Missing or invalid sessions cannot read print archives.
 
 | GET under `/api/printers` | Selection |
 | --- | --- |

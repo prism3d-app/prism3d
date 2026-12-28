@@ -154,10 +154,9 @@ test("a replaced session cannot see the in-flight file or its eventual preview",
   fireEvent.click(radio(/^3D Filament Profiles/));
   upload();
   runtime.setSession(null);
-  shown.active = false;
   await shown.updateComplete;
-  runtime.setSession({ epoch: 42, access: { role: "member", profile: "other", version: 1, printer_ids: null } });
-  shown.active = true;
+  expect(screen.queryAllByRole("radio")).toHaveLength(0);
+  runtime.setSession({ epoch: 42, access: { role: "user", profile: "other", version: 1, printer_ids: null } });
   await shown.updateComplete;
   loading.resolve({ body: preview });
 

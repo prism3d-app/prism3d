@@ -169,7 +169,7 @@ async fn migration_preserves_the_admin_link_and_ranges_after_restart_without_inl
     let url =
         format!("{base}/api/printers/timelapses/{id}/video?revision={revision}&download=true");
     let client = reqwest::Client::new();
-    assert_eq!(client.get(&url).send().await.unwrap().status(), 401);
+    assert_eq!(client.get(&url).send().await.unwrap().status(), 403);
     identity.admin.store(true, Ordering::SeqCst);
     let response = client
         .get(&url)

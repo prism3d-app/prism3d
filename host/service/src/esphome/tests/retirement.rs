@@ -2,7 +2,7 @@ use std::{future::Future, pin::Pin};
 
 use prism3d_contracts::host::{
     configuration_v1::SourceId,
-    identity_v1::{Admission, IdentityError},
+    identity_v1::IdentityError,
     source_bindings_v1::{
         BindingCheck, BindingPresence, BindingReadError, SourceBindings, SourceBindingsGrant,
         bind_source_bindings,
@@ -13,7 +13,7 @@ use super::*;
 
 pub(super) fn admin() -> Administration<'static> {
     Administration {
-        permission: PermissionHold::from_guard(Admission::Profile(Uuid::from_u128(50).into()), ()),
+        permission: PermissionHold::from_guard(Uuid::from_u128(50).into(), ()),
         checks: SourceBindingChecks {
             machines: BindingCheck::Omitted,
             filament: BindingCheck::Omitted,
@@ -48,7 +48,7 @@ impl Authority for Admin {
         assert_eq!(action, Action::Administer);
         Box::pin(async move {
             Ok(PermissionHold::from_guard(
-                Admission::Profile(Uuid::from_u128(50).into()),
+                Uuid::from_u128(50).into(),
                 self.0.clone(),
             ))
         })
@@ -93,7 +93,7 @@ async fn retirement_and_generation_replacement_require_admin_and_clear_owner_che
         adapter: device.clone(),
     };
     let authority = workshop.host.as_ref();
-    let denied = Administration::hold(authority, &workshop.member, admin().checks).await;
+    let denied = Administration::hold(authority, &workshop.user, admin().checks).await;
     assert_eq!(
         denied.err(),
         Some(DeviceError::Identity(IdentityError::Forbidden))

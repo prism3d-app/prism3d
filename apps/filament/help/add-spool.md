@@ -3,7 +3,7 @@ id: filament.add-spool
 title: Add a spool
 ---
 
-Use one inventory entry per physical roll. Two rolls of the same color get different codes so you can track their weights and locations separately. Sign in as a Member or Admin to add stock.
+Use one inventory entry per physical roll. Two rolls of the same color get different codes so you can track their weights and locations separately. Users and Admins can add stock.
 
 If you have a purchase document, **Add from invoice** can save typing. Check [when invoice reading sends data to an AI provider](help:filament.invoice-models) before selecting a file.
 

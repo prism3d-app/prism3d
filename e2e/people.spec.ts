@@ -12,9 +12,11 @@ test("the person who set the workshop up invites someone, then withdraws the inv
   await page.setViewportSize({ width: 1280, height: 200 });
   const [listed] = await Promise.all([page.waitForResponse(responseTo("GET", peoplePath)), page.goto("/settings")]);
   expect(listed.status()).toBe(200);
-  const { you, people: members } = (await listed.json()) as Roster;
+  const { you, people: profiles } = await listed.json();
   expect(typeof you).toBe("string");
-  expect(members).toContainEqual(expect.objectContaining({ id: you, name: "Ada", sign_ins: ["Sandbox"] }));
+  expect(profiles).toContainEqual(
+    expect.objectContaining({ id: you, name: "Ada", workshop_role: "admin", sign_ins: ["Sandbox"] }),
+  );
   const people = page.locator("section.people");
   const ownActions = people.getByRole("article").filter({ has: page.getByRole("button", { name: "Add a device" }) });
   await expect(ownActions).toHaveCount(1);

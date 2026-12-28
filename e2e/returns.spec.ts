@@ -16,6 +16,17 @@ async function addShelf(page: Page, name: string) {
 
 const scrollTop = (page: Page) => page.evaluate(() => window.scrollY);
 
+test("sign-in preserves a local encoded query but never forwards a bookmark fragment", async ({ page }) => {
+  const bookmark = "/workspace/library?from=blue%20shelf";
+  await page.goto(`${bookmark}#private-fragment`);
+  const provider = page.getByRole("link", { name: "Continue with Sandbox" });
+  const destination = await provider.evaluate((link: HTMLAnchorElement) => new URL(link.href).searchParams.get("next"));
+  expect(destination).toBe(bookmark);
+  await provider.click();
+  await expect(page).toHaveURL(bookmark);
+  await expect(page.getByRole("heading", { name: "Library", level: 1, exact: true })).toBeVisible();
+});
+
 test("Places opens the same place at the same scroll position, and its start page when chosen again", async ({
   page,
 }) => {

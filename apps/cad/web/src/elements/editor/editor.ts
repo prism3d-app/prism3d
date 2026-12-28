@@ -1,16 +1,17 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
-import { bodyCount, downloadHref } from "../../open/saved-design";
+import { downloadHref } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
 import type { PartKind } from "../../select/parts";
-import { BodyTree, hiddenNote } from "./bodies";
+import { BodyTree } from "./bodies";
+import { CadInspection } from "./inspection";
 import { messages } from "./messages";
 import { panel } from "./panel";
 import { PartMenu } from "./part-menu";
 import { Picking } from "./picking";
-import { selectionText } from "./selected";
-import { boxView, crossesBox } from "./selection-box";
+import { selectionStatus } from "./selected";
+import { boxView } from "./selection-box";
 import { SlowBuild } from "./slow-build";
 import { CadViewport } from "./viewport";
 import "./editor.css";
@@ -30,12 +31,6 @@ function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
   }
   if (isAtRisk) return "Only in this tab";
   return isFromDevice ? "From this device" : "Only in this browser";
-}
-
-function modelNote({ shown, drawing }: OpenDesign, isSlow: boolean) {
-  const isDrawn = drawing.bodies.length > 0;
-  if (isDrawn && (isSlow || shown.isPaused)) return "Last built model";
-  return isDrawn && shown.failures.size ? "Last good model" : bodyCount(shown);
 }
 
 function status({ saved, isSaved }: OpenDesign) {
@@ -61,9 +56,10 @@ export class CadEditor extends LitElement {
   declare hasPanel: boolean;
   #unwatch: (() => void) | undefined;
   readonly #slow = new SlowBuild(this);
-  readonly #viewport = new CadViewport(this);
-  readonly #menu = new PartMenu(this);
-  readonly #picking = new Picking(this, this.#menu);
+  readonly #inspection = new CadInspection(this);
+  readonly #viewport = new CadViewport(this, this.#inspection);
+  readonly #menu = new PartMenu(this, this.#inspection);
+  readonly #picking = new Picking(this, this.#menu, this.#inspection);
   readonly #bodies = new BodyTree({
     changed: () => this.requestUpdate(),
     menu: (event, part) => this.#menu.fromList(event, part),
@@ -102,6 +98,7 @@ export class CadEditor extends LitElement {
     if (changed.has("design") && this.isConnected) {
       this.#bodies.clear();
       this.#menu.close(false);
+      this.#inspection.reset();
       this.#watch();
     }
     const { activeElement } = this.ownerDocument;
@@ -194,25 +191,6 @@ export class CadEditor extends LitElement {
       </header>`;
   }
 
-  /** What is selected or pointed at takes the place of how many bodies there are, but not of a warning. */
-  #status(design: OpenDesign, isSlow: boolean) {
-    const { shown, drawing } = design;
-    const box = this.#picking.box;
-    const { title, details } = box
-      ? {
-          title: "Box selection",
-          details: crossesBox(box)
-            ? ["Right to left", "Also selects what the box touches"]
-            : ["Left to right", "Selects only what's inside"],
-        }
-      : selectionText(shown, drawing);
-    const note = modelNote(design, isSlow);
-    const about = details.length && note === bodyCount(shown) ? details : [...details, note];
-    return html`
-      <p class="cad-editor-selection" role="status" aria-label="Selection">${title}</p>
-      <p class="cad-editor-note cad-editor-about">${[...about, hiddenNote(shown, drawing)].filter(Boolean).join(" · ")}</p>`;
-  }
-
   protected override render() {
     const { design, hasPanel } = this;
     if (!design) return nothing;
@@ -226,11 +204,12 @@ export class CadEditor extends LitElement {
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         ${this.#viewport.render()}
         <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
+        ${this.#inspection.renderHandle(this.#viewport.view)}
         ${hasPanel ? panel(shown, this.#bodies.rows(shown, design.drawing)) : nothing} ${messages(design, isSlow, this.#edit)}
         ${this.#menu.render()}
       </section>
       <footer class="cad-editor-status">
-        ${this.#status(design, isSlow)}
+        ${selectionStatus(design, isSlow, this.#picking.box, this.#inspection)}
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>

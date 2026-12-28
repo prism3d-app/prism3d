@@ -19,8 +19,7 @@ const printers = {
 const filament = { id: "filament", settingsSections: ["filament-settings"] };
 const projects = { id: "projects", settingsSections: ["projects-settings", "projects-connected-account"] };
 const admin: Session = { epoch: 0, access: { role: "admin", profile: "ada", version: 0 } };
-const member: Session = { epoch: 0, access: { role: "member", profile: "grace", version: 0, printer_ids: [] } };
-const guest: Session = { epoch: 0, access: { role: "guest" } };
+const user: Session = { epoch: 0, access: { role: "user", profile: "grace", version: 0, printer_ids: [] } };
 const prefix = "/api/hassio_ingress/local-test";
 const placed: Array<{ owner: string; tag: string; element: DraftSection }> = [];
 let failedTag: string | undefined;
@@ -148,10 +147,10 @@ test("the current Settings visit places one Help panel and only explicit Learn m
 
 test.each([
   { name: "People", card: "people", session: admin },
-  { name: "My devices", card: "people", session: member },
+  { name: "My devices", card: "people", session: user },
   { name: "Home Assistant", card: "home-assistant", session: admin },
-  { name: "AI providers", card: "ai-providers", session: member },
-  { name: "Connected accounts", card: "connected-accounts", session: member },
+  { name: "AI providers", card: "ai-providers", session: user },
+  { name: "Connected accounts", card: "connected-accounts", session: user },
   { name: "Release updates", card: "release-updates", session: admin },
 ])("$name opens its own help and receives focus on return from Help", async ({ name, card, session }) => {
   open(`/settings#${card}`, [printers, filament], { climate: true, session });
@@ -166,7 +165,7 @@ test.each([
 
 test("a failed panel placement leaves its card usable and a later placement can succeed", async () => {
   failedTag = "help-panel";
-  open("/settings", [], { session: member });
+  open("/settings", [], { session: user });
   const devices = within(await screen.findByRole("region", { name: "My devices" }));
   const control = devices.getByRole("button", { name: "Learn more" });
   fireEvent.click(control);
@@ -241,8 +240,8 @@ test("Devices requires an explicit capability and drops the provider draft on pe
   fireEvent.click(await screen.findByRole("button", { name: "HomeKit" }));
   const input = await screen.findByLabelText<HTMLInputElement>("Eight-digit setup code");
   fireEvent.input(input, { target: { value: "00335566" } });
-  runtime.setSession(member);
-  page.settingsContext = { ...page.settingsContext, session: member };
+  runtime.setSession(user);
+  page.settingsContext = { ...page.settingsContext, session: user };
   await waitFor(() => expect(input.isConnected).toBe(false));
   expect(input.value).toBe("");
   expect(tabs().queryByRole("link", { name: "Devices" })).toBeNull();
@@ -308,8 +307,8 @@ test("Notifications opens from Help without Printers and clears the editor on pe
   const input = await screen.findByLabelText<HTMLInputElement>("Access token (optional)");
   input.value = "draft";
   if (!page.settingsContext) throw new Error("Expected an open visit");
-  runtime.setSession(member);
-  page.settingsContext = { ...page.settingsContext, session: member };
+  runtime.setSession(user);
+  page.settingsContext = { ...page.settingsContext, session: user };
   await waitFor(() => expect(input.isConnected).toBe(false));
   expect(input.value).toBe("");
   expect(tabs().queryByRole("link", { name: "Notifications" })).toBeNull();
@@ -325,14 +324,14 @@ test("standalone Projects does not place or label absent owners even with a Fila
   expect(screen.queryByText("Filament settings are not available here.")).toBeNull();
 });
 
-test("Storage bookmark selects its own pane without placing Library, including a Member return", async () => {
-  open("/settings#storage", [projects], { session: member, invoiceAi: false });
+test("Storage bookmark selects its own pane without placing Library, including a User return", async () => {
+  open("/settings#storage", [projects], { session: user, invoiceAi: false });
   const region = await screen.findByRole("region", { name: "Storage" });
   expect(tabs().getByRole("link", { name: "Storage", current: "page" }).getAttribute("href")).toBe(
     "/settings?category=storage",
   );
   await waitFor(() => expect(document.activeElement?.id).toBe("storage"));
-  expect(within(region).getByRole("status").dataset["state"]).toBe("member");
+  expect(within(region).getByRole("status").dataset["state"]).toBe("user");
   expect(placed).toEqual([]);
 });
 
@@ -359,7 +358,7 @@ test("the Capture bookmark opens the installed Admin editor and its Help; losing
 });
 
 test.each([
-  { session: member, capture: true },
+  { session: user, capture: true },
   { session: admin, capture: false },
 ])("a Capture deep link with capability $capture falls back to General without both grants", async (fields) => {
   open("/settings?category=capture", [printers, filament], fields);
@@ -382,15 +381,15 @@ test("standalone Projects retains a storage draft across category navigation but
   const restored = await screen.findByRole<HTMLInputElement>("textbox", { name: "Name" });
   expect(restored.value).toBe("My mount");
   if (!page.settingsContext) throw new Error("Expected a Settings context");
-  runtime.setSession(member);
-  page.settingsContext = { ...page.settingsContext, session: member };
+  runtime.setSession(user);
+  page.settingsContext = { ...page.settingsContext, session: user };
   await screen.findByRole("region", { name: "Storage" });
   expect(name.isConnected).toBe(false);
 });
 
-test("ingress Member uses prefixed links and has no local identity actions", async () => {
+test("ingress User uses prefixed links and has no local identity actions", async () => {
   open(`${prefix}/settings?category=filament`, [filament], {
-    session: member,
+    session: user,
     ingressPath: prefix,
     standaloneFilament: true,
     climate: true,
@@ -402,13 +401,13 @@ test("ingress Member uses prefixed links and has no local identity actions", asy
       .getAllByRole("link")
       .map((link) => link.getAttribute("href")),
   ).toEqual([`${prefix}/settings`, `${prefix}/settings?category=filament`, `${prefix}/settings?category=storage`]);
-  expect(placed[0]?.element.settings?.policy).toBe("required");
+  expect(placed[0]?.element.settings?.session).toEqual(user);
 });
 
 test.each(["filament", "printers", "storage"])(
-  "a Guest never receives private Settings placements at %s",
+  "a signed-out visitor never receives private Settings placements at %s",
   async (category) => {
-    open(`/settings?category=${category}`, [printers, filament, projects], { session: guest });
+    open(`/settings?category=${category}`, [printers, filament, projects], { session: null });
     expect((await screen.findByRole("status")).textContent?.trim().length).toBeGreaterThan(0);
     expect(screen.queryByRole("button")).toBeNull();
     expect(screen.queryByRole("navigation")).toBeNull();
@@ -416,21 +415,21 @@ test.each(["filament", "printers", "storage"])(
   },
 );
 
-test("a member can return to General when no Printers preference cards are available", async () => {
-  open("/settings?category=printers", [printers], { session: member });
+test("a User can return to General when no Printers preference cards are available", async () => {
+  open("/settings?category=printers", [printers], { session: user });
   const section = await screen.findByRole("textbox", { name: "Example owner draft" });
-  const memberContribution = placed.find(({ tag }) => tag === "printers-settings")?.element;
-  if (!memberContribution?.settings) throw new Error("Missing member's Printers contribution");
-  memberContribution.settings.reportAvailable(false);
+  const contribution = placed.find(({ tag }) => tag === "printers-settings")?.element;
+  if (!contribution?.settings) throw new Error("Missing User's Printers contribution");
+  contribution.settings.reportAvailable(false);
   await waitFor(() => expect(tabs().queryByRole("link", { name: "Printers" }) === null).toBe(true));
   expect(tabs().getByRole("link", { name: "General", current: "page" }).getAttribute("href")).toBe("/settings");
   expect(section.closest("[hidden]") !== null).toBe(true);
 });
 
 test.each(["/settings?category=printers&view=overlays", "/settings#overlay-source"])(
-  "a Member cannot open the Admin overlays view at %s",
+  "a User cannot open the Admin overlays view at %s",
   async (url) => {
-    open(url, [printers], { session: member });
+    open(url, [printers], { session: user });
     await screen.findByRole("textbox", { name: "Example owner draft" });
     expect(placed.map(({ tag }) => tag)).toEqual(["printers-settings"]);
   },
@@ -443,8 +442,8 @@ test("an Admin opens the overlays publication without loading the Printers Setti
   expect(screen.queryByRole("navigation", { name: "Settings categories" })).toBeNull();
 });
 
-test("a Member without invoice reading has no empty Filament category", async () => {
-  open("/settings?category=filament", [filament], { session: member, invoiceAi: false });
+test("a User without invoice reading has no empty Filament category", async () => {
+  open("/settings?category=filament", [filament], { session: user, invoiceAi: false });
   await screen.findByRole("heading", { name: "Release updates" });
   expect(labels()).toEqual(["General", "Storage"]);
   expect(placed).toEqual([]);
@@ -510,14 +509,14 @@ test("category history retains an editor, while a replacement session discards i
   expect(draft.value).toBe("unsaved");
 
   page.settingsContext = {
-    session: member,
+    session: user,
     installed: [filament],
     ingressPath: "",
     standaloneFilament: true,
     climate: false,
     invoiceAi: true,
   };
-  runtime.setSession(member);
+  runtime.setSession(user);
   await waitFor(() => expect(draft.isConnected).toBe(false));
   const replacement = await screen.findByRole<HTMLInputElement>("textbox", { name: "Example owner draft" });
   expect(replacement.value).toBe("");
@@ -549,7 +548,7 @@ test("a Printers-only release clears the private account visit when leaving the 
 
 test("a permission refresh preserves the same visit but a changed grant replaces it", async () => {
   const context: SettingsContext = {
-    session: member,
+    session: user,
     installed: [filament],
     ingressPath: "",
     standaloneFilament: true,
@@ -561,7 +560,7 @@ test("a permission refresh preserves the same visit but a changed grant replaces
   page.settingsContext = { ...context };
   await page.updateComplete;
   expect(preserved.isConnected).toBe(true);
-  const changed: Session = { ...member, access: { role: "member", profile: "grace", version: 0, printer_ids: ["p1"] } };
+  const changed: Session = { ...user, access: { role: "user", profile: "grace", version: 0, printer_ids: ["p1"] } };
   page.settingsContext = { ...context, session: changed };
   runtime.setSession(changed);
   await page.updateComplete;
@@ -569,10 +568,10 @@ test("a permission refresh preserves the same visit but a changed grant replaces
   await screen.findByRole("textbox", { name: "Example owner draft" });
 });
 
-test("a standalone Admin's unread sign-in policy stays unknown to Filament", async () => {
+test("a standalone Admin's Filament settings depend only on verified access", async () => {
   open("/settings?category=filament", [filament], { standaloneFilament: true });
   await screen.findByRole("textbox", { name: "Example owner draft" });
-  await waitFor(() => expect(placed[0]?.element.settings?.policy).toBe("unavailable"));
+  expect(placed[0]?.element.settings?.session).toEqual(admin);
 });
 
 test("Settings leaves Sign out and the theme to the sidebar", async () => {

@@ -55,9 +55,9 @@ export const local: Printer = {
   has_token: true,
 };
 export const admin: Session = { epoch: 1, access: { role: "admin", profile: "fixture", version: 0 } };
-export const member: Session = {
+export const user: Session = {
   epoch: 1,
-  access: { role: "member", profile: "fixture", version: 0, printer_ids: null },
+  access: { role: "user", profile: "fixture", version: 0, printer_ids: null },
 };
 export const status = (code: number) => new Response(null, { status: code });
 const fixtures = new Set<{

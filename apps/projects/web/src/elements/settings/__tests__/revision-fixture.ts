@@ -10,9 +10,9 @@ type SectionContext = NonNullable<element["settings"]>;
 type SettingsSession = SectionContext["session"];
 
 export const admin: SettingsSession = { epoch: 1, access: { role: "admin", profile: "admin-fixture", version: 1 } };
-export const member: SettingsSession = {
+export const user: SettingsSession = {
   epoch: 2,
-  access: { role: "member", profile: "member-fixture", version: 1, printer_ids: null },
+  access: { role: "user", profile: "user-fixture", version: 1, printer_ids: null },
 };
 export const project = { id: "desk-bracket", title: "Desk bracket", can_move: true, location_name: "Former NAS" };
 export const reader = { id: "display-stand", title: "Display stand", can_move: false };
@@ -101,10 +101,8 @@ export function mount(session = admin, locationReply?: Promise<Response>) {
     climate: false,
     invoiceAi: false,
     visible: true,
-    policy: "open",
     returnUrl: new URL(`${ingressPath}/settings?category=projects`, "http://localhost"),
     reportAvailable() {},
-    reportPolicy() {},
     navigate() {},
   };
   host.runtime = runtime;

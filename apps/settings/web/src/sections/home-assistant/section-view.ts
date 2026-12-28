@@ -164,6 +164,6 @@ function appHelp(admin: boolean) {
 
 function appIdentity(admin: boolean) {
   return admin
-    ? "Home Assistant manages sign-in. Home Assistant administrators are Filament Admins; other authorized users are Members."
-    : "Home Assistant manages sign-in. You are a Member here. A Home Assistant administrator decides who can open Filament.";
+    ? "Home Assistant manages sign-in. Home Assistant administrators are Filament Admins; other authorized people are Users."
+    : "Home Assistant manages sign-in. You are a User here. A Home Assistant administrator decides who can open Filament.";
 }

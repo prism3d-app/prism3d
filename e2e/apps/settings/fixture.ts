@@ -9,7 +9,7 @@ export const retentionOptions = {
 
 export async function openSettings(
   page: Page,
-  role: "member" | "admin" = "member",
+  role: "user" | "admin" = "user",
   ...capabilities: (
     | "climate"
     | "invoice-ai"
@@ -31,15 +31,16 @@ export async function openSettings(
     if (method === "GET") {
       switch (pathname) {
         case "/api/session/permissions":
-          return route.fulfill({ json: { role, profile: "fixture", version: 1, printer_ids: null } });
+          return route.fulfill({
+            json: { role, profile: "fixture", version: 1, ...(role === "user" && { printer_ids: null }) },
+          });
         case "/api/people":
           return route.fulfill({ json: { you: "fixture", people: [], invites: [] } });
         case "/api/identity-providers":
-          return route.fulfill({ json: [] });
+          if (role === "admin") return route.fulfill({ json: [] });
+          break;
         case "/api/sign-in":
           return route.fulfill({ json: { passkeys: true } });
-        case "/api/sign-in-policy":
-          return route.fulfill({ json: { required: true } });
         case "/api/settings/release-updates":
           if (role === "admin") return route.fulfill({ json: { enabled: false, installed: null, result: null } });
           break;

@@ -16,7 +16,7 @@ const SPOOLS: &str = "/api/filament/spools";
 async fn service() -> Service {
     support::service()
         .await
-        .with_client(support::workshop_client("member"))
+        .with_client(support::workshop_client("user"))
 }
 
 async fn get(service: &Service, path: &str) -> Value {
@@ -226,7 +226,7 @@ async fn a_spool_that_cannot_be_added_is_refused_and_nothing_is_stored() {
     assert_eq!(envelope.keys().collect::<Vec<_>>(), ["error"], "{body}");
     assert_ne!(body["error"].as_str(), Some(""), "{body}");
     assert!(body["error"].is_string(), "{body}");
-    let response = support::workshop_client("member")
+    let response = support::workshop_client("user")
         .post(service.url(SPOOLS))
         .header("content-type", "application/json")
         .body("{not json")

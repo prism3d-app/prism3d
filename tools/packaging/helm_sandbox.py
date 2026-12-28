@@ -14,17 +14,17 @@ import uuid
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import Enum
+from functools import partial
 from pathlib import Path
 
 from tools.packaging.checks import (
     CHARTS,
     Findings,
     Problem,
-    at,
     exit_on_signals,
     read_into,
     require,
-    sequence,
+    verify_ingress,
     write_from,
 )
 from tools.packaging.owner_schema import HISTORY_QUERY, SCHEMA_QUERY, check_history, check_schema
@@ -46,8 +46,6 @@ HOLD = {
         },
     }
 }
-ADMIN = ("-H", "X-Prism3D-Role: admin", "-H", "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee")
-PLACES = "/api/filament/places"
 DRYER = "Recovery dryer"
 
 
@@ -55,7 +53,6 @@ class Rule(Enum):
     NOT_EXPLICIT = "use local, explicit non-latest tags"
     MISSING_TAG = "missing local image tag"
     INVENTORY = "the inventory does not contain just the recovery dryer"
-    HTTP = "unexpected ingress status"
 
 
 @dataclass(frozen=True)
@@ -129,16 +126,9 @@ def database_phase(database: Database, phase: str) -> str:
     return phase if database == FILAMENT else "original"
 
 
-def check_inventory(stock: object) -> list[Problem]:
-    places = sequence(at(stock, "places"))
+def check_inventory(rows: str) -> list[Problem]:
     found = Findings()
-    found.expect(Rule.INVENTORY, [(at(place, "kind"), at(place, "name")) for place in places] == [("dryer", DRYER)])
-    return found.problems
-
-
-def check_http(path: str, actual: str, expected: int) -> list[Problem]:
-    found = Findings()
-    found.expect(Rule.HTTP, actual == str(expected), f"{path}: HTTP {actual}, expected {expected}")
+    found.expect(Rule.INVENTORY, rows.splitlines() == [f"dryer|{DRYER}|0"])
     return found.problems
 
 
@@ -228,10 +218,6 @@ class Cluster:
         curl = ("curl", "-q", "--noproxy", "*", "-sS", "--max-time", "5", *options, f"http://{product}-test{path}")
         return self.kubectl(product, "exec", workload, "-c", product, "--", *curl)
 
-    def status(self, product: str, workload: str, path: str, expected: int, *options: str) -> None:
-        actual = self.curl(product, workload, path, "-o", "/dev/null", "-w", "%{http_code}", *ADMIN, *options)
-        require(product, check_http(path, actual, expected))
-
     def probe(self, product: str, workload: str, phase: str) -> None:
         for database in databases(product):
             # Verify rollover without printing the credentials.
@@ -240,13 +226,12 @@ class Cluster:
             script = f'case "${key}" in *@"$1") ;; *) exit 1 ;; esac'
             command = ("sh", "-ec", script, "--", database.address(database_phase(database, phase)))
             self.kubectl(product, "exec", workload, "-c", "projects" if projects else product, "--", *command)
-        stock = self.curl(product, workload, PLACES, "--retry", "6", "--retry-connrefused", "-f")
-        try:
-            parsed: object = json.loads(stock)
-        except json.JSONDecodeError as error:
-            raise ToolError(f"{product}: {PLACES} did not return JSON") from error
-        require(product, check_inventory(parsed))
-        self.status(product, workload, PLACES, 403, "-H", "Content-Type: application/json", "-d", "{}")
+        workshop = product == "prism3d"
+        verify_ingress(product, partial(self.curl, product, workload), workshop=workshop, workflow=workshop)
+        stock = self.psql(
+            product, FILAMENT, phase, "-Atc", "SELECT kind, name, (SELECT count(*) FROM spools) FROM places"
+        )
+        require(f"{product} with {phase} Filament database", check_inventory(stock))
 
     def check_ingress(self, workload: str) -> None:
         """Projects stays held and unready; Host and mounted Filament still answer through Caddy."""
@@ -260,9 +245,6 @@ class Cluster:
         self.kubectl("prism3d", "wait", pod, "--timeout=90s", ready % ("prism3d", "true"))
         self.kubectl("prism3d", "wait", pod, "--timeout=45s", ready % ("projects", "false"))
         self.kubectl("prism3d", "wait", pod, "--for=condition=Ready=False", "--timeout=5s")
-        self.status("prism3d", workload, "/login", 200)
-        self.status("prism3d", workload, "/api/printers", 200)
-        self.status("prism3d", workload, "/api/projects/library", 401)
         self.probe("prism3d", workload, "restored")
         self.kubectl("prism3d", "exec", workload, "-c", "projects", "--", "touch", "/tmp/start")
         self.kubectl("prism3d", "wait", pod, "--for=condition=Ready", "--timeout=90s")

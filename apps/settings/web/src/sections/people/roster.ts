@@ -11,7 +11,7 @@ export interface Passkey {
 export interface Person {
   readonly id: string;
   readonly name: string;
-  readonly workshop_role: "admin" | "member";
+  readonly workshop_role: Access["role"];
   readonly suspended: boolean;
   readonly access_version: number;
   readonly printer_ids: readonly string[] | null;
@@ -68,7 +68,7 @@ function validGrants(value: Record<string, unknown>) {
   const role = value["workshop_role"];
   const printers = value["printer_ids"];
   return (
-    (role === "admin" || role === "member") &&
+    (role === "admin" || role === "user") &&
     typeof value["suspended"] === "boolean" &&
     Number.isSafeInteger(value["access_version"]) &&
     (printers === null || listOf(printers, text))
@@ -95,10 +95,10 @@ function decodeRoster(value: unknown) {
 }
 
 function visibleRoster(packet: ReturnType<typeof decodeRoster>, access: Access): Roster {
-  if (access.role === "guest" || packet.you !== access.profile) throw new SettingsReadError(401);
+  if (packet.you !== access.profile) throw new SettingsReadError(401);
   const you = access.profile;
   const own = packet.people.find(({ id }) => id === you);
-  if (access.role === "member") return { you, people: own ? [own] : [], invites: [] };
+  if (access.role !== "admin") return { you, people: own ? [own] : [], invites: [] };
 
   // Other profiles' sign-in methods do not belong in this element or its cached record.
   const people = packet.people.map((person) =>

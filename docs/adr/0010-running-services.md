@@ -128,7 +128,7 @@ For “above 50 W for five minutes”, persist when qualifying evidence began an
 
 **External recovery.** Include Automations exactly once in the [coordinated snapshot](0006-helm-and-compose.md#snapshots-for-external-backup-tools) wherever installed, even with no rules. Export its database, schema and owner versions and exact managed references at the common recovery point. [Snapshots v1](../development/snapshots-v1.md) cannot name this owner. Publish a new contract version before registration; do not extend the frozen enum, disguise it as Host or declare an incomplete set ready. After restore, reconcile timelines, input coverage, permissions and delivery receipts before resuming. Hold uncertain actions for review: a restored database cannot prove that a later external send never happened.
 
-For product review: how long should detailed run evidence remain visible, and should Members ever see a resource-scoped subset? Until decided, keep history bounded and Admin-only. Pruning display history must not erase outstanding actions or the evidence needed to suppress duplicates.
+For product review: how long should detailed run evidence remain visible, and should Users ever see a resource-scoped subset? Until decided, keep history bounded and Admin-only. Pruning display history must not erase outstanding actions or the evidence needed to suppress duplicates.
 
 #### When an app is absent or restored
 

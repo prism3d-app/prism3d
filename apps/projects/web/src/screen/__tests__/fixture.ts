@@ -1,8 +1,8 @@
 import { BrowserRuntime, type RuntimeOptions, type Session } from "@prism3d/shared/runtime";
 
-export const member: Session = {
+export const user: Session = {
   epoch: 1,
-  access: { profile: "ada", version: 1, printer_ids: null, role: "member" },
+  access: { profile: "ada", version: 1, printer_ids: null, role: "user" },
 };
 
 export type Sent = { method: string; path: string; body: unknown; query: string; headers: Headers };
@@ -49,7 +49,7 @@ function response(reply: Reply) {
 
 export function projectsFixture(
   initial: Record<string, Route> = {},
-  { path = "/workspace/library", session = member, ingressPath = "", installed = true, placeElement }: Options = {},
+  { path = "/workspace/library", session = user, ingressPath = "", installed = true, placeElement }: Options = {},
 ) {
   if (ingressPath) {
     document.documentElement.dataset["filamentHost"] = "home-assistant";

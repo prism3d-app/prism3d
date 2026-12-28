@@ -50,6 +50,7 @@ class ImageHandoff(unittest.TestCase):
             directory.mkdir(parents=True)
             (directory / "index.html").write_text(release)
         (self.temp / "web/projects/with-workflow.html").write_text("workflow")
+        (self.temp / "web/projects-standalone/login.html").write_text("login")
         self.bin = self.temp / "binary/usr/local/bin"
         self.bin.mkdir(parents=True)
         for name in images.BINARIES.values():
@@ -78,7 +79,11 @@ class ImageHandoff(unittest.TestCase):
         self.assertEqual(len(plan["target"]), 1)
 
     def test_no_silent_source_fallback_for_missing_payloads_or_overrides(self) -> None:
-        for path in (self.bin / "project-service", self.temp / "web/projects/with-workflow.html"):
+        for path in (
+            self.bin / "project-service",
+            self.temp / "web/projects/with-workflow.html",
+            self.temp / "web/projects-standalone/login.html",
+        ):
             path.write_bytes(b"")
             with self.assertRaisesRegex(ToolError, "invalid sandbox build input"):
                 images.execute("plan", "projects")

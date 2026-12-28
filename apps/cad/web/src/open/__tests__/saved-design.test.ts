@@ -10,7 +10,7 @@ const saved = {
   revision: 3,
   fileName: "Case.cad",
 };
-const session = { epoch: 1, access: { role: "member", profile: "maker", version: 1, printer_ids: null } } as const;
+const session = { epoch: 1, access: { role: "user", profile: "maker", version: 1, printer_ids: null } } as const;
 
 function library(fetch: FetchApi) {
   const runtime = new BrowserRuntime({ installed: [{ id: "projects", apiBase: "/api/projects/" }], fetch });
@@ -46,6 +46,17 @@ test("a connection that fails means the design is unavailable, as does a release
   const offline = library(() => Promise.reject(new TypeError("Offline")));
   expect(await readSaved(offline, saved)).toBe("unavailable");
   expect(await readSaved(new BrowserRuntime({ installed: [] }), saved)).toBe("unavailable");
+});
+
+test("a signed-out Library read fails without fetching the design", async () => {
+  const urls: string[] = [];
+  const runtime = library(async (url) => {
+    urls.push(url);
+    return new Response("design");
+  });
+  runtime.setSession(null);
+  expect(await readSaved(runtime, saved)).toBe("unavailable");
+  expect(urls).toEqual([]);
 });
 
 test("a check of access that fails for a moment only makes it start again", async () => {

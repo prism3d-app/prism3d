@@ -1,5 +1,6 @@
 import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { isIngress } from "../../app-path";
 import { counted } from "../../data/format";
 import type { Draft, Preview } from "../../data/import";
 import { introOf } from "../../data/import-intro";
@@ -8,7 +9,7 @@ import { currentPlace, focusArrival, navigate } from "../../data/location";
 import { getPlaces } from "../../data/places";
 import { keys, readValue, resource } from "../../data/query";
 import { MY_SPOOLS, mySpoolsAddress } from "../../data/remembered-search";
-import { signInHere } from "../../host";
+import { signInHere, watchSession } from "../../host";
 import { ImportFlow } from "../../import/flow";
 import { link } from "../../link";
 import { banner, NarrowViewport, uniqueId } from "../../ui";
@@ -57,7 +58,7 @@ class FilamentImport extends LitElement {
   }
 
   protected override willUpdate() {
-    const runtime = runtimeFor(this.ownerDocument);
+    const runtime = watchSession(this);
     const changed = this.session !== runtime.session;
     if (changed) {
       this.session = runtime.session;
@@ -96,7 +97,9 @@ class FilamentImport extends LitElement {
       return html`<p role="status" aria-label="Filament not installed">Filament is not installed.</p>`;
     }
     if (!this.canImport())
-      return html`
+      return isIngress()
+        ? nothing
+        : html`
       <p role="status" aria-label="Import access required"><a class="link-chip" href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
     const { state, notice, file } = this.flow;
     const preview = state.status === "review" ? state.preview : null;
@@ -118,11 +121,7 @@ class FilamentImport extends LitElement {
   }
 
   private canImport() {
-    return (
-      this.session !== null &&
-      this.session.access.role !== "guest" &&
-      runtimeFor(this.ownerDocument).session === this.session
-    );
+    return this.session !== null && runtimeFor(this.ownerDocument).session === this.session;
   }
 
   private setStep(step: Step) {

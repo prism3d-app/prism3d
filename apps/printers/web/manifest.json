@@ -41,8 +41,8 @@
   ],
   "sidebar": [
     { "path": "/", "label": "All printers", "group": "printers", "order": 0 },
-    { "path": "/printers/maintenance", "label": "Maintenance", "group": "printers", "order": 2, "access": "member" },
-    { "path": "/printers/parts", "label": "Parts & supplies", "group": "printers", "order": 3, "access": "member" },
+    { "path": "/printers/maintenance", "label": "Maintenance", "group": "printers", "order": 2, "access": "user" },
+    { "path": "/printers/parts", "label": "Parts & supplies", "group": "printers", "order": 3, "access": "user" },
     { "path": "/printers/timelapses", "label": "Timelapses", "group": "printers", "order": 4, "access": "admin" }
   ],
   "settingsSections": [

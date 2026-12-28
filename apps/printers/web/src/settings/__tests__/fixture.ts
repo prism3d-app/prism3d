@@ -29,9 +29,9 @@ afterEach(() => {
 });
 
 export const admin = { epoch: 1, access: { role: "admin", profile: "fixture", version: 0 } } as const;
-export const member = {
+export const user = {
   epoch: 1,
-  access: { role: "member", profile: "fixture", version: 0, printer_ids: null },
+  access: { role: "user", profile: "fixture", version: 0, printer_ids: null },
 } as const;
 export const status = (code: number) => new Response(null, { status: code });
 export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
@@ -84,10 +84,8 @@ export function fixture<T extends HTMLElement & { settings: SectionContext | und
     standaloneFilament: false,
     climate: false,
     invoiceAi: false,
-    policy: "required",
     returnUrl: new URL("https://fixture.invalid/settings?category=printers"),
     reportAvailable: (value) => availability.push(value),
-    reportPolicy: () => {},
     navigate: (href) => navigations.push(href),
     ...input,
   };

@@ -61,14 +61,15 @@ fn names(id: &str) -> impl Fn(&Value) -> bool + '_ {
 }
 
 #[tokio::test]
-async fn requiring_sign_in_closes_a_quiet_guest_stream() {
-    let (db, guest) = anonymous::serve_with_database().await;
-    let mut stream = reqwest::get(format!("{}/api/printers/events", guest.url))
+async fn a_session_version_change_closes_a_quiet_user_stream() {
+    let (db, app) = common::serve_with_database().await;
+    let user = common::as_user(&app).await;
+    let mut stream = reqwest::get(format!("{}/api/printers/events", user.url))
         .await
         .unwrap();
     assert_eq!(stream.status(), 200);
     assert!(stream.chunk().await.unwrap().is_some());
-    sqlx::query("update sign_in_policy set required=true")
+    sqlx::query("update profiles set access_version=access_version+1 where workshop_role='user'")
         .execute(&db.host_pool)
         .await
         .unwrap();
@@ -83,26 +84,29 @@ async fn requiring_sign_in_closes_a_quiet_guest_stream() {
 }
 
 #[tokio::test]
-async fn guest_snapshots_and_events_both_hide_connection_details() {
+async fn user_snapshots_and_events_both_hide_connection_details() {
     let db = database().await;
     let admin = common::serve(&db).await;
-    let guest = anonymous::serve(&db).await;
-    let mut events = Stream::open(&guest).await;
+    let user = common::as_user(&admin).await;
+    let mut events = Stream::open(&user).await;
     let address = common::serve_fake(moonraker()).await;
     let id = add(&admin, &address).await;
     let event = events.next_where("printer", names(&id)).await;
     let read = |app: &common::App| reqwest::get(format!("{}/api/printers", app.url));
     let privileged = read(&admin).await.unwrap();
-    let public = read(&guest).await.unwrap();
-    for response in [&privileged, &public] {
+    let shared = read(&user).await.unwrap();
+    for response in [&privileged, &shared] {
         assert_eq!(response.headers()["cache-control"], "private, no-store");
     }
-    assert!(privileged.text().await.unwrap().contains(&address));
-    let list: Value = public.json().await.unwrap();
+    assert_eq!(
+        privileged.json::<Value>().await.unwrap()[0]["address"],
+        format!("http://{address}")
+    );
+    let list: Value = shared.json().await.unwrap();
     for printer in [&event, &list[0]] {
         assert_eq!(printer["name"], "Voron");
         assert_eq!(printer["address"], "");
-        assert!(!printer.to_string().contains(&address)); // allow-text-assert: proves the printer's address is absent from what a guest is sent
+        assert!(!printer.to_string().contains(&address)); // allow-text-assert: proves the address is absent from the entire User response
     }
 }
 

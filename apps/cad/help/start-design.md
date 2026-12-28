@@ -5,7 +5,7 @@ title: Start or open a CAD design
 
 CAD works on designs in your browser. It comes with every installation that has Library, and needs no printer, filament or AI provider.
 
-Add `/workspace/cad` to the address you use for this installation. For example, open `https://workshop.example/workspace/cad`. Sign in first if you're asked to; guests can't use CAD.
+Add `/workspace/cad` to the address you use for this installation. For example, open `https://workshop.example/workspace/cad`. If you're signed out, sign in to continue to CAD.
 
 1. Choose **Blank design** to start with nothing in it.
 2. Choose **From Library** to continue a design you've saved. Choose its project, then the design. CAD opens the latest revision of that file.
@@ -57,9 +57,15 @@ Hold Shift and drag in the view to add visible faces to the selection. Drag **le
 
 When a tool asks for one kind of part, only that kind can be picked, including from the box and the list. Click a part to add or remove it without holding Shift.
 
+## Look inside a model
+
+Choose **Section** beside **Views** to cut the model open. Choose a standard plane under **Cut at**, click a flat face in the view, or use **Section here** from a flat face's menu. **Distance** moves the cut from that plane in either direction: you can enter a number in the design's units or a length such as `12 mm`. Drag the arrow on the model, or focus it and use the arrow keys. **Flip** keeps the same cut and shows the opposite side. **Close** or Esc takes away the cut.
+
+The cut surface shows solid material, with holes left open. Turn on **See-through** to inspect the inside without cutting it open. Both controls respect the eyes in **Bodies** and change only what you see, not the design, its undo history, or the geometry that is saved.
+
 ## Save a new design
 
-1. Choose **Save**. You need a member or admin profile.
+1. Choose **Save**.
 2. Name the design. This also becomes its filename.
 3. Choose **Existing project** and a project you can edit, or **New project** and name it.
 4. Confirm. A new project isn't created before that.

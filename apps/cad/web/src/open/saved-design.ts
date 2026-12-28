@@ -34,18 +34,21 @@ export function downloadHref(runtime: BrowserRuntime, saved: SavedDesign) {
   return base && base + revisionOriginal(saved);
 }
 
-/** Undefined for a guest, and while nobody is signed in. */
 export function profileOf({ session }: BrowserRuntime) {
-  return session && session.access.role !== "guest" ? session.access.profile : undefined;
+  return session?.access.profile;
 }
 
-/**
- * Whether what was asked for now may still be shown later. A check of access that fails for a moment changes nothing,
- * and without access there is no screen to show it on. Another person, or other permissions, means no.
- */
+/** A local design has no Library query to notify the page when access ends. */
+export const currentProfile: Resource<string> = {
+  owner: { id: "cad" },
+  key: ["profile"],
+  read: async ({ session }) => session.access.profile,
+};
+
+/** Only the same verified session may publish the result of opening a design. */
 export function whileSameAccess(runtime: BrowserRuntime) {
   const before = JSON.stringify(runtime.session);
-  return () => !runtime.session || JSON.stringify(runtime.session) === before;
+  return () => runtime.session !== null && JSON.stringify(runtime.session) === before;
 }
 
 class NotGiven extends Error {
@@ -71,6 +74,7 @@ function original(saved: SavedDesign, isAllowed: () => boolean): Resource<Blob> 
 /** The bytes of that revision, or why there are none. A read that loses access for a moment starts again after it. */
 export function readSaved(runtime: BrowserRuntime, saved: SavedDesign) {
   return new Promise<Blob | NotRead>((resolve) => {
+    if (!runtime.session) return resolve("unavailable");
     const reading = runtime.watch(original(saved, whileSameAccess(runtime)), (value) => {
       if (value.status === "loading" || value.status === "signed-out") return;
       // It can answer before `watch` returns.

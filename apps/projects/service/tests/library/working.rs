@@ -660,14 +660,14 @@ async fn another_profile_can_read_and_retry_a_blocked_rustfs_publication() {
         .send()
         .await
         .unwrap();
-    let guest = case
+    let signed_out = case
         .api
         .project_request(reqwest::Method::POST, case.id, "working-directory")
         .json(&json!({}))
         .send()
         .await
         .unwrap();
-    response_json(guest, 401).await;
+    response_json(signed_out, 401).await;
     case.api.prepare_directory(missing, editor, 404).await;
     assert_eq!(manifest(&storage, directory).await, original);
     let result = case.api.prepare_directory(case.id, editor, 200).await;

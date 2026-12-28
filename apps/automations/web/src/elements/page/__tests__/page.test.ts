@@ -63,9 +63,9 @@ test("unregistered service is not probed or mistaken for an empty list", async (
   expect(api.sent("POST", path)).toEqual([]);
 });
 
-test("a guest, sign-out and later Admin cannot inherit a draft", async () => {
+test("a User, sign-out and later Admin cannot inherit a draft", async () => {
   const api = fakeApi({ [route]: { body: populated } });
-  const { runtime } = open({ epoch: 0, access: { role: "guest" } });
+  const { runtime } = open({ epoch: 0, access: { role: "user", profile: "reader", version: 0, printer_ids: [] } });
   await alert("Forbidden");
   expect(api.sent("POST", path)).toEqual([]);
   runtime.setSession(admin);

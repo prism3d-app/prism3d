@@ -2,7 +2,7 @@ import { afterEach, describe, expect, jest, test } from "bun:test";
 import { fireEvent, screen, within } from "@testing-library/dom";
 import type { PrinterError } from "../../../fleet-data/errors";
 import type { Slot } from "../../../fleet-data/printers";
-import { ams, clean, fixture, guest, openTile, panel, printer, slot } from "./fixture";
+import { ams, clean, fixture, openTile, panel, printer, slot, user } from "./fixture";
 
 afterEach(clean);
 
@@ -25,7 +25,7 @@ const cobalt: Slot = {
 const name = "Filament in Slot 1 · AMS 1";
 const details = () => screen.queryByRole("region", { name });
 
-function card(slots: Slot[], access = guest) {
+function card(slots: Slot[], access = user) {
   return fixture({ session: access }).mount(printer({ slots, details: ams }));
 }
 

@@ -168,7 +168,7 @@ ENTRYPOINT ["project-service"]
 
 FROM runtime AS projects-host-fixture
 COPY --link --chmod=0755 --from=identity-payload /usr/local/bin/projects-host /usr/local/bin/projects-host
-COPY --chmod=0644 --from=web-payload /projects-standalone/index.html /usr/share/projects/standalone-web/index.html
+COPY --chmod=0644 --from=web-payload /projects-standalone/index.html /projects-standalone/login.html /usr/share/projects/standalone-web/
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host \
     && install -d -o projects-host -g projects-host -m 0700 /var/lib/projects-host/database
 USER projects-host

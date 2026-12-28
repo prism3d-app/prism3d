@@ -7,10 +7,7 @@ use super::{BindingKey, BindingOwner, Capability, DeviceError};
 use crate::{
     automations_v1::{Binding as Revision, Metric, ReadingCondition, Resource as Target, Trigger},
     binding::Binding,
-    host::{
-        automation_access_v1::{AdminHold, Profile, RunHold},
-        identity_v1::Admission,
-    },
+    host::automation_access_v1::{AdminHold, Profile, RunHold},
     observations::measurements_v1::{
         BindingScope, HistoryAccess, HistoryGrant, HistoryIssuer, ReadError, ReadPurpose, Resource,
         ResourceOwner, bind_reader,
@@ -163,10 +160,9 @@ impl Bindings {
         {
             return Err(DeviceError::Forbidden);
         }
-        let caller = Admission::Profile(profile.0.into());
         // The domain can reserve a SQLite writer. Release that short lock
         // before consulting any peer, including Observations.
-        let row = self.bindings.hold(caller, key).await?.current;
+        let row = self.bindings.hold(profile.0.into(), key).await?.current;
         if row.key() != key || row.until.is_some() {
             return Err(DeviceError::BindingChanged);
         }

@@ -34,7 +34,7 @@ async fn dryer_accepts_four_independent_roles_but_no_double_claims() {
         assert_eq!(status, 200, "{saved}");
         assert_eq!(saved["entities"], single["entities"]);
     }
-    let response = support::workshop_client("member")
+    let response = support::workshop_client("user")
         .get(service.url(CLIMATE))
         .send()
         .await

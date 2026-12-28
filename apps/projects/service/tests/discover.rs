@@ -40,6 +40,7 @@ impl Discover {
         self.client
             .put(format!("{}/settings", self.url))
             .header("X-Prism3D-Profile", ADA)
+            .header("X-Prism3D-Role", "user")
             .json(&body)
             .send()
             .await
@@ -51,6 +52,7 @@ impl Discover {
         self.client
             .get(format!("{}/settings", self.url))
             .header("X-Prism3D-Profile", profile)
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap()
@@ -78,7 +80,12 @@ async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profi
         get.try_clone().unwrap().send().await.unwrap().status(),
         StatusCode::UNAUTHORIZED
     );
-    let response = get.header("X-Prism3D-Profile", ADA).send().await.unwrap();
+    let response = get
+        .header("X-Prism3D-Profile", ADA)
+        .header("X-Prism3D-Role", "user")
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(response.headers()["cache-control"], "private, no-store");
     assert_eq!(
@@ -96,6 +103,7 @@ async fn community_sign_in_requires_an_installed_integration_and_a_trusted_profi
             .client
             .post(format!("{base}/community-accounts/{site}/connect"))
             .header("X-Prism3D-Profile", ADA)
+            .header("X-Prism3D-Role", "user")
             .header("Origin", "https://workshop.example")
             .json(&json!({"revision":"0"}))
             .send()
@@ -137,6 +145,7 @@ async fn community_consent_uses_the_registered_origin_even_when_search_key_is_da
         .client
         .post(format!("{base}/community-accounts/myminifactory/connect"))
         .header("X-Prism3D-Profile", ADA)
+        .header("X-Prism3D-Role", "user")
         .json(&json!({"revision":"0"}));
     let cross_site = connect
         .try_clone()
@@ -198,7 +207,9 @@ async fn searxng_settings_require_a_trusted_profile_and_an_installed_instance() 
         for (request, status) in [
             (request.try_clone().unwrap(), StatusCode::UNAUTHORIZED),
             (
-                request.header("X-Prism3D-Profile", ADA),
+                request
+                    .header("X-Prism3D-Profile", ADA)
+                    .header("X-Prism3D-Role", "user"),
                 StatusCode::NOT_FOUND,
             ),
         ] {
@@ -241,6 +252,7 @@ async fn missing_installation_and_invalid_scopes_never_start_a_search() {
             .client
             .post(format!("{}/search", api.url))
             .header("X-Prism3D-Profile", ADA)
+            .header("X-Prism3D-Role", "user")
             .json(&request)
             .send()
             .await

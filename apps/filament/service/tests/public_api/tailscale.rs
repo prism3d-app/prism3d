@@ -173,7 +173,7 @@ async fn standalone_rechecks_the_admin_after_the_tailnet_lookup() {
     let (api, fake) = fake_api(vec![device("n1", "voron", &["100.101.2.3"])]).await;
     let (service, person) = local::with_tailscale(&api).await;
     let path = format!("/api/people/{}/access", person.id);
-    let promote = json!({"version":0,"role":"admin"});
+    let promote = json!({"version":0,"role":"admin","suspended":false});
     assert_eq!(service.send(Method::PUT, &path, Some(promote)).await.0, 204);
 
     let pause = Arc::new(Barrier::new(2));
@@ -185,7 +185,7 @@ async fn standalone_rechecks_the_admin_after_the_tailnet_lookup() {
         .send();
     let demote = async {
         pause.wait().await;
-        let grant = json!({"version":1,"role":"member","printer_ids":null});
+        let grant = json!({"version":1,"role":"user","printer_ids":null,"suspended":false});
         assert_eq!(service.send(Method::PUT, &path, Some(grant)).await.0, 204);
         pause.wait().await;
     };

@@ -461,7 +461,7 @@ async fn revocation_during_authentication_prevents_saving_the_connection() {
         .json(&json!({"url": ha.url, "token": TOKEN}))
         .send();
     let (response, ()) = tokio::join!(save, revoke);
-    assert_eq!(response.unwrap().status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.unwrap().status(), StatusCode::UNAUTHORIZED);
     let count: i64 = sqlx::query_scalar("select count(*) from home_assistant_connection")
         .fetch_one(&db.host_pool)
         .await

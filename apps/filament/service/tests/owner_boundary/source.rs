@@ -13,8 +13,8 @@ use filament_service::{inventory::Owner, machines::Machines};
 use prism3d_contracts::{
     filament::{ledger_v1::UsageKey, stock_v1::StockMatchAccess},
     host::identity_v1::{
-        Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
-        IdentityError, bind_caller_audience,
+        Action, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity, IdentityError,
+        ProfileId, bind_caller_audience,
     },
     machines::{
         JobId, MachineId, Position, ReportedTag,
@@ -83,10 +83,6 @@ impl Fixture {
         self.issuer.issue(Uuid::from_u128(2))
     }
 
-    pub fn guest(&self) -> Caller {
-        self.issuer.issue(())
-    }
-
     pub fn refuse_assignment(&self, machine: MachineId) {
         *self.host.denied_assignment.lock().unwrap() = Some(machine);
     }
@@ -129,13 +125,10 @@ struct Host {
 }
 
 impl Host {
-    fn verified(&self, caller: &Caller) -> Result<Admission, IdentityError> {
-        if self.audience.evidence::<()>(caller).is_ok() {
-            return Ok(Admission::Guest);
-        }
+    fn verified(&self, caller: &Caller) -> Result<ProfileId, IdentityError> {
         self.audience
             .evidence::<Uuid>(caller)
-            .map(|id| Admission::Profile((*id).into()))
+            .map(|id| (*id).into())
     }
 }
 
@@ -144,7 +137,7 @@ impl Identity for Host {
         &'a self,
         caller: &'a Caller,
         _: AdmissionTarget,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async move { self.verified(caller) })
     }
 
@@ -152,7 +145,7 @@ impl Identity for Host {
         &'a self,
         caller: &'a Caller,
         action: Action,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async move {
             let admission = self.verified(caller)?;
             if let Action::Assign { machine } = action

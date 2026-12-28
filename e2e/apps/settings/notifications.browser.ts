@@ -112,8 +112,8 @@ test("Space opens confirmation, Escape returns focus, and a conflict never selec
   expect(unexpected).toEqual([]);
 });
 
-test("a Member bookmark has no privileged UI or destination request", async ({ page }) => {
-  const unexpected = await openSettings(page, "member", "notifications");
+test("a User bookmark has no privileged UI or destination request", async ({ page }) => {
+  const unexpected = await openSettings(page, "user", "notifications");
   await page.goto("/settings?notifications#notifications");
   await expect(page.getByRole("status")).toHaveAttribute("data-code", "notifications_denied");
   await expect(page.getByRole("link", { name: "Notifications" })).toHaveCount(0);

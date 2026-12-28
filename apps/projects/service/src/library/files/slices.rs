@@ -27,7 +27,7 @@ impl SliceLibrary {
         Self(library)
     }
 
-    /// Member and Admin can read shared projects. Never accept a matching
+    /// User and Admin can read shared projects. Never accept a matching
     /// file ID from a different project, or a newer revision of the file.
     /// # Errors
     /// Return 404 for an absent source and 503 for an unavailable owner.

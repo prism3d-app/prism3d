@@ -115,8 +115,7 @@ class PrintersFleet extends LitElement {
   recheck = () => {
     this.demand?.stop();
     this.pollFailed = false;
-    const access = this.runtime.session?.access;
-    const visible = !this.ownerDocument.hidden && access && access.role !== "guest";
+    const visible = !this.ownerDocument.hidden && this.runtime.session !== null;
     this.personal.use(this.runtime, visible ? cloudForVisit(++this.privateVisit) : undefined);
     this.requestUpdate();
   };

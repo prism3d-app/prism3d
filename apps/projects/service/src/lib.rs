@@ -7,6 +7,8 @@ mod connectors;
 mod database;
 mod description;
 mod discover;
+#[cfg(test)]
+mod error_tests;
 mod library;
 pub mod retention;
 #[cfg(test)]
@@ -20,7 +22,7 @@ use std::sync::Arc;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequestParts, Path, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -190,12 +192,13 @@ pub async fn start_database(
             .map_err(StartError::Register)?;
     }
 
-    let mut router = Router::new()
-        .route("/health", get(|| async { "ok" }))
-        .route("/api/projects/health", get(project_health));
+    let mut router = Router::new().route("/api/projects/health", get(project_health));
     if let Some(root) = &config.web_root {
         router = router.merge(web_routes(root));
     }
+    let router = router
+        .route_layer(axum::middleware::from_fn(private_request))
+        .route("/health", get(|| async { "ok" }));
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let (config, registration) = connectors::initialize(config, &pool).await?;
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -256,8 +259,6 @@ async fn project_health(_: Profile) -> &'static str {
     "ok"
 }
 
-/// The private listener is reachable through the trusted proxy. It receives
-/// the profile from the session check, never the browser's cookie or header.
 /// Profile asserted by the private Workspace proxy, never a public credential.
 #[derive(Clone, Copy)]
 pub struct Profile(Uuid);
@@ -273,17 +274,58 @@ impl<S: Send + Sync> FromRequestParts<S> for Profile {
     type Rejection = Unauthorized;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        let mut profiles = parts.headers.get_all("X-Prism3D-Profile").iter();
-        let profile = profiles
-            .next()
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| Uuid::parse_str(value).ok())
-            .ok_or(Unauthorized)?;
-        if profiles.next().is_some() {
-            return Err(Unauthorized);
-        }
-        Ok(Self(profile))
+        parts
+            .extensions
+            .get::<VerifiedProfile>()
+            .map(|identity| identity.profile)
+            .ok_or(Unauthorized)
     }
+}
+
+#[derive(Clone, Copy)]
+enum Role {
+    User,
+    Admin,
+}
+
+/// The proxy's decision for one Workspace request. The role does not grant
+/// access to another profile's private resources.
+#[derive(Clone, Copy)]
+pub struct VerifiedProfile {
+    profile: Profile,
+    role: Role,
+}
+
+impl VerifiedProfile {
+    /// The owner of personal data for this request.
+    #[must_use]
+    pub fn id(self) -> Uuid {
+        self.profile.id()
+    }
+
+    /// Whether this request may administer shared Workspace settings.
+    #[must_use]
+    pub fn is_admin(self) -> bool {
+        matches!(self.role, Role::Admin)
+    }
+}
+
+fn forwarded(headers: &HeaderMap) -> Option<VerifiedProfile> {
+    let mut profiles = headers.get_all("x-prism3d-profile").iter();
+    let id = Uuid::parse_str(profiles.next()?.to_str().ok()?).ok()?;
+    let mut roles = headers.get_all("x-prism3d-role").iter();
+    let role = match roles.next()?.as_bytes() {
+        b"user" => Role::User,
+        b"admin" => Role::Admin,
+        _ => return None,
+    };
+    if profiles.next().is_some() || roles.next().is_some() || headers.contains_key(header::COOKIE) {
+        return None;
+    }
+    Some(VerifiedProfile {
+        profile: Profile(id),
+        role,
+    })
 }
 
 pub struct Unauthorized;
@@ -320,46 +362,18 @@ fn json_error(status: StatusCode, error: &'static str) -> Response {
         .into_response()
 }
 
-async fn no_store(request: Request, next: Next) -> Response {
-    let mut response = next.run(request).await;
+/// Admit Workspace routes only behind the private proxy that strips browser
+/// credentials and replaces both identity headers with the Host's decision.
+pub async fn private_request(mut request: Request, next: Next) -> Response {
+    let mut response = if let Some(identity) = forwarded(request.headers()) {
+        request.extensions_mut().insert(identity);
+        next.run(request).await
+    } else {
+        Unauthorized.into_response()
+    };
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, no-store"),
     );
     response
-}
-
-#[cfg(test)]
-mod error_tests {
-    use axum::body::to_bytes;
-    use axum::http::StatusCode;
-    use serde_json::Value;
-
-    use super::json_error;
-
-    #[tokio::test]
-    async fn generic_errors_have_wire_codes_independent_of_message() {
-        for (status, code) in [
-            (StatusCode::BAD_REQUEST, "invalid_request"),
-            (StatusCode::UNAUTHORIZED, "sign_in_required"),
-            (StatusCode::FORBIDDEN, "forbidden"),
-            (StatusCode::NOT_FOUND, "not_found"),
-            (StatusCode::METHOD_NOT_ALLOWED, "method_not_allowed"),
-            (StatusCode::REQUEST_TIMEOUT, "request_timeout"),
-            (StatusCode::CONFLICT, "conflict"),
-            (StatusCode::GONE, "gone"),
-            (StatusCode::PRECONDITION_FAILED, "precondition_failed"),
-            (StatusCode::PAYLOAD_TOO_LARGE, "payload_too_large"),
-            (StatusCode::UNSUPPORTED_MEDIA_TYPE, "unsupported_media_type"),
-            (StatusCode::UNPROCESSABLE_ENTITY, "invalid_input"),
-            (StatusCode::SERVICE_UNAVAILABLE, "service_unavailable"),
-            (StatusCode::INTERNAL_SERVER_ERROR, "request_failed"),
-        ] {
-            let response = json_error(status, "Fixture message");
-            assert_eq!(response.status(), status);
-            let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
-            let body: Value = serde_json::from_slice(&bytes).unwrap();
-            assert_eq!(body["code"], code);
-        }
-    }
 }

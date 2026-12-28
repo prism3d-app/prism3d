@@ -88,11 +88,10 @@ async fn start_timer(pool: &Database, url: &str) -> Value {
         execute
     )
     .unwrap();
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let plan = json!({"spools":["A2222"],"target_temperature_celsius":55,"target_hours":1});
     let timer = expect(
-        member
-            .post(url.replace("automatic-drying", "assisted-drying"))
+        user.post(url.replace("automatic-drying", "assisted-drying"))
             .json(&plan),
         201,
     )
@@ -110,7 +109,7 @@ async fn start_timer(pool: &Database, url: &str) -> Value {
         )
         .unwrap();
     }
-    let state = expect(member.get(url), 200).await;
+    let state = expect(user.get(url), 200).await;
     let session = &state["sessions"][0];
     assert_eq!(session["id"], timer["id"]);
     assert_eq!(session["status"], "active");
@@ -118,8 +117,8 @@ async fn start_timer(pool: &Database, url: &str) -> Value {
 }
 
 async fn finish_timer(url: &str, session: &Value) {
-    let member = workshop_client("member");
-    let state = expect(member.get(url), 200).await;
+    let user = workshop_client("user");
+    let state = expect(user.get(url), 200).await;
     assert_eq!(&state["sessions"][0], session);
     let finish = format!(
         "{}/{}/finish",
@@ -127,13 +126,12 @@ async fn finish_timer(url: &str, session: &Value) {
         session["id"].as_str().unwrap()
     );
     expect(
-        member
-            .post(finish)
+        user.post(finish)
             .json(&json!({"revision":session["revision"],"finished_at":now()})),
         204,
     )
     .await;
-    let saved = expect(member.get(url), 200).await;
+    let saved = expect(user.get(url), 200).await;
     assert_eq!(saved["sessions"][0]["ended_at"], json!(now()));
 }
 
@@ -220,6 +218,7 @@ async fn disabling_an_ordered_detector_does_not_release_its_channels_to_the_work
         providers: Arc::default(),
         http: reqwest::Client::new(),
         web_index: None,
+        login_index: None,
     };
     let power = rig.bind(Capability::Power).await;
     rig.configure().await;

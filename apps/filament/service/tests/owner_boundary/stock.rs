@@ -141,7 +141,7 @@ async fn catalog_suggestion_tag_and_recorded_occupant_are_independent_slot_facts
     receiver.catch_up(db).await.unwrap();
     let owner = fixture.owner(Some(receiver));
     let target = subject.target();
-    let caller = fixture.guest();
+    let caller = fixture.caller();
     let before = owner.resolve_slot(&caller, &target).await.unwrap();
     let destination = before.place.unwrap();
     assert_eq!(destination.spot, Spot::Ams(target.position.slot));

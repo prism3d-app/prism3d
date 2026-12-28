@@ -11,11 +11,10 @@ export const removal = "DELETE /api/printers/1";
 export const revision = "adc27e71-032c-4aa0-8ec0-7718bb715625";
 export const rebound = "0648bfe0-0dc1-49af-8038-fc580bd64d52";
 export const admin: Session = { epoch: 1, access: { role: "admin", profile: "fixture", version: 0 } };
-export const member: Session = {
+export const user: Session = {
   epoch: 2,
-  access: { role: "member", profile: "member", version: 0, printer_ids: ["1"] },
+  access: { role: "user", profile: "user", version: 0, printer_ids: ["1"] },
 };
-export const guest: Session = { epoch: 3, access: { role: "guest" } };
 export const status = (code: number) => new Response(null, { status: code });
 export const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
@@ -62,7 +61,7 @@ export function plug(state: string, binding: string | null = revision, id = "1")
 export const powers = (...rows: unknown[]) => Response.json({ readings: rows });
 
 type Reply = (init: RequestInit) => Response | Promise<Response>;
-type Options = { readonly session?: Session; readonly operable?: boolean; readonly ingressPath?: string };
+type Options = { readonly session?: Session | null; readonly operable?: boolean; readonly ingressPath?: string };
 
 const fixtures = new Set<{ runtime: BrowserRuntime; frame: HTMLIFrameElement }>();
 afterEach(() => {
@@ -108,7 +107,7 @@ export function mount(current: Printer, initial: Record<string, Reply> = {}, opt
       return routes.get(path)?.(init) ?? (path === readings ? powers() : status(404));
     },
   });
-  runtime.setSession(options.session ?? admin);
+  runtime.setSession(options.session === undefined ? admin : options.session);
   fixtures.add({ runtime, frame });
 
   function add(value: Printer, operable = options.operable ?? true) {

@@ -1,5 +1,6 @@
 import { type ReadValue, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type ReactiveController, type TemplateResult } from "lit";
+import { loginPath } from "../../../../../shared/web/src/app-path";
 import { type SectionContext, settingsHref } from "../../../../../shared/web/src/settings";
 
 export const printers = { id: "printers" };
@@ -60,10 +61,8 @@ export abstract class SettingsElement extends LitElement {
 
   protected signIn() {
     if (!this.settings || this.settings.ingressPath) return;
-    const { pathname, search, hash } = this.ownerDocument.defaultView?.location ?? this.settings.returnUrl;
-    this.ownerDocument.defaultView?.location.assign(
-      `/login?${new URLSearchParams({ next: `${pathname}${search}${hash}` })}`,
-    );
+    const { pathname, search } = this.ownerDocument.defaultView?.location ?? this.settings.returnUrl;
+    this.ownerDocument.defaultView?.location.assign(loginPath(pathname + search));
   }
 
   protected sessionChanged(previous: SectionContext | undefined) {

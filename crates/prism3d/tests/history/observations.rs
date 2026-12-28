@@ -437,13 +437,9 @@ async fn removal_closes_the_panel_and_clears_the_registered_graph_in_observation
 async fn only_current_workshop_readers_get_sampled_and_can_refetch_the_graph() {
     let w = Workshop::new().await;
     let host = &w.db.host_pool;
-    sqlx::query("update sign_in_policy set required=true")
-        .execute(host)
-        .await
-        .unwrap();
     let provider = common::test_provider().id;
-    let member = common::session_cookie(host, provider).await;
-    let mut watching = Stream::open_with_cookie(&w.app, Some(&member)).await;
+    let user = common::session_cookie(host, provider).await;
+    let mut watching = Stream::open_with_cookie(&w.app, Some(&user)).await;
     let profile = common::add_profile(host, "Former observer").await;
     let cookie = common::profile_cookie(host, provider, profile).await;
     let revoked = Stream::open_with_cookie(&w.app, Some(&cookie)).await;
@@ -461,13 +457,14 @@ async fn only_current_workshop_readers_get_sampled_and_can_refetch_the_graph() {
         w.app.url
     );
     let read = |cookie: &str| common::client().get(&url).header("cookie", cookie).send();
-    let response = read(&member).await.unwrap();
+    let response = read(&user).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     single_reading(&response.json().await.unwrap(), 60.0, Some(65.0));
-    assert_eq!(
-        read(&cookie).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
+    for session in ["unrelated=1", cookie.as_str()] {
+        let denied = read(session).await.unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        assert!(denied.bytes().await.unwrap().is_empty());
+    }
     tokio::time::timeout(
         Duration::from_secs(5),
         revoked.until_closed(|event| {

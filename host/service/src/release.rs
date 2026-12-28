@@ -49,11 +49,12 @@ impl WorkshopProfile {
     {
         let mut routes = Router::new();
         if !matches!(self, Self::WithoutProjects) {
-            // The proxy forwards only after the existing Projects admission.
-            routes = routes.route_service(
+            // Check the session here too: a direct request must not obtain the shell.
+            let documents = Router::new().route_service(
                 "/_prism3d/release/projects",
                 ServeFile::new(root.join("projects").join(self.document())),
             );
+            routes = crate::admission::private_routes(host.clone(), documents);
         }
         if matches!(self, Self::WithWorkflow) {
             routes = routes.merge(

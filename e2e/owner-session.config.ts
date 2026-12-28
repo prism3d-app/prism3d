@@ -4,7 +4,7 @@ import { hosts, machines, ownerRows } from "./owner-database";
 import { enroll } from "./owner-passkey";
 import { ownerSandbox, ownerState } from "./owner-session";
 import { releaseManifest } from "./release-document";
-import { setUpWorkshop } from "./sign-in";
+import { expectUnauthorized, setUpWorkshop } from "./sign-in";
 
 // Check the new administrator against the selected Host store. Each app
 // separately verifies its own data, not just a healthy database service.
@@ -29,6 +29,12 @@ export default async function setupOwner() {
   const browser = await chromiumForSetup();
   try {
     const page = await browser.newPage({ baseURL });
+    const collection = {
+      printers: "/api/printers",
+      filament: "/api/filament/spools",
+      projects: "/api/projects/library",
+    };
+    await expectUnauthorized(page.request, [collection[owner]]);
     if (owner === "printers") {
       await setUpWorkshop(page, code);
     } else {
@@ -36,11 +42,6 @@ export default async function setupOwner() {
       await page.goto(`/login?next=${path}`);
       await enroll(page, "Set up", "Ada", code);
       await expect(page).toHaveURL(path);
-      if (owner === "filament") {
-        // Use the same access policy as the bundled owner scenarios had.
-        const policy = await page.request.post("/api/sign-in-policy", { data: { required: true } });
-        expect(policy.status()).toBe(204);
-      }
     }
     const session = await page.request.get("/api/session/permissions");
     expect(session.status()).toBe(200);

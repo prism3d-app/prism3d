@@ -58,7 +58,9 @@ test("General settings fill the shorter column and stack on a phone", async ({ p
   await signIn(page);
   await page.goto("/settings");
   await expect(page.locator("settings-page")).toBeVisible();
-  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeVisible();
+  const signInCard = page.getByRole("region", { name: "Sign-in" });
+  await expect(signInCard.getByRole("article", { name: "Sandbox" })).toBeVisible();
+  await expect(signInCard.getByRole("switch")).toHaveCount(0);
   const cards = settingsCards(page, [
     "Sign-in",
     "People",

@@ -1,5 +1,6 @@
 import { type BrowserRuntime, ResourceController, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { loginPath } from "../../../../../../shared/web/src/app-path";
 import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { settingsHelp } from "../../../manifest.json";
@@ -20,8 +21,6 @@ function sameProfile(expected: Session, received: Session | null) {
   const actual = received?.access;
   return (
     expected.epoch === received?.epoch &&
-    access.role !== "guest" &&
-    actual?.role !== "guest" &&
     actual?.role === access.role &&
     actual.profile === access.profile &&
     actual.version === access.version
@@ -196,9 +195,7 @@ export class SettingsAiProviders extends LitElement {
     const settings = this.settings;
     if (!settings || settings.ingressPath) return;
     // Keep the Settings destination, never the parent's unscrubbed callback query.
-    const { returnUrl } = settings;
-    const next = returnUrl.hash === "#ai-providers" ? "/settings#ai-providers" : "/settings";
-    settings.navigate(`/login?next=${encodeURIComponent(next)}`);
+    settings.navigate(loginPath("/settings"));
   }
 
   private clearEditor() {

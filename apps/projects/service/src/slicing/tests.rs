@@ -1,6 +1,7 @@
 use super::super::release_storage::{Catalog, configured};
 use super::*;
 use axum::body::{Body, to_bytes};
+use axum::http::header;
 use prism3d_contracts::slicer_v2::{
     Availability, Engine, Estimates, Format, Invocation, Output, Plate, Read, Report, Settings,
     Stream, Summary, Target,
@@ -139,7 +140,7 @@ fn send(path: &str) -> axum::http::request::Builder {
     Request::builder()
         .uri(path)
         .header("x-prism3d-profile", USER.to_string())
-        .header("x-prism3d-role", "member")
+        .header("x-prism3d-role", "user")
 }
 
 async fn request(api: &Router, req: Request) -> (StatusCode, Vec<u8>) {
@@ -436,6 +437,10 @@ async fn empty_registry_never_bypasses_profile_admission_or_claims_to_be_a_faile
         Request::get(ROOT),
         send(ROOT).header("x-prism3d-profile", USER.to_string()),
         send(ROOT).header("x-prism3d-role", "admin"),
+        Request::get(ROOT).header("x-prism3d-profile", USER.to_string()),
+        Request::get(ROOT)
+            .header("x-prism3d-profile", USER.to_string())
+            .header("x-prism3d-role", "member"),
         Request::get(ROOT)
             .header("x-prism3d-profile", USER.to_string())
             .header("x-prism3d-role", "guest"),

@@ -3,7 +3,7 @@ use std::{future::Future, pin::Pin, sync::Arc};
 
 use prism3d_contracts::{
     host::identity_v1::{
-        Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
+        Action, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
         bind_caller_audience,
     },
     observations::archives_v1::{
@@ -18,20 +18,20 @@ type Check<'a, T> = Pin<Box<dyn Future<Output = Result<T, IdentityError>> + Send
 struct Gate {
     audience: CallerAudience,
     permission: Mutex<Result<Scope, IdentityError>>,
-    admission: Mutex<Result<Admission, IdentityError>>,
+    profile: Mutex<Result<ProfileId, IdentityError>>,
     pause: Mutex<Option<Arc<Pause>>>,
 }
 
 impl Identity for Gate {
-    fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Check<'a, Admission> {
+    fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Check<'a, ProfileId> {
         panic!("archive access needs a decision, not just sign-in")
     }
 
-    fn authorize<'a>(&'a self, caller: &'a Caller, action: Action) -> Check<'a, Admission> {
+    fn authorize<'a>(&'a self, caller: &'a Caller, action: Action) -> Check<'a, ProfileId> {
         Box::pin(async move {
             assert_eq!(action, Action::ViewWorkshop);
             self.audience.evidence::<()>(caller)?;
-            *self.admission.lock().unwrap()
+            *self.profile.lock().unwrap()
         })
     }
 }
@@ -70,7 +70,7 @@ fn gate() -> (Gate, Caller) {
     let gate = Gate {
         audience,
         permission: Mutex::new(Ok(scope())),
-        admission: Mutex::new(Ok(Admission::Profile(Uuid::from_u128(73).into()))),
+        profile: Mutex::new(Ok(Uuid::from_u128(73).into())),
         pause: Mutex::new(None),
     };
     (gate, issuer.issue(()))
@@ -331,14 +331,23 @@ async fn print_reads_skip_other_bindings_and_adjacent_frames_and_recheck_after_i
     assert_eq!(slice.observations[0].observed_at, at(111));
     assert_eq!(slice.observations[1].observed_at, at(129));
     let pause = Pause::install(&objects);
+    let switch_profile = async {
+        *gate.profile.lock().unwrap() = Ok(Uuid::from_u128(74).into());
+    };
+    let result = pause
+        .during(reader.read(&caller, request()), switch_profile)
+        .await;
+    assert_eq!(result, Err(ReadError::Access(IdentityError::Forbidden)));
+
+    let pause = Pause::install(&objects);
     let revoke = async {
-        *gate.admission.lock().unwrap() = Err(IdentityError::NotAdmitted);
+        *gate.profile.lock().unwrap() = Err(IdentityError::NotAdmitted);
     };
     let result = pause.during(reader.read(&caller, request()), revoke).await;
     assert_eq!(result, Err(ReadError::Access(IdentityError::NotAdmitted)));
     assert_eq!(reader.read(&caller, request()).await, result);
 
-    *gate.admission.lock().unwrap() = Ok(Admission::Guest);
+    *gate.profile.lock().unwrap() = Ok(Uuid::from_u128(73).into());
     let pause = Pause::install(&objects);
     let expire = async {
         archive.expire(request().archive.into()).await.unwrap();

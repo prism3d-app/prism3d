@@ -183,7 +183,7 @@ async fn only_admins_set_a_shared_preference_and_no_grant_can_print() {
         req
     };
     assert_eq!(
-        request(&f.api, change("member")).await.0,
+        request(&f.api, change("user")).await.0,
         StatusCode::FORBIDDEN
     );
     assert_eq!(request(&f.api, change("admin")).await.0, StatusCode::OK);

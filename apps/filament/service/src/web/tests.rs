@@ -1,5 +1,5 @@
 use super::document::{DOCUMENT_LIMIT, standalone};
-use super::standalone_index;
+use super::{login_index, standalone_index};
 use std::io::ErrorKind;
 use std::path::PathBuf;
 
@@ -21,6 +21,24 @@ impl Drop for Build {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.0);
     }
+}
+
+#[tokio::test]
+async fn login_never_falls_back_to_a_private_document_or_an_invalid_build() {
+    let build = Build::new();
+    build.write("index.html", "private bundle");
+    build.write("standalone.html", "private app");
+    assert_eq!(login_index(&build.0).await.unwrap(), None);
+    build.write("login.html", "public login");
+    assert_eq!(
+        login_index(&build.0).await.unwrap().as_deref(),
+        Some("public login")
+    );
+    std::fs::write(build.0.join("login.html"), [0xff]).unwrap();
+    assert!(matches!(
+        login_index(&build.0).await,
+        Err(crate::StartError::Index(cause)) if cause.kind() == ErrorKind::InvalidData
+    ));
 }
 
 #[tokio::test]

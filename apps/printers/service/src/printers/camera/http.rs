@@ -34,6 +34,7 @@ use crate::app::AppState;
 use crate::error::ApiError;
 use crate::error::ApiResult;
 use crate::error::internal;
+use crate::printers::access::confirm;
 
 const BOUNDARY: &str = "prism3d";
 
@@ -133,11 +134,19 @@ async fn stream(
 ) -> ApiResult<Response> {
     same_origin(&headers)?;
     let source = camera(&state, id, Purpose::Viewing).await?;
-    let viewer = matches!(source.kind(), Kind::Rtsp | Kind::Webrtc | Kind::Usb)
-        .then(|| rate.apply(state.cameras.watch(&source)));
     Ok(upgrade.on_upgrade(move |socket| async move {
+        // The upgrade may have waited. Don't open the feed on a stale decision.
+        if still_selected(&state, id, &source, Purpose::Viewing)
+            .await
+            .is_err()
+            || confirm(&state, &headers, &access).await.is_err()
+        {
+            return;
+        }
+        let viewer = matches!(source.kind(), Kind::Rtsp | Kind::Webrtc | Kind::Usb)
+            .then(|| rate.apply(state.cameras.watch(&source)));
         tokio::select! {
-            () = relay(socket,viewer) => {},
+            () = relay(socket, viewer) => {},
             () = revoked(state, headers, access, id, source) => {},
         }
     }))
@@ -225,16 +234,23 @@ fn failure_body(failure: Failure) -> axum::Json<serde_json::Value> {
 
 /// The camera's newest picture as a JPEG, for a finish photo or a notification. 502 says why when
 /// the camera cannot give one.
-async fn snapshot(State(state): State<AppState>, Path(id): Path<Uuid>) -> ApiResult<Response> {
+async fn snapshot(
+    State(state): State<AppState>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    axum::Extension(access): axum::Extension<crate::permissions::Access>,
+) -> ApiResult<Response> {
     let source = camera(&state, id, Purpose::Still).await?;
     let mut picture = state.cameras.snapshot(&source).await;
     if picture.is_err()
         && let Some(fallback) = source.fallback()
     {
         still_selected(&state, id, &source, Purpose::Still).await?;
+        confirm(&state, &headers, &access).await?;
         picture = state.cameras.snapshot(&fallback).await;
     }
     still_selected(&state, id, &source, Purpose::Still).await?;
+    confirm(&state, &headers, &access).await?;
     Ok(snapshot_response(picture))
 }
 
@@ -276,12 +292,19 @@ async fn mjpeg(
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
     let mut viewer = rate.apply(state.cameras.watch(media));
-    let mut revoked = Box::pin(revoked(state.clone(), headers, access, id, source.clone()));
+    let mut revoked = Box::pin(revoked(
+        state.clone(),
+        headers.clone(),
+        access.clone(),
+        id,
+        source.clone(),
+    ));
     let first = tokio::select! {
         () = &mut revoked => return Err(ApiError::Status(StatusCode::FORBIDDEN)),
         frame = next_frame(&mut viewer) => frame.ok_or(ApiError::Status(StatusCode::BAD_GATEWAY))?,
     };
     still_selected(&state, id, &source, Purpose::Viewing).await?;
+    confirm(&state, &headers, &access).await?;
     let frames = futures::stream::unfold((Some(first), viewer), |(first, mut viewer)| async move {
         let jpeg = match first {
             Some(jpeg) => jpeg,
@@ -297,4 +320,75 @@ async fn mjpeg(
         .header(header::CACHE_CONTROL, "no-store")
         .body(Body::from_stream(frames.take_until(revoked)))
         .map_err(internal("camera response"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{
+        sync::{Arc, atomic::Ordering},
+        time::Duration,
+    };
+
+    use sea_query::Query;
+
+    use super::*;
+    use crate::{
+        Cameras, Equipment, Sessions,
+        database::query_pool,
+        startup_tests::{IdentityFixture, listener, test_runtime},
+        test_database::Database,
+    };
+
+    fn revoking_camera(viewer: Arc<IdentityFixture>) -> Router {
+        Router::new().route(
+            "/frame",
+            get(move || async move {
+                viewer.denied.store(true, Ordering::SeqCst);
+                let mut jpeg = Vec::new();
+                jpeg_encoder::Encoder::new(&mut jpeg, 90)
+                    .encode(&[96; 24 * 16 * 3], 24, 16, jpeg_encoder::ColorType::Rgb)
+                    .unwrap();
+                ([("content-type", "image/jpeg")], jpeg)
+            }),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_camera_cannot_return_a_picture_after_its_viewer_loses_access() {
+        let db = Database::new().await;
+        for path in ["snapshot", "mjpeg"] {
+            let identity = Arc::new(IdentityFixture::default());
+            let (base, peer) = listener(revoking_camera(identity.clone())).await;
+            let address: std::net::SocketAddr =
+                base.strip_prefix("http://").unwrap().parse().unwrap();
+            let equipment = Equipment {
+                cameras: Cameras::with_fixture(Duration::ZERO, address),
+                sessions: Sessions::default(),
+                filaments: Arc::default(),
+            };
+            let id = Uuid::new_v4();
+            let url = format!("http://camera.invalid:{}/frame", address.port());
+            let statement = Query::insert()
+                .into_table("printers")
+                .columns(["id", "name", "address", "camera_url", "camera_kind"])
+                .values_panic([
+                    id.into(),
+                    "Test".into(),
+                    base.into(),
+                    url.into(),
+                    "snapshot".into(),
+                ])
+                .take();
+            query_pool!(&db.pool, statement, query_with, execute).unwrap();
+            let runtime = test_runtime(&db.pool, identity, equipment).await;
+            let (base, server) = listener(runtime.routes()).await;
+            let response = reqwest::get(format!("{base}/api/printers/{id}/camera/{path}"))
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+            assert!(response.bytes().await.unwrap().is_empty());
+            server.abort();
+            peer.abort();
+        }
+    }
 }

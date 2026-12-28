@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { waitFor, within } from "@testing-library/dom";
-import { anthropic, choose, click, delay, edit, fixture, input, key, list, member, ollama, refusal } from "./fixture";
+import { anthropic, choose, click, delay, edit, fixture, input, key, list, ollama, refusal, user } from "./fixture";
 
 test("registers the General anchor in light DOM and shows loading before the empty list", async () => {
   const f = fixture();
@@ -115,8 +115,8 @@ test("confirmation only sends the local host on the explicit second request", as
   await f.ui.findByRole("heading", { name: `OpenAI-compatible · ${ollama.address}` });
 });
 
-test("Members can confirm a credentialed local host but cannot confirm a keyless shared host", async () => {
-  const f = fixture({ session: member });
+test("Users can confirm a credentialed local host but cannot confirm a keyless shared host", async () => {
+  const f = fixture({ session: user });
   f.listed();
   f.route("POST", list, () => refusal(409, "confirm_host"));
   f.mount();

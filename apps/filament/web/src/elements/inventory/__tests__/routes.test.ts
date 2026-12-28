@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { LitElement } from "lit";
 import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
-import { open, screen, waitFor } from "../../../__tests__/fixture";
+import { admin, open, screen, waitFor } from "../../../__tests__/fixture";
 import { navigate } from "../../../data/location";
 import { routeAt, scannedSpool } from "../../../routes";
 
@@ -31,19 +31,31 @@ test("invalid identifiers are not interpreted as catalog records or aliases", ()
   expect(scannedSpool("/filament/s/00000")).toBeUndefined();
 });
 
-test("a guest keeps the guarded deep link for sign-in and makes no inventory request", async () => {
+test("a signed-out visitor keeps the deep link for sign-in and makes no inventory request", async () => {
   const next = "/filament/receive?spools=K7Q2M";
-  const { api } = await open(next, {}, { access: { role: "guest" }, standalone: true });
+  const { api } = await open(`${next}#private`, {}, { access: "signed-out", standalone: true });
   const signIn = await screen.findByRole("link", { name: "Sign in" });
   expect(signIn.getAttribute("href")).toBe(`/login?next=${encodeURIComponent(next)}`);
   expect(api.sent("GET", "/api/filament/spools/on-order")).toEqual([]);
   expect(api.sent("GET", "/api/filament/places")).toEqual([]);
 });
 
-test("an unknown path offers an in-app return and focuses its heading on arrival", async () => {
-  const { api, shown } = await open("/filament/receive", {}, { access: { role: "guest" } });
-  expect(shown.shadowRoot).toBeNull();
+test("a signed-out viewer cannot open Places, and signing out removes an admitted view", async () => {
+  const { api, runtime } = await open("/filament/places", {}, { access: "signed-out" });
   await screen.findByRole("link", { name: "Sign in" });
+  expect(api.sent("GET", "/api/filament/places")).toEqual([]);
+  runtime.setSession({ epoch: 7, access: admin });
+  await screen.findByRole("button", { name: "Add a place" });
+  runtime.setSession(null);
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(screen.queryByRole("button", { name: "Add a place" })).toBeNull();
+  expect(screen.queryByRole("heading")).toBeNull();
+});
+
+test("an unknown path offers an in-app return and focuses its heading on arrival", async () => {
+  const { api, shown } = await open("/filament/places");
+  expect(shown.shadowRoot).toBeNull();
+  await screen.findByRole("button", { name: "Add a place" });
   navigate("/filament/not-a-place");
   const heading = await screen.findByRole("heading", { name: "Page not found" });
   expect(document.activeElement).toBe(heading);
@@ -60,11 +72,21 @@ test("a scan under ingress replaces the short address while keeping its query", 
   expect(api.sent("GET", "/api/filament/spools/K7Q2M")).toEqual([]);
 });
 
+test("a missing Supervisor session offers neither inventory nor local sign-in", async () => {
+  const ingress = "/api/hassio_ingress/fixture";
+  const { api, shown } = await open("/filament/places", {}, { ingress, access: "signed-out" });
+  if (!(shown instanceof LitElement)) throw new Error("Expected the inventory element");
+  await shown.updateComplete;
+  expect(screen.queryAllByRole("link")).toHaveLength(0);
+  expect(screen.queryAllByRole("heading")).toHaveLength(0);
+  expect(api.sent("GET", `${ingress}/api/filament/places`)).toEqual([]);
+});
+
 test.each(["/library", "/", "/filament-guide"])(
   "a move to %s, another app's address, changes nothing",
   async (path) => {
-    const { shown } = await open("/filament/receive", {}, { access: { role: "guest" } });
-    await screen.findByRole("link", { name: "Sign in" });
+    const { shown } = await open("/filament/places");
+    const add = await screen.findByRole("button", { name: "Add a place" });
     window.history.pushState(null, "", path);
     window.dispatchEvent(new PopStateEvent("popstate"));
     if (!(shown instanceof LitElement)) throw new Error("Expected the inventory element");
@@ -72,6 +94,6 @@ test.each(["/library", "/", "/filament-guide"])(
     await shown.updateComplete;
     expect(location.pathname).toBe(path);
     expect(screen.queryByRole("heading", { name: "Page not found" })).toBeNull();
-    expect(screen.getByRole("link", { name: "Sign in" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add a place" })).toBe(add);
   },
 );

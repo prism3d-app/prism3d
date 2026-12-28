@@ -14,7 +14,7 @@ export async function expectEmptySlicer(page: Page) {
     .poll(
       async () => {
         const result = await page.request.get("/api/slicer", {
-          headers: { "X-Prism3D-Profile": "not-a-profile", "X-Prism3D-Role": "guest" },
+          headers: { "X-Prism3D-Profile": "not-a-profile", "X-Prism3D-Role": "unknown" },
         });
         return { status: result.status(), content: await result.json() };
       },

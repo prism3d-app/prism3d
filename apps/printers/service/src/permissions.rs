@@ -3,7 +3,7 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use axum::http::{HeaderMap, StatusCode};
-use prism3d_contracts::host::identity_v1::{Admission, Caller, Identity, IdentityError, ProfileId};
+use prism3d_contracts::host::identity_v1::{Caller, Identity, IdentityError, ProfileId};
 use uuid::Uuid;
 
 use crate::app::AppState;
@@ -35,12 +35,6 @@ pub trait Authority: Identity {
 
     fn session<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>>;
 
-    /// Verify workshop ingress for a live read. Only a Host that explicitly
-    /// admits an anonymous Guest may issue a caller without a session.
-    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<Caller>> {
-        Box::pin(async move { Ok(self.session(headers).await?.map(|(caller, _)| caller)) })
-    }
-
     fn hold<'a>(
         &'a self,
         caller: &'a Caller,
@@ -56,8 +50,7 @@ pub trait Authority: Identity {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Access {
-    Guest,
-    Member {
+    User {
         profile: Uuid,
         version: i64,
         printer_ids: Option<Vec<Uuid>>,
@@ -82,7 +75,7 @@ pub(crate) struct SessionCaller {
 }
 
 impl SessionCaller {
-    pub(crate) async fn check(&self, action: Action) -> Result<Admission, IdentityError> {
+    pub(crate) async fn check(&self, action: Action) -> Result<ProfileId, IdentityError> {
         self.authority.authorize(&self.caller, action).await
     }
 
@@ -99,9 +92,14 @@ impl AppState {
         self.identity.current(headers).await
     }
 
-    pub(crate) async fn current_session(&self, headers: &HeaderMap) -> Option<SessionCaller> {
-        let (caller, profile_id) = self.identity.session(headers).await.ok().flatten()?;
-        Some(SessionCaller {
+    pub(crate) async fn current_session(&self, headers: &HeaderMap) -> ApiResult<SessionCaller> {
+        let (caller, profile_id) = self
+            .identity
+            .session(headers)
+            .await
+            .map_err(internal("verify printer session"))?
+            .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+        Ok(SessionCaller {
             authority: self.identity.clone(),
             caller,
             profile_id,

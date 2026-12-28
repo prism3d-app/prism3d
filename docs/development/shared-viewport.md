@@ -33,6 +33,11 @@ CAD and Slicer use the same rendering and camera contract. Neither app imports t
 - Set `marks` to draw over the bodies: `strokes` are lines and dots with a width in CSS pixels and
   optional dashes, and `tints` color some triangles of a visible body. Neither counts for Fit. Reuse a
   stroke's `points` array while its shape is the same, because the view uploads each array once.
+- `appearance` changes presentation without replacing the bodies. An optional world-space plane
+  clips surfaces and their marks on the same side. An owner can supply planar fill geometry to show
+  material exposed by the cut; that geometry is not part of the scene bounds or the body list.
+  See-through is also optional; Slicer uses the normal opaque presentation. CAD places its own
+  controls beside Views and projects the arrow using `sight`, updating it on `viewport-camera`.
 - On a disconnected view, event handlers, pending canvas work and GPU resources are released.
   WebGL restoration reuploads the current draw data without changing the camera. Load failure or
   too-large geometry does not prevent file actions. The app can check the same byte, body and
@@ -66,6 +71,13 @@ for a step that is being built:
   the shape, so nothing saves or compares them.
 
 A result saved in a file has no topology. Nothing on it can be picked until the design is built.
+
+Section uses only view data: a standard plane or a flat-face anchor, a signed distance in mm,
+and which side is kept. CAD intersects the visible tessellated bodies with the plane, closes the
+contours and fills material between them without filling holes. It passes the results and the
+clip plane to the viewport; the design worker is not asked to make or save a cut. The section
+also works with a saved mesh, but a face anchor needs the built topology. Point and box selection
+reject material removed by the plane; the fill can hide a part but is not itself a selectable face.
 
 Slicer's worker projects and sends only the active plate. It keeps 3MF placements, printable
 state, materials and warnings with the file session, reuses geometry for repeated occurrences,

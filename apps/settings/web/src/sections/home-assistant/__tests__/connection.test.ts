@@ -253,12 +253,12 @@ test("an open removal retains its confirmed revision across a poll and reconfirm
   });
 });
 
-test("an ingress member sees supervisor status with no manual API or owner requests", async () => {
+test("an ingress User sees supervisor status with no manual API or owner requests", async () => {
   const prefix = "/api/hassio_ingress/test";
   const api = mount({
     standaloneFilament: true,
     ingressPath: prefix,
-    session: { epoch: 2, access: { role: "member", profile: "ada", version: 1, printer_ids: null } },
+    session: { epoch: 2, access: { role: "user", profile: "ada", version: 1, printer_ids: null } },
   });
   api.json(`${connectionPath}/status`, { state: "disconnected", reason: "supervisor" });
   await waitFor(() => expect(api.page.getByRole("status").getAttribute("data-state")).toBe("disconnected"));
@@ -431,7 +431,7 @@ test("a local session refusal redirects to sign-in with the Settings bookmark an
   try {
     api.reply("GET", connectionPath, () => new Response(null, { status: 401 }));
     expect((await api.page.findByRole("alert")).getAttribute("data-error")).toBe("read_failed");
-    expect(redirect.mock.calls).toEqual([["/login?next=%2Fsettings%3Fcategory%3Dgeneral%23home-assistant"]]);
+    expect(redirect.mock.calls).toEqual([["/login?next=%2Fsettings%3Fcategory%3Dgeneral"]]);
     expect(api.page.queryByRole("button", { name: "Edit connection" }) === null).toBe(true);
   } finally {
     redirect.mockRestore();

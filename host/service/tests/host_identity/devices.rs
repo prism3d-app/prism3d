@@ -3,11 +3,12 @@ use prism3d_contracts::host::devices_v1::{Authority, DeviceError, DeviceHost};
 use super::*;
 
 #[tokio::test]
-async fn guest_monitoring_holds_the_open_policy_and_never_authorizes_control() {
+async fn monitoring_with_no_printer_scope_holds_the_grant_but_never_authorizes_control() {
     let db = database().await;
+    user(&db.pool, &[]).await;
     let identity = LocalIdentity::new(host(&db.pool).await);
-    let guest = identity.verified_guest().await.unwrap().unwrap();
-    let hold = |action| Authority::hold(&identity, &guest, action);
+    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    let hold = |action| Authority::hold(&identity, &caller, action);
     assert_eq!(
         hold(Action::Administer).await.err(),
         Some(DeviceError::Forbidden)
@@ -18,7 +19,7 @@ async fn guest_monitoring_holds_the_open_policy_and_never_authorizes_control() {
     );
 
     let view = hold(Action::ViewWorkshop).await.unwrap();
-    let change = require_sign_in(&db.pool, true);
+    let change = suspend(&db.pool);
     tokio::pin!(change);
     assert!(
         tokio::time::timeout(Duration::from_millis(100), &mut change)
@@ -34,10 +35,10 @@ async fn guest_monitoring_holds_the_open_policy_and_never_authorizes_control() {
 }
 
 #[tokio::test]
-async fn device_authority_is_bound_to_one_audience_and_never_downgrades_a_session_to_guest() {
+async fn device_authority_requires_the_original_audience_and_current_credential() {
     let db = database().await;
     let pool = &db.pool;
-    member(pool, &[PRINTER]).await;
+    user(pool, &[PRINTER]).await;
     let host = host(pool).await;
     let identity = LocalIdentity::new(host.clone());
     let other = LocalIdentity::new(host);

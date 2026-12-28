@@ -1,9 +1,10 @@
 import { test } from "@playwright/test";
 import { verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
+import { userSession } from "../session";
 
 test("the device picker and recovery card use the shared actions", async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await page.goto("/workspace/slicer");
   await checkControls(page, "slicer-page", {
     secondary: page.getByRole("button", { name: "From this device" }),

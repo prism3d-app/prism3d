@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor } from "@testing-library/dom";
 import { asksToLeave } from "../../../../../../../shared/web/__tests__/unsaved";
-import { choose, cleanEditorFixtures, click, enter, local, member, mount, submit } from "./fixture";
+import { choose, cleanEditorFixtures, click, enter, local, mount, submit, user } from "./fixture";
 
 afterEach(cleanEditorFixtures);
 
@@ -46,7 +46,7 @@ test("Prusa Connect asks from the first chosen printer until the printers are ad
   const base = "/api/connected-accounts/prusa";
   const view = mount({
     mode: "prusa-return",
-    session: member,
+    session: user,
     search: `?prusa=connected&prusa_id=${account.id}`,
     routes: {
       [`GET ${base}`]: () => Response.json({ enabled: true, connections: [account] }),

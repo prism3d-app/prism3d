@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./browser-stream";
-import { card, printer, workshopApi } from "./workshop-fixture";
+import { card, printer, scope, workshopApi } from "./workshop-fixture";
 
 const bed = { id: "10000000-0000-4000-8000-000000000001", capability: "temperature", label: "Bed" };
 const fan = { id: "10000000-0000-4000-8000-000000000002", capability: "fan_speed", label: "Part fan" };
@@ -63,7 +63,7 @@ async function openReadings(page: Page, events: string) {
         bed_temp: 62,
       }),
     ],
-    { access: { role: "guest" } },
+    { access: { role: "user", profile: scope, version: 1, printer_ids: [] } },
   );
   await page.route("**/api/printers/events", (route) => route.fulfill({ status: 307, headers: { location: events } }));
   let allowed = true;

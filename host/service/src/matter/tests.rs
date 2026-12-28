@@ -13,9 +13,7 @@ use std::{
 use prism3d_contracts::{
     host::{
         devices_v1::{Authority, Evidence, PermissionHold},
-        identity_v1::{
-            Action, Admission, Caller, CallerAudience, IdentityError, bind_caller_audience,
-        },
+        identity_v1::{Action, Caller, CallerAudience, IdentityError, bind_caller_audience},
         source_bindings_v1::{BindingCheck, SourceBindingChecks},
     },
     observations::measurements_v1::{Finite, Quality, Reading, Unit},
@@ -47,10 +45,7 @@ impl Authority for Admin {
         Box::pin(async move {
             self.audience.evidence::<()>(caller)?;
             assert_eq!(action, Action::Administer);
-            Ok(PermissionHold::from_guard(
-                Admission::Profile(Uuid::from_u128(42).into()),
-                (),
-            ))
+            Ok(PermissionHold::from_guard(Uuid::from_u128(42).into(), ()))
         })
     }
 }
@@ -299,7 +294,7 @@ async fn pairing_is_not_access_and_only_an_admin_can_revoke_or_remove() {
     let host = w.host.as_ref();
     let denied = DeviceError::Identity(IdentityError::Forbidden);
     assert_eq!(
-        d.adapter.commission(host, &w.member, CODE).await.err(),
+        d.adapter.commission(host, &w.user, CODE).await.err(),
         Some(ChangeError::Refused(denied))
     );
     assert!(!d.server.peer.lock().unwrap().joined);
@@ -327,7 +322,7 @@ async fn pairing_is_not_access_and_only_an_admin_can_revoke_or_remove() {
     );
     assert_eq!(
         d.adapter
-            .retire(host, &w.member, source(), unbound())
+            .retire(host, &w.user, source(), unbound())
             .await
             .err(),
         Some(ChangeError::Refused(denied))

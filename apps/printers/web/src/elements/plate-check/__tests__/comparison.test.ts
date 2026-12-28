@@ -149,6 +149,7 @@ test("a failed save clears inspection and a printer switch cannot show another p
 
 test("missing printer and network failure keep the back link; an expired session returns to login", async () => {
   const plate = mount();
+  plate.view.history.replaceState(null, "", "about:/plate-check/atlas?from=fleet#inspection");
   using assign = spyOn(plate.view.location, "assign").mockImplementation(() => {});
   expect((await plate.ui.findByRole("alert")).getAttribute("data-error")).toBe("not_found");
   plate.ui.getByRole("link", { name: "Back to Printers" });
@@ -160,7 +161,5 @@ test("missing printer and network failure keep the back link; an expired session
   plate.route(`GET ${path}`, () => status(401));
   await plate.click("Reload");
   await waitFor(() => expect(plate.ui.getByRole("alert").getAttribute("data-error")).toBe("signed_out"));
-  expect(assign).toHaveBeenCalledWith(
-    `/login?next=${encodeURIComponent(plate.view.location.pathname + plate.view.location.search)}`,
-  );
+  expect(assign).toHaveBeenCalledWith("/login?next=%2Fplate-check%2Fatlas%3Ffrom%3Dfleet");
 });

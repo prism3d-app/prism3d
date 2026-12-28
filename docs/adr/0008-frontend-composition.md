@@ -175,7 +175,7 @@ Projects by Prism3D does not depend on Printers, Filament or Production. The sha
 
 ~~Production's own routes, and how its requests are authorised, are separate from Projects' profile check and are not decided here.~~
 
-[#1319](https://github.com/prism3d-app/prism3d/issues/1319) publishes the [Print queue placeholder](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1157-3659) at `/printers/queue`, under Printers. The Host admits the page under `ViewProduction` (signed-in Member or Admin), independently of Projects' profile check. It is available only in the bundle with Printers, Projects and a registered Production workflow. Other releases omit it from the document and return `404` for the route. It makes no Production API requests and does not replace any Workspace page or approve workflow controls.
+[#1319](https://github.com/prism3d-app/prism3d/issues/1319) publishes the [Print queue placeholder](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=1157-3659) at `/printers/queue`, under Printers. The Host admits the page under `ViewProduction` (signed-in User or Admin), independently of Projects' profile check. It is available only in the bundle with Printers, Projects and a registered Production workflow. Other releases omit it from the document and return `404` for the route. It makes no Production API requests and does not replace any Workspace page or approve workflow controls.
 
 ### One slicer interface, two execution locations
 

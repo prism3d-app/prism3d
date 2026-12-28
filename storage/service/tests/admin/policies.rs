@@ -68,7 +68,7 @@ async fn an_admin_policy_preserves_both_tiers_and_its_exact_age_across_restart()
         let (source, archive) = tiers(&registry).await;
         let (issuer, host) = bind_host();
         let caller = host.sign_in(&issuer);
-        let denied = issuer.issue(Evidence::Member);
+        let denied = issuer.issue(Evidence::User);
         let admin = registry.admin(&host);
         let age = TierTrigger::Age(Duration::from_nanos(123_456_789));
         let policy = rule(source, archive, age);

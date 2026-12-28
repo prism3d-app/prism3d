@@ -112,35 +112,34 @@ async fn visibility(
     value: f64,
 ) {
     let row = bind(workshop, devices, role).await;
-    for viewer in [&workshop.member, &workshop.guest] {
-        assert_eq!(
-            devices.current(viewer, dryer(), role).await,
-            Ok(observed(20, unit, available(value), Freshness::Fresh))
-        );
-        assert_eq!(
-            devices.assignment(viewer, dryer(), role).await,
-            Err(DeviceError::Forbidden)
-        );
-        assert_eq!(devices.discover(viewer).await, Err(DeviceError::Forbidden));
-        assert_eq!(
-            devices.edit(viewer, detach(row)).await,
-            Err(DeviceError::Forbidden)
-        );
-        assert_eq!(
-            devices
-                .current(viewer, shelf(), Capability::Temperature)
-                .await,
-            Ok(PlaceReading::Unbound)
-        );
-        assert_eq!(
-            devices.current(viewer, shelf(), Capability::Power).await,
-            Err(DeviceError::Forbidden)
-        );
-        assert_eq!(
-            devices.current(viewer, dryer(), Capability::Switch).await,
-            Err(DeviceError::Forbidden)
-        );
-    }
+    let viewer = &workshop.user;
+    assert_eq!(
+        devices.current(viewer, dryer(), role).await,
+        Ok(observed(20, unit, available(value), Freshness::Fresh))
+    );
+    assert_eq!(
+        devices.assignment(viewer, dryer(), role).await,
+        Err(DeviceError::Forbidden)
+    );
+    assert_eq!(devices.discover(viewer).await, Err(DeviceError::Forbidden));
+    assert_eq!(
+        devices.edit(viewer, detach(row)).await,
+        Err(DeviceError::Forbidden)
+    );
+    assert_eq!(
+        devices
+            .current(viewer, shelf(), Capability::Temperature)
+            .await,
+        Ok(PlaceReading::Unbound)
+    );
+    assert_eq!(
+        devices.current(viewer, shelf(), Capability::Power).await,
+        Err(DeviceError::Forbidden)
+    );
+    assert_eq!(
+        devices.current(viewer, dryer(), Capability::Switch).await,
+        Err(DeviceError::Forbidden)
+    );
     assert_eq!(
         devices.assignment(&workshop.admin, dryer(), role).await,
         Ok(Some(row))
@@ -181,8 +180,8 @@ async fn stale_then_outage_then_zero_are_distinct_on_both_providers() {
     let peer = Arc::new(Adapter::new(role));
     let devices = direct.direct(peer.clone());
     bind(&direct, &devices, role).await;
-    let ha = || core.devices.current(&core.workshop.guest, dryer(), role);
-    let meter = || devices.current(&direct.guest, dryer(), role);
+    let ha = || core.devices.current(&core.workshop.user, dryer(), role);
+    let meter = || devices.current(&direct.user, dryer(), role);
 
     core.time.store(110, Ordering::SeqCst);
     peer.0.lock().unwrap().second = 25;
@@ -240,17 +239,18 @@ async fn an_outlet_is_not_a_place_channel_even_for_the_admin() {
 }
 
 #[tokio::test]
-async fn revoked_or_foreign_evidence_never_becomes_an_open_guest() {
+async fn revoked_or_foreign_evidence_never_admits_a_device_read() {
     let core = Core::start(Capability::Power).await;
     let w = &core.workshop;
     let role = Capability::Power;
     let row = bind(w, &core.devices, role).await;
     let read = |caller| core.devices.current(caller, dryer(), role);
     let foreign = prism3d_host::LocalIdentity::new(w.host.clone())
-        .verified_guest()
+        .verified_session(&fixture::headers(20))
         .await
         .unwrap()
-        .unwrap();
+        .unwrap()
+        .0;
     assert_eq!(
         read(&foreign).await,
         Err(DeviceError::Identity(IdentityError::NotAdmitted))
@@ -262,20 +262,15 @@ async fn revoked_or_foreign_evidence_never_becomes_an_open_guest() {
         Err(DeviceError::Forbidden)
     );
     assert_eq!(
-        read(&w.guest).await,
+        read(&w.user).await,
         Ok(observed(20, Unit::Watts, available(42.), Freshness::Fresh))
     );
-    host_write!(
-        &w.host.pool,
-        sqlx::query("update sign_in_policy set required=true")
-    );
-    assert_eq!(read(&w.guest).await, Err(DeviceError::Forbidden));
     assert_eq!(
         core.devices
-            .current(&w.guest, shelf(), Capability::Temperature)
+            .current(&w.admin, shelf(), Capability::Temperature)
             .await,
         Err(DeviceError::Forbidden)
     );
     w.inventory.close().await;
-    assert_eq!(read(&w.member).await, Err(DeviceError::Unavailable));
+    assert_eq!(read(&w.user).await, Err(DeviceError::Unavailable));
 }
