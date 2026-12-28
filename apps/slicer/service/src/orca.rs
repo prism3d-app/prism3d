@@ -3,7 +3,10 @@
 
 mod preset;
 mod result;
+mod stock;
 mod three_mf;
+#[cfg(test)]
+mod u1_reference;
 
 use std::{
     ffi::OsString,
@@ -35,6 +38,36 @@ pub struct Orca {
 }
 
 impl Orca {
+    /// Admit exactly the reviewed Snapmaker U1 tuple from a pinned installation.
+    ///
+    /// Paths come from the release, not a request. The executable, libraries,
+    /// loader and complete vendor profile tree must match the admitted build.
+    /// This does not register an engine or install anything.
+    ///
+    /// # Errors
+    /// Refuses a changed or writable installation and failed isolation probes.
+    pub async fn probe_stock_u1(
+        launcher: PathBuf,
+        runtime: PathBuf,
+        scratch: PathBuf,
+        scratch_mib: u32,
+    ) -> Result<Self, ProbeError> {
+        let (loader, executable_digest) = native()?;
+        let runtime = tokio::fs::canonicalize(runtime)
+            .await
+            .or(Err(NOT_INSTALLED))?;
+        let executable = runtime.join("bin/orca-slicer");
+        let installation = stock::verify(&runtime, Path::new(loader), executable_digest).await?;
+        let catalog = Catalog::stock_u1(installation);
+        let tool = Tool {
+            executable,
+            runtime,
+            loader: loader.into(),
+        };
+        let sandbox = Sandbox::probe(launcher, tool, scratch, scratch_mib).await?;
+        Ok(Self { sandbox, catalog })
+    }
+
     /// Open the direct binary in a trusted, non-writable release runtime.
     ///
     /// The caller must supply the packaged loader, launcher and library
@@ -90,7 +123,7 @@ impl Engine<VerifiedInput> for Orca {
                 Encoding::Stl => "plate.stl",
                 Encoding::ThreeMf => "plate.3mf",
             };
-            let args = invocation_args(name);
+            let args = invocation_args(name, preset);
             let output = self
                 .sandbox
                 .run_prepared(plate.input, &args, async |input, scratch| {
@@ -112,29 +145,25 @@ impl Engine<VerifiedInput> for Orca {
     }
 }
 
-fn invocation_args(input: &'static str) -> Vec<OsString> {
+fn invocation_args(input: &'static str, preset: &preset::Entry) -> Vec<OsString> {
     // Profile names, overrides, project metadata and uploaded filenames
     // never enter argv. Do not arrange or rotate the already prepared plate.
-    [
-        "--datadir",
-        ".",
-        "--outputdir",
-        ".",
-        "--load-settings",
-        preset::SETTINGS_FILES,
-        "--load-filaments",
-        preset::FILAMENT_FILE,
-        "--arrange",
-        "0",
-        "--orient",
-        "0",
-        "--slice",
-        "1",
-        "--",
-        input,
-    ]
-    .map(OsString::from)
-    .into()
+    let mut args = Vec::from(["--datadir", ".", "--outputdir", "."].map(OsString::from));
+    args.extend(preset.arguments());
+    args.extend(
+        [
+            "--arrange",
+            "0",
+            "--orient",
+            "0",
+            "--slice",
+            "1",
+            "--",
+            input,
+        ]
+        .map(OsString::from),
+    );
+    args
 }
 
 fn native() -> Result<(&'static str, &'static str), Failure> {
