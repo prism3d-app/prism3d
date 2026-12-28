@@ -153,13 +153,14 @@ export class SlicerPage extends LitElement {
   };
 
   #openHandoff = () => {
-    if (!this.#reader || this.#size.isPhone) return;
-    const model = this.#reader.current;
+    const reader = this.#reader;
+    if (!reader || this.#size.isPhone) return;
+    const model = reader.current;
     void this.#handoff.start(
       this.#runtime,
       (saved) => {
         this.#focusNext = true;
-        return this.#reader?.openLibrary(this.#runtime, saved).opened;
+        return reader.openLibrary(this.#runtime, saved).opened;
       },
       model && { saved: model.library?.saved },
     );

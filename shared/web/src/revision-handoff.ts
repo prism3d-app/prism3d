@@ -11,7 +11,7 @@ import {
 import type { BrowserRuntime, Session } from "./runtime";
 
 type Attempt = { runtime: BrowserRuntime; session: Session };
-type OpenRevision = (saved: SavedRevision, signal: AbortSignal) => Promise<unknown> | undefined;
+type OpenRevision = (saved: SavedRevision, signal: AbortSignal) => Promise<unknown>;
 
 /** Places the Library-owned exact revision reader without giving it the editor's session or worker. */
 export class RevisionHandoff {
@@ -87,15 +87,9 @@ export class RevisionHandoff {
     this.finish();
     const opening = new AbortController();
     this.#opening = opening;
-    void this.#open(opening, saved, open);
-  }
-
-  async #open(opening: AbortController, saved: SavedRevision, open: OpenRevision) {
-    try {
-      await open(saved, opening.signal);
-    } finally {
+    void open(saved, opening.signal).finally(() => {
       if (this.#opening === opening) this.#opening = undefined;
-    }
+    });
   }
 
   backLink() {

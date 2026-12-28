@@ -140,7 +140,14 @@ export class CadPage extends LitElement {
 
   #open(opening: Opening, signal?: AbortSignal) {
     const screen = this.#screen;
-    return openDesign(this.#runtime, opening, (status) => screen && Object.assign(screen, { status }), signal);
+    return openDesign(
+      this.#runtime,
+      opening,
+      (status) => {
+        if (screen && !signal?.aborted) Object.assign(screen, { status });
+      },
+      signal,
+    );
   }
 
   #save = () => {

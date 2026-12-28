@@ -29,7 +29,7 @@ function setup(place: () => Promise<HTMLElement>, href = address) {
   runtime.setSession(session);
   const flow = new RevisionHandoff(host, "cad");
   const opened: SavedRevision[] = [];
-  const receive = (revision: SavedRevision): undefined => {
+  const receive = async (revision: SavedRevision) => {
     opened.push(revision);
   };
   let pending: Promise<void> | undefined;
@@ -72,6 +72,27 @@ test.each(["detach", "profile"] as const)("ignores an answer after %s changes th
   }
   chosen(element, saved);
   expect(opened).toEqual([]);
+});
+
+test("stopping an unfinished open aborts it and makes the same selection available again", async () => {
+  const element = document.createElement("div");
+  const { flow, runtime, show, chosen } = setup(async () => element);
+  const started = Promise.withResolvers<AbortSignal>();
+  const completed = Promise.withResolvers<void>();
+  const open = (_: SavedRevision, signal: AbortSignal) => {
+    started.resolve(signal);
+    return completed.promise;
+  };
+  await flow.start(runtime, open);
+  show();
+  chosen(element, saved);
+  const signal = await started.promise;
+  flow.stop();
+  expect(signal.aborted).toBe(true);
+  expect(flow.waiting).toBe(true);
+  completed.resolve();
+  await completed.promise;
+  expect(flow.waiting).toBe(true);
 });
 
 test("an already-open different file is not closed or replaced by an address", async () => {

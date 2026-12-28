@@ -14,28 +14,19 @@ export interface Opening {
   readonly read: (signal?: AbortSignal) => Promise<Read>;
 }
 
+type Tell = (status: FileStatus | undefined) => void;
+
 /** Ordinary opens can finish in the background; linked opens are limited to their visit. */
-export async function openDesign(
-  runtime: BrowserRuntime,
-  { status, read }: Opening,
-  tell: (status: FileStatus | undefined) => void,
-  signal?: AbortSignal,
-) {
+export async function openDesign(runtime: BrowserRuntime, { status, read }: Opening, tell: Tell, signal?: AbortSignal) {
   const allowed = whileSameAccess(runtime, signal);
   tell(status);
   const given = await read(signal);
-  if (!allowed()) return clearIfPresent(tell, signal);
+  if (!allowed()) return tell(undefined);
   if (typeof given === "string") return tell({ ...status, reason: given });
   const { file, ...origin } = given;
   const name = status.isDraft ? status.name : nameOf(status.name);
   const result = await holdOpened(runtime, new OpenDesign(name, file, origin), allowed, signal);
-  if (result === true) return;
-  if (result && allowed()) tell({ ...status, reason: result });
-  else clearIfPresent(tell, signal);
-}
-
-function clearIfPresent(tell: (status: FileStatus | undefined) => void, signal: AbortSignal | undefined) {
-  if (!signal?.aborted) tell(undefined);
+  if (result !== true) tell(result && allowed() ? { ...status, reason: result } : undefined);
 }
 
 async function holdOpened(runtime: BrowserRuntime, design: OpenDesign, allowed: () => boolean, signal?: AbortSignal) {
@@ -49,17 +40,13 @@ async function holdOpened(runtime: BrowserRuntime, design: OpenDesign, allowed: 
   return reason;
 }
 
-async function waitForWorker(design: OpenDesign, signal: AbortSignal | undefined) {
+function waitForWorker(design: OpenDesign, signal: AbortSignal | undefined) {
   if (!signal) return design.opened;
-  if (signal.aborted) return undefined;
   const stopped = Promise.withResolvers<undefined>();
   const stop = () => stopped.resolve(undefined);
-  signal.addEventListener("abort", stop, { once: true });
-  try {
-    return await Promise.race([design.opened, stopped.promise]);
-  } finally {
-    signal.removeEventListener("abort", stop);
-  }
+  if (signal.aborted) stop();
+  else signal.addEventListener("abort", stop, { once: true });
+  return Promise.race([design.opened, stopped.promise]).finally(() => signal.removeEventListener("abort", stop));
 }
 
 export const fromDevice = (runtime: BrowserRuntime, file: File, profile: string | undefined): Opening => ({
