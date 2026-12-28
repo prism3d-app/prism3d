@@ -56,13 +56,18 @@ Use the [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=75
 
 ### Project notes
 
-In [#1302](https://github.com/prism3d-app/prism3d/issues/1302), the Projects service lists
-notes separately from shared project details. Notes start personal whether or not the
-author has shared another note. Sharing and making personal affect only one note, and
-neither action changes project organization, file history, or anyone's resume position.
-Use the current profile's note response for the controls in
-[#1303](https://github.com/prism3d-app/prism3d/issues/1303); discard that response on
-profile changes and access loss instead of keeping it with the shared project.
+Use the [Notes view](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7552)
+([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7553)) from
+a saved project. **Add note** creates a note marked **Only me**, even if the author
+has shared a previous note. **Show this note to workspace** and **Make this note
+personal** act on one note and appear only on that author's notes. A different
+profile sees the **Workspace** label, not a sharing action. The note API returns
+authorship relative to the current profile; it does not provide other authors' names.
+
+The Notes view reads separately from shared details and Library search. Check
+for visibility changes while it's open, without keeping notes or drafts when
+the person leaves, changes profile, or loses access. Making a note personal
+does not change project organization, file history, or anyone's resume position.
 
 ### Print uploads
 
