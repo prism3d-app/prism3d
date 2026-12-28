@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page } from "@playwright/test";
-import { cadFile } from "./cad-files";
+import { strToU8, zipSync } from "fflate";
 import { clipFile, importClip, originalLink } from "./projects-owner-files";
 import { expectClipWidth } from "./slicer-library";
 
@@ -11,15 +11,32 @@ type Unavailable = 403 | 404;
 const libraryApi = "/api/projects/library";
 const viewport = { width: 1360, height: 960 };
 
+/** Hosted browser runners install e2e dependencies only. Use a saved package, not the app's writer. */
+function cadSample(name: string, value: string) {
+  const design = {
+    format: "prism3d.design",
+    version: 1,
+    units: "mm",
+    parameters: [{ id: "p_wall", name: "wall", kind: "length", value, note: "" }],
+    steps: [],
+    bodies: [],
+  };
+  const buffer = Buffer.from(zipSync({ "design.json": strToU8(JSON.stringify(design)) }));
+  return { name, mimeType: "application/zip", buffer };
+}
+
 function sample(editor: Editor, name: string, earlier: boolean) {
-  return editor === "Slicer"
-    ? clipFile(name, earlier ? 10 : 60)
-    : cadFile(name, {
-        units: "mm",
-        parameters: [{ id: "p_wall", name: "wall", kind: "length", value: earlier ? "2 mm" : "8 mm", note: "" }],
-        steps: [],
-        bodies: [],
-      });
+  return editor === "Slicer" ? clipFile(name, earlier ? 10 : 60) : cadSample(name, earlier ? "2 mm" : "8 mm");
+}
+
+function receipt(value: unknown) {
+  if (!value || typeof value !== "object") throw new Error("Projects did not return a save receipt");
+  const file_id: unknown = "file_id" in value ? value.file_id : undefined;
+  const revision_id: unknown = "revision_id" in value ? value.revision_id : undefined;
+  if (typeof file_id !== "string" || typeof revision_id !== "string") {
+    throw new Error("Projects did not return the saved file and revision IDs");
+  }
+  return { file: file_id, revision: revision_id };
 }
 
 async function publish(page: Page, project: string, editor: Editor, name: string, parent?: string) {
@@ -28,21 +45,11 @@ async function publish(page: Page, project: string, editor: Editor, name: string
     multipart: {
       save_id: randomUUID(),
       ...(parent && { parent_revision_id: parent }),
-      file: await sample(editor, name, parent === undefined),
+      file: sample(editor, name, parent === undefined),
     },
   });
   expect(response.status()).toBe(201);
-  const saved: unknown = await response.json();
-  if (
-    !saved ||
-    typeof saved !== "object" ||
-    !("file_id" in saved && "revision_id" in saved) ||
-    typeof saved.file_id !== "string" ||
-    typeof saved.revision_id !== "string"
-  ) {
-    throw new Error("Projects did not return the saved file and revision IDs");
-  }
-  return { file: saved.file_id, revision: saved.revision_id };
+  return receipt(await response.json());
 }
 
 function address(url: URL) {

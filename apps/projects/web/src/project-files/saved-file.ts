@@ -34,7 +34,7 @@ export function matchesChoice({ file_name }: FileRevision, { extensions }: Choos
 
 /** Newest first. Callers may offer all revisions, or only each branch tip. */
 export function choiceRevisions(
-  project: SavedProject,
+  project: Pick<Project, "id" | "title">,
   history: ProjectHistory,
   choice: ChooseFiles,
 ): (SavedRevision & { readonly savedAt: string })[] {
