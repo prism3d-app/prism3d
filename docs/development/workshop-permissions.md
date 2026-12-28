@@ -72,7 +72,9 @@ credentials or print uploads. Only that profile can open them. Project notes sta
 author-only. An active signed-in profile can read a note only if they wrote it or
 its author made it workspace-visible; only the author can change that visibility.
 The Admin role does not override this rule. Projects does not include notes in
-shared project summaries or allow caches to store note responses.
+shared project summaries or allow caches to store note responses. The Notes view
+checks for changes while open and drops its working data on leaving, access loss
+or a change of session.
 Printer control and dispatch still require their own grants, even for a file everyone
 can edit.
 
