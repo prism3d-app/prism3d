@@ -51,6 +51,10 @@ history scoped to one dryer UUID, rule ID and rule revision. Use
 to [`Feed::new`](../../apps/filament/service/src/completions.rs) and the
 grant and owner port to [`Drying::new`](../../apps/automations/service/src/drying.rs).
 Neither grant replaces [Host authorization](automations-v1.md#background-authorization).
+If an included Filament owner has no live inventory, register
+`Feed::references_only` with the same verifier instead. It enforces the
+same Admin and dryer-reference policy without opening a journal. It cannot
+preview, issue a replay lease or maintain retention.
 
 Keep `Drying::admin`'s result private to the current `Admin` object under
 the interactive Host hold. Workshop Admins may see historical dryer

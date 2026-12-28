@@ -4,24 +4,29 @@ import { type ModelDocument, readDocument } from "./document";
 import { BUILD_LIMITS, GEOMETRY_LIMITS, type Mesh } from "./geometry";
 import { LimitError, type ModelLimit } from "./limit";
 import { type Package, readPackage } from "./package";
-import { checkPlacement, compose, type Instance, type Placement } from "./placement";
+import { compose, type Instance, type Placement, placedBounds } from "./placement";
 
 /** Keep each build item separate, including repeated instances of a shared mesh. */
 export interface PlacedPart extends Placement {
+  /** Zero-based occurrence in BuildItem.components, shared by all leaves of that direct component. */
+  readonly component: number;
   readonly document: string;
   readonly id: number;
   readonly name: string | null;
   readonly type: string;
   readonly mesh: Mesh;
+  readonly bounds: ReturnType<typeof placedBounds>;
 }
 
 export interface BuildItem extends Instance {
   readonly index: number;
   readonly name: string | null;
+  /** Direct components in source order. A mesh built directly is its own single component. */
+  readonly components: readonly Instance[];
   readonly parts: readonly PlacedPart[];
 }
 
-type ReadThreeMf =
+export type ReadThreeMf =
   | (Package & {
       readonly status: "ready";
       readonly items: readonly BuildItem[];
@@ -53,7 +58,7 @@ class Build {
     return { doc, definition };
   }
 
-  #place(from: string, entry: Instance, placement: Placement, parts: PlacedPart[]) {
+  #place(from: string, entry: Instance, placement: Placement, parts: PlacedPart[], component = 0) {
     const { doc, definition } = this.#resolve(from, entry);
     if (this.#active.has(entry)) throw new ArchiveError("damaged", doc.path);
     if (this.#active.size >= MAX_DEPTH || --this.budget.instances < 0) throw new LimitError(doc.path, "instances");
@@ -61,14 +66,17 @@ class Build {
     if ("points" in shape) {
       this.budget.triangles -= shape.triangles.length / 3;
       if (this.budget.triangles < 0) throw new LimitError(doc.path, "triangles");
-      checkPlacement(shape, placement, doc.path);
-      parts.push({ ...placement, document: entry.document, id, name, type, mesh: shape });
+      const bounds = placedBounds(shape, placement, doc.path);
+      parts.push({ ...placement, component, document: entry.document, id, name, type, mesh: shape, bounds });
     } else {
       this.#active.add(entry);
-      for (const child of shape) this.#place(entry.document, child, compose(placement, child, doc.path), parts);
+      for (const [index, child] of shape.entries()) {
+        const direct = this.#active.size === 1 ? index : component;
+        this.#place(entry.document, child, compose(placement, child, doc.path), parts, direct);
+      }
       this.#active.delete(entry);
     }
-    return name;
+    return definition;
   }
 
   items() {
@@ -76,8 +84,9 @@ class Build {
     if (!model) throw new ArchiveError("damaged", this.source.model);
     return model.items.map((item, index): BuildItem => {
       const parts: PlacedPart[] = [];
-      const name = this.#place(this.source.model, item, item, parts);
-      return { ...item, name, index, parts };
+      const { name, shape } = this.#place(this.source.model, item, item, parts);
+      const components = "points" in shape ? [item] : shape;
+      return { ...item, name, index, components, parts };
     });
   }
 }

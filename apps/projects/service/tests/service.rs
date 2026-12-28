@@ -297,7 +297,7 @@ async fn the_binary_restarts_with_its_private_receipt_and_independent_storage_ca
         history
             .last()
             .map(|(version, success, _)| (*version, *success)),
-        Some((5, true))
+        Some((6, true))
     );
     assert!(owner_database::table_exists(&pool, "project_artifacts").await);
     assert!(!owner_database::table_exists(&pool, "storage_writes").await);

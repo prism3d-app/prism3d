@@ -5,18 +5,21 @@
   "exports": {
     "./archive": "./src/archive.ts",
     "./cad": "./src/cad/package.ts",
+    "./cad/kernel": "./src/cad/kernel.ts",
     "./cad/shape": "./src/cad/shape.ts",
     "./cad/result": "./src/cad/result.ts",
     "./elements": "./src/element-loader.ts",
     "./runtime": "./src/runtime/index.ts",
     "./stl": "./src/model/stl.ts",
     "./three-mf": "./src/model/three-mf.ts",
+    "./model-xml": "./src/model/xml.ts",
     "./tokens.css": "./tokens.css"
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",
     "@tanstack/query-core": "5.108.7",
     "@zip.js/zip.js": "2.27.0",
+    "occt-wasm": "catalog:",
     "sax": "2.0.1"
   },
   "devDependencies": {

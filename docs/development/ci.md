@@ -1295,7 +1295,7 @@ To check reuse locally, run `docker buildx build --target rust-cache --output ty
 | Changed input | Rust release builds that should run |
 | --- | --- |
 | `project-service` source, build script or migrations | Projects only |
-| `prism3d` source, build script or migrations; `apps/printers/service` or `observations/service` source and migrations | Printer only; Machines PostgreSQL migrations also feed the Projects Host fixture via `test-support` |
+| `prism3d` source, build script or migrations; `apps/printers/service`, `apps/automations/service` or `observations/service` source and migrations | Printer only; Machines PostgreSQL migrations also feed the Projects Host fixture via `test-support` |
 | `filament-service` source, build script or migrations | Workshop and standalone Filament |
 | `storage/service` source | All four, including the Projects identity fixture through Host's development dependencies |
 | `host/service`, `shared/http`, `shared/home-assistant`, `prism3d-identity`, `prism3d-ai`, `prism3d-home-assistant` or `filament` library source or fonts | Printer and Filament services and the Projects identity fixture |
@@ -1352,7 +1352,7 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
-| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine, test support and benchmark targets |
+| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine and service, test support and benchmark targets |
 
 When the shared Rust lane runs on a PR, `slicer-wasm` also links the
 [Slicer engine tests](slicer-engine.md#checks) for `wasm32-unknown-unknown`. When updating

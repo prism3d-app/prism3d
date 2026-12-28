@@ -2,6 +2,7 @@ use prism3d_ai as ai;
 use prism3d_identity::{error, sign_in};
 
 mod app;
+pub mod automations;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod custody;
 mod machines_key_check;

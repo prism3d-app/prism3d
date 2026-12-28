@@ -46,6 +46,28 @@ test("the root relationship selects the build, not the first or a hard-coded mod
   expect(result.metadata.get("metadata/custom.config")?.bytes).toEqual(encode("data"));
 });
 
+test("nested leaves point to their direct component occurrence even across model documents", async () => {
+  const model = main
+    .replace(
+      "<resources>",
+      `<resources><object id="3"><components>
+      <component objectid="1"/><component objectid="1" transform="1 0 0 0 1 0 0 0 1 9 0 0"/>
+    </components></object>`,
+    )
+    .replace('<item objectid="1"/>', '<item objectid="3"/>');
+  const result = await read({ [source]: model });
+  if (result.status !== "ready") throw new Error(result.status);
+  const item = result.items[0];
+  expect(item?.components.map((c) => [c.document, c.id, c.matrix[9]])).toEqual([
+    ["3d/plate.model", 1, 0],
+    ["3d/plate.model", 1, 9],
+  ]);
+  expect(item?.parts.map((p) => [p.component, p.document, p.id, p.matrix[9]])).toEqual([
+    [0, "3d/objects/block.model", 2, 0],
+    [1, "3d/objects/block.model", 2, 9],
+  ]);
+});
+
 test("a path-specific MIME type overrides the extension and a root-relative target needs no leading slash", async () => {
   const result = await read({
     [contentTypes]: types(
@@ -60,6 +82,11 @@ test.each([
   ["external", part.replace("Id=", 'TargetMode="External" Id=')],
   ["foreign URL", part.replace("Objects", "https://other.test")],
   ["encoded path", part.replace("Objects", "%2e%2e")],
+  ["double encoding", part.replace("Objects", "%252e%252e")],
+  ["encoded slash", part.replace("Objects", "objects%2fchild")],
+  ["encoded backslash", part.replace("Objects", "objects%5cchild")],
+  ["encoded URL", part.replace("Objects", "file%3a")],
+  ["invalid UTF-8", part.replace("Objects", "%ff")],
   ["traversal", part.replace("Objects", "../../outside")],
   ["absolute network path", part.replace("Objects", "//outside")],
   ["backslash", part.replace("Objects", "..\\outside")],
@@ -193,6 +220,22 @@ test("display names are not package paths", async () => {
   expect(result.items[0]?.parts[0]?.name).toBe("Block #2: 50% scale?");
 });
 
+test("literal ZIP filenames and escaped relationship targets resolve to the same named part", async () => {
+  const file = "Block #2 50% scale.model";
+  const reference = encodeURIComponent(file);
+  const data = {
+    ...files,
+    [source]: main.replace("block.model", reference),
+    [nested]: links(part.replace("block.model", reference)),
+    [`3D/Objects/${file}`]: block,
+    "Metadata/Photo #1?.png": "unused",
+  };
+  const result = await readThreeMf(await packed(data));
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.items[0]?.parts[0]?.document).toBe("3d/objects/block #2 50% scale.model");
+  expect((await read({ [`3D/Objects/${reference}`]: block })).status).toBe("unsafe");
+});
+
 test("retain credit, sparse face attributes and unknown extensions without interpreting them as geometry", async () => {
   const model = main.replace('requiredextensions="p"', 'xmlns:a="urn:extra" requiredextensions="p a"').replace(
     "<resources>",
@@ -212,9 +255,27 @@ test("retain credit, sparse face attributes and unknown extensions without inter
     new Set(["object:support", "object:pid"]),
   );
   const mesh = result.items[0]?.parts[0]?.mesh;
-  expect(mesh?.skipped).toBe(1);
+  expect(mesh?.skippedFaces).toEqual(new Uint32Array([0]));
   expect([...(mesh?.attributes.get("paint_color") ?? [])]).toEqual([[0, "0C"]]);
   expect([...(mesh?.attributes.get("paint_seam") ?? [])]).toEqual([[0, "4"]]);
+});
+
+test("face attributes retain their XML namespace instead of trusting a prefix", async () => {
+  const painted = block.replace(
+    '<triangle v1="0" v2="1" v3="2"/>',
+    `<triangle v1="0" v2="1" v3="2" xmlns:m="urn:a" m:color="4" xmlns:q="urn:q" q:color="1"/>
+     <triangle v1="0" v2="1" v3="2" xmlns:m="urn:b" m:color="8"/>`,
+  );
+  const result = await read({ [component]: painted });
+  if (result.status !== "ready") throw new Error(result.status);
+  const columns = result.items[0]?.parts[0]?.mesh.attributes;
+  expect(columns?.size).toBe(2);
+  expect(columns?.get("q:color")?.namespace).toBe("urn:q");
+  expect(columns?.get("m:color")?.namespace).toBeNull();
+  expect([...(columns?.get("m:color") ?? [])]).toEqual([
+    [0, "4"],
+    [1, "8"],
+  ]);
 });
 
 test("do not follow undeclared production models, external paths or XML directives", async () => {

@@ -99,10 +99,8 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
     let after = migration_history(&db.pool).await;
     let (legacy, applied) = after.split_at(before.len());
     assert_eq!(legacy, before);
-    assert_eq!(
-        applied.iter().map(|v| (v.0, v.1)).collect::<Vec<_>>(),
-        [(4, true), (5, true)]
-    );
+    let applied: Vec<_> = applied.iter().map(|row| (row.0, row.1)).collect();
+    assert_eq!(applied, [(4, true), (5, true), (6, true)]);
     assert!(!table_exists(&db.pool, "project_members").await);
 }
 
@@ -163,12 +161,12 @@ async fn snapshot_export_describes_the_cutover_schema_without_project_members() 
     };
     let grant = owner.grant(key, OwnerAction::Capture);
     let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(5));
+    assert_eq!(captured.image.image.schema_version, SchemaVersion(6));
 }
 
 #[tokio::test]
-async fn a_shared_library_upgrade_preserves_an_anchored_project_and_its_import_receipt() {
-    let db = database_at_version(4).await;
+async fn the_starter_upgrade_preserves_a_project_its_receipt_and_its_file_lock() {
+    let db = database_at_version(5).await;
     let location = location(&db.pool).await;
     let project = project(&db.pool, location).await;
     let profile = Uuid::new_v4();
@@ -185,7 +183,29 @@ async fn a_shared_library_upgrade_preserves_an_anchored_project_and_its_import_r
         execute
     )
     .unwrap();
+    let session = Uuid::new_v4();
+    let file: Uuid = owner_sql!(
+        &db.pool,
+        sqlx::query_scalar(
+            "insert into project_file_locks (file_id, session_id, profile_id, expires_at)
+             select file_id, $1, $2, $3 from project_file_revisions where id = $4 returning file_id",
+        )
+        .bind(session)
+        .bind(profile)
+        .bind(chrono::Utc::now() + chrono::TimeDelta::minutes(5))
+        .bind(revision),
+        fetch_one
+    )
+    .unwrap();
+    let before = migration_history(&db.pool).await;
     start(&db).await;
+    let after = migration_history(&db.pool).await;
+    let (prior, added) = after.split_at(before.len());
+    assert_eq!(prior, before);
+    assert_eq!(
+        added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
+        [(6, true)]
+    );
     let rows: Vec<(Uuid, Uuid, Uuid, Uuid, bool)> = owner_sql!(
         &db.pool,
         sqlx::query_as(
@@ -195,6 +215,13 @@ async fn a_shared_library_upgrade_preserves_an_anchored_project_and_its_import_r
     )
     .unwrap();
     assert_eq!(rows, [(project, revision, profile, receipt, true)]);
+    let locks: Vec<(Uuid, Uuid, Uuid)> = owner_sql!(
+        &db.pool,
+        sqlx::query_as("select file_id, session_id, profile_id from project_file_locks"),
+        fetch_all
+    )
+    .unwrap();
+    assert_eq!(locks, [(file, session, profile)]);
 }
 
 #[tokio::test]

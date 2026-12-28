@@ -7,6 +7,16 @@ export const printersOwner: DataOwner = {
   changes: {
     path: "events",
     events: {
+      printer: (event) => {
+        // A run can qualify, close or lose a binding without another sample.
+        // Every page can change, but only this printer's selection needs a check.
+        const printer = eventValue(event);
+        return isPrinter(printer) ? [["prints"], ["history", printer.id, "recorded", "selection"]] : [];
+      },
+      removed: (event) => {
+        const printer = removed(event);
+        return printer ? [["prints"], ["history", printer.key], ["archive", printer.key]] : [];
+      },
       sampled: (event) => {
         const value = eventValue(event);
         const ids = record(value) ? value["ids"] : undefined;

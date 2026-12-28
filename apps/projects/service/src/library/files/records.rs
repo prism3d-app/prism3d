@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::{ApiError, History, Save, Saved, Source, extension, kind, models, store};
 use crate::database::{Pool, Transaction, expressions, query_tx};
-use crate::library::credit;
 use crate::library::policies::{Layers, Revision};
+use crate::library::{credit, locks};
 
 mod sqlite;
 
@@ -195,6 +195,12 @@ impl Save<'_> {
         tx: &mut Transaction<'_>,
     ) -> Result<Option<Uuid>, ApiError> {
         let file = self.check_parent(tx).await?;
+        // What a desktop program saved has already happened, so no lock can stop it.
+        if let Some(id) = file
+            && !matches!(self.source, Source::External { .. })
+        {
+            locks::check(tx, id, self.profile, self.lock_session).await?;
+        }
         if let Some(model) = self.model {
             if file.is_some() {
                 return Err(ApiError::invalid("Revisions keep their file's model."));

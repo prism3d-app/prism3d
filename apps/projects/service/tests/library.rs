@@ -27,6 +27,8 @@ mod lineage;
 mod local;
 #[path = "library/local_lifecycle.rs"]
 mod local_lifecycle;
+#[path = "library/locks.rs"]
+mod locks;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[path = "library/managed_previews.rs"]
 mod managed_previews;

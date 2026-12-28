@@ -143,6 +143,37 @@ series before replacing its source.
   an empty successful page. A separately authorized interval with continuous
   capture can still be replayed.
 
+## Detector recovery under contention
+
+Bind [`capture::recovery`](../../observations/service/src/capture/recovery.rs)
+to the **same** standalone recorder used for submission and Settings.
+Both interactive and background reads try the recorder without queuing
+under Host or binding fences. Contention or an unresolved commit makes
+the input `Unavailable`, not empty. Admission verifies the durable policy,
+source generation and exact registered requirement under the recorder
+mutex. The reader then pins that series' window, not the mutex, for the
+scoped tail, replay, disclosure, delivery and settlement. Other series can
+still commit, including devices on the same source.
+
+- Retain the reader and the original Host, deployment and domain holds
+  through the whole operation, including any work that outlives caller
+  cancellation. Dropping the last reader releases the window. Binding
+  edits, source activation and replacing the whole recorder still require
+  the release's shared write fence. A second recorder bypasses exclusion.
+- A full Settings edit writes boundaries for every registered series.
+  While a window is held the save returns `Conflict` before staging;
+  inspect again after settlement. Re-registration, retirement, transition
+  and submission on the held series return `WriteError::Unavailable`
+  without waiting for delivery or changing the sampler.
+- Do not wait for the recorder while holding a fence needed by delivery or
+  settlement. Use `try_lock` there, release the outer fences on contention
+  and retry under fresh authority. Never call capture from dispatch.
+  Keep a bounded, ordered publisher backlog: retry the original grant,
+  ID and evidence before advancing that series. Do not discard an outage,
+  copy a retry to a replacement binding or treat refusal as a receipt.
+  If the backlog cannot be preserved, stop and account for the interruption
+  before re-registering; the old checkpoint cannot cross the new window.
+
 ## Integration boundary
 
 The [printer integration](observations-measurements-v1.md#selecting-the-printer-history-owner)

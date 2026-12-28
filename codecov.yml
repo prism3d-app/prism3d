@@ -60,6 +60,7 @@ flags:
     paths:
       - apps/automations/service/src/
       - apps/slicer/engine/src/
+      - apps/slicer/service/src/
       - crates/contracts/
       - crates/observations-bench/
       - crates/test-support/
@@ -107,6 +108,10 @@ flags:
   shared-web:
     paths:
       - shared/web/src/
+    carryforward: true
+  slicer-web:
+    paths:
+      - apps/slicer/web/src/
     carryforward: true
 
 ignore:

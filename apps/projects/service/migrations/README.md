@@ -11,7 +11,8 @@ listening and fail if a migration fails.
 | `0002` Managed object and destination references | [SQL](postgres/0002_managed_library_objects.sql) | [SQL](sqlite/0002_managed_library_objects.sql) |
 | `0003` Whole-project tier approvals and move receipts | [SQL](postgres/0003_project_tiering.sql) | [SQL](sqlite/0003_project_tiering.sql) |
 | `0004` Shared Library | [SQL](postgres/0004_shared_library.sql) | [SQL](sqlite/0004_shared_library.sql) |
-| `0005` Library ideas and saved links | [SQL](postgres/0005_library_starters.sql) | [SQL](sqlite/0005_library_starters.sql) |
+| `0005` File locks | [SQL](postgres/0005_file_locks.sql) | [SQL](sqlite/0005_file_locks.sql) |
+| `0006` Library ideas and saved links | [SQL](postgres/0006_library_starters.sql) | [SQL](sqlite/0006_library_starters.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty
@@ -38,7 +39,7 @@ receipts stay private and unchanged; nothing is copied to the Library.
 The unused revision-attribution view is removed, while credit records and
 private usage-review evidence stay in their original tables.
 
-`0005` adds `project_starters` and includes those projects in `project_library`
+`0006` adds `project_starters` and includes those projects in `project_library`
 without a revision. It preserves existing Library projects and receipts and
 does not move private designs into Library.
 

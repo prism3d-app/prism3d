@@ -360,6 +360,14 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 
 `POST` to the same URL requires write access, `X-Prism3D-Upload: 1` and multipart `save_id` (UUID), `file` (one non-empty file) and optional `parent_revision_id`. Omitting the parent adds a file. A parent must belong to this project; the extension must match ignoring case. A successful save returns 201 with `file_id` and `revision_id`. Retrying the same save returns 200 with the same IDs. Reusing the ID for different input or moving the project during storage returns 409. Publication rechecks the project binding and writer before committing.
 
+**Editing locks.** One editing session holds a file at a time. An editor picks a random UUID for its session and keeps it to itself.
+
+- `PUT /api/projects/library/{id}/files/{file}/lock/{session}` takes the file or keeps it for another 30 minutes. It returns `holder` with `held_by` (a profile ID) and `expires_at`. Send it again while the person or an agent is active. If another session has the file, it returns 409 with `error`, `held_by` and `expires_at`. The same person in another tab is another session.
+- `DELETE` on the same URL lets go of it. It returns 204 even when the session no longer had it.
+- `GET /api/projects/library/{id}/files/{file}/lock` returns `holder`, or null when nobody has the file. `GET /api/people/{id}/name` gives a Member or Admin the holder's name.
+
+While a session holds a file, a new revision of it from anyone else returns 409. The holder adds `lock_session_id` to the multipart save. Grouped saves cannot send one, so they are refused too. A session whose lock ran out can still save when nobody else holds the file. If someone saved first, its revision starts a branch. Reading, downloading, removing and changes [from a working directory](#working-directories) don't look at the lock.
+
 For a downloaded file, include one optional multipart text field `source_url` (credential-free HTTP or HTTPS, at most 4,096 UTF-8 bytes). Omit it if unknown. The supplied spelling, including the profile fragment, belongs to this revision's `attribution.user.source_url` and the retry identity. Adding, changing or removing the address on a committed save ID conflicts. New 3MF saves also retain `attribution.embedded.profile_title` when present. Neither a listing nor a profile title chooses a parent, replaces the initial project presentation or grants rights.
 
 The existing file dialogs compare against the project's loaded history only. They compare filenames ignoring case and listing strings exactly. For a possible size match with a retained original, the browser can also compare SHA-256 locally with Web Crypto. No lookup by digest, remote fetch or upload is needed. These hints do not affect the write contract or the [reviewed intake transition](library-intake.md#transition-from-immediate-3mf-uploads).

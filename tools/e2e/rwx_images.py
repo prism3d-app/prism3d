@@ -47,7 +47,7 @@ STAGES = {
     "printer-rust": [
         *MANIFESTS,
         "crates/{prism3d,host-db,identity,ai,home-assistant,filament,contracts}",
-        "apps/{filament,printers,production}/service",
+        "apps/{automations,filament,printers,production}/service",
         "host/service",
         "observations/service",
         "shared/snapshots",

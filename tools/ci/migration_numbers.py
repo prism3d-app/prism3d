@@ -12,6 +12,7 @@ PAIRED_HISTORIES = (
     "apps/printers/service/migrations",
     "apps/production/service/migrations",
     "apps/projects/service/migrations",
+    "apps/slicer/service/migrations",
     "host/service/migrations",
     "observations/service/migrations",
 )

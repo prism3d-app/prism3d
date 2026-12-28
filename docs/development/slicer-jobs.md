@@ -1,0 +1,235 @@
+# Background server slices
+
+[`slicer-service`](../../apps/slicer/service/src/lib.rs) is an in-process
+library. **No release mounts it yet.** There is no packaged production slicer,
+browser upload or printer connection in this change. The controlled engine
+and permission stand-ins live only in the
+[integration tests](../../apps/slicer/service/tests/jobs.rs).
+Run `cargo test --locked -p slicer-service` with Docker available for
+disposable PostgreSQL. The same suite runs against local SQLite files. On Linux
+install `libseccomp-dev` and `pkg-config` before building. The isolation tests
+need Linux 6.2 or later with Landlock ABI 3, syscall filtering and cgroup v2.
+
+## One plate at a time
+
+The [serializable values](../../crates/contracts/src/slicer_v1.rs) build
+for `wasm32-unknown-unknown` without the service. An
+[engine](../../crates/contracts/src/slicer_v1/engine.rs) takes a complete
+prepared plate, not the printer connection, an object key or a request to
+split a project. Check target and native profile support before launch.
+Resolve profile names and `overrides` against the trusted catalog of the
+pinned build, never as commands or paths. The override map holds native
+setting names and values as strings, such as `{"layer_height":"0.16"}`.
+Budget 128 KiB of compact JSON per effective native selection, including
+profile names and overrides. This allows for more than the 446 entries
+(about 45 KiB, eight empty strings) in the [OrcaSlicer 2.5.5 calibration
+example](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.5/resources/calib/pressure_advance/auto_pa_line_dual.3mf).
+An empty string can be a native value. Reject unknown names and unsupported
+values in the adapter. Never run scripts or custom G-code hooks.
+Treat all file contents as untrusted. A production
+adapter must isolate the CLI, disable profile scripts, bound its output
+before buffering and return only normalized messages. Dropping an invocation
+must stop the work. Browser execution stays local; failure is not permission
+to submit to the server.
+
+Return a complete G-code, binary G-code or sliced 3MF file. A time or material
+estimate can be unknown. Material estimates follow filament profile order;
+total milligrams include any separately reported support and purge. Message codes identify the reason independently
+of text. Mark a thickened detail as a note, a skipped detail as a warning.
+Part, layer and position in microns are optional. No engine has a print port.
+
+## Release responsibilities
+
+Only a release that selects Slicer opens `Jobs`, installs the private
+[routes](../../apps/slicer/service/src/http.rs) and owns one `Worker::run`
+future. Hold exclusive deployment ownership and verify history before
+opening the dedicated SQLite file or PostgreSQL database. Do not run overlapping
+writers, treat a divergent restore as a restart or declare a snapshot ready
+without this owner. Supervise store errors. Dropping the worker for shutdown
+leaves unfinished work in the database, not in the closing tab.
+
+Mount behind the same sign-in check as Library. Only the trusted release
+adapter inserts an `Arc<Caller>` extension. The
+[release ports](../../apps/slicer/service/src/ports.rs) must check the
+signed-in profile on **every request**, and Projects independently checks
+the exact source and the destination on save. Only Admin can configure shared
+preferences. Never accept a browser-supplied profile or persist a cookie.
+The worker can finish an accepted private snapshot after the session ends.
+It uses no session and has no background Library read or save operation.
+Only a newly authorized request by the original submitter can disclose or
+save the result. Shared Library access does not make unsaved results shared.
+
+Standalone Workspace supplies model, nozzle and profiles without Machines.
+Only the full release accepts a connected printer selection. It selects
+settings, never proves live state or grants control. Home Assistant requires
+proven runtime isolation before offering server slicing. It remains unavailable
+in a Home Assistant app until the app supplies a trusted identity for each
+request, storage for private jobs, background execution after disconnects,
+and the same kernel, scratch and memory guarantees. No background session or
+Home Assistant token belongs in the launcher.
+
+## Isolating a command-line tool
+
+Only a trusted adapter supplies the paths in
+[`Tool`](../../apps/slicer/service/src/sandbox.rs), the launcher path and
+native arguments. Pin a non-writable executable, the runtime loader and a
+directory containing only the tool's resources and libraries. The input must
+be a verified, private regular file held stable until the invocation ends.
+Check the tool version and settings independently. `Sandbox::probe` verifies
+the kernel policy in a separate process **without** running the tool. It
+cannot establish that a particular CLI or profile works.
+
+The launcher starts with no inherited environment or application descriptors.
+It sets a parent-death signal, limits CPU affinity and resources, drops the
+ability to gain privileges and installs both controls before `exec`:
+
+- Landlock requires ABI 3 in full. Runtime and input are read-only. Only the
+  private directory permits writes, regular files, folders and renames.
+  The adapter must use that directory for home, temporary files and output.
+  Landlock is not a separate mount namespace: metadata such as whether a path
+  exists is not secret.
+- The syscall allowlist denies network and local sockets, process creation,
+  inspection of other processes, privilege changes and unneeded I/O interfaces.
+  File-descriptor control permits duplication, descriptor and status flags,
+  and ordinary record locks. It rejects `O_ASYNC`, owner and signal selection,
+  notifications, leases and all `ioctl` operations. Sharing a UID with Projects
+  does not authorize sending it signals.
+  Only the thread form of `clone` is permitted. A wrapper that needs to
+  launch a helper is not a supported tool. The child never inherits an API,
+  printer, database or Storage connection.
+
+Map a failed probe to a plain explanation. For example `landlock` with a
+6.1 kernel means “Server slicing needs Linux 6.2 or newer. This server has
+6.1.” On a newer kernel explain that file isolation must be enabled. Distinguish
+`seccomp` (syscall filtering), `scratch` (missing or incorrectly sized private
+mount) and `not_installed` (missing program or runtime). No failure may prevent
+Library startup. A tested package must still prove these checks with its
+actual tool and deployment.
+
+Check `ProbeError::MemoryAccounting` separately from plate errors. It means
+“Server slicing needs readable cgroup v2 memory accounting for Workspace.”
+Require the private cgroup root (`0::/`), `memory.max`, `memory.current` and
+both `inactive_file` and `active_file` in `memory.stat`. A `max` ceiling means
+unbounded, not missing. Never substitute host-wide counters when the
+container's own group is hidden.
+
+The supervisor samples process peak resident memory and node and cgroup
+headroom every 100 ms. At admission and while running, estimate the group's
+working set as `memory.current` minus the sum of `inactive_file` and
+`active_file`, floored at zero. Depending on the kernel, either list can hold
+reclaimable file cache. The scratch tmpfs is charged on the anonymous lists,
+so it is not subtracted. At admission reserve the full tmpfs and another
+1 GiB for Workspace out of the lesser of node available and container remaining
+memory. The hard address-space cap is the remainder, up to 8 GiB. Require at
+least 768 MiB for the child. The resident cutoff is three quarters of its
+address-space allowance, up to 3 GiB. Use `Sandbox::minimum_free_mib` for
+the minimum to **start**, not a prediction of model complexity. Report
+“Not enough memory on the server for this plate” on `memory`.
+
+The worker runs one plate at a time. Launch on a long-lived runtime thread:
+the Linux parent-death signal follows the thread that started the child,
+not just the process. Pin the child to at most two available CPUs, use two
+allocator arenas, and bound elapsed time to 30 minutes. CPU time sums across
+threads, so the backstop allows 3600 CPU seconds. `RLIMIT_NPROC` is a
+1024-thread **per-real-UID** backstop, not a private worker quota: it counts
+Workspace and can count unrelated containers using the same UID.
+Limit open descriptors to 128, disable core
+dumps and cap each file at half the mount. A full mount is `disk_full`, even
+if the command exits successfully. Reject non-regular results and clean up on
+completion, cancellation and failure. The owner and child still share a
+memory group. The kernel address-space cap, scratch quota and reserved
+headroom matter because sampling alone cannot stop a burst. The child is
+the preferred OOM victim, but concurrent memory pressure or group OOM can
+still take down Workspace.
+
+On ARM64 the [large OrcaSlicer trial](https://github.com/prism3d-app/prism3d/issues/1161#issuecomment-8136175959)
+needed about 2 GiB resident for one plate, 128 MiB G-code and 29 MiB sliced
+3MF. The [finer run](https://github.com/prism3d-app/prism3d/issues/1161#issuecomment-8136887179)
+exceeded both 4 GiB virtual and 3 GiB resident. These are sizing data, not
+profile conformance. Verify native x86_64 before accepting an x86-only tool.
+
+### Resource smoke check
+
+Run the [Rust smoke example](../../apps/slicer/service/examples/sandbox_smoke.rs)
+only in a disposable, network-disabled Linux container with no host mounts.
+Build `project-service`, `slicer-launch` and `sandbox_smoke` for that image
+(`cargo build --locked -p project-service -p slicer-service --bin project-service --bin slicer-launch --example sandbox_smoke`).
+Copy the three executables side by side. Use a non-root UID 10001, no new
+privileges, a 2560 MiB memory limit and a dedicated empty tmpfs at `/run/slicer`
+(`size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev`). Run
+`sandbox_smoke`. It starts the real Projects program with disposable databases
+in the same container. The fixture writes 1664 MiB to disposable local disk
+to exercise reclaimable cache, and verifies the tool can create a thread while
+160 other threads of the same UID are alive. It checks Library while a controlled tool allocates
+memory and after both the memory and scratch failures. This checks shared
+resource behavior, not release routing or authorization.
+
+## Private HTTP contract
+
+Paths below are relative to `/api/slicer`. Responses are private and not
+cacheable. Send JSON except for the multipart submission. Types and enum tags
+are defined in the [job model](../../apps/slicer/service/src/model.rs).
+
+| Request | Operation |
+|---|---|
+| `POST /preferred` | Send a `Printer` to read its preferred server. A connected printer is keyed by ID; a standalone model by maker and model, not nozzle. |
+| `PUT /preferred` | Send `{printer, server}` as an Admin. |
+| `POST /availability` | Send a `Request` without bytes. Show the selected build or reason and explain `retention_seconds` **before** uploading. |
+| `POST /jobs` | Send `X-Prism3D-Upload: 1`. First field `plan` is JSON `{request, plates: [{id, encoding, settings}]}`. Follow with one binary field per plate, named by its UUID, in that order. `settings: null` uses the run settings; a plate can supply a complete selection for the same slicer instead, including for STL. |
+| `POST /jobs/file` | Send the [current file and plate descriptions](../../apps/slicer/service/src/lookup.rs). A source is `{"device":"<draft UUID>"}` or `{"library":{"project":"<UUID>","file":"<UUID>","revision":"<UUID>"}}`. The response lists jobs for this file and identifies `current` sliced plates in each. |
+| `POST /jobs/{job}` | Send `{attempt, change}`. Change is `"cancel"`, `{"edit":"<plate UUID>"}` or `"retry"`. A later attempt rejects a stale command. |
+| `GET /jobs/{job}/{plate}/download` | Retrieve verified bytes as an attachment. |
+| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id}` to explicitly save via Projects. Return the new revision ID. |
+
+Use a fresh job UUID per intent and retain it for an identical retry of a lost
+upload response. Changing bytes, target, plate order or settings under that ID
+conflicts. Do not resend an expired upload. The one-run `choice` overrides the
+shared preference without changing it. If the settings tag does not match the
+chosen server, select its own profiles instead of translating or falling back.
+
+Use stable plate IDs and deterministic single-plate input bytes. Hash those
+bytes with SHA-256, not the enclosing project ZIP or a revision ID. For
+`settings_digest` use SHA-256 of the effective `Settings` serialized as
+compact UTF-8 JSON, with `slicer` then `profiles`, and in profiles `printer`,
+`process`, `filaments`, `overrides` in that order. Sort override names in ASCII
+order. Both digests are arrays of 32 bytes. Reopening sends the two digests
+and plate ID, never the full native selection for every plate. A lookup may
+include more plates than a single job; split lookups larger than 256 KiB.
+Reopening after a save finds the same private job for the logical file.
+Match each plate's
+digest and effective settings plus the target and slicer; changing one plate
+does not invalidate its siblings. The original revision is still checked on
+access. Only a **successful** newer slice releases older temporary bytes of
+that plate for that profile, file **and printer selection** (including connected
+ID, model, maker and nozzle). Switching slicer or settings on the same printer
+can replace that result. Slicing for a different printer never does.
+Earlier jobs report `superseded` for only the replaced plates.
+
+## Recovery and limits
+
+The job document and private plate bytes commit together. A single owner gate
+orders local mutations without holding it for a slice. The worker re-reads
+the attempt and plate before launch, progress writes and publication.
+On restart it runs unfinished plates from the immutable inputs, marking
+interrupted plates `restarted`. A missing or changed build gives
+`version_changed`: offer a new slice instead of retrying that build.
+A plate edit makes the old input ineligible for retry. Manual cancellation
+and failures keep successful siblings; retry replaces only the unfinished
+attempt. A saved Library revision or draft never depends on this temporary job.
+
+The initial controlled runner permits one simultaneous upload, 16 plates and
+32 MiB input per job, 32 waiting or running plates, 64 MiB output and
+64 KiB result metadata per plate. The separate 4 GiB logical byte budget
+counts retained payloads and job documents and reserves pending outputs.
+Admission distinguishes a busy server (`429 busy`), exhausted storage
+(`507 no_space`) and an oversized upload (`413 limit`).
+Uploads time out after 120 seconds. The
+outer deadline is 30 minutes per plate. These are not measurements for
+shipping a real slicer. No runtime check may fall back to an unprotected
+process.
+
+Expiration is measured from the last completed attempt, **not** submission.
+At 24 hours, reads stop serving the temporary record. An idle worker checks
+every five seconds; cleanup also runs before submission and between plates.
+Deleting a terminal row cascades only to its temporary inputs and results.
+This is not cache eviction of a saved revision ([ADR 0023](../adr/0023-project-app.md)).
