@@ -1,19 +1,10 @@
-# RWX measures PR and Main coverage. Actions publishes this push's verified owner-reports.
+# Temporary PR trigger until Protect main switches to CI passed. Actions owns Main coverage.
 on:
   cli:
     init:
       pr-number: "manual"
       head-branch: ${{ event.git.branch }}
   github:
-    push:
-      if: ${{ event.git.branch == 'main' }}
-      status-checks:
-        name: Prism3D Main coverage
-      init:
-        pr-number: main
-        merge-sha: ${{ event.git.sha }}
-        head-sha: ${{ event.git.sha }}
-        head-branch: main
     pull_request:
       # RWX requires a maintainer to start each run from a fork.
       if: ${{ event.github.pull_request.pull_request.base.repo.full_name == 'prism3d-app/prism3d' && event.github.pull_request.pull_request.base.ref == 'main' }}
@@ -27,7 +18,7 @@ on:
 
 concurrency-pools:
   - id: prism3d-app/prism3d:pr-${{ init.pr-number }}
-    if: ${{ init.pr-number != 'manual' && init.pr-number != 'main' }}
+    if: ${{ init.pr-number != 'manual' }}
     capacity: 1
     on-overflow: cancel-running
 
@@ -44,7 +35,7 @@ tasks:
       echo '6e92be74575f4a03255b0aff9f7fcba37071a26c955387d4f62ca21ed4e190e9  /tmp/yq' | sha256sum -c -
       sudo install /tmp/yq /usr/local/bin/yq
 
-  # Verify the PR head as HEAD^2, or the Main push SHA as HEAD.
+  # Verify the PR head as HEAD^2.
   - key: selection
     use: prerequisites
     cache: false

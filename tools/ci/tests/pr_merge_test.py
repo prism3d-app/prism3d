@@ -210,7 +210,8 @@ class PullRequestMerge(unittest.TestCase):
     def test_rwx_checks_the_requested_merge_and_exports_only_selected_lanes(self) -> None:
         workflow = load(".rwx/benchmark.yml")
         self.assertEqual(set(workflow["on"]), {"cli", "github"})
-        self.assertEqual(set(workflow["on"]["github"]), {"pull_request", "push"})
+        self.assertEqual(set(workflow["on"]["github"]), {"pull_request"})
+        self.assertEqual(load(".github/workflows/main-coverage.yml")["on"]["push"]["branches"], ["main"])
         tasks = {task["key"]: task for task in workflow["tasks"]}
         self.assertIs(tasks["selection"]["cache"], False)
         self.git("switch", "-qc", "pilot", self.base)

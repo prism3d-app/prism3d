@@ -619,6 +619,9 @@ in GitHub Actions logs and artifacts; Actions does not send them to Captain.
 
 ### Ten-minute PR target
 
+Ten minutes is a performance goal, not a requirement for switching providers. Do not
+keep both providers running to collect timings or wait for warm caches.
+
 Measure from the PR run's `created_at` through the **last required check** on that tested merge,
 including queues, assembly, **CI passed** and **Visual review published**. Include any delay
 before visual publication while the CI workflow finishes its advisory upload. Compare first attempts separately for
@@ -638,20 +641,21 @@ gh api "repos/prism3d-app/prism3d/actions/runs/$RUN_ID/jobs?per_page=100" \
 
 ### Provider cutover
 
-1. Keep **RWX: Prism3D** required while the migration PR runs both providers. Verify **CI passed**
-   passes on the migration PR, including the Actions coverage verdict and required job set.
-2. Land through a pull request. Verify **Publish Main coverage** produces an artifact from Actions
-   on the landed SHA. On a current PR verify **CI passed**, **Visual review published**, and, for
-   an eligible change, Codecov publication. Validate the same check sources on an approved fork PR.
-3. In the [Protect main ruleset](https://github.com/prism3d-app/prism3d/settings/rules/28871781),
+1. Verify **CI passed** on the migration PR, including the Actions coverage verdict and
+   required job set. Land through the PR with the existing required checks. This switches
+   Main coverage and visual publication to Actions and removes the RWX `main` push trigger.
+2. In the [Protect main ruleset](https://github.com/prism3d-app/prism3d/settings/rules/28871781),
    replace **RWX: Prism3D** (RWX Integration) with **CI passed** (GitHub Actions) in one save.
-   Keep attribution, Semgrep and **Visual review published** required. Refresh open PRs whose
-   current merges do not have the Actions check yet.
-4. Disable the Prism3D PR and push triggers in RWX or disconnect this repository from RWX, then
-   cancel outstanding runs that are no longer needed. Check that a new PR update and a push to
-   `main` no longer start RWX compute. Only then retire `.rwx/benchmark.yml`, its legacy runner
-   code and the environment's `RWX_ACCESS_TOKEN`. Keep the `main-coverage` environment for visual
-   review's model identity. Do not disable RWX while its check is required.
+   Keep attribution, Semgrep and **Visual review published** required. Confirm the saved rules
+   before disabling RWX.
+3. Immediately disable the remaining PR trigger in RWX or disconnect this repository, then
+   cancel outstanding runs that are no longer needed. Refresh open PRs whose current merges
+   do not have the Actions check yet. Old branches may still contain RWX triggers.
+4. Verify **Publish Main coverage** produces an artifact on the landed SHA. Check **CI passed**,
+   **Visual review published** and eligible Codecov uploads on a current PR and an approved fork.
+   Confirm that PR updates and `main` pushes no longer start RWX compute. Retire `.rwx/benchmark.yml`,
+   its legacy runner code and the environment's `RWX_ACCESS_TOKEN` separately. Keep the
+   `main-coverage` environment for visual review's model identity.
 
 ### Fork pull requests
 
