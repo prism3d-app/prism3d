@@ -182,12 +182,14 @@ export function fixture({
   path = "/workspace/library/projects/bracket",
   routes = {},
   ingressPath = "",
+  installed = true,
 }: {
   record?: Project;
   files?: ProjectHistory;
   path?: string;
   routes?: Routes;
   ingressPath?: string;
+  installed?: NonNullable<Parameters<typeof projectsFixture>[1]>["installed"];
 } = {}) {
   const api = projectsFixture(
     {
@@ -195,7 +197,7 @@ export function fixture({
       [`GET ${ingressPath}${detail}/files`]: { body: files },
       ...routes,
     },
-    { path, ingressPath },
+    { path, ingressPath, installed },
   );
   const root = api.mount("projects-project-detail", element, { projectId: record.id });
   return { ...api, root, ui: within(root) };

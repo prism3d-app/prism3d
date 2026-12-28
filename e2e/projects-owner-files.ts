@@ -1,6 +1,6 @@
 import { buffer } from "node:stream/consumers";
 import { expect, type Page } from "@playwright/test";
-import { strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
+import { strFromU8, strToU8, type Unzipped, unzipSync, zipSync } from "fflate";
 
 export const cover = Buffer.from(
   "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000d49444154789c63d09d16ff1f0004380222fe06365c0000000049454e44ae426082",
@@ -37,9 +37,12 @@ export const parts = {
   "Auxiliaries/Model Pictures/cover.png": new Uint8Array(cover),
 };
 
-export function clipFile(name: string) {
-  // Same parts, distinct ZIP metadata that a rebuild cannot recover.
-  return { name, mimeType: "model/3mf", buffer: Buffer.from(zipSync(parts, { comment: name })) };
+export function clipFile(name: string, width = 10) {
+  const model = "3D/3dmodel.model";
+  const mesh = strFromU8(parts[model]).replace('x="10"', `x="${width}"`);
+  // The ZIP comment distinguishes the original even when the parts match a rebuild.
+  const buffer = Buffer.from(zipSync({ ...parts, [model]: strToU8(mesh) }, { comment: name }));
+  return { name, mimeType: "model/3mf", buffer };
 }
 
 export const listing = "https://www.printables.com/model/987-fixture-wall-hook";

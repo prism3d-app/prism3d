@@ -167,6 +167,65 @@ test("an unavailable revision stays named and cannot be downloaded, but can be r
   await waitFor(() => expect(chooser.isConnected).toBe(true));
 });
 
+test("an inaccessible linked revision leaves a link back to the same Library revision", async () => {
+  const resolver = document.createElement("div");
+  const reads: string[] = [];
+  runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    placeElement: async (_, tag) => {
+      expect(tag).toBe("projects-open-revision");
+      return resolver;
+    },
+    fetch: async (url) => {
+      reads.push(url);
+      return new Response(null, { status: 403 });
+    },
+  });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
+  history.replaceState(null, "", "/workspace/slicer?project=bench&file=frame&revision=older");
+  await visit();
+  await waitFor(() => expect(resolver.isConnected).toBe(true));
+  resolver.dispatchEvent(new CustomEvent("projects-file-chosen", { detail: savedToolpath }));
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("library-access");
+  expect(reads).toEqual(["/api/projects/library/bench/revisions/older/original"]);
+  const back = screen.getByRole("link", { name: "Back to Library" });
+  expect(back.getAttribute("href")).toBe("/workspace/library/projects/bench#revision-older");
+});
+
+test("reattaching Slicer after an interrupted linked read retries the same exact selection", async () => {
+  const resolvers: HTMLElement[] = [];
+  const requests: string[] = [];
+  const first = Promise.withResolvers<void>();
+  runtime = new BrowserRuntime({
+    installed: [{ id: "projects", apiBase: "/api/projects/" }],
+    placeElement: async () => {
+      const resolver = document.createElement("div");
+      resolvers.push(resolver);
+      return resolver;
+    },
+    fetch: async (url, { signal }) => {
+      requests.push(url);
+      if (requests.length > 1) return new Response(null, { status: 403 });
+      first.resolve();
+      return new Promise((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason), { once: true }));
+    },
+  });
+  runtime.setSession({ epoch: 1, access: { role: "admin", profile: "maker", version: 1 } });
+  history.replaceState(null, "", "/workspace/slicer?project=bench&file=frame&revision=older");
+  const page = await visit();
+  await waitFor(() => expect(resolvers[0]?.isConnected).toBe(true));
+  const choose = (at: number) =>
+    resolvers[at]?.dispatchEvent(new CustomEvent("projects-file-chosen", { detail: savedToolpath }));
+  choose(0);
+  await first.promise;
+  page.remove();
+  document.body.append(page);
+  await waitFor(() => expect(resolvers[1]?.isConnected).toBe(true));
+  choose(1);
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("library-access");
+  expect(requests).toEqual(Array(2).fill("/api/projects/library/bench/revisions/older/original"));
+});
+
 test("preview transport failure retries the same original", async () => {
   const requests: string[] = [];
   await toolpathPage(

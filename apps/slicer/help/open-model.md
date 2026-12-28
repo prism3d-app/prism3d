@@ -8,6 +8,8 @@ On a computer, sign in and choose **Workspace → Slicer**. You don't need a pri
 - **From Library**: find a project, then choose a saved 3MF, STL, STEP, Prism3D CAD or text G-code (`.gcode`) revision. G-code is marked **Preview only**. The file name, project and revision are shown after it opens. If someone saves a newer revision meanwhile, Slicer still opens the one you chose. If that revision is unavailable, choose another one; Slicer won't substitute it.
 - **From this device**: pick a file on your computer. Slicer opens a copy in this browser. Nothing is uploaded, added to Library or changed on your device.
 
+From a [project's revision history](help:projects.revisions), choose **Open in Slicer** on the exact save you want. Browser **Back** returns to its row. If a different file is open in Slicer, close it before opening the selection.
+
 Opening from Library does not create a save or edit the saved file. Select **Cancel** to stop either kind of open.
 
 ## Check the plates and parts

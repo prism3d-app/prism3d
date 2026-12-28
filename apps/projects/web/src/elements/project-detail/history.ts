@@ -30,7 +30,7 @@ export interface HistoryView {
   project: Project;
   lineage: ReturnType<typeof indexLineage> | undefined;
   asset(path: string): string;
-  actions(target: RevisionTarget): unknown;
+  actions(target: RevisionTarget, fileId: string): unknown;
   digest(hash: string): unknown;
 }
 
@@ -146,7 +146,7 @@ function revisionRow(view: HistoryView, file: ProjectFile, target: RevisionTarge
     </div><div class="projects-project-detail-chips">
       <a class="link-chip" href=${fragmentHref("revision", revision.id)} aria-label=${`Link to ${label}`}>Link to revision</a>
       ${!imported ? html`<a class="projects-project-detail-chip" href=${download(view, revision.id, "original")} aria-label=${`Download ${label}`} download>Download</a>` : nothing}
-      ${view.actions({ revision, number })}
+      ${view.actions({ revision, number }, file.id)}
     </div></div>
     ${revisionOrigin(revision, label)}${lineage(revision, view.lineage)}
     ${imported ? initialDownloads(view) : nothing}

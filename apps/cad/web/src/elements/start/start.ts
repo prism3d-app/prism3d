@@ -1,3 +1,4 @@
+import { libraryEditorChoices } from "@prism3d/shared/library";
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
@@ -121,7 +122,7 @@ export class CadStart extends LitElement {
       const chooser = await this.#runtime.place("projects", "projects-choose-file");
       this.chooser = Object.assign(chooser, {
         runtime: this.#runtime,
-        choice: { extensions: ["cad"], noun: "CAD design" },
+        choice: libraryEditorChoices.cad,
       });
       this.status = undefined;
     } catch (error) {
@@ -170,7 +171,7 @@ export class CadStart extends LitElement {
   #refused({ name, saved, isDraft }: FileStatus, reason: Reason) {
     const download = saved && reason !== "missing" ? downloadHref(this.#runtime, saved) : undefined;
     return html`
-      <div class="cad-start-refused" role="alert">
+      <div class="cad-start-refused" role="alert" data-error=${reason}>
         ${this.#title(`${name} can’t be opened.`)}
         <p class="cad-start-note">${reasons[reason]}</p>
       </div>

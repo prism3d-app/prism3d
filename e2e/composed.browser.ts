@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { composedState } from "./composed-setup.config";
+import { libraryEditorScenarios } from "./library-editor-handoff";
 import { restartWorkshopOwner } from "./owner-database";
 import { joinWorkshop, suspendUser } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
@@ -137,6 +138,10 @@ admitted(
 
 admitted("the installed Slicer draws the chosen saved G-code, never the newer revision", async ({ page }, info) => {
   await previewEarlierToolpath(page, info, true);
+});
+
+admitted.describe("Library editor handoff", () => {
+  for (const { title, run } of libraryEditorScenarios) admitted(title, ({ page }) => run(page));
 });
 
 admitted(

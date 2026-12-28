@@ -1,30 +1,24 @@
 import { randomUUID } from "node:crypto";
 import { expect, type Page, type Route, type TestInfo } from "@playwright/test";
-import { strFromU8, strToU8, zipSync } from "fflate";
 import type { ViewportView } from "../shared/web/src/viewport/surface";
-import { clipMesh, importClip, originalLink, parts, saveMesh } from "./projects-owner-files";
+import { clipFile, clipMesh, importClip, originalLink, saveMesh } from "./projects-owner-files";
 import { canCheckPixels } from "./viewport-support";
 
-function wideModel() {
-  const path = "3D/3dmodel.model";
-  const xml = strFromU8(parts[path]).replace('x="10"', 'x="60"');
-  return {
-    name: "wide.3mf",
-    mimeType: "model/3mf",
-    buffer: Buffer.from(zipSync({ ...parts, [path]: strToU8(xml) })),
-  };
-}
-
-async function expectChosenPixels(page: Page, browserName: string, info: TestInfo) {
+export async function expectClipWidth(page: Page, width: number) {
   const view = page.locator("slicer-page viewport-view");
-  const canvas = view.locator("canvas");
-  await expect(canvas).toBeVisible();
-  // The later revision is 60 mm wide. The selected earlier mesh is still 10 mm wide.
+  await expect(view.locator("canvas")).toBeVisible();
   await expect
     .poll(() =>
       view.evaluate((element: ViewportView) => element.bodies.find(({ id }) => id === "3mf:0:0")?.geometry.points[3]),
     )
-    .toBe(10);
+    .toBe(width);
+  return view;
+}
+
+async function expectChosenPixels(page: Page, browserName: string, info: TestInfo) {
+  // The later revision is 60 mm wide. The selected earlier mesh is still 10 mm wide.
+  const view = await expectClipWidth(page, 10);
+  const canvas = view.locator("canvas");
   if (!(await canCheckPixels(view, browserName, info))) return;
   const showSolid = (visible: boolean) =>
     view.evaluate(async (element: ViewportView, visible) => {
@@ -77,7 +71,7 @@ export async function openEarlierFromLibrary(
     await expect(page.getByRole("progressbar", { name: "Opening narrow.3mf" })).toBeVisible();
     const saved = await page.request.post(`/api/projects/library/${original.project}/files`, {
       headers: { "X-Prism3D-Upload": "1" },
-      multipart: { save_id: randomUUID(), parent_revision_id: original.revision, file: wideModel() },
+      multipart: { save_id: randomUUID(), parent_revision_id: original.revision, file: clipFile("wide.3mf", 60) },
     });
     expect(saved.status()).toBe(201);
     expect(await saved.json()).not.toMatchObject({ revision_id: original.revision });

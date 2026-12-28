@@ -10,15 +10,8 @@ import { OriginalDigest } from "./digest";
 import { FileMetadata } from "./file-metadata";
 import { FragmentFocus } from "./fragment-focus";
 import { type Fragment, fragmentAvailable, projectFragment } from "./fragments";
-import {
-  fileHistory,
-  type HistoryView,
-  importedFile,
-  indexLineage,
-  type RevisionTarget,
-  revisionLabel,
-} from "./history";
-import { formatOf } from "./preview/format";
+import { fileHistory, type HistoryView, importedFile, indexLineage } from "./history";
+import { RevisionActions } from "./revision-actions";
 import { Snapshots } from "./snapshots";
 import { attachLink, banner, denied, detailId, readFeedback } from "./ui";
 import type { DetailVisit } from "./visit";
@@ -29,6 +22,7 @@ export class DetailFiles {
   private readonly focus: FragmentFocus;
   private readonly snapshots: Snapshots;
   private readonly intake: FileActions;
+  private readonly actions: RevisionActions;
   private readonly browser: FileBrowser;
   private readonly title = detailId("files");
   private readonly unavailable = detailId("missing");
@@ -46,6 +40,7 @@ export class DetailFiles {
     this.digest = new OriginalDigest(host, () => visit.generation);
     this.snapshots = new Snapshots(host);
     this.intake = new FileActions(host);
+    this.actions = new RevisionActions(host, dialogs, this.intake, this.metadata);
     this.browser = new FileBrowser(host, () => {
       this.focusHistory = true;
     });
@@ -174,7 +169,7 @@ export class DetailFiles {
       project,
       lineage: history?.models ? indexLineage(history) : undefined,
       asset: context.asset,
-      actions: (target) => this.actions(context, target, history?.models !== undefined),
+      actions: (target, fileId) => this.actions.render(context, target, fileId, history?.models !== undefined),
       digest: (hash) => this.digest.render(hash),
     };
     const hasImport = files.some((file) => file.revisions[0]?.id === project.revision_id);
@@ -216,35 +211,4 @@ export class DetailFiles {
     return html`<button type="button" class="projects-project-detail-chip" aria-haspopup="dialog"
       aria-label=${model ? `Rename ${model.name}` : nothing} @click=${(event: Event) => this.dialogs.name(event, model)}>${model ? "Rename" : "New model"}</button>`;
   }
-
-  private actions(context: DetailContext, target: RevisionTarget, lineage: boolean) {
-    const { project } = context;
-    const { revision } = target;
-    const label = revisionLabel(target);
-    const open = (kind: "preview" | "trace" | "inputs", event: Event) =>
-      this.dialogs.action(kind, target, event, context);
-    return html`
-      ${
-        formatOf(revision.file_name)
-          ? dialogButton("Preview", `Preview ${label}`, (event) => open("preview", event))
-          : html`<span class="projects-project-detail-meta">Preview not supported</span>`
-      }
-      ${lineage ? dialogButton("Trace", `Trace ${label}`, (event) => open("trace", event)) : nothing}
-      ${
-        lineage && project.can_move && revision.derivation === null
-          ? dialogButton("Record inputs", `Record inputs for ${label}`, (event) => open("inputs", event))
-          : nothing
-      }
-      ${this.writes(project, target)}`;
-  }
-
-  private writes(project: Project, target: RevisionTarget) {
-    if (!project.can_move) return nothing;
-    return html`${this.intake.action(project, target)}${this.intake.forkAction(project, target)}
-      ${typeof target.revision.pinned === "boolean" ? this.metadata.pin(project, target) : nothing}`;
-  }
-}
-
-function dialogButton(text: string, label: string, open: (event: Event) => void) {
-  return html`<button type="button" class="projects-project-detail-chip" aria-haspopup="dialog" aria-label=${label} @click=${open}>${text}</button>`;
 }
