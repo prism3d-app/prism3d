@@ -1,5 +1,4 @@
-//! Each signed-in person sees and manages only their own Prusa connections.
-//! Ownership comes from the session, never a caller-supplied profile ID.
+//! Prusa connections belong to the signed-in profile, never a caller-supplied ID.
 
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Query, State, rejection::QueryRejection};
 use axum::http::{HeaderValue, Method, StatusCode, header, request::Parts};
@@ -24,9 +23,9 @@ mod local;
 mod photo;
 mod poll;
 
-pub(crate) fn routes(state: &AppState) -> Router<AppState> {
+pub(crate) fn routes(state: &AppState, host: prism3d_host::Host) -> Router<AppState> {
     let base = "/api/connected-accounts/prusa";
-    Router::new()
+    let routes = Router::new()
         .route(base, get(status))
         .route(&format!("{base}/connect"), post(connect))
         .route(&format!("{base}/callback"), get(callback))
@@ -42,8 +41,9 @@ pub(crate) fn routes(state: &AppState) -> Router<AppState> {
             "/api/printers/prusa-connect/add-local",
             post(local::add).layer(DefaultBodyLimit::max(8192)),
         )
-        .merge(buddy::routes(state))
-        .layer(middleware::map_response(private))
+        .merge(buddy::routes(state));
+    // Apply the callback's referrer policy even when Host refuses the session.
+    prism3d_host::admission::private_routes(host, routes).layer(middleware::map_response(private))
 }
 
 async fn private(mut response: Response) -> Response {

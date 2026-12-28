@@ -84,7 +84,7 @@ test("a new session starts from its own page, not the old viewer's selection", a
   await view.choose("View archive");
   await view.waitForState("verified");
   replaced = true;
-  view.runtime.setSession({ epoch: 2, access: { role: "guest" } });
+  view.runtime.setSession({ epoch: 2, access: { role: "user", profile: "reader", version: 1, printer_ids: [] } });
   await view.waitForState("loading");
   expect(reads).toEqual(["/api/printers/prints?limit=25"]);
   expect(view.screen.queryByRole("region", { name: "Recorded print" })).toBeNull();

@@ -45,14 +45,14 @@ async function sensorStats(page: Page) {
 
 async function observe(
   page: Page,
-  member: Session,
+  user: Session,
   path: string,
   action: "heat" | "standby" | "power-missing",
   expected: object[] = [{ status: action === "heat" ? "active" : "review" }],
 ) {
   // Wake a fresh HA snapshot on each poll. Startup may take the host's
   // five-second idle check, and confirmation requires *two* fresh samples.
-  const sessions = async () => (await (await member.api(path, 200)).json()).sessions;
+  const sessions = async () => (await (await user.api(path, 200)).json()).sessions;
   await expect
     .poll(
       async () => {
@@ -66,10 +66,10 @@ async function observe(
   return run;
 }
 
-async function unassignedRun(page: Page, member: Session, path: string) {
-  const active = await observe(page, member, path, "heat");
+async function unassignedRun(page: Page, user: Session, path: string) {
+  const active = await observe(page, user, path, "heat");
   expect(active).toMatchObject({ peak_watts: 241, ended_at: null, spools: [] });
-  const review = await observe(page, member, path, "standby");
+  const review = await observe(page, user, path, "standby");
   expect(review).toMatchObject({
     id: active.id,
     reason: "unassigned",
@@ -85,10 +85,10 @@ async function unassignedRun(page: Page, member: Session, path: string) {
   return review;
 }
 
-async function interruptedRun(page: Page, member: Session, place: string) {
+async function interruptedRun(page: Page, user: Session, place: string) {
   const path = `${automatic}/${place}`;
-  const active = await observe(page, member, path, "heat");
-  const review = await observe(page, member, path, "power-missing");
+  const active = await observe(page, user, path, "heat");
+  const review = await observe(page, user, path, "power-missing");
   expect(review).toMatchObject({
     id: active.id,
     reason: "interrupted",
@@ -97,7 +97,7 @@ async function interruptedRun(page: Page, member: Session, place: string) {
     detected_end: null,
     energy_kwh: null,
   });
-  await page.goto(`${member.prefix}/filament/places/${place}`);
+  await page.goto(`${user.prefix}/filament/places/${place}`);
   const opener = page.getByRole("button", { name: "Review", exact: true });
   await opener.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Review drying session" });
@@ -117,7 +117,7 @@ async function interruptedRun(page: Page, member: Session, place: string) {
       { timeout: 8_000, intervals: [500] },
     )
     .toBeGreaterThanOrEqual(3);
-  expect((await (await member.api(path, 200)).json()).sessions).toMatchObject([review]);
+  expect((await (await user.api(path, 200)).json()).sessions).toMatchObject([review]);
 }
 
 async function openParticipantPicker(page: Page, prefix: string) {
@@ -156,8 +156,8 @@ async function openParticipantPicker(page: Page, prefix: string) {
   return { dialog, picker };
 }
 
-async function addParticipant(page: Page, member: Session, code: string) {
-  const { dialog, picker } = await openParticipantPicker(page, member.prefix);
+async function addParticipant(page: Page, user: Session, code: string) {
+  const { dialog, picker } = await openParticipantPicker(page, user.prefix);
   await picker.getByRole("searchbox", { name: "Find a spool" }).fill(code);
   await picker.getByRole("button", { name: code }).press("Enter");
   const interval = page.getByRole("dialog", { name: code });
@@ -169,14 +169,14 @@ async function addParticipant(page: Page, member: Session, code: string) {
   await expect(dialog).toBeHidden();
 }
 
-async function assignRun(page: Page, member: Session, place: string) {
+async function assignRun(page: Page, user: Session, place: string) {
   const path = `${automatic}/${place}`;
-  const code = await addSpool(member, "Cobalt");
+  const code = await addSpool(user, "Cobalt");
   const spool = `/api/filament/spools/${code}`;
-  const { id, revision, started_at, ended_at } = await unassignedRun(page, member, path);
-  await page.goto(`${member.prefix}/filament/places/${place}`);
-  await addParticipant(page, member, code);
-  const { sessions } = await (await member.api(path, 200)).json();
+  const { id, revision, started_at, ended_at } = await unassignedRun(page, user, path);
+  await page.goto(`${user.prefix}/filament/places/${place}`);
+  await addParticipant(page, user, code);
+  const { sessions } = await (await user.api(path, 200)).json();
   expect(sessions).toMatchObject([
     {
       id,
@@ -188,7 +188,7 @@ async function assignRun(page: Page, member: Session, place: string) {
     },
   ]);
   expect(sessions[0].revision).not.toBe(revision);
-  const history = async () => (await (await member.api(spool, 200)).json()).drying;
+  const history = async () => (await (await user.api(spool, 200)).json()).drying;
   expect(await history()).toMatchObject([
     {
       place: { code: place },
@@ -200,7 +200,7 @@ async function assignRun(page: Page, member: Session, place: string) {
       from_ams: false,
     },
   ]);
-  await page.goto(`${member.prefix}/filament/spools/${code}`);
+  await page.goto(`${user.prefix}/filament/spools/${code}`);
   const drying = page.getByRole("region", { name: "Drying" });
   await expect(drying.getByText(/Detected automatically/)).toBeVisible();
   await noOverflow(page);
@@ -214,23 +214,23 @@ async function assignRun(page: Page, member: Session, place: string) {
   expect(await history()).toEqual([]);
 }
 
-const dryerTest = test.extend<{ dryer: { phone: Page; member: Session; place: string } }>({
+const dryerTest = test.extend<{ dryer: { phone: Page; user: Session; place: string } }>({
   dryer: async ({ page, browser, baseURL }, use) => {
     const admin = await session(page.request, "admin");
     const phone = await browser.newPage({
       ...(baseURL === undefined ? {} : { baseURL }),
       viewport: { width: 390, height: 844 },
     });
-    const member = await session(phone.request, "member");
+    const user = await session(phone.request, "user");
     const checkAdmin = await guardIngress(page, admin);
-    const checkMember = await guardIngress(phone, member);
+    const checkUser = await guardIngress(phone, user);
     try {
       await withDryer(page, admin, async ({ place }) => {
         const path = `${automatic}/${place}`;
         try {
           await configureDetection(page, place, admin.prefix);
           await page.goto("about:blank");
-          await use({ phone, member, place });
+          await use({ phone, user, place });
           expect(await sensorStats(page)).toMatchObject({ serviceCalls: 0 });
         } finally {
           await sensors(page, "reset");
@@ -241,30 +241,30 @@ const dryerTest = test.extend<{ dryer: { phone: Page; member: Session; place: st
         }
       });
       await checkAdmin();
-      await checkMember();
+      await checkUser();
     } finally {
       await phone.close();
     }
   },
 });
 
-dryerTest("the App detects drying without an open page and a Member can review it on a phone", async ({ dryer }) => {
-  const { phone, member, place } = dryer;
-  await test.step("assign an empty run and check its spool history", () => assignRun(phone, member, place));
-  await test.step("a lost reading is not standby", () => interruptedRun(phone, member, place));
+dryerTest("the App detects drying without an open page and a User can review it on a phone", async ({ dryer }) => {
+  const { phone, user, place } = dryer;
+  await test.step("assign an empty run and check its spool history", () => assignRun(phone, user, place));
+  await test.step("a lost reading is not standby", () => interruptedRun(phone, user, place));
 });
 
 dryerTest("assisted drying uses the same plan when power confirms a finish or goes missing", async ({ dryer }) => {
-  const { phone, member, place } = dryer;
+  const { phone, user, place } = dryer;
   const path = `${automatic}/${place}`;
-  const code = await addSpool(member, "Honey");
-  const history = async () => (await (await member.api(`/api/filament/spools/${code}`, 200)).json()).drying;
-  await phone.goto(`${member.prefix}/filament/places/${place}`);
+  const code = await addSpool(user, "Honey");
+  const history = async () => (await (await user.api(`/api/filament/spools/${code}`, 200)).json()).drying;
+  await phone.goto(`${user.prefix}/filament/places/${place}`);
   const id = await planSession(phone, place, code);
   const dialog = await viewSession(phone);
-  await observe(phone, member, path, "heat", [{ id, ...targets, watts: 241, peak_temperature_celsius: 46 }]);
+  await observe(phone, user, path, "heat", [{ id, ...targets, watts: 241, peak_temperature_celsius: 46 }]);
   await expect(dialog).toContainText("46 °C");
-  const saved = await observe(phone, member, path, "standby", [{ id, status: "recorded", ...targets }]);
+  const saved = await observe(phone, user, path, "standby", [{ id, status: "recorded", ...targets }]);
   await expect(dialog).toContainText("Power stayed at standby");
   await expect(dialog.getByRole("button", { name: "Finish session" })).toHaveCount(0);
   await dialog.getByRole("button", { name: "Close" }).press("Enter");
@@ -277,12 +277,12 @@ dryerTest("assisted drying uses the same plan when power confirms a finish or go
       temperature_celsius: null,
     },
   ]);
-  await member.api(`${path}/${id}?revision=${saved.revision}`, 204, { method: "DELETE" });
+  await user.api(`${path}/${id}?revision=${saved.revision}`, 204, { method: "DELETE" });
 
-  const detected = await observe(phone, member, path, "heat");
+  const detected = await observe(phone, user, path, "heat");
   await planSession(phone, place, code, detected.id);
   await viewSession(phone);
-  await observe(phone, member, path, "power-missing", [{ id: detected.id, status: "active", power_interrupted: true }]);
+  await observe(phone, user, path, "power-missing", [{ id: detected.id, status: "active", power_interrupted: true }]);
   await expect(dialog).toContainText("The timer continues");
   await finishSession(phone, place, detected.id);
   expect(await history()).toMatchObject([{ automatic_session_id: detected.id, ...targets, detected_finish: false }]);
@@ -319,46 +319,46 @@ test("App sensor loss and recovery never interrupt ingress identity or stock", a
     ...(baseURL === undefined ? {} : { baseURL }),
     viewport: { width: 390, height: 844 },
   });
-  const member = await session(phone.request, "member");
+  const user = await session(phone.request, "user");
   const checkAdmin = await guardIngress(page, admin);
-  const checkMember = await guardIngress(phone, member);
+  const checkUser = await guardIngress(phone, user);
   try {
     await admin.api(connection, 404);
     await sensorStatus(page, admin, "connected");
     await withDryer(page, admin, async (binding) => {
-      await sensorStatus(phone, member, "connected");
+      await sensorStatus(phone, user, "connected");
       await expect(assistant(phone).getByRole("button", { name: /sensor|Dryer probe/ })).toHaveCount(0);
-      await monitorDryer(phone, binding, "member", member.prefix);
+      await monitorDryer(phone, binding, "user", user.prefix);
       try {
         await sensors(page, "missing");
-        await dryerReadings(phone, member.prefix, "Unavailable");
-        await sensorStatus(phone, member, "connected");
+        await dryerReadings(phone, user.prefix, "Unavailable");
+        await sensorStatus(phone, user, "connected");
         await sensors(page, "recover");
-        await dryerReadings(phone, member.prefix, "37% RH");
+        await dryerReadings(phone, user.prefix, "37% RH");
 
         await sensors(page, "disconnect");
-        await sensorStatus(phone, member, "disconnected");
-        expect(await (await member.api(permissions, 200)).json()).toMatchObject({
-          role: "member",
-          profile: member.profile,
+        await sensorStatus(phone, user, "disconnected");
+        expect(await (await user.api(permissions, 200)).json()).toMatchObject({
+          role: "user",
+          profile: user.profile,
         });
-        await phone.goto(`${member.prefix}/filament/places/${binding.place}`);
+        await phone.goto(`${user.prefix}/filament/places/${binding.place}`);
         await expect(phone.getByRole("button", { name: "Record drying" })).toBeVisible();
         await expect(phone.getByRole("list", { name: "External climate" }).getByText("Unavailable")).toHaveCount(4);
       } finally {
         await sensors(page, "reset");
       }
-      await sensorStatus(phone, member, "connected");
-      await dryerReadings(phone, member.prefix, "41% RH");
+      await sensorStatus(phone, user, "connected");
+      await dryerReadings(phone, user.prefix, "41% RH");
     });
     await checkAdmin();
-    await checkMember();
+    await checkUser();
   } finally {
     await phone.close();
   }
 });
 
-async function appSettings(page: Page, user: Session, role: "admin" | "member") {
+async function appSettings(page: Page, user: Session, role: "admin" | "user") {
   await page.getByRole("link", { name: "Settings", exact: true }).press("Enter");
   await expect(page).toHaveURL(`${user.prefix}/settings`);
   await expect(page.getByText(/Home Assistant manages sign-in/)).toBeVisible();
@@ -440,7 +440,8 @@ test("the App opens inventory, catalog and Admin settings without a local accoun
     "/login",
     "/api/people",
     "/api/sign-in",
-    "/api/sign-in-policy",
+    "/api/filament/v1/spools",
+    "/spoolman/api/v1/spool",
     "/api/settings/release-updates",
     "/api/filament/tailscale",
     "/api/filament/trusted-proxies",
@@ -451,13 +452,13 @@ test("the App opens inventory, catalog and Admin settings without a local accoun
   await check();
 });
 
-test("a Member can maintain inventory from a phone, not administer integrations", async ({ page, request }) => {
+test("a User can maintain inventory from a phone, not administer integrations", async ({ page, request }) => {
   const admin = await session(request, "admin");
-  const member = await session(page.request, "member");
-  expect(member.profile).not.toBe(admin.profile);
-  const check = await guardIngress(page, member);
+  const user = await session(page.request, "user");
+  expect(user.profile).not.toBe(admin.profile);
+  const check = await guardIngress(page, user);
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto(`${member.prefix}/filament/places`);
+  await page.goto(`${user.prefix}/filament/places`);
   await page.getByRole("button", { name: "+ Place", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "Add a place" });
   const name = "Ingress shelf";
@@ -468,14 +469,14 @@ test("a Member can maintain inventory from a phone, not administer integrations"
   const inventory = await (await admin.api(places, 200)).json();
   const shelf = inventory.places.find((place: { name: string }) => place.name === name);
   expect(shelf).toMatchObject({ kind: "shelf", code: expect.any(String) });
-  await page.goto(`${member.prefix}/filament/places/${shelf.code}`);
+  await page.goto(`${user.prefix}/filament/places/${shelf.code}`);
   await expect(page.getByRole("heading", { name, level: 1 })).toBeVisible();
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.press("Enter");
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
   await menu.press("Enter");
-  await appSettings(page, member, "member");
+  await appSettings(page, user, "user");
   await expect(page.getByRole("heading", { name: /^(Filament API clients|Spoolman-compatible API)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /^(Register a client|Add an address)$/ })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
@@ -487,25 +488,25 @@ test("a Member can maintain inventory from a phone, not administer integrations"
     "X-Prism3D-Profile": admin.profile,
     "X-Prism3D-Role": "admin",
   };
-  const access = await member.api(permissions, 200, { headers });
-  expect(await access.json()).toMatchObject({ role: "member", profile: member.profile });
-  await member.api(clients, 403, { headers });
-  await member.api(addresses, 403, { headers });
-  await member.api("/api/storage/admin", 403, { headers });
+  const access = await user.api(permissions, 200, { headers });
+  expect(await access.json()).toMatchObject({ role: "user", profile: user.profile });
+  await user.api(clients, 403, { headers });
+  await user.api(addresses, 403, { headers });
+  await user.api("/api/storage/admin", 403, { headers });
   await page.getByRole("link", { name: "Storage", exact: true }).click();
   const notice = page.locator("#storage").getByRole("status");
-  await expect(notice).toHaveAttribute("data-state", "member");
+  await expect(notice).toHaveAttribute("data-state", "user");
   await expect(notice).toBeVisible();
   await expect(page.getByRole("button", { name: "Check all" })).toHaveCount(0);
   const data = { name: "Not permitted", network: "192.0.2.77" };
-  await member.api(addresses, 403, { headers, method: "POST", data });
+  await user.api(addresses, 403, { headers, method: "POST", data });
   const allowed = await (await admin.api(addresses, 200)).json();
   expect(allowed.addresses).not.toContainEqual(expect.objectContaining({ name: data.name }));
   await check();
 });
 
-async function addSpool(member: Session, color: string): Promise<string> {
-  const created = await member.api("/api/filament/spools", 201, {
+async function addSpool(user: Session, color: string): Promise<string> {
+  const created = await user.api("/api/filament/spools", 201, {
     method: "POST",
     data: {
       custom: {
@@ -521,37 +522,37 @@ async function addSpool(member: Session, color: string): Promise<string> {
 }
 
 test("manual stock, scanned returns and vendor invoices need no AI", async ({ page }) => {
-  const member = await session(page.request, "member");
-  const check = await guardIngress(page, member);
-  const code = await addSpool(member, "Moss");
-  await page.goto(`${member.prefix}/filament/s/${code}`);
-  await expect(page).toHaveURL(`${member.prefix}/filament/spools/${code}`);
+  const user = await session(page.request, "user");
+  const check = await guardIngress(page, user);
+  const code = await addSpool(user, "Moss");
+  await page.goto(`${user.prefix}/filament/s/${code}`);
+  await expect(page).toHaveURL(`${user.prefix}/filament/spools/${code}`);
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Main" });
   const same = samePage(page);
   await (await groupLink(nav, "Filament", "Places")).click();
-  await expect(page).toHaveURL(`${member.prefix}/filament/places`);
+  await expect(page).toHaveURL(`${user.prefix}/filament/places`);
   await (await groupLink(nav, "Filament", "My spools")).click();
-  await expect(page).toHaveURL(`${member.prefix}/filament/spools/${code}`);
+  await expect(page).toHaveURL(`${user.prefix}/filament/spools/${code}`);
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
   same();
-  await vendorInvoice(page, member.prefix);
+  await vendorInvoice(page, user.prefix);
   await check();
 });
 
 test("an ingress spool deep link loads the standalone publication and frame under its prefix", async ({ page }) => {
-  const member = await session(page.request, "member");
-  const check = await guardIngress(page, member);
-  const code = await addSpool(member, "Ochre");
+  const user = await session(page.request, "user");
+  const check = await guardIngress(page, user);
+  const code = await addSpool(user, "Ochre");
   const spoolScript = page.waitForResponse((response) =>
     new URL(response.url()).pathname.endsWith("/elements/filament-spool.js"),
   );
-  await page.goto(`${member.prefix}/filament/spools/${code}`);
+  await page.goto(`${user.prefix}/filament/spools/${code}`);
   const reading = remainingWeight(page.getByRole("region", { name: "Weight", exact: true }));
   await expect(reading).toHaveAttribute("value", "1000");
-  const path = `${member.prefix}/filament/assets/apps/filament/elements/filament-spool.js`;
+  const path = `${user.prefix}/filament/assets/apps/filament/elements/filament-spool.js`;
   expect(await publishedUrl(page, "@prism3d/filament/spool")).toBe(path);
   const response = await spoolScript;
   expect(new URL(response.url()).pathname).toBe(path);
@@ -564,16 +565,16 @@ test("an ingress spool deep link loads the standalone publication and frame unde
   ]);
   const nav = page.getByRole("navigation", { name: "Main" });
   const inventory = nav.getByRole("link", { name: "My spools", exact: true });
-  await expect(inventory).toHaveAttribute("href", `${member.prefix}/filament/spools`);
+  await expect(inventory).toHaveAttribute("href", `${user.prefix}/filament/spools`);
   await expect(inventory).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("link")).toHaveCount(3);
   await check();
 });
 
 test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", async ({ page }) => {
-  const member = await session(page.request, "member");
-  const check = await guardIngress(page, member);
-  const article = `${member.prefix}/help/filament/find-spool`;
+  const user = await session(page.request, "user");
+  const check = await guardIngress(page, user);
+  const article = `${user.prefix}/help/filament/find-spool`;
   const bookmark = `${article}#search-your-inventory`;
   await page.goto(bookmark);
   const main = page.getByRole("main");
@@ -582,16 +583,16 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   await expect(contents.getByRole("link", { name: "Find a spool" })).toHaveAttribute("href", article);
   const help = page.getByRole("complementary").getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("aria-current", "page");
-  await expect(help).toHaveAttribute("href", `${member.prefix}/help`);
+  await expect(help).toHaveAttribute("href", `${user.prefix}/help`);
   const same = samePage(page);
   const nav = page.getByRole("navigation", { name: "Main" });
   await (await groupLink(nav, "Filament", "My spools")).click();
-  await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
+  await expect(page).toHaveURL(`${user.prefix}/filament/spools`);
   await help.click();
   await expect(page).toHaveURL(bookmark);
   await expect(main.getByRole("article")).toBeVisible();
   await help.click();
-  await expect(page).toHaveURL(`${member.prefix}/help`);
+  await expect(page).toHaveURL(`${user.prefix}/help`);
   await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
   const groups = ["General", "Filament", "Automations", "Settings"];
   for (const name of groups) {
@@ -600,10 +601,10 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   await expect(main.getByRole("region")).toHaveCount(groups.length);
   await expect(main.getByRole("region", { name: "Automations" }).getByRole("link")).toHaveAttribute(
     "href",
-    `${member.prefix}/help/automations/automations`,
+    `${user.prefix}/help/automations/automations`,
   );
   await (await groupLink(nav, "Filament", "My spools")).click();
-  await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
+  await expect(page).toHaveURL(`${user.prefix}/filament/spools`);
   await page.goBack();
   await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
   same();
@@ -626,6 +627,33 @@ test("a tab cannot save its draft under a switched Home Assistant session", asyn
   );
 });
 
+test("a verified Supervisor session cannot use cached access when Core is unavailable", async ({ page }) => {
+  const user = await session(page.request, "user");
+  const check = await guardIngress(page, user);
+  const data = { kind: "dryer", name: "Unverified dryer" };
+  await user.api(places, 200);
+  try {
+    expect((await page.request.post("/fixture/core/offline")).status()).toBe(204);
+    await user.api(permissions, 503);
+    const denied = await page.goto(`${user.prefix}/filament/spools`);
+    expect(denied?.status()).toBe(503);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.locator("script, prism3d-frame, a")).toHaveCount(0);
+    await user.api("/filament/assets/apps/filament/help/index.json", 503);
+    await user.api(places, 503);
+    await user.api(places, 503, { method: "POST", data });
+  } finally {
+    expect((await page.request.post("/fixture/core/online")).status()).toBe(204);
+  }
+  const recovered = await user.api(permissions, 200);
+  expect(await recovered.json()).toMatchObject({ role: "user", profile: user.profile });
+  const inventory = await (await user.api(places, 200)).json();
+  expect(inventory.places).not.toContainEqual(expect.objectContaining({ name: data.name }));
+  await page.reload();
+  await expect(page.getByRole("link", { name: "Add a spool", exact: true })).toBeVisible();
+  await check();
+});
+
 test("stale Admin headers and disabled accounts cannot read or change state", async ({ page, request }) => {
   const admin = await session(page.request, "admin");
   const other = await session(request, "admin");
@@ -641,11 +669,12 @@ test("stale Admin headers and disabled accounts cannot read or change state", as
   await admin.api(path, 403, remove);
   await admin.change("refresh");
   const current = await admin.api(permissions, 200);
-  expect(await current.json()).toMatchObject({ role: "member", profile: admin.profile });
+  expect(await current.json()).toMatchObject({ role: "user", profile: admin.profile });
   await admin.api(places, 200);
   await admin.api(path, 403, remove);
   await admin.change("disable");
   await admin.api(permissions, 403);
+  await admin.api("/filament/assets/apps/filament/help/index.json", 403);
   await admin.api(places, 403);
   await admin.api(places, 403, { method: "POST", data: { kind: "dryer", name: "Disabled" } });
   const inventory = await (await other.api(places, 200)).json();
@@ -656,20 +685,20 @@ test("stale Admin headers and disabled accounts cannot read or change state", as
 });
 
 test("expired ingress clears an open Settings page and never falls back to login", async ({ page }) => {
-  const member = await session(page.request, "member");
-  const check = await guardIngress(page, member);
-  await page.goto(member.prefix + settings);
+  const user = await session(page.request, "user");
+  const check = await guardIngress(page, user);
+  await page.goto(user.prefix + settings);
   const invoice = page.getByRole("region", { name: "Invoice reading" });
   await expect(invoice).toBeVisible();
-  await member.change("expire");
+  await user.change("expire");
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect(page.getByRole("alert")).toContainText("Filament can't tell who you are");
   await expect(invoice).toBeHidden();
   await expect(page.getByRole("link", { name: "Sign in" })).toHaveCount(0);
-  await expect(page).toHaveURL(member.prefix + settings);
-  await member.api(permissions, 401);
-  await member.api("/filament/spools", 401);
-  await member.api("/api/ai/providers", 401);
+  await expect(page).toHaveURL(user.prefix + settings);
+  await user.api(permissions, 401);
+  await user.api("/filament/spools", 401);
+  await user.api("/api/ai/providers", 401);
   await check();
 });
 
@@ -680,9 +709,9 @@ test("only Admins manage the local reader; same-name users have separate invoice
 }) => {
   const desktop = await browser.newPage({ ...(baseURL === undefined ? {} : { baseURL }) });
   const admin = await session(desktop.request, "admin");
-  const member = await session(page.request, "member");
+  const user = await session(page.request, "user");
   await page.setViewportSize({ width: 390, height: 844 });
-  const check = await guardIngress(page, member);
+  const check = await guardIngress(page, user);
   const checkAdmin = await guardIngress(desktop, admin);
   const providers = "/api/ai/providers";
   const choices = "/api/ai/models/invoice";
@@ -692,17 +721,17 @@ test("only Admins manage the local reader; same-name users have separate invoice
     address: "http://invoice-reader:11434/v1",
     confirmed_host: "invoice-reader:11434",
   };
-  await member.api(providers, 403, { method: "POST", data });
-  await invoiceFlow(desktop, page, member.prefix);
+  await user.api(providers, 403, { method: "POST", data });
+  await invoiceFlow(desktop, page, user.prefix);
   await checkAdmin();
   const photo = Buffer.from("\x89PNG\r\n\x1a\n invented receipt", "binary");
   const upload = { method: "POST", data: photo };
   expect(await (await admin.api(read, 409, upload)).json()).toMatchObject({ code: "no_model" });
   await desktop.close();
-  await member.change("disable");
-  await member.api(providers, 403);
-  await member.api(choices, 403);
-  await member.api(read, 403, upload);
-  await member.api("/api/ai/invoices/read?model=backup", 403, upload);
+  await user.change("disable");
+  await user.api(providers, 403);
+  await user.api(choices, 403);
+  await user.api(read, 403, upload);
+  await user.api("/api/ai/invoices/read?model=backup", 403, upload);
   await check();
 });

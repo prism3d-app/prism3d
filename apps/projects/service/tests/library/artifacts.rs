@@ -37,6 +37,7 @@ async fn send(api: &Api, profile: Uuid, form: Form) -> Response {
     api.client
         .post(url(api))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Import-Scope", profile.to_string())
         .header("X-Prism3D-Upload", "1")
         .multipart(form)
@@ -48,6 +49,7 @@ async fn send(api: &Api, profile: Uuid, form: Form) -> Response {
 async fn get(api: &Api, profile: Uuid, id: Uuid, suffix: &str) -> Response {
     let request = axum::http::Request::get(format!("/api/projects/artifacts/{id}{suffix}"))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .body(axum::body::Body::empty())
         .unwrap();
     api.request_in_process(request, 1024 * 1024).await
@@ -362,7 +364,11 @@ async fn only_an_explicit_profile_bound_upload_can_stage_a_file() {
     let form = || selection(upload, location, NAME, TOOLPATH);
     let post = || api.client.post(url(&api)).multipart(form());
     response_json(post().send().await.unwrap(), 401).await;
-    let signed_in = || post().header("X-Prism3D-Profile", owner.to_string());
+    let signed_in = || {
+        post()
+            .header("X-Prism3D-Profile", owner.to_string())
+            .header("X-Prism3D-Role", "user")
+    };
     response_json(signed_in().send().await.unwrap(), 403).await;
     let wrong = signed_in()
         .header("X-Prism3D-Upload", "1")
@@ -372,6 +378,7 @@ async fn only_an_explicit_profile_bound_upload_can_stage_a_file() {
         .client
         .post(url(&api))
         .header("X-Prism3D-Profile", owner.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .header("X-Prism3D-Import-Scope", owner.to_string());
     response_json(malformed.send().await.unwrap(), 400).await;

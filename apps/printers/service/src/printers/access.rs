@@ -44,38 +44,46 @@ pub(crate) async fn authorize(
                 | "/api/home-assistant/power/readings"
         ),
         // Each handler rechecks the specific printer before its effect.
-        Method::POST
-            if matches!(
-                route,
-                "/api/printers/{id}/controls" | "/api/printers/{id}/plate-cleared"
-            ) =>
-        {
-            !matches!(actor, Access::Guest)
-        }
+        Method::POST => matches!(
+            route,
+            "/api/printers/{id}/controls" | "/api/printers/{id}/plate-cleared"
+        ),
         _ => false,
     };
     if !allowed && !actor.is_admin() {
-        return Err(ApiError::Status(if matches!(actor, Access::Guest) {
-            StatusCode::UNAUTHORIZED
-        } else {
-            StatusCode::FORBIDDEN
-        }));
+        return Err(ApiError::Status(StatusCode::FORBIDDEN));
     }
     request.extensions_mut().insert(actor);
     Ok(next.run(request).await)
+}
+
+/// Recheck the original session and grant after waiting for protected data.
+pub(super) async fn confirm(
+    state: &AppState,
+    headers: &HeaderMap,
+    access: &Access,
+) -> ApiResult<()> {
+    let current = state
+        .current(headers)
+        .await
+        .map_err(internal("recheck equipment access"))?;
+    if current.as_ref() != Some(access) {
+        return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
+    }
+    Ok(())
 }
 
 /// Bound a stream's authorization lifetime, including quiet camera feeds.
 pub(super) async fn revoked(state: AppState, headers: HeaderMap, access: Access) {
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(10)).await;
-        if state.current(&headers).await.ok().flatten().as_ref() != Some(&access) {
+        if confirm(&state, &headers, &access).await.is_err() {
             return;
         }
     }
 }
 
-/// Until the queue supplies a verified submitter, a Member may operate
+/// Until the queue supplies a verified submitter, a User may operate
 /// only a printer known to be idle or reporting a finished job.
 pub(super) async fn hold_operation(
     caller: &SessionCaller,

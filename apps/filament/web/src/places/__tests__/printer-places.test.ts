@@ -22,14 +22,13 @@ function changed(
   };
 }
 
-async function open(body: Places, guest = false) {
+async function open(body: Places) {
   const { api } = await mountPlaces(
     { [`GET ${path}`]: { body } },
     {
       beforeMount: (api) => {
         api.stream(streamPath);
       },
-      ...(guest ? { access: { role: "guest" } } : {}),
     },
   );
   await screen.findByRole("region", { name: "H2D Workshop A" });
@@ -57,22 +56,21 @@ const reading = (
 const empty = (position: number) => ({ ...reading(position, null, null), loaded: false });
 const slot = (number: number) => region(`H2D Workshop A, position ${number}`);
 
-test("guests can inspect loaded, empty and mismatched printer places without assignment", async () => {
+test("a User sees reported stock and mismatches and can assign a loaded slot", async () => {
   await open(
     changed({
       readings: [reading(1, "#000000", 70), empty(2), reading(3, "#abcdef", 44, "X3CPV")],
       spools: [chip("ABCD2", "Cobalt Blue", { position: 3 })],
     }),
-    true,
   );
-  expect(slot(1).getByText("PLA · 70%").textContent).toBe("PLA · 70%");
+  expect(slot(1).getByRole("button", { name: /70%/ })).toBeInstanceOf(HTMLButtonElement);
   expect(slot(2).queryByRole("link")).toBeNull();
   expect(
     slot(3)
       .getByRole("link", { name: /Cobalt Blue/ })
       .getAttribute("href"),
   ).toBe("/filament/spools/ABCD2");
-  for (const number of [1, 2, 3]) expect(slot(number).queryByRole("button")).toBeNull();
+  expect(slot(1).getByRole("button", { name: /Assign spool/ })).toBeInstanceOf(HTMLButtonElement);
 });
 
 test("a nine-position AMS keeps report roles and assigned inventory separate", async () => {

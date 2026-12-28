@@ -34,7 +34,7 @@ const grace: Person = {
   ...ada,
   id: "grace",
   name: "Grace",
-  workshop_role: "member",
+  workshop_role: "user",
   passkeys: [passkey("key3", "Grace's laptop")],
   access_version: 3,
   printer_ids: [],
@@ -48,15 +48,15 @@ function mount(context: SectionContext) {
   return place(element);
 }
 
-test("Admin edits a versioned Member grant only over installed printers", async () => {
-  let member = grace;
+test("Admin edits a versioned User grant only over installed printers", async () => {
+  let user = grace;
   let submitted: unknown;
   const context = settings(async (url, init) => {
-    if (url === "/api/people") return list([ada, member]);
+    if (url === "/api/people") return list([ada, user]);
     if (url === "/api/printers") return Response.json([{ id: "printer-a", name: "Core" }]);
     if (url === "/api/people/grace/access" && typeof init.body === "string") {
       submitted = JSON.parse(init.body);
-      member = { ...grace, printer_ids: ["printer-a"], access_version: 4 };
+      user = { ...grace, printer_ids: ["printer-a"], access_version: 4 };
       return status(204);
     }
     return status(404);
@@ -71,7 +71,7 @@ test("Admin edits a versioned Member grant only over installed printers", async 
   expect(screen.getByRole("checkbox", { name: "Core", checked: true })).toBeInstanceOf(HTMLInputElement);
   await click("Save access");
   await screen.findByRole("button", { name: "Change access for Grace" });
-  expect(submitted).toEqual({ role: "member", version: 3, printer_ids: ["printer-a"] });
+  expect(submitted).toEqual({ role: "user", suspended: false, version: 3, printer_ids: ["printer-a"] });
 });
 
 test("standalone Projects without Printers never looks up printers or grants future printers", async () => {
@@ -95,11 +95,11 @@ test("standalone Projects without Printers never looks up printers or grants fut
   expect(screen.getByRole("combobox", { name: "Workshop role" })).toBeInstanceOf(HTMLSelectElement);
   expect(screen.queryByRole("checkbox", { name: /All local printers/ })).toBeNull();
   await click("Save access");
-  expect(await submitted.promise).toEqual({ role: "member", version: 3, printer_ids: [] });
+  expect(await submitted.promise).toEqual({ role: "user", suspended: false, version: 3, printer_ids: [] });
   expect(requests).not.toContainEqual("/api/printers");
 });
 
-test("Members see only their own devices and can dismiss a recovery code", async () => {
+test("Users see only their own devices and can dismiss a recovery code", async () => {
   mount(
     settings(
       async (url) => {
@@ -109,7 +109,7 @@ test("Members see only their own devices and can dismiss a recovery code", async
         return status(404);
       },
       {},
-      { role: "member", version: 3, profile: "grace", printer_ids: [] },
+      { role: "user", version: 3, profile: "grace", printer_ids: [] },
     ),
   );
   await click("Recovery code");
@@ -225,12 +225,12 @@ test("a grant conflict replaces the old version without replaying changes", asyn
   await click("Save access");
   await screen.findByRole("button", { name: "Change access for Grace" });
   expect(payloads).toEqual([
-    { role: "member", version: 3, printer_ids: null },
-    { role: "member", version: 4, printer_ids: ["printer-a"] },
+    { role: "user", version: 3, suspended: false, printer_ids: null },
+    { role: "user", version: 4, suspended: false, printer_ids: ["printer-a"] },
   ]);
 });
 
-test("a failed printer lookup and canceled draft do not broaden a Member's grant", async () => {
+test("a failed printer lookup and canceled draft do not broaden a User's grant", async () => {
   let saved = false;
   mount(
     settings(async (url) => {
@@ -268,7 +268,29 @@ test("an unconfirmed suspension keeps the selected role open for review", async 
   await click("Save access");
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("access_unconfirmed");
   expect(role instanceof HTMLSelectElement && role.value).toBe("suspended");
-  expect(posted).toEqual({ role: "suspended", version: 3 });
+  expect(posted).toEqual({ role: "user", suspended: true, version: 3, printer_ids: [] });
+});
+
+test.each([
+  ["admin", { role: "admin", version: 3, suspended: false }],
+  ["user", { role: "user", version: 3, suspended: false, printer_ids: [] }],
+] as const)("restoring a suspended profile as %s sends an explicit new grant", async (role, expected) => {
+  const submitted = Promise.withResolvers<unknown>();
+  mount(
+    settings(async (url, init) => {
+      if (url === "/api/people") return list([ada, { ...grace, suspended: true, printer_ids: null }]);
+      if (url === "/api/printers") return Response.json([]);
+      if (url === "/api/people/grace/access" && typeof init.body === "string") {
+        submitted.resolve(JSON.parse(init.body));
+        return status(204);
+      }
+      return status(404);
+    }),
+  );
+  await click("Change access for Grace");
+  fireEvent.change(screen.getByRole("combobox", { name: "Workshop role" }), { target: { value: role } });
+  await click("Save access");
+  expect(await submitted.promise).toEqual(expected);
 });
 
 test("saving changes to your own access requires sign-in again", async () => {
@@ -284,7 +306,7 @@ test("saving changes to your own access requires sign-in again", async () => {
     await click("Change access for Ada");
     await click("Save access");
   });
-  expect(destination).toBe(`/login?next=${encodeURIComponent(next)}`);
+  expect(destination).toBe("/login?next=%2Fsettings");
 });
 
 test("an expired People read does not reveal an unverified roster", async () => {

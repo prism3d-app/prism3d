@@ -1,4 +1,4 @@
-//! The fleet's default view is saved per profile, even in an open workshop.
+//! The fleet's default view is saved per profile.
 
 mod store;
 

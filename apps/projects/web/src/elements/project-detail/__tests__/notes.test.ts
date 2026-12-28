@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import type { ProjectNote } from "../../../project-notes/api";
-import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture } from "../../../screen/__tests__/fixture";
 import { detail, fixture, project, setText } from "./fixture";
 
 afterEach(cleanupProjectsFixture);
@@ -224,7 +224,7 @@ test("profile changes and sign-out clear drafts and a late write cannot reopen t
   fireEvent.submit(view.getByRole("form", { name: "Add note" }));
   await waitFor(() => expect(api.sent("POST", path)).toHaveLength(1));
   api.route(`GET ${path}`, { body: { notes: [] } });
-  api.runtime.setSession({ epoch: 2, access: { ...member.access, profile: "other", role: "admin", version: 1 } });
+  api.runtime.setSession({ epoch: 2, access: { profile: "other", role: "admin", version: 1 } });
   pending.resolve({ body: second });
   await api.ui.findByRole("button", { name: "Notes" });
   expect(api.ui.queryByText(first.text)).toBeNull();

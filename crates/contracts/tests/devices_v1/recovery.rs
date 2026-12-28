@@ -12,7 +12,7 @@ use prism3d_contracts::{
             Outlet,
             recovery::{Caller, bind},
         },
-        identity_v1::Admission,
+        identity_v1::ProfileId,
     },
     observations::measurements_v1::{ReadError, ReadPurpose, Resource, ResourceOwner},
 };
@@ -31,9 +31,9 @@ fn admin(person: u128) -> AdminHold {
 }
 
 impl BindingOwner for Shared {
-    fn hold(&self, caller: Admission, _: BindingKey) -> Operation<'_, BindingHold> {
+    fn hold(&self, caller: ProfileId, _: BindingKey) -> Operation<'_, BindingHold> {
         Box::pin(async move {
-            if caller != Admission::Profile(Uuid::from_u128(12).into()) {
+            if caller != Uuid::from_u128(12).into() {
                 return Err(DeviceError::Forbidden);
             }
             // Deliberately loose: an adapter must not follow a replacement

@@ -49,7 +49,7 @@ fn codes(list: &Value) -> Vec<&str> {
 }
 
 #[tokio::test]
-async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_to_guests() {
+async fn standalone_requires_a_session_to_read_stock_labels_and_change_tags() {
     let service = support::standalone().await;
     let color = format!("/api/filament/catalog/colors/{BASIC_RED}");
     let code = service.add(on_order()).await;
@@ -61,11 +61,8 @@ async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_
     let (status, body) = receive(&service, &[&code], json!({ "place": home, "row": 2 })).await;
     assert_eq!(status, 200, "{body}");
     assert_eq!(service.get(&color).await["owned"], 1);
-    let label = service
-        .fetch(&format!(
-            "/api/filament/labels/spools/{code}.png?slot4=home"
-        ))
-        .await;
+    let label_path = format!("/api/filament/labels/spools/{code}.png?slot4=home");
+    let label = service.fetch(&label_path).await;
     assert_eq!(label.status(), 200);
     assert_eq!(
         crate::labels::scan(&label.bytes().await.unwrap()),
@@ -75,14 +72,14 @@ async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_
     let path = format!("/api/filament/spools/{code}");
     let tags = format!("{path}/tags");
     let tag = json!({ "value": "04:A2:5B:7C:91:3E:80" });
-    let guest = reqwest::Client::new();
-    let denied = guest
+    let signed_out = reqwest::Client::new();
+    let denied = signed_out
         .post(service.url(&tags))
         .json(&tag)
         .send()
         .await
         .unwrap();
-    assert_eq!(denied.status(), 403);
+    assert_eq!(denied.status(), 401);
     let (status, body) = service.post(&tags, tag.clone()).await;
     assert_eq!(status, 200, "{body}");
     let spool = service.get(&path).await;
@@ -94,16 +91,12 @@ async fn standalone_receives_and_labels_stock_without_exposing_the_order_or_tag_
         ["added", "received", "moved", "tag_added"]
     );
 
-    let response = guest.get(service.url(&path)).send().await.unwrap();
-    assert_eq!(response.status(), 200);
-    let visible = response.json::<Value>().await.unwrap();
-    assert_eq!(visible["code"], code);
-    assert_eq!(visible["place"]["code"], home);
-    assert!(visible["order_number"].is_null());
-    assert!(visible["seller"].is_null());
-    assert_eq!(visible["tags"], json!([]));
-    assert_eq!(support::kinds(&visible), ["added", "received", "moved"]);
-    assert_eq!(visible["history"][2]["detail"], json!({}));
+    assert_eq!(spool["place"]["code"], home);
+    for route in [&path, &label_path] {
+        let response = signed_out.get(service.url(route)).send().await.unwrap();
+        assert_eq!(response.status(), 401);
+        assert!(!response.headers().contains_key("location"));
+    }
 }
 
 #[tokio::test]

@@ -11,7 +11,7 @@
 }
 
 (with_projects_document) {
-        # Projects requires a valid profile even when the workshop is open.
+        # Only document reads redirect to sign-in. Never redirect writes or assets.
         route {
                 forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
                         uri /api/session/profile
@@ -37,9 +37,9 @@
 }
 
 (projects_app_paths) {
-        # Keep the installed page shapes in sync with project-service. Assets
-        # remain under /projects even though there are no pages there.
-        path_regexp ^(/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|slicer|uploads(/[^/]+)?))?|/projects/assets(/.*)?)$
+        # Keep the installed page shapes in sync with project-service.
+        method GET HEAD
+        path_regexp ^/workspace(/(library|discover|library/import|library/projects/[^/]+|cad|slicer|uploads(/[^/]+)?))?$
 }
 
 (without_projects_document) {
@@ -91,7 +91,7 @@
         }
 
         # Both owners stream bodies through the same private admission boundary.
-        @projectsApi path /api/projects /api/projects/* /api/slicer /api/slicer/*
+        @projectsApi path /api/projects /api/projects/* /api/slicer /api/slicer/* /projects/assets /projects/assets/*
         handle @projectsApi {
                 route {
                         request_header -X-Prism3D-Profile

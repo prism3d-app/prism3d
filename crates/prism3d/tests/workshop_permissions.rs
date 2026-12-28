@@ -9,7 +9,7 @@ use std::time::Duration;
 use axum::http::{HeaderMap, header};
 use passkey_support::{Authenticator, Browser, ada_in, call, grace_joins, setup_code};
 use printer_service::database::Pool;
-use prism3d::permissions::{self, Access, Action, Error, Grant, Job};
+use prism3d::permissions::{self, Action, Error, Grant, Job};
 use reqwest::{Method, StatusCode};
 use sea_query::{Expr, ExprTrait, LockType, Query};
 use serde_json::{Value, json};
@@ -57,27 +57,19 @@ async fn login(app: &common::App, key: &mut Authenticator) -> String {
 }
 
 #[tokio::test]
-async fn open_admission_does_not_hide_an_unavailable_credential_store() {
+async fn ambiguous_sessions_and_unavailable_credentials_never_forward_an_identity() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
     let check = |cookie: String| {
         common::client()
-            .get(format!("{}/api/session/check", app.url))
+            .get(format!("{}/api/session/profile", app.url))
             .headers(headers(&cookie))
             .send()
     };
     let ambiguous = format!("{ada}; {ada}");
-    assert_eq!(
-        check(ambiguous.clone()).await.unwrap().status(),
-        StatusCode::UNAUTHORIZED
-    );
-    sqlx::query("update sign_in_policy set required=false")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
     let duplicate = check(ambiguous).await.unwrap();
-    assert_eq!(duplicate.status(), StatusCode::NO_CONTENT);
-    assert_eq!(duplicate.headers()["x-prism3d-role"], "guest");
+    assert_eq!(duplicate.status(), StatusCode::UNAUTHORIZED);
+    assert!(!duplicate.headers().contains_key("x-prism3d-role"));
     assert!(!duplicate.headers().contains_key("x-prism3d-profile"));
     sqlx::query("alter table passkeys rename to unavailable_passkeys")
         .execute(&db.host_pool)
@@ -94,10 +86,10 @@ async fn session_decisions_and_private_workshop_data_are_not_reused_between_visi
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
     for path in [
-        "session/check",
+        "session/permissions",
         "session/profile",
         "people",
-        "sign-in-policy",
+        "identity-providers",
         "settings/home-assistant",
     ] {
         let reply = common::client()
@@ -123,66 +115,39 @@ async fn only_admins_read_the_workshop_sign_in_configuration() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
     let (grace, _, _) = grace_joins(&app, &ada).await;
-    for path in ["sign-in-policy", "identity-providers"] {
-        for (cookie, status) in [(&grace, 403), (&ada, 200)] {
-            let reply = common::client()
-                .get(format!("{}/api/{path}", app.url))
-                .headers(headers(cookie))
-                .send()
-                .await
-                .unwrap();
-            assert_eq!(reply.status(), status);
-        }
+    for (cookie, status) in [(&grace, 403), (&ada, 200)] {
+        let reply = common::client()
+            .get(format!("{}/api/identity-providers", app.url))
+            .headers(headers(cookie))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(reply.status(), status);
     }
 }
 
 #[tokio::test]
-async fn the_proxy_gets_the_verified_role_in_either_mode_not_a_browser_header() {
+async fn the_proxy_gets_the_verified_role_not_a_browser_header() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
     let (grace, _, profile) = grace_joins(&app, &ada).await;
-    let check = |path: &str, cookie: &str| {
+    let check = |cookie: &str| {
         common::client()
-            .get(format!("{}/api/session/{path}", app.url))
+            .get(format!("{}/api/session/profile", app.url))
             .headers(headers(cookie))
             .send()
     };
-    for required in [true, false] {
-        sqlx::query("update sign_in_policy set required=$1")
-            .bind(required)
-            .execute(&db.host_pool)
-            .await
-            .unwrap();
-        let guest = check("check", "").await.unwrap();
-        assert_eq!(guest.status(), if required { 401 } else { 204 });
-        assert!(!guest.headers().contains_key("x-prism3d-profile"));
-        if !required {
-            assert_eq!(guest.headers()["x-prism3d-role"], "guest");
-        }
-        for path in ["check", "profile"] {
-            let member = check(path, &grace).await.unwrap();
-            assert_eq!(member.headers()["x-prism3d-role"], "member");
-            assert_eq!(member.headers()["x-prism3d-profile"], profile);
-            assert_eq!(
-                check(path, &ada).await.unwrap().headers()["x-prism3d-role"],
-                "admin"
-            );
-        }
-        assert_eq!(
-            check("check?require_profile=true", &grace)
-                .await
-                .unwrap()
-                .status(),
-            403
-        );
-        assert_eq!(
-            check("check?require_profile=true", &ada)
-                .await
-                .unwrap()
-                .status(),
-            if required { 204 } else { 403 }
-        );
-    }
+    let denied = check("").await.unwrap();
+    assert_eq!(denied.status(), 401);
+    assert!(!denied.headers().contains_key("x-prism3d-profile"));
+    assert!(!denied.headers().contains_key("x-prism3d-role"));
+    let user = check(&grace).await.unwrap();
+    assert_eq!(user.headers()["x-prism3d-role"], "user");
+    assert_eq!(user.headers()["x-prism3d-profile"], profile);
+    assert_eq!(
+        check(&ada).await.unwrap().headers()["x-prism3d-role"],
+        "admin"
+    );
 }
 
 #[tokio::test]
@@ -198,8 +163,8 @@ async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_acc
             .json(&grant)
             .send()
     };
-    let promote = json!({"role":"admin","version":0});
-    let suspend = json!({"role":"suspended","version":0});
+    let promote = json!({"role":"admin","suspended":false,"version":0});
+    let suspend = json!({"role":"admin","suspended":true,"version":0});
     assert_eq!(
         change("", &profile, promote.clone())
             .await
@@ -221,19 +186,29 @@ async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_acc
             .status(),
         409
     );
-    assert_eq!(
-        change(&ada, &profile, json!({"role":"member","version":0}))
-            .await
-            .unwrap()
-            .status(),
-        422
-    );
+    for invalid in [
+        json!({"role":"user","version":0,"suspended":false}),
+        json!({"role":"user","version":0,"printer_ids":null}),
+        json!({"role":"member","version":0,"suspended":false,"printer_ids":null}),
+        json!({"role":"guest","version":0,"suspended":false}),
+        json!({"role":"suspended","version":0,"suspended":true}),
+        json!({"role":"admin","version":0,"suspended":false,"printer_ids":[]}),
+    ] {
+        assert_eq!(
+            change(&ada, &profile, invalid.clone())
+                .await
+                .unwrap()
+                .status(),
+            422,
+            "{invalid}"
+        );
+    }
     assert_eq!(change(&ada, &profile, promote).await.unwrap().status(), 204);
     preview(&app, &grace, StatusCode::UNAUTHORIZED).await;
     assert_eq!(change(&ada, &profile, suspend).await.unwrap().status(), 409);
     let fresh = login(&app, &mut key).await;
     assert_eq!(preview(&app, &fresh, StatusCode::OK).await["role"], "admin");
-    let restrict = json!({"role":"member","version":1,"printer_ids":[]});
+    let restrict = json!({"role":"user","suspended":false,"version":1,"printer_ids":[]});
     assert_eq!(
         change(&ada, &profile, restrict).await.unwrap().status(),
         204
@@ -244,33 +219,31 @@ async fn only_an_admin_can_change_grants_and_stale_forms_never_overwrite_new_acc
         json!([])
     );
     assert_eq!(
-        change(&ada, &profile, json!({"role":"suspended","version":2}))
-            .await
-            .unwrap()
-            .status(),
+        change(
+            &ada,
+            &profile,
+            json!({"role":"user","suspended":true,"printer_ids":[],"version":2})
+        )
+        .await
+        .unwrap()
+        .status(),
         204
     );
     preview(&app, &restricted, StatusCode::UNAUTHORIZED).await;
 }
 
 #[tokio::test]
-async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
+async fn only_setup_and_invitation_establish_the_initial_roles() {
     let db = common::database().await;
     let app = common::serve(&db).await;
     let fake = headers("prism3d_session=bad");
-    let guest = permissions::current(&app.host, &fake)
-        .await
-        .unwrap()
-        .unwrap();
-    assert_eq!(guest, Access::Guest);
-    assert!(guest.allows(Action::ViewWorkshop));
-    assert!(!guest.allows(Action::Administer));
-    assert!(!guest.allows(Action::MaintainInventory));
-    assert!(!guest.allows(Action::Submit));
-    assert_eq!(
-        preview(&app, "", StatusCode::OK).await,
-        json!({"role":"guest"})
+    assert!(
+        permissions::current(&app.host, &fake)
+            .await
+            .unwrap()
+            .is_none()
     );
+    preview(&app, "", StatusCode::UNAUTHORIZED).await;
     let mut browser = Browser::new(&app);
     let mut key = Authenticator::new(&browser.origin);
     let code = setup_code(&db).await;
@@ -281,13 +254,12 @@ async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
     let ada = browser.session().unwrap();
     let setup = preview(&app, &ada, StatusCode::OK).await;
     assert_eq!(setup["role"], "admin");
-    passkey_support::require_sign_in(&app, &ada).await;
     preview(&app, "", StatusCode::UNAUTHORIZED).await;
     let (grace, _, profile) = grace_joins(&app, &ada).await;
-    let member = preview(&app, &grace, StatusCode::OK).await;
+    let user = preview(&app, &grace, StatusCode::OK).await;
     assert_eq!(
-        member,
-        json!({"role":"member","profile":profile,"version":0,"printer_ids":null})
+        user,
+        json!({"role":"user","profile":profile,"version":0,"printer_ids":null})
     );
     let actor = permissions::current(&app.host, &headers(&grace))
         .await
@@ -296,7 +268,7 @@ async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
     assert!(actor.allows(Action::Submit));
     assert!(actor.allows(Action::MaintainInventory));
     assert!(actor.allows(Action::ManageRequest {
-        submitter: id(&member)
+        submitter: id(&user)
     }));
     assert!(!actor.allows(Action::ManageRequest {
         submitter: id(&setup)
@@ -304,7 +276,7 @@ async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
     let printer = Uuid::new_v4();
     assert!(actor.allows(Action::Operate {
         printer,
-        job: Job::SubmittedBy(id(&member))
+        job: Job::SubmittedBy(id(&user))
     }));
     assert!(!actor.allows(Action::Operate {
         printer,
@@ -323,7 +295,7 @@ async fn setup_and_invitation_choose_roles_and_guests_have_no_authority() {
         job: Job::Observed
     }));
     assert!(admin.allows(Action::Personal(id(&setup))));
-    assert!(!admin.allows(Action::Personal(id(&member))));
+    assert!(!admin.allows(Action::Personal(id(&user))));
 }
 
 #[tokio::test]
@@ -338,7 +310,7 @@ async fn scoped_access_revokes_sessions_and_rechecks_the_actor_and_target_versio
         permissions::change(&app.host, &headers(&grace), target, 0, Grant::Admin).await,
         Err(Error::Denied)
     ));
-    let grant = Grant::Member(Some(vec![printer]));
+    let grant = Grant::User(Some(vec![printer]));
     permissions::change(&app.host, &actor, target, 0, grant)
         .await
         .unwrap();
@@ -366,7 +338,7 @@ async fn scoped_access_revokes_sessions_and_rechecks_the_actor_and_target_versio
     preview(&app, &fresh, StatusCode::UNAUTHORIZED).await;
     let mut suspended = Browser::new(&app);
     assert_eq!(suspended.sign_in(&mut key).await, StatusCode::FORBIDDEN);
-    permissions::change(&app.host, &actor, target, 2, Grant::Member(Some(vec![])))
+    permissions::change(&app.host, &actor, target, 2, Grant::User(Some(vec![])))
         .await
         .unwrap();
     preview(&app, &fresh, StatusCode::UNAUTHORIZED).await;
@@ -377,7 +349,7 @@ async fn scoped_access_revokes_sessions_and_rechecks_the_actor_and_target_versio
 }
 
 #[tokio::test]
-async fn a_member_can_learn_one_persons_name_and_nothing_more() {
+async fn a_user_can_learn_one_persons_name_and_nothing_more() {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
     let admin = id(&preview(&app, &ada, StatusCode::OK).await);
@@ -394,11 +366,6 @@ async fn a_member_can_learn_one_persons_name_and_nothing_more() {
     let anonymous = || common::client().get(format!("{}{path}", app.url)).send();
     let stranger = anonymous().await.unwrap();
     assert_eq!(stranger.status(), StatusCode::UNAUTHORIZED);
-    let open = Some(json!({"required":false}));
-    let (status, _) = call(&app, &ada, Method::POST, "/api/sign-in-policy", open).await;
-    assert_eq!(status, StatusCode::NO_CONTENT);
-    let guest = anonymous().await.unwrap();
-    assert_eq!(guest.status(), StatusCode::FORBIDDEN);
 }
 
 #[tokio::test]
@@ -424,8 +391,8 @@ async fn two_simultaneous_self_demotions_preserve_one_usable_admin() {
     let grace = login(&app, &mut key).await;
     let second = headers(&grace);
     let (one, two) = tokio::join!(
-        permissions::change(&app.host, &first, a, 0, Grant::Member(None)),
-        permissions::change(&app.host, &second, b, 1, Grant::Member(None))
+        permissions::change(&app.host, &first, a, 0, Grant::User(None)),
+        permissions::change(&app.host, &second, b, 1, Grant::User(None))
     );
     assert!(matches!(
         (one, two),
@@ -470,7 +437,7 @@ async fn a_machines_delete_holds_its_host_grant_until_the_write_finishes() {
     };
     let mut demotion = tokio::spawn({
         let host = app.host.clone();
-        async move { permissions::change(&host, &headers(&ada), profile, 1, Grant::Member(None)).await }
+        async move { permissions::change(&host, &headers(&ada), profile, 1, Grant::User(None)).await }
     });
     tokio::select! {
         result = &mut deletion => panic!("deletion finished with Machines locked: {result:?}"),
@@ -629,7 +596,7 @@ async fn demotion_during_enrollment_withdraws_invites_and_device_codes() {
         .post("/login/passkey/add/options", &json!({"code":code["code"]}))
         .await;
 
-    permissions::change(&app.host, &actor, target, 1, Grant::Member(None))
+    permissions::change(&app.host, &actor, target, 1, Grant::User(None))
         .await
         .unwrap();
     let registration = json!({"credential":joining.create(&join_options)});
@@ -647,10 +614,7 @@ async fn demotion_during_enrollment_withdraws_invites_and_device_codes() {
         2
     );
     let after = login(&app, &mut key).await;
-    assert_eq!(
-        preview(&app, &after, StatusCode::OK).await["role"],
-        "member"
-    );
+    assert_eq!(preview(&app, &after, StatusCode::OK).await["role"], "user");
 }
 
 async fn admins(pool: &PgPool) -> Vec<Uuid> {
@@ -691,8 +655,8 @@ async fn deployment_permissions_lists_only_profiles_from_the_host_store() {
     assert!(listed.status.success());
     assert_eq!(
         serde_json::from_slice::<Value>(&listed.stdout).unwrap(),
-        json!([{"id": profile, "name": "Mira", "workshop_role": "member",
-                "suspended": false, "printer_ids": null, "nominated": false}]),
+        json!([{"id": profile, "name": "Mira", "workshop_role": "user",
+                "suspended": false, "printer_ids": null}]),
     );
 
     let wrong_owner = match &db.pool {
@@ -711,38 +675,12 @@ async fn deployment_permissions_lists_only_profiles_from_the_host_store() {
 }
 
 #[tokio::test]
-async fn deployment_nomination_does_not_turn_a_fresh_member_into_an_admin() {
+async fn deployment_cannot_nominate_an_existing_user_as_admin() {
     let db = common::database().await;
     let profile = common::add_profile(&db.host_pool, "Mira").await;
     let nominated = command(&db.host_pool, &["nominate", &profile.to_string()]).await;
     assert_eq!(nominated.status.code(), Some(1));
-    let nomination: Option<Uuid> =
-        sqlx::query_scalar("select nominee from workshop_admin_bootstrap where singleton")
-            .fetch_optional(&db.host_pool)
-            .await
-            .unwrap()
-            .flatten();
-    assert_eq!(nomination, None);
     assert!(admins(&db.host_pool).await.is_empty());
-}
-
-#[tokio::test]
-async fn deployment_nomination_records_the_selection_without_granting_access() {
-    let host = test_support::host_database().await;
-    let profile = common::add_profile(&host.pool, "Mira").await;
-    sqlx::query("insert into workshop_admin_bootstrap (roster) values ('{}')")
-        .execute(&host.pool)
-        .await
-        .unwrap();
-    let nominated = command(&host.pool, &["nominate", &profile.to_string()]).await;
-    assert_eq!(nominated.status.code(), Some(0));
-    let (saved, roster): (Uuid, Vec<Uuid>) =
-        sqlx::query_as("select nominee, roster from workshop_admin_bootstrap")
-            .fetch_one(&host.pool)
-            .await
-            .unwrap();
-    assert_eq!((saved, roster), (profile, vec![profile]));
-    assert!(admins(&host.pool).await.is_empty());
 }
 
 #[tokio::test]

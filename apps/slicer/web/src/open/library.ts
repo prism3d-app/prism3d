@@ -18,7 +18,7 @@ let nextRead = 0;
 const maxOriginalBytes = 512 * 1024 * 1024;
 
 export function sameLibraryAccess({ runtime, session }: LibraryModel) {
-  return session !== null && session.access.role !== "guest" && runtime.session === session;
+  return session !== null && runtime.session === session;
 }
 
 export function libraryDownload(model: LibraryModel) {

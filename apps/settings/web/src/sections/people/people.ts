@@ -49,7 +49,7 @@ export class SettingsPeople extends LocalSettingsSection {
     }
     this.refreshDrafts();
     const reading =
-      this.admin && this.hasPrinters && [...this.grants.values()].some((draft) => draft.role === "member");
+      this.admin && this.hasPrinters && [...this.grants.values()].some((draft) => draft.selection === "user");
     if (reading !== this.readingPrinters) {
       this.readingPrinters = reading;
       this.printers.use(lease?.runtime, reading ? printerList : undefined);

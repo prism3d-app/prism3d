@@ -4,8 +4,8 @@ use std::future::{Future, ready};
 use std::pin::Pin;
 
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
-    IdentityError, JobControl, ProfileId, VERSION, bind_caller_audience,
+    Action, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity, IdentityError,
+    JobControl, ProfileId, VERSION, bind_caller_audience,
 };
 use prism3d_contracts::machines::MachineId;
 use uuid::Uuid;
@@ -13,14 +13,13 @@ use uuid::Uuid;
 use support::resolve;
 
 #[derive(Clone, Copy)]
-enum IngressEvidence {
-    Guest,
-    Session { profile: ProfileId, version: u64 },
+struct Session {
+    profile: ProfileId,
+    version: u64,
 }
 
 struct Host {
     audience: CallerAudience,
-    required: bool,
     available: bool,
     version: u64,
 }
@@ -31,32 +30,29 @@ fn host() -> (CallerIssuer, Host) {
         issuer,
         Host {
             audience,
-            required: false,
             available: true,
             version: 1,
         },
     )
 }
 
-fn profile() -> ProfileId {
-    Uuid::from_u128(7).into()
+fn session() -> Session {
+    Session {
+        profile: Uuid::from_u128(7).into(),
+        version: 1,
+    }
 }
 
 impl Host {
-    fn verified(&self, caller: &Caller) -> Result<Admission, IdentityError> {
-        let evidence = self.audience.evidence::<IngressEvidence>(caller)?;
+    fn verified(&self, caller: &Caller) -> Result<ProfileId, IdentityError> {
+        let session = self.audience.evidence::<Session>(caller)?;
         if !self.available {
             return Err(IdentityError::Unavailable);
         }
-        match *evidence {
-            IngressEvidence::Guest if !self.required => Ok(Admission::Guest),
-            IngressEvidence::Session { profile, version } if self.version == version => {
-                Ok(Admission::Profile(profile))
-            }
-            IngressEvidence::Session { .. } | IngressEvidence::Guest => {
-                Err(IdentityError::NotAdmitted)
-            }
+        if self.version != session.version {
+            return Err(IdentityError::NotAdmitted);
         }
+        Ok(session.profile)
     }
 }
 
@@ -65,14 +61,12 @@ impl Identity for Host {
         &'a self,
         caller: &'a Caller,
         target: AdmissionTarget,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
-        Box::pin(ready(self.verified(caller).and_then(|admission| {
-            match (target, admission) {
-                (AdmissionTarget::Inventory, _)
-                | (AdmissionTarget::Profile, Admission::Profile(_)) => Ok(admission),
-                (AdmissionTarget::Profile, Admission::Guest) => Err(IdentityError::NotAdmitted),
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
+        Box::pin(ready(self.verified(caller).and_then(|profile| {
+            match target {
+                AdmissionTarget::Inventory | AdmissionTarget::Profile => Ok(profile),
                 // The fixture has no Admin.
-                (AdmissionTarget::FilamentClients, _) => Err(IdentityError::Forbidden),
+                AdmissionTarget::FilamentClients => Err(IdentityError::Forbidden),
             }
         })))
     }
@@ -81,14 +75,14 @@ impl Identity for Host {
         &'a self,
         caller: &'a Caller,
         action: Action,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
-        Box::pin(ready(self.verified(caller).and_then(|admission| {
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
+        Box::pin(ready(self.verified(caller).and_then(|profile| {
             // This stand-in gives a profile access to its own records, not another
             // policy implementation or a claim about authorization in the app.
             if matches!(action, Action::ViewWorkshop)
-                || matches!(action, Action::Personal { owner } if admission == Admission::Profile(owner))
+                || matches!(action, Action::Personal { owner } if profile == owner)
             {
-                Ok(admission)
+                Ok(profile)
             } else {
                 Err(IdentityError::Forbidden)
             }
@@ -99,12 +93,9 @@ impl Identity for Host {
 #[test]
 fn opaque_caller_is_bound_to_its_registered_audience_and_private_evidence() {
     let (issuer, host) = host();
-    let who = IngressEvidence::Session {
-        profile: profile(),
-        version: 1,
-    };
+    let who = session();
     let (other, _) = bind_caller_audience();
-    for untrusted in [other.issue(who), issuer.issue(profile())] {
+    for untrusted in [other.issue(who), issuer.issue(who.profile)] {
         assert_eq!(
             resolve(host.admit(&untrusted, AdmissionTarget::Inventory)),
             Err(IdentityError::NotAdmitted)
@@ -112,48 +103,39 @@ fn opaque_caller_is_bound_to_its_registered_audience_and_private_evidence() {
     }
     assert_eq!(
         resolve(host.admit(&issuer.issue(who), AdmissionTarget::Profile)),
-        Ok(Admission::Profile(profile()))
+        Ok(who.profile)
     );
 }
 
 #[test]
-fn open_guest_has_no_profile_or_write_authority() {
+fn inventory_requires_current_admission_and_does_not_grant_client_access() {
     let (issuer, mut host) = host();
-    let guest = issuer.issue(IngressEvidence::Guest);
+    let user = issuer.issue(session());
     assert_eq!(
-        resolve(host.admit(&guest, AdmissionTarget::Inventory)),
-        Ok(Admission::Guest)
+        resolve(host.admit(&user, AdmissionTarget::Inventory)),
+        Ok(session().profile)
     );
     assert_eq!(
-        resolve(host.admit(&guest, AdmissionTarget::Profile)),
-        Err(IdentityError::NotAdmitted)
-    );
-    assert_eq!(
-        resolve(host.admit(&guest, AdmissionTarget::FilamentClients)),
+        resolve(host.admit(&user, AdmissionTarget::FilamentClients)),
         Err(IdentityError::Forbidden)
     );
+    host.version = 2;
     assert_eq!(
-        resolve(host.authorize(&guest, Action::MaintainInventory)),
-        Err(IdentityError::Forbidden)
-    );
-    host.required = true;
-    assert_eq!(
-        resolve(host.admit(&guest, AdmissionTarget::Inventory)),
+        resolve(host.admit(&user, AdmissionTarget::Inventory)),
         Err(IdentityError::NotAdmitted)
     );
 }
 
 #[test]
-fn permission_is_rechecked_and_outage_never_downgrades_to_guest() {
+fn permission_is_rechecked_and_an_outage_denies_access() {
     let (issuer, mut host) = host();
-    let original = issuer.issue(IngressEvidence::Session {
-        profile: profile(),
-        version: 1,
-    });
-    let action = Action::Personal { owner: profile() };
+    let original = issuer.issue(session());
+    let action = Action::Personal {
+        owner: session().profile,
+    };
     assert_eq!(
         resolve(host.authorize(&original, action)),
-        Ok(Admission::Profile(profile()))
+        Ok(session().profile)
     );
     let other = Action::Personal {
         owner: Uuid::from_u128(8).into(),
@@ -183,7 +165,7 @@ fn v1_public_decisions_are_exhaustive() {
         machine: Uuid::from_u128(9).into(),
         job: JobControl::Observed,
     };
-    let result = resolve(identity.authorize(&host.0.issue(IngressEvidence::Guest), operation));
+    let result = resolve(identity.authorize(&host.0.issue(session()), operation));
     assert_eq!(VERSION, 1_u16);
     assert_eq!(result, Err(IdentityError::Forbidden));
     let Action::Operate { machine, job } = operation else {
@@ -210,10 +192,9 @@ fn v1_public_decisions_are_exhaustive() {
         | Action::Administer => {}
     }
     match result {
-        Ok(Admission::Guest)
-        | Err(IdentityError::NotAdmitted | IdentityError::Forbidden | IdentityError::Unavailable) =>
-            {}
-        Ok(Admission::Profile(id)) => {
+        Err(IdentityError::NotAdmitted | IdentityError::Forbidden | IdentityError::Unavailable) => {
+        }
+        Ok(id) => {
             let _: ProfileId = id;
         }
     }

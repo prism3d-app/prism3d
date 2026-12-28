@@ -1,10 +1,10 @@
 use super::*;
 
 #[tokio::test]
-async fn admin_pages_need_an_admin_even_in_an_open_workshop() {
+async fn admin_pages_require_an_admin() {
     let db = common::database().await;
     let provider = common::test_provider();
-    let member = common::session_cookie(&db.host_pool, provider.id).await;
+    let user = common::session_cookie(&db.host_pool, provider.id).await;
     let admin = common::admin_cookie(&db.host_pool, provider.id).await;
     let options = Options {
         providers: vec![provider],
@@ -18,10 +18,13 @@ async fn admin_pages_need_an_admin_even_in_an_open_workshop() {
         format!("/plate-check/{}", Uuid::new_v4()),
     ] {
         let path = format!("{}{page}", app.url);
-        let guest = fetch(path.clone(), None).await;
-        assert_eq!(guest.status(), 303);
-        assert_eq!(location(&guest), format!("/login?next={page}"));
-        assert_eq!(fetch(path.clone(), Some(&member)).await.status(), 403);
+        let anonymous = fetch(path.clone(), None).await;
+        assert_eq!(anonymous.status(), 303);
+        assert_eq!(
+            location(&anonymous),
+            format!("/login?next={}", urlencoding::encode(&page))
+        );
+        assert_eq!(fetch(path.clone(), Some(&user)).await.status(), 403);
         let allowed = fetch(path, Some(&admin)).await;
         assert_eq!(allowed.status(), 200);
         assert_eq!(allowed.text().await.unwrap(), "Timelapse shell");
@@ -36,9 +39,11 @@ async fn admin_pages_need_an_admin_even_in_an_open_workshop() {
 }
 
 #[tokio::test]
-async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_locking() {
-    let (db, app) = common::serve_with_database().await;
-    let empty = fetch(app.url.clone(), None).await;
+async fn the_fallback_workshop_escapes_printer_and_job_text_and_requires_sign_in() {
+    let db = common::database().await;
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
+    let user = user_cookie(&app, provider).await;
+    let empty = fetch(app.url.clone(), Some(&user)).await;
     assert_eq!(empty.status(), 200);
     let empty = Page::parse(&empty.text().await.unwrap());
     assert_eq!(printer_cards(&empty), []);
@@ -60,7 +65,7 @@ async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_l
         execute
     )
     .unwrap();
-    let page = fetch(app.url.clone(), None).await;
+    let page = fetch(app.url.clone(), Some(&user)).await;
     assert_eq!(page.status(), 200);
     let page = Page::parse(&page.text().await.unwrap());
     assert_eq!(
@@ -77,10 +82,9 @@ async fn the_fallback_workshop_escapes_printer_and_job_text_and_hides_it_after_l
         "only the note about the web app"
     );
 
-    require_sign_in(&db.host_pool).await;
     let locked = fetch(app.url, None).await;
     assert_eq!(locked.status(), 303);
-    assert_eq!(location(&locked), "/login?next=/");
+    assert_eq!(location(&locked), "/login?next=%2F");
     assert_eq!(
         locked.text().await.unwrap(),
         "",
@@ -100,9 +104,8 @@ async fn a_built_workshop_checks_access_before_serving_the_index() {
         ..Options::default()
     };
     let app = common::serve_with(&db, options).await;
-    require_sign_in(&db.host_pool).await;
     let anonymous = fetch(app.url.clone(), None).await;
-    assert_eq!(location(&anonymous), "/login?next=/");
+    assert_eq!(location(&anonymous), "/login?next=%2F");
     let signed_in = fetch(app.url.clone(), Some(&cookie)).await;
     assert_eq!(signed_in.status(), 200);
     assert_eq!(signed_in.text().await.unwrap(), index);

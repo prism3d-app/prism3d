@@ -177,14 +177,6 @@ impl Running {
 }
 
 async fn save_spool(client: &Client, base: &str, session: &str) -> String {
-    let policy = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .header(header::COOKIE, session)
-        .json(&json!({"required": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(policy.status(), StatusCode::NO_CONTENT);
     let created = client
         .post(format!("{base}/api/filament/spools"))
         .header(header::COOKIE, session)
@@ -238,6 +230,22 @@ async fn sqlite_release_preserves_sign_in_and_inventory_across_process_restart()
     let (_issuer, bind, base) = installation(directory).await;
     let client = browser();
     let mut first = Running::start(directory, &bind, &base, &client).await;
+    for path in [
+        "catalog",
+        "spools",
+        "events",
+        "clients",
+        "labels/spools/K7Q2M.png",
+    ] {
+        let response = client
+            .get(format!("{base}/api/filament/{path}"))
+            .header("x-prism3d-role", "admin")
+            .header("x-prism3d-profile", uuid::Uuid::new_v4().to_string())
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+    }
     let session = join(&client, &base, &first.setup_code().await).await;
     let code = save_spool(&client, &base, &session).await;
     first.stop().await;

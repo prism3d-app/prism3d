@@ -6,12 +6,12 @@ import { displayProfile } from "./release/requests";
 export type FailureStatus = 401 | 403 | 503;
 
 function currentLogin() {
-  return loginPath(appPath() + location.search + location.hash);
+  return loginPath(appPath() + location.search);
 }
 
 /** Bind requests to the verified profile before any page reader can restart. */
 function setAccess(runtime: BrowserRuntime, access: Access | null) {
-  displayProfile(access && access.role !== "guest" ? access.profile : undefined);
+  displayProfile(access?.profile);
   runtime.setSession(access && { epoch: 0, access });
 }
 
@@ -24,7 +24,6 @@ function endAccess(runtime: BrowserRuntime) {
 export function trackAccess(
   runtime: BrowserRuntime,
   view: { show(access: Access): void; failed(status: FailureStatus, retry: () => void): void; replaced(): void },
-  profileRequired: () => boolean,
 ) {
   let active: AbortController | undefined;
   let last: string | undefined;
@@ -57,7 +56,7 @@ export function trackAccess(
     active?.abort();
     const pending = new AbortController();
     active = pending;
-    void readAccess(appHref("/").slice(0, -1), pending.signal, { requireProfile: profileRequired() }).then(
+    void readAccess(appHref("/").slice(0, -1), pending.signal).then(
       (result) => {
         if (pending.signal.aborted) return;
         if ("access" in result) show(result.access);
@@ -76,7 +75,10 @@ export function trackAccess(
   for (const event of refreshEvents) window.addEventListener(event, refresh);
   if (ingress) window.addEventListener("prism3d:ingress-denied", denied);
   // Signing out, or going to sign-in, does not wait for the next document.
-  const left = () => runtime.openWork.end();
+  const left = () => {
+    active?.abort();
+    endAccess(runtime);
+  };
   window.addEventListener(accessEnding, left);
   const timer = window.setInterval(refresh, 30_000);
   function dispose() {

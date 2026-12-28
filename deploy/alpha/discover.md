@@ -1,6 +1,6 @@
 # Find models in Workspace → Discover
 
-From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Workspace → Discover** (`/workspace/discover`) and sign in with your [Prism3D profile](https://prism3d.app/docs/help/first-sign-in/). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
+From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Workspace → Discover** (`/workspace/discover`) and sign in with your [Prism3D profile](https://prism3d.app/docs/help/first-sign-in/). Built-in search needs neither a personal API key nor a community account.
 
 1. For built-in search, first choose engines in **Settings → Library → Search providers → SearXNG**. The selection is private to your profile. Saving it does not restart anything, and testing the connection uses only those engines. If a deployment change removes a selected engine, update the selection before searching again.
 2. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.
@@ -83,7 +83,7 @@ Use the printer’s **…** menu to edit its name or location or remove it from 
 
 For **Add local connection**, prefer an `https://` address with a trusted certificate. A bare address uses HTTP and requires PrusaLink Digest authentication. Digest keeps the raw key out of the request but does not encrypt traffic or verify the server. Use it only on a trusted network. If the printer only accepts an API key header, use HTTPS.
 
-- **Already using Prusa Connect?** As the admin who owns the connection, choose **… → Edit printer → Add local connection**. Enter the printer address and PrusaLink API key, choose a model and enter a workshop name. Review who can see the local printer, check **Share this printer with the workshop**, then choose **Connect and share**. Workshop members see its shared details, address, status and jobs according to workshop permissions. Your Prusa account, private labels and private camera are not copied.
+- **Already using Prusa Connect?** As the Admin who owns the connection, choose **… → Edit printer → Add local connection**. Enter the printer address and PrusaLink API key, choose a model and enter a workshop name. Review who can see the local printer, check **Share this printer with the workshop**, then choose **Connect and share**. Users and Admins see its shared details, address, status and jobs according to workshop permissions. Your Prusa account, private labels and private camera are not copied.
 - **Already using PrusaLink?** Sign in to Prism3D, choose **… → Link Prusa Connect**, then test the printer on your account. Confirm **Link to** the matching workshop printer. You can also link a match during normal Prusa Connect enrollment.
 
 Both connections must report the same verified hardware identity. Names, model and IP address are not proof. If identity cannot be verified, check the API key and firmware, refresh the cloud printer and retry. Do not create a second workshop printer.
@@ -96,7 +96,7 @@ If PrusaLink stops answering, **Prusa Connect only** means monitoring is read-on
 
 ### Shared camera and snapshot URLs
 
-As a workshop admin, use **Add printer** or **Printers → … → Edit printer** for a Moonraker, PrusaLink or Bambu printer. For Moonraker, choose **Custom URL** to replace a detected camera. Anyone who can view the printer can see this camera, including guests in an open workshop. Pictures can also appear as finish photos.
+As a workshop Admin, use **Add printer** or **Printers → … → Edit printer** for a Moonraker, PrusaLink or Bambu printer. For Moonraker, choose **Custom URL** to replace a detected camera. Signed-in users can watch this shared camera even without permission to operate the printer. Pictures can also appear as finish photos.
 
 - **JPEG camera:** Enter an HTTP or HTTPS address in **Camera URL**. **Auto** recognizes `.jpg`, `.jpeg`, `/snapshot` and `?action=snapshot`. For other still-image addresses choose **Camera format → JPEG snapshots**. The camera view updates about once a second while watched. This is not live video.
 - **Live video with a separate still:** Keep the live source and enter a JPEG address such as `http://camera.local/api/frame.jpeg?src=bench` in **Snapshot URL**. Prism3D uses it for stills and finish photos without opening the live stream. If it fails, Prism3D does not quietly take a photo from another source.

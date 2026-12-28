@@ -1,7 +1,7 @@
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
+    Action, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
     bind_caller_audience,
 };
 use prism3d_contracts::storage::objects_v1::StorageError;
@@ -27,7 +27,7 @@ impl Identity for Admin {
         &'a self,
         _: &'a Caller,
         _: AdmissionTarget,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async { Err(IdentityError::Forbidden) })
     }
 
@@ -35,10 +35,10 @@ impl Identity for Admin {
         &'a self,
         caller: &'a Caller,
         action: Action,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async move {
             assert_eq!(action, Action::Administer);
-            Ok(Admission::Profile(*self.0.evidence(caller)?))
+            self.0.evidence(caller).copied()
         })
     }
 }

@@ -19,16 +19,13 @@ async function includeOwners(page: Page, ...owners: ("printers" | "filament")[])
   }, owners);
 }
 
-test("measuring the sign-in and release switches leaves policy and consent unchanged", async ({ page }) => {
+test("measuring the release switch leaves consent unchanged", async ({ page }) => {
   await page.route("**/api/settings/release-updates", (route) =>
     route.request().method() === "GET"
       ? route.fulfill({ json: { enabled: false, installed: "2026.1.0", result: null } })
       : route.fallback(),
   );
   const unexpected = await openSettings(page, "admin");
-  const policy = page.getByRole("switch", { name: "Require sign-in" });
-  await checkControls(page, "settings-sign-in", { toggle: policy });
-  await expect(policy).toBeChecked();
   const releases = page.getByRole("region", { name: "Release updates" });
   const toggle = releases.getByRole("switch", { name: "Check for new releases" });
   await expect(toggle).toBeEnabled();
@@ -38,11 +35,11 @@ test("measuring the sign-in and release switches leaves policy and consent uncha
   expect(unexpected).toEqual([]);
 });
 
-test("member access matches the Figma actions and checkbox", async ({ page }) => {
-  const member = {
-    id: "member",
+test("User access matches the Figma actions and checkbox", async ({ page }) => {
+  const user = {
+    id: "user",
     name: "Rowan",
-    workshop_role: "member",
+    workshop_role: "user",
     suspended: false,
     access_version: 1,
     printer_ids: null,
@@ -50,7 +47,7 @@ test("member access matches the Figma actions and checkbox", async ({ page }) =>
     passkeys: [],
   };
   await page.route("**/api/people", (route) =>
-    route.fulfill({ json: { you: "fixture", people: [member], invites: [] } }),
+    route.fulfill({ json: { you: "fixture", people: [user], invites: [] } }),
   );
   await openSettings(page, "admin");
   await includeOwners(page, "printers");

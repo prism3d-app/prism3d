@@ -79,7 +79,7 @@ impl Devices {
     /// Check Admin authority for listing or detaching dormant local links.
     ///
     /// # Errors
-    /// Refuses foreign registrations, guests and lost grants.
+    /// Refuses foreign registrations and missing or lost grants.
     pub async fn hold_admin(
         &self,
         grant: &DeviceGrant,

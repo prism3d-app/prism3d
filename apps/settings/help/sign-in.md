@@ -1,16 +1,16 @@
 ---
 id: settings.sign-in
-title: Require sign-in
+title: Workshop sign-in
 ---
 
-An Admin can turn **Require sign-in** on or off in **Settings → General → Sign-in**. The change applies to the whole workshop. The providers listed here come from the installation and cannot be edited on this card.
+Everyone must sign in, even to check stock, watch a shared camera or read installed Help. If you open a bookmark while signed out, sign in to return to that page. Signing in never repeats an action such as saving a change.
 
-## When sign-in is off
+## Who can sign in?
 
-Anyone who can reach the workshop can view shared information, including cameras, printer history and filament inventory where those apps are installed. Guests cannot operate equipment or change stock. They can read Help, but must sign in to open Settings.
+On a new installation, [set up the first Admin](help:help.first-sign-in). After that, an Admin can [invite people and change access](help:settings.people). An invite creates a **User**, not an Admin.
 
-## Before you require sign-in
+## How do I sign in?
 
-Check that you can sign in with a passkey or a [configured provider](help:help.sign-in-providers). If you cannot turn the switch on, open the workshop at [an HTTPS address with a domain name](help:help.https-address) or at `localhost` so you can use passkeys.
+Use your passkey at the [workshop address](help:help.https-address) or the provider you used to join. An Admin can check the list in **Settings → General → Sign-in**. Only the person running the installation can [configure providers](help:help.sign-in-providers). If you’ve lost your way in, [regain access](help:help.regain-access) instead of joining again.
 
-[Invite people](help:settings.people) who need access. Turning the switch on does not create profiles for them.
+If you open Filament through the Home Assistant sidebar, Home Assistant verifies your account instead. Connecting a workshop to Home Assistant for sensor readings doesn’t change how you sign in.

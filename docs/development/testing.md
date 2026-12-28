@@ -164,7 +164,7 @@ bun run build:bare
 (cd e2e && bunx playwright test -c bare-host.filament.config.ts)
 ```
 
-This suite checks lazy placement, style and script failure with reload recovery, and light DOM enforcement through the built manifest. Inventory navigation uses a guest fixture session and disposable catalog answers, not packaged authentication or an API service.
+This suite checks lazy placement, style and script failure with reload recovery, and light DOM enforcement through the built manifest. Inventory navigation uses a signed-in fixture profile and disposable catalog answers, not packaged authentication or an API service.
 
 Bun preloads the happy-dom setup under `shared/web/__tests__/` for owner suites. Use Testing Library DOM and user-event with the real element. The shared fake API answers `fetch`; inject an API response, not a replacement component. The release composition suite under `host/web/workshop/` uses the real publications with a test import map resolver. Verify custom element registration, updates and disconnects in the harness before relying on them. Check layout, native focus and dialog behavior in Playwright.
 
@@ -222,7 +222,7 @@ checking keyboard focus. A text field can also match `:focus-visible` during a p
 | [Help](../../e2e/apps/help/figma.browser.ts) | Article and library retries: primary and secondary Action; search Field and article link Chip |
 | [Printers](../../e2e/apps/printers/figma.browser.ts) | Fleet, local and Prusa editors, camera settings and timelapses: Action, Field, Checkbox, Toggle, Chip. Fleet status filters, card surface and identity, Wi-Fi Status chip and detail Reading tiles |
 | [Projects](../../e2e/apps/projects/figma.browser.ts) | Import and detail: Action, Field, Checkbox, Chip and file type Badge |
-| [Settings](../../e2e/apps/settings/figma.browser.ts) | Sign-in, release updates, member grants, contextual Help, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
+| [Settings](../../e2e/apps/settings/figma.browser.ts) | Release updates, User grants, contextual Help, connection and sensor controls: Toggle, Action, Checkbox, Field, Chip |
 
 This samples each control, not every place an app uses it. Production has no controls. Compact
 printer cards have no summary readings, so neither summary tile is mapped. The suite measures

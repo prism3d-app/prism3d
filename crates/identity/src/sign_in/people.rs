@@ -1,4 +1,4 @@
-//! People (ADR 0004). The open-workshop switch never grants management rights.
+//! People (ADR 0004). Only Admins may view or change another profile's grant.
 
 use axum::Json;
 use axum::Router;
@@ -18,7 +18,7 @@ use sqlx::types::chrono::Utc;
 use uuid::Uuid;
 
 use super::cookie::Session;
-use super::permissions::{self, Access, Action};
+use super::permissions::{self, Action};
 use super::profiles::{locked_roster, new_code};
 use super::session::current_session;
 use crate::app::AppState;
@@ -43,8 +43,7 @@ pub fn routes() -> Router<AppState> {
 
 #[derive(Serialize)]
 struct People {
-    /// The caller's own profile, or `None` for guests.
-    you: Option<Uuid>,
+    you: Uuid,
     people: Vec<Person>,
     invites: Vec<Invite>,
 }
@@ -57,7 +56,7 @@ struct Person {
     suspended: bool,
     access_version: i64,
     printer_ids: Option<StoredJson<Vec<Uuid>>>,
-    /// The providers this person signs in with.
+    /// Only the caller's own provider names, even on the Admin roster.
     sign_ins: StoredJson<Vec<String>>,
     /// The passkeys on this profile, oldest first.
     #[sqlx(skip)]
@@ -82,15 +81,12 @@ struct Invite {
 }
 
 async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<People>> {
-    let (you, admin) = match permissions::current(&state, &headers)
+    let access = permissions::current(&state, &headers)
         .await
         .map_err(internal("people access"))?
-    {
-        Some(Access::Admin { profile, .. }) => (Some(profile), true),
-        Some(Access::Member { profile, .. }) => (Some(profile), false),
-        Some(Access::Guest) => (None, false),
-        None => return Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
-    };
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let you = access.profile();
+    let admin = access.allows(Action::Administer);
     let mut people = visible_people(&state.pool, you, admin)
         .await
         .map_err(internal("people"))?;
@@ -141,14 +137,10 @@ async fn name(
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> ApiResult<Json<Name>> {
-    match permissions::current(&state, &headers)
+    permissions::current(&state, &headers)
         .await
         .map_err(internal("profile name access"))?
-    {
-        Some(Access::Admin { .. } | Access::Member { .. }) => {}
-        Some(Access::Guest) => return Err(ApiError::Status(StatusCode::FORBIDDEN)),
-        None => return Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
-    }
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
     let select = Query::select()
         .column("name")
         .from("profiles")
@@ -160,7 +152,7 @@ async fn name(
     Ok(Json(Name { name }))
 }
 
-async fn visible_people(pool: &Pool, you: Option<Uuid>, admin: bool) -> sqlx::Result<Vec<Person>> {
+async fn visible_people(pool: &Pool, you: Uuid, admin: bool) -> sqlx::Result<Vec<Person>> {
     let select = Query::select()
         .columns([
             ("p", "id"),
@@ -179,7 +171,9 @@ async fn visible_people(pool: &Pool, you: Option<Uuid>, admin: bool) -> sqlx::Re
             JoinType::LeftJoin,
             "profile_sign_ins",
             "s",
-            Expr::col(("s", "profile_id")).eq(Expr::col(("p", "id"))),
+            Expr::col(("s", "profile_id"))
+                .eq(Expr::col(("p", "id")))
+                .and(Expr::col(("s", "profile_id")).eq(you)),
         )
         .and_where(Expr::val(admin).or(Expr::col(("p", "id")).eq(you)))
         .group_by_col(("p", "id"))

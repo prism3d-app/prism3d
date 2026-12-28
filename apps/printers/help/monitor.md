@@ -39,7 +39,7 @@ Choose a reading to see its **Retained graph**. After the print ends, **View arc
 
 ## Why can I see progress but not pause?
 
-- Guests and Members can follow a shared print. Only an Admin can pause, resume or stop it, and only if the connection supports the action.
+- Users can follow a shared print even without permission to operate the printer. Only an Admin can pause, resume or stop it, and only if the connection supports the action.
 - A Bambu Lab printer can report progress in **Monitoring only** mode. An Admin can open **Edit printer → Recheck controls** to [check Developer Mode](help:printers.connect#bambu-lab).
 - A printer connected only through **Prusa Connect** shows a snapshot, not controls. Check **Last checked** and choose **Refresh** for a new reading.
 - An [offline printer](help:printers.fleet#check-an-offline-printer) may still show its last readings. Check the printer itself before relying on them.

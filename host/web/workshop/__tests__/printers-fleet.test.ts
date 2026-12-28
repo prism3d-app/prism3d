@@ -17,6 +17,7 @@ const fleetRoute = "GET /api/printers";
 const display = "GET /api/printers/display-preference";
 const camera = "GET /api/printers/camera-preferences";
 const displayBody = (layout: string) => ({ default_view: layout, profile_scope: "fixture" });
+const monitor = { role: "user", profile: "fixture", version: 1, printer_ids: [] } as const;
 
 async function mount(routes: Parameters<typeof fakeApi>[0] = {}, tag = "printers-fleet") {
   const api = fakeApi({ [fleetRoute]: { body: [a, b, c] }, "GET /api/printer-models": { body: [a.model] }, ...routes });
@@ -35,7 +36,7 @@ const entry = { name: "Print history" };
 const recorded = { ...a, print_readings: true };
 
 function mountHistory() {
-  setReleaseSession({ epoch: 1, access: { role: "guest" } });
+  setReleaseSession({ epoch: 1, access: monitor });
   return mount(
     {
       [fleetRoute]: { body: [recorded, b] },
@@ -170,8 +171,8 @@ test("independent Cards and Compact disclosures survive switching layout and the
   expect(api.sent("PUT", "/api/printers/display-preference")).toEqual([]);
 });
 
-test("a guest returns from recorded history to the filtered fleet, but a replacement session starts fresh", async () => {
-  setReleaseSession({ epoch: 1, access: { role: "guest" } });
+test("a User returns from recorded history to the filtered fleet, but a replacement session starts fresh", async () => {
+  setReleaseSession({ epoch: 1, access: monitor });
   const { api, page, stream } = await mount(
     {
       "GET /api/printers/prints": { body: { prints: [], next: null } },
@@ -195,7 +196,7 @@ test("a guest returns from recorded history to the filtered fleet, but a replace
   fireEvent.click(button);
   expect((await page.findByRole("region", { name: "History" })) === history).toBe(false);
   api.route(fleetRoute, { body: [a, b, c] });
-  setReleaseSession({ epoch: 2, access: { role: "guest" } });
+  setReleaseSession({ epoch: 2, access: monitor });
   await page.findByRole("article", { name: "Core" });
   expect(page.queryByRole("region", { name: "History" })).toBeNull();
   expect(page.queryByRole("button", entry)).toBeNull();
@@ -239,7 +240,7 @@ test("a replacement Workshop session cancels the previous reader's archive and s
   fireEvent.click(page.getByRole("button", { name: "View archive" }));
   await waitFor(() => expect(signal?.aborted).toBe(false));
   api.route(list, { body: { prints: [], next: null } });
-  setReleaseSession({ epoch: 2, access: { role: "guest" } });
+  setReleaseSession({ epoch: 2, access: monitor });
   await waitFor(() => expect(signal?.aborted).toBe(true));
   pending.resolve({ status: 403 });
   fireEvent.click(await page.findByRole("button", entry));
@@ -284,11 +285,10 @@ test("camera preference failure can recover and hide rows without cameras withou
   expect(page.getByRole("button", { name: "All printers: 3" }).getAttribute("aria-pressed")).toBe("true");
 });
 
-test("a guest gets Cards and no personal requests or Add action", async () => {
-  setReleaseSession({ epoch: 5, access: { role: "guest" } });
-  const { api, page } = await mount({ [display]: { status: 401 } });
+test("a User with no printer grant still gets personal preferences but no Add action", async () => {
+  setReleaseSession({ epoch: 5, access: monitor });
+  const { page } = await mount({ [display]: { body: displayBody("compact") } });
   await page.findByRole("article", { name: "Atlas" });
-  expect(page.getByRole("button", { name: "Cards" }).getAttribute("aria-pressed")).toBe("true");
+  await page.findByRole("button", { name: "Compact", pressed: true });
   expect(page.queryByRole("button", { name: "Add printer" })).toBeNull();
-  expect(api.sent("GET", "/api/printers/prusa-connect")).toEqual([]);
 });

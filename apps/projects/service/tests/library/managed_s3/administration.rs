@@ -142,6 +142,7 @@ async fn an_interrupted_removal_does_not_block_reusing_the_name_after_reload() {
         .client
         .get(destinations)
         .header("X-Prism3D-Profile", f.admin.to_string())
+        .header("X-Prism3D-Role", "admin")
         .send()
         .await
         .unwrap();
@@ -319,6 +320,7 @@ async fn a_catalog_outage_during_removal_preserves_the_projects_location_and_rev
         .client
         .get(f.api.endpoint.replace("/library", "/storage/destinations"))
         .header("X-Prism3D-Profile", f.admin.to_string())
+        .header("X-Prism3D-Role", "admin")
         .send()
         .await
         .unwrap();
@@ -355,6 +357,7 @@ async fn fresh_projects_lists_local_as_the_default_and_uses_it_for_an_implicit_i
         .client
         .get(url)
         .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();
@@ -373,20 +376,20 @@ async fn fresh_projects_lists_local_as_the_default_and_uses_it_for_an_implicit_i
     assert_eq!(location(&f.settings().await, f.local)["kind"], "filesystem");
 }
 
-async fn member_cannot_save(f: &FreshLibrary, request: &Value) {
+async fn user_cannot_save(f: &FreshLibrary, request: &Value) {
     let url = f.api.endpoint.replace("/library", "/storage/settings");
-    let member = f
+    let user = f
         .api
         .client
         .put(url)
         // Same profile, but the trusted Host did not grant Admin on this request.
         .header("X-Prism3D-Profile", f.admin.to_string())
-        .header("X-Prism3D-Role", "member")
+        .header("X-Prism3D-Role", "user")
         .json(request)
         .send()
         .await
         .unwrap();
-    assert_eq!(member.status(), 403, "{}", request["action"]);
+    assert_eq!(user.status(), 403, "{}", request["action"]);
 }
 
 #[tokio::test]
@@ -394,29 +397,29 @@ async fn each_storage_mutation_requires_the_host_to_grant_admin() {
     let f = FreshLibrary::fresh().await;
     let initial = f.settings().await;
     let add = f.add_s3(&initial);
-    member_cannot_save(&f, &add).await;
+    user_cannot_save(&f, &add).await;
     let added = f.save(add, 200).await;
     let remote = revisions::uuid(&added["locations"][1]["id"]);
     assert_eq!(location(&added, remote)["name"], "Remote Library");
 
     let name = rename(remote, &added, "Studio");
-    member_cannot_save(&f, &name).await;
+    user_cannot_save(&f, &name).await;
     let named = f.save(name, 200).await;
     assert_eq!(location(&named, remote)["name"], "Studio");
 
     let rotation = rotate(&f.storage, remote, &named);
-    member_cannot_save(&f, &rotation).await;
+    user_cannot_save(&f, &rotation).await;
     let rotated = f.save(rotation, 200).await;
     assert_eq!(location(&rotated, remote)["available"], true);
 
     let select = edit("make_default", remote, &rotated);
-    member_cannot_save(&f, &select).await;
+    user_cannot_save(&f, &select).await;
     let selected = f.save(select, 200).await;
     assert_eq!(location(&selected, remote)["is_default"], true);
     let local_again = f.save(edit("make_default", f.local, &selected), 200).await;
 
     let remove = edit("remove", remote, &local_again);
-    member_cannot_save(&f, &remove).await;
+    user_cannot_save(&f, &remove).await;
     let removed = f.save(remove, 200).await;
     assert_eq!(removed["locations"], json!([location(&removed, f.local)]));
 }

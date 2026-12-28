@@ -39,14 +39,10 @@ impl Reason {
     fn intro(self) -> &'static str {
         match self {
             Self::Filament => "Sign in to Filament.",
-            Self::Workspace => {
-                "Workspace requires sign-in, even when the rest of the workshop is open."
-            }
-            Self::Library => {
-                "Library requires sign-in, even when the rest of the workshop is open."
-            }
-            Self::Cad => "CAD requires sign-in, even when the rest of the workshop is open.",
-            Self::Slicer => "Slicer requires sign-in, even when the rest of the workshop is open.",
+            Self::Workspace => "Workspace requires sign-in.",
+            Self::Library => "Library requires sign-in.",
+            Self::Cad => "CAD requires sign-in.",
+            Self::Slicer => "Slicer requires sign-in.",
             Self::Workshop => "Sign in to the workshop.",
         }
     }
@@ -62,15 +58,11 @@ fn detail(path: &str, prefix: &str) -> bool {
 pub fn login_shell(index: &str, next: &str, product: Product) -> String {
     let root = r#"<div id="root">"#;
     let intro = Reason::of(next, product).intro();
-    let back = match product {
-        Product::Prism3D => "Back to workshop",
-        Product::Filament => "Back to Filament",
-    };
     let fallback = format!(
         r#"{root}<div class="gate"><main class="gate-card">
         <h1>Sign in</h1><p>{intro}</p>
         <p>If the sign-in options don't appear, reload this page with JavaScript enabled.</p>
-        <a href="/">{back}</a></main></div>"#
+        </main></div>"#
     );
     index.replacen(root, &fallback, 1)
 }

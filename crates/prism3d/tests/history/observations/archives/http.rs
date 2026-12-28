@@ -349,7 +349,7 @@ async fn neither_a_budget_refusal_nor_a_journal_failure_returns_a_prefix() {
 }
 
 #[tokio::test]
-async fn revocation_after_verification_withholds_the_copy_and_never_downgrades_to_guest() {
+async fn revocation_after_verification_withholds_the_copy_and_denies_retries() {
     let f = Fixture::new().await;
     f.finalize().await;
     let host = f.w.db.host_pool.clone();
@@ -366,9 +366,11 @@ async fn revocation_after_verification_withholds_the_copy_and_never_downgrades_t
             Ok(result)
         })
     })).await;
-    let member = || common::client().get(&url).header("cookie", &cookie);
-    response(member(), StatusCode::UNAUTHORIZED).await;
-    response(member(), StatusCode::UNAUTHORIZED).await;
+    for session in [cookie.as_str(), cookie.as_str(), "unrelated=1"] {
+        let request = common::client().get(&url).header("cookie", session);
+        let denied = response(request, StatusCode::UNAUTHORIZED).await;
+        assert!(denied.bytes().await.unwrap().is_empty());
+    }
     assert_eq!(read(&url).await, f.expected());
 }
 

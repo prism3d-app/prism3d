@@ -6,7 +6,9 @@ use axum::http::StatusCode;
 use axum::http::header;
 use axum::http::request::Parts;
 use axum::response::IntoResponse;
-use prism3d_contracts::host::identity_v1::{Action, Admission, AdmissionTarget, Caller, ProfileId};
+use prism3d_contracts::host::identity_v1::{
+    Action, AdmissionTarget, Caller, IdentityError, ProfileId,
+};
 use serde::Deserialize;
 use serde::Serialize;
 use uuid::Uuid;
@@ -34,20 +36,18 @@ impl FromRequestParts<AppState> for SignedInProfile {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        let (caller, _) = state
-            .identity
-            .session(&parts.headers)
-            .await
-            .ok()
-            .flatten()
-            .ok_or(UNAUTHORIZED)?;
+        let session = state.current_session(&parts.headers).await?;
         match state
             .identity
-            .admit(&caller, AdmissionTarget::Profile)
+            .admit(&session.caller, AdmissionTarget::Profile)
             .await
         {
-            Ok(Admission::Profile(id)) => Ok(Self { id, caller }),
-            _ => Err(UNAUTHORIZED),
+            Ok(id) if id == session.profile_id => Ok(Self {
+                id,
+                caller: session.caller,
+            }),
+            Err(IdentityError::Unavailable) => Err(ApiError::Unavailable("identity_unavailable")),
+            Ok(_) | Err(IdentityError::NotAdmitted | IdentityError::Forbidden) => Err(UNAUTHORIZED),
         }
     }
 }

@@ -1,4 +1,4 @@
-//! Exercise the history handler after the route middleware has admitted a Guest.
+//! Exercise the history handler after admission of a User with no printer grants.
 
 use std::sync::{Arc, atomic::Ordering};
 
@@ -47,7 +47,11 @@ impl Fixture {
                 "/api/printers/{id}/history",
                 axum::routing::get(super::history),
             )
-            .layer(Extension(Access::Guest))
+            .layer(Extension(Access::User {
+                profile: Uuid::nil(),
+                version: 0,
+                printer_ids: Some(vec![]),
+            }))
             .with_state(runtime.0.clone());
         let (base, server) = listener(admitted).await;
         Self {

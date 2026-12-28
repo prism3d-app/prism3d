@@ -1,5 +1,6 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { loginPath } from "../../../../../../shared/web/src/app-path";
 import { type Accounts, PrusaError } from "../../settings/prusa-api";
 import type { Problem } from "../../settings/prusa-notices";
 import { banner } from "../../settings/view";
@@ -15,20 +16,19 @@ export function accountFeedback(error: Problem | undefined, notice: string | und
 function signInFirst(ingressPath: string, document: Document) {
   return html`<fieldset class="connection-row community-account printers-connected-account-row" aria-label="Prusa Connect">
     <div><strong>Prusa Connect</strong>
-      <p>Sign in to Prism3D first. A connected account belongs to one profile, even in an open workshop.</p>
-      <p>Local printers, public search and manual imports still work without signing in.</p>
+      <p>Sign in to Prism3D first. A connected account belongs to one profile.</p>
     </div>
     ${
       ingressPath
         ? nothing
         : html`<button type="button" class="secondary"
-      @click=${() => document.defaultView?.location.assign("/login?next=%2Fsettings%3Fcategory%3Dgeneral%23connected-accounts")}>
+      @click=${() => document.defaultView?.location.assign(loginPath("/settings?category=general"))}>
       Sign in to Prism3D</button>`
     }
   </fieldset>`;
 }
 
-export type Unavailable = "guest" | "load-failed" | undefined;
+export type Unavailable = "signed-out" | "load-failed" | undefined;
 
 export function unavailableAccounts(
   value: ReadValue<Accounts> | undefined,
@@ -38,7 +38,7 @@ export function unavailableAccounts(
   retry: () => void,
 ) {
   if (
-    unavailable === "guest" ||
+    unavailable === "signed-out" ||
     value?.status === "signed-out" ||
     (value?.status === "failed" && value.error instanceof PrusaError && value.error.status === 401)
   ) {

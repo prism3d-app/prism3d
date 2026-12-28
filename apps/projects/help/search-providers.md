@@ -3,7 +3,7 @@ id: projects.search-providers
 title: Choose a Discover search provider
 ---
 
-In **Settings → Library → Search providers**, Members and Admins can set up search for their own profiles. A provider runs the search. [Communities](help:projects.discover-communities) limit which sites appear in the results.
+In **Settings → Library → Search providers**, set up search for your own profile. A provider runs the search. [Communities](help:projects.discover-communities) limit which sites appear in the results.
 
 ## Set up a provider
 

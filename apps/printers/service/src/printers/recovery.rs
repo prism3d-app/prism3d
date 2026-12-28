@@ -4,7 +4,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::routing::get;
 use axum::{Json, Router};
-use prism3d_contracts::host::identity_v1::{Admission, IdentityError};
+use prism3d_contracts::host::identity_v1::{IdentityError, ProfileId};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -123,10 +123,7 @@ async fn observed_print_caller(
     headers: &HeaderMap,
     printer: Uuid,
 ) -> ApiResult<SessionCaller> {
-    let caller = state
-        .current_session(headers)
-        .await
-        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let caller = state.current_session(headers).await?;
     // Reject unauthorized requests before asking the session to probe the printer.
     let permit = Permission::Operate {
         machine: printer.into(),
@@ -136,16 +133,15 @@ async fn observed_print_caller(
     Ok(caller)
 }
 
-fn check_permission(decision: Result<Admission, IdentityError>) -> ApiResult<()> {
+fn check_permission(decision: Result<ProfileId, IdentityError>) -> ApiResult<()> {
     match decision {
-        Ok(Admission::Profile(_)) => Ok(()),
+        Ok(_) => Ok(()),
         Err(IdentityError::Unavailable) => Err(ApiError::internal(
             "recovery permission",
             "Host unavailable",
         )),
-        Ok(Admission::Guest) | Err(IdentityError::NotAdmitted | IdentityError::Forbidden) => {
-            Err(ApiError::Status(StatusCode::FORBIDDEN))
-        }
+        Err(IdentityError::NotAdmitted) => Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
+        Err(IdentityError::Forbidden) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
     }
 }
 
@@ -158,9 +154,8 @@ mod tests {
     #[test]
     fn recovery_distinguishes_denied_authority_from_host_unavailability() {
         for (decision, status) in [
-            (Ok(Admission::Guest), StatusCode::FORBIDDEN),
             (Err(IdentityError::Forbidden), StatusCode::FORBIDDEN),
-            (Err(IdentityError::NotAdmitted), StatusCode::FORBIDDEN),
+            (Err(IdentityError::NotAdmitted), StatusCode::UNAUTHORIZED),
             (
                 Err(IdentityError::Unavailable),
                 StatusCode::INTERNAL_SERVER_ERROR,

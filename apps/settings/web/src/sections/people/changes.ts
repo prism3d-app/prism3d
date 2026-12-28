@@ -1,8 +1,7 @@
-import type { Mutation, RequestContext } from "@prism3d/shared/runtime";
+import type { Access, Mutation, RequestContext } from "@prism3d/shared/runtime";
 import { host, json, refusal } from "../sign-in/session";
 import { type NewInvite, newInvite, type PersonalCode, personalCode, type Roster, roster } from "./roster";
 
-export type GrantRole = "admin" | "member" | "suspended";
 export type Target = "profile" | "invite" | "passkey";
 
 type IssueChange =
@@ -19,7 +18,8 @@ export type Change =
       readonly id: string;
       readonly own: boolean;
       readonly version: number;
-      readonly role: GrantRole;
+      readonly role: Access["role"];
+      readonly suspended: boolean;
       readonly printerIds: readonly string[] | null;
     };
 
@@ -75,7 +75,8 @@ function command(change: Change): [string, Omit<RequestInit, "signal" | "credent
           body: JSON.stringify({
             role: change.role,
             version: change.version,
-            printer_ids: change.role === "member" ? change.printerIds : undefined,
+            suspended: change.suspended,
+            printer_ids: change.role === "user" ? change.printerIds : undefined,
           }),
         },
       ];

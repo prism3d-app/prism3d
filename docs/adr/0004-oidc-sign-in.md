@@ -220,3 +220,21 @@ Sign-in is mandatory regardless of passkey availability. [Automatic HTTPS](../de
 ~~A profile's ways in are its passkeys and its linked provider sign-ins.~~
 
 Keep local passkeys and direct providers. Add [browser approval](../development/workshop-sessions.md#pairing) and optional [Prism3D Identity](../development/hosted-sign-in.md) with installation-specific subjects. No online identity grants membership. Use revocable browser sessions distinct from credentials, not a second permanent browser password. The [session contract](../development/workshop-sessions.md) supersedes the earlier device, last-key and recovery rules.
+
+### Enforce private workshops in every release
+
+> Whether sign-in is required is a setting.
+>
+> Map verified administrators to Admin and regular users to Member.
+
+~~Whether sign-in is required is a setting.~~
+
+~~Map verified administrators to Admin and regular users to Member.~~
+
+[#1429](https://github.com/prism3d-app/prism3d/issues/1429) implements the admission and role rules of [Private from first start](#private-from-first-start). Sign-in is unconditional. There is no policy setting, API or separate open-workshop check. A fresh SQLite or PostgreSQL installation starts private. Local setup requires the startup code and a passkey or configured provider; it creates the first **Admin**. Invitations create **Users**. Never nominate an existing profile, import an earlier alpha or interpret a failed lookup as permission to set up.
+
+Only the local setup, sign-in, invitation and recovery flows and non-sensitive probes are public to visitors. A protected page returns through sign-in to a validated local destination. Never replay a write. Reject unauthenticated API, asset, media and stream requests without workshop data. Verify the profile and current [workshop permissions](../development/workshop-permissions.md) on the server. A User can monitor shared printers; operation, resource ownership and administration are separate checks.
+
+For Supervisor ingress, map a verified active human in `system-admin` to Admin and `system-users` to User. Reject unverifiable identity without local fallback. [Filament clients](0021-public-filament-api.md#independent-machine-credentials), [Spoolman addresses](0014-spoolman-compatible-api.md) and [OBS links](../development/README.md#streaming-overlays) authorize only their own operations. The public overlay renderer contains no workshop data. No integration grant creates a browser session or vice versa.
+
+The automatic HTTPS, first-Admin passkey requirement after provider verification, linked identities and new browser session flows described in the wider proposal are separate work, not part of #1429.

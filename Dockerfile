@@ -161,6 +161,7 @@ ENTRYPOINT ["project-service"]
 FROM runtime AS projects-host-fixture
 COPY --link --from=projects-fixture-rust /src/target/release/examples/projects_host /usr/local/bin/projects-host
 COPY --from=web /src/host/web/dist-release/projects-standalone/index.html /usr/share/projects/standalone-web/index.html
+COPY --from=web /src/host/web/dist-release/projects-standalone/login.html /usr/share/projects/standalone-web/login.html
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host \
     && install -d -o projects-host -g projects-host -m 0700 /var/lib/projects-host/database
 USER projects-host

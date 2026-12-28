@@ -34,6 +34,13 @@ async fn workshop(db: &anonymous::Database) -> (anonymous::App, Stream) {
     (app, control)
 }
 
+async fn observer(db: &anonymous::Database) -> (Uuid, String) {
+    let profile = anonymous::add_profile(&db.host_pool, "Observer").await;
+    let cookie =
+        anonymous::profile_cookie(&db.host_pool, anonymous::test_provider().id, profile).await;
+    (profile, cookie)
+}
+
 async fn announce(db: &anonymous::Database, id: Uuid) {
     crate::machines_sql!(
         &db.pool,
@@ -62,23 +69,48 @@ async fn only_control_receives_next_sample(
 }
 
 #[tokio::test]
-async fn guests_receive_samples_only_while_the_workshop_is_open() {
+async fn signed_out_requests_cannot_read_the_fleet_or_open_a_stream() {
+    let db = anonymous::database().await;
+    seed_finished_printers(&db).await;
+    let app = anonymous::serve(&db).await;
+    for path in ["printers", "printers/events", "printer-models"] {
+        let read = || anonymous::client().get(format!("{}/api/{path}", app.url));
+        for request in [
+            read(),
+            read()
+                .header("x-prism3d-profile", Uuid::new_v4().to_string())
+                .header("x-prism3d-role", "admin"),
+        ] {
+            let denied = request.send().await.unwrap();
+            assert_eq!(denied.status(), 401, "{path}");
+            assert!(denied.bytes().await.unwrap().is_empty());
+        }
+    }
+}
+
+#[tokio::test]
+async fn removing_the_users_sign_in_method_ends_delivery_and_blocks_reconnecting() {
     let db = anonymous::database().await;
     let (app, mut control) = workshop(&db).await;
+    let (profile, cookie) = observer(&db).await;
     before_first_grant_check(async {
-        let mut guest = Stream::open(&app).await;
+        let mut user = Stream::open_with_cookie(&app, Some(&cookie)).await;
         announce(&db, FIRST).await;
-        expect_sample(&mut guest, FIRST).await;
+        expect_sample(&mut user, FIRST).await;
         expect_sample(&mut control, FIRST).await;
 
-        sqlx::query("update sign_in_policy set required=true")
+        sqlx::query("delete from profile_sign_ins where profile_id=$1")
+            .bind(profile)
             .execute(&db.host_pool)
             .await
             .unwrap();
-        only_control_receives_next_sample(&db, &mut control, guest).await;
+        only_control_receives_next_sample(&db, &mut control, user).await;
     })
     .await;
-    let denied = reqwest::get(format!("{}/api/printers/events", app.url))
+    let denied = anonymous::client()
+        .get(format!("{}/api/printers/events", app.url))
+        .header("cookie", cookie)
+        .send()
         .await
         .unwrap();
     assert_eq!(denied.status(), 401);
@@ -109,50 +141,51 @@ async fn revocation_between_a_card_and_its_sample_in_one_batch_withholds_the_sam
 
     let db = anonymous::database().await;
     let (app, mut control) = workshop(&db).await;
+    let (profile, cookie) = observer(&db).await;
     before_first_grant_check(async {
         // Poll the response directly so TCP cannot read ahead while we revoke access.
         let request = Request::get("/api/printers/events")
+            .header("cookie", cookie)
             .body(Body::empty())
             .unwrap();
         let response = app.router().oneshot(request).await.unwrap();
         assert_eq!(response.status(), 200);
-        let mut guest = response.into_body().into_data_stream();
-        assert_eq!(guest.next().await.unwrap().unwrap(), ": open\n\n");
+        let mut user = response.into_body().into_data_stream();
+        assert_eq!(user.next().await.unwrap().unwrap(), ": open\n\n");
 
         announce_card_and_sample(&db, &mut control).await;
-        let card = guest.next().await.unwrap().unwrap();
+        let card = user.next().await.unwrap().unwrap();
         let payload = card.strip_prefix(b"event: printer\ndata: ").unwrap();
         assert_eq!(
             serde_json::from_slice::<serde_json::Value>(payload).unwrap()["id"],
             json!(FIRST)
         );
 
-        sqlx::query("update sign_in_policy set required=true")
+        sqlx::query("update profiles set access_version=access_version+1 where id=$1")
+            .bind(profile)
             .execute(&db.host_pool)
             .await
             .unwrap();
-        let next = guest.next().await;
+        let next = user.next().await;
         assert!(next.is_none(), "sent after revocation: {next:?}");
     })
     .await;
 }
 
 #[tokio::test]
-async fn members_without_command_access_receive_samples_but_a_revoked_stream_cannot_become_guest() {
+async fn users_without_command_access_receive_samples_only_until_suspension() {
     let db = anonymous::database().await;
     let (app, mut control) = workshop(&db).await;
-    let profile = anonymous::add_profile(&db.host_pool, "Observer").await;
+    let (profile, cookie) = observer(&db).await;
     sqlx::query("update profiles set printer_ids='{}' where id=$1")
         .bind(profile)
         .execute(&db.host_pool)
         .await
         .unwrap();
-    let cookie =
-        anonymous::profile_cookie(&db.host_pool, anonymous::test_provider().id, profile).await;
     before_first_grant_check(async {
-        let mut member = Stream::open_with_cookie(&app, Some(&cookie)).await;
+        let mut user = Stream::open_with_cookie(&app, Some(&cookie)).await;
         announce(&db, FIRST).await;
-        expect_sample(&mut member, FIRST).await;
+        expect_sample(&mut user, FIRST).await;
         expect_sample(&mut control, FIRST).await;
 
         sqlx::query(
@@ -162,30 +195,39 @@ async fn members_without_command_access_receive_samples_but_a_revoked_stream_can
         .execute(&db.host_pool)
         .await
         .unwrap();
-        only_control_receives_next_sample(&db, &mut control, member).await;
+        only_control_receives_next_sample(&db, &mut control, user).await;
     })
     .await;
 }
 
 #[tokio::test]
-async fn an_unreadable_guest_policy_closes_the_stream_until_a_fresh_admission() {
+async fn an_unreadable_profile_store_closes_all_streams_until_a_fresh_admission() {
     let db = anonymous::database().await;
     let (app, mut control) = workshop(&db).await;
+    let (_, cookie) = observer(&db).await;
     before_first_grant_check(async {
-        let guest = Stream::open(&app).await;
-        sqlx::query("alter table sign_in_policy rename to unavailable_policy")
+        let mut user = Stream::open_with_cookie(&app, Some(&cookie)).await;
+        announce(&db, FIRST).await;
+        expect_sample(&mut user, FIRST).await;
+        expect_sample(&mut control, FIRST).await;
+        sqlx::query("alter table profiles rename to unavailable_profiles")
             .execute(&db.host_pool)
             .await
             .unwrap();
-        only_control_receives_next_sample(&db, &mut control, guest).await;
+        announce(&db, SECOND).await;
+        for stream in [user, control] {
+            stream
+                .until_closed(|data| panic!("sent during outage: {data}"))
+                .await;
+        }
     })
     .await;
 
-    sqlx::query("alter table unavailable_policy rename to sign_in_policy")
+    sqlx::query("alter table unavailable_profiles rename to profiles")
         .execute(&db.host_pool)
         .await
         .unwrap();
-    let mut reopened = Stream::open(&app).await;
+    let mut reopened = Stream::open_with_cookie(&app, Some(&cookie)).await;
     announce(&db, FIRST).await;
     expect_sample(&mut reopened, FIRST).await;
 }

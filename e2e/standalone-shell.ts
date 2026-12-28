@@ -27,7 +27,7 @@ export function watchAbsentServices(page: Page) {
   return () => expect(absent).toEqual([]);
 }
 
-export async function guestNavigation(page: Page) {
+export async function standaloneNavigation(page: Page) {
   await expect(page).toHaveTitle("Filament by Prism3D");
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual([
     "filament",
@@ -36,11 +36,7 @@ export async function guestNavigation(page: Page) {
     "settings",
   ]);
   await expect(page.getByRole("link", { name: "Help", exact: true })).toHaveAttribute("href", "/help");
-  const deepLink = "/settings?category=filament";
-  const settings = await page.request.get(deepLink, { maxRedirects: 0 });
-  expect(settings.status()).toBe(303);
-  expect(settings.headers()["location"]).toBe(`/login?next=${encodeURIComponent(deepLink)}`);
-  await expect(page.getByRole("link", { name: /^(Printers|Workspace|Library|Discover|Settings)$/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
   await expect(page.getByText("In printers", { exact: true })).toHaveCount(0);
   const about = page.getByRole("button", { name: "About Filament" });
@@ -50,13 +46,13 @@ export async function guestNavigation(page: Page) {
   await page.keyboard.press("Escape");
   await expect(about).toBeFocused();
   await page.setViewportSize(phone);
-  await expect(page.getByRole("main").getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("main").getByRole("link", { name: "Sign in" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   await menu.press("Enter");
-  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Settings" })).toBeVisible();
   await expect(page.getByText("Filament by Prism3D", { exact: true }).filter({ visible: true })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Sign in" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "Sign out" })).toBeVisible();
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Help" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(menu).toBeFocused();
@@ -102,7 +98,7 @@ export async function vendorInvoice(page: Page, prefix = "") {
   await page.getByRole("link", { name: "Cancel" }).click();
 }
 
-async function personalSettings(page: Page, role: "admin" | "member") {
+async function personalSettings(page: Page, role: "admin" | "user") {
   const providers = page.getByRole("region", { name: "AI providers" });
   await expect(providers).toContainText("Your profile");
   await expect(providers).toContainText(/no settings key/i);
@@ -163,7 +159,7 @@ export async function adminSettings(page: Page) {
   await expect(page.getByRole("button", { name: "Check all" })).toBeEnabled();
   await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
   await filament.click();
-  await expect(page.getByRole("button", { name: "Register a client" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Register a client" })).toBeEnabled();
   await page.getByRole("button", { name: "Add an address" }).click();
   const draft = page.getByRole("textbox", { name: "Address", exact: true });
   await draft.fill("192.0.2.5");
@@ -178,7 +174,7 @@ export async function adminSettings(page: Page) {
   await expect(categories.getByRole("link", { name: "Printers" })).toHaveCount(0);
 }
 
-export async function memberSettings(page: Page) {
+export async function userSettings(page: Page) {
   await page.setViewportSize(phone);
   await page.getByRole("button", { name: "Menu", exact: true }).press("Enter");
   await page.getByRole("link", { name: "Settings" }).press("Enter");
@@ -214,7 +210,7 @@ export async function memberSettings(page: Page) {
   await expect(assistant(page)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Add sensor" })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-  await personalSettings(page, "member");
+  await personalSettings(page, "user");
   const invoiceHelp = page.getByRole("region", { name: "Invoice reading" }).getByRole("button", { name: "Learn more" });
   await invoiceHelp.press("Enter");
   await expect(sheet.getByRole("link", { name: "Open in Help" })).toHaveAttribute(

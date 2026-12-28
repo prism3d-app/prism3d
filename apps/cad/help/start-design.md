@@ -5,7 +5,7 @@ title: Start or open a CAD design
 
 CAD works on designs in your browser. It comes with every installation that has Library, and needs no printer, filament or AI provider.
 
-Add `/workspace/cad` to the address you use for this installation. For example, open `https://workshop.example/workspace/cad`. Sign in first if you're asked to; guests can't use CAD.
+Add `/workspace/cad` to the address you use for this installation. For example, open `https://workshop.example/workspace/cad`. If you're signed out, sign in to continue to CAD.
 
 1. Choose **Blank design** to start with nothing in it.
 2. Choose **From Library** to continue a design you've saved. Choose its project, then the design. CAD opens the latest revision of that file.
@@ -65,7 +65,7 @@ The cut surface shows solid material, with holes left open. Turn on **See-throug
 
 ## Save a new design
 
-1. Choose **Save**. You need a member or admin profile.
+1. Choose **Save**.
 2. Name the design. This also becomes its filename.
 3. Choose **Existing project** and a project you can edit, or **New project** and name it.
 4. Confirm. A new project isn't created before that.

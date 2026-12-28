@@ -8,20 +8,20 @@ import {
   enter,
   failed,
   local,
-  member,
   mount,
   open,
   path,
   pick,
   state,
   submit,
+  user,
 } from "./fixture";
 
 afterEach(cleanup);
 
-test("a Member gets only the notice, never an Admin read or editor", async () => {
-  const { api } = open(data, { session: member });
-  await state("member");
+test("a User gets only the notice, never an Admin read or editor", async () => {
+  const { api } = open(data, { session: user });
+  await state("user");
   expect(api.sent("GET", path)).toEqual([]);
   expect(screen.queryAllByRole("button")).toEqual([]);
 });
@@ -58,7 +58,7 @@ test("a hidden category defers the read; leaving Settings cancels it", async () 
   pending.resolve({ body: data });
 });
 
-test("a refusal during a delayed edit cannot reach a replacement Member session", async () => {
+test("a refusal during a delayed edit cannot reach a replacement User session", async () => {
   const { element, settings, api, runtime } = open();
   const delayed = Promise.withResolvers<{ status: number }>();
   api.route(`PUT ${path}`, () => delayed.promise);
@@ -66,10 +66,10 @@ test("a refusal during a delayed edit cannot reach a replacement Member session"
   await click("Rename");
   await submit("Save name");
   await state("saving");
-  runtime.setSession(member);
-  element.settings = { ...settings, session: member };
+  runtime.setSession(user);
+  element.settings = { ...settings, session: user };
   delayed.resolve({ status: 403 });
-  await state("member");
+  await state("user");
   expect(screen.queryByRole("textbox")).toBeNull();
   expect(api.sent("GET", path)).toHaveLength(1);
 });

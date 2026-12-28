@@ -38,8 +38,7 @@ pub(super) struct Workshop {
     pub host: Host,
     pub identity: Arc<LocalIdentity>,
     pub admin: Caller,
-    pub member: Caller,
-    pub guest: Caller,
+    pub user: Caller,
     _database: HostDatabase,
 }
 
@@ -105,11 +104,11 @@ impl Workshop {
             providers: Arc::new(vec![]),
             http: reqwest::Client::new(),
             web_index: None,
+            login_index: None,
         };
         let identity = Arc::new(LocalIdentity::new(host.clone()));
         let admin = person(&host.pool, &identity, 10, "admin").await;
-        let member = person(&host.pool, &identity, 20, "member").await;
-        let guest = identity.verified_guest().await.unwrap().unwrap();
+        let user = person(&host.pool, &identity, 20, "user").await;
         owner_sql!(
             &inventory.pool,
             sqlx::query(
@@ -126,8 +125,7 @@ impl Workshop {
             host,
             identity,
             admin,
-            member,
-            guest,
+            user,
             _database: database,
         }
     }

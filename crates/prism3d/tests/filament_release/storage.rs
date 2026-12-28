@@ -1,8 +1,6 @@
 use super::*;
-use prism3d_identity::cookie::{Way, way_cookie};
 use reqwest::header;
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 const PROFILE: Uuid = Uuid::from_u128(22);
 
@@ -232,7 +230,7 @@ async fn storage_in_printers_rechecks_the_current_host_grant_without_enabling_cl
         view["locations"][0]["capacity"]["admin_quota_bytes"],
         "8192"
     );
-    sqlx::query("update profiles set workshop_role='member' where id=$1")
+    sqlx::query("update profiles set workshop_role='user' where id=$1")
         .bind(PROFILE)
         .execute(&app.host)
         .await

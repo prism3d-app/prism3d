@@ -67,9 +67,9 @@ export const data: StorageSettings = {
   locations: [local, bucket, mount],
   policies: [policy],
 };
-export const member: SettingsSession = {
+export const user: SettingsSession = {
   epoch: 3,
-  access: { role: "member", profile: "tom", version: 8, printer_ids: [] },
+  access: { role: "user", profile: "tom", version: 8, printer_ids: [] },
 };
 export const path = "/api/projects/storage/admin";
 let current: BrowserRuntime | undefined;
@@ -100,10 +100,8 @@ export function open(body: unknown = data, input: Partial<SectionContext> = {}) 
     standaloneFilament: false,
     climate: false,
     invoiceAi: false,
-    policy: "required",
     returnUrl: new URL(location.href),
     reportAvailable() {},
-    reportPolicy() {},
     navigate() {},
     ...input,
   };

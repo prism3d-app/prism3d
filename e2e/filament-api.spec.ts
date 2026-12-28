@@ -38,6 +38,12 @@ test("the Workshop gateway records the caller address for a public Filament clie
       },
     });
     await expect(spools).toBeOK();
+    expect((await page.request.get("/api/filament/v1/spools")).status()).toBe(401);
+    expect((await stranger.storageState()).cookies).toEqual([]);
+    const headers = { Authorization: `Bearer ${token.access_token}` };
+    for (const path of ["/api/session/permissions", "/api/filament/spools", "/api/printers"]) {
+      expect((await stranger.get(path, { headers, maxRedirects: 0 })).status()).toBe(401);
+    }
     const listed = await page.request.get("/api/filament/clients");
     await expect(listed).toBeOK();
     expect(await listed.json()).toMatchObject({
@@ -45,6 +51,7 @@ test("the Workshop gateway records the caller address for a public Filament clie
     });
 
     expect((await page.request.delete(`/api/filament/clients/${client.id}`)).status()).toBe(204);
+    expect((await stranger.get("/api/filament/v1/spools", { headers })).status()).toBe(401);
     const revoked = await stranger.post("/api/filament/v1/token", { form });
     expect(revoked.status()).toBe(401);
     expect(await revoked.json()).toMatchObject({ error: "invalid_client" });

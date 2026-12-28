@@ -8,6 +8,7 @@ async fn status(api: &Api, profile: Uuid, id: Uuid) -> Value {
 pub(super) async fn pin(api: &Api, profile: Uuid, id: Uuid, body: Value, expected: u16) {
     let request = axum::http::Request::put(format!("/api/projects/artifacts/{id}/pin"))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("Content-Type", "application/json")
         .body(axum::body::Body::from(body.to_string()))
         .unwrap();

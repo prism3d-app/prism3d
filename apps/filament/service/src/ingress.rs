@@ -147,6 +147,9 @@ struct Human {
     index: Option<Arc<str>>,
 }
 
+#[derive(Clone)]
+struct Navigation;
+
 pub(crate) async fn ordered(
     state: AppState,
     sources: Sources,
@@ -180,7 +183,12 @@ fn human(
     });
     // Reject invalid Help IDs before authentication can return a denial document.
     let verified = middleware::from_fn_with_state(human, authenticate);
-    let help = help_documents(entry.clone().route_layer(verified.clone()));
+    let help = help_documents(
+        entry
+            .clone()
+            .route_layer(verified.clone())
+            .layer(Extension(Navigation)),
+    );
     let pages = web::pages(entry.clone(), state.clone())
         .route(
             "/automations",
@@ -194,18 +202,20 @@ fn human(
             get(|Extension(base): Extension<Prefix>| async move {
                 Redirect::to(&format!("{}/filament", base.0))
             }),
-        );
+        )
+        .route_layer(verified.clone())
+        .route_layer(Extension(Navigation));
     crate::private_routes(&state, sources)
         .merge(clients)
         .merge(shared.with_state(()))
         .route("/api/session/permissions", get(permissions))
-        .merge(pages)
-        .route_layer(verified)
-        .merge(help)
         .nest_service(
             "/filament/assets",
             tower_http::services::ServeDir::new(root.join("assets")),
         )
+        .route_layer(verified)
+        .merge(pages)
+        .merge(help)
         .layer(middleware::from_fn(supervisor_only))
         .route("/api/filament/health", get(health))
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -262,22 +272,14 @@ async fn authenticate(
         index,
     }): State<Human>,
     ConnectInfo(peer): ConnectInfo<SocketAddr>,
-    Extension(base): Extension<Prefix>,
     mut request: Request,
     next: Next,
 ) -> Response {
     let user = match verifier.verify(peer.ip(), request.headers()).await {
         Ok(user) => user,
         Err(status) => {
-            // Only the empty shell can render the access-denied page. Keep
-            // the refusal status; never run a protected handler or redirect.
-            if let Some(index) = index
-                && matches!(
-                    request.uri().path().split('/').nth(1),
-                    Some("" | "filament" | "settings" | "help")
-                )
-            {
-                return (status, document(&index, &base.0)).into_response();
+            if index.is_some() && request.extensions().get::<Navigation>().is_some() {
+                return denied_document(status);
             }
             return denied(status);
         }
@@ -298,6 +300,19 @@ async fn authenticate(
     request.headers_mut().extend(user.identity().headers());
     request.extensions_mut().insert(user);
     next.run(request).await
+}
+
+/// A refused navigation must not bootstrap the private app or fetch its assets.
+fn denied_document(status: StatusCode) -> Response {
+    let guidance = match status {
+        StatusCode::UNAUTHORIZED => "Reopen Filament from the Home Assistant sidebar.",
+        StatusCode::FORBIDDEN => "Ask a Home Assistant administrator for access to Filament.",
+        _ => "Filament could not verify your Home Assistant account. Try again later.",
+    };
+    let html = Html(format!(
+        r#"<!doctype html><html lang="en"><meta charset="utf-8"><title>Filament</title><main role="alert"><h1>Filament</h1><p>{guidance}</p></main></html>"#
+    ));
+    (status, html).into_response()
 }
 
 pub(super) fn denied(status: StatusCode) -> Response {

@@ -7,7 +7,7 @@ Use an existing Home Assistant device to check a dryer's power or a cabinet's hu
 
 ## Connect the workshop
 
-A Prism3D **Admin** sets up the connection and chooses devices. Linked readings can be seen by people who can view that place or printer, including Guests in an open workshop. Connecting a sensor doesn't change who can sign in.
+A Prism3D **Admin** sets up the connection and chooses devices. Signed-in people who can view that place or printer can see its linked readings. Connecting a sensor doesn't change who can sign in.
 
 1. In Home Assistant, use an account with only the access you need. Check that it can see the device and read the measurement. In the account's profile, open **Security → Long-lived access tokens** and create a token for this workshop.
 2. In Prism3D, open **Settings → General → Home Assistant**. Enter the base URL the Prism3D server can reach, for example `https://homeassistant.example`, and paste the token into **Access token**. HTTP sends the token unencrypted. Use trusted HTTPS across networks.

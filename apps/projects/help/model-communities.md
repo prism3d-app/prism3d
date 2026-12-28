@@ -3,7 +3,7 @@ id: projects.model-communities
 title: Connect search and model communities
 ---
 
-To find a public model, connect a **search provider**. To verify your MyMiniFactory account, use **Connected accounts**. Neither gives Prism3D access to download your models. Settings and Discover require your own Prism3D profile, even in an open workshop.
+To find a public model, connect a **search provider**. To verify your MyMiniFactory account, use **Connected accounts**. Neither gives Prism3D access to download your models. Settings and Discover use your own Prism3D profile.
 
 ## Set up Discover
 

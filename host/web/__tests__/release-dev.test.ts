@@ -22,6 +22,11 @@ for (const [mode, mount, owner, assets] of [
       const address = server.httpServer?.address();
       if (!address || typeof address === "string") throw new Error("Vite did not bind a TCP port");
       const origin = `http://127.0.0.1:${address.port}`;
+      const login = await fetch(`${origin}/login?next=%2Fsettings`, { redirect: "manual" });
+      expect(login.status).toBe(200);
+      const signIn = new window.DOMParser().parseFromString(await login.text(), "text/html");
+      expect(signIn.documentElement.dataset["product"]).toBe(mode === "filament" ? "filament" : "workshop");
+      expect(signIn.querySelectorAll('script[type="importmap"],[src]')).toHaveLength(0);
       const response = await fetch(`${origin}${mount}`, { redirect: "manual" });
       expect(response.status).toBe(200);
       const document = new window.DOMParser().parseFromString(await response.text(), "text/html");

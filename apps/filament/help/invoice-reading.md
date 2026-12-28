@@ -3,7 +3,7 @@ id: filament.invoice-reading
 title: Choose how Filament reads invoices
 ---
 
-Where invoice reading is available, open **Settings → Filament → Model for reading invoices**. In Filament by Prism3D the card is called **Invoice reading**. Members and Admins choose models for their own profiles.
+Where invoice reading is available, open **Settings → Filament → Model for reading invoices**. In Filament by Prism3D the card is called **Invoice reading**. Users and Admins choose models for their own profiles.
 
 Filament first tries to recognize the document without AI. You don’t need a model for supported Bambu Lab or Prusa invoices. Photos and unrecognized documents can go to a model, so choose providers you trust with purchase details.
 

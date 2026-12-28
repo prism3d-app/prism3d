@@ -9,7 +9,7 @@ use prism3d_contracts::host::identity_v1::{
 use sea_query::LockType;
 
 use crate::database::expressions::lock;
-use crate::permissions::Decision;
+use crate::permissions::{Access, Decision};
 
 use super::*;
 
@@ -77,16 +77,17 @@ impl Workshop {
             }
         }
         Ok(Some((
-            Access::Admin {
+            Access::User {
                 profile,
                 version: 1,
+                printer_ids: Some(vec![self.machine]),
             },
             GrantHold::new(guard),
         )))
     }
 }
 
-type Answer<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Answer<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for Workshop {
     fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Answer<'a> {
@@ -94,10 +95,7 @@ impl Identity for Workshop {
     }
 
     fn authorize<'a>(&'a self, caller: &'a Caller, action: Action) -> Answer<'a> {
-        Box::pin(async move {
-            self.check(caller, action)
-                .map(|id| Admission::Profile(id.into()))
-        })
+        Box::pin(async move { self.check(caller, action).map(ProfileId::from) })
     }
 }
 

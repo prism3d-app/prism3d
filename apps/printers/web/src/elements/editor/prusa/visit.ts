@@ -25,7 +25,7 @@ export class AccountVisit {
 
   refresh = () => {
     this.suspend();
-    if (this.host.document.hidden || this.host.runtime.session?.access.role === "guest") return;
+    if (this.host.document.hidden || !this.host.runtime.session) return;
     this.pending = new AbortController();
     this.read = this.host.runtime.watch(accountsResource(), this.receive);
   };

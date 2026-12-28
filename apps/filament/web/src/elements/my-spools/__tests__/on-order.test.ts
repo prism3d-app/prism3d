@@ -88,11 +88,14 @@ test("a list that cannot be read says so", async () => {
   expect(screen.queryByRole("region", { name: "On order" })).toBeNull();
 });
 
-test("Guests can open on-order spools but cannot receive one or select several", async () => {
-  await open(`${path}?ordered=true`, routes, { access: { role: "guest" } });
+test("signing out removes on-order spools and receiving controls", async () => {
+  const { runtime } = await open(`${path}?ordered=true`, routes);
   const list = await orders();
   expect(list.getByRole("link", { name: "Ocean Blue" }).getAttribute("href")).toBe(`${path}/P7Q3K`);
   expect(list.getAllByRole("listitem")).toHaveLength(3);
-  expect(list.queryByRole("link", { name: /^Receive/ })).toBeNull();
-  expect(list.queryByRole("button", { name: /receive/i })).toBeNull();
+  runtime.setSession(null);
+  await screen.findByRole("link", { name: "Sign in" });
+  expect(screen.queryByRole("region", { name: "On order" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Receive/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /receive/i })).toBeNull();
 });

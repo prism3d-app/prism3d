@@ -163,12 +163,9 @@ fn chip(row: &Row) -> Chip {
 /// Places with the spools in each, and the spools in none.
 pub async fn overview(
     State(state): State<AppState>,
-    axum::Extension(access): axum::Extension<crate::access::Inventory>,
     caller: Option<axum::Extension<Arc<Caller>>>,
 ) -> Result<Response, Failure> {
-    if access.can_edit {
-        state.reconcile_moves().await?;
-    }
+    state.reconcile_moves().await?;
     let places = store::rows(&state.pool, state.mode).await?;
     let mut slots = if state.mode.has_printers() {
         reported::by_place(&state.pool, &state.catalog).await?
@@ -185,11 +182,7 @@ pub async fn overview(
             None => not_placed.push(chip),
         }
     }
-    let mut reviews = if access.can_edit {
-        slot_reviews(&state, caller.as_ref().map(|caller| caller.0.as_ref())).await?
-    } else {
-        HashMap::new()
-    };
+    let mut reviews = slot_reviews(&state, caller.as_ref().map(|caller| caller.0.as_ref())).await?;
     let places: Vec<PlaceCard> = places
         .into_iter()
         .map(|place| PlaceCard {
@@ -287,9 +280,8 @@ pub(crate) async fn known<'a, 't: 'a>(
 pub async fn one(
     State(state): State<AppState>,
     Path(code): Path<String>,
-    axum::Extension(access): axum::Extension<crate::access::Inventory>,
 ) -> Result<Response, Failure> {
-    let visible = crate::my_spools::visible_rows(&state, access).await?;
+    let visible = crate::my_spools::visible_rows(&state).await?;
     let id = known(&state.pool, &code).await?;
     let place = store::one(&state.pool, id).await?;
     let place = place.ok_or_else(no_place)?;

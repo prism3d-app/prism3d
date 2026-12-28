@@ -12,7 +12,7 @@ import {
 export const alice: Session = { epoch: 1, access: { role: "admin", profile: "alice", version: 0 } };
 export const bob: Session = {
   epoch: 2,
-  access: { role: "member", profile: "bob", version: 0, printer_ids: ["north"] },
+  access: { role: "user", profile: "bob", version: 0, printer_ids: ["north"] },
 };
 
 const runtimes = new Set<BrowserRuntime>();

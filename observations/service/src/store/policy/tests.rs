@@ -6,7 +6,7 @@ use std::{num::NonZeroU32, pin::Pin, sync::Arc};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::identity_v1::{
-        Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, bind_caller_audience,
+        Action, AdmissionTarget, Caller, Identity, IdentityError, ProfileId, bind_caller_audience,
     },
     observations::{
         capture_v1::{Administration, Consumer, Phase, PolicyError, Purpose, Sampling, Settings},
@@ -32,7 +32,7 @@ tokio::task_local! {
 mod detector;
 
 struct Admin;
-type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Decision<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for Admin {
     fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Decision<'a> {
@@ -41,7 +41,7 @@ impl Identity for Admin {
 
     fn authorize<'a>(&'a self, _: &'a Caller, action: Action) -> Decision<'a> {
         assert_eq!(action, Action::Administer);
-        Box::pin(async { Ok(Admission::Profile(Uuid::from_u128(42).into())) })
+        Box::pin(async { Ok(Uuid::from_u128(42).into()) })
     }
 }
 

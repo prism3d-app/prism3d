@@ -196,6 +196,7 @@ impl Workshop {
             providers: Arc::new(vec![provider]),
             http: reqwest::Client::new(),
             web_index: None,
+            login_index: None,
         };
         let identity = LocalIdentity::new(host.clone());
         let (caller, profile) = identity

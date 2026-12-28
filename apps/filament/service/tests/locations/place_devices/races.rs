@@ -42,7 +42,7 @@ async fn a_role_relinked_during_source_acquisition_cannot_disclose_the_predecess
         resume: Notify::new(),
     });
     let devices = workshop.direct(pause.clone());
-    let (read, ()) = tokio::join!(devices.current(&workshop.member, dryer(), role), async {
+    let (read, ()) = tokio::join!(devices.current(&workshop.user, dryer(), role), async {
         timeout(Duration::from_secs(5), pause.waiting.notified())
             .await
             .unwrap();
@@ -86,7 +86,7 @@ async fn cancellation_before_the_owner_lock_abandons_the_edit_and_releases_the_g
     w.revoke().await;
     held.rollback().await.unwrap();
     assert_eq!(
-        devices.current(&w.member, dryer(), role).await,
+        devices.current(&w.user, dryer(), role).await,
         Ok(PlaceReading::Unbound)
     );
     assert_eq!(

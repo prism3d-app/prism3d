@@ -74,10 +74,8 @@ export function open(body: unknown = empty, fields: Partial<SectionContext> = {}
     standaloneFilament: false,
     climate: false,
     invoiceAi: false,
-    policy: "required",
     returnUrl: new URL(location.href),
     reportAvailable() {},
-    reportPolicy() {},
     navigate() {},
     ...fields,
   };

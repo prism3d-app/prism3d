@@ -7,10 +7,10 @@ test("General opens installed HTTPS and Tailscale guidance without leaving Setti
   await signIn(page);
   await page.goto("/settings");
   await checkSettingsGuides(page);
-  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
+  await expect(page.getByRole("region", { name: "Sign-in" }).getByRole("switch")).toHaveCount(0);
 });
 
-test("first sign-in Help leads to the installed Settings article and its policy switch without internet", async ({
+test("first sign-in Help leads to the installed Settings article and configured providers without internet", async ({
   page,
 }) => {
   await signIn(page);
@@ -19,10 +19,12 @@ test("first sign-in Help leads to the installed Settings article and its policy 
   await page.getByRole("searchbox").fill("setup code");
   await page.getByRole("link", { name: "Sign in for the first time · General" }).click();
   await expect(page).toHaveURL("/help/help/first-sign-in");
-  await page.getByRole("article").getByRole("link", { name: "Require sign-in" }).click();
+  await page.getByRole("article").locator('a[data-help="settings.sign-in"]').click();
   await expect(page).toHaveURL("/help/settings/sign-in");
   await page.getByRole("link", { name: "Open Settings →" }).click();
   await expect(page).toHaveURL("/settings#sign-in");
-  await expect(page.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
+  const signInCard = page.getByRole("region", { name: "Sign-in" });
+  await expect(signInCard).toBeFocused();
+  await expect(signInCard.getByRole("article", { name: "Sandbox" })).toBeVisible();
   check();
 });

@@ -31,8 +31,7 @@ export function uploadsResource(visit: string, check: number): Resource<PrintUpl
     owner: projectsOwner,
     key: [...listKey, visit, check],
     oneVisit: true,
-    async read({ request, session }) {
-      if (session.access.role === "guest") throw new LibraryReadError(401);
+    async read({ request }) {
       const response = await request(path);
       if (!response.ok) throw new LibraryReadError(response.status);
       const { artifacts }: { artifacts: PrintUpload[] } = await response.json();

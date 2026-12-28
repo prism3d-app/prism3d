@@ -12,7 +12,7 @@ import { groupLink, workspaceLink } from "./workspace-links";
 const path = "/api/session/permissions";
 const queue = "/printers/queue";
 const permissions = `GET ${path}`;
-const admin = { role: "admin", profile: "ada", version: 0, printer_ids: null };
+const admin = { role: "admin", profile: "ada", version: 0 };
 const html = document.documentElement;
 const prefix = "/api/hassio_ingress/fixture";
 let close: (() => void) | undefined;

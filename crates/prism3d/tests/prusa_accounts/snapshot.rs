@@ -51,7 +51,7 @@ fn enable_camera(w: &Workshop) {
     w.prusa.snapshot(snapshot(metadata()));
 }
 
-async fn enrolled_member(w: &Workshop) -> (Uuid, Value) {
+async fn enrolled_user(w: &Workshop) -> (Uuid, Value) {
     let owner = common::add_profile(&w.host_pool, "Ada").await;
     let (_, printer) = w.enrolled(owner).await;
     enable_camera(w);
@@ -170,10 +170,10 @@ async fn only_an_explicit_request_reads_one_image_in_the_verified_session_withou
 }
 
 #[tokio::test]
-async fn a_member_can_disable_and_reenable_their_own_snapshots_without_affecting_buddy3d() {
+async fn a_user_can_disable_and_reenable_their_own_snapshots_without_affecting_buddy3d() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let other = w.admin("Bob").await;
     let (_, admin_printer) = w.enrolled(other).await;
     let mut saved = w.save_camera(other, &admin_printer, "192.168.40.20").await;
@@ -217,7 +217,7 @@ async fn a_member_can_disable_and_reenable_their_own_snapshots_without_affecting
 async fn only_same_origin_owner_requests_for_a_current_binding_can_contact_prusa() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let other = w.admin("Bob").await;
     let (_, other_printer) = w.enrolled(other).await;
     let before = w.prusa.calls();
@@ -227,8 +227,8 @@ async fn only_same_origin_owner_requests_for_a_current_binding_can_contact_prusa
             .post(format!("{}/snapshot", w.fleet_url()))
             .json(&body)
     };
-    let guest = request().header(header::ORIGIN, &w.origin);
-    denied(guest.send().await.unwrap(), StatusCode::UNAUTHORIZED).await;
+    let signed_out = request().header(header::ORIGIN, &w.origin);
+    denied(signed_out.send().await.unwrap(), StatusCode::UNAUTHORIZED).await;
     let cookie = w.cookie(owner).await;
     let signed = || request().header(header::COOKIE, &cookie);
     for req in [
@@ -277,7 +277,7 @@ async fn only_same_origin_owner_requests_for_a_current_binding_can_contact_prusa
 async fn an_identity_change_stops_before_listing_and_the_revoked_grant_cannot_read_again() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
     let before = w.prusa.calls();
@@ -296,7 +296,7 @@ async fn an_identity_change_stops_before_listing_and_the_revoked_grant_cannot_re
 async fn a_missing_duplicate_or_incompatible_camera_tool_is_never_called() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
     let mut unsupported = schema();
@@ -315,7 +315,7 @@ async fn a_missing_duplicate_or_incompatible_camera_tool_is_never_called() {
 async fn only_fresh_listing_and_detail_evidence_for_the_enrolled_machine_allows_a_camera_call() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
     let before = w.prusa.calls();
@@ -343,7 +343,7 @@ async fn only_fresh_listing_and_detail_evidence_for_the_enrolled_machine_allows_
 async fn malformed_camera_results_and_provider_errors_never_return_or_publish_a_partial_image() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
     let valid = snapshot(metadata());
@@ -393,7 +393,7 @@ async fn malformed_camera_results_and_provider_errors_never_return_or_publish_a_
 async fn losing_the_workshop_session_stops_a_pending_read_and_discards_a_late_image() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let body = target(&printer);
     for requested in [false, true] {
         if requested {
@@ -424,7 +424,7 @@ async fn losing_the_workshop_session_stops_a_pending_read_and_discards_a_late_im
 async fn a_busy_connection_refuses_another_request_and_disabling_discards_the_inflight_image() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
-    let (owner, printer) = enrolled_member(&w).await;
+    let (owner, printer) = enrolled_user(&w).await;
     let body = target(&printer);
     let fetch = || w.post_printer(owner, "snapshot", &body);
     w.prusa.pause_next_snapshot();

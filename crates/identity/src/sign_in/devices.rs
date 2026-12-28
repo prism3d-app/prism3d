@@ -29,7 +29,7 @@ pub fn routes() -> Router<AppState> {
 }
 
 // Serialize code rotation and last-key checks with other credential and
-// role changes. A valid profile works even when the workshop is open.
+// role changes.
 async fn owner(
     state: &AppState,
     headers: &HeaderMap,

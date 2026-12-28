@@ -9,12 +9,12 @@ import {
   holder,
   lookup,
   matched,
-  member,
   openTile,
   panel,
   printer,
   sea,
   shownSpool,
+  user,
 } from "./fixture";
 
 afterEach(clean);
@@ -127,7 +127,7 @@ test("a mixed report looks up only the manual holder, even if its spool lacks ca
 });
 
 test("an unassigned holder never claims a sensor reading; a linked cloud view only shows its inventory", async () => {
-  const api = fixture({ session: member, routes: { [lookup]: () => matched(null) } });
+  const api = fixture({ session: user, routes: { [lookup]: () => matched(null) } });
   const node = api.mount(printer({ slots: [holder], status: "unavailable" }), { manualOnly: true });
   const button = await screen.findByRole("button", { name: unassigned });
   const external = within(screen.getByRole("region", { name: "External" }));

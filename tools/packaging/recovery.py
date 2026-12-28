@@ -22,13 +22,14 @@ from pathlib import Path, PurePosixPath
 from uuid import UUID
 
 from tools.packaging.checks import (
+    STATUS,
     Findings,
     Problem,
-    at,
+    check_http,
     exit_on_signals,
     read_into,
     require,
-    sequence,
+    verify_ingress,
     write_from,
 )
 from tools.packaging.owner_schema import (
@@ -62,7 +63,6 @@ from tools.packaging.recovery_layout import (
 from tools.process import ROOT, ToolError, exit_status, output, run
 
 USAGE = "Usage: python3 -m tools.packaging.recovery [--images PRISM3D_IMAGE FILAMENT_IMAGE PROJECTS_IMAGE]"
-ADMIN = ["-H", "X-Prism3D-Role: admin", "-H", "X-Prism3D-Profile: aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"]
 PRIVATE = """services:
   proxy:
     ports: !reset []
@@ -78,6 +78,11 @@ INVENTORY = """WITH shelf AS (
 INSERT INTO spools (id, place_id, starting_weight_grams, remaining_weight_grams, bought_as)
 SELECT gen_random_uuid(), id, 417, 417, 'spool' FROM shelf;
 """
+INVENTORY_COUNTS = "SELECT (SELECT count(*) FROM places), (SELECT count(*) FROM spools)"
+SEEDED_LABELS = """SELECT p.code, s.code FROM places p JOIN spools s ON s.place_id = p.id
+WHERE p.kind = 'shelf' AND p.name = 'Recovery shelf' AND p.column_count = 1 AND p.row_count = 1
+AND s.starting_weight_grams = 417 AND s.remaining_weight_grams = 417 AND s.bought_as = 'spool'
+AND s.archived_at IS NULL AND s.removed_at IS NULL"""
 DISCOVER_PROFILE = "2f3ff858-f3d6-41d9-95ad-f843b41c5edb"
 QUEUE_REQUEST = "749820b3-c6a2-4860-9385-b0b95725f4ae"
 QUEUE_FIXTURE = f"""WITH demand AS (
@@ -88,7 +93,10 @@ INSERT INTO plate_requests (id, submission_id, artifact_id, copies, requirements
 SELECT '{QUEUE_REQUEST}', id, gen_random_uuid(), 2, '{{"format":"gcode"}}' FROM demand;
 """
 STORAGE_BINDING = """SELECT location.id, location.marker FROM storage_installation installation
-JOIN storage_locations location ON installation.initial_location = location.id WHERE installation.singleton = 1"""
+JOIN storage_locations location ON installation.initial_location = location.id
+WHERE installation.singleton = 1 AND location.name = 'Workshop Library'
+AND location.root_key = 'Workshop Library' AND location.bucket_binding IS NULL
+AND (SELECT count(*) FROM storage_locations) = 1"""
 
 
 class Rule(Enum):
@@ -96,7 +104,6 @@ class Rule(Enum):
     MIGRATION_DEPENDENCIES = "migration-only startup must start only workshop-schema and the databases it migrates"
     MIGRATION_EXIT = "the one-shot schema container must exit successfully"
     QUEUE_CHANGED = "missing or changed Production queue request"
-    WRITE_ALLOWED = "expected a forbidden write"
     INVENTORY_NOT_EMPTY = "expected an empty inventory"
     INVENTORY_CHANGED = "missing or changed inventory"
     LABELS_CHANGED = "inventory labels changed"
@@ -107,7 +114,6 @@ class Rule(Enum):
     LOCAL_FILES = "wrong set of persistent SQLite files"
     INSTALLATION_KEYS = "the configured session key and existing settings key must survive recreation"
     STORAGE_LOCATION = "the same default managed Library must remain available with its on-disk marker"
-    ROUTE = "unexpected HTTP status for the installed package profile"
     RECREATION = "cold recreation must replace containers and retain the same SQLite files"
 
 
@@ -134,37 +140,17 @@ def check_unused(*listings: str) -> list[Problem]:
     return found.problems
 
 
-def check_denied(status: str) -> list[Problem]:
+def check_empty(counts: str) -> list[Problem]:
     found = Findings()
-    found.expect(Rule.WRITE_ALLOWED, status.strip() == "403", f"HTTP {status.strip()}")
+    found.expect(Rule.INVENTORY_NOT_EMPTY, counts.splitlines() == ["0|0"])
     return found.problems
 
 
-def check_empty(stock: object) -> list[Problem]:
+def check_inventory(counts: str, labels: str, original: str | None) -> list[Problem]:
     found = Findings()
-    found.expect(Rule.INVENTORY_NOT_EMPTY, at(stock, "places") == [] and at(stock, "not_placed") == [])
-    return found.problems
-
-
-def labels(stock: object) -> tuple[str, str] | None:
-    """The label codes of the seeded shelf and spool, or None if the record has changed."""
-    places = sequence(at(stock, "places"))
-    spools = sequence(at(places, 0, "spools"))
-    if len(places) != 1 or at(places, 0, "name") != "Recovery shelf" or len(spools) != 1:
-        return None
-    if (at(spools, 0, "starting_grams"), at(spools, 0, "remaining_grams")) != (417, 417):
-        return None
-    place, spool = at(places, 0, "code"), at(spools, 0, "code")
-    if isinstance(place, str) and isinstance(spool, str) and (len(place), len(spool)) == (3, 5):
-        return place, spool
-    return None
-
-
-def check_inventory(stock: object, original: tuple[str, str] | None) -> list[Problem]:
-    found = Findings()
-    current = labels(stock)
-    found.expect(Rule.INVENTORY_CHANGED, current is not None)
-    found.expect(Rule.LABELS_CHANGED, current is None or original is None or current == original)
+    valid = counts.splitlines() == ["1|1"] and re.fullmatch(r"[A-HJKMNP-Z2-9]{3}\|[A-HJKMNP-Z2-9]{5}", labels)
+    found.expect(Rule.INVENTORY_CHANGED, valid)
+    found.expect(Rule.LABELS_CHANGED, not valid or original is None or labels == original)
     return found.problems
 
 
@@ -200,39 +186,40 @@ def copy_sqlite_files(archive: Path, name: str, destination: Path) -> set[str]:
     return databases
 
 
-def sqlite_owner(directory: Path, db: Database) -> tuple[str, str]:
+@dataclass(frozen=True)
+class SQLiteOwner:
+    schema: str
+    history: str
+    inventory_counts: str = ""
+    storage_binding: str = ""
+
+
+def sqlite_owner(directory: Path, db: Database) -> SQLiteOwner:
     path = directory / db.file
     try:
         with closing(sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)) as connection:
             schema = "\n".join(row[0] for row in connection.execute(SQLITE_SCHEMA_QUERY))
             history = "\n".join("|".join(map(str, row)) for row in connection.execute(SQLITE_HISTORY_QUERY))
-    except sqlite3.Error as error:
+            if db.name == "filament":
+                counts = connection.execute(INVENTORY_COUNTS).fetchone()
+                return SQLiteOwner(schema, history, inventory_counts="|".join(map(str, counts)))
+            if db == STORAGE:
+                binding = "\n".join(
+                    f"{UUID(bytes=location)}|{UUID(bytes=marker)}"
+                    for location, marker in connection.execute(STORAGE_BINDING)
+                )
+                return SQLiteOwner(schema, history, storage_binding=binding)
+            return SQLiteOwner(schema, history)
+    except (sqlite3.Error, ValueError) as error:
         raise ToolError(f"{db.name}: could not read {db.file}: {error}") from error
-    return schema, history
 
 
 @dataclass(frozen=True)
 class LocalInstallation:
-    """Stable public Library binding and settings key observed after startup."""
+    """Stable on-disk state observed after startup."""
 
     settings_key: str
-    location: str | None
     marker: str | None
-
-
-def default_library(settings: object) -> str | None:
-    """The release's existing local managed destination, not a configured network root."""
-    locations = sequence(at(settings, "locations"))
-    if len(locations) != 1 or at(settings, "can_add_s3") is not False:
-        return None
-    location = locations[0]
-    destination = (at(location, "name"), at(location, "kind"), at(location, "external"))
-    if destination != ("Workshop Library", "filesystem", None):
-        return None
-    if not all(at(location, field) is True for field in ("is_default", "available")):
-        return None
-    identifier = at(location, "id")
-    return identifier if isinstance(identifier, str) else None
 
 
 def is_uuid(value: str | None) -> bool:
@@ -242,6 +229,14 @@ def is_uuid(value: str | None) -> bool:
         return False
 
 
+def check_library(binding: str, marker: str | None, original: str | None) -> list[Problem]:
+    location, _, saved_marker = binding.partition("|")
+    found = Findings()
+    found.expect(Rule.STORAGE_LOCATION, is_uuid(location) and is_uuid(marker) and saved_marker == marker)
+    found.expect(Rule.STORAGE_LOCATION, original is None or binding == original, "binding changed")
+    return found.problems
+
+
 class Run:
     """One package in its own disposable Compose project."""
 
@@ -249,7 +244,8 @@ class Run:
         self.package = package
         self.project = f"prism3d-check-{package.name}-{secrets.token_hex(12)}"
         self.tmp = tmp
-        self.original: tuple[str, str] | None = None
+        self.original_labels: str | None = None
+        self.original_library: str | None = None
         session = base64.b64encode(secrets.token_bytes(32)).decode()
         # Use the local engine, not ambient Compose profiles, providers, keys or URLs.
         self.env = {
@@ -295,9 +291,10 @@ class Run:
     def up(self, *options: str) -> None:
         self.do("up", "--no-build", *options, "-d", "--wait", "--wait-timeout", "120")
         if PROJECTS in self.package.databases:
-            # Projects deliberately becomes ready independently. Wait here,
-            # not in the release healthcheck, before inspecting Slicer's schema.
-            self.curl("projects", "127.0.0.1:8080/api/slicer", "-f", "--retry", "8", "--retry-max-time", "90", *ADMIN)
+            # Projects is ready independently. Slicer mounts its private area
+            # only after migration; wait for that marker, not an authenticated API.
+            wait = ("timeout", "90", "sh", "-ec", 'until test -s "$1"; do sleep 1; done', "--")
+            self.do("exec", "-T", "projects", *wait, str(STORAGE_DIR / "slices/.prism3d-storage"))
 
     def migrate_workshop(self) -> None:
         self.do("up", "--no-build", "-d", "workshop-schema")
@@ -348,28 +345,12 @@ class Run:
     def proxy(self, path: str, *options: str) -> str:
         return self.curl(self.package.app, f"proxy:{self.package.port}{path}", *options)
 
-    def denied(self, *headers: str) -> None:
-        write = ("-H", "Content-Type: application/json", "-d", '{"kind":"shelf","name":"Guest write"}')
-        status = self.proxy("/api/filament/places", "-o", "/dev/null", "-w", "%{http_code}", *write, *headers)
-        require(self.package.name, check_denied(status))
-
     def verify_routes(self) -> None:
-        self.denied()
-        self.denied(*ADMIN)
-        if not self.package.workshop:
-            return
-        status = ("-o", "/dev/null", "-w", "%{http_code}")
-        production = self.proxy("/api/production/queue", *status, *ADMIN)
-        expected = "401" if PRODUCTION in self.package.databases else "404"
-        projects = self.proxy("/api/projects/storage/settings", *status, *ADMIN)
-        found = Findings()
-        found.expect(Rule.ROUTE, production == expected, f"Production HTTP {production}")
-        # Caddy authenticates this API before choosing the Projects profile.
-        found.expect(Rule.ROUTE, projects == "401", f"Projects HTTP {projects}")
-        if PROJECTS not in self.package.databases:
-            document = self.curl("prism3d", "127.0.0.1:8080/_prism3d/release/projects", *status)
-            found.expect(Rule.ROUTE, document == "404", f"omitted Projects document HTTP {document}")
-        require(self.package.name, found.problems)
+        package = self.package
+        verify_ingress(package.name, self.proxy, workshop=package.workshop, workflow=PRODUCTION in package.databases)
+        if package.workshop and PROJECTS not in package.databases:
+            document = self.curl("prism3d", "127.0.0.1:8080/_prism3d/release/projects", *STATUS)
+            require(package.name, check_http("omitted Projects document", document, 404))
 
     def verify_postgres(self, stage: str, databases: Sequence[Database]) -> None:
         for db in databases:
@@ -380,7 +361,12 @@ class Run:
             require(label, check_history(db.name, self.psql(db, HISTORY_QUERY)))
 
     def verify_files(
-        self, stage: str, service: str, directory: PurePosixPath, databases: Sequence[Database]
+        self,
+        stage: str,
+        service: str,
+        directory: PurePosixPath,
+        databases: Sequence[Database],
+        marker: str | None = None,
     ) -> dict[Database, str]:
         label = f"{self.package.name} after {stage}"
         expected = {db.file: db for db in databases if db not in self.package.postgres}
@@ -394,10 +380,14 @@ class Run:
             require(label, found.problems)
             histories = {}
             for db in expected.values():
-                schema, history = sqlite_owner(path, db)
-                require(label, check_schema(db.name, schema))
-                require(label, check_history(db.name, history))
-                histories[db] = history
+                owner = sqlite_owner(path, db)
+                require(label, check_schema(db.name, owner.schema))
+                require(label, check_history(db.name, owner.history))
+                if db == self.package.inventory:
+                    require(label, check_empty(owner.inventory_counts))
+                if db == STORAGE:
+                    self.verify_library(label, owner.storage_binding, marker)
+                histories[db] = owner.history
             return histories
 
     def verify_data(self, stage: str, *, fresh: bool = False) -> LocalInstallation:
@@ -412,10 +402,20 @@ class Run:
             found.expect(Rule.QUEUE_CHANGED, queue == ([] if fresh else [f"{QUEUE_REQUEST}|2"]))
         require(label, found.problems)
         self.verify_routes()
-        stock = json.loads(self.proxy("/api/filament/places", "-f"))
-        require(label, check_empty(stock) if fresh else check_inventory(stock, self.original))
-        self.original = labels(stock)
+        inventory = self.package.inventory
+        if inventory in self.package.postgres:
+            counts = self.psql(inventory, INVENTORY_COUNTS)
+            if fresh:
+                require(label, check_empty(counts))
+            else:
+                labels = self.psql(inventory, SEEDED_LABELS).strip()
+                require(label, check_inventory(counts, labels, self.original_labels))
+                self.original_labels = labels
         return self.installation(label)
+
+    def verify_library(self, label: str, binding: str, marker: str | None) -> None:
+        require(label, check_library(binding, marker, self.original_library))
+        self.original_library = binding
 
     def installation(self, label: str) -> LocalInstallation:
         found = Findings()
@@ -425,20 +425,13 @@ class Run:
         if self.package.workshop:
             settings = self.do("exec", "-T", "prism3d", "cat", SETTINGS_KEY_FILE).strip()
             found.expect(Rule.INSTALLATION_KEYS, re.fullmatch(r"[0-9a-f]{64}", settings), SETTINGS_KEY_FILE)
-        location = None
         marker = None
         if PROJECTS in self.package.databases:
-            # The trusted Projects listener sees exactly what a verified admin
-            # would see; the public proxy denial is checked separately.
-            payload = self.curl("projects", "127.0.0.1:8080/api/projects/storage/settings", "-f", *ADMIN)
-            location = default_library(json.loads(payload))
             marker = self.do("exec", "-T", "projects", "cat", str(STORAGE_DIR / "library/.prism3d-storage")).strip()
-            found.expect(Rule.STORAGE_LOCATION, is_uuid(location) and is_uuid(marker))
             if STORAGE in self.package.postgres:
-                binding = self.psql(STORAGE, STORAGE_BINDING).splitlines()
-                found.expect(Rule.STORAGE_LOCATION, binding == [f"{location}|{marker}"], "PostgreSQL binding")
+                self.verify_library(label, self.psql(STORAGE, STORAGE_BINDING).strip(), marker)
         require(label, found.problems)
-        return LocalInstallation(settings, location, marker)
+        return LocalInstallation(settings, marker)
 
     def seed(self) -> None:
         self.psql(self.package.inventory, INVENTORY)
@@ -490,12 +483,12 @@ class Run:
         for service in sorted(self.package.services & sources.keys()):
             self.engine("tag", "--", sources[service], f"{self.project}-{service}")
 
-    def owner_file_histories(self, stage: str) -> dict[Database, str]:
+    def owner_file_histories(self, stage: str, installation: LocalInstallation) -> dict[Database, str]:
         package = self.package
         app_stores = [db for db in package.databases if db not in PROJECT_STORES]
         histories = self.verify_files(stage, package.app, package.database_dir, app_stores)
         if PROJECTS in package.databases:
-            histories.update(self.verify_files(stage, "projects", STORAGE_DIR, PROJECT_STORES))
+            histories.update(self.verify_files(stage, "projects", STORAGE_DIR, PROJECT_STORES, installation.marker))
         return histories
 
     def sqlite_file_ids(self) -> dict[str, str]:
@@ -518,14 +511,14 @@ class Run:
         self.clean_install()
         initial = self.verify_data("fresh install", fresh=True)
         if package.postgres == package.databases:
-            self.owner_file_histories("Postgres fresh install")
+            self.owner_file_histories("Postgres fresh install", initial)
             self.exercise_recovery(initial)
             return self.psql(package.inventory, HISTORY_QUERY).strip()
 
         files = self.sqlite_file_ids()
         container = self.do("ps", "-q", package.app).strip()
         self.stop_apps()
-        histories = self.owner_file_histories("SQLite fresh install")
+        histories = self.owner_file_histories("SQLite fresh install", initial)
         if package == WORKSHOP:
             self.verify_invalid_url("workshop-schema", MACHINES, "prism3d", "migrate")
             self.verify_invalid_url("prism3d", MACHINES, "prism3d")
@@ -542,16 +535,14 @@ class Run:
             require(package.name, found.problems)
             self.verify_installation_retained(initial, after)
             self.stop_apps()
-            require(
-                package.name,
-                [] if histories == self.owner_file_histories("SQLite recreation") else [Problem(Rule.RECREATION)],
-            )
+            recreated = self.owner_file_histories("SQLite recreation", after)
+            require(package.name, [] if histories == recreated else [Problem(Rule.RECREATION)])
         return histories[package.inventory]
 
     def verify_installation_retained(self, before: LocalInstallation, after: LocalInstallation) -> None:
         found = Findings()
         found.expect(Rule.INSTALLATION_KEYS, before.settings_key == after.settings_key)
-        found.expect(Rule.STORAGE_LOCATION, (before.location, before.marker) == (after.location, after.marker))
+        found.expect(Rule.STORAGE_LOCATION, before.marker == after.marker)
         require(self.package.name, found.problems)
 
     def exercise_recovery(self, initial: LocalInstallation) -> None:

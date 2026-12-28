@@ -154,7 +154,7 @@ async fn an_empty_dryer_keeps_its_times_for_review_and_only_a_valid_assignment_a
         dryer.service.send(Method::DELETE, &place, None).await.0,
         409
     );
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let url = dryer.review_url(&review);
     let edit = dryer.correction(&review, &spool, -100, -40);
     let visit = &edit["spools"][0];
@@ -168,19 +168,19 @@ async fn an_empty_dryer_keeps_its_times_for_review_and_only_a_valid_assignment_a
     ] {
         let mut invalid = edit.clone();
         invalid["spools"] = spools;
-        expect(member.put(&url).json(&invalid), status).await;
+        expect(user.put(&url).json(&invalid), status).await;
     }
     for end in [json!(dryer.at(-101)), json!("2999-01-01T00:00:00Z")] {
         let mut invalid = edit.clone();
         invalid["ended_at"] = end;
-        expect(member.put(&url).json(&invalid), 422).await;
+        expect(user.put(&url).json(&invalid), 422).await;
     }
     assert_eq!(
         dryer.sessions().await.as_slice(),
         std::slice::from_ref(&review)
     );
     assert!(dryer.history(&spool).await.is_empty());
-    expect(member.put(&url).json(&edit), 204).await;
+    expect(user.put(&url).json(&edit), 204).await;
     let saved = dryer.sessions().await;
     assert_eq!(saved.len(), 1);
     assert_eq!(saved[0]["status"], "recorded");

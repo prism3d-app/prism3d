@@ -16,7 +16,7 @@ use aws_sdk_s3::config::{
 };
 use aws_smithy_http_client::tls::{Provider, rustls_provider::CryptoMode};
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
+    Action, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
     bind_caller_audience,
 };
 use prism3d_contracts::storage::objects_v1::{
@@ -43,7 +43,7 @@ impl Identity for Host {
         &'a self,
         _: &'a Caller,
         _: AdmissionTarget,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async { Err(IdentityError::Forbidden) })
     }
 
@@ -51,10 +51,10 @@ impl Identity for Host {
         &'a self,
         caller: &'a Caller,
         action: Action,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async move {
             assert_eq!(action, Action::Administer);
-            Ok(Admission::Profile(*self.0.evidence(caller)?))
+            self.0.evidence::<ProfileId>(caller).copied()
         })
     }
 }
@@ -258,7 +258,7 @@ async fn owner_lifecycle_uses_one_enrolled_bucket_and_verified_private_reads() {
             admin
                 .enroll_bucket(&outsider, "unknown", "", s3.credentials())
                 .await,
-            Err(AdminError::Forbidden)
+            Err(AdminError::NotAdmitted)
         );
         let location = admin
             .enroll_bucket(&caller, DEPLOYMENT_SLOT, "Dedicated", s3.credentials())

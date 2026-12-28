@@ -6,10 +6,10 @@ from urllib.parse import urlsplit
 
 from tools.packaging.checks import Problem
 from tools.packaging.helm_sandbox import (
+    FILAMENT,
     Cluster,
     Images,
     Rule,
-    check_http,
     check_images,
     check_inventory,
     databases,
@@ -121,17 +121,28 @@ class Install(unittest.TestCase):
 
 
 class Ingress(unittest.TestCase):
-    def test_inventory_probe_requires_the_dryer_in_structured_stock(self) -> None:
-        self.assertEqual(check_inventory({"places": [{"kind": "dryer", "name": "Recovery dryer"}]}), [])
-        self.assertEqual(
-            check_inventory({"places": [{"kind": "shelf", "name": "Recovery dryer"}]}), [Problem(Rule.INVENTORY)]
-        )
-        self.assertEqual(check_inventory({"notice": "Recovery dryer"}), [Problem(Rule.INVENTORY)])
+    def test_inventory_probe_requires_only_the_seeded_dryer_in_the_owner_database(self) -> None:
+        dryer = "dryer|Recovery dryer|0\n"
+        self.assertEqual(check_inventory(dryer), [])
+        for rows in ("", "shelf|Recovery dryer|0", dryer * 2, "dryer|Recovery dryer|1"):
+            with self.subTest(rows=rows):
+                self.assertEqual(check_inventory(rows), [Problem(Rule.INVENTORY)])
 
-    def test_forged_writes_are_denied_not_unavailable(self) -> None:
-        path = "/api/filament/places"
-        self.assertEqual(check_http(path, "403", 403), [])
-        self.assertEqual(check_http(path, "502", 403), [Problem(Rule.HTTP, f"{path}: HTTP 502, expected 403")])
+    def test_the_original_dryer_cannot_mask_an_empty_restored_database(self) -> None:
+        cluster = Cluster("test", Path(), {})
+
+        def psql(product: str, database: object, phase: str, *_options: str) -> str:
+            self.assertEqual((product, database), ("filament", FILAMENT))
+            return "dryer|Recovery dryer|0\n" if phase == "original" else ""
+
+        with (
+            patch.object(cluster, "kubectl"),
+            patch.object(cluster, "psql", side_effect=psql),
+            patch("tools.packaging.helm_sandbox.verify_ingress"),
+        ):
+            cluster.probe("filament", "deployment/filament-test", "original")
+            with self.assertRaises(ToolError):
+                cluster.probe("filament", "deployment/filament-test", "restored")
 
     def test_projects_is_held_while_filament_is_probed_then_released(self) -> None:
         cluster = Cluster("test", Path(), {})
@@ -151,7 +162,6 @@ class Ingress(unittest.TestCase):
 
         with (
             patch.object(cluster, "kubectl", side_effect=kubectl),
-            patch.object(cluster, "status"),
             patch.object(cluster, "probe", side_effect=probe),
         ):
             cluster.check_ingress("prism3d-test-0")

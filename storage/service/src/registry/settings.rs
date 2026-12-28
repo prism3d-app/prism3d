@@ -31,6 +31,8 @@ const DEADLINE: Duration = Duration::from_secs(8);
 /// Only stable, sanitized failures cross the browser boundary.
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum Error {
+    #[error("Storage administration requires sign-in")]
+    Unauthorized,
     #[error("Storage administration is forbidden")]
     Forbidden,
     #[error("Invalid Storage settings")]
@@ -46,6 +48,7 @@ impl Error {
     #[must_use]
     pub fn status(&self) -> u16 {
         match self {
+            Self::Unauthorized => 401,
             Self::Forbidden => 403,
             Self::Invalid => 422,
             Self::Conflict => 409,
@@ -57,6 +60,7 @@ impl Error {
     #[must_use]
     pub fn code(&self) -> &'static str {
         match self {
+            Self::Unauthorized => "unauthorized",
             Self::Forbidden => "forbidden",
             Self::Invalid => "invalid_storage_settings",
             Self::Conflict => "storage_conflict",
@@ -76,6 +80,7 @@ impl From<AdminError> for Error {
         use AdminError as A;
         use StorageError as S;
         match value {
+            A::NotAdmitted => Self::Unauthorized,
             A::Forbidden | A::Storage(S::Forbidden) => Self::Forbidden,
             A::InvalidName | A::InvalidLimit | A::Storage(S::InvalidRange) => Self::Invalid,
             A::Missing | A::Conflict | A::Storage(S::Conflict | S::Missing) => Self::Conflict,

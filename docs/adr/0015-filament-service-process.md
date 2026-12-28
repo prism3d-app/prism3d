@@ -137,3 +137,11 @@ a legacy database. See the [cutover and history notes](../development/machines-f
 The [published `/workspace` pages](../design/projects.md#saved-links-and-return-paths)
 replace the old Projects page addresses. The proxy still asks for a signed-in workshop
 profile for those pages and for `/api/projects/`.
+
+### One human admission rule
+
+> Ordinary Filament requests use `/api/session/check` for workshop admission. Filament client management additionally requires workshop-wide sign-in (ADR 0021).
+
+~~Ordinary Filament requests use `/api/session/check` for workshop admission. Filament client management additionally requires workshop-wide sign-in (ADR 0021).~~
+
+[ADR 0004](0004-oidc-sign-in.md#enforce-private-workshops-in-every-release) supersedes the distinction between open and signed-in workshops. Mounted Filament checks the current profile inside the Host; standalone Filament uses its own Host or verified Supervisor ingress. Projects keeps `/api/session/profile` for forward-auth. Retire `/api/session/check`. Only Admins manage clients and allowed addresses. Filament itself checks [independent integration grants](0021-public-filament-api.md#independent-machine-credentials) without consulting a human sign-in policy.

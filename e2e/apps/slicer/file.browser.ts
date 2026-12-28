@@ -2,6 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { openStep } from "../../slicer-page";
+import { userSession } from "../session";
 import { leavePage, openPage, watchVisits } from "../visits";
 
 const model = `solid test
@@ -15,7 +16,7 @@ endfacet
 endsolid test`;
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await watchVisits(page);
   await page.goto("/workspace/slicer");
 });

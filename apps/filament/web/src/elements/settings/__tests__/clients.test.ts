@@ -9,11 +9,11 @@ import {
   enter,
   findButton,
   heading,
-  member,
   mount,
   reset,
   status,
   submit,
+  user,
 } from "./fixture";
 
 afterEach(reset);
@@ -43,21 +43,15 @@ test("bundled optional 404s omit Filament unless invoice reading applies", async
   expect(available.at(-1)).toBe(true);
 });
 
-test("standalone shows invoice first and checks policy before attempting API client reads", async () => {
-  const { change, requests } = mount(
-    { standaloneFilament: true, invoiceAi: true, policy: "loading" },
+test("standalone shows invoice first and reports unavailable Admin resources", async () => {
+  mount(
+    { standaloneFilament: true, invoiceAi: true },
     {
       [`GET ${clients}`]: () => status(404),
       [`GET ${addresses}`]: () => status(404),
     },
   );
-  await screen.findByText("Checking sign-in settings…");
-  await change({ policy: "open" });
-  await screen.findByText(/^API clients need sign-in/);
-  await change({ policy: "unavailable" });
-  expect(card("Filament API clients").getByRole("alert")).not.toBeNull();
-  expect(requests("GET", clients)).toHaveLength(0);
-  await change({ policy: "required" });
+  await heading("Filament API clients");
   await card("Filament API clients").findByRole("alert");
   expect(card("Spoolman-compatible API").getByRole("alert")).not.toBeNull();
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -67,7 +61,7 @@ test("standalone shows invoice first and checks policy before attempting API cli
   ]);
 });
 
-test("members get personal invoice settings only, in bundle order after Admin cards", async () => {
+test("users get personal invoice settings only, in bundle order after Admin cards", async () => {
   const bundled = mount({ invoiceAi: true });
   await heading("No provider you can use");
   expect(screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent)).toEqual([
@@ -76,7 +70,7 @@ test("members get personal invoice settings only, in bundle order after Admin ca
     "Model for reading invoices",
   ]);
   bundled.shown.remove();
-  const { requests, available, change } = mount({ session: member });
+  const { requests, available, change } = mount({ session: user });
   await waitFor(() => expect(available).toEqual([false]));
   expect(requests("GET", clients)).toHaveLength(0);
   expect(requests("GET", addresses)).toHaveLength(0);
@@ -187,12 +181,29 @@ test.each([409, 422, 500])("registration refusal %i keeps the draft without reve
   expect(screen.queryByRole("button", { name: "Copy secret" })).toBeNull();
 });
 
-test("registration closes when the workshop turns off required sign-in", async () => {
-  mount({}, { [`POST ${clients}`]: () => status(403) });
+test.each([401, 403])("registration closes on access refusal %i", async (code) => {
+  mount({}, { [`POST ${clients}`]: () => status(code) });
   const name = await registerClient();
   await waitFor(() => expect(name.isConnected).toBe(false));
   expect(screen.queryByRole("button", { name: "Register a client" })).toBeNull();
   await findButton("Add an address");
+});
+
+test("session loss clears the registered secret even while the old Admin settings are still mounted", async () => {
+  const { runtime, shown, requests } = mount(
+    { standaloneFilament: true },
+    {
+      [`GET ${clients}`]: () => Response.json({ clients: [scale] }),
+      [`POST ${clients}`]: () => Response.json({ ...scale, secret: "test-only-secret" }, { status: 201 }),
+    },
+  );
+  await registerClient();
+  await findButton("Copy secret");
+  runtime.setSession(null);
+  await shown.updateComplete;
+  expect(screen.queryByText("test-only-secret")).toBeNull();
+  expect(screen.queryAllByRole("region")).toHaveLength(0);
+  expect(requests("POST", clients)).toHaveLength(1);
 });
 
 test("a late registration response never reveals a secret to the next session", async () => {
@@ -204,7 +215,7 @@ test("a late registration response never reveals a secret to the next session", 
   fireEvent.click(screen.getByRole("checkbox", { name: "Condition: write" }));
   submit("Register");
   await waitFor(() => expect(requests("POST", clients)).toHaveLength(1));
-  await change({ session: member, invoiceAi: true });
+  await change({ session: user, invoiceAi: true });
   expect(requests("POST", clients)[0]?.signal?.aborted).toBe(true);
   response.resolve(Response.json({ ...scale, secret: "test-only-secret" }, { status: 201 }));
   await heading("No provider you can use");
@@ -345,12 +356,12 @@ test("the native modal cancel event never sends a revoke", async () => {
   expect(button("Revoke Kitchen scale").disabled).toBe(false);
 });
 
-test("revocation closes the confirmation when the workshop turns off required sign-in", async () => {
+test.each([401, 403])("revocation closes the confirmation on access refusal %i", async (code) => {
   mount(
     {},
     {
       [`GET ${clients}`]: () => Response.json({ clients: [scale] }),
-      [`DELETE ${clients}/${scale.id}`]: () => status(403),
+      [`DELETE ${clients}/${scale.id}`]: () => status(code),
     },
   );
   const client = await findButton("Revoke Kitchen scale");
@@ -385,9 +396,10 @@ test("an uncertain revoke refreshes the roster without retrying the write", asyn
   expect(card("Filament API clients").queryByRole("alert")).toBeNull();
 });
 
-test("a 403 API client response explains open policy without hiding Spoolman; a 401 removes access to its editor", async () => {
+test("a 403 hides API client management without hiding Spoolman; a 401 removes access to its editor", async () => {
   const { navigations, routes } = mount({}, { [`GET ${clients}`]: () => status(403) });
-  await screen.findByText(/^Turn on Require sign-in/);
+  await heading("Filament API clients");
+  await card("Filament API clients").findByRole("alert");
   expect(screen.queryByRole("button", { name: "Register a client" })).toBeNull();
   await findButton("Add an address");
   routes.set(`GET ${addresses}`, () => status(401));

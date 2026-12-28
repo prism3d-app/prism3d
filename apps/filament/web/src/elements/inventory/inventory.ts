@@ -1,7 +1,10 @@
+import { runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { keyed } from "lit/directives/keyed.js";
+import { isIngress } from "../../app-path";
 import { currentPlace, focusArrival, navigate, navigationEvent } from "../../data/location";
 import { MY_SPOOLS, mySpoolsAddress } from "../../data/remembered-search";
-import { access, signInHere } from "../../host";
+import { signInHere, watchSession } from "../../host";
 import { link } from "../../link";
 import { publication } from "../../publication";
 import { routeAt, scannedSpool } from "../../routes";
@@ -68,12 +71,18 @@ class Inventory extends LitElement {
     return this;
   }
 
+  protected override willUpdate() {
+    watchSession(this);
+  }
+
   protected override updated() {
     if (!routeAt(this.#place?.path ?? "")) focusArrival(this.querySelector("h1"));
   }
 
   protected override render() {
     if (!this.#place) return nothing;
+    const session = runtimeFor(this.ownerDocument).session;
+    if (!session) return isIngress() ? nothing : html`<p><a class="link-chip" href=${signInHere()}>Sign in</a></p>`;
     const { path, search } = this.#place;
     const route = routeAt(path);
     if (!route) {
@@ -83,14 +92,14 @@ class Inventory extends LitElement {
         ${link(MY_SPOOLS, "Go to my spools")}
       </div>`;
     }
-    if (route.requiresMember && access().role === "guest") {
-      return html`<p><a class="link-chip" href=${signInHere()}>Sign in</a> to change filament inventory.</p>`;
-    }
-    return publication(route.tag, (node) => {
-      if (node.getAttribute("search") !== search) node.setAttribute("search", search);
-      if (route.id && node.getAttribute("record-id") !== route.id) node.setAttribute("record-id", route.id);
-      if ("active" in node) node.active = this.active;
-    });
+    return keyed(
+      session,
+      publication(route.tag, (node) => {
+        if (node.getAttribute("search") !== search) node.setAttribute("search", search);
+        if (route.id && node.getAttribute("record-id") !== route.id) node.setAttribute("record-id", route.id);
+        if ("active" in node) node.active = this.active;
+      }),
+    );
   }
 }
 

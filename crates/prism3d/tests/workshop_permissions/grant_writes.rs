@@ -40,24 +40,24 @@ async fn wait_for_writer(app: &common::App, run: &RunHold) {
 async fn refused_before_queueing(method: Method, suffix: &str, body: Option<serde_json::Value>) {
     let db = common::database().await;
     let (app, _, ada) = ada_in(&db).await;
-    let (member, _, _) = grace_joins(&app, &ada).await;
+    let (user, _, _) = grace_joins(&app, &ada).await;
     let run = running(&app, &ada).await;
     let path = format!("/api/people/{}{suffix}", run.profile().0);
     tokio::select! {
-        reply = call(&app, &member, method, &path, body) => assert_eq!(reply.0, StatusCode::FORBIDDEN),
-        () = wait_for_writer(&app, &run) => panic!("a Member queued ahead of the next run"),
+        reply = call(&app, &user, method, &path, body) => assert_eq!(reply.0, StatusCode::FORBIDDEN),
+        () = wait_for_writer(&app, &run) => panic!("a User queued ahead of the next run"),
     }
     assert_eq!(running(&app, &ada).await.profile(), run.profile());
 }
 
 #[tokio::test]
-async fn a_member_cannot_queue_a_grant_edit_behind_a_running_rule() {
-    let grant = serde_json::json!({"role":"suspended","version":0});
+async fn a_user_cannot_queue_a_grant_edit_behind_a_running_rule() {
+    let grant = serde_json::json!({"role":"admin","suspended":true,"version":0});
     refused_before_queueing(Method::PUT, "/access", Some(grant)).await;
 }
 
 #[tokio::test]
-async fn a_member_cannot_queue_removal_behind_a_running_rule() {
+async fn a_user_cannot_queue_removal_behind_a_running_rule() {
     refused_before_queueing(Method::DELETE, "", None).await;
 }
 
@@ -120,7 +120,7 @@ async fn profile_removal_waits_for_a_background_run_and_rechecks_the_actor() {
 
 #[tokio::test]
 async fn a_grant_edit_waits_for_a_background_run_and_rechecks_the_actor() {
-    let grant = serde_json::json!({"role":"suspended","version":1});
+    let grant = serde_json::json!({"role":"admin","suspended":true,"version":1});
     queued_change_rechecks_the_actor(Method::PUT, "/access", Some(grant)).await;
 }
 

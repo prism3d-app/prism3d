@@ -3,7 +3,7 @@ id: printers.streaming-overlays
 title: Share a printer with OBS
 ---
 
-An Admin can share selected readings and optional video from one workshop printer with OBS Studio. Open **Settings → Printers → Streaming overlays → Open streaming overlays**.
+An Admin can share selected readings and optional video from one workshop printer with OBS Studio. The link doesn’t let anyone open the workshop or operate the printer. Open **Settings → Printers → Streaming overlays → Open streaming overlays**.
 
 > [!WARNING]
 > Anyone with the link can see what you share without signing in, including future jobs until the link expires or you revoke it. Treat the URL like a password.

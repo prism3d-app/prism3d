@@ -1,9 +1,11 @@
 //! Trusted local ingress for release documents and standalone Filament. The
 //! release chooses the gates; the app sees a verified identity, not cookies.
 
+use std::path::Path;
+
 use axum::Router;
 use axum::extract::{Request, State};
-use axum::http::{StatusCode, header};
+use axum::http::{Method, StatusCode, Uri, header};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{MethodRouter, get};
@@ -11,6 +13,7 @@ use prism3d_identity::ForwardedIdentity;
 use prism3d_identity::cookie::open_session;
 use prism3d_identity::cookie_headers::{SESSION_COOKIE, named_cookie};
 use prism3d_identity::sign_in::{self, Target};
+use tower_http::services::ServeDir;
 use tower_http::set_header::SetResponseHeaderLayer;
 
 use crate::Host;
@@ -62,12 +65,42 @@ where
         ))
 }
 
-/// Integration clients never receive human identity at this gate.
-pub fn public_api_routes<S>(host: Host, routes: Router<S>) -> Router<S>
+/// Check admission before a local handler reads a body. Keep the cookie for
+/// the owner's permission and write checks, unlike the forwarding gate.
+pub fn private_routes<S>(host: Host, routes: Router<S>) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
-    routes.route_layer(middleware::from_fn_with_state(host, public_api))
+    routes.route_layer(middleware::from_fn_with_state(host, private))
+}
+
+/// The public login and overlay documents are self-contained. Everything in
+/// the installed release, including Help publications, requires a profile.
+pub fn assets<S>(host: Host, root: &Path) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    let files = Router::new()
+        .route("/", get(|| async { StatusCode::NOT_FOUND }))
+        .route_service(
+            "/{*path}",
+            ServeDir::new(root).append_index_html_on_directories(false),
+        );
+    private_routes(host, files).layer(SetResponseHeaderLayer::overriding(
+        header::CACHE_CONTROL,
+        header::HeaderValue::from_static("private, no-store"),
+    ))
+}
+
+async fn private(
+    State(host): State<Host>,
+    request: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    if !sign_in::admitted(&host, request.headers()).await? {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    Ok(next.run(request).await)
 }
 
 async fn authenticate(
@@ -76,6 +109,9 @@ async fn authenticate(
     next: Next,
 ) -> Result<Response, StatusCode> {
     let identity = sign_in::authorize(&host, request.headers(), target).await?;
+    if !prism3d_identity::matches_profile(request.headers(), identity.profile()) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     if let ForwardedIdentity::Admin(profile) = identity {
         // authorize checked the provider, credential and grant. Pass only
         // the session for the write fence, never the cookie or signing key.
@@ -100,19 +136,16 @@ async fn document(
 ) -> Response {
     match sign_in::authorize(&host, request.headers(), target).await {
         Ok(_) => next.run(request).await,
-        Err(StatusCode::UNAUTHORIZED) => {
-            let path = request.uri().path_and_query().map_or("/", |p| p.as_str());
-            sign_in::see_other(&format!("/login?next={}", urlencoding::encode(path)), None)
+        Err(StatusCode::UNAUTHORIZED)
+            if matches!(*request.method(), Method::GET | Method::HEAD) =>
+        {
+            login_redirect(request.uri())
         }
         Err(status) => status.into_response(),
     }
 }
 
-async fn public_api(
-    State(host): State<Host>,
-    request: Request,
-    next: Next,
-) -> Result<Response, Response> {
-    sign_in::allow_public_api(&host).await?;
-    Ok(next.run(request).await)
+pub(crate) fn login_redirect(uri: &Uri) -> Response {
+    let path = sign_in::safe_next(uri.path_and_query().map(|p| p.as_str()));
+    sign_in::see_other(&format!("/login?next={}", urlencoding::encode(&path)), None)
 }

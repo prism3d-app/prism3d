@@ -120,9 +120,9 @@ async fn only_same_origin_owner_demand_for_the_current_grant_can_poll() {
     let before = w.prusa.calls();
     let body = demand(&account);
     let post = || common::client().post(format!("{}/poll", w.fleet_url()));
-    let guest = post().header(header::ORIGIN, &w.origin).json(&body);
+    let signed_out = post().header(header::ORIGIN, &w.origin).json(&body);
     assert_eq!(
-        guest.send().await.unwrap().status(),
+        signed_out.send().await.unwrap().status(),
         StatusCode::UNAUTHORIZED
     );
     let cookie = w.cookie(ada).await;

@@ -25,7 +25,6 @@ impl Mode {
 }
 
 impl AppState {
-    /// Call only for editors and integrations; guest reads never apply a move.
     pub(crate) async fn reconcile_moves(&self) -> Result<(), sqlx::Error> {
         self.reconcile_prints().await
     }

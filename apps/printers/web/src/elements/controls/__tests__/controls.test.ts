@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { bambu, controlWrite, guest, member, mount, printer, removal, settle, status } from "./fixture";
+import { bambu, controlWrite, mount, printer, removal, settle, status, user } from "./fixture";
 
 test("Pause, Resume, and Stop follow reports rather than optimistic changes", async () => {
   const active = printer({ job_state: "printing", job_name: "bracket.gcode" });
@@ -155,20 +155,31 @@ test("a focused icon reveals its tooltip; Escape hides it without moving focus o
   expect(view.writes()).toEqual([]);
 });
 
-test("read-only and guest cards offer no commands; an assigned idle member may use the light but not remove", async () => {
+test("a stale operable flag cannot override a User's empty grant or authorize an active job", async () => {
+  const view = mount(printer({ job_state: "printing", light_on: false }), {}, { session: user });
+  await view.card.updateComplete;
+  expect(view.screen.queryAllByRole("button", { name: "Pause" })).toHaveLength(0);
+  view.runtime.setSession({ epoch: 3, access: { role: "user", profile: "user", version: 1, printer_ids: [] } });
+  view.card.printer = printer({ job_state: "standby", light_on: false });
+  await view.card.updateComplete;
+  expect(view.screen.queryAllByRole("switch")).toHaveLength(0);
+  expect(view.writes()).toEqual([]);
+});
+
+test("signed-out and read-only cards offer no commands; an assigned user may use the light but not remove", async () => {
   const active = printer({ job_state: "printing", light_on: false });
-  const guestView = mount(active, {}, { session: guest });
-  const memberView = mount({ ...active, job_state: "standby" }, {}, { session: member });
-  const restricted = memberView.add({ ...active, id: "2", job_state: "standby" }, false);
-  await Promise.all([guestView.card.updateComplete, memberView.card.updateComplete, restricted.updateComplete]);
-  expect(guestView.screen.queryByRole("button", { name: "Pause" })).toBeNull();
-  expect(guestView.screen.queryByRole("switch")).toBeNull();
+  const signedOut = mount(active, {}, { session: null });
+  const view = mount({ ...active, job_state: "standby" }, {}, { session: user });
+  const restricted = view.add({ ...active, id: "2", job_state: "standby" }, false);
+  await Promise.all([signedOut.card.updateComplete, view.card.updateComplete, restricted.updateComplete]);
+  expect(signedOut.screen.queryByRole("button", { name: "Pause" })).toBeNull();
+  expect(signedOut.screen.queryByRole("switch")).toBeNull();
   expect(within(restricted).queryByRole("switch")).toBeNull();
-  expect(memberView.screen.getByRole("switch", { name: "Light on U1" })).toBeTruthy();
-  memberView.card.confirmRemove();
-  await memberView.card.updateComplete;
-  expect(memberView.screen.queryByRole("alertdialog")).toBeNull();
-  expect(memberView.writes()).toEqual([]);
+  expect(view.screen.getByRole("switch", { name: "Light on U1" })).toBeInstanceOf(HTMLButtonElement);
+  view.card.confirmRemove();
+  await view.card.updateComplete;
+  expect(view.screen.queryByRole("alertdialog")).toBeNull();
+  expect(view.writes()).toEqual([]);
 });
 
 test("remove confirmation starts on Cancel, restores the supplied menu trigger, and keeps a refusal open", async () => {
@@ -223,7 +234,7 @@ test("a pending command's notice cannot follow a session change into the current
   const view = mount(printer({ light_on: false }), { [controlWrite]: () => pending.promise });
   fireEvent.click(await view.screen.findByRole("switch", { checked: false }));
   await waitFor(() => expect(view.sent(controlWrite)).toHaveLength(1));
-  view.runtime.setSession(guest);
+  view.runtime.setSession(null);
   pending.resolve(status(503));
   await settle();
   expect(view.screen.queryByRole("alert")).toBeNull();

@@ -5,7 +5,7 @@ title: Track a drying session
 
 To time a run, start from the dryer in **Places**. To enter a run that already happened, start from the spool. Neither action moves the spool in inventory. [Update its place](help:filament.places#move-a-spool) separately.
 
-Guests can follow a session. Sign in as a Member or Admin to start, finish or record one.
+Users and Admins can follow, start, finish or record a session.
 
 ## Time a run
 

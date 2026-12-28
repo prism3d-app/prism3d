@@ -236,22 +236,23 @@ async fn a_missing_digest_challenge_cannot_trigger_an_http_key_fallback() {
     w.no_local().await;
 }
 
-async fn assert_monitoring_views(w: &Workshop, revision: &Value) {
-    let member = common::add_profile(&w.host_pool, "Member").await;
-    for cookie in [None, Some(w.cookie(member).await)] {
-        let mut request = common::client().get(w.shared_url());
-        if let Some(value) = &cookie {
-            request = request.header(header::COOKIE, value);
-        }
-        let list = request.send().await.unwrap().json::<Value>().await.unwrap();
-        assert_eq!(list[0]["address"], "");
-        assert_eq!(list[0]["has_token"], false);
-        if cookie.is_some() {
-            assert_eq!(&list[0]["connection_revision"], revision);
-        } else {
-            assert!(list[0].get("connection_revision").is_none());
-        }
+async fn assert_monitoring_views(w: &Workshop, id: &str, revision: &Value) {
+    let client = common::client();
+    let fleet = w.shared_url();
+    let history = format!("{fleet}/{id}/history?series=bed&range=24h");
+    for url in [&fleet, &history] {
+        let denied = client.get(url).send().await.unwrap();
+        assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+        assert!(denied.bytes().await.unwrap().is_empty());
     }
+    let user = common::add_profile(&w.host_pool, "Observer").await;
+    let cookie = w.cookie(user).await;
+    let read = |url: &str| client.get(url).header(header::COOKIE, &cookie).send();
+    let list = read(&fleet).await.unwrap().json::<Value>().await.unwrap();
+    assert_eq!(list[0]["address"], "");
+    assert_eq!(list[0]["has_token"], false);
+    assert_eq!(&list[0]["connection_revision"], revision);
+    assert_eq!(read(&history).await.unwrap().status(), StatusCode::OK);
 }
 
 #[tokio::test]
@@ -286,7 +287,7 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     let linked = &w.fleet(ada).await[0];
     assert_eq!(linked["local_id"], id);
     assert_eq!(linked["local_revision"], printer["connection_revision"]);
-    assert_monitoring_views(&w, &linked["local_revision"]).await;
+    assert_monitoring_views(&w, id, &linked["local_revision"]).await;
     assert_eq!(linked["camera"], private["camera"]);
     assert_eq!(linked["can_add_local"], false);
     assert_eq!(printer["address"], format!("http://{address}"));
@@ -306,15 +307,6 @@ async fn only_the_confirmed_labels_and_local_connection_are_shared() {
     ] {
         assert!(!printer.to_string().contains(private_field)); // allow-text-assert: it is not shared
     }
-    let history = common::client()
-        .get(format!(
-            "{}/{id}/history?series=bed&range=24h",
-            w.shared_url()
-        ))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(history.status(), StatusCode::OK);
     let kept: (String, String, Uuid, bool) = machines_query!(
         &db.pool, query_as, fetch_one,
         "select p.name, p.location, p.buddy_camera_id, p.hardware = l.prusa_hardware
@@ -374,14 +366,14 @@ async fn only_same_origin_admin_owner_with_a_current_verified_binding_may_probe(
     let link = Link::matching();
     let body = draft(&printer, &link.serve().await);
     let url = format!("{}/add-local", w.fleet_url());
-    let guest = common::client()
+    let signed_out = common::client()
         .post(&url)
         .header(header::ORIGIN, &w.origin)
         .json(&body)
         .send()
         .await
         .unwrap();
-    assert_eq!(guest.status(), StatusCode::UNAUTHORIZED);
+    assert_eq!(signed_out.status(), StatusCode::UNAUTHORIZED);
     let foreign = common::client()
         .post(&url)
         .header(header::COOKIE, w.cookie(ada).await)
@@ -400,7 +392,7 @@ async fn only_same_origin_admin_owner_with_a_current_verified_binding_may_probe(
             StatusCode::CONFLICT
         );
     }
-    w.role(ada, "member").await;
+    w.role(ada, "user").await;
     assert_eq!(
         w.add_local(ada, &body).await.status(),
         StatusCode::FORBIDDEN
@@ -511,7 +503,7 @@ async fn rechecks_role_binding_and_hardware_after_the_probe_without_blocking_rev
         let revoke = async {
             pause.waiting.notified().await;
             match change {
-                Revoke::Role => w.role(ada, "member").await,
+                Revoke::Role => w.role(ada, "user").await,
                 Revoke::Hardware => replace_hardware(&db.pool).await,
                 Revoke::Account => remove_accounts(&db.pool).await,
             }

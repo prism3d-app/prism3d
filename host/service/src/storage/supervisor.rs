@@ -4,7 +4,7 @@ use std::{future::Future, pin::Pin, sync::OnceLock};
 
 use axum::http::StatusCode;
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
+    Action, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
     bind_caller_audience,
 };
 use prism3d_identity::{ingress::VerifiedUser, sign_in::permissions};
@@ -43,7 +43,7 @@ impl Supervisor {
     }
 }
 
-type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Decision<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for Supervisor {
     fn admit<'a>(&'a self, caller: &'a Caller, target: AdmissionTarget) -> Decision<'a> {
@@ -55,7 +55,7 @@ impl Identity for Supervisor {
             user.authorize(permissions::Action::Administer)
                 .await
                 .map_err(|status| self.record_denial(status))?;
-            Ok(Admission::Profile(user.profile().into()))
+            Ok(user.profile().into())
         })
     }
 

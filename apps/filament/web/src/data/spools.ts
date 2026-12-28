@@ -174,7 +174,7 @@ export async function getSpool(code: string, context: RequestContext): Promise<S
   const path = `/api/filament/spools/${encodeURIComponent(code)}`;
   const headers = new Headers({ Accept: "application/json" });
   const { access } = context.session;
-  if (access.role !== "guest") headers.set("X-Filament-If-Profile", access.profile);
+  headers.set("X-Filament-If-Profile", access.profile);
   const response = await request(path, { headers }, context);
   if (response.status === 404) return null;
   if (!response.ok) throw new SpoolReadError(response.status);

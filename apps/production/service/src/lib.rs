@@ -6,7 +6,7 @@ mod store;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use prism3d_contracts::host::identity_v1::{Action, Admission, Caller, Identity, IdentityError};
+use prism3d_contracts::host::identity_v1::{Action, Caller, Identity, IdentityError};
 use prism3d_contracts::host::production_access_v1::{
     ProductionAccessError, ProductionAccessGrant, ProductionSubmitters, SubmitterStatus,
 };
@@ -56,7 +56,10 @@ impl Queue {
     /// Refuses invalid or revoked viewers and returns no partial page if any
     /// required owner cannot verify its part of the result.
     pub async fn list(&self, caller: &Caller, after: i64) -> Result<Vec<Entry>, ReadError> {
-        self.authorize(caller).await?;
+        let viewer = self
+            .identity
+            .authorize(caller, Action::ViewProduction)
+            .await?;
         let mut entries = Vec::new();
         let mut statuses = HashMap::new();
         for (submitter, mut entry) in self.store.page(after).await? {
@@ -78,18 +81,14 @@ impl Queue {
         }
         // The separate read may have waited for a peer. Do not disclose the
         // page if the original viewer lost admission during that time.
-        self.authorize(caller).await?;
-        Ok(entries)
-    }
-
-    async fn authorize(&self, caller: &Caller) -> Result<(), IdentityError> {
-        match self
+        if self
             .identity
             .authorize(caller, Action::ViewProduction)
             .await?
+            != viewer
         {
-            Admission::Profile(_) => Ok(()),
-            Admission::Guest => Err(IdentityError::Forbidden),
+            return Err(IdentityError::NotAdmitted.into());
         }
+        Ok(entries)
     }
 }

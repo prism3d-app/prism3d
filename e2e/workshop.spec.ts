@@ -2,13 +2,73 @@ import { expect, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { publishedUrl, releaseManifest } from "./release-document";
 import { groupLink } from "./shell-navigation";
-import { signIn } from "./sign-in";
+import { expectLogin, expectUnauthorized, signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
 import { addSlotPrinter, addSlotSpool, expectLiveSlotSpool, openSlotDetails, slotWeight } from "./workshop-spool";
 
-test("a person signs in", async ({ page }) => {
+for (const width of [1280, 390]) {
+  test(`signed-out navigation stops at sign-in without loading workshop content at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const privateRequests: string[] = [];
+    page.on("request", (request) => {
+      const { pathname } = new URL(request.url());
+      if (pathname.startsWith("/api/") && pathname !== "/api/sign-in") privateRequests.push(pathname);
+    });
+    for (const path of [
+      "/",
+      "/workspace",
+      "/workspace/library",
+      "/filament/spools",
+      "/settings?category=projects",
+      "/help",
+    ]) {
+      await expectLogin(page, path);
+      await expect(page.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();
+      await expect(page.getByRole("button", { name: "Menu", includeHidden: true })).toHaveCount(0);
+      await expect(page.getByRole("link", { name: "Back to workshop" })).toHaveCount(0);
+    }
+    expect(privateRequests).toEqual([]);
+  });
+}
+
+test("sign-in choices expose only public methods after setup", async ({ request, baseURL }) => {
+  const choices = await request.get("/api/sign-in", { maxRedirects: 0 });
+  expect(choices.status()).toBe(200);
+  expect(await choices.json()).toEqual({
+    address: baseURL,
+    passkeys: true,
+    setup: false,
+    providers: [{ id: expect.any(String), name: "Sandbox" }],
+  });
+});
+
+test("private APIs, streams and installed Help assets reject a forged identity without redirecting", async ({
+  request,
+}) => {
+  await expectUnauthorized(
+    request,
+    [
+      "/api/session/permissions",
+      "/api/printers",
+      "/api/printers/events",
+      "/api/printer-models",
+      "/api/filament/spools",
+      "/api/filament/events",
+      "/api/projects/library",
+      "/api/production/queue",
+      "/filament/assets/apps/filament/help/index.json",
+      "/projects/assets/apps/projects/help/index.json",
+      "/assets/apps/printers/help/index.json",
+    ],
+    { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": "d4464fe5-f670-41c5-a3a0-becd71e938ff" },
+  );
+});
+
+test("the first Admin signs back in with the same provider", async ({ page }) => {
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "No printers yet" })).toBeVisible();
+  const access = await page.request.get("/api/session/permissions");
+  expect(access.status()).toBe(200);
+  expect(await access.json()).toEqual({ role: "admin", profile: expect.any(String), version: expect.any(Number) });
 });
 
 test("the phone shell opens and closes navigation without losing the running print", async ({ page }) => {
@@ -117,7 +177,8 @@ test("Sign out in the sidebar ends the session", async ({ page }) => {
   await expect(page.getByRole("main").getByRole("button", { name: "Sign out" })).toHaveCount(0);
   await signOut.click();
   await expect(signOut).toHaveCount(0);
-  await page.goto("/settings");
+  await expectUnauthorized(page.request, ["/api/session/permissions", "/api/printers"]);
+  await expectLogin(page, "/settings");
   await expect(page.getByRole("heading", { name: "Settings", exact: true })).toHaveCount(0);
 });
 

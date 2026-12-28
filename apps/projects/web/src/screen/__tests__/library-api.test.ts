@@ -100,18 +100,18 @@ test("the Library read carries the scope returned by the service and uses one co
   expect(api.requests.map(({ path }) => path)).toEqual(["/api/projects/library", "/api/projects/storage/destinations"]);
 });
 
-test("a Guest cannot contact the Library or the exact project endpoint", async () => {
-  const api = projectsFixture({}, { session: { epoch: 1, access: { role: "guest" } } });
+test("without a session neither the Library nor the exact project endpoint is contacted", async () => {
+  const api = projectsFixture({}, { session: null });
   const reads = [libraryResource(), projectResource(project.id)];
   for (const resource of reads) {
     const failure = Promise.withResolvers<unknown>();
     const reader = api.runtime.watch<Library | Project>(
       { owner: resource.owner, key: resource.key, read: resource.read },
       (value) => {
-        if (value.status === "failed") failure.resolve(value.error);
+        failure.resolve(value);
       },
     );
-    expect(await failure.promise).toMatchObject({ status: 401 });
+    expect(await failure.promise).toEqual({ status: "signed-out" });
     reader.unsubscribe();
   }
   expect(api.requests).toEqual([]);

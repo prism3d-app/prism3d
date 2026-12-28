@@ -93,7 +93,7 @@ test("a completed ceremony keeps the same origin, query and fragment unless the 
   const next = "/filament/spools/K7Q2M?from=label#history";
   const complete = () => Promise.resolve({ kind: "signed-in" as const });
   await ceremony.run(next, complete);
-  const destinations = [`${window.location.origin}${next}`];
+  const destinations = [`${window.location.origin}/filament/spools/K7Q2M?from=label`];
   expect(api.navigations()).toEqual(destinations);
 
   lifecycle.dispatchEvent(new Event("disconnect"));

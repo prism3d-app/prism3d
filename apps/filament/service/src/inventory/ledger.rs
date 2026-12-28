@@ -8,7 +8,7 @@ use prism3d_contracts::{
         },
         stock_v1::Mass,
     },
-    host::identity_v1::{Action, Admission, Caller, IdentityError},
+    host::identity_v1::{Action, Caller},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -70,14 +70,11 @@ impl UsageLedger for Owner {
 
 impl Owner {
     async fn inventory_principal(&self, caller: &Caller) -> Result<Uuid, LedgerError> {
-        match self
+        let profile = self
             .identity
             .authorize(caller, Action::MaintainInventory)
-            .await?
-        {
-            Admission::Profile(profile) => Ok(profile.into()),
-            Admission::Guest => Err(IdentityError::Forbidden.into()),
-        }
+            .await?;
+        Ok(profile.into())
     }
 }
 

@@ -14,18 +14,12 @@ use prism3d_contracts::{
     slicer_v2::{Format, PlateId},
     storage::objects_v1::Content,
 };
-use project_service::{SliceLibrary, SliceSave};
+use project_service::{SliceLibrary, SliceSave, VerifiedProfile};
 use slicer_service::{
     Download, Error,
     model::{Job, Printer, RevisionId, Source},
     ports::{Access, Hold, Operation, Owner, Save, Scope},
 };
-
-#[derive(Clone, Copy)]
-pub(super) struct Admission {
-    pub owner: Owner,
-    pub admin: bool,
-}
 
 pub(super) struct Workspace {
     pub audience: CallerAudience,
@@ -121,10 +115,10 @@ impl Access for Workspace {
         Box::pin(async move {
             let admission = self
                 .audience
-                .evidence::<Admission>(caller)
+                .evidence::<VerifiedProfile>(caller)
                 .or(Err(Error::Unauthorized))?;
             match scope {
-                Scope::Configure(_) if !admission.admin => return Err(Error::Forbidden),
+                Scope::Configure(_) if !admission.is_admin() => return Err(Error::Forbidden),
                 Scope::Preferences(target) | Scope::Configure(target) | Scope::Slice(_, target) => {
                     self.target(target).await?;
                 }
@@ -136,7 +130,7 @@ impl Access for Workspace {
                 Scope::Preferences(_) | Scope::Configure(_) => (),
             }
             Ok(Hold {
-                owner: admission.owner,
+                owner: Owner(admission.id()),
                 guard: Box::new(()),
             })
         })

@@ -1,9 +1,11 @@
 import { expect, test } from "@playwright/test";
 import { releaseManifest } from "../../release-document";
+import { userSession } from "../session";
+
+test.beforeEach(({ page }) => userSession(page));
 
 test("Help contents fold without hiding cards or search results and open for the current article", async ({ page }) => {
   await page.setViewportSize({ width: 1356, height: 844 });
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
   await page.goto("/help");
   const contents = page.getByRole("navigation", { name: "Help contents" });
   const general = contents.getByText("General", { exact: true });
@@ -34,7 +36,6 @@ test("Help contents fold without hiding cards or search results and open for the
 for (const width of [1356, 390]) {
   test(`Help keyboard search opens an article and returns to its group at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
     await page.goto("/help");
     const search = page.getByRole("searchbox");
     await search.fill("sidebar");
@@ -63,7 +64,6 @@ for (const width of [1356, 390]) {
 
 test("a missing phone bookmark has one local search box and an explicit link to public docs", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
   await page.goto("/help/absent/old");
   const docs = page.getByRole("link", { name: "Docs on prism3d.app", exact: true });
   await expect(docs).toHaveAttribute("href", "https://prism3d.app/docs/");
@@ -82,7 +82,6 @@ test("the isolated Help publication loads only its own General index", async ({ 
   page.on("request", (request) => {
     if (request.url().endsWith("/help/index.json")) indexes.push(request.url());
   });
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
   await page.goto("/help");
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["help"]);
   const main = page.getByRole("main");
@@ -103,7 +102,6 @@ test("a redirect away from the installation fails locally and the index can be r
   page.on("request", (request) => {
     if (new URL(request.url()).origin === other) external.push(request.url());
   });
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
   await page.route(
     "**/help/index.json",
     (route) => route.fulfill({ status: 302, headers: { location: `${other}/help/index.json` } }),

@@ -22,7 +22,7 @@ function endpoint(path: string) {
 async function sendRequest(path: string, init: RequestInit, context: RequestContext) {
   const headers = new Headers(init.headers);
   const { access } = context.session;
-  if (isIngress() && access.role !== "guest") headers.set("X-Filament-If-Profile", access.profile);
+  if (isIngress()) headers.set("X-Filament-If-Profile", access.profile);
   return context.request(endpoint(path).url, { ...init, headers });
 }
 

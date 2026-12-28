@@ -9,22 +9,22 @@ use super::{
 };
 use crate::{
     binding::Binding,
-    host::identity_v1::{Action, Admission, Caller, IdentityError},
+    host::identity_v1::{Action, Caller, ProfileId},
     observations::measurements_v1::{Resource, ResourceOwner},
 };
 
 /// Host-side guard excluding revocation for the bounded operation.
 #[must_use = "retain until commit, disclosure or command completion"]
 pub struct PermissionHold {
-    pub(super) admission: Admission,
+    pub(super) profile: ProfileId,
     _guard: Box<dyn Send>,
 }
 
 impl PermissionHold {
     /// Wrap the actual Host writer fence, not an earlier identity decision.
-    pub fn from_guard(admission: Admission, guard: impl Send + 'static) -> Self {
+    pub fn from_guard(profile: ProfileId, guard: impl Send + 'static) -> Self {
         Self {
-            admission,
+            profile,
             _guard: Box::new(guard),
         }
     }
@@ -163,7 +163,7 @@ pub trait BindingOwner: Send + Sync {
     /// # Errors
     /// Deny hidden resources before revealing binding state; refuse missing,
     /// retired or unverifiable assignments.
-    fn hold(&self, admission: Admission, key: BindingKey) -> Operation<'_, BindingHold>;
+    fn hold(&self, profile: ProfileId, key: BindingKey) -> Operation<'_, BindingHold>;
 }
 
 /// One release-local domain registration. Not a human permission.
@@ -238,11 +238,7 @@ impl Devices {
     }
 
     pub(super) async fn admin(&self, caller: &Caller) -> Result<DeviceSession, DeviceError> {
-        let permission = self.host.begin(caller, Action::Administer).await?;
-        if permission.admission == Admission::Guest {
-            return Err(IdentityError::Forbidden.into());
-        }
-        Ok(permission)
+        self.host.begin(caller, Action::Administer).await
     }
 
     /// Authorize owner-local reads such as the saved key and history scope
@@ -298,13 +294,13 @@ impl Devices {
         self.check_owner(key.resource, key.capability)?;
         // Check resource visibility before consulting the provider. Release
         // that first guard before locking in Host -> source -> domain order.
-        let before = self.bindings.hold(session.admission, key).await?.current;
+        let before = self.bindings.hold(session.profile, key).await?.current;
         if before.key() != key || before.until.is_some() {
             return Err(DeviceError::BindingChanged);
         }
         let source = session.guard.acquire(before.endpoint).await?;
         source.catalog().resolve(before.endpoint)?;
-        let binding = self.bindings.hold(session.admission, key).await?;
+        let binding = self.bindings.hold(session.profile, key).await?;
         if binding.current != before || source.now() < before.from {
             return Err(DeviceError::BindingChanged);
         }

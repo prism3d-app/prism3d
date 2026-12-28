@@ -51,10 +51,6 @@ class DryerSessions extends DryingElement {
     return readValue(this.read.value).value?.sessions ?? [];
   }
 
-  private get guest() {
-    return this.runtime.session?.access.role === "guest";
-  }
-
   private open(view: View | null) {
     this.view = view;
     this.requestUpdate();
@@ -64,9 +60,7 @@ class DryerSessions extends DryingElement {
 
   private choose(session: Session) {
     this.open(
-      this.guest || session.status === "active"
-        ? { kind: "details", id: session.id }
-        : { kind: "review", snapshot: session },
+      session.status === "active" ? { kind: "details", id: session.id } : { kind: "review", snapshot: session },
     );
   }
 
@@ -127,7 +121,7 @@ class DryerSessions extends DryingElement {
           : nothing
       }
       ${
-        !this.guest && !session?.target_seconds
+        !session?.target_seconds
           ? html`<button type="button" class=${secondaryClass}
         ?disabled=${failed} @click=${() => this.open({ kind: "plan", detected: session })}>
         ${session ? "Add a plan" : "Plan a session"}</button>`
@@ -144,7 +138,7 @@ class DryerSessions extends DryingElement {
           ? html`<div class=${dryingClass("session-row")}>
         <span class=${dryingClass("summary")}>${only ? `1 session needs review · ${reason(only).toLowerCase()}` : `${pending.length} sessions need review`}</span>
         <button type="button" class=${linkClass} ?disabled=${failed}
-          @click=${() => (only ? this.choose(only) : this.open({ kind: "pending" }))}>${this.guest ? "View details" : "Review"}</button>
+          @click=${() => (only ? this.choose(only) : this.open({ kind: "pending" }))}>Review</button>
       </div>`
           : nothing
       }
@@ -153,18 +147,17 @@ class DryerSessions extends DryingElement {
           ? html`<div class=${dryingClass("session-row")}><span class=${dryingClass("summary")}>Last run ${shortDay(latest.started_at)} · ${progress(latest).actual} ·
         ${latest.corrected ? "times corrected" : latest.target_seconds ? "assisted" : "detected"}</span>
         <button type="button" class=${linkClass} ?disabled=${failed} @click=${() => this.choose(latest)}>
-          ${this.guest ? "View last run" : "Correct session"}</button></div>`
+          Correct session</button></div>`
           : nothing
       }`;
   }
 
   protected override render() {
     const { value, error } = readValue(this.read.value);
-    if (!value && !error) return nothing;
+    if (!this.session || (!value && !error)) return nothing;
     const active = this.sessions.find((session) => session.status === "active");
     const pending = this.sessions.filter((session) => session.status === "review");
     const latest = this.sessions.find((session) => session.status === "recorded");
-    if (this.guest && !active && !pending.length && !latest && !error) return nothing;
     return html`<section class=${dryingClass("sessions", "dryer-sessions")} aria-label="Drying sessions">
       ${
         error

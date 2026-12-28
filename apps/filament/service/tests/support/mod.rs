@@ -22,19 +22,17 @@ pub const BAMBU_BASIC_CREDIT: &str = "Catalog data from the Open Filament Databa
     https://openprinttag.org). Each value names the catalog it came from. Wrong color or setting? \
     Correct it at that catalog.";
 
-/// The headers a private listener receives from the workshop proxy.
+/// A verified profile for the private fixture router.
 pub fn workshop_client(role: &'static str) -> reqwest::Client {
     let mut headers = reqwest::header::HeaderMap::new();
     headers.insert(
         "x-prism3d-role",
         reqwest::header::HeaderValue::from_static(role),
     );
-    if role != "guest" {
-        headers.insert(
-            "x-prism3d-profile",
-            uuid::Uuid::new_v4().to_string().parse().unwrap(),
-        );
-    }
+    headers.insert(
+        "x-prism3d-profile",
+        uuid::Uuid::new_v4().to_string().parse().unwrap(),
+    );
     reqwest::Client::builder()
         .default_headers(headers)
         .build()
@@ -76,9 +74,9 @@ pub async fn service() -> Service {
     service_on(OwnerDatabase::fresh().await).await
 }
 
-/// An open standalone installation. Service requests carry a local Admin session.
+/// A standalone installation. Service requests carry a local Admin session.
 pub async fn standalone() -> Service {
-    local::with_member().await.0
+    local::with_user().await.0
 }
 
 pub mod local;
@@ -251,7 +249,7 @@ impl Service {
             .expect("request")
     }
 
-    /// The answer to `path` for an admitted Guest, without following a redirect: its status,
+    /// The answer to `path` for an admitted User, without following a redirect: its status,
     /// and where it sends the browser. Only the spool code tests use it.
     #[allow(dead_code)]
     pub async fn visit(&self, path: &str) -> (u16, Option<String>) {
@@ -261,7 +259,8 @@ impl Service {
             .expect("client");
         let response = client
             .get(format!("http://{}{path}", self.address))
-            .header("x-prism3d-role", "guest")
+            .header("x-prism3d-role", "user")
+            .header("x-prism3d-profile", uuid::Uuid::new_v4().to_string())
             .send()
             .await
             .expect("request");

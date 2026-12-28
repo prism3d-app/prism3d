@@ -78,7 +78,7 @@ impl Rig {
             "detected_id":detected
         });
         let answer = expect(
-            workshop_client("member")
+            workshop_client("user")
                 .post(self.path("assisted-drying/DRY"))
                 .header("x-fixture-replay", "yes")
                 .json(&form),
@@ -126,9 +126,9 @@ impl Rig {
             active["id"].as_str().unwrap()
         ));
         let form = json!({"revision":active["revision"],"finished_at":end});
-        let member = workshop_client("member");
-        expect(member.post(&url).json(&form), 204).await;
-        let stale = expect(member.post(url).json(&form), 409).await;
+        let user = workshop_client("user");
+        expect(user.post(&url).json(&form), 204).await;
+        let stale = expect(user.post(url).json(&form), 409).await;
         assert_eq!(stale["code"], "dryer_session_changed");
     }
 
@@ -234,9 +234,9 @@ async fn sustained_standby_and_correction_keep_the_same_plan_and_measured_witnes
         "spools":[{"code":"A2222","started_at":rig.at(-90),"ended_at":rig.at(-50)}]
     });
     let review = format!("{}/{session}", rig.server.url);
-    let member = workshop_client("member");
-    expect(member.put(&review).json(&edit), 204).await;
-    expect(member.put(&review).json(&edit), 409).await;
+    let user = workshop_client("user");
+    expect(user.put(&review).json(&edit), 204).await;
+    expect(user.put(&review).json(&edit), 409).await;
     let corrected = rig.only_plan(session, "recorded", Some(52.75)).await;
     assert_eq!(corrected["corrected"], true);
     assert_eq!(corrected["spools"], edit["spools"]);

@@ -38,7 +38,7 @@ const scoped = operationRule((operation, path) => {
   return named ? [] : [{ message: "Name the scopes this operation needs in `security`.", path }];
 });
 
-/** Every operation answers a missing token, a missing scope and an unknown resource or unoffered API. */
+/** Every operation answers a missing token, a missing scope and an unknown resource or operation. */
 const answersRefusals = operationRule((operation, path) =>
   ["401", "403", "404"]
     .filter((status) => !operation.responses?.[status])

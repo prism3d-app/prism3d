@@ -138,7 +138,7 @@ for (const [destination, capabilities] of [
 test("unregistered and non-Admin visits cannot open device setup", async ({ page }) => {
   await openSettings(page, "admin");
   await expect(deviceTab(page)).toHaveCount(0);
-  await openSettings(page, "member", "devices");
+  await openSettings(page, "user", "devices");
   await expect(deviceTab(page)).toHaveCount(0);
 });
 

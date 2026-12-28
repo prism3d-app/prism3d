@@ -178,7 +178,7 @@ async fn a_restart_resumes_active_power_and_coverage_loss_never_finishes_it() {
         assert_eq!(interrupted[0]["id"], first[0]["id"]);
         assert_eq!(interrupted[0]["reason"], "interrupted");
         assert_eq!(interrupted[0]["ended_at"], Value::Null);
-        let result = expect(workshop_client("guest").get(&rig.server.url), 200).await;
+        let result = expect(workshop_client("user").get(&rig.server.url), 200).await;
         assert_eq!(result["input_review"], true);
         expect(
             workshop_client("admin")
@@ -187,7 +187,7 @@ async fn a_restart_resumes_active_power_and_coverage_loss_never_finishes_it() {
             204,
         )
         .await;
-        let result = expect(workshop_client("guest").get(&rig.server.url), 200).await;
+        let result = expect(workshop_client("user").get(&rig.server.url), 200).await;
         assert!(result.get("input_review").is_none());
         assert_eq!(result["sessions"], interrupted);
     }
@@ -215,7 +215,7 @@ async fn a_late_commit_stops_before_the_ambiguous_page_instead_of_sorting_by_tim
 #[tokio::test]
 async fn only_an_admin_can_edit_visible_roles_and_stale_revisions_cannot_read() {
     let rig = Rig::new(false).await;
-    let guest = rig.caller.issue(false);
+    let user = rig.caller.issue(false);
     let power = BindingEdit {
         resource: Resource::Place(id(4)),
         capability: Capability::Power,
@@ -223,9 +223,7 @@ async fn only_an_admin_can_edit_visible_roles_and_stale_revisions_cannot_read() 
         selection: Some(rig.target(Capability::Power)),
     };
     assert_eq!(
-        rig.owner
-            .edit(&rig.devices, &rig.grant, &guest, power)
-            .await,
+        rig.owner.edit(&rig.devices, &rig.grant, &user, power).await,
         Err(DeviceError::Identity(IdentityError::Forbidden))
     );
     let shelf = BindingEdit {
@@ -248,7 +246,7 @@ async fn only_an_admin_can_edit_visible_roles_and_stale_revisions_cannot_read() 
     );
     assert_eq!(
         rig.devices
-            .current(&rig.grant, &guest, assignment.key())
+            .current(&rig.grant, &user, assignment.key())
             .await
             .unwrap(),
         None
@@ -266,7 +264,7 @@ async fn only_an_admin_can_edit_visible_roles_and_stale_revisions_cannot_read() 
     assert_eq!(change.closed.unwrap().until, Some(replacement.from));
     assert_eq!(
         rig.devices
-            .current(&rig.grant, &guest, assignment.key())
+            .current(&rig.grant, &user, assignment.key())
             .await,
         Err(DeviceError::BindingChanged)
     );
@@ -305,7 +303,7 @@ async fn replacing_only_energy_fences_the_old_pair_and_preserves_the_power_assig
             .await,
         Err(DeviceError::BindingChanged)
     );
-    expect(workshop_client("member").delete(&rig.server.url), 403).await;
+    expect(workshop_client("user").delete(&rig.server.url), 403).await;
     *rig.server.fault.lock().unwrap() = None;
     expect(workshop_client("admin").delete(&rig.server.url), 204).await;
     let disabled = rig.bindings.current(&rig.source).await.unwrap();
@@ -409,7 +407,7 @@ async fn power_only_silence_requires_review_and_an_enabled_dryer_cannot_drop_pen
     rig.submit(&[(-165, Some(68.), 20.), (-155, Some(41.), 20.5)])
         .await;
     let place = rig.server.url.replace("automatic-drying", "places");
-    expect(workshop_client("member").delete(place), 409).await;
+    expect(workshop_client("user").delete(place), 409).await;
     *rig.server.fault.lock().unwrap() = None;
     rig.wait(2, false).await;
     let sessions = rig.sessions().await;
@@ -437,8 +435,8 @@ async fn a_detected_run_and_assisted_plan_finish_as_one_session_on_the_same_mete
         .server
         .url
         .replace("automatic-drying", "assisted-drying");
-    expect(workshop_client("guest").post(&path).json(&plan), 403).await;
-    let attached = expect(workshop_client("member").post(&path).json(&plan), 201).await;
+    expect(reqwest::Client::new().post(&path).json(&plan), 401).await;
+    let attached = expect(workshop_client("user").post(&path).json(&plan), 201).await;
     assert_eq!(attached["id"], detected[0]["id"]);
     rig.submit(&[(-35, Some(0.), 10.125), (-15, Some(0.), 10.25)])
         .await;
@@ -463,7 +461,7 @@ async fn a_revoked_reader_cannot_trap_an_admin_or_invent_a_finish_when_disabled(
     rig.wait(2, false).await;
     *rig.server.fault.lock().unwrap() = Some(DryerReplayError::Forbidden);
     expect(workshop_client("admin").delete(&rig.server.url), 204).await;
-    let dryer = expect(workshop_client("guest").get(&rig.server.url), 200).await;
+    let dryer = expect(workshop_client("user").get(&rig.server.url), 200).await;
     assert_eq!(dryer["config"], Value::Null);
     assert_eq!(dryer["sessions"][0]["reason"], "interrupted");
     assert_eq!(dryer["sessions"][0]["ended_at"], Value::Null);
@@ -475,7 +473,7 @@ async fn a_revoked_reader_cannot_trap_an_admin_or_invent_a_finish_when_disabled(
 }
 
 #[tokio::test]
-async fn a_member_can_finish_a_timer_during_replay_failure_without_replaying_its_tail() {
+async fn a_user_can_finish_a_timer_during_replay_failure_without_replaying_its_tail() {
     let rig = Rig::new(false).await;
     rig.enable().await;
     visits(&rig).await;
@@ -487,25 +485,25 @@ async fn a_member_can_finish_a_timer_during_replay_failure_without_replaying_its
         .server
         .url
         .replace("automatic-drying", "assisted-drying");
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let activity = rig.sessions().await;
     let plan = json!({"spools":["A2222"],"target_temperature_celsius":55,"target_hours":3,
         "detected_id":activity[0]["id"]});
-    let timer = expect(member.post(&start).json(&plan), 201).await;
+    let timer = expect(user.post(&start).json(&plan), 201).await;
     let finish = format!("{start}/{}/finish", timer["id"].as_str().unwrap());
     let active = rig.sessions().await;
     *rig.server.fault.lock().unwrap() = Some(DryerReplayError::Unavailable);
     rig.submit(&[(-37, Some(0.), 11.), (-17, Some(0.), 11.)])
         .await;
     let stale = expect(
-        member.post(&finish).json(&json!({"revision":Uuid::nil()})),
+        user.post(&finish).json(&json!({"revision":Uuid::nil()})),
         409,
     )
     .await;
     assert_eq!(stale["code"], "dryer_session_changed");
     assert_eq!(rig.checkpoint().await, (2, false));
     let end = json!({"revision":active[0]["revision"],"finished_at":rig.at(-24)});
-    expect(member.post(&finish).json(&end), 204).await;
+    expect(user.post(&finish).json(&end), 204).await;
     *rig.server.fault.lock().unwrap() = None;
     assert_eq!(rig.checkpoint().await, (2, true));
     let completed = rig.sessions().await;

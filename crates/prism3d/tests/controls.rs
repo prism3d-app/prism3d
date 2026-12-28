@@ -182,7 +182,7 @@ async fn listed_when(app: &App, ready: impl Fn(&Value) -> bool) -> Value {
 }
 
 #[tokio::test]
-async fn unfamiliar_job_states_do_not_grant_member_control() {
+async fn unfamiliar_job_states_do_not_grant_user_control() {
     let db = database().await;
     let printer = Printer::default();
     printer.has_light.store(true, Ordering::Relaxed);
@@ -202,7 +202,7 @@ async fn unfamiliar_job_states_do_not_grant_member_control() {
 }
 
 #[tokio::test]
-async fn guest_and_restricted_controls_never_reach_the_machine() {
+async fn forged_roles_and_restricted_controls_never_reach_the_machine() {
     let db = database().await;
     let printer = Printer::default();
     printer.has_light.store(true, Ordering::Relaxed);
@@ -369,15 +369,12 @@ async fn an_unknown_control_or_a_printer_without_a_session_is_refused() {
 }
 
 #[tokio::test]
-async fn an_unsigned_caller_cannot_send_a_control_once_sign_in_is_required() {
+async fn signed_out_controls_never_reach_the_machine() {
     let db = database().await;
     let printer = Printer::default();
-    let (_admin, id) = workshop(&db, &printer).await;
-    let app = anonymous::serve(&db).await;
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
+    let (admin, id) = workshop(&db, &printer).await;
+    listed_when(&admin, |p| p["job_state"] == "printing").await;
+    let app = common::with_cookie(&admin, None).await;
     assert_eq!(control(&app, id, "pause").await.status(), 401);
     assert!(printer.sent().is_empty());
 }
@@ -466,7 +463,7 @@ async fn set_fan(app: &App, id: Uuid, fan: &str, percent: f64) -> reqwest::Respo
 }
 
 #[tokio::test]
-async fn member_fan_requires_a_live_idle_reading() {
+async fn user_fan_control_requires_a_live_idle_reading() {
     let db = database().await;
     let printer = Printer::default();
     printer.idle.store(true, Ordering::Relaxed);

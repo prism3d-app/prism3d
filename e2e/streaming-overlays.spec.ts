@@ -1,7 +1,8 @@
 import { expect, type Page, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
-import { signIn } from "./sign-in";
+import { expectUnauthorized, signIn } from "./sign-in";
 import { expectLearnMoreEndsTitleRow } from "./title-row";
+import { addSlotPrinter } from "./workshop-spool";
 
 const printer = printerFixture({
   id: "studio",
@@ -39,7 +40,12 @@ test("Learn more ends each builder card's title row, after any action", async ({
 async function artworkPositions(page: Page) {
   const artwork = page.locator(".overlay-graphics");
   await expect(artwork.getByText("64%", { exact: true })).toBeVisible();
-  await page.evaluate(() => document.fonts.ready);
+  const font = await artwork.getByText("Nozzle 218°C", { exact: true }).evaluate(async (reading) => {
+    const style = getComputedStyle(reading);
+    const faces = await document.fonts.load(`600 ${style.fontSize} "Figtree Variable"`, reading.textContent ?? "");
+    return faces.some((face) => face.status === "loaded");
+  });
+  expect(font).toBe(true);
   const frame = await artwork.boundingBox();
   if (!frame) throw new Error("Missing overlay frame");
   const positions = [];
@@ -124,6 +130,45 @@ test("Open Settings from the one-time browser source article lands on token mana
   );
 });
 
+test("an OBS bearer grants only the selected facts, never a workshop session, and revocation ends access", async ({
+  page,
+  request,
+}) => {
+  await signIn(page);
+  const name = "OBS fixture";
+  const id = await addSlotPrinter(page, name);
+  const grants = "/api/printers/overlay-tokens";
+  const overlay = "/api/overlay";
+  try {
+    const fleet = await (await page.request.get("/api/printers")).json();
+    const source = fleet.find((entry: { id: string }) => entry.id === id);
+    const created = await page.request.post(grants, {
+      data: {
+        printer_id: id,
+        label: "Name only",
+        fields: ["name"],
+        revision: source.overlay_revision,
+        video: false,
+        lifetime_hours: 1,
+      },
+    });
+    expect(created.status()).toBe(201);
+    const grant = await created.json();
+    const headers = { Authorization: `Bearer ${grant.token}` };
+    await expectUnauthorized(page.request, [overlay]);
+    await expectUnauthorized(request, [overlay, grants]);
+    const facts = await request.get(overlay, { headers, maxRedirects: 0 });
+    expect(facts.status()).toBe(200);
+    expect(await facts.json()).toEqual({ data: { name }, expires_at: expect.any(Number) });
+    await expectUnauthorized(request, ["/api/session/permissions", "/api/printers", grants], headers);
+    expect((await request.storageState()).cookies).toEqual([]);
+    expect((await page.request.delete(`${grants}/${grant.id}`)).status()).toBe(204);
+    await expectUnauthorized(request, [overlay], headers);
+  } finally {
+    expect((await page.request.delete(`/api/printers/${id}`)).status()).toBe(204);
+  }
+});
+
 test("a transparent portrait source never asks for workshop access, even with a modified URL", async ({ page }) => {
   const paths: string[] = [];
   page.on("request", (request) => {
@@ -134,6 +179,7 @@ test("a transparent portrait source never asks for workshop access, even with a 
   await page.setViewportSize({ width: 1080, height: 1920 });
   await page.goto("/overlay?layout=portrait&video=1&fields=name,file#example");
   await expect(page.locator(".overlay-graphics").getByText("Atlas")).toBeVisible();
+  await expect(page.locator("prism3d-frame, #prism3d-release")).toHaveCount(0);
   await expect(page.locator("video, img, button, a")).toHaveCount(0);
   for (const node of ["html", "body"])
     await expect(page.locator(node)).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");

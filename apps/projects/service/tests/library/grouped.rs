@@ -350,6 +350,7 @@ async fn a_grouped_request_that_is_not_a_multipart_selection_is_a_bad_request() 
         .client
         .post(format!("{}/grouped", api.endpoint))
         .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .header("X-Prism3D-Import-Scope", writer.to_string())
         .json(&p)
@@ -447,6 +448,7 @@ fn request(api: &Api, profile: Uuid, form: Form) -> reqwest::RequestBuilder {
     api.client
         .post(format!("{}/grouped", api.endpoint))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .multipart(form)
 }

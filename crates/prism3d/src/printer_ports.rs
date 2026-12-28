@@ -11,7 +11,7 @@ use printer_service::{
 };
 use prism3d_contracts::host::{
     configuration_v1::{SourceGrant, SourceVersion, bind_source_configuration},
-    identity_v1::{Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, ProfileId},
+    identity_v1::{Action, AdmissionTarget, Caller, Identity, IdentityError, ProfileId},
 };
 use prism3d_home_assistant::{
     Connect, ProviderError, SavedConnection, Socket, load_manual_connection,
@@ -25,7 +25,7 @@ pub fn printer_authority(identity: Arc<LocalIdentity>) -> Arc<dyn Authority> {
     Arc::new(PrinterIdentity(identity))
 }
 
-type Check<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Check<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for PrinterIdentity {
     fn admit<'a>(&'a self, caller: &'a Caller, target: AdmissionTarget) -> Check<'a> {
@@ -44,19 +44,6 @@ impl Authority for PrinterIdentity {
 
     fn session<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>> {
         Box::pin(self.0.verified_session(headers))
-    }
-
-    fn viewer<'a>(&'a self, headers: &'a HeaderMap) -> Decision<'a, Option<Caller>> {
-        Box::pin(async move {
-            if anonymous(headers) {
-                return self.0.verified_guest().await;
-            }
-            Ok(self
-                .0
-                .verified_session(headers)
-                .await?
-                .map(|(caller, _)| caller))
-        })
     }
 
     fn hold<'a>(
@@ -88,34 +75,14 @@ impl Authority for PrinterIdentity {
     }
 }
 
-// Only absence is anonymous. Unreadable, invalid or repeated credentials
-// must pass normal Host session verification; never downgrade to Guest.
-fn anonymous(headers: &HeaderMap) -> bool {
-    use prism3d_identity::cookie_headers::SESSION_COOKIE;
-    for header in headers.get_all(axum::http::header::COOKIE) {
-        let Ok(value) = header.to_str() else {
-            return false;
-        };
-        if value.split(';').any(|part| {
-            part.split('=')
-                .next()
-                .is_some_and(|name| name.trim() == SESSION_COOKIE)
-        }) {
-            return false;
-        }
-    }
-    true
-}
-
 fn access(value: HostAccess) -> Access {
     match value {
-        HostAccess::Guest => Access::Guest,
         HostAccess::Admin { profile, version } => Access::Admin { profile, version },
-        HostAccess::Member {
+        HostAccess::User {
             profile,
             version,
             printer_ids,
-        } => Access::Member {
+        } => Access::User {
             profile,
             version,
             printer_ids,

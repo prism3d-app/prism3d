@@ -61,7 +61,6 @@ export async function enrollWorkshop(page: Page, baseURL: string) {
     }
   }, code);
   await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
-  expect((await page.request.post("/api/sign-in-policy", { data: { required: true } })).status()).toBe(204);
 }
 
 function localSetupCode(project: string, baseURL: string) {

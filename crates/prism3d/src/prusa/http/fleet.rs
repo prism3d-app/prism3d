@@ -149,8 +149,8 @@ async fn personal_access(state: &AppState, headers: &HeaderMap) -> ApiResult<(Uu
         .map_err(internal("read Prusa camera permissions"))?
     {
         Some(Access::Admin { profile, .. }) => Ok((profile, true)),
-        Some(Access::Member { profile, .. }) => Ok((profile, false)),
-        Some(Access::Guest) | None => Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
+        Some(Access::User { profile, .. }) => Ok((profile, false)),
+        None => Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
     }
 }
 

@@ -19,9 +19,9 @@ export const finish = `${start}/finish`;
 export const pasted = "http://127.0.0.1:1455/auth/callback?code=fixture-code&state=fixture-state";
 export const key = "fixture-api-key";
 export const session: Settings["session"] = { epoch: 1, access: { role: "admin", profile: "a", version: 1 } };
-export const member: Settings["session"] = {
+export const user: Settings["session"] = {
   epoch: 2,
-  access: { role: "member", profile: "m", version: 1, printer_ids: null },
+  access: { role: "user", profile: "m", version: 1, printer_ids: null },
 };
 export const anthropic: Provider = {
   id: "p1",
@@ -74,10 +74,8 @@ export function fixture(overrides: Partial<Settings> = {}, installed = true) {
     climate: false,
     invoiceAi: true,
     visible: true,
-    policy: "open",
     returnUrl: new URL("https://workshop.invalid/settings"),
     reportAvailable: (available) => availability.push(available),
-    reportPolicy: () => {},
     navigate: (path) => navigations.push(path),
     ...overrides,
   };

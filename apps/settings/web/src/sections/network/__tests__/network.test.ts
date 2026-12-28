@@ -405,7 +405,7 @@ test("Network hides before returning a signed-out Admin to Settings sign-in", as
 });
 
 test.each(["save-token", "forget-token", "trust-serve"])(
-  "an expired session during %s returns to the exact Settings bookmark",
+  "an expired session during %s returns to the Settings category without its fragment",
   async (action) => {
     const next = "/settings?category=general#network";
     const destination = await signInReturn(next, async () => {
@@ -427,7 +427,7 @@ test.each(["save-token", "forget-token", "trust-serve"])(
         await submit("Save");
       }
     });
-    expect(destination).toBe(`/login?next=${encodeURIComponent(next)}`);
+    expect(destination).toBe("/login?next=%2Fsettings%3Fcategory%3Dgeneral");
   },
 );
 

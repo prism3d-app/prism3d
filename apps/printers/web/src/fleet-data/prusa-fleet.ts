@@ -87,8 +87,7 @@ export const prusaFleetResource: Resource<PrusaPrinter[] | null> = {
   owner,
   key: [path],
   staleTime: 0,
-  async read({ session, request }) {
-    if (session.access.role === "guest") return null;
+  async read({ request }) {
     const response = await request(path, { redirect: "error" });
     if (response.status === 401 || response.status === 404) return null;
     if (response.status !== 200) throw new Error("Prusa Connect list unavailable");

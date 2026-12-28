@@ -268,10 +268,10 @@ async fn the_catalog_and_edits_recheck_admin_before_looking_at_request_data() {
             "access_key_id":"invalid key","secret_access_key":"never-echo"});
         assert_eq!(s.save(body.clone()).await, Err(Error::Invalid));
         s.host.generation.fetch_add(1, Ordering::Relaxed);
-        assert_eq!(s.save(body).await, Err(Error::Forbidden));
+        assert_eq!(s.save(body).await, Err(Error::Unauthorized));
         assert_eq!(
             read(&s.locations, &s.host, &s.caller).await.err(),
-            Some(Error::Forbidden)
+            Some(Error::Unauthorized)
         );
         s.host.available.store(false, Ordering::Relaxed);
         assert_eq!(
@@ -285,6 +285,7 @@ async fn the_catalog_and_edits_recheck_admin_before_looking_at_request_data() {
 #[test]
 fn missing_edit_preconditions_and_unknown_fields_are_not_clear_commands() {
     for (status, code, error) in [
+        (401, "unauthorized", Error::Unauthorized),
         (403, "forbidden", Error::Forbidden),
         (409, "storage_conflict", Error::Conflict),
         (422, "invalid_storage_settings", Error::Invalid),

@@ -1,8 +1,8 @@
-import { type Access, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
+import { type Access, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { guard } from "lit/directives/guard.js";
 import { keyed } from "lit/directives/keyed.js";
-import { canOperate } from "../../fleet-data/access";
+import { canOperate, sessionResource } from "../../fleet-data/access";
 import type { CameraCardMode, CameraPlayback } from "../../fleet-data/camera-fleet";
 import { noDetails } from "../../fleet-data/details";
 import { doorRaised, printerMessages } from "../../fleet-data/errors";
@@ -22,7 +22,6 @@ import { u1Connection } from "./u1-connection";
 import "./card.css";
 
 let instances = 0;
-const guest: Access = { role: "guest" };
 
 type CardView = { row: FleetPrinter; local: Printer | undefined; access: Access; operable: boolean };
 
@@ -31,7 +30,6 @@ class PrintersCard extends LitElement {
     printerId: { attribute: "printer-id" },
     printer: { attribute: false },
     link: { attribute: false },
-    access: { attribute: false },
     cloudAvailable: { attribute: false },
     mode: { attribute: false },
     layout: { attribute: false },
@@ -45,7 +43,6 @@ class PrintersCard extends LitElement {
   declare printerId: string | undefined;
   declare printer: FleetPrinter | undefined;
   declare link: PrusaLink | undefined;
-  declare access: Access | undefined;
   declare cloudAvailable: boolean;
   declare mode: CameraCardMode;
   declare layout: FleetLayout;
@@ -57,6 +54,7 @@ class PrintersCard extends LitElement {
   declare printTotal: string | undefined;
   private readonly readingsId = `printers-readings-${++instances}`;
   private readonly record = new ResourceController<Printer[]>(this);
+  private readonly session = new ResourceController<Session>(this);
   private readonly connectionPill = new ConnectionPill(this);
   private menuOpen = false;
   private controlsNode: HTMLElement | undefined;
@@ -80,6 +78,7 @@ class PrintersCard extends LitElement {
   }
 
   protected override willUpdate(changes: PropertyValues<this>) {
+    if (!this.hasUpdated) this.session.use(runtimeFor(this.ownerDocument), sessionResource);
     if (changes.has("printerId") || changes.has("printer")) {
       const before = changes.get("printer");
       if (!before || before.id !== this.printer?.id) this.privateEditor = undefined;
@@ -146,10 +145,11 @@ class PrintersCard extends LitElement {
   };
 
   protected override render() {
+    const access = runtimeFor(this.ownerDocument).session?.access;
+    if (!access) return nothing;
     const row = this.row;
     if (!row) return this.record.value?.status === "loading" ? html`<p role="status">Loading printer…</p>` : nothing;
     const local = this.link?.local ?? ("snapshot" in row ? undefined : row);
-    const access = this.access ?? runtimeFor(this.ownerDocument).session?.access ?? guest;
     const operable = !!local && !("snapshot" in row) && canOperate(access, local);
     if (this.layout === "cameras" && this.mode !== "card")
       return cardCamera(this, row, this.link, this, local, operable);
@@ -182,7 +182,7 @@ class PrintersCard extends LitElement {
     if (!local) return nothing;
     return html`${!("snapshot" in row) && reach(local) !== "offline" ? this.facts(local) : nothing}
       ${accessMessage(local, access.role === "admin" ? () => this.openEditor("edit", local.id) : undefined)}
-      ${!operable && access.role === "member" ? viewOnly(access, local) : nothing}`;
+      ${!operable && access.role === "user" ? viewOnly(access, local) : nothing}`;
   }
 
   private header(row: FleetPrinter, local: Printer | undefined, admin: boolean) {

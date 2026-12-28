@@ -52,7 +52,11 @@ const current = currentResource("atlas", "fan:Part & Aux");
 const readings = graphResource(print, bed);
 
 function context(request: RequestContext["request"]): RequestContext {
-  return { request, signal: new AbortController().signal, session: { epoch: 1, access: { role: "guest" } } };
+  return {
+    request,
+    signal: new AbortController().signal,
+    session: { epoch: 1, access: { role: "user", profile: "reader", version: 1, printer_ids: [] } },
+  };
 }
 
 function answer<T>(resource: Resource<T>, body: unknown) {

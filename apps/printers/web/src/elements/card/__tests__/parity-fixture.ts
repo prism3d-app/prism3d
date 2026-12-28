@@ -5,10 +5,10 @@ import type { FleetPrinter } from "../../../fleet-data/fleet-printer";
 import { element } from "../card";
 
 const ADMIN: Session = { epoch: 1, access: { role: "admin", profile: "fixture", version: 0 } };
-export function member(printers: readonly string[] | null): Session {
+export function user(printers: readonly string[] | null): Session {
   return {
     epoch: 1,
-    access: { role: "member", profile: "fixture", version: 0, printer_ids: printers ? [...printers] : null },
+    access: { role: "user", profile: "fixture", version: 0, printer_ids: printers ? [...printers] : null },
   };
 }
 
@@ -105,6 +105,7 @@ export function mount(printer: FleetPrinter, input: Input = {}, session = ADMIN,
   const screen = within(card);
   return {
     card,
+    runtime,
     doc,
     requests,
     screen,

@@ -5,7 +5,7 @@ title: Manage Filament API clients
 
 Open **Settings → Filament → Filament API clients** for programs that use the Filament API. If a program asks for a Spoolman server instead, use [Spoolman-compatible API](help:filament.spoolman-access).
 
-Only Admins can register, list or revoke clients. The workshop must [require sign-in](help:settings.sign-in). Turning that requirement off stops API access but keeps registrations. Clients can work again when you turn it back on.
+Only Admins can register, list or revoke clients. A new installation has no clients. A program uses its own credentials to request a token for the permissions you give it. Your [workshop sign-in](help:settings.sign-in) won’t work in place of that token, and the token can’t sign anyone in.
 
 ## Register a client
 

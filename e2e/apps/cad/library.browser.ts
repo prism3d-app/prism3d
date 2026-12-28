@@ -20,7 +20,7 @@ async function designFile() {
 
 test.beforeEach(async ({ page }) => {
   const answers: Readonly<Record<string, object>> = {
-    "/api/session/permissions": { role: "member", profile: "maker", version: 1, printer_ids: null },
+    "/api/session/permissions": { role: "user", profile: "maker", version: 1, printer_ids: null },
     [library]: { projects: [{ id: "station", title: "Weather station" }] },
     [`${library}/station/files`]: { files: [{ id: "f1", revisions }] },
   };

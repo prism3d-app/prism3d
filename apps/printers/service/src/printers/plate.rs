@@ -33,10 +33,7 @@ pub(super) async fn cleared(
     headers: axum::http::HeaderMap,
     Json(body): Json<Cleared>,
 ) -> ApiResult<StatusCode> {
-    let caller = state
-        .current_session(&headers)
-        .await
-        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let caller = state.current_session(&headers).await?;
     let (mut tx, _, _grant) = super::access::hold_operation(&caller, id, &state.pool)
         .await
         .map_err(internal("verify printer access"))?

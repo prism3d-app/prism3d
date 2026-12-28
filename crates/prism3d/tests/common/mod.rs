@@ -197,6 +197,7 @@ pub async fn serve_with_bindings(
         },
         providers: Arc::new(options.providers),
         http: reqwest::Client::new(),
+        login_index: None,
         web_index: options.workshop_index.map(Into::into),
     };
     let identity = Arc::new(LocalIdentity::new(host.clone()));

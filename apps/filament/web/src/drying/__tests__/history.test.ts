@@ -38,13 +38,13 @@ const answer = {
 };
 
 test("history distinguishes target, measured temperature and short spool duration without manual Edit", async () => {
-  const { screen } = openHistory({ drying: [visit] }, { narrow: true, role: "guest" });
+  const { screen } = openHistory({ drying: [visit] }, { narrow: true });
   const history = within(await screen.findByRole("region", { name: "Drying" }));
   expect(history.getByText("2 s")).toBeTruthy();
   expect(history.getByText("Session peak 52 W · 0.0001 kWh")).toBeTruthy();
   expect(history.getByText("Target: 55 °C for 1 h 30 min")).toBeTruthy();
   expect(history.getByText("Session peak temperature: 46.3 °C · Linked temperature sensor")).toBeTruthy();
-  expect(history.queryByRole("button")).toBeNull();
+  expect(history.queryByRole("button", { name: /Edit/ })).toBeNull();
 });
 
 test("history correction sends the selected older session with every spool, not just the active visit", async () => {

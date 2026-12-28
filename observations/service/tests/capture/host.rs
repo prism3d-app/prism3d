@@ -1,7 +1,7 @@
 use std::{future::Future, pin::Pin, sync::Arc};
 
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
+    Action, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
     bind_caller_audience,
 };
 use prism3d_observations::{Observations, capture::Recorder};
@@ -9,11 +9,11 @@ use uuid::Uuid;
 
 pub(super) struct Host(pub(super) CallerAudience);
 
-type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Decision<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for Host {
     fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Decision<'a> {
-        Box::pin(async { Ok(Admission::Guest) })
+        panic!("capture settings require Admin authorization")
     }
 
     fn authorize<'a>(&'a self, caller: &'a Caller, action: Action) -> Decision<'a> {
@@ -23,7 +23,7 @@ impl Identity for Host {
             if action != Action::Administer {
                 return Err(IdentityError::Forbidden);
             }
-            Ok(Admission::Profile(Uuid::from_u128(7).into()))
+            Ok(Uuid::from_u128(7).into())
         })
     }
 }

@@ -1,7 +1,7 @@
 //! A shared host camera is selected by an admin, but watched through the
 //! printer like any other camera. Only the test pattern supplies USB frames.
 
-use super::{App, Duration, Uuid, Value, anonymous, common, edit, json, listed, snapshot, within};
+use super::{App, Duration, Uuid, Value, common, edit, json, listed, snapshot, within};
 use axum::{Json, Router, routing::get};
 use prism3d::Cameras;
 
@@ -87,7 +87,7 @@ async fn live(app: &App, id: Uuid) {
 }
 
 #[tokio::test]
-async fn only_admins_choose_or_see_a_usb_device_but_every_workshop_viewer_can_watch_it() {
+async fn users_can_watch_a_shared_usb_camera_but_only_admins_can_see_or_choose_the_device() {
     let db = common::database().await;
     let (_, id) = super::workshop(&db, "").await;
     let app = common::serve_with(&db, connected()).await;
@@ -111,27 +111,25 @@ async fn only_admins_choose_or_see_a_usb_device_but_every_workshop_viewer_can_wa
         json!({"kind":"usb","shown":"USB camera","revision":revision})
     );
 
-    let provider = common::test_provider();
-    let member = common::session_cookie(&db.host_pool, provider.id).await;
-    for (cookie, status) in [(None, 401), (Some(member), 403)] {
-        let mut options = connected();
-        options.providers.push(provider.clone());
-        let viewer = anonymous::serve_with_cookie(&db, options, cookie).await;
-        let response = catalog(&viewer, status).await;
+    let signed_out = common::with_cookie(&app, None).await;
+    let user = common::as_user(&app).await;
+    for (viewer, status) in [(&signed_out, 401), (&user, 403)] {
+        let response = catalog(viewer, status).await;
         assert!(!response.text().await.unwrap().contains(&usb.to_string()));
-        let refused = edit(&viewer, id, json!({"forget_camera":true})).await;
+        let refused = edit(viewer, id, json!({"forget_camera":true})).await;
         assert_eq!(refused.status(), status);
-        let shared = listed(&viewer).await;
-        assert_eq!(
-            shared["camera"],
-            json!({"kind":"usb","shown":"","revision":revision})
-        );
-        assert!(shared.get("camera_config").is_none());
-        assert!(shared.get("camera_choices").is_none());
-        assert!(!shared.to_string().contains(&usb.to_string())); // allow-text-assert: proves the device's identifier is absent from a viewer's listing
-        within(WAIT, live(&viewer, id)).await;
-        jpeg(&viewer, id).await;
     }
+    assert_eq!(snapshot(&signed_out, id).await.status(), 401);
+    let shared = listed(&user).await;
+    assert_eq!(
+        shared["camera"],
+        json!({"kind":"usb","shown":"","revision":revision})
+    );
+    assert!(shared.get("camera_config").is_none());
+    assert!(shared.get("camera_choices").is_none());
+    assert!(!shared.to_string().contains(&usb.to_string())); // allow-text-assert: proves the device's identifier is absent from a viewer's listing
+    within(WAIT, live(&user, id)).await;
+    jpeg(&user, id).await;
 }
 
 /// Moonraker has a working camera of its own. It must not be used as a

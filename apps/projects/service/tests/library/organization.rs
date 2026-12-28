@@ -5,7 +5,9 @@ async fn patch(api: &Api, project: Uuid, profile: Option<Uuid>, change: Value) -
         .project_request(reqwest::Method::PATCH, project, "organization")
         .json(&change);
     let request = match profile {
-        Some(profile) => request.header("X-Prism3D-Profile", profile.to_string()),
+        Some(profile) => request
+            .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user"),
         None => request,
     };
     request.send().await.unwrap()

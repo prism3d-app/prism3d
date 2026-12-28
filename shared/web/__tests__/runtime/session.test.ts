@@ -11,30 +11,26 @@ test("the access adapter reads verified grants from the ingress-prefixed permiss
       fetch: async (url, init) => {
         expect(url).toBe(`${ingress}/api/session/permissions`);
         expect(init).toEqual({ cache: "no-store", credentials: "same-origin", signal });
-        return Response.json({ role: "member", profile: "member-id", version: 2, printer_ids: ["west", "east"] });
+        return Response.json({ role: "user", profile: "user-id", version: 2, printer_ids: ["west", "east"] });
       },
     }),
-  ).toEqual({ access: { role: "member", profile: "member-id", version: 2, printer_ids: ["east", "west"] } });
+  ).toEqual({ access: { role: "user", profile: "user-id", version: 2, printer_ids: ["east", "west"] } });
 });
 
-test("a valid guest is distinct from a signed-out or denied protected preview", async () => {
+test.each(["", ingress])("signed out and forbidden are distinct at %s", async (prefix) => {
   const { signal } = new AbortController();
-  const guest = async () => Response.json({ role: "guest" });
-  expect(await readAccess("", signal, { fetch: guest })).toEqual({ access: { role: "guest" } });
-  expect(await readAccess("", signal, { fetch: guest, requireProfile: true })).toEqual({ status: 401 });
-  expect(await readAccess(ingress, signal, { fetch: guest })).toEqual({ status: 401 });
   for (const status of [401, 403] as const) {
-    expect(await readAccess(ingress, signal, { fetch: async () => new Response(null, { status }) })).toEqual({
+    expect(await readAccess(prefix, signal, { fetch: async () => new Response(null, { status }) })).toEqual({
       status,
     });
   }
 });
 
-test("admin and unscoped member grants preserve their wire shape", async () => {
+test("admin, unrestricted user and monitor-only grants stay distinct", async () => {
   const { signal } = new AbortController();
   const admin = { role: "admin", profile: "owner-id", version: 0 } as const;
-  const member = { role: "member", profile: "member-id", version: 1, printer_ids: null } as const;
-  for (const access of [admin, member]) {
+  const user = { role: "user", profile: "user-id", version: 1, printer_ids: null } as const;
+  for (const access of [admin, user, { ...user, printer_ids: [] }]) {
     expect(await readAccess("", signal, { fetch: async () => Response.json(access) })).toEqual({ access });
   }
 });
@@ -43,12 +39,17 @@ test("bad or unavailable access previews never grant access", async () => {
   const { signal } = new AbortController();
   for (const data of [
     null,
-    "guest",
+    { role: "guest" },
+    { role: "member", profile: "m", version: 0, printer_ids: null },
     {},
     { role: "admin", profile: "" },
     { role: "admin", profile: "a", version: 0.5 },
-    { role: "member", profile: "m", version: 0 },
-    { role: "member", profile: "m", version: 0, printer_ids: [1] },
+    { role: "admin", profile: "a", version: 1, printer_ids: null },
+    { role: "admin", profile: "a", version: -1 },
+    { role: "user", profile: "m", version: 0 },
+    { role: "user", profile: "m", version: 0, printer_ids: [1] },
+    { role: "user", profile: "m", version: 0, printer_ids: [""] },
+    { role: "user", profile: "m", version: 0, printer_ids: ["a", "a"] },
   ]) {
     expect(await readAccess("", signal, { fetch: async () => Response.json(data) })).toEqual({ status: 503 });
   }
@@ -69,7 +70,7 @@ test("an abandoned permission preview cannot publish a late success", async () =
   const answer = Promise.withResolvers<Response>();
   const result = readAccess("", abort.signal, { fetch: () => answer.promise });
   abort.abort();
-  answer.resolve(Response.json({ role: "guest" }));
+  answer.resolve(Response.json({ role: "admin", profile: "a", version: 0 }));
   await expect(result).rejects.toHaveProperty("name", "AbortError");
 });
 

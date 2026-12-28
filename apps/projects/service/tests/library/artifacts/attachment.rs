@@ -18,6 +18,7 @@ async fn attach(api: &Api, writer: Uuid, plan: &Value) -> Response {
     api.client
         .post(format!("{}/from-artifact", api.endpoint))
         .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Import-Scope", writer.to_string())
         .header("X-Prism3D-Upload", "1")
         .json(plan)
@@ -434,6 +435,7 @@ async fn check_restored_source(
             &format!("snapshots/{snapshot}/restore"),
         )
         .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .json(&json!({
             "request_id": Uuid::new_v4(), "location_revision": moved["location_revision"],
             "title": "Restored"
@@ -478,6 +480,7 @@ async fn editing_the_project_during_download_cancels_the_copy() {
         let response = api
             .project_request(reqwest::Method::POST, project, "models")
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "user")
             .json(&json!({"name": "Alternate placement"}))
             .send()
             .await

@@ -81,7 +81,10 @@ pub(crate) fn routes() -> Router<AppState> {
 /// No reply about providers or models is cached, a refusal included.
 pub(super) async fn no_store(mut response: Response) -> Response {
     let headers = response.headers_mut();
-    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, no-store"),
+    );
     response
 }
 
@@ -286,7 +289,7 @@ async fn remove(
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// A shared service can be used by Members but only configured by Admins.
+/// Only Admins can configure a shared service, even though Users can use it.
 /// The owner is immutable; personal connections remain filtered by the store.
 fn provider_write(owner: Option<Uuid>) -> Action {
     owner.map_or(Action::Administer, Action::Personal)

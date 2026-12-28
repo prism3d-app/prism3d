@@ -8,8 +8,8 @@ const shareNote = "Show this note to workspace";
 const unshareNote = "Make this note personal";
 const notesRefreshMs = 5_000;
 
-const test = ownerTest.extend<{ member: Page }>({
-  async member({ browser }, use) {
+const test = ownerTest.extend<{ user: Page }>({
+  async user({ browser }, use) {
     const page = await browser.newPage({ baseURL: ownerSandbox().baseURL, storageState: { cookies: [], origins: [] } });
     try {
       await restrictToOwner(page.context());
@@ -42,16 +42,16 @@ async function createIdea(page: Page) {
 
 test("the standalone host uses the session, not a supplied profile, to authorize notes", async ({
   page: admin,
-  member,
+  user,
   browser,
 }) => {
   const { path, notes } = await createIdea(admin);
-  const { profile } = await joinWorkshop(admin, member, "Ari Example", path);
+  const { profile } = await joinWorkshop(admin, user, "Ari Example", path);
   const forged = { "X-Prism3D-Profile": profile };
   const permissions = await admin.request.get("/api/session/permissions");
   expect(permissions.status()).toBe(200);
   const access: unknown = await permissions.json();
-  const saved = await member.request.post(notes, {
+  const saved = await user.request.post(notes, {
     headers: { "X-Prism3D-Profile": stringField(access, "profile") },
     data: { text: "Leave room for the lower shelf." },
   });
@@ -68,7 +68,7 @@ test("the standalone host uses the session, not a supplied profile, to authorize
   const refused = await admin.request.patch(notePath, { data, headers: forged });
   expect(refused.status()).toBe(404);
   expect(await refused.json()).toMatchObject({ code: "not_found" });
-  expect((await member.request.patch(notePath, { data })).status()).toBe(200);
+  expect((await user.request.patch(notePath, { data })).status()).toBe(200);
   expect(await (await admin.request.get(notes, { headers: forged })).json()).toEqual({
     notes: [
       {
@@ -81,16 +81,16 @@ test("the standalone host uses the session, not a supplied profile, to authorize
     ],
   });
 
-  const guest = await browser.newContext({
+  const signedOut = await browser.newContext({
     baseURL: ownerSandbox().baseURL,
     storageState: { cookies: [], origins: [] },
   });
   try {
-    expect((await guest.request.get(notes, { headers: forged })).status()).toBe(401);
-    expect((await guest.request.post(notes, { headers: forged, data: { text: "No session" } })).status()).toBe(401);
-    expect((await guest.request.patch(notePath, { headers: forged, data })).status()).toBe(401);
+    expect((await signedOut.request.get(notes, { headers: forged })).status()).toBe(401);
+    expect((await signedOut.request.post(notes, { headers: forged, data: { text: "No session" } })).status()).toBe(401);
+    expect((await signedOut.request.patch(notePath, { headers: forged, data })).status()).toBe(401);
   } finally {
-    await guest.close();
+    await signedOut.close();
   }
 });
 
@@ -141,7 +141,7 @@ async function addNote(page: Page, text: string) {
 
 test("only the selected workspace note appears in a reader's open Notes, never on the project summary", async ({
   page: reader,
-  member: author,
+  user: author,
 }) => {
   const personalText = "Measure the wheel clearance before drilling.";
   const sharedText = "Use the 18 mm plywood for the lower shelf.";

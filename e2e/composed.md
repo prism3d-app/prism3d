@@ -19,21 +19,21 @@ the Projects contribution in Settings.
 The sandbox supplies an identity issuer, a printer and Home Assistant on its own network,
 not replacements for any Prism3D owner.
 
-The access scenarios enroll a Member through a real Host invite with a virtual passkey
-in a separate browser context. They compare the Admin and Member controls, reload a saved
+The access scenarios enroll a User through a real Host invite with a virtual passkey
+in a separate browser context. They compare the Admin and User controls, reload a saved
 Printers fleet preference and a Projects Discover community, and check the owning APIs for
-profile isolation. A Member cannot change workshop sign-in policy or administer Storage.
+profile isolation. A User cannot invite others, read recording policy or administer Storage.
 
 The spool scenario restarts `prism3d` (Host, Machines and Filament), reconnects the private
 protocol fixtures and signs in from a fresh browser context. It requires the original printer
 ID, slot assignment, spool link and updated weight. The Discover scenario restarts `projects`
-and reopens the Member's saved community through Library and Settings. Each restart checks
+and reopens the User's saved community through Library and Settings. Each restart checks
 the process start time and health; databases and volumes stay in place. A random per-run
 session key keeps the other scenarios' sessions valid without reaching the test process.
 
 The full Workshop opts into the [read-only Production queue](../docs/development/production-queue.md).
 Its page is still a placeholder. The tests call `/api/production/queue` through the package
-proxy, checking the fresh empty queue as Admin and Member, refusal before sign-in and after
+proxy, checking the fresh empty queue as Admin and User, refusal before sign-in and after
 suspension, and rejection of an Admin write. Seeded queue entries and the internal preparation
 journal belong to the service integration suites, not this browser fixture.
 

@@ -134,7 +134,9 @@ fn request(api: &Api, method: Method, path: &str, profile: Option<Uuid>) -> Requ
         .client
         .request(method, format!("{}{path}", api.endpoint));
     match profile {
-        Some(profile) => request.header("X-Prism3D-Profile", profile.to_string()),
+        Some(profile) => request
+            .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user"),
         None => request,
     }
 }

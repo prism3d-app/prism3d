@@ -180,13 +180,9 @@ async fn fake_moonraker(printing: bool) -> FakeMoonraker {
     }
 }
 
-/// The app with sign-in required, and a session cookie for its one provider.
+/// The app without a default cookie, and an Admin session for its one provider.
 async fn signed_in_app(db: &Database) -> (App, String) {
     let provider = common::test_provider();
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
     let options = common::Options {
         providers: vec![provider.clone()],
         ..common::Options::default()

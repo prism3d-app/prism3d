@@ -247,13 +247,6 @@ async fn permissions_command(args: &[String]) -> Result<(), String> {
                 .map_err(|e| e.to_string())?;
             answer(&serde_json::to_string(&roster).map_err(|e| e.to_string())?)?;
         }
-        ["permissions", "nominate", id] => {
-            let id = uuid::Uuid::parse_str(id).map_err(|_invalid| "Expected a profile UUID")?;
-            permissions::nominate(&pool, id)
-                .await
-                .map_err(|e| e.to_string())?;
-            answer("Nomination saved. The selected profile must sign in again.")?;
-        }
         ["permissions", "recover-admin"] => {
             let code = permissions::recovery_code(&pool)
                 .await
@@ -261,9 +254,7 @@ async fn permissions_command(args: &[String]) -> Result<(), String> {
             answer(&code.to_string())?;
         }
         _ => {
-            return Err(
-                "Usage: prism3d permissions list | nominate PROFILE_ID | recover-admin".into(),
-            );
+            return Err("Usage: prism3d permissions list | recover-admin".into());
         }
     }
     Ok(())

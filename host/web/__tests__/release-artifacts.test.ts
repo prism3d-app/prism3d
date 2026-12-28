@@ -9,6 +9,34 @@ import { releaseManifestId } from "../src/release-manifest.ts";
 
 type ReleaseDocument = ReturnType<typeof releaseDocument>;
 
+test.each([
+  ["workshop", "login"],
+  ["filament", "login"],
+  ["projects", "login"],
+  ["projects-standalone", "login"],
+  ["printers-only", "login"],
+  ["workshop", "overlay"],
+  ["printers-only", "overlay"],
+])("%s %s has no release manifest or dependencies on protected assets", async (output, page) => {
+  const window = new Window({ settings: { disableJavaScriptEvaluation: true } });
+  try {
+    const source = readFileSync(resolve(import.meta.dirname, "../dist-release", output, `${page}.html`), "utf8");
+    const html = new window.DOMParser().parseFromString(source, "text/html");
+    expect(html.getElementById(releaseManifestId)).toBeNull();
+    expect(html.querySelectorAll('script[type="importmap"],[src],link:not([href^="data:"])')).toHaveLength(0);
+    expect(html.querySelector("script")?.textContent.length).toBeGreaterThan(0);
+    expect(html.querySelector("style")?.textContent.length).toBeGreaterThan(0);
+    if (page === "login") {
+      expect(html.getElementById("root")?.localName).toBe("div");
+      expect(html.documentElement.dataset["product"]).toBe(output === "filament" ? "filament" : "workshop");
+    } else {
+      expect(html.querySelectorAll("printers-overlay")).toHaveLength(1);
+    }
+  } finally {
+    await window.close();
+  }
+});
+
 function readBootstrap(html: Document) {
   const resources = html.querySelectorAll('script[type="importmap"],script[type="module"],link[rel="modulepreload"]');
   const first = resources.item(0);

@@ -7,7 +7,7 @@ import { TestHistory } from "./test-history";
 import { groupLink, workspaceLink } from "./workspace-links";
 
 const permissions = "GET /api/session/permissions";
-const member = { role: "member", profile: "ada", version: 0, printer_ids: null };
+const user = { role: "user", profile: "ada", version: 0, printer_ids: null };
 let history: TestHistory;
 let close: (() => void) | undefined;
 
@@ -31,7 +31,7 @@ function placed(tag: string) {
 
 /** Help, then Print queue with a fixture editor that has unsaved changes. */
 async function editing() {
-  const api = fakeApi({ [permissions]: { body: member } });
+  const api = fakeApi({ [permissions]: { body: user } });
   window.history.replaceState(null, "", "/help");
   const root = document.createElement("div");
   document.body.append(root);

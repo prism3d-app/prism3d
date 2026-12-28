@@ -1,11 +1,12 @@
 import { resolve } from "node:path";
 import { expect, test } from "@playwright/test";
 import type * as Open from "../../../apps/cad/web/src/open/open-design";
+import { userSession } from "../session";
 
 const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
 
 test("the real engine builds a part in a worker, and changes it", async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await page.goto("/workspace/cad");
   const built = await page.evaluate(
     async ({ handle, worker }) => {

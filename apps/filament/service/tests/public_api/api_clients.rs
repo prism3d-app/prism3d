@@ -56,7 +56,7 @@ async fn refusal(response: Response) -> (u16, String) {
 }
 
 #[tokio::test]
-async fn only_a_signed_in_person_registers_lists_or_revokes_a_client() {
+async fn a_role_without_a_profile_cannot_register_list_or_revoke_a_client() {
     let service = service().await;
     for (method, path) in [
         (Method::GET, CLIENTS.to_string()),
@@ -79,7 +79,7 @@ async fn only_a_signed_in_person_registers_lists_or_revokes_a_client() {
         .send()
         .await
         .unwrap();
-        assert_eq!(response.status(), 403, "{method} {path} without a profile");
+        assert_eq!(response.status(), 401, "{method} {path} without a profile");
     }
     let (status, listed) = service.send(Method::GET, CLIENTS, None).await;
     assert_eq!(status, 200);
@@ -295,12 +295,10 @@ async fn a_revoked_client_gets_no_token_and_its_tokens_end() {
 }
 
 #[tokio::test]
-async fn standalone_client_management_requires_both_an_admin_and_required_sign_in() {
-    let (service, person) = local::with_member().await;
+async fn standalone_client_management_requires_an_active_admin() {
+    let (service, person) = local::with_user().await;
     let scopes = ["spools:read"];
-    assert_eq!(service.fetch(CLIENTS).await.status(), 403);
-    assert_eq!(register(&service, "Scale", &scopes).await.0, 403);
-    local::set_required(&service, true).await;
+    assert_eq!(service.get(CLIENTS).await["clients"], json!([]));
     let (status, registered) = register(&service, "Scale", &scopes).await;
     assert_eq!(status, 201);
     let path = format!("{CLIENTS}/{}", registered["id"].as_str().unwrap());
@@ -322,10 +320,6 @@ async fn standalone_client_management_requires_both_an_admin_and_required_sign_i
     let listed = service.get(CLIENTS).await;
     assert_eq!(listed["clients"].as_array().unwrap().len(), 1);
     assert_eq!(listed["clients"][0]["id"], registered["id"]);
-    local::set_required(&service, false).await;
-    assert_eq!(service.send(Method::DELETE, &path, None).await.0, 403);
-    assert_eq!(token_for(&service, &registered, &[]).await.status(), 404);
-    local::set_required(&service, true).await;
     assert_eq!(token_for(&service, &registered, &[]).await.status(), 200);
 }
 
@@ -375,19 +369,11 @@ async fn delayed_registration(service: &Service, cookie: String, change: impl Fu
 }
 
 #[tokio::test]
-async fn standalone_registration_rechecks_policy_grant_and_exact_passkey_after_reading_the_body() {
-    let (service, person) = local::with_member().await;
-    local::set_required(&service, true).await;
+async fn standalone_registration_rechecks_grant_and_exact_passkey_after_reading_the_body() {
+    let (service, person) = local::with_user().await;
     let path = format!("/api/people/{}/access", person.id);
-    let promote = json!({"version":0,"role":"admin"});
+    let promote = json!({"version":0,"role":"admin","suspended":false});
     assert_eq!(service.send(Method::PUT, &path, Some(promote)).await.0, 204);
-    delayed_registration(
-        &service,
-        person.cookie(1),
-        local::set_required(&service, false),
-    )
-    .await;
-    local::set_required(&service, true).await;
 
     let spare = person.another_device(&service.host_pool).await;
     delayed_registration(&service, person.cookie(1), async {
@@ -399,7 +385,7 @@ async fn standalone_registration_rechecks_policy_grant_and_exact_passkey_after_r
     })
     .await;
     delayed_registration(&service, spare.cookie(1), async {
-        let demote = json!({"version":1,"role":"member","printer_ids":null});
+        let demote = json!({"version":1,"role":"user","printer_ids":null,"suspended":false});
         assert_eq!(service.send(Method::PUT, &path, Some(demote)).await.0, 204);
     })
     .await;
@@ -432,7 +418,7 @@ pub(super) async fn expire_tokens(service: &Service) {
 
 #[tokio::test]
 async fn standalone_tokens_are_scoped_independent_of_sessions_and_revocable() {
-    let service = local::required().await;
+    let service = support::standalone().await;
     let (status, registered) = register(&service, "Scale", &["spools:read", "places:read"]).await;
     assert_eq!(status, 201);
     let token = reader_token(&service, &registered).await;
@@ -445,17 +431,12 @@ async fn standalone_tokens_are_scoped_independent_of_sessions_and_revocable() {
     );
 
     // Neither an Admin cookie nor an integration token works in the other API.
-    let stock = service.url("/api/filament/v1/spools");
     assert_eq!(service.fetch("/api/filament/v1/spools").await.status(), 401);
     let client = reqwest::Client::new();
     let private = client
         .get(service.url("/api/filament/spools"))
         .bearer_auth(&token);
     assert_eq!(private.send().await.unwrap().status(), 401);
-    local::set_required(&service, false).await;
-    let hidden = client.get(&stock).bearer_auth(&token).send().await.unwrap();
-    assert_eq!(hidden.status(), 404);
-    local::set_required(&service, true).await;
 
     let fresh = reader_token(&service, &registered).await;
     assert_eq!(read_spools(&service, &fresh).await, 200);

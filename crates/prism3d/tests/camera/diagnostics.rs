@@ -215,14 +215,14 @@ async fn bad_drafts_and_missing_selections_do_not_disclose_camera_details() {
 }
 
 #[tokio::test]
-async fn guests_and_members_cannot_start_a_camera_test() {
+async fn only_admins_can_start_a_camera_test() {
     let db = common::database().await;
     let (address, camera) = rtsp_camera().await;
     let peer: SocketAddr = address.parse().unwrap();
     let url = format!("rtsp://{SIGN_IN}@camera.invalid:{}/stream", peer.port());
     let provider = common::test_provider();
-    let member = common::session_cookie(&db.host_pool, provider.id).await;
-    for (cookie, status) in [(None, 401), (Some(member), 403)] {
+    let user = common::session_cookie(&db.host_pool, provider.id).await;
+    for (cookie, status) in [(None, 401), (Some(user), 403)] {
         let options = common::Options {
             providers: vec![provider.clone()],
             cameras: prism3d::Cameras::with_fixture(Duration::ZERO, peer),

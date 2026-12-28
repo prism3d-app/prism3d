@@ -4,7 +4,7 @@ import type { Places } from "../../../apps/filament/web/src/data/places";
 import { empty } from "../../../apps/filament/web/src/my-spools/__tests__/fixtures";
 import type { Access } from "../../../shared/web/src/runtime/session";
 
-const viewer: Access = { role: "member", profile: "filament-browser", version: 1, printer_ids: null };
+const viewer: Access = { role: "user", profile: "filament-browser", version: 1, printer_ids: null };
 
 export const emptyStock = empty;
 export const emptyPlaces: Places = { places: [], not_placed: [] };
@@ -17,9 +17,9 @@ export function json(body: unknown, status = 200): Handler {
 }
 
 /** Keep the private screen API fixture local to this suite; unknown calls are test failures. */
-export async function fixture(context: BrowserContext, answers: Answers, access: Access = viewer) {
+export async function fixture(context: BrowserContext, answers: Answers) {
   const routes: Answers = {
-    "GET /api/session/permissions": json(access),
+    "GET /api/session/permissions": json(viewer),
     // These tests are not change-stream tests. HTTP 204 tells native EventSource not to reconnect.
     "GET /api/filament/events": (route) => route.fulfill({ status: 204 }),
     "GET /api/filament/spools/used-up": json({ spools: [] }),

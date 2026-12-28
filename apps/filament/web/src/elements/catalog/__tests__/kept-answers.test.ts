@@ -89,7 +89,7 @@ test("a changed first-page length discards offsets that no longer join its resul
 });
 
 test("Back retains revealed pages, but session replacement forgets that person's expanded result", async () => {
-  const replacement: Access = { role: "member", profile: "other", version: 0, printer_ids: null };
+  const replacement: Access = { role: "user", profile: "other", version: 0, printer_ids: null };
   const { user, runtime } = await open(path, {
     [OVERVIEW]: { body: overview },
     [SEARCH]: ({ query }) => ({
