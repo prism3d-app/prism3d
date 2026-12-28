@@ -25,6 +25,16 @@ The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks n
 | Native stream opened under a prefix refreshes an already shown record | `e2e/contracts/filament.browser.ts` holds a browser `EventSource` response until a real publication shows the first stock value, then opens it without a stock notice. The prefixed private HTTP boundary is fixtured. |
 | Forbidden app, host and element imports, invalid templates, manifests, CSS and bundles | `python3 -m tools.ci.lit_build` corrupts only a disposable copy. The cross-app case type-checks the injected re-export of a real Printers type and then requires the named dependency violation. |
 
+## Active print readings
+
+The [Printers browser scenarios](../../e2e/apps/printers/print-graphs.browser.ts)
+open a reading on the built fleet, switch channels and show the table with the
+keyboard, then return focus to the tile on desktop and phone. The HTTP responses
+are fixtures. [Isolated history tests](../../apps/printers/web/src/elements/history/__tests__/)
+exercise late answers, recovery, coverage and access loss with the shared runtime.
+The [Machines tests](../../crates/prism3d/tests/history/observations/selections.rs)
+verify the mounted capability and preferred channel with disposable owners.
+
 ## Capture in Settings
 
 The [Settings browser suite](../../e2e/apps/settings/capture-workflow.browser.ts) and

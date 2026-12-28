@@ -16,12 +16,14 @@ class ReadingPanel extends LitElement {
     opener: { attribute: false },
     run: { attribute: false },
     foldOpen: { state: true },
+    restricted: { state: true },
   };
 
   declare view: PanelView;
   declare opener: HTMLButtonElement;
   declare run: RunCommand;
   declare private foldOpen: boolean;
+  declare private restricted: boolean;
   private media: MediaQueryList | undefined;
   private stopPlacement: (() => void) | undefined;
 
@@ -62,25 +64,35 @@ class ReadingPanel extends LitElement {
   protected override render() {
     const { view, run } = this;
     const { title, badge, message, monitoring, printerId, history, unit } = view;
+    const heading = this.restricted ? "Readings unavailable" : title;
     return html`
-      <dialog class="printers-readings-panel" aria-label=${title} tabindex="-1" @cancel=${this.cancel}>
+      <dialog class="printers-readings-panel" ?data-print-readings=${!!history.print} aria-label=${heading} tabindex="-1" @cancel=${this.cancel}
+        @printers-history-restricted=${this.restrict}>
         <div class="printers-readings-panel-body">
-          ${panelHeader(title, badge, this.done)}
-          ${panelValue(view)}
-          ${message ? heaterMessage(message) : nothing}
+          ${panelHeader(heading, this.restricted ? undefined : badge, this.done)}
+          ${this.restricted ? nothing : panelValue(view)}
+          ${message && !this.restricted ? heaterMessage(message) : nothing}
           ${publication(this, "printers-history", {
             attributes: {
               "printer-id": printerId,
               series: history.series,
               name: history.name,
               unit,
+              "print-readings": !!history.print,
+              "print-start": history.print?.started,
+              paused: history.print?.paused,
             },
           })}
-          ${monitoring ? monitoringNotice(monitoring, view.canEdit ? this.edit : undefined) : nothing}
-          ${this.more(view, run)}
+          ${monitoring && !this.restricted ? monitoringNotice(monitoring, view.canEdit ? this.edit : undefined) : nothing}
+          ${this.restricted ? nothing : this.more(view, run)}
         </div>
       </dialog>
     `;
+  }
+
+  private restrict(event: CustomEvent<boolean>) {
+    this.restricted = event.detail;
+    if (this.restricted) this.foldOpen = false;
   }
 
   private get dialog() {

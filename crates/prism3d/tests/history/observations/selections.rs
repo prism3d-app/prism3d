@@ -150,6 +150,112 @@ impl Printer {
 }
 
 #[tokio::test]
+async fn print_readings_on_guest_and_admin_cards_advertise_routes_not_a_job() {
+    let w = Workshop::new().await;
+    let mut guest = w.app.clone();
+    guest.url = format!("http://{}", common::serve_fake(w.app.router()).await);
+    let mut admin = common::sse::Stream::open(&w.app).await;
+    let mut stream = common::sse::Stream::open(&guest).await;
+    let p = Printer::connect(&w).await;
+    let printer = |card: &Value| card["id"] == json!(p.id);
+    let changed = stream.next_where("printer", printer).await;
+    let listed = private(common::client().get(format!("{}/api/printers", guest.url))).await;
+    let full = read(&w, "/api/printers").await;
+    let update = admin.next_where("printer", printer).await;
+    for card in [&listed[0], &changed, &full[0], &update] {
+        assert_eq!(card["id"], json!(p.id));
+        assert_eq!(card.get("print_readings"), Some(&json!(true)));
+        assert_eq!(card.get("job_id"), None);
+    }
+    assert_eq!(listed[0]["address"], "");
+    assert_eq!(changed["address"], "");
+    absent(&w, &format!("{}?series=bed", p.current())).await;
+
+    p.start(&w, 0.0, Provisional("first_flow")).await;
+    let active = stream
+        .next_where("printer", |card| card["job_state"] == "printing")
+        .await;
+    assert_eq!(active["print_readings"], true);
+    assert_eq!(active.get("job_id"), None);
+}
+
+#[tokio::test]
+async fn without_observations_even_a_printing_card_never_advertises_print_readings() {
+    let (_db, app) = common::serve_with_database().await;
+    let mut stream = common::sse::Stream::open(&app).await;
+    let (id, _printer) = super::printing(&app).await;
+    let changed = stream
+        .next_where("printer", |card| card["job_state"] == "printing")
+        .await;
+    let listed = private(common::client().get(format!("{}/api/printers", app.url))).await;
+    for card in [&listed[0], &changed] {
+        assert_eq!(card["id"], id);
+        assert_eq!(card.get("print_readings"), None);
+    }
+    let url = format!("{}/api/printers/{id}/prints/current?series=bed", app.url);
+    assert_eq!(
+        reqwest::get(url).await.unwrap().status(),
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn only_the_exact_browser_key_prefers_a_channel_without_exposing_keys_or_filtering() {
+    let w = Workshop::new().await;
+    let (id, fan) = super::printing_with_fan(&w).await;
+    let path = format!("/api/printers/{id}/prints/current");
+    let mut print = read(&w, &path).await;
+    let channels = print["channels"].as_array().unwrap();
+    assert_eq!(channels.len(), 4);
+    assert_eq!(print.get("preferred"), None);
+    let fan_id = Uuid::from(fan.series.channel);
+    assert_eq!(
+        channels.iter().find(|c| c["id"] == json!(fan_id)).unwrap(),
+        &json!({"id":fan_id, "capability":"fan_speed", "label":"Part fan"})
+    );
+    print["preferred"] = json!({"id":fan_id, "capability":"fan_speed"});
+    assert_eq!(read(&w, &format!("{path}?series=fan%3APart")).await, print);
+    print["preferred"] = Value::Null;
+    for key in ["Part fan", "fan:part", "fan:Part ", "Bed", ""] {
+        let query = format!("{path}?series={}", urlencoding::encode(key));
+        assert_eq!(read(&w, &query).await, print, "{key}");
+    }
+}
+
+#[tokio::test]
+async fn a_late_binding_cannot_be_preferred_or_leave_an_ambiguous_key_selectable() {
+    let w = Workshop::new().await;
+    let p = Printer::connect(&w).await;
+    let mut print = p.start(&w, 0.0, Provisional("first_flow")).await;
+    let late = instant(&print["started_at"]).timestamp() + 1;
+    for key in ["chamber", "bed"] {
+        crate::machines_sql!(
+            &w.db.pool,
+            sqlx::query(
+                "insert into printer_history_bindings
+                 (printer_id,connection_revision,capability,channel,browser_key,first_seconds,first_nanos)
+                 select printer_id,connection_revision,'temperature',$2,$3,$4,0
+                 from printer_history_bindings where channel=$1"
+            )
+            .bind(p.bed)
+            .bind(Uuid::new_v4())
+            .bind(key)
+            .bind(late),
+            execute
+        )
+        .unwrap();
+    }
+    print["channels"] = json!([]);
+    print["preferred"] = Value::Null;
+    for key in ["chamber", "bed"] {
+        assert_eq!(
+            read(&w, &format!("{}?series={key}", p.current())).await,
+            print
+        );
+    }
+}
+
+#[tokio::test]
 async fn concurrent_same_file_prints_keep_their_opening_policy_and_page_by_qualification() {
     let w = Workshop::new().await;
     let first = Printer::connect(&w).await;
@@ -258,8 +364,11 @@ async fn all_selectors_admit_open_guests_and_current_readers_but_not_revoked_ses
     let profile = common::add_profile(host, "Reader").await;
     let member = common::profile_cookie(host, provider, profile).await;
     let admin = common::admin_cookie(host, provider).await;
+    let mut preferred = print.clone();
+    preferred["preferred"] = json!({"id":p.bed, "capability":"temperature"});
     let requests = [
         (p.current(), print.clone()),
+        (format!("{}?series=bed", p.current()), preferred),
         (p.exact(&print), print.clone()),
         (PAGE.into(), only(&print)),
     ];
@@ -312,19 +421,26 @@ async fn a_history_page_requires_bounded_paging_and_never_accepts_file_filters()
         "before=-1",
         "limit=1&limit=2",
         "filename=print.gcode",
+        "series=bed",
     ] {
         let response = client.get(format!("{url}?{query}")).send().await.unwrap();
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{query}");
     }
     let p = Printer::connect(&w).await;
     let print = p.start(&w, 1.0, Recorded("first_flow")).await;
-    for path in [p.current(), p.exact(&print)] {
+    for path in [
+        format!("{}?filename=other.gcode", p.current()),
+        format!("{}?filename=other.gcode", p.exact(&print)),
+        format!("{}?series=bed&filename=other.gcode", p.current()),
+        format!("{}?series=bed&series=bed", p.current()),
+        format!("{}?series=bed", p.exact(&print)),
+    ] {
         let response = client
-            .get(format!("{}{path}?filename=other.gcode", w.app.url))
+            .get(format!("{}{path}", w.app.url))
             .send()
             .await
             .unwrap();
-        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{path}");
     }
 }
 

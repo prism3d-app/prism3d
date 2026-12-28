@@ -30,6 +30,15 @@ pub(in crate::printers) struct Selection {
     #[serde(flatten)]
     summary: Summary,
     channels: Vec<print::Channel>,
+    /// Omit without a series request; return null when no eligible key matches.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    preferred: Option<Option<Preferred>>,
+}
+
+#[derive(Serialize)]
+struct Preferred {
+    id: Uuid,
+    capability: print::Reading,
 }
 
 /// Owner-only evidence for a single reading. Neither the browser key nor
@@ -43,6 +52,15 @@ pub(in crate::printers) struct SelectedReading {
 }
 
 impl Selection {
+    /// Only channels with unique keys covering this opening reached the selection.
+    pub(in crate::printers) fn prefer(&mut self, key: &str) {
+        let channel = self.channels.iter().find(|sensor| sensor.key == key);
+        self.preferred = Some(channel.map(|sensor| Preferred {
+            id: sensor.id,
+            capability: sensor.capability,
+        }));
+    }
+
     /// Pin even a provisional selection to the job the viewer chose.
     pub(in crate::printers) fn reading(
         self,
@@ -201,6 +219,7 @@ impl PrintArchives {
         Ok(Some(Selection {
             summary: row.summary(evidence),
             channels,
+            preferred: None,
         }))
     }
 

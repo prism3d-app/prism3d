@@ -1,0 +1,85 @@
+import { html, nothing } from "lit";
+import { guard } from "lit/directives/guard.js";
+import { repeat } from "lit/directives/repeat.js";
+import type { ChartControls } from "./chart";
+import type { LivePrint, PrintView } from "./live-print";
+import { printChart } from "./print-chart";
+import { channelName, printSummary, printTitle } from "./print-summary";
+import "./print-view.css";
+
+type Plot = Omit<ChartControls, "name">;
+
+function message(view: Exclude<PrintView, { status: "ready" }>) {
+  switch (view.status) {
+    case "idle":
+      return "No active print. Choose a device range to see earlier readings.";
+    case "choose":
+      return view.print.channels.length
+        ? "Select an available reading for this print."
+        : "No eligible readings for this print.";
+    case "signed-out":
+    case "denied":
+      return "You no longer have access to these readings.";
+    case "changed":
+      return "The print or its source changed. Refresh to see the current readings.";
+    case "not-installed":
+      return "Printers is not installed.";
+    case "failed":
+      return "Could not load readings. This does not mean the print has no data.";
+    case "budget":
+      return "This print has too many readings to show together. Choose a shorter device range.";
+    case "loading":
+      return "Loading print readings…";
+    default: {
+      const unhandled: never = view;
+      return unhandled;
+    }
+  }
+}
+
+export function printContent(view: PrintView, live: LivePrint, paused: boolean, plot: Plot) {
+  const print = "print" in view ? view.print : undefined;
+  const current = "channel" in view ? view.channel : undefined;
+  const retry = view.status === "changed" || view.status === "failed";
+  const denied = view.status === "denied" || view.status === "signed-out";
+  return html`<section aria-label="This print" class="printers-history-print" data-job=${print?.job_id ?? nothing}>
+    ${print ? printTitle(print, paused) : nothing}
+    ${
+      print?.channels.length
+        ? html`<div role="group" aria-label="Reading" class="printers-history-options">
+        ${repeat(
+          print.channels,
+          (c) => `${c.capability}:${c.id}`,
+          (channel) => html`
+          <button type="button" class="chip" aria-pressed=${channel === current}
+            @click=${() => live.choose(print, channel)}>${channelName(channel, print.channels)}</button>`,
+        )}
+    </div>`
+        : nothing
+    }
+    ${
+      view.status === "ready"
+        ? results(view, live, plot)
+        : html`
+      <p class="printers-history-note" role=${denied || retry || view.status === "budget" ? "alert" : "status"}
+        tabindex="-1">${message(view)}</p>
+      ${retry ? html`<button type="button" data-action="secondary" @click=${live.retry}>Try again</button>` : nothing}
+    `
+    }
+  </section>`;
+}
+
+function results(view: Extract<PrintView, { status: "ready" }>, live: LivePrint, plot: Plot) {
+  const { graph, print, channel } = view;
+  const name = channelName(channel, print.channels);
+  // Age ticks should not re-project hundreds of points or change the table scroll position.
+  const chart = guard([graph, name, live.table, plot.width, plot.pointer], () =>
+    printChart({ ...plot, graph, name, table: live.table }),
+  );
+  const hasData = graph.points.length > 0 || graph.gaps.length > 0;
+  return html`
+    ${hasData ? (live.table ? chart : html`<div class="printers-history-chart">${chart}</div>`) : nothing}
+    ${printSummary(graph, name, view.age)}
+    ${hasData ? html`<button type="button" class="chip" @click=${live.toggle}>${live.table ? "Chart" : "Table"}</button>` : nothing}
+  `;
+}
