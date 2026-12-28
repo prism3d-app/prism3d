@@ -201,6 +201,55 @@ test("a guest returns from recorded history to the filtered fleet, but a replace
   expect(page.queryByRole("button", entry)).toBeNull();
 });
 
+test("a replacement Workshop session cancels the previous reader's archive and starts with its own list", async () => {
+  const run = {
+    printer_id: a.id,
+    printer_name: a.name,
+    name: "bracket.gcode",
+    job_id: "10000000-0000-4000-8000-000000000042",
+    threshold: "acceptance",
+    recorded: true,
+    recorded_at: "2026-12-08T10:00:00Z",
+    started_at: "2026-12-08T10:00:00Z",
+    ended_at: "2026-12-08T11:00:00Z",
+    outcome: "failed",
+  };
+  const bed = { id: "20000000-0000-4000-8000-000000000001", capability: "temperature", label: "Bed" };
+  const path = `/api/printers/${a.id}/prints/${run.job_id}`;
+  const list = "GET /api/printers/prints";
+  const pending = Promise.withResolvers<{ status: number }>();
+  let signal: AbortSignal | null | undefined;
+  const { api, page } = await mount(
+    {
+      [fleetRoute]: { body: [recorded] },
+      [list]: { body: { prints: [run], next: null } },
+      [`GET ${path}`]: { body: { ...run, channels: [bed] } },
+      [`GET ${path}/graph`]: { status: 503 },
+      [`GET ${path}/archive`]: (_, init) => {
+        signal = init?.signal;
+        return pending.promise;
+      },
+    },
+    "printers-workshop",
+  );
+  fireEvent.click(await page.findByRole("button", entry));
+  const row = { name: "Atlas · Run 00000042" };
+  fireEvent.click(await page.findByRole("button", row));
+  await page.findByRole("alert");
+  fireEvent.click(page.getByRole("button", { name: "View archive" }));
+  await waitFor(() => expect(signal?.aborted).toBe(false));
+  api.route(list, { body: { prints: [], next: null } });
+  setReleaseSession({ epoch: 2, access: { role: "guest" } });
+  await waitFor(() => expect(signal?.aborted).toBe(true));
+  pending.resolve({ status: 403 });
+  fireEvent.click(await page.findByRole("button", entry));
+  const history = await page.findByRole("region", { name: "History" });
+  await waitFor(() => expect(history.getAttribute("data-history-state")).toBe("empty"));
+  expect(page.queryByRole("button", row)).toBeNull();
+  expect(page.queryByRole("region", { name: "Recorded print" })).toBeNull();
+  expect(api.sent("GET", `${path}/archive`)).toHaveLength(1);
+});
+
 test("a fleet outage keeps the last card until a real SSE reset recovers it", async () => {
   const { api, page, stream } = await mount();
   await page.findByRole("article", { name: "Atlas" });

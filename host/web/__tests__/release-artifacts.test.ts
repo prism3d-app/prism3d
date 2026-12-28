@@ -265,16 +265,27 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
   expect(existsSync(resolve(root, "assets/apps/filament"))).toBe(false);
 });
 
-test("the CAD engine ships once in each release with Projects, with its license, and in no other", () => {
+test("the CAD engine ships once in each release with Projects, with all notices, and in no other", () => {
+  const notices = [
+    "LICENSE-APACHE.txt",
+    "LICENSE-MIT.txt",
+    "LICENSE_LGPL_21.txt",
+    "LICENSE_RAPIDJSON.txt",
+    "OCCT_LGPL_EXCEPTION.txt",
+    "SOURCE.txt",
+  ];
   const ships = (output: string) => {
-    const files = readdirSync(resolve(import.meta.dirname, "../dist-release", output), { recursive: true }).map(String);
-    const license = "assets/apps/cad/licenses/occt-wasm/LICENSE_LGPL_21.txt";
-    return { engines: files.filter((file) => file.endsWith(".wasm")).length, license: files.includes(license) };
+    const root = resolve(import.meta.dirname, "../dist-release", output);
+    const files = readdirSync(root, { recursive: true }).map(String);
+    const folder = resolve(root, "assets/apps/cad/licenses/occt-wasm");
+    const shipped = existsSync(folder) ? readdirSync(folder).sort() : [];
+    for (const file of shipped) expect(statSync(resolve(folder, file)).size).toBeGreaterThan(0);
+    return { engines: files.filter((file) => file.endsWith(".wasm")).length, notices: shipped };
   };
   for (const output of ["projects", "projects-standalone"]) {
-    expect([output, ships(output)]).toEqual([output, { engines: 1, license: true }]);
+    expect([output, ships(output)]).toEqual([output, { engines: 1, notices }]);
   }
   for (const output of ["workshop", "filament", "printers-only"]) {
-    expect([output, ships(output)]).toEqual([output, { engines: 0, license: false }]);
+    expect([output, ships(output)]).toEqual([output, { engines: 0, notices: [] }]);
   }
 });

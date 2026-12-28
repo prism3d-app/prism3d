@@ -170,10 +170,20 @@ async fn unreadable_observations_returns_no_print_data_until_the_owner_recovers(
     assert_eq!(restored["stats"]["count"], 1);
 }
 
+async fn closed(w: &Workshop, id: &str, print: &Value) -> Value {
+    let job = print["job_id"].as_str().unwrap();
+    let record = format!("{}/api/printers/{id}/prints/{job}", w.app.url);
+    wait(async || {
+        let now = get(&record).await;
+        now["ended_at"].is_string().then_some(now)
+    })
+    .await
+}
+
 #[tokio::test]
-async fn a_closed_print_never_follows_a_reprint_or_discloses_an_unqualified_close() {
+async fn one_bed_series_serves_both_attempts_without_mixing_their_readings() {
     use super::archives::printer;
-    let w = Workshop::new().await;
+    let mut w = Workshop::new().await;
     let (device, report) = tokio::sync::watch::channel(("printing", 1.0, 42.0));
     let id = super::add(&w.app, &common::serve_fake(printer(report)).await).await;
     bed_when(&w.app, &id, |g| {
@@ -181,20 +191,25 @@ async fn a_closed_print_never_follows_a_reprint_or_discloses_an_unqualified_clos
     })
     .await;
     let first = selected(&w, &id).await;
-    let path = url(&w, &first, bed(&first));
+    assert_eq!(first["recorded"], true);
+    assert_eq!(first["name"], "same.gcode");
     device.send(("printing", 1.0, 51.25)).unwrap();
     bed_when(&w.app, &id, |g| g["stats"]["now"] == 51.25).await;
-    device.send(("complete", 1.0, 35.0)).unwrap();
-    let record = format!(
-        "{}/api/printers/{id}/prints/{}",
-        w.app.url,
-        first["job_id"].as_str().unwrap()
-    );
-    let closed = wait(async || {
-        let now = get(&record).await;
-        now["ended_at"].is_string().then_some(now)
-    })
-    .await;
+    let before = get(&url(&w, &first, bed(&first))).await;
+    assert_eq!(w.series_count().await, 1);
+    w.app.state.printer.sessions().stop(id.parse().unwrap());
+    device.send(("printing", 1.0, 63.5)).unwrap();
+    w.restart().await;
+    bed_when(&w.app, &id, |g| g["stats"]["now"] == 63.5).await;
+    assert_eq!(selected(&w, &id).await, first);
+    let path = url(&w, &first, bed(&first));
+    let resumed = get(&path).await;
+    assert_eq!(resumed["points"][0], before["latest"]);
+    assert_eq!(resumed["latest"]["value"], 63.5);
+    assert_eq!(resumed["gaps"][0]["reason"], "unknown");
+    device.send(("error", 1.0, 35.0)).unwrap();
+    let closed = closed(&w, &id, &first).await;
+    assert_eq!(closed["outcome"], "failed");
     device.send(("printing", 0.0, 88.0)).unwrap();
     bed_when(&w.app, &id, |g| {
         g["stats"]["now"] == 88.0 && g["job_started"].is_i64()
@@ -202,14 +217,18 @@ async fn a_closed_print_never_follows_a_reprint_or_discloses_an_unqualified_clos
     .await;
     let retry = selected(&w, &id).await;
     assert_ne!(first["job_id"], retry["job_id"]);
+    assert_eq!(retry["name"], "same.gcode");
+    assert_eq!(retry["recorded"], false);
+    assert_eq!(bed(&retry), bed(&first));
     let graph = get(&path).await;
     assert_eq!(graph["from"], first["started_at"]);
     assert_eq!(graph["to"], closed["ended_at"]);
     assert_eq!(
         graph["stats"],
-        json!({"count":1,"min":51.25,"max":51.25,"mean":51.25})
+        json!({"count":2,"min":51.25,"max":63.5,"mean":57.375})
     );
-    assert_eq!(graph["latest"]["value"], 51.25);
+    assert_eq!(graph["points"], resumed["points"]);
+    assert_eq!(graph["latest"], resumed["latest"]);
     device.send(("cancelled", 0.0, 30.0)).unwrap();
     wait(async || {
         let response = reqwest::get(format!("{}/api/printers/{id}/prints/current", w.app.url))
@@ -220,6 +239,8 @@ async fn a_closed_print_never_follows_a_reprint_or_discloses_an_unqualified_clos
     .await;
     refused(&url(&w, &retry, bed(&retry)), StatusCode::NOT_FOUND).await;
     assert_eq!(get(&path).await["points"], graph["points"]);
+    assert_eq!(w.series_count().await, 1);
+    assert_eq!(samples(&w.db, &id).await, 0);
 }
 
 #[tokio::test]

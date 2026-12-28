@@ -1,4 +1,4 @@
-import type { Mesh } from "@prism3d/shared/cad/result";
+import type { Drawing } from "@prism3d/shared/cad/kernel";
 import type { FaceName } from "../design/names";
 
 /** x, y and z in millimetres. */
@@ -50,12 +50,6 @@ export interface Profile {
   /** How far the plane is moved along its own direction. */
   readonly offset: number;
   readonly curves: readonly Curve[];
-}
-
-export interface Drawing {
-  readonly mesh: Mesh;
-  /** Which triangles belong to which face, by its place in the topology. */
-  readonly faces: readonly { readonly face: number; readonly first: number; readonly count: number }[];
 }
 
 export type FailureReason =

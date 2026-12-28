@@ -94,7 +94,7 @@ tasks:
     run: |
       test -x "$(rustc --print target-libdir)/../bin/llvm-cov"
       sudo apt-get update
-      sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev cmake ffmpeg
+      sudo apt-get install -y --no-install-recommends build-essential pkg-config libssl-dev libseccomp-dev cmake ffmpeg
       curl -fsSL https://github.com/taiki-e/cargo-llvm-cov/releases/download/v0.9.4/cargo-llvm-cov-x86_64-unknown-linux-gnu.tar.gz -o /tmp/cov.tar.gz
       echo 'd01fe75620737e7319bedcee93cd3a44d312ed0c0702cff6d4ea3e1a1f98b482  /tmp/cov.tar.gz' | sha256sum -c -
       sudo tar -xzf /tmp/cov.tar.gz -C /usr/local/bin cargo-llvm-cov

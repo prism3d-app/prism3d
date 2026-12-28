@@ -53,6 +53,7 @@ class Rule(Enum):
     LOCAL_DISK = "the Storage catalog and Library must have private persistent local disk"
     S3_SECRET = "only opt-in Projects may mount a read-only S3 slot configuration"
     CONNECTOR_FILES = "Projects connector secrets belong in private files, not the environment"
+    SCRATCH = "only Projects may mount private Slicer scratch with a matching size limit"
 
 
 def check_compose(config: object, *, optional_s3: bool = False) -> list[Problem]:
@@ -212,6 +213,9 @@ def check() -> None:
     for file in ("compose.yaml", "e2e/projects-standalone.yaml"):
         args = [*base, "-f", file]
         require(f"{file} local Storage", check_compose(compose_config(args, env)))
+        for mib in (1024, 512):
+            override = {"SLICER_SCRATCH_MIB": str(mib)} if mib != 1024 else {}
+            require(f"{file} Slicer scratch", compose_scratch(compose_config(args, env | override), mib))
         with_s3 = [*args, "-f", "deploy/compose/project-s3.yaml"]
         require(f"{file} opt-in S3", check_compose(compose_config(with_s3, env), optional_s3=True))
 
@@ -221,12 +225,64 @@ def check() -> None:
         "existingSecret=host,settingsKeySecret=settings"
     )
     require("Helm local Storage", check_helm(helm_template(PROJECT, chart, values)))
+    require("Helm Slicer scratch", helm_scratch(helm_template(PROJECT, chart, values), 1024))
+    custom = helm_template(PROJECT, chart, f"{values},projects.slicerScratchMiB=512")
+    require("Helm Slicer scratch override", helm_scratch(custom, 512))
     with_s3_values = f"{values},projects.storageS3Secret=s3"
     require("Helm opt-in S3", check_helm(helm_template(PROJECT, chart, with_s3_values), optional_s3=True))
     with_connectors = f"{values},projects.connectorsSecret=connectors"
     require("Helm connector files", check_helm(helm_template(PROJECT, chart, with_connectors), connectors=True))
     disabled = f"{with_s3_values},projects.connectorsSecret=connectors,projects.enabled=false,workflow=false"
     require("Helm without Projects", check_helm(helm_template(PROJECT, chart, disabled), enabled=False))
+    require("Helm without Slicer scratch", helm_scratch(helm_template(PROJECT, chart, disabled), None))
+
+
+def compose_scratch(config: object, mib: int) -> list[Problem]:
+    projects = at(config, "services", "projects")
+    mounts = [
+        (name, mount)
+        for name, service in mapping(at(config, "services")).items()
+        for mount in sequence(at(service, "tmpfs"))
+        if str(mount).startswith("/run/slicer:")
+    ]
+    expected = f"/run/slicer:size={mib}m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev"
+    found = Findings()
+    found.expect(
+        Rule.SCRATCH,
+        mounts == [("projects", expected)]
+        and at(projects, "environment", "SLICER_SCRATCH_MIB") == str(mib)
+        and not at(projects, "mem_reservation")
+        and int(str(at(projects, "mem_limit") or 0)) == 6 * 1024**3,
+    )
+    return found.problems
+
+
+def helm_scratch(rendered: list[object], mib: int | None) -> list[Problem]:
+    pod = at(by_kind(rendered), "StatefulSet", "spec", "template", "spec")
+    apps = index(at(pod, "containers"))
+    resources = at(apps, "projects", "resources")
+    env = index(at(apps, "projects", "env"))
+    volume = at(index(at(pod, "volumes")), "slicer-scratch")
+    containers = apps | index(at(pod, "initContainers"))
+    mounts = {
+        name: mount
+        for name, container in containers.items()
+        if (mount := index(at(container, "volumeMounts")).get("slicer-scratch"))
+    }
+    found = Findings()
+    found.expect(
+        Rule.SCRATCH,
+        (not mounts and volume is None)
+        if mib is None
+        else (
+            mounts == {"projects": {"name": "slicer-scratch", "mountPath": "/run/slicer"}}
+            and at(volume, "emptyDir") == {"medium": "Memory", "sizeLimit": f"{mib}Mi"}
+            and at(env, "SLICER_SCRATCH_MIB", "value") == str(mib)
+            and at(resources, "requests", "memory") == "0"
+            and at(resources, "limits", "memory") == "6Gi"
+        ),
+    )
+    return found.problems
 
 
 if __name__ == "__main__":
