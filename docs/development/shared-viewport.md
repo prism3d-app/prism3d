@@ -29,7 +29,8 @@ CAD and Slicer use the same rendering and camera contract. Neither app imports t
 CAD keeps its model and mesh export buffers in the CAD worker. It sends changed draw buffers and
 stable IDs only after a result changes, separately from progress and document metadata. Until then,
 it keeps the last drawing. The page combines a fresh packet with unchanged geometry in its draw
-store. Selection, measuring, topology and file I/O are outside the viewport.
+store. That store also remembers which bodies the person hid, by ID, and marks them `visible: false`.
+Hiding never reaches the worker, the design or the saved file. Selection, measuring, topology and file I/O are outside the viewport.
 
 Slicer's worker projects and sends only the active plate. It keeps 3MF placements, printable
 state, materials and warnings with the file session, reuses geometry for repeated occurrences,

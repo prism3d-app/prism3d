@@ -1,0 +1,48 @@
+cad-editor .cad-editor-body {
+  min-height: 2.25rem;
+  padding-inline-start: var(--space-10);
+}
+
+cad-editor .cad-editor-body[data-hidden] {
+  color: var(--muted);
+}
+
+cad-editor .cad-editor-body-name {
+  flex: 1;
+}
+
+cad-editor .cad-editor-glyph {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+cad-editor .cad-editor-hidden {
+  font: var(--type-secondary);
+}
+
+cad-editor .cad-editor-eye {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+cad-editor .cad-editor-eye:hover {
+  background: var(--sunken);
+}
+
+cad-editor .cad-editor-eye:focus-visible {
+  outline: 2px solid var(--accent);
+}

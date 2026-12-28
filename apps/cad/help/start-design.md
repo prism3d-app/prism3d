@@ -22,6 +22,12 @@ Moving the camera never changes a body or the design.
 - **Views** (V) lets you choose a standard view. Keys 1–6 jump to Top, Front, Right, Back, Left and Bottom.
 - **Fit** (Z) frames the visible bodies at the current angle, away from the open panel. **Reset** (0) returns to the default 3D angle and fits the model.
 
+The panel fades while the model moves, so that you can see what's behind it. Press Shift+H to hide or show the panel.
+
+### Hide a body
+
+Open **Bodies** in the panel and choose the eye beside a body to hide it. Choose it again to show the body. This only changes your view: a hidden body is still part of the design and is saved with it. The bar at the bottom reminds you what's hidden.
+
 If **3D preview is unavailable** appears, the browser could not start its 3D renderer. You can still read the design's steps and use the available file actions. Try reloading the page with WebGL enabled.
 
 ## Save a new design

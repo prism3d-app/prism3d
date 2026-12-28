@@ -8,6 +8,18 @@ cad-editor .cad-editor-panel {
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);
   background: var(--surface);
+  transition: opacity 120ms ease;
+}
+
+/* It stays while something in it is used from the keyboard. */
+cad-editor[data-moving] .cad-editor-panel:not(:has(:focus-visible)) {
+  opacity: 0.1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  cad-editor .cad-editor-panel {
+    transition: none;
+  }
 }
 
 cad-editor .cad-editor-section {

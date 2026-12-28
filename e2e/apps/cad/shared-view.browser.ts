@@ -29,7 +29,12 @@ test("the published viewport keeps its camera through show, hide, highlight and 
 }, info) => {
   await open(page);
   const graphics = await canCheckPixels(surface(page), browserName, info);
-  const image = () => (graphics ? canvas(page).screenshot() : Promise.resolve(null));
+  // The panel lies over the canvas and is in its picture, so it has to be back after it faded.
+  const image = async () => {
+    await expect(page.locator("cad-editor")).not.toHaveAttribute("data-moving");
+    await expect(page.getByRole("complementary", { name: "Steps" })).toHaveCSS("opacity", "1");
+    return graphics ? canvas(page).screenshot() : null;
+  };
   const empty = await image();
   await surface(page).evaluate(
     (view: ViewportView, { left, right, placed }) => {

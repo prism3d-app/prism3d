@@ -1,5 +1,7 @@
-import { html, nothing, svg } from "lit";
+import { html, nothing, svg, type TemplateResult } from "lit";
+import type { DrawStore } from "../../open/drawing";
 import type { Shown } from "../../open/worker-side";
+import { bodyRows } from "./bodies";
 import "./panel.css";
 
 interface Row {
@@ -19,26 +21,27 @@ const failedMark = html`
     Failed
   </span>`;
 
-function section(title: string, rows: readonly Row[], empty: string, isOpen = true) {
+const row = ({ number, name, value, isFailed }: Row) => html`
+  <li class="cad-editor-row">
+    ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
+    <span class="cad-editor-row-name">${name}</span>
+    ${value ? html`<span class="cad-editor-detail">${value}</span>` : nothing}
+    ${isFailed ? failedMark : nothing}
+  </li>`;
+
+/** One with a count starts folded. */
+function section(title: string, rows: readonly TemplateResult[], empty: string, isCounted = false) {
   return html`
-    <details class="cad-editor-section" ?open=${isOpen}>
+    <details class="cad-editor-section" ?open=${!isCounted}>
       <summary class="cad-editor-summary">
         <svg class="cad-editor-fold" viewBox="0 0 18 18" aria-hidden="true">${fold}</svg>
         <h2 class="cad-editor-section-title">${title}</h2>
-        ${isOpen ? "" : html`<span class="cad-editor-count">${rows.length}</span>`}
+        ${isCounted ? html`<span class="cad-editor-count">${rows.length}</span>` : nothing}
       </summary>
       ${
         rows.length
           ? html`<ol class="cad-editor-rows">
-              ${rows.map(
-                ({ number, name, value, isFailed }) => html`
-                  <li class="cad-editor-row">
-                    ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
-                    <span class="cad-editor-row-name">${name}</span>
-                    ${value ? html`<span class="cad-editor-detail">${value}</span>` : nothing}
-                    ${isFailed ? failedMark : nothing}
-                  </li>`,
-              )}
+              ${rows}
             </ol>`
           : html`<p class="cad-editor-empty">${empty}</p>`
       }
@@ -46,11 +49,11 @@ function section(title: string, rows: readonly Row[], empty: string, isOpen = tr
 }
 
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel({ state: { design }, view, unavailable, failures }: Shown) {
+export function panel(shown: Shown, drawing: DrawStore, changed: () => void) {
+  const { design } = shown.state;
+  const { unavailable, failures } = shown;
   // Nothing is known of a newer format but its last result, which is not the same as having no steps.
   const isKnown = unavailable?.length !== 0;
-  const names = new Map(design.bodies.map(({ id, name }) => [id, name]));
-  const bodies = (view?.bodies ?? []).map((id, at) => ({ name: names.get(id) ?? `Body ${at + 1}` }));
   return html`
     <aside class="cad-editor-panel" aria-label="Steps">
       ${
@@ -58,21 +61,19 @@ export function panel({ state: { design }, view, unavailable, failures }: Shown)
           ? [
               section(
                 "Sizes",
-                design.parameters.map(({ name, value }) => ({ name, value })),
+                design.parameters.map(({ name, value }) => row({ name, value })),
                 "No sizes yet",
               ),
               section(
                 "Steps",
-                design.steps.map(({ id, name }, at) => ({
-                  number: String(at + 1).padStart(2, "0"),
-                  name,
-                  isFailed: failures.has(id),
-                })),
+                design.steps.map(({ id, name }, at) =>
+                  row({ number: String(at + 1).padStart(2, "0"), name, isFailed: failures.has(id) }),
+                ),
                 "No steps yet",
               ),
             ]
           : nothing
       }
-      ${section("Bodies", bodies, "No bodies yet", false)}
+      ${section("Bodies", bodyRows(shown, drawing, changed), "No bodies yet", true)}
     </aside>`;
 }
