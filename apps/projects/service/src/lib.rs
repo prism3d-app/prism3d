@@ -222,6 +222,8 @@ fn web_routes(root: &std::path::Path) -> Router {
         .route_service("/workspace/library/import", index.clone())
         .route("/workspace/library/projects/{id}", detail.clone())
         .route_service("/workspace/designs", index.clone())
+        // CAD is in every release with Projects, and has no service of its own.
+        .route_service("/workspace/cad", index.clone())
         .route_service("/workspace/uploads", index)
         .route("/workspace/uploads/{id}", detail)
         .layer(tower_http::set_header::SetResponseHeaderLayer::overriding(

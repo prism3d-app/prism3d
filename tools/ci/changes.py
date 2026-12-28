@@ -377,6 +377,9 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
     standalone = plan.standalone
     if plan.composed and not path.startswith("crates/test-support/"):
         standalone |= (plan.service | plan.web) & STANDALONE
+        if "cad" in plan.web:
+            # CAD has no release of its own. Standalone Projects ships it.
+            standalone |= {"projects"}
         if path.startswith("crates/prism3d/"):
             standalone |= {"printers"}
         if path.startswith(("host/service/", "crates/host-db/", "crates/identity/", "shared/http/")):

@@ -14,7 +14,7 @@ PACKAGE_UNITS = {"prism3d": WORKSHOP, "filament": FILAMENT, "postgres": BOTH | {
 # host/web/releases.ts: Workshop with optional Production, and standalone Filament.
 # Storage is also a reader in the service contract map, not a separate product.
 COMMON = {"filament", "settings", "help", "storage"}
-INSTALLED = COMMON | {"printers", "projects", "production"}
+INSTALLED = COMMON | {"printers", "projects", "cad", "production"}
 
 SHARED_INPUTS = {
     "Cargo.toml",
@@ -179,9 +179,9 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
     """Return affected units, an empty set for a known non-input, or None for owner review."""
     if package := _package(path):
         return package
-    if path.startswith(("apps/automations/service/", "apps/cad/web/", "apps/slicer/engine/", "apps/slicer/web/")):
+    if path.startswith(("apps/automations/service/", "apps/slicer/engine/", "apps/slicer/web/")):
         # The workspace needs the Automations manifest, but no shipped binary links that owner yet.
-        # No release includes CAD until #1340 or Slicer until #1353.
+        # No release includes Slicer until #1353.
         return frozenset()
     owner = browser_apps.app_owner(path)
     if path.startswith("apps/") and owner is None:

@@ -19,6 +19,7 @@ APP_SCREENS = {
     "printers": ("fleet",),
     "filament": ("my-spools",),
     "projects": ("library", "project", "add-to-library", "my-designs"),
+    "cad": ("cad", "cad-design"),
     "settings": ("settings",),
     "help": ("help", "help-article"),
 }

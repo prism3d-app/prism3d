@@ -39,7 +39,7 @@ storage/        service/             managed files and objects
 shared/                              code more than one app uses
 ```
 
-- An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. [`cad/`](cad-design-v1.md) runs on its own and joins a release with [#1340](https://github.com/prism3d-app/prism3d/issues/1340).
+- An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. [`cad/`](cad-design-v1.md) is in every release that has Projects.
 - [`apps/slicer/engine/`](slicer-engine.md) is the `slicer-engine` Rust library for WebAssembly and native tests. It belongs to Slicer, not its server job runner. Only the manifest enters service image builds; no server links it.
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
@@ -129,7 +129,7 @@ Inside `printers`:
 
 Apply the [element model](../adr/0008-frontend-composition.md#element-app-and-release). Each app's `web/` owns its build, manifest, pages, elements and tests. It must build and run in a bare host without the shell or another app.
 
-A page is a thin layout. It chooses and places elements, passes route values and responds to navigation events. It does not fetch a list, distribute records to children or manage their writes. A list that needs data is itself an element.
+A page is a thin layout. It chooses and places elements, passes route values and responds to navigation events. The release frame puts padding around it. A page that fills the space itself, such as an editor, sets the `data-fill` attribute on its element while it does. It does not fetch a list, distribute records to children or manage their writes. A list that needs data is itself an element.
 
 Give each Lit element a folder named for its job. Keep together:
 
@@ -144,7 +144,7 @@ Projects publishes `projects-choose-file` for an app that opens saved files. Giv
 
 ### Publishing elements
 
-An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. The manifest does not register or authorize an HTTP route. A sidebar entry uses one of the app's routes. Set `"returns": false` on a route that [choosing its section again](../adr/0008-frontend-composition.md#one-worker-per-open-model-session) must not open, such as a form. List query names that open a form or finish a one-time action in `returnsWithout`; the page is returned to without them. Dependencies name apps, not modules; they need not be installed in the bare host.
+An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. The manifest does not register or authorize an HTTP route. A sidebar entry uses one of the app's routes. An app without one sets `label`, which names it in Help and the window title. Set `"returns": false` on a route that [choosing its section again](../adr/0008-frontend-composition.md#one-worker-per-open-model-session) must not open, such as a form. List query names that open a form or finish a one-time action in `returnsWithout`; the page is returned to without them. Dependencies name apps, not modules; they need not be installed in the bare host.
 
 Use the [shared app Vite configuration](../../shared/web/app.config.ts). For each `<app>-<job>` tag, it builds `src/elements/<job>/<job>.ts`, whose named `element` export is the custom element class. The class renders in light DOM and imports its companion stylesheet. Do not call `customElements.define` from the entry: the host registers the published tag. The build derives the module name `@prism3d/<app>/<job>` and writes the actual JS and CSS paths into `dist/manifest.json`. It rejects a missing entry or stylesheet, a tag or route conflict, or bundled Lit. The build and the host both reject invalid declarations.
 
