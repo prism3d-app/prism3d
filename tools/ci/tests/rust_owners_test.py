@@ -248,6 +248,18 @@ class OwnerPlan(unittest.TestCase):
                 self.assertEqual(call.kwargs["env"]["PRISM3D_TEST_POSTGRES"], "owned")
             self.server.assert_called_once()
 
+    def test_failed_second_engine_fails_the_owner_without_exporting_maps(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch("tools.ci.rust_owners.workspace_packages", return_value=self.packages),
+            patch("tools.ci.rust_owners.output", return_value=""),
+            patch("tools.ci.rust_owners.build_tests", return_value={"printers": None}),
+            patch("tools.ci.rust_owners.run_test", side_effect=[0, 101]),
+            patch("tools.ci.rust_owners.export_maps") as maps,
+        ):
+            self.assertEqual(main(["test", "filament-machines", tmp]), 1)
+            maps.assert_not_called()
+
     def test_only_the_fixture_harness_uses_unwrapped_cargo(self) -> None:
         with (
             patch("tools.ci.rust_owners.run_test", return_value=0) as command,

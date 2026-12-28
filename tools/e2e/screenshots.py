@@ -1,6 +1,5 @@
 """Check or refresh published documentation assets from a complete Playwright capture."""
 
-import os
 from pathlib import Path
 
 from tools.process import ToolError
@@ -57,9 +56,6 @@ def finish(root: Path, *, write: bool) -> None:
         if write:
             print(f"Updated documentation screenshots: {paths}")
             return
-        message = f"Stale documentation screenshots: {paths}. Review and run sh e2e/run-screenshots.sh --write."
-        print(f"Warning: {message}")
-        if directory := os.environ.get("RWX_WARNINGS"):
-            (Path(directory) / "screenshots").write_text(message)
+        print(f"Warning: Stale documentation screenshots: {paths}. Review and run sh e2e/run-screenshots.sh --write.")
     except OSError as error:
         raise ToolError(f"Could not process documentation screenshots: {error}") from error

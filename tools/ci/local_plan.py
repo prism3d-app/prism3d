@@ -1,12 +1,12 @@
-"""Preview the path-based RWX plan without fetching a base or contacting Codecov."""
+"""Preview the Actions gate without fetching a base or contacting Codecov."""
 
 import sys
 from collections.abc import Sequence
 from pathlib import Path
 
+from tools.ci import actions, rust_shards
 from tools.ci.browser_apps import published_uses
 from tools.ci.changes import FULL, Selection, select
-from tools.ci.rwx import tasks_for
 from tools.process import exit_status, output
 
 
@@ -21,9 +21,9 @@ def describe(plan: Selection) -> str:
     if plan == FULL:
         return "all checks"
     groups = (
-        ("Rust", plan.rust_lanes),
+        ("Rust", rust_shards.cells(sorted(plan.rust_lanes))),
         ("web", plan.web),
-        ("browser", plan.browser),
+        ("browser", [cell["name"] for cell in actions.browser_cells(plan)]),
         ("sandbox", plan.sandboxes),
         ("checks", plan.checks),
     )
@@ -41,8 +41,8 @@ def preview(paths: Sequence[str]) -> None:
         for path in paths:
             print(f"  {path!r} -> {describe(select([path], consumers))}")
     print(f"Combined selection: {describe(plan)}")
-    tasks = sorted(str(task["key"]) for task in tasks_for(plan))
-    print(f"PR tasks: {', '.join(tasks) or 'none'}")
+    jobs = [name for name, required in actions.required_jobs(plan).items() if required]
+    print(f"Required jobs: {', '.join(jobs)}")
 
 
 def main(argv: Sequence[str]) -> int:

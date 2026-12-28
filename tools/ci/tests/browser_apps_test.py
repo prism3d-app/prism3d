@@ -85,7 +85,7 @@ class BrowserApps(unittest.TestCase):
             "crates/contracts/src/future-port.rs",
             "e2e/apps/host.ts",
             "e2e/browser-scratch.ts",
-            "tools/ci/rwx.py",
+            "tools/ci/web_checks.py",
         ):
             with self.subTest(path=path):
                 self.assertEqual(browser_apps([path], self.consumers), all_apps)
