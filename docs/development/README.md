@@ -361,7 +361,7 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 
 ### Files in a saved project
 
-`GET /api/projects/library?extension=cad` lists only the projects that have a file of that type, in any case. Give 1 to 16 letters and digits, without the dot. Anything else returns 422.
+`GET /api/projects/library` lists the most recently updated projects first. Recency is the latest of project creation, any file revision save, and a change to Stage, Priority or Status. Creation time (newest first) and then project ID (ascending) break ties. The optional `?extension=cad` keeps only projects that have a file of that type, ignoring case, without changing how their recency is calculated. Give 1 to 16 letters and digits, without the dot. Anything else returns 422.
 
 `GET /api/projects/library/{id}/files` lists a workspace project's files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
 

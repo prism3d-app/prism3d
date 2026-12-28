@@ -96,7 +96,7 @@ test("Library searches title, creator, license and source, and clearing returns 
     );
   }
   fireEvent.input(input, { target: { value: "no such project" } });
-  await screen.findByRole("heading", { name: "No matching projects" });
+  await screen.findByRole("button", { name: "Show all 2 projects" });
   fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
   expect((await screen.findByRole("link", { name: clip.title })).getAttribute("href")).toBe(
     "/workspace/library/projects/proj-2",
@@ -126,6 +126,72 @@ test("Gallery and List keep the same searched projects, credit, files and destin
   expect(within(result).getByText("High", { exact: true })).toBeTruthy();
   expect(within(result).getByText("Complete", { exact: true })).toBeTruthy();
   expect(api.requests.map(({ path }) => path)).toEqual([path]);
+});
+
+test("filter changes preview their count until applied, and clearing search keeps applied filters", async () => {
+  const api = projectsFixture({
+    [`GET ${path}`]: list(bracket, { ...clip, organization: { stage: null, priority: "normal", status: "active" } }),
+  });
+  api.mount("projects-library", element);
+  const toggle = await screen.findByRole("button", { name: "Sort & filter" });
+  fireEvent.click(toggle);
+  const panel = within(await screen.findByRole("region", { name: "Sort & filter" }));
+  const stage = panel.getByRole("combobox", { name: "Stage" });
+  const search = screen.getByRole("searchbox", { name: "Search projects" });
+  fireEvent.change(stage, { target: { value: "unset" } });
+  await panel.findByRole("button", { name: "Show 1 project" });
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(panel.getByRole("button", { name: "Show 1 project" }));
+  await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
+  expect(document.activeElement).toBe(toggle);
+  expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.queryByRole("link", { name: bracket.title })).toBeNull();
+  fireEvent.input(search, { target: { value: "Desk" } });
+  await screen.findByRole("button", { name: "Show all 2 projects" });
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  await screen.findByRole("link", { name: clip.title });
+  expect(screen.queryByRole("link", { name: bracket.title })).toBeNull();
+  expect(document.activeElement).toBe(search);
+});
+
+test("Escape discards draft sorting and restores focus to Sort & filter", async () => {
+  const api = projectsFixture({ [`GET ${path}`]: list(bracket, clip) });
+  api.mount("projects-library", element);
+  const toggle = await screen.findByRole("button", { name: "Sort & filter" });
+  fireEvent.click(toggle);
+  const panel = within(await screen.findByRole("region", { name: "Sort & filter" }));
+  fireEvent.change(panel.getByRole("combobox", { name: "Sort" }), { target: { value: "title" } });
+  fireEvent.click(panel.getByRole("button", { name: "Clear filters" }));
+  fireEvent.keyDown(panel.getByRole("combobox", { name: "Stage" }), { key: "Escape" });
+  await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
+  expect(document.activeElement).toBe(toggle);
+  fireEvent.click(toggle);
+  const reopened = within(await screen.findByRole("region", { name: "Sort & filter" }));
+  expect(reopened.getByRole("combobox", { name: "Sort" })).toHaveProperty("value", "recent");
+});
+
+test("a verified profile change withdraws the previous Library view and draft", async () => {
+  const api = projectsFixture({
+    [`GET ${path}`]: { ...list(bracket, clip), headers: { "X-Prism3D-Import-Scope": "ada" } },
+  });
+  const view = api.mount("projects-library", element);
+  const toggle = await screen.findByRole("button", { name: "Sort & filter" });
+  fireEvent.input(screen.getByRole("searchbox"), { target: { value: "Ada" } });
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
+  fireEvent.click(toggle);
+  await view.updateComplete;
+  expect(view.view).toMatchObject({ query: "Ada", layout: "list" });
+  expect(screen.queryByRole("link", { name: clip.title })).toBeNull();
+  api.route(`GET ${path}`, { ...list(clip), headers: { "X-Prism3D-Import-Scope": "bob" } });
+  api.runtime.setSession({ epoch: 2, access: { role: "member", profile: "bob", version: 1, printer_ids: null } });
+  await waitFor(() => expect(view.view).toMatchObject({ query: "", layout: "gallery" }));
+  expect(screen.getByRole("searchbox")).toHaveProperty("value", "");
+  expect(screen.getByRole("link", { name: clip.title }).getAttribute("href")).toBe(
+    "/workspace/library/projects/proj-2",
+  );
+  expect(screen.queryByRole("region", { name: "Sort & filter" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Gallery", pressed: true })).toBeTruthy();
 });
 
 test("fileless projects use Idea and Saved link artwork even if supplied a remote thumbnail", async () => {

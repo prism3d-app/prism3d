@@ -1,4 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
+import { defaultLibraryView, type LibraryView } from "../library-view";
 import { LIBRARY, navigateProjects, projectId, projectPath, referenceAddress, signInHref } from "../navigation";
 import { RouteMemory, type Visit, visit } from "../route-memory";
 import { cleanupProjectsFixture, projectsFixture } from "./fixture";
@@ -8,24 +9,33 @@ afterEach(cleanupProjectsFixture);
 const page = (path: string, entry: string): Visit => ({ path, entry, arrived: true });
 
 test.each(["/workspace", "/workspace/library"])(
-  "each Library visit from %s retains its filter and trigger across a detail and Back",
+  "each Library visit from %s retains its view and trigger across a detail and Back",
   (path) => {
     const memory = new RouteMemory();
     const first = page(path, "initial");
     const detail = page("/workspace/library/projects/bracket", "1");
     const second = page(LIBRARY, "2");
     const clip = page("/workspace/library/projects/clip", "3");
-    memory.filter = "Desk";
+    const desk: LibraryView = {
+      query: "Desk",
+      layout: "list",
+      filters: { sort: "title", stage: "ready", priority: "high", status: "active" },
+    };
+    const cable: LibraryView = { ...defaultLibraryView, query: "Cable" };
+    memory.view = desk;
     memory.move(first, detail, 13, { trigger: detail.path, importContext: undefined });
     memory.move(detail, second, 0, { trigger: LIBRARY, importContext: undefined });
-    expect(second.point).toEqual({ trigger: detail.path, top: 13, filter: "Desk" });
-    memory.filter = "Cable";
+    expect(second.point).toMatchObject({ trigger: detail.path, top: 13 });
+    expect(memory.view).toEqual(desk);
+    memory.view = cable;
     memory.move(second, clip, 7, { trigger: clip.path, importContext: undefined });
     memory.move(clip, second, 0);
-    expect(second.point).toEqual({ trigger: clip.path, top: 7, filter: "Cable" });
+    expect(second.point).toMatchObject({ trigger: clip.path, top: 7 });
+    expect(memory.view).toEqual(cable);
     memory.move(second, detail, 0);
     memory.move(detail, first, 0);
-    expect(first.point).toEqual({ trigger: detail.path, top: 13, filter: "Desk" });
+    expect(first.point).toMatchObject({ trigger: detail.path, top: 13 });
+    expect(memory.view).toEqual(desk);
   },
 );
 
@@ -35,17 +45,21 @@ test("a scope change clears remembered Library choices and links; checking the s
   const bookmark = { url: "https://models.example/listing", title: "Personal link" };
   const library = page(LIBRARY, "initial");
   memory.scope(library, "ada");
-  memory.filter = "private filter";
-  memory.layout = "list";
+  const privateView: LibraryView = {
+    query: "private filter",
+    layout: "list",
+    filters: { sort: "title", stage: "design", priority: "high", status: "active" },
+  };
+  memory.view = privateView;
   memory.move(library, workspace, 40, { trigger: referenceAddress, importContext: { bookmark } });
   memory.scope(workspace, "ada");
   expect(workspace.importContext).toEqual({ bookmark });
-  expect(memory.layout).toBe("list");
+  expect(memory.view.layout).toBe("list");
   memory.scope(workspace, "bob");
   expect(workspace.importContext).toBeUndefined();
   memory.move(workspace, library, 0);
   expect(library.point).toBeUndefined();
-  expect(memory).toMatchObject({ filter: "", layout: "gallery" });
+  expect(memory).toMatchObject({ view: defaultLibraryView });
 });
 
 test("the sign-in bookmark retains its encoded ID, query and fragment beneath ingress", () => {

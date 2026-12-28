@@ -106,7 +106,33 @@ fn holds(engine: Engine, extension: &str) -> Expr {
     Expr::exists(files)
 }
 
-/// Newest first. With an extension, only the projects that have such a file.
+fn last_activity(engine: Engine) -> Expr {
+    let latest_save = Query::select()
+        .expr(Func::max(Expr::col(("saved", "saved_at"))))
+        .from_as("project_files", "saved_file")
+        .join_as(
+            JoinType::InnerJoin,
+            "project_file_revisions",
+            "saved",
+            Expr::col(("saved", "file_id")).equals(("saved_file", "id")),
+        )
+        .and_where(Expr::col(("saved_file", "project_id")).equals(("library", "id")))
+        .take();
+    let created = Expr::col(("library", "created_at"));
+    let organized = Expr::col(("project", "organization_updated_at"));
+    // SQLite's scalar max propagates NULL, unlike PostgreSQL's greatest.
+    let candidates = [
+        Func::coalesce([latest_save.into(), created.clone()]).into(),
+        Func::coalesce([organized, created.clone()]).into(),
+        created,
+    ];
+    match engine {
+        Engine::Postgres => Func::greatest(candidates).into(),
+        Engine::Sqlite => Func::cust("max").args(candidates).into(),
+    }
+}
+
+/// Most recently updated first. With an extension, only projects that have such a file.
 pub(in crate::library) async fn list(
     pool: &Pool,
     extension: Option<&str>,
@@ -114,6 +140,7 @@ pub(in crate::library) async fn list(
     let engine = pool.engine();
     let query = library_selection(engine)
         .and_where_option(extension.map(|extension| holds(engine, extension)))
+        .order_by_expr(last_activity(engine), Order::Desc)
         .order_by(("library", "created_at"), Order::Desc)
         .order_by(("library", "id"), Order::Asc)
         .take();

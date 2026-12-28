@@ -1,5 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
+import type { LibraryView } from "../../screen/library-view";
 import {
   DISCOVER,
   IMPORT_PROJECT,
@@ -12,7 +13,7 @@ import {
   projectLink,
   projectPath,
 } from "../../screen/navigation";
-import { type LibraryLayout, RouteMemory, type Visit, visit } from "../../screen/route-memory";
+import { RouteMemory, type Visit, visit } from "../../screen/route-memory";
 import { banner, librarySections } from "../../screen/ui";
 import "./page.css";
 
@@ -24,8 +25,7 @@ function placement(
 ): Placement | undefined {
   if (inUploads(path)) return { tag: "projects-print-uploads", inputs: { path, point, arrived } };
   if (path === DISCOVER) return { tag: "projects-discover", inputs: { arrived } };
-  if (isLibraryList(path))
-    return { tag: "projects-library", inputs: { filter: memory.filter, layout: memory.layout, arrived, point } };
+  if (isLibraryList(path)) return { tag: "projects-library", inputs: { view: memory.view, arrived, point } };
   if (path === IMPORT_PROJECT) return { tag: "projects-import-project", inputs: { arrived, context } };
   const id = projectId(path);
   return id ? { tag: "projects-project-detail", inputs: { arrived, projectId: id } } : undefined;
@@ -132,15 +132,14 @@ class ProjectsPage extends LitElement {
   }
 
   #scope = (event: CustomEvent<string>) => {
-    if (this.#visit) this.#memory.scope(this.#visit, event.detail);
+    if (!this.#visit || !this.#memory.scope(this.#visit, event.detail)) return;
+    if (this.#tag === "projects-library" && this.#screen) {
+      Object.assign(this.#screen, { view: this.#memory.view, point: undefined });
+    }
   };
 
-  #filter = (event: CustomEvent<string>) => {
-    this.#memory.filter = event.detail;
-  };
-
-  #layout = (event: CustomEvent<LibraryLayout>) => {
-    this.#memory.layout = event.detail;
+  #libraryView = (event: CustomEvent<LibraryView>) => {
+    this.#memory.view = event.detail;
   };
 
   protected override render() {
@@ -150,8 +149,7 @@ class ProjectsPage extends LitElement {
         ? nothing
         : html`<h1 class="projects-page-title">Library</h1>${librarySections(false, "projects-page-chip")}`
     }
-      <div class="projects-outlet" @projects-scope=${this.#scope} @projects-filter=${this.#filter}
-        @projects-layout=${this.#layout}>
+      <div class="projects-outlet" @projects-scope=${this.#scope} @projects-library-view=${this.#libraryView}>
         ${this.#content()}
       </div>`;
   }

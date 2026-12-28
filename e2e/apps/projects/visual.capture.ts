@@ -67,8 +67,14 @@ test("capture the Library with two saved projects", async ({ page }, info) => {
     `${root}/elements/library/results.ts`,
     `${root}/elements/library/cover.ts`,
     `${root}/elements/library/library.css`,
+    `${root}/elements/library/filters.ts`,
+    `${root}/elements/library/filters.css`,
     shared,
   ];
+  const sort = page.getByRole("button", { name: "Sort & filter" });
+  // The same scenario also drives older Library publications without the panel.
+  if (await sort.count()) await sort.click();
+  await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
   const header = [`${root}/elements/page/page.ts`, `${root}/screen/ui.ts`, `${root}/elements/page/page.css`, shared];
   await capture(page, info, "library", {
     "current-section": {
@@ -77,6 +83,7 @@ test("capture the Library with two saved projects", async ({ page }, info) => {
     },
     add: { locator: page.getByRole("link", { name: "Add to Library" }), sources },
     search: { locator: page.getByRole("searchbox", { name: "Search projects" }), sources },
+    "sort-and-filter": { locator: page.getByRole("region", { name: "Sort & filter" }), sources },
     results: { locator: page.getByRole("region", { name: "Saved projects" }), sources },
     "project-row": { locator: row, sources },
     "project-title": { locator: row.getByRole("heading"), sources },
