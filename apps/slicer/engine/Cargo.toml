@@ -8,6 +8,8 @@ description = "Prism3D's geometry and toolpaths for native and browser slicing."
 
 [dependencies]
 i_overlay = "9.5"
+num-traits = "0.2"
+spade = "2.15.1"
 thiserror = "2"
 
 [lints]

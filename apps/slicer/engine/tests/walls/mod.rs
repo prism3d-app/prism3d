@@ -1,3 +1,5 @@
+mod coverage;
+
 use std::ops::ControlFlow;
 
 use slicer_engine::{

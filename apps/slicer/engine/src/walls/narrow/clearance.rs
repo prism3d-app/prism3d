@@ -22,7 +22,7 @@ fn bead(line: &Extrusion) -> IntRect {
 
 pub(super) struct Clearance<'a> {
     islands: Vec<(IntRect, &'a Region)>,
-    accepted: Vec<IntRect>,
+    accepted: Vec<(Point, IntRect)>,
 }
 
 impl<'a> Clearance<'a> {
@@ -36,14 +36,15 @@ impl<'a> Clearance<'a> {
         }
     }
 
-    pub(super) fn keep(&mut self, stroke: &Extrusion) {
-        self.accepted.push(bead(stroke));
+    pub(super) fn keep(&mut self, feature: Point, stroke: &Extrusion) {
+        self.accepted.push((feature, bead(stroke)));
     }
 
     pub(super) fn fits(
         &self,
         stroke: &Extrusion,
         owner: usize,
+        feature: Point,
         accepted: &[Extrusion],
         budget: &mut Budget,
     ) -> Result<bool, WallError> {
@@ -60,8 +61,10 @@ impl<'a> Clearance<'a> {
                 return Ok(false);
             }
         }
-        for (other, rect) in accepted.iter().zip(&self.accepted) {
-            if !rect.is_intersect_border_include(&footprint) {
+        for (other, (source, rect)) in accepted.iter().zip(&self.accepted) {
+            // Paths of a single connected feature must meet at junctions.
+            // Hole clearance was checked independently above.
+            if feature == *source || !rect.is_intersect_border_include(&footprint) {
                 continue;
             }
             let separation = stroke.width.0 + other.width.0 + 1;

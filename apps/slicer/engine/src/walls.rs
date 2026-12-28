@@ -58,6 +58,8 @@ pub enum DetailChange {
     BelowMinimum,
     /// A widened stroke would obstruct a hole or join separate features.
     InsufficientClearance,
+    /// The available centre lines did not cover the whole feature.
+    Incomplete,
 }
 
 /// How a preview should distinguish a changed width from a lost feature.
@@ -87,7 +89,9 @@ impl Detail {
     pub fn level(&self) -> Level {
         match self.change {
             DetailChange::Widened => Level::Note,
-            DetailChange::BelowMinimum | DetailChange::InsufficientClearance => Level::Warning,
+            DetailChange::BelowMinimum
+            | DetailChange::InsufficientClearance
+            | DetailChange::Incomplete => Level::Warning,
         }
     }
 }
@@ -126,6 +130,9 @@ pub enum WallError {
     /// The geometry exceeded the work or output budget.
     #[error("wall plan too complex")]
     Limit,
+    /// The boundary samples could not form a planar diagram.
+    #[error("invalid wall boundary")]
+    Triangulation(#[source] spade::InsertionError),
     /// The caller cancelled the step.
     #[error("cancelled")]
     Cancelled,
@@ -172,7 +179,7 @@ pub async fn walls(
             };
             for feature in remainder {
                 budget.checkpoint(progress, &mut checkpoint).await?;
-                narrow.push(narrow::candidate(feature, island, settings, &mut budget)?);
+                narrow::candidates(feature, island, settings, &mut budget, &mut narrow)?;
             }
             layer.loops(input, settings, &mut budget)?;
         }
@@ -212,11 +219,35 @@ fn separate(
     // A pair of rounded offsets can leave a sliver a few grid steps
     // thick on curves. Never discard a detached tiny island this way.
     if !wide.is_empty() {
+        let corners = corners(&region.boundary);
         remainder.retain(|feature| {
-            !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
+            !is_clipped_tip(feature, &corners)
+                && !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
         });
     }
     Ok((wide, remainder))
+}
+
+// A mitre clipped below 45 degrees is not a new feature. At a convex
+// corner the angle is under 45 degrees exactly when 0 < cross < dot.
+fn corners(ring: &[Point]) -> std::collections::BTreeMap<Point, bool> {
+    let mut corners = std::collections::BTreeMap::new();
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b, c) = (ring[i], ring[(i + 1) % n], ring[(i + 2) % n]);
+        let (x, y) = (i64::from(c.x.0 - b.x.0), i64::from(c.y.0 - b.y.0));
+        let (u, v) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
+        let cross = x * v - y * u;
+        corners.insert(b, cross > 0 && cross < x * u + y * v);
+    }
+    corners
+}
+
+// A pointed rib also includes the shoulders where it joins the body.
+// Only ignore the isolated tip of an otherwise wide polygon.
+fn is_clipped_tip(feature: &Region, corners: &std::collections::BTreeMap<Point, bool>) -> bool {
+    let mut original = feature.boundary.iter().filter_map(|p| corners.get(p));
+    original.next() == Some(&true) && original.next().is_none() && feature.holes.is_empty()
 }
 
 impl WallLayer {

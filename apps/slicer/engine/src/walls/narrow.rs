@@ -1,6 +1,8 @@
 //! Resolve material that cannot hold a pair of nominal lines.
 
+mod axis;
 mod clearance;
+mod trace;
 
 use std::collections::BTreeMap;
 
@@ -12,61 +14,148 @@ const HOLE_CLEARANCE: Microns = Microns(2);
 
 pub(super) struct Candidate {
     island: usize,
+    feature: Point,
     at: Point,
     stroke: Option<Extrusion>,
-    widened: bool,
+    change: Option<DetailChange>,
 }
 
-pub(super) fn candidate(
+impl Candidate {
+    fn omit(island: usize, at: Point, change: DetailChange) -> Self {
+        Self {
+            island,
+            feature: at,
+            at,
+            stroke: None,
+            change: Some(change),
+        }
+    }
+
+    fn line(
+        island: usize,
+        at: Point,
+        path: Path,
+        thickness: Microns,
+        settings: WallSettings,
+    ) -> Self {
+        if thickness < settings.minimum_feature {
+            return Self::omit(island, at, DetailChange::BelowMinimum);
+        }
+        let width = thickness.max(settings.minimum_line);
+        Self {
+            island,
+            feature: at,
+            at,
+            stroke: Some(Extrusion {
+                role: Role::OuterWall,
+                width,
+                path,
+            }),
+            change: (width > thickness).then_some(DetailChange::Widened),
+        }
+    }
+}
+
+pub(super) fn candidates(
     feature: Region,
     island: usize,
     settings: WallSettings,
     budget: &mut Budget,
-) -> Result<Candidate, WallError> {
+    out: &mut Vec<Candidate>,
+) -> Result<(), WallError> {
     let at = feature.boundary[0];
-    let (thickness, spine) = centre(&feature, settings.width, budget)?;
-    let mut candidate = Candidate {
-        island,
-        at,
-        stroke: None,
-        widened: false,
-    };
+    let (thickness, spine) = inset(&feature, settings.width, budget)?;
     if thickness < settings.minimum_feature {
-        return Ok(candidate);
+        out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
+        return Ok(());
     }
     let width = thickness.max(settings.minimum_line);
-    candidate.widened = width > thickness;
-    let path = if let Some(hole) = feature.holes.first() {
-        // Keep the inner face of an annular wall fixed. A widened bead
-        // grows outwards rather than displacing material into the hole.
-        let mut boundary = hole.clone();
-        boundary.reverse();
-        let void = Region {
-            boundary,
-            holes: vec![],
-        };
-        let mut outside = polygon::offset(&[void], Microns((width.0 + 1) / 2 + HOLE_CLEARANCE.0));
-        let outline = outside.pop().ok_or(WallError::Limit)?;
-        Path::Closed(outline.boundary)
-    } else {
-        Path::Open(centre_line(spine))
+    if let [hole] = feature.holes.as_slice()
+        && thickness < settings.minimum_line
+        && let Some(path) = annular(hole, thickness, &feature, width)
+    {
+        out.push(Candidate::line(island, at, path, thickness, settings));
+        return Ok(());
+    }
+    if uniform(&feature, &spine, thickness) {
+        if thickness.0 >= 2 * settings.minimum_line.0 {
+            let width = Microns((thickness.0 + 1) / 2);
+            let contours = polygon::offset(&[feature], Microns((width.0 + 1) / -2));
+            budget.work(&contours)?;
+            for path in contours
+                .into_iter()
+                .flat_map(|r| std::iter::once(r.boundary).chain(r.holes))
+            {
+                out.push(Candidate::line(
+                    island,
+                    at,
+                    Path::Closed(path),
+                    width,
+                    settings,
+                ));
+            }
+            return Ok(());
+        }
+        if let Some(path) = simple(&feature, &spine, width) {
+            out.push(Candidate::line(island, at, path, thickness, settings));
+            return Ok(());
+        }
+    }
+    let start = out.len();
+    trace::network(&feature, island, settings, budget, out)?;
+    for candidate in &mut out[start..] {
+        candidate.feature = at;
+    }
+    Ok(())
+}
+
+// An exact shortcut for a constant-width ribbon: re-expanding the last
+// surviving inset must recover the original shape, including its holes.
+fn uniform(feature: &Region, spine: &[Region], thickness: Microns) -> bool {
+    let restored = polygon::offset(spine, Microns(thickness.0 - 1));
+    let [restored] = restored.as_slice() else {
+        return false;
     };
-    candidate.stroke = Some(Extrusion {
-        role: Role::OuterWall,
-        path,
-        width,
-    });
-    Ok(candidate)
+    if restored.holes.len() != feature.holes.len() {
+        return false;
+    }
+    let target = trace::area(feature) * 4.0;
+    (trace::area(restored) - target).abs() <= target * 0.01
+}
+
+fn simple(feature: &Region, spine: &[Region], width: Microns) -> Option<Path> {
+    let [ridge] = spine else { return None };
+    match feature.holes.as_slice() {
+        [] if feature.boundary.len() <= 6 => Some(Path::Open(centre_line(ridge.boundary.clone()))),
+        [hole] => annular(hole, width, feature, width),
+        _ => None,
+    }
+}
+
+fn annular(hole: &[Point], thickness: Microns, feature: &Region, width: Microns) -> Option<Path> {
+    // Measure with the unmodified width so that a widened ring cannot
+    // mask a missing spoke or protruding rib in the original polygon.
+    let mut boundary = hole.to_vec();
+    boundary.reverse();
+    let void = Region {
+        boundary,
+        holes: vec![],
+    };
+    let outside = polygon::offset(&[void], Microns((width.0 + 1) / 2 + HOLE_CLEARANCE.0));
+    let [outline] = outside.as_slice() else {
+        return None;
+    };
+    let path = Path::Closed(outline.boundary.clone());
+    let covered = trace::length(&path) * f64::from(thickness.0);
+    (covered >= 0.95 * trace::area(feature)).then_some(path)
 }
 
 // At twice the resolution a width of W survives erosion by W-1 but not W.
-// Keep the last non-empty inset: a constant-width rib contracts to a thin
-// ribbon centred on the desired line, irrespective of its orientation.
-fn centre(
+fn inset(
     feature: &Region,
     width: Microns,
     budget: &mut Budget,
-) -> Result<(Microns, Vec<Point>), WallError> {
+) -> Result<(Microns, Vec<Region>), WallError> {
     let twice = |ring: &Vec<Point>| {
         ring.iter()
             .map(|p| Point {
@@ -81,15 +170,15 @@ fn centre(
     };
     let mut low = 0;
     let mut high = 2 * width.0;
-    let mut spine = doubled.boundary.clone();
+    let mut spine = Vec::new();
     while low + 1 < high {
         let distance = (low + high) / 2;
         let input = std::slice::from_ref(&doubled);
         budget.work(input)?;
-        let mut inside = polygon::offset(input, Microns(-distance));
-        if let Some(part) = inside.pop() {
+        let inside = polygon::offset(input, Microns(-distance));
+        if !inside.is_empty() {
             low = distance;
-            spine = part.boundary;
+            spine = inside;
         } else {
             high = distance;
         }
@@ -154,7 +243,7 @@ impl Details {
         walls: &mut Vec<Extrusion>,
         budget: &mut Budget,
     ) -> Result<(), WallError> {
-        candidates.sort_unstable_by_key(|c| (c.widened, c.at));
+        candidates.sort_by_key(|c| (c.change == Some(DetailChange::Widened), c.at));
         let mut current = BTreeMap::new();
         let first = walls.len();
         let mut clearance = clearance::Clearance::new(islands);
@@ -163,13 +252,19 @@ impl Details {
                 self.record(
                     layer,
                     candidate.at,
-                    DetailChange::BelowMinimum,
+                    candidate.change.expect("omitted detail has a reason"),
                     &mut current,
                 )?;
                 continue;
             };
-            if candidate.widened
-                && !clearance.fits(&stroke, candidate.island, &walls[first..], budget)?
+            if candidate.change == Some(DetailChange::Widened)
+                && !clearance.fits(
+                    &stroke,
+                    candidate.island,
+                    candidate.feature,
+                    &walls[first..],
+                    budget,
+                )?
             {
                 self.record(
                     layer,
@@ -179,11 +274,16 @@ impl Details {
                 )?;
                 continue;
             }
-            if candidate.widened {
-                self.record(layer, candidate.at, DetailChange::Widened, &mut current)?;
+            if candidate.change == Some(DetailChange::Widened) {
+                self.record(
+                    layer,
+                    candidate.feature,
+                    DetailChange::Widened,
+                    &mut current,
+                )?;
             }
             budget.retain_paths(1, stroke.path.points().len())?;
-            clearance.keep(&stroke);
+            clearance.keep(candidate.feature, &stroke);
             walls.push(stroke);
         }
         self.previous = current;
@@ -197,6 +297,12 @@ impl Details {
         change: DetailChange,
         current: &mut BTreeMap<Point, usize>,
     ) -> Result<(), WallError> {
+        if current
+            .get(&at)
+            .is_some_and(|&i| self.changes[i].change == change)
+        {
+            return Ok(());
+        }
         let index = if let Some(i) = self.continuation(at, change) {
             self.changes[i].last_layer = layer;
             i

@@ -55,10 +55,21 @@ closed circuit. It does not choose a seam, travel move, material, speed or print
 - To find narrow material, shrink and re-expand the region by a line width minus one
   grid step. Ignore slivers up to four micrometres thick along the restored boundary
   to avoid reporting rounding noise on curves. Never discard a separate island this way.
-  A narrow feature gets one line rather than overlapping circuits. Search for its last
-  surviving inset at doubled resolution and follow that thin ribbon between its end caps.
-  A narrow ring around a hole instead follows the opening, offset outwards by half a
-  line plus two micrometres for rounding.
+  A clipped corner under 45° on a thick part is not a separate detail.
+- A band narrower than two nominal lines gets two narrower lines if both meet
+  the minimum line width. For example, a 0.8 mm wall with 0.42 mm nominal and
+  0.34 mm minimum widths gets two 0.4 mm lines. A thinner band gets one line.
+  For uniform ribbons, find the last nonempty inset on a doubled grid and check
+  that expanding it restores the area and holes. Simple straight and bent ribs can
+  follow that ribbon. A narrow annulus follows the opening, offset outwards by
+  half a line plus two micrometres for rounding.
+- For networks and changing widths, sample every edge, including every hole.
+  Use the Voronoi edges between opposing sides inside the material as an
+  approximation of the medial axis. Snap their endpoints to micrometres,
+  trace outwards from junctions and ends, then visit remaining cycles.
+  Measure width locally against the supporting edges, not the distance between
+  sample points. Group adjacent widths within 10 µm unless they cross a threshold.
+  The sampling pitch is half the minimum feature size, clamped to 10–100 µm.
 - With a 0.4 mm nozzle a 0.09 mm rib is skipped with a warning, a 0.15 mm rib gets a
   0.34 mm line with a note, and a 0.34 mm rib keeps its width. Before widening, check
   the footprint against holes, other islands and earlier strokes. Keep original-width
@@ -68,9 +79,13 @@ closed circuit. It does not choose a seam, travel move, material, speed or print
   to the nearest location with the same change on the preceding layer, within one minimum
   feature size. Ties break by XY. A break in the run starts a new group.
 
-This is not a variable-width solver. A connected narrow feature gets one uniform width.
-Branches or tapers that separate into several pieces at the last inset are not traced
-as a complete branching skeleton.
+The [wall material checks](../../apps/slicer/engine/tests/walls/coverage.rs) compare
+line length times width plus remaining interior and any independently known, reported
+omissions with the polygon area. Allow 10% for open ends and overlap at junctions.
+This estimates material, not spatial coverage; the tests also check arm tips, junctions,
+hole sizes, and local widths. A network whose lines account for less than 90% without
+an identified omission gets an `Incomplete` warning. Deliberate widening has its own
+width and location tests instead of an area target.
 
 ## Progress and limits
 
@@ -106,7 +121,8 @@ ring, warning and temporary working storage.
 
 Wall planning checks for cancellation before each layer and between islands or details
 after 1,024 units of geometry work. It limits one polygon input
-to 65,536 points and charges up to 128 million points and clearance comparisons across
+to 65,536 points, caps each temporary diagram at 65,536 samples, and charges up to
+128 million points and geometry comparisons across
 the plan. It retains at most 24 million output points, one million paths and interior rings,
 and 300,000 grouped detail changes. A failure returns no partial plan.
 
