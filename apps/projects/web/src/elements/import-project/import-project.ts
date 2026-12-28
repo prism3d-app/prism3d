@@ -59,7 +59,7 @@ class ImportProject extends LitElement {
     this.grouped.use(this.listing || this.copying || this.starting ? undefined : active, library, this.attachTo);
     this.manual.use(this.listing ? active : undefined, library);
     this.copy.use(this.copying ? active : undefined);
-    this.start.use(this.starting ? active : undefined);
+    this.start.use(this.starting ? active : undefined, library?.importScope);
   }
 
   private bind(runtime: BrowserRuntime) {

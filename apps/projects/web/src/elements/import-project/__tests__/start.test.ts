@@ -12,6 +12,7 @@ import {
   withSaveIdEntropy,
 } from "../../../intake/__tests__/fixtures";
 import { cleanupProjectsFixture } from "../../../screen/__tests__/fixture";
+import { libraryResource } from "../../../screen/library";
 import { open } from "./fixture";
 
 const start = `${library}/start`;
@@ -75,6 +76,64 @@ test("a Discover reference carries its title and link only in memory, and cancel
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe("/workspace/discover");
   expect(api.sent("POST", start)).toHaveLength(0);
+});
+
+test("a long Discover title preserves a full Unicode character at the title limit", async () => {
+  const title = `${"a".repeat(159)}🧰`;
+  const api = open(
+    { [`POST ${start}`]: { status: 201, body: { project_id: "reference" } } },
+    "/workspace/library/import?source=reference",
+    { ...listing, title: `${title} extra` },
+  );
+  const save = await screen.findByRole<HTMLButtonElement>("button", { name: "Save to Library" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  expect(screen.getByLabelText<HTMLInputElement>("Project title").value).toBe(title);
+  fireEvent.submit(screen.getByRole("form", { name: "Save a link" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/reference"));
+  expect(api.sent("POST", start)[0]?.body).toMatchObject({ title });
+});
+
+test("a refreshed import scope withdraws an editing draft without a runtime session change", async () => {
+  const api = open({ [`POST ${start}`]: { status: 201, body: { project_id: "idea" } } });
+  fireEvent.click(await screen.findByRole("button", { name: "Write an idea" }));
+  await screen.findByRole("combobox", { name: "Save to" });
+  value("Project title", "Previous profile's draft");
+  const staleForm = screen.getByRole("form", { name: "Write an idea" });
+  const session = api.runtime.session;
+  const resource = libraryResource();
+  api.route(`GET ${library}`, {
+    headers: { "X-Prism3D-Import-Scope": "next-profile" },
+    body: { storage_configured: true, projects: [] },
+  });
+  await api.runtime.mutate(
+    {
+      owner: resource.owner,
+      record: () => resource.key,
+      write: async () => undefined,
+      effects: (_, __, cache) => cache.invalidate(resource.key),
+    },
+    undefined,
+  );
+  expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("profile_changed");
+  expect(api.runtime.session).toBe(session);
+  expect(screen.queryByLabelText("Project title")).toBeNull();
+  fireEvent.submit(staleForm);
+  expect(api.sent("POST", start)).toHaveLength(0);
+
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Write an idea" }));
+  expect((await screen.findByLabelText<HTMLInputElement>("Project title")).value).toBe("");
+  value("Project title", "A new idea");
+  const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save to Library" });
+  await waitFor(() => expect(save.disabled).toBe(false));
+  fireEvent.submit(screen.getByRole("form", { name: "Write an idea" }));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/idea"));
+  expect(
+    api.sent("POST", start).map(({ body, headers }) => ({
+      body,
+      scope: headers.get("X-Prism3D-Import-Scope"),
+    })),
+  ).toMatchObject([{ body: { title: "A new idea" }, scope: "next-profile" }]);
 });
 
 test("a refused create is editable and can be corrected before the next attempt", async () => {
