@@ -41,6 +41,10 @@ def main_tasks(sha: str) -> list[Task]:
     """Warm the same content-keyed graph on push that PRs use for the exact first parent."""
     web = frozenset(flag.removesuffix("-web") for flag in owners_at(sha) if flag.endswith("-web"))
     plan = replace(FULL, web=web)
+    # PRs also generate tasks for their exact first parent. The baseline
+    # checkout may predate the optional Orca proof and its owner CLI flag.
+    proof = "docker/orca-proof.Dockerfile"
+    orca_proof = output(["git", "ls-tree", "--name-only", sha, "--", proof]).strip() == proof
     source: Task = {
         "key": "main-source",
         "use": "selection",
@@ -51,7 +55,7 @@ def main_tasks(sha: str) -> list[Task]:
     return [
         source,
         web_dependencies(main=True),
-        *rust_tasks(plan, main=True),
+        *rust_tasks(plan, main=True, orca_proof=orca_proof),
         *web_tasks(plan, main=True),
         coverage_task(plan, main=True),
     ]
