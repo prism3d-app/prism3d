@@ -111,6 +111,7 @@
       "name": "@prism3d/slicer",
       "dependencies": {
         "@prism3d/shared": "workspace:*",
+        "occt-wasm": "catalog:",
       },
     },
     "host/web": {

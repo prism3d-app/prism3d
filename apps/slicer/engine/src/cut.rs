@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use crate::{LayerHeights, Limit, Microns, Point, Progress, SectionError, Triangle, Vertex};
 
 // Ten metres leaves headroom for doubled heights and exact i64 interpolation.
-const EXTENT: i32 = 10_000_000;
+pub(super) const EXTENT: i32 = 10_000_000;
 // The 2.05M-face barrel fits twice, with at most 162 MB of input mesh.
 const MAX_FACES: usize = 4_500_000;
 // Work, not storage: more than ten times the tall fluted column.
@@ -13,7 +13,7 @@ const MAX_CUTS: usize = 32_000_000;
 // One plane can hold more than twice the 100-dial fixture's 25,600 cuts.
 const MAX_ACTIVE: usize = 65_536;
 // Bound empty layers too, including the work of a single tall face.
-const MAX_LAYERS: usize = 10_000;
+pub(super) const MAX_LAYERS: usize = 10_000;
 // Leave regular opportunities to cancel while indexing a large mesh.
 const CHUNK: usize = 4096;
 

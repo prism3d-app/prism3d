@@ -130,18 +130,65 @@ async fn old_completions_get_no_synthetic_order_and_their_first_edit_is_a_correc
 }
 
 #[tokio::test]
+async fn upgrading_an_open_timer_preserves_legacy_samples_without_assigning_a_channel() {
+    let inventory = OwnerDatabase::fresh().await;
+    let db = &inventory.pool;
+    let prior = |all: Migrator| Migrator::with_migrations(all.iter().take(5).cloned().collect());
+    let old = async || match db {
+        Database::Postgres(pool) => {
+            prior(sqlx::migrate!("./migrations/postgres"))
+                .run(pool)
+                .await
+        }
+        Database::Sqlite(pool) => prior(sqlx::migrate!("./migrations/sqlite")).run(pool).await,
+    };
+    old().await.unwrap();
+    seed_inventory(db).await.unwrap();
+    let session = Uuid::from_u128(5);
+    owner_sql!(db, sqlx::query(
+        "insert into dryer_sessions (id,place_id,started_at,active,target_temperature_celsius,target_seconds)
+         values ($1,$2,'2026-01-01T00:00:00.000000Z',true,55,3600)"
+    ).bind(session).bind(Uuid::from_u128(1)),execute).unwrap();
+    owner_sql!(
+        db,
+        sqlx::query(
+            "insert into assisted_temperatures (session_id,observed_at,celsius)
+         values ($1,'2026-01-01T00:01:00.000000Z',47.5)"
+        )
+        .bind(session),
+        execute
+    )
+    .unwrap();
+    db.migrate().await.unwrap();
+    let stored: (Uuid, Option<i32>, f64, i64) = owner_sql!(
+        db,
+        sqlx::query_as(
+            "select id,ordered_start_submicro,celsius,
+            (select count(*) from assisted_channel_temperatures)
+            from dryer_sessions d join assisted_temperatures t on d.id=t.session_id where active"
+        ),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(stored, (session, None, 47.5, 0));
+    assert!(matches!(old().await, Err(MigrateError::VersionMissing(6))));
+}
+
+#[tokio::test]
 async fn the_inventory_baseline_creates_one_history_without_registering_peer_tables() {
     let inventory = OwnerDatabase::fresh().await;
     let pool = &inventory.pool;
     pool.migrate().await.unwrap();
     let rows = history(pool).await;
-    assert_eq!(rows.len(), 5);
+    assert_eq!(rows.len(), 6);
     assert_eq!((rows[0].0, rows[0].2), (1, true));
     assert_eq!((rows[1].0, rows[1].2), (2, true));
     assert_eq!((rows[2].0, rows[2].2), (3, true));
     assert_eq!((rows[3].0, rows[3].2), (4, true));
     assert_eq!((rows[4].0, rows[4].2), (5, true));
+    assert_eq!((rows[5].0, rows[5].2), (6, true));
     for name in [
+        "assisted_channel_temperatures",
         "dryer_completion_streams",
         "dryer_completion_versions",
         "dryer_completions",

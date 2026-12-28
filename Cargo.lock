@@ -7517,6 +7517,7 @@ name = "slicer-engine"
 version = "0.1.0"
 dependencies = [
  "i_overlay",
+ "num-traits",
  "thiserror 2.0.21",
 ]
 

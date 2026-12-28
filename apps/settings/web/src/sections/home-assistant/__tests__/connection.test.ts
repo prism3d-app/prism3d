@@ -398,7 +398,10 @@ test("cancelling removal never writes; after a binding refusal, a successful rem
   expect(methods(api, "DELETE")).toEqual([]);
 
   reply("DELETE", connectionPath, () =>
-    Response.json({ error: "Remove place climate bindings first." }, { status: 409 }),
+    Response.json(
+      { code: "home_assistant_climate_bound", error: "Remove place climate bindings first." },
+      { status: 409 },
+    ),
   );
   const dialog = await openRemoval(page);
   fireEvent.click(dialog.getByRole("button", { name: "Remove connection" }));
