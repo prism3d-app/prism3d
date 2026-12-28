@@ -15,6 +15,7 @@ from tools.ci.rust_owners import (
     MissingInputError,
     PackageOwnershipError,
     PlanError,
+    Target,
     TargetMismatchError,
     build_tests,
     coverage_inputs,
@@ -23,6 +24,7 @@ from tools.ci.rust_owners import (
     main,
     plan,
     report,
+    run_orca_proof,
     test_owner,
     workspace_packages,
 )
@@ -149,6 +151,27 @@ class OwnerPlan(unittest.TestCase):
                 build_tests(["cargo", "test"], expected, {})
             self.assertEqual(raised.exception.missing, missing)
             self.assertEqual(raised.exception.unexpected, unexpected)
+
+    def test_orca_proof_uses_owned_test_binaries_and_adds_the_projects_coverage_map(self) -> None:
+        binaries: dict[str, Target | None] = {
+            "/target/slicer-launch": None,
+            "/target/orca_sandbox": ("slicer-service", ("test",), "orca_sandbox"),
+        }
+        project = ("/target/project-service", ("project-service", ("bin",), "project-service"))
+        with (
+            patch("tools.ci.rust_owners.build_tests", return_value=dict([project])) as build,
+            patch("tools.ci.orca_proof.prove") as proof,
+        ):
+            run_orca_proof(binaries, self.packages, {"LLVM_PROFILE_FILE": "/coverage"}, Path("/coverage"))
+        build.assert_called_once_with(
+            ["cargo", "test", "--locked", "-p", "project-service", "--bin", "project-service"],
+            [project[1]],
+            {"LLVM_PROFILE_FILE": "/coverage"},
+        )
+        proof.assert_called_once_with(
+            Path("/target/slicer-launch"), Path("/target/orca_sandbox"), Path(project[0]), Path("/coverage")
+        )
+        self.assertEqual(binaries[project[0]], project[1])
 
     def test_storage_keeps_registry_enabled_for_test_and_lint(self) -> None:
         pkg = next(p for p in self.packages if p["name"] == "prism3d-storage")

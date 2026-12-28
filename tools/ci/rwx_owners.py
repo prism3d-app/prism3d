@@ -16,6 +16,8 @@ OWNER_INPUTS = [*PYTHON, ".rwx/benchmark.yml", "tools/ci/rwx_evidence.py"]
 RUST_INPUTS = [
     *OWNER_INPUTS,
     "tools/ci/rust_owners.py",
+    "tools/ci/orca_proof.py",
+    "docker/orca-proof.Dockerfile",
     "tools/ci/rust_fixtures.py",
     "tools/ci/rust_postgres.py",
     "tools/ci/rust_results.py",
@@ -128,6 +130,7 @@ def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
     prefix = "main-" if main else ""
     report = "" if main else " --captain"
     for lane in sorted(plan.rust_lanes):
+        proof = " --orca-proof" if lane == "shared" else ""
         tasks.append(
             {
                 "key": f"{prefix}rust-{lane}",
@@ -140,7 +143,7 @@ def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
                 "env": {"CARGO_PROFILE_TEST_DEBUG": "line-tables-only", "CARGO_INCREMENTAL": "0"},
                 "filter": RUST_INPUTS,
                 "outputs": {"filesystem": False},
-                "run": f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs"{report}',
+                "run": f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs"{report}{proof}',
             }
         )
     return tasks

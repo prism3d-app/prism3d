@@ -14,7 +14,7 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
-from tools.ci import rwx_results
+from tools.ci import orca_proof, rwx_results
 from tools.ci.rust_fixtures import fallback_control, job_rustfs, test_environment
 from tools.ci.rust_postgres import job_postgres
 from tools.ci.rust_results import rust_results
@@ -219,12 +219,14 @@ def report_pass(suite: str, command: list[str], env: dict[str, str], labels: dic
         raise ToolError(f"cargo exited {status}")
 
 
-def test_owner(owner: str, root: Path | None, *, captain: bool = False) -> None:
+def test_owner(owner: str, root: Path | None, *, captain: bool = False, orca: bool = False) -> None:
     """Run one lane, collecting coverage only when given an artifact directory."""
     packages = workspace_packages()
     targets = plan(packages)[owner]
     if not targets:
         raise PlanError(f"no Cargo test targets for {owner}")
+    if orca and (owner != "shared" or root is None):
+        raise PlanError("the Orca proof belongs to the instrumented shared Rust lane")
     # --tests selects targets with test=true inside these packages, not named
     # integration tests across the workspace, and keeps Cargo's test runtime setup.
     command = ["cargo", "test", "--locked", *test_scope(owner)]
@@ -243,6 +245,30 @@ def test_owner(owner: str, root: Path | None, *, captain: bool = False) -> None:
                 if target
             }
         run_tests(owner, command, env, labels)
+        if orca:
+            run_orca_proof(binaries, packages, env, root.resolve() / owner)
+
+
+def run_orca_proof(
+    binaries: dict[str, Target | None],
+    packages: list[dict[str, Any]],
+    env: dict[str, str],
+    coverage: Path,
+) -> None:
+    """Exercise the real tool and include supplied and peer coverage maps."""
+    package = next(package for package in packages if package["name"] == "project-service")
+    projects = build_tests(
+        ["cargo", "test", "--locked", "-p", "project-service", "--bin", "project-service"],
+        [(package["id"], ("bin",), "project-service")],
+        env,
+    )
+    named = {target[2] if target else Path(path).name: Path(path) for path, target in binaries.items()}
+    launcher, direct = named.get("slicer-launch"), named.get("orca_sandbox")
+    if launcher is None or direct is None:
+        raise PlanError("the native Orca proof needs slicer-launch and orca_sandbox test artifacts")
+    project = next(Path(path) for path, target in projects.items() if target is not None)
+    orca_proof.prove(launcher, direct, project, coverage)
+    binaries.update(projects)
 
 
 @contextmanager
@@ -352,6 +378,7 @@ def main(argv: Sequence[str]) -> int:
     test.add_argument("owner", choices=sorted(RUST_LANES))
     test.add_argument("directory", type=Path)
     test.add_argument("--captain", action="store_true")
+    test.add_argument("--orca-proof", action="store_true", help="also include the native isolated Orca Rust proof")
     lint = actions.add_parser("lint")
     lint.add_argument("owners", choices=LINT_PACKAGES, nargs="+")
     merge = actions.add_parser("report")
@@ -364,7 +391,12 @@ def main(argv: Sequence[str]) -> int:
         elif args.action == "lint":
             lint_owners(args.owners)
         else:
-            test_owner(args.owner, args.directory, captain=args.action == "test" and args.captain)
+            test_owner(
+                args.owner,
+                args.directory,
+                captain=args.action == "test" and args.captain,
+                orca=args.action == "test" and args.orca_proof,
+            )
     except (ToolError, OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1

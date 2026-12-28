@@ -39,6 +39,15 @@ Give the disposable Projects fixture enough `/tmp` space for Storage's
 normal reservation check (the trial used a separate 1 GiB tmpfs). Never
 replace or enlarge the 256 MiB child scratch to make the fixture pass.
 
+The instrumented Rust shared-owner lane runs both proofs in the
+[test-only runtime](../../docker/orca-proof.Dockerfile). These runs are
+separate from release packaging. On a supported native Linux Docker host,
+run `python3 -B -m tools.ci.rust_owners test shared <artifact-directory> --orca-proof`
+to reproduce the lane. The tests run without network or host mounts; their
+measured profiles are included in the owner artifact. Failure to prepare the
+runtime, enforce the policy, run the tests or collect their profiles fails
+the lane rather than substituting another test.
+
 Native ARM64 proof: Debian 13 on Linux `7.2.12-orbstack-00394-gbecdd6130068`.
 The release's direct ELF refused a malformed STL, then produced bounded G-code
 with extrusion moves from an original 10 × 8 × 3 mm fixture. Both attempts
