@@ -30,6 +30,7 @@ OWNER_PACKAGES = {
     "shared": (
         "automations-service",
         "slicer-engine",
+        "slicer-service",
         "prism3d-contracts",
         "prism3d-http",
         "prism3d-observations",

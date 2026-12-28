@@ -1352,7 +1352,7 @@ packages and their production budgets. It runs in parallel so a service's tests 
 | Production | `production-service`; the same owner tests run with SQLite and PostgreSQL |
 | Host | `prism3d-host`, `prism3d-host-db`, identity, AI and Home Assistant; the same owner tests run with SQLite and PostgreSQL |
 | Storage | `prism3d-storage` with the registry feature, including both database engines |
-| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine, test support and benchmark targets |
+| Shared | Contracts, common HTTP and Home Assistant protocol, snapshots, Observations, Automations, Slicer engine and service, test support and benchmark targets |
 
 When the shared Rust lane runs on a PR, `slicer-wasm` also links the
 [Slicer engine tests](slicer-engine.md#checks) for `wasm32-unknown-unknown`. When updating
