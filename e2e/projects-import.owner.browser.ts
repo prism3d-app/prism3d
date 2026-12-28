@@ -391,6 +391,12 @@ test("adding a file and branching from an earlier revision keeps each exact down
   const map = await openClipRevisionMap(page);
   await map.getByRole("link", { name: "Revision 3, from 2, tip" }).click();
   await expect(files.getByRole("group", { name: "clip.obj, revision 3", exact: true })).toBeFocused();
+  const first = files.getByRole("group", { name: "clip.obj, revision 1", exact: true });
+  const bookmark = first.getByRole("link", { name: "Link to clip.obj, revision 1" });
+  const href = new URL(await bookmark.evaluate((link: HTMLAnchorElement) => link.href));
+  expect(href.hash).toMatch(/^#revision-/);
+  await page.goto(href.href);
+  await expect(first).toBeFocused();
 });
 
 test("a second profile stays separate when a renamed download updates the first", async ({ page }) => {
@@ -456,6 +462,10 @@ test("a snapshot exports and restores the exact saves without rewinding the work
   await page.reload();
   await toggle.click();
   await panel.getByRole("button", { name: "View snapshot Test fit" }).click();
+  await panel.getByRole("link", { name: "Link to snapshot" }).click();
+  await expect(page).toHaveURL(/#snapshot-/);
+  await page.reload();
+  await expect(panel.getByRole("heading", { name: "Test fit", exact: true })).toBeFocused();
   await panel.getByLabel("Compare with").selectOption({ label: "Current project" });
   const changes = panel.getByRole("region", { name: "Changes" });
   await expect(changes.getByText(/Changed: clip\.obj, revision 1 .* → clip\.obj, revision 2/)).toBeVisible();

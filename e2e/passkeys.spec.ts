@@ -129,7 +129,7 @@ test("suspension cuts off the same Member session across all three services", as
   await other.context.close();
 });
 
-test("a My Designs draft cannot be saved under a different signed-in profile", async ({ page, browser }) => {
+test("a Library idea draft cannot be saved under a different signed-in profile", async ({ page, browser }) => {
   await signIn(page);
   await page.goto("/settings");
   const people = page.locator("section.people");
@@ -142,21 +142,23 @@ test("a My Designs draft cannot be saved under a different signed-in profile", a
   await other.page.getByRole("button", { name: "Join with a passkey" }).click();
   await expect(other.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
 
-  await page.goto("/workspace/designs");
-  await page.getByRole("button", { name: "Add a design" }).click();
+  await page.goto("/workspace/library/import");
   await page.getByRole("button", { name: "Write an idea" }).click();
-  await page.getByLabel("Title", { exact: true }).fill("Ada’s private draft");
+  const name = "Ada’s unsaved idea";
+  await page.getByLabel("Project title", { exact: true }).fill(name);
+  const submit = page.getByRole("button", { name: "Save to Library" });
+  await expect(submit).toBeEnabled();
   // Another tab changed the session while this form was already open.
   await page.context().clearCookies();
   await page.context().addCookies(await other.context.cookies());
   const save = page.waitForResponse(
-    (response) => response.url().endsWith("/api/projects/designs") && response.request().method() === "POST",
+    (response) => response.url().endsWith("/api/projects/library/start") && response.request().method() === "POST",
   );
-  await page.getByRole("button", { name: "Save idea" }).click();
+  await submit.click();
   expect((await save).status()).toBe(412);
-  await expect(page.getByRole("heading", { name: "What would you like to make?" })).toBeVisible();
-  await other.page.goto("/workspace/designs");
-  await expect(other.page.getByRole("heading", { name: "What would you like to make?" })).toBeVisible();
+  await other.page.goto("/workspace/library");
+  await expect(other.page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+  await expect(other.page.getByRole("link", { name, exact: true })).toHaveCount(0);
   await other.context.close();
 });
 

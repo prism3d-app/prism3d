@@ -1,6 +1,4 @@
 import {
-  ADD_DESIGN,
-  DESIGNS,
   type ImportContext,
   inLibrary,
   isLibraryList,
@@ -35,8 +33,7 @@ export class RouteMemory {
       to.importContext = navigation.importContext;
       this.#remember(from, to, { trigger: navigation.trigger, top, filter: this.filter });
     }
-    const handoff = from.path === DESIGNS ? this.#positions.get(`${ADD_DESIGN}:${to.entry}`) : undefined;
-    to.point = handoff ?? this.#positions.get(to.entry);
+    to.point = this.#positions.get(to.entry);
     this.filter = to.point?.filter ?? "";
   }
 
@@ -52,12 +49,7 @@ export class RouteMemory {
   }
 
   #remember(from: Visit, to: Visit, point: ReturnPoint) {
-    // Cancelling a handoff returns to the project button. Keep the Library list's earlier position separately.
-    if (point.trigger === ADD_DESIGN) {
-      this.#positions.set(`${ADD_DESIGN}:${from.entry}`, point);
-      return;
-    }
-    if (isLibraryList(from.path) || from.path === DESIGNS || from.path === UPLOADS) {
+    if (isLibraryList(from.path) || from.path === UPLOADS) {
       this.#positions.set(from.entry, point);
     }
     if (inLibrary(from.path) && inLibrary(to.path)) {

@@ -3,7 +3,7 @@ import { html, nothing } from "lit";
 import { helpHref } from "../../../../../shared/web/src/help/addresses";
 import { settingsHelp } from "../../manifest.json";
 import { coverPath, type Project } from "./library";
-import { DESIGNS, DISCOVER, IMPORT_PROJECT, type ImportContext, LIBRARY, projectLink } from "./navigation";
+import { DISCOVER, IMPORT_PROJECT, type ImportContext, LIBRARY, projectLink } from "./navigation";
 import { projectsOwner } from "./owner";
 import { projectKind } from "./project-presentation";
 import { discoveryPreview } from "./web-url";
@@ -23,7 +23,6 @@ export function librarySections(discover = false, className = "project-chip") {
   return html`<nav class="project-chips" aria-label="Library">
     ${projectLink(LIBRARY, "Projects", { className, current: !discover })}
     ${projectLink(DISCOVER, "Discover", { className, current: discover })}
-    ${!discover ? projectLink(DESIGNS, "My Designs", { className }) : nothing}
   </nav>`;
 }
 

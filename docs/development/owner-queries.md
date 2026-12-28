@@ -146,8 +146,7 @@ statements for that pool or the caller's transaction. SQLite stores UUIDs as
 `projects_fold` compares model, location, and snapshot names without case.
 History and copy credit keep structured JSON equality, ordered source
 provenance, and canonical UUID spelling. Discover advances its SQLite attempt
-counter before calling a provider; My Designs stages moves through disjoint
-positions so immediate uniqueness checks cannot reject a valid reorder.
+counter before calling a provider.
 
 SQLite reserves its writer before checking mutation preconditions. During slow
 byte I/O, location pins preserve the same removal and cleanup fences without

@@ -35,4 +35,4 @@ Anyone signed into the workspace can inspect and download saves or make changes 
 - To start independent work, open **Workspace → Library** and choose **Add to Library → From a saved revision**. Choose a workspace project and the exact save. Choose **New project** or **New model**, name it, check the destination and choose **Save to Library**. This needs a retained original and doesn't follow later edits.
 - To remember the latest saved revision of every file together, open **Snapshots**, name the selection and choose **Create snapshot**. Filters don't limit the snapshot. Save any outside edits first.
 
-To return to a particular save without making a copy, [link it to My Designs](help:projects.my-designs).
+To return to a particular save without making a copy, use **Link to revision** or **Link to snapshot** and bookmark the address. The link opens that exact save, not the latest one. It does not grant access or keep a file from being removed.

@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { expect } from "@playwright/test";
-import type { Design } from "../../../apps/projects/web/src/designs/model";
 import type { FileRevision, ProjectHistory } from "../../../apps/projects/web/src/project-files/file-api";
 import type { Project } from "../../../apps/projects/web/src/screen/library";
 import type { PublishedApp } from "../../../shared/web/src/manifest";
 import { required } from "../../required";
 import { capture, fixedWorkshop } from "../../visual";
-import { answerDestinations, answerRead, designsApi, importHeaders, libraryApi, test } from "./fixtures";
+import { answerDestinations, answerRead, importHeaders, libraryApi, test } from "./fixtures";
 
 fixedWorkshop();
 
@@ -192,54 +191,5 @@ test("capture the ways to add files to the Library", async ({ page }, info) => {
     "choose-inbox": { locator: page.getByRole("button", { name: "Choose from Inbox" }), sources },
     "saved-revision": { locator: page.getByRole("button", { name: "From a saved revision" }), sources },
     "details-panel": { locator: panel("Other places to get files"), sources },
-  });
-});
-
-test("capture My Designs with active and completed work", async ({ page }, info) => {
-  const design: Design = {
-    id: "shelf",
-    status: "active",
-    details: {
-      title: "Shelf for the dryer",
-      notes: "Measure the rail twice",
-      source_url: null,
-      stage: "design",
-      priority: "high",
-      printer_type: null,
-      material: null,
-    },
-    target: null,
-  };
-  const items: Design[] = [
-    design,
-    { ...design, id: "clip", details: { ...design.details, title: "Cable clip", notes: null, priority: "normal" } },
-    { ...design, id: "knob", status: "completed", details: { ...design.details, title: "Vise knob", stage: "ready" } },
-  ];
-  await answerRead(page, designsApi, { scope: "maker-scope", revision: "queue", items });
-  // My Designs is still a page in both releases even when it is no longer a sidebar destination.
-  const designs = required(
-    publication.routes.find(({ path }) => path === "/workspace/designs"),
-    "My Designs route",
-  );
-  await page.goto(designs.path);
-  const card = page.getByRole("article", { name: design.details.title });
-  await expect(card).toBeVisible();
-  const sources = [
-    `${root}/designs/list.ts`,
-    `${root}/designs/view.ts`,
-    `${root}/elements/my-designs/my-designs.css`,
-    shared,
-  ];
-  await capture(page, info, "my-designs", {
-    "current-section": {
-      locator: page.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "My Designs" }),
-      sources,
-    },
-    add: { locator: page.getByRole("button", { name: "Add a design" }), sources },
-    card: { locator: card, sources },
-    "card-title": { locator: card.getByRole("heading"), sources },
-    resume: { locator: card.getByRole("button", { name: "Resume" }), sources },
-    reorder: { locator: card.getByRole("button", { name: "Reorder" }), sources },
-    completed: { locator: page.getByRole("article", { name: "Vise knob" }), sources },
   });
 });

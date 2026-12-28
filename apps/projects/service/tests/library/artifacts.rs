@@ -135,7 +135,6 @@ async fn concurrent_retries_share_one_private_receipt_not_one_identity_per_diges
     }
     let list = response_json(api.get("", Some(owner)).await, 200).await;
     assert_eq!(list["projects"], json!([]));
-    assert_eq!(api.queue(owner).await["items"], json!([]));
     assert_eq!(object_keys(&storage).await, [blob_key(TOOLPATH)]);
 }
 
