@@ -17,14 +17,16 @@ export function listedChoice<T extends Record<string, string>>(choices: T, value
   return typeof value === "string" && Object.hasOwn(choices, value);
 }
 
+function organizationObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 export function isOrganization(value: unknown): value is ProjectOrganization {
-  if (!value || typeof value !== "object") return false;
+  if (!organizationObject(value)) return false;
+  const { stage, priority, status } = value;
   return (
-    "stage" in value &&
-    (value.stage === null || listedChoice(stages, value.stage)) &&
-    "priority" in value &&
-    listedChoice(priorities, value.priority) &&
-    "status" in value &&
-    listedChoice(statuses, value.status)
+    (stage === null || listedChoice(stages, stage)) &&
+    listedChoice(priorities, priority) &&
+    listedChoice(statuses, status)
   );
 }

@@ -1,4 +1,4 @@
-import type { Resource, WriteEffects } from "@prism3d/shared/runtime";
+import type { RequestContext, Resource, WriteEffects } from "@prism3d/shared/runtime";
 import { html, type LitElement, nothing } from "lit";
 import { libraryResource, type Project, projectApi, projectResource } from "../../screen/library";
 import { json, LibraryReadError, projectsOwner } from "../../screen/owner";
@@ -111,36 +111,26 @@ export class OrganizationEditor {
     this.failed = false;
     this.host.requestUpdate();
     const id = record.id;
-    try {
-      await runtime.mutate(
+    await runtime
+      .mutate(
         {
           owner: projectsOwner,
           record: () => projectResource(id).key,
-          write: async (action, context) => {
-            const response = await context.request(`${projectApi(id)}/organization`, {
-              ...json("PATCH", action),
-              signal: AbortSignal.timeout(writeTimeoutMs),
-            });
-            if (!response.ok) throw new LibraryReadError(response.status);
-            const organization: unknown = await response.json();
-            if (!isOrganization(organization) || organization[action.field] !== action.value)
-              throw new Error("Invalid project organization confirmation");
-            return organization;
-          },
+          write: (action, context) => writeOrganization(id, action, context),
           effects: (organization, action, cache) => this.saved(id, resource, organization, action, cache),
         },
         change,
-      );
-    } catch (error) {
-      if (this.pending !== change) return;
-      this.failed = true;
-      if (error instanceof LibraryReadError && [401, 403, 404].includes(error.status)) this.visit.project.retry();
-    } finally {
-      if (this.pending === change) {
-        this.pending = undefined;
-        this.host.requestUpdate();
-      }
-    }
+      )
+      .catch((error: unknown) => this.saveFailed(change, error));
+    if (this.pending !== change) return;
+    this.pending = undefined;
+    this.host.requestUpdate();
+  }
+
+  private saveFailed(change: OrganizationChange, error: unknown) {
+    if (this.pending !== change) return;
+    this.failed = true;
+    if (error instanceof LibraryReadError && [401, 403, 404].includes(error.status)) this.visit.project.retry();
   }
 
   private saved(
@@ -160,6 +150,18 @@ export class OrganizationEditor {
     }
     cache.invalidate(projectResource(id).key, libraryResource().key);
   }
+}
+
+async function writeOrganization(id: string, change: OrganizationChange, context: RequestContext) {
+  const response = await context.request(`${projectApi(id)}/organization`, {
+    ...json("PATCH", change),
+    signal: AbortSignal.timeout(writeTimeoutMs),
+  });
+  if (!response.ok) throw new LibraryReadError(response.status);
+  const organization: unknown = await response.json();
+  if (!isOrganization(organization) || organization[change.field] !== change.value)
+    throw new Error("Invalid project organization confirmation");
+  return organization;
 }
 
 function choice(
