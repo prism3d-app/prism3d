@@ -1,22 +1,15 @@
-import { html, type LitElement, nothing, type ReactiveController, type TemplateResult } from "lit";
+import type { LitElement, ReactiveController } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Destination } from "../../../../shared/web/src/manifest";
-import { navigationGroupIcon } from "./icons";
+import { delayedGroup, GroupHover } from "./group-hover";
+import { groupView, type NavigationGroup, type RenderLink } from "./navigation-group-view";
 import { narrowViewport } from "./phone-menu";
-import { isDesktopOnly } from "./sidebar-link";
 import type { SidebarTooltips } from "./tooltips";
 import "./navigation-group.css";
-
-interface NavigationGroup {
-  readonly id: string;
-  readonly label: string;
-  readonly items: readonly Destination[];
-}
 
 type NavigationItem = Destination | NavigationGroup;
 type Layout = "expanded" | "rail" | "phone";
 type Disclosure = "preview" | "open";
-type RenderLink = (destination: Destination, options?: { readonly tip?: boolean }) => TemplateResult;
 type Frame = LitElement & { readonly current: string | null; readonly navigationPath: string };
 
 const groupSelector = ".sidebar-navigation-group";
@@ -28,6 +21,7 @@ const closesGroup = (key: string) => key === "Escape" || key === "ArrowLeft";
 /** Inline disclosures share the same DOM and tab order as the rail's floating disclosures. */
 export class NavigationGroups implements ReactiveController {
   readonly #open = new Map<string, Disclosure>();
+  readonly #hover = new GroupHover();
   #viewport: MediaQueryList | undefined;
   #layout: Layout = "expanded";
   #current: string | null = null;
@@ -73,6 +67,7 @@ export class NavigationGroups implements ReactiveController {
   }
 
   reset() {
+    this.#hover.reset();
     this.#open.clear();
     this.#focusFirst = null;
     this.#current = null;
@@ -103,6 +98,7 @@ export class NavigationGroups implements ReactiveController {
     const layout = this.#viewport?.matches ? "phone" : collapsed ? "rail" : "expanded";
     if (current === this.#current && navigationPath === this.#path && layout === this.#layout) return;
     const active = items.filter(isGroup).find(({ items }) => items.some(({ label }) => label === current));
+    this.#hover.reset();
     this.#open.clear();
     this.#layout = layout;
     this.#current = current;
@@ -111,40 +107,46 @@ export class NavigationGroups implements ReactiveController {
     if (layout === "expanded" && active) this.#open.set(active.id, "open");
   }
 
-  #group(navId: string, { id, label, items }: NavigationGroup, link: RenderLink) {
-    const panelId = `${navId}-${id}`;
-    const open = this.#open.has(id);
-    const tip = this.#layout === "rail";
-    const { tips } = this;
-    return html`
-      <div class="sidebar-navigation-group" data-navigation-group=${id} ?data-desktop-only=${items.every(isDesktopOnly)}
-        @pointerleave=${(event: PointerEvent) => this.#leave(id, event)}
-        @keydown=${(event: KeyboardEvent) => this.#key(id, event)}>
-        <button type="button" class="sidebar-link sidebar-group-trigger" aria-label=${label}
-          aria-expanded=${open} aria-controls=${panelId} ?data-current-group=${this.#activeGroup === id}
-          data-sidebar-tooltip=${tip ? panelId : nothing}
-          @pointerenter=${(event: PointerEvent) => this.#preview(id, event)}
-          @click=${(event: MouseEvent) => this.#toggle(id, event)}
-          @focus=${tips.focus} @blur=${tips.blur} @pointerdown=${tips.pointerDown}>
-          ${navigationGroupIcon(id)}<span class="sidebar-group-label">${label}</span>
-          ${tip && !open ? tips.label(panelId, label) : nothing}
-        </button>
-        <div id=${panelId} class="sidebar-group-panel" ?hidden=${!open}>
-          <div class="sidebar-group-links">${items.map((item) => link(item))}</div>
-        </div>
-      </div>`;
+  #group(navId: string, group: NavigationGroup, link: RenderLink) {
+    const { id } = group;
+    return groupView(group, {
+      panelId: `${navId}-${id}`,
+      open: this.#open.has(id),
+      active: this.#activeGroup === id,
+      rail: this.#layout === "rail",
+      tips: this.tips,
+      link,
+      enter: id === delayedGroup ? (event) => this.#hover.enter(event) : undefined,
+      leave: (event) => this.#leave(id, event),
+      key: (event) => this.#key(id, event),
+      preview: (event) => this.#preview(id, event),
+      toggle: (event) => this.#toggle(id, event),
+    });
   }
 
   #preview(id: string, event: PointerEvent) {
-    if (event.pointerType !== "mouse" || this.#layout === "phone" || this.#open.has(id)) return;
-    if (this.#layout === "rail" && this.focusInPanel) return;
+    if (event.pointerType !== "mouse" || this.#layout === "phone") return;
+    if (id === delayedGroup) this.#hover.open(() => this.#showPreview(id));
+    else this.#showPreview(id);
+  }
+
+  #showPreview(id: string) {
+    if (this.#open.has(id) || (this.#layout === "rail" && this.focusInPanel)) return;
     this.#show(id, "preview");
   }
 
   #leave(id: string, event: PointerEvent) {
-    if (event.pointerType !== "mouse" || this.#open.get(id) !== "preview") return;
+    if (event.pointerType !== "mouse") return;
+    const group = this.#groupOf(event.currentTarget);
+    if (id === delayedGroup) {
+      this.#hover.leave(() => {
+        if (this.#open.get(id) === "preview" && group && !this.#focusInPanel(group)) this.#close(id);
+      });
+      return;
+    }
+    if (this.#open.get(id) !== "preview") return;
     if (this.#layout === "expanded") this.#show(id, "open");
-    else if (!(event.currentTarget instanceof HTMLElement) || !this.#focusInPanel(event.currentTarget)) this.#close(id);
+    else if (!group || !this.#focusInPanel(group)) this.#close(id);
   }
 
   #toggle(id: string, event: MouseEvent) {
@@ -155,12 +157,14 @@ export class NavigationGroups implements ReactiveController {
   }
 
   #show(id: string, state: Disclosure) {
+    if (id === delayedGroup || this.#layout !== "expanded") this.#hover.cancel();
     if (this.#layout !== "expanded") this.#open.clear();
     this.#open.set(id, state);
     this.frame.requestUpdate();
   }
 
   #close(id: string) {
+    if (id === delayedGroup) this.#hover.cancel();
     if (!this.#open.delete(id)) return;
     this.frame.requestUpdate();
   }
@@ -168,6 +172,7 @@ export class NavigationGroups implements ReactiveController {
   #key(id: string, event: KeyboardEvent) {
     const trigger = this.#groupOf(event.currentTarget)?.querySelector<HTMLButtonElement>(triggerSelector);
     if (!trigger || event.defaultPrevented) return;
+    if (id === delayedGroup && closesGroup(event.key)) this.#hover.cancel();
     if (event.key === "ArrowRight" && event.target === trigger) {
       event.preventDefault();
       this.#focusFirst = trigger;
@@ -203,9 +208,10 @@ export class NavigationGroups implements ReactiveController {
   #focusIn = (event: FocusEvent) => {
     const group = this.#groupOf(event.target);
     this.#lastFocused = group;
-    if (this.#layout !== "rail") return;
+    const entered = group?.dataset["navigationGroup"];
     for (const [id, state] of this.#open) {
-      if (state === "preview" && id !== group?.dataset["navigationGroup"]) this.#close(id);
+      if (state !== "preview" || id === entered) continue;
+      if (id === delayedGroup ? this.#hover.outside : this.#layout === "rail") this.#close(id);
     }
   };
 
@@ -218,7 +224,9 @@ export class NavigationGroups implements ReactiveController {
   };
 
   dismissRail() {
-    if (this.#layout !== "rail" || !this.#open.size) return false;
+    if (this.#layout !== "rail") return false;
+    this.#hover.cancel();
+    if (!this.#open.size) return false;
     const focused = this.#groupOf(this.frame.ownerDocument.activeElement);
     if (focused && this.#focusInPanel(focused)) focused.querySelector<HTMLButtonElement>(triggerSelector)?.focus();
     this.#open.clear();

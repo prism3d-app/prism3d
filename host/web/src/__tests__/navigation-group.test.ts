@@ -1,4 +1,4 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, jest, test } from "bun:test";
 import { fireEvent, getByRole, queryByRole } from "@testing-library/dom";
 import { html, LitElement } from "lit";
 import { NavigationGroups } from "../frame/navigation-group";
@@ -17,6 +17,11 @@ const materials = {
   id: "materials",
   label: "Materials",
   items: [{ path: "/materials/all", label: "Material list" }],
+};
+const workspace = {
+  id: "workspace",
+  label: "Workspace",
+  items: [{ path: "/workspace/library", label: "Library" }],
 };
 
 class NavigationFixture extends LitElement {
@@ -45,7 +50,7 @@ class NavigationFixture extends LitElement {
 
   protected override render() {
     return html`<aside class="sidebar"><nav aria-label="Main">
-      ${this.#groups.primary("fixture-nav", [equipment, materials], this.collapsed, (item, options) =>
+      ${this.#groups.primary("fixture-nav", [equipment, materials, workspace], this.collapsed, (item, options) =>
         sidebarLink(item, this, this.#tips, () => {}, options),
       )}
     </nav></aside>`;
@@ -72,8 +77,86 @@ function hover(trigger: HTMLElement, pointerType: "mouse" | "pen" | "touch" = "m
 
 afterEach(() => {
   document.body.replaceChildren();
+  jest.useRealTimers();
   delete document.documentElement.dataset["filamentHost"];
   delete document.documentElement.dataset["ingressPath"];
+});
+
+function pointerOverGroup(trigger: HTMLElement, inside: boolean) {
+  trigger.parentElement?.dispatchEvent(
+    new PointerEvent(inside ? "pointerenter" : "pointerleave", {
+      pointerType: "mouse",
+    }),
+  );
+}
+
+async function passTime(frame: NavigationFixture, time: number) {
+  jest.advanceTimersByTime(time);
+  await frame.updateComplete;
+}
+
+test.each([false, true])("Workspace only previews a deliberate hover and auto-closes (rail=%s)", async (rail) => {
+  const frame = await mount(null, rail);
+  jest.useFakeTimers();
+  const trigger = button(frame, "Workspace");
+  hover(trigger);
+  await passTime(frame, 100);
+  expect(expanded(trigger)).toBe("false");
+  pointerOverGroup(trigger, false);
+  await passTime(frame, 300);
+  expect(expanded(trigger)).toBe("false");
+
+  pointerOverGroup(trigger, true);
+  hover(trigger);
+  await passTime(frame, 250);
+  expect(getByRole(frame, "link", { name: "Library" }).getAttribute("href")).toBe("/workspace/library");
+  pointerOverGroup(trigger, false);
+  await passTime(frame, 50);
+  pointerOverGroup(trigger, true);
+  await passTime(frame, 250);
+  expect(expanded(trigger)).toBe("true");
+  pointerOverGroup(trigger, false);
+  await passTime(frame, 250);
+  expect(expanded(trigger)).toBe("false");
+});
+
+test("clicking Workspace pins it immediately and a route change cancels an unfinished hover", async () => {
+  const frame = await mount();
+  jest.useFakeTimers();
+  const trigger = button(frame, "Workspace");
+  hover(trigger);
+  trigger.click();
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+  pointerOverGroup(trigger, false);
+  await passTime(frame, 300);
+  expect(expanded(trigger)).toBe("true");
+
+  trigger.click();
+  hover(trigger);
+  frame.navigationPath = "/equipment/list";
+  await frame.updateComplete;
+  await passTime(frame, 300);
+  expect(expanded(trigger)).toBe("false");
+});
+
+test("a Workspace hover preview never hides a focused link or leaves it pinned", async () => {
+  const frame = await mount();
+  jest.useFakeTimers();
+  const trigger = button(frame, "Workspace");
+  hover(trigger);
+  await passTime(frame, 250);
+  const library = getByRole(frame, "link", { name: "Library" });
+  library.focus();
+  pointerOverGroup(trigger, false);
+  await passTime(frame, 250);
+  expect(document.activeElement).toBe(library);
+  expect(expanded(trigger)).toBe("true");
+  const outside = button(frame, "Materials");
+  outside.focus();
+  await frame.updateComplete;
+  expect(document.activeElement).toBe(outside);
+  expect(expanded(trigger)).toBe("false");
 });
 
 test("the current destination's group opens on arrival and preserves its manual close until a new path", async () => {
