@@ -30,10 +30,8 @@ function shell(rings: number) {
 self.addEventListener("message", ({ data }: MessageEvent<Request>) => {
   if (data.type === "mesh") {
     const { points, triangles } = shell(data.rings ?? 768);
-    self.postMessage(
-      { points, triangles, sentAt: performance.timeOrigin + performance.now() },
-      { transfer: [points.buffer, triangles.buffer] },
-    );
+    // Clone, as the CAD worker does when it must keep its own geometry for saving.
+    self.postMessage({ points, triangles, sentAt: performance.timeOrigin + performance.now() });
     return;
   }
   // A non-yielding job, like a synchronous kernel call. It never interacts with the renderer.

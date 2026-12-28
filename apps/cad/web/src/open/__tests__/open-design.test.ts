@@ -141,6 +141,24 @@ test("a file opens with its saved result in view, and is then built", async () =
   expect(await opened.run(slot("20 mm"))).toMatchObject({ ok: true });
 });
 
+test("restarting a broken worker keeps the newer drawing instead of repainting the saved file", async () => {
+  let starts = 0;
+  const start = async () => {
+    if (++starts === 2) throw new EngineFailure("memory");
+    return new OtherEngine();
+  };
+  const { opened, workers, built } = open({ design: await saved(slotted), given: { types, start } });
+  await opened.opened;
+  await built();
+  const last = opened.drawing.bodies;
+  expect(last[0]?.geometry.points.length).not.toBe(pyramid.points.length);
+  workers[0]?.break();
+  opened.retry();
+  await waitFor(() => expect(opened.shown.stopped).toBe("memory"));
+  expect(opened.drawing.bodies).toBe(last);
+  opened.close();
+});
+
 test("a design with a step this version cannot run can only be viewed, and starts no engine", async () => {
   let starts = 0;
   const start = async () => {

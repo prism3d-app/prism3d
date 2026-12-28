@@ -191,6 +191,8 @@ export class WorkerSide {
 
   #openRead(read: Ready, { design: changed, place, isChanged }: Extract<ToWorker, { type: "read" }>) {
     const { design, unavailable, result, files } = read;
+    // A replacement worker reads the file again, but its saved mesh can be older than the current drawing.
+    if (result && !changed) this.#draw(result.bodies);
     const view = viewOf({ result, isCurrent: read.isCurrent && !changed });
     const saved = { view, unavailable: unavailable.length ? unavailable : undefined };
     this.#open(changed ?? design, { place, isChanged, saved, result, files });
@@ -207,7 +209,6 @@ export class WorkerSide {
 
   #open(design: Design, { saved = {}, ...given }: Given) {
     const { send, keep, discard, onFault, ...options } = this.options;
-    if (given.result) this.#draw(given.result.bodies);
     const session = new DesignSession({
       ...options,
       onFault,
