@@ -37,6 +37,8 @@ async function leaveDesignRunning(page: Page) {
   expect(sections).toEqual(["Library", "Discover", "Help", "Settings"]);
   await expect(page).toHaveURL(standInCad);
   same();
+  // The next navigation must load the original release manifest and real CAD.
+  await page.unrouteAll({ behavior: "wait" });
 }
 
 async function checkStorageHelp(page: Page) {
