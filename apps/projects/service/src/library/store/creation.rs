@@ -9,14 +9,23 @@ use crate::library::organization::Organization;
 use crate::library::{ApiError, files, models};
 
 #[derive(sqlx::FromRow)]
-pub(in crate::library) struct Created {
-    pub(in crate::library) id: Uuid,
+pub(super) struct Created {
+    pub(super) id: Uuid,
     pub(super) location_revision: Uuid,
     #[sqlx(flatten)]
     pub(super) organization: Organization,
 }
 
 pub(in crate::library) async fn create_project(
+    tx: &mut Transaction<'_>,
+    title: &str,
+    location: Uuid,
+) -> Result<(Uuid, Uuid), sqlx::Error> {
+    let created = insert_project(tx, title, location).await?;
+    Ok((created.id, created.location_revision))
+}
+
+pub(super) async fn insert_project(
     tx: &mut Transaction<'_>,
     title: &str,
     location: Uuid,

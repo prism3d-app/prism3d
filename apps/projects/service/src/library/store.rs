@@ -273,7 +273,7 @@ pub(super) async fn insert(
         id,
         location_revision,
         organization,
-    } = create_project(tx, &title, location_id).await?;
+    } = creation::insert_project(tx, &title, location_id).await?;
     let (_, file) = initial_file(tx, id, "Model 1", &file_name).await?;
     let revision_id = Uuid::new_v4();
     let project = Project {

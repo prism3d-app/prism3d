@@ -46,7 +46,7 @@ impl Starter<'_> {
         id: StartId,
         intent: &Intent,
     ) -> Result<Uuid, sqlx::Error> {
-        let project = create_project(tx, &self.title, self.location_id).await?.id;
+        let (project, _) = create_project(tx, &self.title, self.location_id).await?;
         let query = Query::insert()
             .into_table(STARTERS)
             .columns([
