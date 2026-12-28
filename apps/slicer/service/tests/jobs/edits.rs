@@ -87,7 +87,8 @@ async fn only_the_same_printer_selection_displaces_a_plate_even_when_the_slicer_
                     .download(&f.user, JobId(id(number)), FIRST)
                     .await
                     .unwrap()
-                    .bytes,
+                    .content()
+                    .await,
                 b"\x04*0.2"
             );
         }
@@ -96,7 +97,8 @@ async fn only_the_same_printer_selection_displaces_a_plate_even_when_the_slicer_
                 .download(&f.user, JobId(id(6)), FIRST)
                 .await
                 .unwrap()
-                .bytes,
+                .content()
+                .await,
             vec![4, 42]
         );
     }
@@ -140,11 +142,21 @@ async fn a_revision_save_keeps_the_slice_only_for_unchanged_plates_and_settings(
     assert_eq!(job.request.source, FILE);
     assert_eq!(lookup.current(&job), vec![FIRST, SECOND]);
     assert_eq!(
-        f.jobs.download(&f.user, JOB, FIRST).await.unwrap().bytes,
+        f.jobs
+            .download(&f.user, JOB, FIRST)
+            .await
+            .unwrap()
+            .content()
+            .await,
         b"\x04*0.20"
     );
     assert_eq!(
-        f.jobs.download(&f.user, JOB, SECOND).await.unwrap().bytes,
+        f.jobs
+            .download(&f.user, JOB, SECOND)
+            .await
+            .unwrap()
+            .content()
+            .await,
         b"\x05*0.16"
     );
     lookup.plates[0].settings_digest = job.plates[1].settings_digest;
@@ -182,7 +194,12 @@ async fn successful_reslices_free_only_the_submitters_previous_plate_and_not_on_
         f.tool.mode.store(2, SeqCst);
         f.worker.step().await.unwrap();
         assert_eq!(
-            f.jobs.download(&f.user, JOB, FIRST).await.unwrap().bytes,
+            f.jobs
+                .download(&f.user, JOB, FIRST)
+                .await
+                .unwrap()
+                .content()
+                .await,
             vec![4, 42]
         );
         f.tool.mode.store(0, SeqCst);
@@ -196,7 +213,12 @@ async fn successful_reslices_free_only_the_submitters_previous_plate_and_not_on_
             Err(Error::Missing)
         ));
         assert_eq!(
-            f.jobs.download(&f.user, JOB, SECOND).await.unwrap().bytes,
+            f.jobs
+                .download(&f.user, JOB, SECOND)
+                .await
+                .unwrap()
+                .content()
+                .await,
             vec![5, 42]
         );
         assert_eq!(
@@ -204,7 +226,8 @@ async fn successful_reslices_free_only_the_submitters_previous_plate_and_not_on_
                 .download(&f.admin, JobId(id(12)), FIRST)
                 .await
                 .unwrap()
-                .bytes,
+                .content()
+                .await,
             vec![4, 42]
         );
         let list = f.jobs.for_file(&f.user, FILE).await.unwrap();

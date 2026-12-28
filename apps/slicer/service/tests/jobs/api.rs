@@ -68,7 +68,7 @@ async fn a_large_file_reopens_with_digests_instead_of_resending_each_plates_prof
         values
             .overrides
             .insert("nullable_value".into(), String::new());
-        plates.push(json!({"id":plate,"encoding":"stl","settings":Settings::PrusaSlicer(values)}));
+        plates.push(json!({"id":plate,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4]),"settings":Settings::PrusaSlicer(values)}));
     }
     let plan = json!({"request":request(),"plates":plates}).to_string();
     assert!(plan.len() > 400_000);
@@ -102,7 +102,7 @@ async fn a_large_file_reopens_with_digests_instead_of_resending_each_plates_prof
 async fn exhausted_storage_is_not_reported_as_an_oversized_upload() {
     let f = Fixture::new(true).await;
     f.submit(&[FIRST]).await;
-    let Db::Postgres(pg) = &f.db else {
+    let Db::Postgres(pg, _) = &f.db else {
         unreachable!()
     };
     // Simulate an existing full reservation without allocating GiB in a test.
@@ -114,7 +114,7 @@ async fn exhausted_storage_is_not_reported_as_an_oversized_upload() {
         id: JobId(id(31)),
         ..request()
     };
-    let plan = json!({"request":next,"plates":[{"id":SECOND,"encoding":"stl"}]});
+    let plan = json!({"request":next,"plates":[{"id":SECOND,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
     let data = multipart(&plan.to_string(), &[&SECOND.0.to_string()]);
     let result = submit(api(&f), data, StatusCode::INSUFFICIENT_STORAGE).await;
     assert_eq!(result["code"], "no_space");
@@ -127,7 +127,7 @@ async fn preview_before_upload_and_reopen_to_download_the_exact_result() {
     let preview = call(api(&f), "availability", json!(request()), StatusCode::OK).await;
     assert_eq!(preview["retention_seconds"], 86400);
     assert_eq!(preview["availability"]["available"]["version"], "0");
-    let plan = json!({"request":request(),"plates":[{"id":FIRST,"encoding":"stl"}]});
+    let plan = json!({"request":request(),"plates":[{"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
     let data = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
     let queued = submit(api(&f), data, StatusCode::OK).await;
     assert_eq!(queued["phase"], "waiting");
@@ -206,7 +206,7 @@ async fn shared_preferences_require_administration_and_a_per_run_override_is_not
         settings: Settings::OrcaSlicer(profiles()),
         ..request()
     };
-    let plan = json!({"request":other,"plates":[{"id":FIRST,"encoding":"stl"}]});
+    let plan = json!({"request":other,"plates":[{"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])}]});
     let data = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
     let refused = submit(api(&f), data, StatusCode::UNPROCESSABLE_ENTITY).await;
     assert_eq!(
@@ -270,7 +270,7 @@ async fn commands_are_attempt_scoped_and_a_spoofed_header_is_not_a_caller() {
 #[tokio::test]
 async fn malformed_and_ambiguous_plate_lists_leave_no_partial_job() {
     let f = Fixture::new(false).await;
-    let plate = json!({"id":FIRST,"encoding":"stl"});
+    let plate = json!({"id":FIRST,"encoding":"stl","input_bytes":1,"checksum":checksum(&[4])});
     let plan = json!({"request":request(),"plates":[plate]}).to_string();
     let key = FIRST.0.to_string();
     let mut form = multipart(&plan, &[&key]);

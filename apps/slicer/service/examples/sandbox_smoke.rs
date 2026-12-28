@@ -105,7 +105,7 @@ mod smoke {
         address: SocketAddr,
     ) -> Option<Failure> {
         let args = [mode.into()];
-        let attempt = sandbox.run(input, &args);
+        let attempt = sandbox.run(input.to_owned(), &args);
         tokio::pin!(attempt);
         if mode == "memory" {
             tokio::select! {
@@ -168,7 +168,10 @@ mod smoke {
             let worker = thread::spawn(move || receive.recv());
             waiting.push((send, worker));
         }
-        let output = sandbox.run(input, &["threads".into()]).await.unwrap();
+        let output = sandbox
+            .run(input.to_owned(), &["threads".into()])
+            .await
+            .unwrap();
         let mut file = output.open(std::ffi::OsStr::new("proof")).await.unwrap();
         let mut bytes = Vec::new();
         tokio::io::AsyncReadExt::read_to_end(&mut file, &mut bytes)

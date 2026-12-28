@@ -5,6 +5,7 @@ use std::{sync::Arc, time::Duration};
 
 use axum::{
     Extension, Json, Router,
+    body::{Body as StreamBody, Bytes},
     extract::{DefaultBodyLimit, Multipart, Path, Request, State, rejection::JsonRejection},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
@@ -14,6 +15,7 @@ use axum::{
 use prism3d_contracts::{
     host::identity_v1::Caller,
     slicer_v2::{Encoding, PlateId, Settings},
+    storage::objects_v1::{ByteStream, Operation, StorageError},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -22,7 +24,7 @@ use uuid::Uuid;
 
 use crate::{
     Error, Jobs, Lookup,
-    model::{self, Attempt, Change, Job, JobId, Phase, Printer, Server, Upload},
+    model::{self, Attempt, Change, Checksum, Job, JobId, Phase, PlateStatus, Printer, Server},
     ports::Save,
 };
 
@@ -215,12 +217,18 @@ async fn download(
     Path((job, plate)): Path<(Uuid, Uuid)>,
 ) -> Result<impl IntoResponse, ApiError> {
     let output = jobs.download(&user, JobId(job), PlateId(plate)).await?;
+    let body = futures_util::stream::try_unfold(output.stream, |mut stream| async move {
+        let mut block = vec![0; 64 * 1024];
+        let size = stream.read(&mut block).await?;
+        block.truncate(size);
+        Ok::<_, StorageError>((size != 0).then_some((Bytes::from(block), stream)))
+    });
     Ok((
         [
             (header::CONTENT_DISPOSITION, "attachment"),
             (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         ],
-        output.bytes,
+        StreamBody::from_stream(body),
     ))
 }
 
@@ -249,6 +257,8 @@ struct Selection {
     id: PlateId,
     encoding: Encoding,
     settings: Option<Settings>,
+    input_bytes: u64,
+    checksum: Checksum,
 }
 
 async fn submit(
@@ -263,40 +273,87 @@ async fn submit(
         return Err(Error::Forbidden.into());
     }
     let _permit = jobs.upload.try_acquire().or(Err(Error::Busy))?;
-    let (request, plates) = tokio::time::timeout(UPLOAD_TIME, read(upload))
+    let (request, plates) = tokio::time::timeout(UPLOAD_TIME, read(&jobs, &user, upload))
         .await
         .or(Err(Error::Limit))??;
-    Ok(Json(jobs.submit(&user, request, plates).await?.into()))
+    Ok(Json(jobs.accept(&user, request, plates).await?.into()))
 }
 
-async fn read(mut upload: Multipart) -> Result<(model::Request, Vec<Upload>), ApiError> {
-    let field = upload.next_field().await?.ok_or(Error::Invalid)?;
+async fn read(
+    jobs: &Jobs,
+    user: &Caller,
+    mut upload: Multipart,
+) -> Result<(model::Request, Vec<crate::files::Staged>), ApiError> {
+    let mut field = upload.next_field().await?.ok_or(Error::Invalid)?;
     if field.name() != Some("plan") {
         return Err(Error::Invalid.into());
     }
-    let bytes = field.bytes().await?;
-    if bytes.len() > PLAN {
-        return Err(Error::Limit.into());
+    let mut bytes = Vec::new();
+    while let Some(chunk) = field.chunk().await? {
+        if chunk.len() > PLAN - bytes.len() {
+            return Err(Error::Limit.into());
+        }
+        bytes.extend_from_slice(&chunk);
     }
+    drop(field);
     let plan: Plan = serde_json::from_slice(&bytes)?;
     if plan.plates.len() > model::PLATES {
         return Err(Error::Limit.into());
     }
+    let descriptions = plan
+        .plates
+        .into_iter()
+        .map(|item| {
+            PlateStatus::describe(
+                item.id,
+                item.encoding,
+                item.settings
+                    .unwrap_or_else(|| plan.request.settings.clone()),
+                item.input_bytes,
+                item.checksum,
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    jobs.preflight(user, &plan.request, &descriptions).await?;
     let mut plates = Vec::new();
-    for selection in plan.plates {
+    for selection in descriptions {
         let field = upload.next_field().await?.ok_or(Error::Invalid)?;
         if field.name() != Some(selection.id.0.to_string().as_str()) {
             return Err(Error::Invalid.into());
         }
-        plates.push(Upload {
-            plate: selection.id,
-            encoding: selection.encoding,
-            settings: selection.settings,
-            bytes: field.bytes().await?.to_vec(),
-        });
+        let mut source = Field {
+            field,
+            block: Bytes::new(),
+        };
+        plates.push(jobs.stage(selection, &mut source).await?);
     }
     if upload.next_field().await?.is_some() {
         return Err(Error::Invalid.into());
     }
     Ok((plan.request, plates))
+}
+
+struct Field<'a> {
+    field: axum::extract::multipart::Field<'a>,
+    block: Bytes,
+}
+
+impl Field<'_> {
+    async fn next(&mut self, buffer: &mut [u8]) -> Result<usize, StorageError> {
+        while self.block.is_empty() {
+            let Some(chunk) = self.field.chunk().await.or(Err(StorageError::Unverified))? else {
+                return Ok(0);
+            };
+            self.block = chunk;
+        }
+        let n = buffer.len().min(self.block.len());
+        buffer[..n].copy_from_slice(&self.block.split_to(n));
+        Ok(n)
+    }
+}
+
+impl ByteStream for Field<'_> {
+    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Operation<'a, usize> {
+        Box::pin(self.next(buffer))
+    }
 }

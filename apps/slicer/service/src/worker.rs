@@ -10,7 +10,8 @@ use tokio::{
 };
 
 use crate::{
-    Download, Error, Jobs,
+    Error, Jobs, VerifiedInput,
+    files::{Generated, reference},
     model::{Attempt, Checksum, JobId, Record, ResultFile, State},
 };
 
@@ -69,7 +70,7 @@ impl Worker {
 
     async fn next(&self) -> Result<Option<(Record, Work)>, Error> {
         let _gate = self.jobs.gate.lock().await;
-        self.jobs.store.expire(self.jobs.access.now()).await?;
+        self.jobs.expire(self.jobs.access.now()).await?;
         let Some(mut record) = self.jobs.store.list(None).await?.pop() else {
             return Ok(None);
         };
@@ -94,7 +95,7 @@ impl Worker {
         &self,
         record: &Record,
         work: Work,
-    ) -> Result<Option<Result<Download, Failure>>, Error> {
+    ) -> Result<Option<Result<Generated, Failure>>, Error> {
         let job = &record.job;
         let request = &job.request;
         let input = job
@@ -114,9 +115,23 @@ impl Worker {
         let deadline = Instant::now() + DEADLINE;
         // Finish the owner query before watching for cancellation: watch
         // itself must be able to acquire the single owner connection.
-        let verified = match self.jobs.store.input(work.id, input).await {
-            Ok(stream) => stream,
-            Err(failure) => return Ok(Some(Err(failure))),
+        let object = self
+            .jobs
+            .store
+            .object(work.id, work.plate, "input_id")
+            .await?;
+        let verify = async {
+            self.jobs
+                .files
+                .open(reference(object, input.input_bytes, input.checksum))
+                .await
+                .map(VerifiedInput)
+                .or(Err(Failure::InvalidInput))
+        };
+        let verified = match self.watch(work, deadline, &mut receiver, verify).await? {
+            Some(Ok(stream)) => stream,
+            Some(Err(failure)) => return Ok(Some(Err(failure))),
+            None => return Ok(None),
         };
         let plate = Plate {
             id: work.plate,
@@ -131,7 +146,7 @@ impl Worker {
         if self.running(work).await?.is_none() {
             return Ok(None);
         }
-        let mut invocation = Box::pin(Self::transfer(engine.slice(plate, &report)));
+        let mut invocation = Box::pin(self.transfer(engine.slice(plate, &report)));
         // Serialize launch against cancellation, not the entire slice.
         let first =
             std::future::poll_fn(|cx| std::task::Poll::Ready(invocation.as_mut().poll(cx))).await;
@@ -182,36 +197,38 @@ impl Worker {
         .then_some(current))
     }
 
-    async fn transfer(invocation: Invocation<'_>) -> Result<Download, Failure> {
+    async fn transfer(&self, invocation: Invocation<'_>) -> Result<Generated, Failure> {
         let output = invocation.await?;
         let summary = serde_json::to_vec(&output.summary).or(Err(Failure::InvalidOutput))?;
         if summary.len() > MESSAGE_BYTES {
             return Err(Failure::Limit);
         }
-        crate::store::Store::receive(output).await
+        self.jobs.receive(output).await
     }
 
-    async fn publish(&self, work: Work, result: Result<Download, Failure>) -> Result<(), Error> {
+    async fn publish(&self, work: Work, result: Result<Generated, Failure>) -> Result<(), Error> {
         let _gate = self.jobs.gate.lock().await;
         let Some(mut current) = self.running(work).await? else {
             return Ok(());
         };
         let plate = current.job.plate(work.plate)?;
-        let bytes = match result {
+        let object = match result {
             Err(reason) => {
                 plate.state = State::Failed(reason);
                 None
             }
             Ok(output) => {
+                let saved = output.file.publish();
                 plate.state = State::Sliced(ResultFile {
-                    size: u64::try_from(output.bytes.len()).or(Err(Error::Space))?,
+                    size: saved.content.bytes,
                     summary: output.summary,
-                    checksum: Checksum::of(&output.bytes),
+                    checksum: Checksum(saved.content.sha256),
                 });
-                Some((work.plate, output.bytes))
+                Some((work.plate, saved.object))
             }
         };
         current.job.finish(self.jobs.access.now());
-        self.jobs.store.update(&current, bytes).await
+        self.jobs.store.update(&current, object).await?;
+        self.jobs.store.sweep(self.jobs.files.as_ref()).await
     }
 }

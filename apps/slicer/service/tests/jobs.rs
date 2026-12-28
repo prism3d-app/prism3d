@@ -9,6 +9,7 @@ use std::{
 };
 
 use chrono::{DateTime, Utc};
+use prism3d_contracts::storage::objects_v1::{self, ByteStream, bind_owner};
 use prism3d_contracts::{
     host::identity_v1::{Caller, CallerAudience, bind_caller_audience},
     slicer_v2::{
@@ -17,11 +18,13 @@ use prism3d_contracts::{
         Summary, Target, Unavailable,
     },
 };
+use prism3d_storage::registry::LocalRegistry;
+use sha2::{Digest, Sha256};
 use slicer_service::{
-    Database, Engines, Error, Jobs, StartError, VerifiedInput, Worker,
+    Database, Download, Engines, Error, Jobs, StartError, Temporary, VerifiedInput, Worker,
     model::{
-        Change, DraftId, Job, JobId, Phase, Printer, PrinterId, ProjectId, Request, RevisionId,
-        Server, Source, State, Upload,
+        Change, Checksum, DraftId, Job, JobId, Phase, Printer, PrinterId, ProjectId, Request,
+        RevisionId, Server, Source, State, Upload,
     },
     ports::{Access, Hold, Operation, Owner, Save, Scope},
 };
@@ -34,6 +37,8 @@ mod access;
 mod api;
 #[path = "jobs/edits.rs"]
 mod edits;
+#[path = "jobs/files.rs"]
+mod files;
 
 const fn id(value: u128) -> Uuid {
     Uuid::from_u128(value)
@@ -108,7 +113,7 @@ impl Access for Host {
         hold: &'a Hold,
         job: &'a Job,
         plate: PlateId,
-        bytes: Vec<u8>,
+        bytes: Download,
         intent: Save,
     ) -> Operation<'a, RevisionId> {
         Box::pin(async move {
@@ -116,7 +121,7 @@ impl Access for Host {
                 return Err(Error::Forbidden);
             }
             assert_eq!(
-                (hold.owner, job.request.source, plate, bytes),
+                (hold.owner, job.request.source, plate, bytes.content().await),
                 (USER, FILE, FIRST, vec![4, 42])
             );
             Ok(RevisionId(intent.save_id))
@@ -152,6 +157,11 @@ impl Engine<VerifiedInput> for Tool {
 
     fn slice<'a>(&'a self, plate: Plate<VerifiedInput>, report: Report<'a>) -> Invocation<'a> {
         Box::pin(async move {
+            // The same verified lease can feed a local CLI by name or the
+            // controlled stream adapter. Neither mode needs a scratch copy.
+            let input = tokio::fs::metadata(plate.input.as_ref()).await.unwrap();
+            assert!(input.is_file());
+            assert_eq!(input.len(), plate.input_bytes);
             report(Progress::try_from(37).unwrap());
             self.started.notify_one();
             match self.mode.load(SeqCst) {
@@ -175,6 +185,7 @@ impl Engine<VerifiedInput> for Tool {
             match self.mode.load(SeqCst) {
                 5 => output.size += 1,
                 6 => output.size -= 1,
+                9 => output.size = 512 * 1024 * 1024 + 1,
                 7 | 8 => {
                     output.stream = Box::new(Interrupted {
                         stream: output.stream,
@@ -306,16 +317,37 @@ fn file(input: VerifiedInput, size: u64, suffix: Vec<u8>) -> Output {
     }
 }
 
+trait SmallDownload {
+    async fn content(self) -> Vec<u8>;
+}
+
+impl SmallDownload for Download {
+    async fn content(mut self) -> Vec<u8> {
+        assert!(self.size < 64);
+        let mut bytes = Vec::new();
+        let mut buf = [0; 3];
+        loop {
+            let n = self.stream.read(&mut buf).await.unwrap();
+            if n == 0 {
+                break;
+            }
+            bytes.extend_from_slice(&buf[..n]);
+        }
+        assert_eq!(checksum(&bytes), self.checksum);
+        bytes
+    }
+}
+
 enum Db {
     Sqlite(tempfile::TempDir),
-    Postgres(test_support::Postgres),
+    Postgres(test_support::Postgres, tempfile::TempDir),
 }
 
 impl Db {
     async fn plate_count(&self) -> i64 {
         let sql = "SELECT count(*) FROM slice_plates";
         match self {
-            Self::Postgres(db) => sqlx::query_scalar(sql).fetch_one(&db.pool).await.unwrap(),
+            Self::Postgres(db, _) => sqlx::query_scalar(sql).fetch_one(&db.pool).await.unwrap(),
             Self::Sqlite(root) => {
                 use sqlx::ConnectOptions;
                 let mut connection = sqlx::sqlite::SqliteConnectOptions::new()
@@ -334,22 +366,80 @@ impl Db {
 
     async fn new(pg: bool) -> Self {
         if pg {
-            Self::Postgres(test_support::postgres().await)
+            Self::Postgres(test_support::postgres().await, tempfile::tempdir().unwrap())
         } else {
             Self::Sqlite(tempfile::tempdir().unwrap())
         }
     }
 
+    fn root(&self) -> std::path::PathBuf {
+        match self {
+            Self::Sqlite(root) | Self::Postgres(_, root) => root.path().canonicalize().unwrap(),
+        }
+    }
+
+    async fn temporary(&self) -> Temporary {
+        self.bounded(4 * 1024 * 1024 * 1024).await
+    }
+
+    async fn bounded(&self, budget: u64) -> Temporary {
+        use std::os::unix::fs::DirBuilderExt;
+        let root = self.root();
+        let library = root.join("library");
+        let cache = root.join("temporary");
+        for dir in [&library, &cache] {
+            std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(dir)
+                .unwrap();
+        }
+        let storage = sqlx::sqlite::SqlitePoolOptions::new()
+            .connect_with(
+                sqlx::sqlite::SqliteConnectOptions::new()
+                    .filename(root.join("storage.sqlite3"))
+                    .create_if_missing(true),
+            )
+            .await
+            .unwrap();
+        let registry = Arc::new(
+            LocalRegistry::sqlite(storage, [("local".to_owned(), library)].into())
+                .await
+                .unwrap(),
+        );
+        let location = registry
+            .initialize_fresh_local(id(700).into(), "local", "Library")
+            .await
+            .unwrap();
+        let (grant, access) = bind_owner(id(701).into());
+        Temporary {
+            grant,
+            area: registry.temporary(access, location.id, cache, budget),
+            restore: false,
+        }
+    }
+
     async fn open(&self, host: Arc<Host>, engines: Engines) -> (Arc<Jobs>, Worker) {
+        self.reopen(host, engines, self.temporary().await)
+            .await
+            .unwrap()
+    }
+
+    async fn reopen(
+        &self,
+        host: Arc<Host>,
+        engines: Engines,
+        temporary: Temporary,
+    ) -> Result<(Arc<Jobs>, Worker), StartError> {
         let path;
         let db = match self {
             Self::Sqlite(root) => {
                 path = root.path().join("slicer.sqlite3");
                 Database::Sqlite(&path)
             }
-            Self::Postgres(pg) => Database::Postgres(&pg.url),
+            Self::Postgres(pg, _) => Database::Postgres(&pg.url),
         };
-        Jobs::open(db, host, engines).await.unwrap()
+        Jobs::open(db, host, engines, temporary).await
     }
 }
 
@@ -450,7 +540,12 @@ async fn idle_worker_wakes_on_an_explicit_submission_without_a_browser_poll() {
     }
     drop(worker);
     assert_eq!(
-        f.jobs.download(&f.user, JOB, FIRST).await.unwrap().bytes,
+        f.jobs
+            .download(&f.user, JOB, FIRST)
+            .await
+            .unwrap()
+            .content()
+            .await,
         vec![4, 42]
     );
 }
@@ -481,6 +576,18 @@ fn request() -> Request {
     }
 }
 
+fn checksum(bytes: &[u8]) -> Checksum {
+    Checksum(Sha256::digest(bytes).into())
+}
+
+struct SourceBytes(std::io::Cursor<Vec<u8>>);
+
+impl ByteStream for SourceBytes {
+    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> objects_v1::Operation<'a, usize> {
+        Box::pin(async move { Ok(std::io::Read::read(&mut self.0, buffer).unwrap()) })
+    }
+}
+
 fn uploads(plates: &[PlateId]) -> Vec<Upload> {
     plates
         .iter()
@@ -492,7 +599,11 @@ fn uploads(plates: &[PlateId]) -> Vec<Upload> {
             } else {
                 Encoding::Stl
             },
-            bytes: vec![u8::try_from(plate.0.as_u128()).unwrap()],
+            input_bytes: 1,
+            checksum: checksum(&[u8::try_from(plate.0.as_u128()).unwrap()]),
+            stream: Box::new(SourceBytes(std::io::Cursor::new(vec![
+                u8::try_from(plate.0.as_u128()).unwrap(),
+            ]))),
         })
         .collect()
 }
@@ -520,9 +631,9 @@ async fn lost_submission_and_explicit_retry_have_different_identities_and_preser
         assert_eq!(mixed.phase(), Phase::Mixed);
         assert_eq!(mixed.plates[1].state, State::Failed(Failure::InvalidInput));
         let output = f.jobs.download(&f.user, JOB, FIRST).await.unwrap();
-        assert_eq!(output.bytes, vec![4, 42]);
         assert_eq!(output.summary.estimates.print_seconds, Some(600));
         assert_eq!(output.summary.messages[0].position_microns, Some([1, 2, 3]));
+        assert_eq!(output.content().await, vec![4, 42]);
         f.jobs
             .change(&f.user, JOB, queued.attempt, Change::Edit(THIRD))
             .await
@@ -546,7 +657,12 @@ async fn lost_submission_and_explicit_retry_have_different_identities_and_preser
         assert!(f.worker.step().await.unwrap());
         assert!(!f.worker.step().await.unwrap());
         assert_eq!(
-            f.jobs.download(&f.user, JOB, SECOND).await.unwrap().bytes,
+            f.jobs
+                .download(&f.user, JOB, SECOND)
+                .await
+                .unwrap()
+                .content()
+                .await,
             vec![5, 42]
         );
         assert!(matches!(

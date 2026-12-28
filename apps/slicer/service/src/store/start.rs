@@ -7,7 +7,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous},
 };
 
-use super::{JOBS, PLATES, PREFERENCES, Store};
+use super::{HISTORY, JOBS, PLATES, PREFERENCES, Store};
 
 // As with the other owners, bound contention and fail closed instead of switching stores.
 const WAIT: Duration = Duration::from_secs(5);
@@ -23,10 +23,12 @@ pub enum StartError {
     NotDedicated,
     #[error("invalid Slicer database configuration")]
     Configuration,
+    #[error("could not verify Slicer history or private temporary storage")]
+    Temporary,
 }
 
 fn dedicated(tables: Vec<(String,)>) -> Result<(), StartError> {
-    let expected = ["_sqlx_migrations", JOBS, PLATES, PREFERENCES];
+    let expected = ["_sqlx_migrations", HISTORY, JOBS, PLATES, PREFERENCES];
     if tables.is_empty()
         || (tables.len() == expected.len()
             && tables

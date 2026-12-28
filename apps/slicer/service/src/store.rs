@@ -2,16 +2,19 @@
 //! orders already-dispatched commits against the next read after cancellation.
 
 use chrono::{DateTime, Utc};
-use prism3d_contracts::slicer_v2::{Failure, Output, PlateId, Read, Stream};
+use prism3d_contracts::slicer_v2::PlateId;
+use prism3d_contracts::storage::objects_v1::ObjectId;
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
+use uuid::Uuid;
 
 use crate::{
-    Download, Error,
-    model::{Checksum, JobId, PlateStatus, Printer, Record, Server, Source, Upload},
+    Error,
+    model::{JobId, Printer, Record, Server, Source},
     ports::Owner,
 };
 
 const JOBS: &str = "slice_jobs";
+const HISTORY: &str = "slice_history";
 const PLATES: &str = "slice_plates";
 const PREFERENCES: &str = "slice_preferences";
 
@@ -57,60 +60,11 @@ macro_rules! execute {
 }
 
 mod capacity;
+mod history;
 mod start;
 pub use start::StartError;
 
-/// Only the job store can construct an input after checking its identity.
-pub struct VerifiedInput(std::io::Cursor<Vec<u8>>);
-
-impl Stream for VerifiedInput {
-    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Read<'a> {
-        Box::pin(
-            async move { std::io::Read::read(&mut self.0, buffer).or(Err(Failure::InvalidInput)) },
-        )
-    }
-}
-
 impl Store {
-    pub async fn input(&self, id: JobId, plate: &PlateStatus) -> Result<VerifiedInput, Failure> {
-        let bytes = self
-            .bytes(id, plate.id, "input")
-            .await
-            .or(Err(Failure::InvalidInput))?;
-        if u64::try_from(bytes.len()) != Ok(plate.input_bytes)
-            || Checksum::of(&bytes) != plate.checksum
-        {
-            return Err(Failure::InvalidInput);
-        }
-        Ok(VerifiedInput(std::io::Cursor::new(bytes)))
-    }
-
-    pub async fn receive(mut output: Output) -> Result<Download, Failure> {
-        let size = usize::try_from(output.size).or(Err(Failure::Limit))?;
-        if size > crate::model::OUTPUT_BYTES {
-            return Err(Failure::Limit);
-        }
-        let mut bytes = Vec::with_capacity(size);
-        let mut block = vec![0; 64 * 1024];
-        loop {
-            let n = output.stream.read(&mut block).await?;
-            if n == 0 {
-                break;
-            }
-            if n > size - bytes.len() {
-                return Err(Failure::InvalidOutput);
-            }
-            bytes.extend_from_slice(block.get(..n).ok_or(Failure::InvalidOutput)?);
-        }
-        if bytes.len() != size || bytes.is_empty() {
-            return Err(Failure::InvalidOutput);
-        }
-        Ok(Download {
-            summary: output.summary,
-            bytes,
-        })
-    }
-
     pub async fn find(&self, id: JobId) -> Result<Option<Record>, Error> {
         let query = Query::select()
             .column("document")
@@ -155,7 +109,11 @@ impl Store {
         Ok(())
     }
 
-    pub async fn insert(&self, record: &Record, uploads: Vec<Upload>) -> Result<(), Error> {
+    pub async fn insert(
+        &self,
+        record: &Record,
+        uploads: Vec<crate::files::Staged>,
+    ) -> Result<(), Error> {
         let job = &record.job;
         let id = job.request.id.0;
         let document = serde_json::to_string(record)?;
@@ -177,9 +135,15 @@ impl Store {
             ])
             .take();
         let mut inputs = Query::insert();
-        inputs.into_table(PLATES).columns(["job", "plate", "input"]);
+        inputs
+            .into_table(PLATES)
+            .columns(["job", "plate", "input_id"]);
         for upload in uploads {
-            inputs.values_panic([id.into(), upload.plate.0.into(), upload.bytes.into()]);
+            inputs.values_panic([
+                id.into(),
+                upload.plate.id.0.into(),
+                Uuid::from(upload.file.publish().object).into(),
+            ]);
         }
         backend!(self, |db, builder| {
             let mut tx = db.begin().await?;
@@ -193,7 +157,7 @@ impl Store {
     pub async fn update(
         &self,
         record: &Record,
-        output: Option<(PlateId, Vec<u8>)>,
+        output: Option<(PlateId, ObjectId)>,
     ) -> Result<(), Error> {
         let job = &record.job;
         let id = job.request.id.0;
@@ -208,13 +172,13 @@ impl Store {
             if execute!(&mut *tx, builder, update) != 1 {
                 return Err(Error::Missing);
             }
-            if let Some((plate, bytes)) = output {
+            if let Some((plate, object)) = output {
                 let write = Query::update()
                     .table(PLATES)
-                    .value("output", bytes)
+                    .value("output_id", Uuid::from(object))
                     .and_where(Expr::col("job").eq(id))
                     .and_where(Expr::col("plate").eq(plate.0))
-                    .and_where(Expr::col("output").is_null())
+                    .and_where(Expr::col("output_id").is_null())
                     .take();
                 if execute!(&mut *tx, builder, write) != 1 {
                     return Err(Error::Conflict);
@@ -234,22 +198,22 @@ impl Store {
         Ok(())
     }
 
-    pub async fn bytes(
+    pub async fn object(
         &self,
         job: JobId,
         plate: PlateId,
         column: &'static str,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<ObjectId, Error> {
         let query = Query::select()
             .column(column)
             .from(PLATES)
             .and_where(Expr::col("job").eq(job.0))
             .and_where(Expr::col("plate").eq(plate.0))
             .take();
-        let (bytes,): (Vec<u8>,) = backend!(self, |db, builder| {
+        let (object,): (Uuid,) = backend!(self, |db, builder| {
             fetch!(db, builder, query, fetch_one)
         });
-        Ok(bytes)
+        Ok(object.into())
     }
 
     pub async fn preferred(&self, printer: &Printer) -> Result<Server, Error> {

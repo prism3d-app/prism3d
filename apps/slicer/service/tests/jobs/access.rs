@@ -30,7 +30,12 @@ async fn an_accepted_slice_finishes_privately_after_sign_out_but_cannot_be_read_
         f.host.version.store(4, SeqCst);
         assert_eq!(f.job().await.phase(), Phase::Sliced);
         assert_eq!(
-            f.jobs.download(&f.user, JOB, FIRST).await.unwrap().bytes,
+            f.jobs
+                .download(&f.user, JOB, FIRST)
+                .await
+                .unwrap()
+                .content()
+                .await,
             vec![4, 42]
         );
     }
@@ -225,7 +230,12 @@ async fn a_stuck_tool_times_out_and_does_not_hold_the_next_plate() {
     f.tool.mode.store(0, SeqCst);
     f.worker.step().await.unwrap();
     assert_eq!(
-        f.jobs.download(&f.user, JOB, SECOND).await.unwrap().bytes,
+        f.jobs
+            .download(&f.user, JOB, SECOND)
+            .await
+            .unwrap()
+            .content()
+            .await,
         vec![5, 42]
     );
 }
@@ -245,6 +255,7 @@ async fn refuse_foreign_stores_and_damaged_results() {
         Database::Sqlite(path.path()),
         f.host.clone(),
         Engines::new(),
+        f.db.temporary().await,
     )
     .await;
     assert!(matches!(foreign, Err(StartError::NotDedicated)));
@@ -252,29 +263,44 @@ async fn refuse_foreign_stores_and_damaged_results() {
         Database::Postgres("postgres://example"),
         f.host,
         Engines::new(),
+        f.db.temporary().await,
     )
     .await;
     assert!(matches!(invalid, Err(StartError::Configuration)));
     let mut f = Fixture::new(true).await;
     f.submit(&[FIRST, SECOND]).await;
     f.worker.step().await.unwrap();
-    let Db::Postgres(pg) = &f.db else {
+    let Db::Postgres(pg, _) = &f.db else {
         unreachable!()
     };
-    sqlx::query("UPDATE slice_plates SET output=input")
-        .execute(&pg.pool)
+    let output: Uuid = sqlx::query_scalar("SELECT output_id FROM slice_plates WHERE plate=$1")
+        .bind(FIRST.0)
+        .fetch_one(&pg.pool)
         .await
         .unwrap();
+    std::fs::write(
+        f.db.root()
+            .join("temporary")
+            .join(format!(".temporary-{output}")),
+        [7_u8, 42],
+    )
+    .unwrap();
     assert!(matches!(
         f.jobs.download(&f.user, JOB, FIRST).await,
         Err(Error::Integrity)
     ));
-    sqlx::query("UPDATE slice_plates SET input=$1 WHERE plate=$2")
-        .bind(vec![7_u8])
+    let input: Uuid = sqlx::query_scalar("SELECT input_id FROM slice_plates WHERE plate=$1")
         .bind(SECOND.0)
-        .execute(&pg.pool)
+        .fetch_one(&pg.pool)
         .await
         .unwrap();
+    std::fs::write(
+        f.db.root()
+            .join("temporary")
+            .join(format!(".temporary-{input}")),
+        [7_u8],
+    )
+    .unwrap();
     f.worker.step().await.unwrap();
     assert_eq!(
         f.job().await.plates[1].state,

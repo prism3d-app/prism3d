@@ -1,5 +1,6 @@
 //! Private server slicing. Workspace supplies request access, Library and installed tools.
 
+mod files;
 mod http;
 mod lookup;
 pub mod model;
@@ -13,21 +14,22 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use prism3d_contracts::{
     host::identity_v1::Caller,
-    slicer_v2::{Availability, Engine, PlateId, Settings, Summary, Unavailable},
+    slicer_v2::{Availability, Engine, PlateId, Settings, Unavailable},
+    storage::temporary_v1::Files,
 };
 use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
 
+pub use files::{Download, Temporary, VerifiedInput};
 pub use http::routes;
 pub use lookup::{Lookup, OpenPlate};
 use model::{
-    Attempt, Change, Checksum, Job, JobId, PlateStatus, Printer, Record, Request, RevisionId,
-    Server, Source, State, Upload,
+    Attempt, Change, Job, JobId, PlateStatus, Printer, Record, Request, RevisionId, Server, Source,
+    State,
 };
 use ports::{Access, Hold, Save, Scope};
 pub use store::StartError;
 use store::Store;
-pub use store::VerifiedInput;
 pub use worker::Worker;
 
 /// Domain failures. Never expose SQL, process logs or file contents via HTTP.
@@ -70,16 +72,11 @@ pub enum Database<'a> {
 /// Release-supplied, compile-time adapters. An absent engine is not simulated.
 pub type Engines = HashMap<Server, Arc<dyn Engine<VerifiedInput>>>;
 
-/// A checked result, distinct from an engine's untrusted output stream.
-pub struct Download {
-    pub summary: Summary,
-    pub bytes: Vec<u8>,
-}
-
 /// Private job API. The gate serializes short read-modify-write operations;
 /// it is never held while slicing, waiting for permission or saving to Projects.
 pub struct Jobs {
     store: Store,
+    files: Arc<dyn Files>,
     access: Arc<dyn Access>,
     engines: Engines,
     gate: Mutex<()>,
@@ -96,13 +93,16 @@ impl Jobs {
         database: Database<'_>,
         access: Arc<dyn Access>,
         engines: Engines,
+        temporary: Temporary,
     ) -> Result<(Arc<Self>, Worker), StartError> {
         let store = match database {
             Database::Sqlite(path) => Store::sqlite(path).await?,
             Database::Postgres(url) => Store::postgres(url).await?,
         };
+        let files = store.mount(temporary, access.now()).await?;
         let jobs = Arc::new(Self {
             store,
+            files,
             access,
             engines,
             gate: Mutex::new(()),
@@ -203,21 +203,35 @@ impl Jobs {
         Ok(version)
     }
 
-    /// Accept the entire snapshot atomically. An identical submission after a
-    /// lost response resolves the existing attempt, even if defaults changed.
-    /// # Errors
-    /// Refuses changed intent, a full queue or an unsupported engine.
-    pub async fn submit(
+    async fn preflight(
+        &self,
+        caller: &Caller,
+        request: &Request,
+        plates: &[PlateStatus],
+    ) -> Result<(), Error> {
+        model::validate(plates)?;
+        let _hold = self.admit(caller, request).await?;
+        if self.store.find(request.id).await?.is_some() {
+            // Still verify every uploaded byte. A lost reply may refer to
+            // a previously installed version or a different current default.
+            return Ok(());
+        }
+        let server = self.select(request).await?;
+        self.build(request, server, plates)?;
+        Ok(())
+    }
+
+    async fn accept(
         &self,
         caller: &Caller,
         request: Request,
-        uploads: Vec<Upload>,
+        uploads: Vec<files::Staged>,
     ) -> Result<Job, Error> {
-        let plates = model::describe(&request, &uploads)?;
+        let plates: Vec<_> = uploads.iter().map(|u| u.plate.clone()).collect();
         let hold = self.admit(caller, &request).await?;
         let _gate = self.gate.lock().await;
         let now = self.access.now();
-        self.store.expire(now).await?;
+        self.expire(now).await?;
         if let Some(old) = self.store.find(request.id).await? {
             let same = old.owner == hold.owner
                 && old.job.request == request
@@ -339,13 +353,17 @@ impl Jobs {
         let State::Sliced(file) = &record.job.plate(plate)?.state else {
             return Err(Error::Missing);
         };
-        let bytes = self.store.bytes(id, plate, "output").await?;
-        if file.checksum != Checksum::of(&bytes) {
-            return Err(Error::Integrity);
-        }
+        let object = self.store.object(id, plate, "output_id").await?;
+        drop(_gate);
+        let stream = self
+            .files
+            .open(files::reference(object, file.size, file.checksum))
+            .await?;
         let output = Download {
             summary: file.summary.clone(),
-            bytes,
+            checksum: file.checksum,
+            size: file.size,
+            stream,
         };
         Ok((hold, record.job, output))
     }
@@ -373,8 +391,6 @@ impl Jobs {
         save: Save,
     ) -> Result<RevisionId, Error> {
         let (hold, job, output) = self.output(caller, id, plate).await?;
-        self.access
-            .save(&hold, &job, plate, output.bytes, save)
-            .await
+        self.access.save(&hold, &job, plate, output, save).await
     }
 }

@@ -73,7 +73,7 @@ pub trait Access: Send + Sync {
         hold: &'a Hold,
         job: &'a Job,
         plate: PlateId,
-        bytes: Vec<u8>,
+        bytes: crate::Download,
         intent: Save,
     ) -> Operation<'a, RevisionId>;
 }

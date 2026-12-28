@@ -7,6 +7,8 @@ mod common;
 mod publication;
 #[path = "writes/s3.rs"]
 mod s3;
+#[path = "writes/temporary.rs"]
+mod temporary;
 
 use std::fs;
 use std::path::{Path, PathBuf};
