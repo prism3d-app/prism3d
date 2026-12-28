@@ -36,7 +36,7 @@ pub use capture::{DetectorCapture, DetectorWindow};
 pub use channels::PlaceChannels;
 pub use devices::{PlaceDevices, PlaceReading};
 pub use display::capture_names;
-pub use monitor::{DrainError, PlaceMonitor};
+pub use monitor::{DrainError, PlaceMonitor, ReviewedGap};
 pub use mount::MonitorAdmission;
 pub use projection::Sensors;
 pub use publication::PublisherBindings;

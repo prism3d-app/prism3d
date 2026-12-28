@@ -15,8 +15,8 @@ use prism3d_contracts::{
     host::devices_v1::{DeviceError, Provider, Sample},
     observations::{
         dryer_inputs_v1::{
-            DryerInput, DryerInputProducer, DryerInputScope, DryerInputWriteAccess,
-            DryerInputWriter, DryerWriteError, bind_dryer_writer,
+            DryerInput, DryerInputProducer, DryerInputWriteAccess, DryerInputWriter,
+            DryerWriteError, bind_dryer_writer,
         },
         measurements_v1::PlaceId,
     },
@@ -48,8 +48,8 @@ pub enum DryerError {
     UnscopedOutage,
 }
 
-/// A refusal retries on the next poll. A gap stops the publisher until
-/// the release reconciles coverage; live state and graphs remain independent.
+/// A refusal retries on the next poll. A gap stops paired publication
+/// until reconciliation. Independent temperature writes may still settle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DryerStatus {
     Idle,
@@ -82,6 +82,8 @@ impl PowerRefresh {
                 writer: Box::new(writer(access)),
             }),
             temperature: None,
+            pair_gap: None,
+            blocked_pairs: Vec::new(),
             backlog: VecDeque::new(),
             last: HashMap::new(),
             status: DryerStatus::Idle,
@@ -92,16 +94,21 @@ impl PowerRefresh {
     /// Check after shutdown, including for failures before any input was captured.
     #[must_use]
     pub fn dryer_status(&self) -> Option<DryerStatus> {
-        self.dryers.as_ref().map(|d| d.status)
+        self.dryers
+            .as_ref()
+            .map(|d| d.pair_gap.map_or(d.status, DryerStatus::Gap))
     }
 
     /// Inspect unpublished evidence in delivery order after shutdown.
     pub fn unresolved_dryers(&self) -> impl Iterator<Item = DryerInput> + '_ {
-        self.dryers
-            .iter()
-            .flat_map(|d| &d.backlog)
-            .flat_map(|batch| &batch.pairs)
-            .map(|pair| pair.input)
+        self.dryers.iter().flat_map(|d| {
+            d.blocked_pairs.iter().copied().chain(
+                d.backlog
+                    .iter()
+                    .flat_map(|batch| &batch.pairs)
+                    .map(|pair| pair.input),
+            )
+        })
     }
 }
 
@@ -118,28 +125,11 @@ struct Queued {
     pairs: VecDeque<Projection>,
 }
 
-impl Batch {
-    fn verify_coverage(
-        &self,
-        scope: DryerInputScope,
-        previous: Option<&Projection>,
-    ) -> Result<(), DryerError> {
-        if self.outages_lost
-            || self.prior_outages.iter().any(|outage| {
-                outage.target().endpoint.series() == Some(scope.binding().power().series)
-                    && scope.contains(outage.observed_at())
-                    && previous.is_none_or(|p| p.input.id() != uuid::Uuid::from(outage.id()).into())
-            })
-        {
-            return Err(DryerError::UnscopedOutage);
-        }
-        Ok(())
-    }
-}
-
 pub(super) struct Dryers {
     publisher: Arc<Publisher>,
     temperature: Option<Temperatures>,
+    pair_gap: Option<DryerError>,
+    blocked_pairs: Vec<DryerInput>,
     backlog: VecDeque<Queued>,
     last: HashMap<PlaceId, Projection>,
     status: DryerStatus,
@@ -152,9 +142,31 @@ impl Dryers {
             return;
         }
         self.status = DryerStatus::Gap(error);
-        if let Some(temperature) = &self.temperature {
+        if self.pair_gap.is_none()
+            && let Some(temperature) = &self.temperature
+        {
             temperature.callback.gap(error);
         }
+    }
+
+    fn stop_pairs(&mut self, error: DryerError) {
+        let Some(temperature) = &self.temperature else {
+            return self.gap(error);
+        };
+        if self.pair_gap.is_none() {
+            self.pair_gap = Some(error);
+            temperature.callback.gap(error);
+        }
+    }
+
+    // Do not move an in-flight head until its receipt has been accounted
+    // for. Once stopped there can be no new pairs, only temperature work.
+    fn set_aside_pairs(&mut self) {
+        self.backlog.retain_mut(|batch| {
+            self.blocked_pairs
+                .extend(batch.pairs.drain(..).map(|p| p.input));
+            !batch.temperatures.is_empty()
+        });
     }
 
     pub(super) async fn before(&mut self) -> Option<SensorBindingSnapshot> {
@@ -192,7 +204,10 @@ impl Dryers {
             Some(temperature) => temperature.capture(&before, poll)?,
             None => VecDeque::new(),
         };
-        let pairs = self.pairs(&before, poll)?;
+        let pairs = self.pairs(&before, poll).unwrap_or_else(|error| {
+            self.stop_pairs(error);
+            VecDeque::new()
+        });
         if temperatures.is_empty() && pairs.is_empty() {
             return Ok(());
         }
@@ -212,7 +227,7 @@ impl Dryers {
         before: &SensorBindingSnapshot,
         poll: Result<Option<&Batch>, DeviceError>,
     ) -> Result<VecDeque<Projection>, DryerError> {
-        if before.dryers().is_empty() {
+        if self.pair_gap.is_some() || before.dryers().is_empty() {
             self.last.clear();
             return Ok(VecDeque::new());
         }
@@ -245,6 +260,9 @@ impl Dryers {
     pub(super) fn dispatch(&mut self, source: &Source, tasks: &mut Writes) {
         if matches!(self.status, DryerStatus::Pending | DryerStatus::Gap(_)) {
             return;
+        }
+        if self.pair_gap.is_some() {
+            self.set_aside_pairs();
         }
         let Some(head) = self.backlog.front() else {
             return;
@@ -314,9 +332,22 @@ impl Dryers {
                     | DryerError::Temperature(SensorBindingError::Unavailable)
                     | DryerError::Writer(DryerWriteError::Unavailable)),
                 ) => self.status = DryerStatus::Refused(error),
+                Err(error)
+                    if self
+                        .backlog
+                        .front()
+                        .is_some_and(|b| b.temperatures.is_empty()) =>
+                {
+                    self.status = DryerStatus::Idle;
+                    self.stop_pairs(error);
+                }
                 Err(error) => self.gap(error),
             }
         }
+    }
+
+    pub(super) fn ready(&self) -> bool {
+        self.status == DryerStatus::Idle
     }
 
     pub(super) fn interrupted(&mut self) {

@@ -362,6 +362,10 @@ impl Rig {
 
     async fn configure_as(&self, admin: &reqwest::Client) {
         expect(admin.put(&self.server.url).json(&config()), 204).await;
+        self.backdate_setup().await;
+    }
+
+    async fn backdate_setup(&self) {
         // Move the setup, not the readings, before the deterministic trace.
         owner_sql!(
             &self.db.pool,

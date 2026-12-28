@@ -25,6 +25,7 @@ struct Journal {
     receipts: Mutex<Vec<Receipt>>,
     pause: races::Pause,
     refuse: Mutex<bool>,
+    conflict: Mutex<bool>,
     lose: Mutex<bool>,
     interrupt: Mutex<bool>,
 }
@@ -46,6 +47,9 @@ impl<W: DryerInputWriter> DryerInputWriter for Writer<W> {
             self.journal.pause.after_snapshot().await;
             if *self.journal.refuse.lock().unwrap() {
                 return Err(DryerWriteError::Unavailable);
+            }
+            if *self.journal.conflict.lock().unwrap() {
+                return Err(DryerWriteError::Conflict);
             }
             let receipt = self.owner.submit(grant, hold, input).await;
             self.journal.receipts.lock().unwrap().push(receipt);

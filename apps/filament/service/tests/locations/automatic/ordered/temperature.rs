@@ -88,7 +88,7 @@ impl Rig {
         serde_json::from_value(answer["id"].clone()).unwrap()
     }
 
-    async fn manual_plan(&self, second: i64) -> Uuid {
+    pub(super) async fn manual_plan(&self, second: i64) -> Uuid {
         let session = self.start_plan(None).await;
         // Shift the database-created timer and participant into the trace.
         owner_sql!(
@@ -108,7 +108,7 @@ impl Rig {
         session
     }
 
-    async fn only_plan(&self, session: Uuid, status: &str, peak: Option<f64>) -> Value {
+    pub(super) async fn only_plan(&self, session: Uuid, status: &str, peak: Option<f64>) -> Value {
         let sessions = self.sessions().await;
         assert_eq!(sessions.as_array().unwrap().len(), 1);
         let plan = &sessions[0];
@@ -120,7 +120,7 @@ impl Rig {
         plan.clone()
     }
 
-    async fn finish_plan(&self, active: &Value, end: DateTime<Utc>) {
+    pub(super) async fn finish_plan(&self, active: &Value, end: DateTime<Utc>) {
         let url = self.path(&format!(
             "assisted-drying/DRY/{}/finish",
             active["id"].as_str().unwrap()
@@ -132,7 +132,7 @@ impl Rig {
         assert_eq!(stale["code"], "dryer_session_changed");
     }
 
-    async fn witnesses(&self) -> Vec<(Uuid, Uuid, i64, i32, f64)> {
+    pub(super) async fn witnesses(&self) -> Vec<(Uuid, Uuid, i64, i32, f64)> {
         owner_sql!(
             &self.db.pool,
             sqlx::query_as(

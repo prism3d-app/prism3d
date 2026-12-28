@@ -42,6 +42,25 @@ impl PublisherBindings {
         }
     }
 
+    // The policy-filtered snapshot omits interrupted detectors even before
+    // the worker has recorded their review. Check the saved settings instead.
+    pub(super) async fn awaiting_review(&self, source: SensorSource) -> sqlx::Result<bool> {
+        let mut db = self.pool.read().await?;
+        for row in read(&mut db, Selection::Source(source)).await? {
+            if row.enabled_at.is_some()
+                && row
+                    .saved
+                    .assignment()?
+                    .endpoint
+                    .series()
+                    .is_some_and(|s| s.capability == Capability::Power)
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn snapshot(
         &self,
         db: &mut Transaction<'_>,

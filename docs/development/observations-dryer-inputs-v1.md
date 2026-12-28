@@ -123,9 +123,13 @@ if the release cannot reconstruct it after a restart.
 
 The first check excludes disabled scopes from the queue. The second check
 holds the policy and inventory guards through the Observations commit.
-Replay checks even silent streams. Insufficient detail or an interrupted
-window requires review, not a zero, synthetic outage or backfill. The
-publisher reports a permanent gap to the release's interruption callback.
+If capture is disabled during provider I/O, that second snapshot omits
+the pair. The publisher can remain `Idle`: this is not `DryerStatus::Gap`
+and does not invoke the interruption callback. Never rely on publisher
+status to detect capture loss. The worker checks policy on replay even
+during silence and records `input_review` for an interrupted or insufficient
+window, not a zero, synthetic outage or backfill. A permanent publisher
+failure separately invokes the release's interruption callback.
 Both policy callbacks must be nonblocking. The fixtures exercise these
 obligations; installing a durable policy adapter is not part of this mount.
 
@@ -161,17 +165,30 @@ admission. Never start a second monitor to collect the other meter.
   health. `Refused` retries the exact input at the next poll. Recovery stays
   behind a refused outage. A single FIFO retains up to 64 polls per source,
   including the in-flight head. It never coalesces detector transitions.
-  Overflow, unverifiable capture or a permanent refusal latches `Gap`:
-  stop, account for lost coverage and require review before resuming.
-  `Gap` is a publisher signal, not a durable reader policy or an outage.
-  Await `PlaceMonitor::retire` before replacing the owner. This drains
-  pending writes and closes the temperature slot. Resume a cancelled drain
-  on the same monitor. Inspect `unresolved()` and use `retry()` for transient
-  refusals. Pending evidence is not durable across process loss.
-  If a child writer stops unexpectedly, `ShutdownError::Publication` returns
-  the owner after draining its siblings. Reconcile the remaining ordered
-  prefix under the original registration; an interrupted write may have
-  committed. `ShutdownError::Monitor` does not prove a drain.
+  A permanent pair refusal or unverifiable pair provenance latches `Gap`.
+  Host sets the unresolved pairs aside for reconciliation and stops
+  collecting pairs. Valid temperature observations for assisted plans on
+  that source can still settle. A source or temperature failure that
+  prevents safe publication can stop both. `Gap` is not an outage reading
+  or a substitute for the worker's capture checks.
+
+Await `PlaceMonitor::retire` before replacement. Resume a cancelled drain
+on the same monitor. Pending evidence is not durable across process loss.
+
+- `Ok(())` confirms the writes settled and the temperature slot closed.
+- `DrainError::Unsettled`: inspect `unresolved()` and `retry()` the same
+  owner on a transient refusal. An interrupted write may have committed;
+  retry its original ID, not a new projection.
+- `DrainError::Gap`: `retry()` refuses. Inspect the stopped owner and
+  reconcile under exclusive release custody. Once the affected detectors
+  have entered review or been disabled, `retire_after_review()` closes the
+  temperature slot, transfers the outstanding evidence as `ReviewedGap`
+  and releases the registration. This never turns the old gap into a
+  clean drain. Account for the returned evidence under the original
+  assignments; do not replay it on a replacement.
+- `DrainError::Monitor`: the monitor drain or temperature settlement
+  could not be confirmed. Keep the registration fenced. Rebuilding it is
+  not proof of a drain.
 
 Run `cargo test --locked -p filament-service --test locations automatic::ordered`
 with `FILAMENT_TEST_ENGINE=sqlite` and `postgres`. The production publisher

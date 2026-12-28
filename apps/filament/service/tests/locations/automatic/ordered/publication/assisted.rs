@@ -216,8 +216,9 @@ async fn a_stalled_temperature_preserves_the_outage_and_recovery_without_blockin
 #[tokio::test]
 async fn interrupted_temperature_retries_before_power_and_never_replays_an_accepted_sibling() {
     let rig = Rig::new(false).await;
-    rig.bind(Capability::Temperature).await;
+    let sensor = rig.bind(Capability::Temperature).await;
     rig.enable().await;
+    let session = rig.manual_plan(-100).await;
     let recorder = Recorder::new(&rig);
     *recorder.fault.lock().unwrap() = Some(Fault::Interrupt);
     let pause = recorder.pause.arm();
@@ -237,7 +238,15 @@ async fn interrupted_temperature_retries_before_power_and_never_replays_an_accep
     };
     assert!(cause.is_panic());
     assert_eq!(owner.dryer_status(), TEMPERATURE_REFUSED);
-    assert_eq!(owner.unresolved_temperatures().count(), 1);
+    let sample = owner.unresolved_temperatures().next().unwrap();
+    let witness = (
+        sensor.revision.into(),
+        sample.id().into(),
+        rig.at(-80).timestamp(),
+        0,
+        20.,
+    );
+    assert_eq!(rig.witnesses().await, [witness]);
     assert!(journal.attempts.lock().unwrap().is_empty());
     *journal.lose.lock().unwrap() = true;
     let monitor = owner.start();
@@ -248,6 +257,8 @@ async fn interrupted_temperature_retries_before_power_and_never_replays_an_accep
     let monitor = owner.start();
     accepted(&mut monitor.reports()).await;
     monitor.shutdown().await.unwrap();
+    assert_eq!(rig.witnesses().await, [witness]);
+    rig.only_plan(session, "active", Some(20.)).await;
     let attempts = recorder.attempts.lock().unwrap();
     assert_eq!(attempts.len(), 2);
     assert_eq!(attempts[0], attempts[1]);

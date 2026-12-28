@@ -15,7 +15,7 @@ use prism3d_contracts::{
     },
     host::devices_v1::{DeviceError, Sample, SourceHold},
     observations::{
-        dryer_inputs_v1::{DryerInputWriteAccess, DryerInputWriter},
+        dryer_inputs_v1::{DryerInput, DryerInputWriteAccess, DryerInputWriter},
         measurements_v1::SourceId,
     },
 };
@@ -118,6 +118,18 @@ enum State {
     Closing,
     Failed,
     Retired,
+    Reconciled,
+}
+
+/// The stopped registration's evidence, not a successful delivery receipt.
+/// The release must account for it under the original assignments.
+#[must_use]
+pub struct ReviewedGap {
+    pub source: SensorSource,
+    pub cause: DryerError,
+    pub pairs: Vec<DryerInput>,
+    pub temperatures: Vec<Sample>,
+    pub history: Vec<Sample>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -187,6 +199,7 @@ impl PlaceMonitor {
         }
         match &self.state {
             State::Retired => return Ok(()),
+            State::Reconciled => return Err(DrainError::Gap),
             State::Stopped(owner) => {
                 settled(owner)?;
                 self.state = State::Closing;
@@ -194,6 +207,49 @@ impl PlaceMonitor {
             State::Closing => {}
             _ => return Err(DrainError::Monitor),
         }
+        self.close().await?;
+        self.state = State::Retired;
+        Ok(())
+    }
+
+    /// After `retire` reports a gap, inspect `unresolved()` and reconcile
+    /// under exclusive release custody. Only then transfer the remaining
+    /// evidence and permit a new registration. Never resume the old stream.
+    ///
+    /// # Errors
+    /// Requires a stopped owner and durable review or disablement of every
+    /// affected detector. A cancelled call retains the owner and reservation.
+    pub async fn retire_after_review(&mut self) -> Result<ReviewedGap, DrainError> {
+        let owner = self.unresolved().ok_or(DrainError::Monitor)?;
+        let Some(DryerStatus::Gap(cause)) = owner.dryer_status() else {
+            return Err(DrainError::Unsettled);
+        };
+        let source = self.publisher.source;
+        if self
+            .publisher
+            .bindings
+            .awaiting_review(source)
+            .await
+            .map_err(|error| {
+                tracing::warn!(%error, "cannot verify detector review");
+                DrainError::Unsettled
+            })?
+        {
+            return Err(DrainError::Gap);
+        }
+        let evidence = ReviewedGap {
+            source,
+            cause,
+            pairs: owner.unresolved_dryers().collect(),
+            temperatures: owner.unresolved_temperatures().collect(),
+            history: owner.unresolved().collect(),
+        };
+        self.close().await?;
+        self.state = State::Reconciled;
+        Ok(evidence)
+    }
+
+    async fn close(&mut self) -> Result<(), DrainError> {
         if let Err(error) = self.publisher.bindings.retire_assisted_temperature().await {
             tracing::warn!(%error, "could not confirm the temperature write");
             self.publisher.capture.interrupt(self.publisher.source);
@@ -205,7 +261,6 @@ impl PlaceMonitor {
             .lock()
             .expect("dryer publishers")
             .remove(&self.publisher.source.id);
-        self.state = State::Retired;
         Ok(())
     }
 }

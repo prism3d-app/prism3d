@@ -60,12 +60,16 @@ impl Rig {
     }
 
     pub(super) fn monitor(&self) -> PlaceMonitor {
+        self.try_monitor().unwrap()
+    }
+
+    fn try_monitor(&self) -> Result<PlaceMonitor, DeviceError> {
         self.server
             .sources
+            .clone()
             .monitor(self.refresh(), registration(), |access| {
                 self.observations.dryer_writer(access)
             })
-            .unwrap()
     }
 
     async fn tail(&self, scope: DryerInputScope) -> u64 {
@@ -97,8 +101,31 @@ async fn losing_the_poll_loop_never_confirms_a_drain() {
     );
     assert_eq!(monitor.retire().await, Err(DrainError::Monitor));
     assert_eq!(monitor.retire().await, Err(DrainError::Monitor));
+    assert_eq!(
+        monitor.retire_after_review().await.err(),
+        Some(DrainError::Monitor)
+    );
     assert!(!monitor.retry());
     rig.wait(0, true).await;
+    rig.peer.assert_no_commands();
+}
+
+#[tokio::test]
+async fn an_unreadable_inventory_cannot_confirm_review_or_release_the_source() {
+    let rig = Rig::new(false).await;
+    rig.enable().await;
+    rig.db.close().await;
+    let mut monitor = rig.monitor();
+    let mut reports = monitor.running().unwrap().reports();
+    let report = tokio::time::timeout(Duration::from_secs(10), reports.changed()).await;
+    report.unwrap().unwrap();
+    assert_eq!(monitor.retire().await, Err(DrainError::Gap));
+    assert_eq!(
+        monitor.retire_after_review().await.err(),
+        Some(DrainError::Unsettled)
+    );
+    assert!(monitor.unresolved().is_some());
+    assert_eq!(rig.try_monitor().err(), Some(DeviceError::Ambiguous));
     rig.peer.assert_no_commands();
 }
 
@@ -106,17 +133,9 @@ async fn losing_the_poll_loop_never_confirms_a_drain() {
 async fn a_source_cannot_be_replaced_until_its_publisher_has_drained() {
     let rig = Rig::new(false).await;
     let mut first = rig.monitor();
-    let start = || {
-        rig.server
-            .sources
-            .clone()
-            .monitor(rig.refresh(), registration(), |access| {
-                rig.observations.dryer_writer(access)
-            })
-    };
-    assert_eq!(start().err(), Some(DeviceError::Ambiguous));
+    assert_eq!(rig.try_monitor().err(), Some(DeviceError::Ambiguous));
     first.retire().await.unwrap();
-    let mut next = start().unwrap();
+    let mut next = rig.monitor();
     next.retire().await.unwrap();
     rig.peer.assert_no_commands();
 }
@@ -206,8 +225,14 @@ async fn a_publisher_gap_reaches_the_existing_review_surface_without_a_later_inp
     let mut monitor = rig.monitor();
     let mut reports = monitor.running().unwrap().reports();
     publication::accepted(&mut reports).await;
+    // Hold the worker before the gap so registration cannot be released
+    // merely because the capture policy has already excluded the detector.
+    let pause = rig.server.pause.arm();
     *rig.server.fault.lock().unwrap() = None;
-    rig.wait(1, false).await;
+    support::advance(Duration::from_secs(1)).await;
+    tokio::time::timeout(Duration::from_secs(10), pause.ready.notified())
+        .await
+        .unwrap();
     rig.peer.report(Point {
         at: rig.at(-60),
         watts: None,
@@ -233,11 +258,22 @@ async fn a_publisher_gap_reaches_the_existing_review_surface_without_a_later_inp
     .unwrap()
     .unwrap();
     drop(gap);
+    assert_eq!(monitor.retire().await, Err(DrainError::Gap));
+    assert_eq!(
+        monitor.retire_after_review().await.err(),
+        Some(DrainError::Gap)
+    );
+    assert_eq!(rig.try_monitor().err(), Some(DeviceError::Ambiguous));
+    pause.resume.notify_one();
     rig.wait(1, true).await;
     let result = expect(workshop_client("guest").get(&rig.server.url), 200).await;
     assert_eq!(result["input_review"], true);
     assert_eq!(monitor.retire().await, Err(DrainError::Gap));
     assert!(!monitor.retry());
+    let evidence = monitor.retire_after_review().await.unwrap();
+    assert!(evidence.pairs.is_empty());
+    let mut replacement = rig.monitor();
+    replacement.retire().await.unwrap();
     rig.peer.assert_no_commands();
 }
 
