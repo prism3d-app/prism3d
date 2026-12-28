@@ -4,8 +4,8 @@ use std::{collections::VecDeque, time::Duration};
 
 use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::automations_v1::{
-    ConditionResult, Decision, Error, Evaluation, Evidence, Fact, Metric, Problem, Resource, Rule,
-    Run, Skip, Status, Threshold, Trigger,
+    ConditionResult, Decision, Error, Evaluation, Evidence, Fact, Metric, Problem,
+    ReadingCondition, Resource, Rule, Run, Skip, Status, Threshold, Trigger,
 };
 use prism3d_contracts::host::automation_access_v1::Authority;
 use prism3d_contracts::observations::measurements_v1::{Observation, Quality, Reading};
@@ -52,23 +52,28 @@ pub(crate) fn validate(rule: Rule) -> Result<(), Error> {
     {
         return Err(Error::Invalid);
     }
-    if let Some(test) = rule.condition {
-        let valid_resource = match test.resource {
-            Resource::Printer(machine) => {
-                !machine.0.is_nil() && matches!(test.metric, Metric::Watts | Metric::KilowattHours)
-            }
-            Resource::Location(place) => !place.0.is_nil(),
-        };
-        if !valid_resource
-            || test.binding.0.is_nil()
-            || !test.above.is_finite()
-            || (test.metric == Metric::HumidityPercent && !(0.0..=100.0).contains(&test.above))
-            || matches!(rule.trigger, Trigger::Reading { binding, .. } if binding == test.binding)
-        {
-            return Err(Error::Invalid);
-        }
+    if let Some(test) = rule.condition
+        && (!compatible(test)
+            || matches!(rule.trigger, Trigger::Reading { binding, .. } if binding == test.binding))
+    {
+        return Err(Error::Invalid);
     }
     Ok(())
+}
+
+// Validate what is knowable without a live assignment, including on disable.
+// The owner additionally checks the place kind and exact capability on use.
+fn compatible(test: ReadingCondition) -> bool {
+    let resource = match test.resource {
+        Resource::Printer(machine) => {
+            !machine.0.is_nil() && matches!(test.metric, Metric::Watts | Metric::KilowattHours)
+        }
+        Resource::Location(place) => !place.0.is_nil(),
+    };
+    resource
+        && !test.binding.0.is_nil()
+        && test.above.is_finite()
+        && (test.metric != Metric::HumidityPercent || (0.0..=100.0).contains(&test.above))
 }
 
 fn compare(sample: Option<Observation>, time: DateTime<Utc>, above: f64) -> ConditionResult {

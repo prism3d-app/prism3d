@@ -67,6 +67,12 @@ impl BindingKey {
         Self::sensor(condition.resource, condition.binding, condition.metric)
     }
 
+    fn selected_by(self, hold: &RunHold) -> bool {
+        let rule = hold.status().rule;
+        Self::reading(rule.trigger) == Some(self)
+            || rule.condition.map(Self::condition) == Some(self)
+    }
+
     fn sensor(resource: Target, binding: Revision, metric: Metric) -> Self {
         Self {
             resource: match resource {
@@ -142,10 +148,7 @@ impl Bindings {
         let (registration, profile) = match caller {
             Caller::Interactive(admin) => (&admin.registration, admin.profile),
             Caller::Background(grant, hold) => {
-                let rule = hold.status().rule;
-                if BindingKey::reading(rule.trigger) != Some(key)
-                    && rule.condition.map(BindingKey::condition) != Some(key)
-                {
+                if !key.selected_by(hold) {
                     return Err(DeviceError::Forbidden);
                 }
                 (&grant.0, hold.profile())

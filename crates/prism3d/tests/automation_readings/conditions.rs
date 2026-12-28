@@ -141,6 +141,21 @@ async fn restart_uses_the_recorded_end_and_latest_event_time_not_arrival_or_work
     assert_eq!(w.sent(), [expected.fact]);
 }
 
+async fn publish_mixed_quality(site: &Site, producer: &ProducerGrant) {
+    for (second, value) in [(40, 50.), (102, 30.), (103, 29.), (101, 88.), (106, 31.)] {
+        site.publish(producer, sample(second, Some(value))).await;
+    }
+    let mut stale = sample(199, Some(85.));
+    stale.observed_at = at(200) - TimeDelta::nanoseconds(1);
+    site.publish(producer, stale).await;
+    let mut estimate = sample(104, Some(99.));
+    if let m::Reading::Available { quality, .. } = &mut estimate.reading {
+        *quality = m::Quality::Estimated;
+    }
+    site.publish(producer, estimate).await;
+    site.publish(producer, sample(105, None)).await;
+}
+
 #[tokio::test]
 async fn only_a_fresh_measured_value_strictly_above_the_threshold_can_pass() {
     use ConditionResult::{Estimated, Missing, NotAbove, Passed, Stale, Unavailable};
@@ -152,18 +167,7 @@ async fn only_a_fresh_measured_value_strictly_above_the_threshold_can_pass() {
         .await;
     let api = runtime.rules();
     api.save(&w.admin, RULE, None, gated()).await.unwrap();
-    for (second, value) in [(40, 50.), (102, 30.), (103, 29.), (101, 88.), (106, 31.)] {
-        site.publish(&producer, sample(second, Some(value))).await;
-    }
-    let mut stale = sample(199, Some(85.));
-    stale.observed_at = at(200) - TimeDelta::nanoseconds(1);
-    site.publish(&producer, stale).await;
-    let mut estimate = sample(104, Some(99.));
-    if let m::Reading::Available { quality, .. } = &mut estimate.reading {
-        *quality = m::Quality::Estimated;
-    }
-    site.publish(&producer, estimate).await;
-    site.publish(&producer, sample(105, None)).await;
+    publish_mixed_quality(&site, &producer).await;
     w.clock.store(950, Ordering::SeqCst);
     let unknown = Decision::Skip(Skip::Unknown);
     let below = Decision::Skip(Skip::ConditionFalse);
@@ -177,7 +181,7 @@ async fn only_a_fresh_measured_value_strictly_above_the_threshold_can_pass() {
         (
             260,
             Stale(Fact {
-                at: stale.observed_at,
+                at: at(200) - TimeDelta::nanoseconds(1),
                 ..evidence(199, Evidence::Measured(85.))
             }),
             unknown,
