@@ -36,6 +36,33 @@ bottom and top, islands of material with any holes, and the endpoints of any gap
   at the least XY point without repeating it at the end. Holes and islands are sorted
   by their vertices, not input face order.
 
+## Detecting overhang demand
+
+The bed-only regular-support work in [#1168](https://github.com/prism3d-app/prism3d/issues/1168)
+starts with `support_demand`. It compares the original section masks, not the
+wall interiors or completed toolpaths. The first (bed) layer does not request
+support. On each subsequent layer, subtract the area covered by the lower
+section after growing it by the configured `OverhangSlope`: 0–200 µm horizontally
+per 100 µm vertically, measured between the actual sampling midpoints. Round
+the final distance down to the micron grid; use a bevel at convex corners to
+avoid treating long mitres as supportable. Zero uses the lower mask directly.
+The result is a list of nonempty demands with one-based layer numbers.
+
+An overhang mask is a request, not proof of coverage or printability. This
+step does not exempt bridges, decide what the bed can reach, or lay any lines.
+The next step must reject blocked columns rather than place support on the
+model. It will use explicit XY and Z clearances and report the unreachable
+part on the layer where it was requested.
+
+Validate and yield on each layer, again between offset and subtraction, and
+at completion. Allow up to 10,000 layers, 65,536 points in a mask or overlay
+input, the section sweep's 262,144 potential edge pairs per operation, 32
+million points and edge pairs of accumulated work, and one million retained
+demand points. Bad input, exhausted limits and cancellation never return
+a partial list. The [support-demand tests](../../apps/slicer/engine/tests/support/mod.rs)
+check exact ledge and roof masks, unchanged straight layers, and bounded
+failure and retry.
+
 ## Sections to walls
 
 Pass the sections, `WallSettings` and a checkpoint to `walls`. The returned `WallPlan`

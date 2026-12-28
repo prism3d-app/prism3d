@@ -9,7 +9,8 @@ use i_overlay::i_float::int::point::IntPoint;
 use i_overlay::i_shape::int::shape::{IntShape, IntShapes};
 use i_overlay::mesh::int::style::{IntLineJoin, IntOutlineStyle};
 
-use crate::{Microns, Point, Region};
+use crate::cut::Segment;
+use crate::{Limit, Microns, Point, Region};
 
 pub(super) fn regions(shapes: IntShapes<i32>) -> Vec<Region> {
     let mut regions = Vec::with_capacity(shapes.len());
@@ -76,20 +77,47 @@ impl Region {
 
 pub(super) fn offset(input: &[Region], by: Microns) -> Vec<Region> {
     // Preserve square corners, but clip mitres sharper than 45 degrees.
-    offset_with_join(input, by, Angle::from_bits(1 << 29))
+    offset_with_join(input, by, IntLineJoin::Miter(Angle::from_bits(1 << 29)))
+}
+
+pub(super) fn bevel_offset(input: &[Region], by: Microns) -> Vec<Region> {
+    offset_with_join(input, by, IntLineJoin::Bevel)
 }
 
 // Opening a taper can produce a nearly zero-angle tip. End its parallel
 // passes one radius beyond that tip, not cot(22.5°) radii away, or every
 // pair of passes leaves a gap where the printable fill starts.
 pub(super) fn wall_offset(input: &[Region], by: Microns) -> Vec<Region> {
-    offset_with_join(input, by, Angle::from_bits(1 << 30))
+    offset_with_join(input, by, IntLineJoin::Miter(Angle::from_bits(1 << 30)))
 }
 
-fn offset_with_join(input: &[Region], by: Microns, angle: Angle) -> Vec<Region> {
+fn offset_with_join(input: &[Region], by: Microns, join: IntLineJoin) -> Vec<Region> {
     let shapes = input.iter().map(Region::shape).collect::<Vec<_>>();
-    let style = IntOutlineStyle::new(by.0).line_join(IntLineJoin::Miter(angle));
+    let style = IntOutlineStyle::new(by.0).line_join(join);
     regions(Overlay::new(0).outline(&shapes, &style))
+}
+
+// Before a boolean or offset, bound possible splits with padded source boxes.
+// Callers bound the point count and supply padding for their join style.
+pub(super) fn count_edge_pairs<'a>(
+    input: impl Iterator<Item = &'a Region>,
+    pad: Microns,
+) -> Result<usize, Limit> {
+    let edges = input
+        .flat_map(Region::rings)
+        .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
+        .map(|(a, b)| Segment {
+            from: Point {
+                x: Microns(a.x.0.min(b.x.0) - pad.0),
+                y: Microns(a.y.0.min(b.y.0) - pad.0),
+            },
+            to: Point {
+                x: Microns(a.x.0.max(b.x.0) + pad.0),
+                y: Microns(a.y.0.max(b.y.0) + pad.0),
+            },
+        })
+        .collect::<Vec<_>>();
+    crate::join::count_crossings(&edges)
 }
 
 pub(super) fn difference(input: &[Region], remove: &[Region]) -> Vec<Region> {
