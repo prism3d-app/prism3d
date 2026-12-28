@@ -13,8 +13,8 @@ use prism3d_contracts::{
     host::devices_v1::{DeviceError, Provider},
     observations::{
         dryer_inputs_v1::{
-            DryerInput, DryerInputProducer, DryerInputWriteAccess, DryerInputWriter,
-            DryerWriteError, bind_dryer_writer,
+            DryerInput, DryerInputProducer, DryerInputScope, DryerInputWriteAccess,
+            DryerInputWriter, DryerWriteError, bind_dryer_writer,
         },
         measurements_v1::PlaceId,
     },
@@ -37,6 +37,8 @@ pub enum DryerError {
     Writer(#[from] DryerWriteError),
     #[error("dryer publication backlog exhausted")]
     Full,
+    #[error("an outage occurred outside a paired refresh")]
+    UnscopedOutage,
 }
 
 /// A refusal retries on the next poll. A gap stops the publisher until
@@ -107,6 +109,25 @@ struct Queued {
     pairs: VecDeque<Projection>,
 }
 
+impl Batch {
+    fn verify_coverage(
+        &self,
+        scope: DryerInputScope,
+        previous: Option<&Projection>,
+    ) -> Result<(), DryerError> {
+        if self.outages_lost
+            || self.prior_outages.iter().any(|outage| {
+                outage.target().endpoint.series() == Some(scope.binding().power().series)
+                    && scope.contains(outage.observed_at())
+                    && previous.is_none_or(|p| p.input.id() != uuid::Uuid::from(outage.id()).into())
+            })
+        {
+            return Err(DryerError::UnscopedOutage);
+        }
+        Ok(())
+    }
+}
+
 pub(super) struct Dryers {
     publisher: Arc<Publisher>,
     backlog: VecDeque<Queued>,
@@ -156,6 +177,7 @@ impl Dryers {
         for &scope in before.dryers() {
             let place = scope.binding().place();
             let previous = self.last.get(&place).filter(|p| p.scope == scope);
+            batch.verify_coverage(scope, previous)?;
             let Some(pair) = Projection::capture(&batch.samples, batch.captured_at, scope)? else {
                 // A failed probe without a trustworthy outage has lost
                 // coverage. A successful energy-only poll has not.
@@ -232,6 +254,12 @@ impl Dryers {
                 ) => DryerStatus::Refused(error),
                 Err(error) => DryerStatus::Gap(error),
             };
+        }
+    }
+
+    pub(super) fn interrupted(&mut self) {
+        if self.status == DryerStatus::Pending {
+            self.finish(Err(DryerWriteError::Unavailable.into()));
         }
     }
 }

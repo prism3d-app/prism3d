@@ -22,6 +22,33 @@ use crate::{
 // Three missed 30-second refreshes, as for existing place sensors.
 const FRESH_FOR: TimeDelta = TimeDelta::seconds(90);
 
+/// Registry result and evidence copied under one source fence. Only
+/// `samples` were validated in the publisher's own request.
+pub struct DevicePoll {
+    pub catalog: Result<Catalog, DeviceError>,
+    pub captured_at: DateTime<Utc>,
+    pub samples: Vec<Sample>,
+    /// Discovery and control have no pre-I/O assignment snapshot.
+    pub prior_outages: Vec<Sample>,
+    pub outages_lost: bool,
+}
+
+impl DevicePoll {
+    pub(super) fn new(
+        catalog: Result<Catalog, DeviceError>,
+        captured_at: DateTime<Utc>,
+        samples: Vec<Sample>,
+    ) -> Self {
+        Self {
+            catalog,
+            captured_at,
+            samples,
+            prior_outages: Vec::new(),
+            outages_lost: false,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Live {
     version: Option<SourceVersion>,
@@ -30,9 +57,33 @@ pub(super) struct Live {
     retired_through: Option<DateTime<Utc>>,
     slots: HashMap<Channel, Current>,
     invalid: Option<DeviceError>,
+    deferred: Vec<Sample>,
+    overflow: bool,
 }
 
 impl Live {
+    pub(super) fn defer(&mut self, samples: Vec<Sample>) {
+        // Bound unpublished meter outages even if there is no publisher.
+        // Never displace an earlier outage or retain an available reading.
+        const LIMIT: usize = 1024;
+        for sample in samples.into_iter().filter(meter_outage) {
+            if self.deferred.len() == LIMIT {
+                self.overflow = true;
+                break;
+            }
+            self.deferred.push(sample);
+        }
+    }
+
+    pub(super) fn route(&mut self, poll: &mut DevicePoll, publishing: bool) {
+        if publishing {
+            poll.prior_outages = std::mem::take(&mut self.deferred);
+            poll.outages_lost = std::mem::take(&mut self.overflow);
+        } else {
+            self.defer(std::mem::take(&mut poll.samples));
+        }
+    }
+
     fn select(&mut self, version: SourceVersion, generation: SourceGeneration) {
         if self.version == Some(version) {
             return;
@@ -46,7 +97,12 @@ impl Live {
             }
             self.invalid = Some(DeviceError::Unavailable);
         } else {
-            *self = Self::default();
+            // A replacement does not erase unpublished history. Its original
+            // targets will still have to pass the publication fence.
+            self.slots.clear();
+            self.high_water = None;
+            self.retired_through = None;
+            self.invalid = None;
         }
         self.version = Some(version);
     }
@@ -143,6 +199,16 @@ impl Live {
             .latest()
             .filter(|sample| sample.target() == target)
     }
+}
+
+fn meter_outage(sample: &Sample) -> bool {
+    matches!(
+        sample.evidence(),
+        Evidence::Measurement {
+            unit: Unit::Watts | Unit::KilowattHours,
+            reading: Reading::Unavailable,
+        }
+    )
 }
 
 fn target(version: SourceVersion, generation: SourceGeneration, channel: Channel) -> Target {

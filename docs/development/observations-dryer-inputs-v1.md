@@ -118,10 +118,11 @@ admission. Never start a second monitor to collect the other meter.
   then intersects the original snapshot under Filament's lock. A closed
   scope cannot pass its projection to a new assignment. The monitor owns
   submissions until they finish even when the shutdown waiter goes away.
-  Release composition can use the same registration, pre-poll snapshot and
-  immutable batch for assisted temperature **before** paired dispatch.
-  Use a separate source hold and finish that local transaction before
-  acquiring the pair's binding hold; never nest inventory writers.
+  Assisted temperature needs a future release callback in `PowerRefresh::poll`:
+  the public registration does not expose the pre-poll snapshot or batch.
+  Pass the same registration, snapshot and immutable samples **before**
+  paired dispatch. Use a separate source hold and finish that local
+  transaction before acquiring the pair's hold; never nest inventory writers.
 - Inspect `Refresh::dryers` on the latest report separately from transport
   health. `Refused` retries the exact input at the next poll. Recovery stays
   behind a refused outage. A single FIFO retains up to 64 polls per source,
@@ -132,6 +133,10 @@ admission. Never start a second monitor to collect the other meter.
   After `shutdown` check both `dryer_status()` and `unresolved_dryers()`
   before retiring or replacing the owner. Restart the same owner for
   transient refusals. Pending evidence is not durable across process loss.
+  If a child writer stops unexpectedly, `ShutdownError::Publication` returns
+  the owner after draining its siblings. Reconcile the remaining ordered
+  prefix under the original registration; an interrupted write may have
+  committed. `ShutdownError::Monitor` does not prove a drain.
 
 Run `cargo test --locked -p filament-service --test locations automatic::ordered`
 with `FILAMENT_TEST_ENGINE=sqlite` and `postgres`. The production publisher

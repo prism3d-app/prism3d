@@ -253,6 +253,8 @@ impl PowerProvider for Direct {
                     Ok(Connection::Connected)
                 },
                 captured_at: frame.now(),
+                prior_outages: Vec::new(),
+                outages_lost: false,
                 samples: catalog()
                     .targets()
                     .filter_map(|target| frame.sample(target))

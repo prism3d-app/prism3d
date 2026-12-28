@@ -43,15 +43,7 @@ const SOURCE_WAIT: Duration = Duration::from_secs(5);
 const CONTROL_WAIT: Duration = Duration::from_secs(10);
 type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 
-/// Registry result and live evidence copied under the same source fence.
-/// A failed transport can still produce outage observations for known slots.
-pub struct DevicePoll {
-    pub catalog: Result<Catalog, DeviceError>,
-    /// Provider clock at validation, not a new observation timestamp.
-    pub captured_at: DateTime<Utc>,
-    /// Only reports validated in this poll, never retained live slots.
-    pub samples: Vec<Sample>,
-}
+pub use readings::DevicePoll;
 
 /// Share one instance per Host source between all registered device ports.
 /// Host owns the namespace generation across reconnects and token rotation.
@@ -126,7 +118,10 @@ impl HomeAssistantDevices {
     /// Returns a source, registry or transport failure; on a failed poll the
     /// live slots for that version record the outage.
     pub async fn refresh(&self) -> Result<Option<Catalog>, DeviceError> {
-        self.poll().await?.map(|poll| poll.catalog).transpose()
+        self.probe(false)
+            .await?
+            .map(|poll| poll.catalog)
+            .transpose()
     }
 
     /// One correlated snapshot for the trusted Host publisher. Never look
@@ -135,6 +130,10 @@ impl HomeAssistantDevices {
     /// # Errors
     /// Refuses an unverifiable source fence. Inspect `catalog` for probe errors.
     pub async fn poll(&self) -> Result<Option<DevicePoll>, DeviceError> {
+        self.probe(true).await
+    }
+
+    async fn probe(&self, publishing: bool) -> Result<Option<DevicePoll>, DeviceError> {
         let Some((_probe, saved)) = self.begin_probe().await? else {
             return Ok(None);
         };
@@ -149,11 +148,9 @@ impl HomeAssistantDevices {
             now,
             &mut samples,
         );
-        Ok(Some(DevicePoll {
-            catalog,
-            captured_at: now,
-            samples,
-        }))
+        let mut poll = DevicePoll::new(catalog, now, samples);
+        fence.live.route(&mut poll, publishing);
+        Ok(Some(poll))
     }
 
     async fn acquire(&self, endpoint: Endpoint) -> Result<Box<dyn SourceHold>, DeviceError> {
@@ -276,7 +273,8 @@ impl Held {
             .and_then(|result| result.map_err(provider))
             .inspect_err(|&error| {
                 let now = self.now();
-                self.fence.live.failed(error, now);
+                let outages = self.fence.live.failed(error, now);
+                self.fence.live.defer(outages);
             })
     }
 

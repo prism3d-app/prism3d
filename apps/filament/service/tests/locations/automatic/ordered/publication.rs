@@ -13,6 +13,7 @@ use prism3d_host::power::{Connection, DryerError, DryerStatus, PowerRefresh, Ref
 use tokio::{sync::watch, time::timeout};
 
 mod fences;
+mod interruptions;
 
 type Reports = watch::Receiver<Option<Refresh>>;
 type Receipt = Result<DryerWriteOutcome, DryerWriteError>;
@@ -24,6 +25,7 @@ struct Journal {
     pause: races::Pause,
     refuse: Mutex<bool>,
     lose: Mutex<bool>,
+    interrupt: Mutex<bool>,
 }
 
 struct Writer<W> {
@@ -46,6 +48,9 @@ impl<W: DryerInputWriter> DryerInputWriter for Writer<W> {
             }
             let receipt = self.owner.submit(grant, hold, input).await;
             self.journal.receipts.lock().unwrap().push(receipt);
+            if std::mem::take(&mut *self.journal.interrupt.lock().unwrap()) {
+                panic!("fixture interrupted a paired writer after acceptance");
+            }
             if std::mem::take(&mut *self.journal.lose.lock().unwrap()) {
                 return Err(DryerWriteError::Unavailable);
             }
