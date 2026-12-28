@@ -209,6 +209,38 @@ fn hold_count(chain: &mut [Span], settings: WallSettings) {
     }
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn held_counts_redistribute_the_actual_width_and_change_at_the_limit() {
+        let settings = WallSettings::try_new(Microns(400), Microns(420), 2).unwrap();
+        let p = Point {
+            x: Microns(0),
+            y: Microns(0),
+        };
+        let mut spans = [1000, 1051, 1119, 1121, 1049, 1019, 679, 680].map(|t| {
+            let width = Microns(t);
+            Span {
+                from: p,
+                to: p,
+                width,
+                opposing: true,
+                count: settings.lines(width),
+            }
+        });
+        hold_count(&mut spans, settings);
+        assert_eq!(spans.map(|s| s.count), [2, 2, 2, 3, 3, 2, 1, 2]);
+        for s in spans {
+            let pack = Pack::new(s.width, s.count, settings);
+            let widths = (0..s.count).map(|i| pack.line(i).0.0);
+            assert!(widths.clone().all(|w| (340..=679).contains(&w)));
+            assert_eq!(widths.sum::<i32>(), s.width.0);
+        }
+    }
+}
+
 fn bends(chain: &mut [Span], settings: WallSettings) {
     let mut i = 0;
     while i < chain.len() {

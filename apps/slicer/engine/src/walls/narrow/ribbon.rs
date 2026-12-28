@@ -7,6 +7,13 @@ use super::{
 };
 use num_traits::ToPrimitive;
 
+// With rounded input a uniform strip can lose most of its last inset.
+// One constant-width ridge still allows paired passes around both ends.
+pub(super) fn straight(spans: &[super::axis::Span]) -> Option<(Microns, Option<Vec<Point>>)> {
+    let [span] = spans else { return None };
+    (span.count >= 2 && span.opposing).then(|| (span.width, Some(vec![span.from, span.to])))
+}
+
 pub(super) fn centre(feature: &Region, spine: &[Region]) -> Option<Vec<Point>> {
     let [ridge] = spine else {
         return None;

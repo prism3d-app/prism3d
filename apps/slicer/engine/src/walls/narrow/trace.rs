@@ -48,21 +48,15 @@ pub(super) fn network(
     out: &mut Vec<Candidate>,
 ) -> Result<(), WallError> {
     let spans = axis::spans(feature, wide, settings, budget)?;
-    // With rounded input a uniform strip can lose most of its last inset.
-    // One constant-width ridge still allows paired passes around both ends.
-    if let [span] = spans.as_slice()
-        && wide.is_empty()
-        && span.count >= 2
-        && span.opposing
-    {
-        let band = (span.width, Some(vec![span.from, span.to]));
-        if super::ribbon::passes(feature, band, island, settings, budget, out)? {
+    if wide.is_empty() {
+        if spans.is_empty() {
+            return fallback(feature, island, settings, budget, out);
+        }
+        if let Some(band) = super::ribbon::straight(&spans)
+            && super::ribbon::passes(feature, band, island, settings, budget, out)?
+        {
             return Ok(());
         }
-    }
-    if spans.is_empty() && wide.is_empty() {
-        fallback(feature, island, settings, budget, out)?;
-        return Ok(());
     }
     let first = out.len();
     walk(&spans, island, settings, out, feature, budget)?;
