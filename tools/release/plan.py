@@ -183,14 +183,21 @@ def approved(version: str, sha: str, *, announcing: bool = False) -> Plan:
     """Recompute before each mutation, including a delayed retry on a fresh runner."""
     tag = f"v{version}"
     review = annotation(tag)
+    if review.get("tag") != tag:
+        raise EvidenceError("The plan does not name the pushed tag")
+    return verify_review(review, sha, pushed=tag, announcing=announcing)
+
+
+def verify_review(review: dict[str, Any], sha: str, *, pushed: str | None = None, announcing: bool = False) -> Plan:
+    """Before tagging, no version is reserved. Only the publisher may exclude its own pushed tag."""
     try:
         request = Request(**review["request"])
     except (TypeError, KeyError) as error:
-        raise EvidenceError("Expected a reviewed release plan in the tag annotation") from error
+        raise EvidenceError("Expected a reviewed release plan with its original request") from error
     if request.channel != "alpha":
         raise EvidenceError("Only alpha publication is enabled")
-    result = candidate(request, sha, pushed=tag, announcing=announcing)
-    if encoded(review) != encoded(result.review) or result.review["tag"] != tag:
+    result = candidate(request, sha, pushed=pushed, announcing=announcing)
+    if encoded(review) != encoded(result.review):
         raise EvidenceError("Stale plan: review the commit, version, inputs and published baseline again")
     if not result.units or (review["unclassified"] and not request.review_unknown.strip()):
         raise EvidenceError("Cannot publish a no-op or unreviewed inputs")
@@ -232,6 +239,16 @@ def summary(plan: Plan) -> str:
     return "\n".join(lines)
 
 
+def reviewed_source() -> str:
+    if process.output(["git", "status", "--porcelain"]):
+        raise ToolError("Check out a clean reviewed commit before planning")
+    sha = process.output(["git", "rev-parse", "HEAD"]).strip()
+    ancestry = ["git", "merge-base", "--is-ancestor", sha, "origin/main"]
+    if process.run(ancestry, capture=True, check=False).returncode:
+        raise ToolError("Release source must be a reviewed commit on origin/main")
+    return sha
+
+
 def main(argv: Sequence[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--github", action="store_true", required=True, help="read immutable release evidence with gh")
@@ -255,13 +272,7 @@ def main(argv: Sequence[str]) -> int:
         request = Request(
             args.month, args.channel, args.revision, args.include, exclusions, args.review_unknown, changes
         )
-        if process.output(["git", "status", "--porcelain"]):
-            raise ToolError("Check out a clean reviewed commit before planning")
-        sha = process.output(["git", "rev-parse", "HEAD"]).strip()
-        ancestry = ["git", "merge-base", "--is-ancestor", sha, "origin/main"]
-        if process.run(ancestry, capture=True, check=False).returncode:
-            raise ToolError("Release source must be a reviewed commit on origin/main")
-        result = candidate(request, sha)
+        result = candidate(request, reviewed_source())
         print(encoded(result.review).rstrip() if args.json else summary(result))
         if result.review["unclassified"] and not request.review_unknown.strip():
             raise EvidenceError("Review unclassified inputs before tagging; supply --review-unknown with a reason")

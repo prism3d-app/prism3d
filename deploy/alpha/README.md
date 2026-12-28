@@ -193,6 +193,19 @@ The planner proposes a version; it does **not** reserve it. To review a specific
 release line pass `--month 2026.12 --revision 0` to both commands, for example.
 Previews for `--channel dev`, `beta`, `rc` or `stable` do not enable publication.
 
+For the alpha plan with reviewed notes, run this before creating a tag:
+
+```sh
+python3 -m tools.release.preflight --github ../prism3d-plan.json
+```
+
+Use the same clean checkout with current tags, Helm, yq v4, Docker Compose and
+Buildx. Unlike planning, this needs `gh` read access to release settings, Actions
+variables and, when Pages is enabled, `site-production` settings and secret
+metadata. It checks the plan and packages without pushing, reserving the version
+or using a deployment token. See [what preflight verifies](../../docs/development/ci.md#selective-alpha-releases).
+If the plan is stale, regenerate and review it rather than editing the JSON.
+
 ### Publish only after explicit approval
 
 1. Keep immutable GitHub releases enabled. Protect `v*` tags with a ruleset limiting creation to release managers

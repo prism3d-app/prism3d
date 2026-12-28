@@ -23,6 +23,29 @@ def selects_owner(condition: str, owners: set[str]) -> bool:
 
 
 class RequiredChecks(unittest.TestCase):
+    def test_dependabot_covers_each_independent_bun_lockfile(self) -> None:
+        updates = load(".github/dependabot.yml")["updates"]
+        (bun,) = [job for job in updates if job["package-ecosystem"] == "bun"]
+        lockfiles = output(["git", "ls-files", "bun.lock", "*/bun.lock"]).splitlines()
+        self.assertCountEqual(bun["directories"], [str(Path("/", path).parent) for path in lockfiles])
+        self.assertEqual(bun["schedule"]["interval"], "daily")
+        self.assertEqual(bun["cooldown"]["default-days"], 7)
+        self.assertCountEqual(bun["groups"]["bun"]["update-types"], ["minor", "patch"])
+
+    def test_short_lived_inputs_do_not_shorten_coverage_or_diagnostics(self) -> None:
+        def uploads(workflow: str, job: str) -> list[int]:
+            steps = load(f".github/workflows/{workflow}.yml")["jobs"][job]["steps"]
+            return [
+                s["with"]["retention-days"] for s in steps if s.get("uses", "").startswith("actions/upload-artifact@")
+            ]
+
+        for workflow, job in (("sandbox-build", "build"), ("sandbox-image", "assemble"), ("measure-coverage", "rust")):
+            with self.subTest(job=job):
+                self.assertEqual(uploads(workflow, job), [2])
+        self.assertEqual(uploads("measure-coverage", "assemble"), [30])
+        self.assertEqual(uploads("ci", "visual-report"), [7])
+        self.assertEqual(uploads("sandbox-test", "test"), [7, 7])
+
     def test_policy_checks_and_main_publication_stay_automatic(self) -> None:
         for name in ("attribution", "semgrep"):
             self.assertIn("pull_request", load(f".github/workflows/{name}.yml")["on"])

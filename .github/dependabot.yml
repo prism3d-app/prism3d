@@ -28,6 +28,23 @@ updates:
           - minor
           - patch
 
+  # The application workspace, browser tests, and mock server each own a bun.lock.
+  - package-ecosystem: bun
+    directories:
+      - /
+      - /e2e
+      - /e2e/server
+    schedule:
+      interval: daily
+    open-pull-requests-limit: 5
+    cooldown:
+      default-days: 7
+    groups:
+      bun:
+        update-types:
+          - minor
+          - patch
+
   # The base images the Dockerfile builds from.
   - package-ecosystem: docker
     directory: /
