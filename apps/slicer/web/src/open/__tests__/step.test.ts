@@ -2,6 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { fileURLToPath } from "node:url";
 import { startKernel } from "@prism3d/shared/cad/kernel";
+import type { Mesh } from "@prism3d/shared/cad/result";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { OcctError, OcctErrorCode, OcctKernel, type XCAFDocument } from "occt-wasm";
 import { closed } from "../closed";
@@ -151,7 +152,11 @@ test.each(["inside out", "mirrored"])("an %s solid has outward triangle winding"
   const mesh = result.model.bodies[0]?.mesh;
   if (!mesh) throw new Error("missing body");
   expect(bounds(mesh.points)).toEqual(mode === "mirrored" ? [-2, 0, 0, 0, 3, 4] : [0, 0, 0, 2, 3, 4]);
-  // The top face must wind counterclockwise as seen from above.
+  expect(signedTopArea(mesh)).toBe(6);
+});
+
+// The top face must wind counterclockwise as seen from above.
+function signedTopArea(mesh: Mesh) {
   let topArea = 0;
   for (let i = 0; i < mesh.triangles.length; i += 3) {
     const [a, b, c] = Array.from(mesh.triangles.slice(i, i + 3), (v) => mesh.points.slice(v * 3, v * 3 + 3));
@@ -161,8 +166,8 @@ test.each(["inside out", "mirrored"])("an %s solid has outward triangle winding"
     const [cx = NaN, cy = NaN] = c;
     topArea += ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / 2;
   }
-  expect(topArea).toBe(6);
-});
+  return topArea;
+}
 
 test.each([0.951, 0.949])(
   "a translated part with gaps is assessed around its own centre at scale %s",

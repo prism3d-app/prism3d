@@ -65,21 +65,25 @@ function draw(kernel: OcctKernel, solid: ShapeHandle, tolerance: number, left: B
   // Never mesh the original. Otherwise the next call may reuse its cached triangulation.
   const copy = kernel.copy(solid);
   try {
-    const { mesh, faces } = drawShape(kernel, copy, tolerance);
-    if (mesh.points.length / 3 > left.points || mesh.triangles.length / 3 > left.triangles) throw new RangeError();
-    const balanced = closed(mesh);
-    if (balanced === null) return null;
-    const volume = signedVolume(mesh);
-    // Judge orientation on the placed mesh, including any reflection, not the unplaced CAD shape.
-    if (volume < 0) mesh.triangles.reverse();
-    const complete = balanced && coversFaces(faces, kernel.subShapeCount(copy, "face"));
-    return { mesh, complete, volume: Math.abs(volume) };
+    const drawing = drawShape(kernel, copy, tolerance);
+    return inspect(drawing, kernel.subShapeCount(copy, "face"), left);
   } catch (error) {
     if (error instanceof OcctError && error.code !== OcctErrorCode.OutOfMemory) return null;
     throw error;
   } finally {
     kernel.release(copy);
   }
+}
+
+function inspect({ mesh, faces }: Drawing, faceCount: number, left: Budget) {
+  if (mesh.points.length / 3 > left.points || mesh.triangles.length / 3 > left.triangles) throw new RangeError();
+  const balanced = closed(mesh);
+  if (balanced === null) return null;
+  const volume = signedVolume(mesh);
+  // Judge orientation on the placed mesh, including any reflection, not the unplaced CAD shape.
+  if (volume < 0) mesh.triangles.reverse();
+  const complete = balanced && coversFaces(faces, faceCount);
+  return { mesh, complete, volume: Math.abs(volume) };
 }
 
 function referenceVolume(kernel: OcctKernel, solid: ShapeHandle) {
@@ -92,18 +96,21 @@ function referenceVolume(kernel: OcctKernel, solid: ShapeHandle) {
   }
 }
 
+function bestMesh(kernel: OcctKernel, solid: ShapeHandle, left: Budget, expected: number | null) {
+  const fine = draw(kernel, solid, TOLERANCE_MM, left);
+  if (fine?.complete || !expected) return fine;
+  for (const tolerance of RETRIES_MM) {
+    const retry = draw(kernel, solid, tolerance, left);
+    if (retry?.complete && Math.abs(expected - retry.volume) <= expected * RETRY_VOLUME_ERROR) return retry;
+  }
+  return fine;
+}
+
 export function stepMesh(kernel: OcctKernel, solid: ShapeHandle, left: Budget) {
   const expected = referenceVolume(kernel, solid);
-  const fine = draw(kernel, solid, TOLERANCE_MM, left);
-  if (expected && !fine?.complete) {
-    for (const tolerance of RETRIES_MM) {
-      const retry = draw(kernel, solid, tolerance, left);
-      if (retry?.complete && Math.abs(expected - retry.volume) <= expected * RETRY_VOLUME_ERROR)
-        return { mesh: retry.mesh, warning: null };
-    }
-  }
-  if (!fine) return null;
-  const different = expected && Math.abs(expected - fine.volume) > expected * LARGE_VOLUME_ERROR;
-  const warning = different ? "step-shape" : fine.complete ? null : "step-gaps";
-  return { mesh: fine.mesh, warning } as const;
+  const result = bestMesh(kernel, solid, left, expected);
+  if (!result) return null;
+  const different = expected && Math.abs(expected - result.volume) > expected * LARGE_VOLUME_ERROR;
+  const warning = different ? "step-shape" : result.complete ? null : "step-gaps";
+  return { mesh: result.mesh, warning } as const;
 }
