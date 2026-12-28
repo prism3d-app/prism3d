@@ -25,8 +25,11 @@ with G-code and no build items has no editable geometry.
   Return `unsafe`, `damaged` or `too-large` and the affected path when known.
 - Follow the root model relationship and the Production extension's `path`
   references, never the order of the files. Each build item retains its
-  object ID, document, index and printable flag. Its parts share indexed
-  meshes. Multiply row vectors by the returned 4 by 3 matrices, in millimetres.
+  object ID, document, index and printable flag. `BuildItem.components`
+  lists direct occurrences in source order. `PlacedPart.component` indexes
+  that list, even deep within a nested assembly. A mesh built directly
+  is its own sole component. Its parts share indexed meshes.
+  Multiply row vectors by the returned 4 by 3 matrices, in millimetres.
   When `mirrored` is set the winding is reversed. Sparse triangle attributes
   refer to the retained faces after skipping any collapsed triangles.
 - The [geometry limits](../../shared/web/src/model/geometry.ts) allow three
@@ -125,17 +128,23 @@ or generate supports.
 
 - In Bambu Studio and OrcaSlicer `model_settings.config`, pair each
   [part record](https://clonecore.net/docs/3mf-guide/metadata) with the
-  component at the same position when the full sequence of IDs matches.
+  direct component at the same position when the full sequence of IDs matches.
+  Its mesh leaves share the same `component` index, role, name and settings.
   Copies can share a mesh or reuse an ID across documents while keeping
   independent settings and roles. For reordered or partial lists, match
   only IDs that occur once in each list. A missing component or ambiguous
-  record leaves the object's roles unresolved.
+  record leaves the object's roles unresolved. A missing role means an
+  ordinary part; an explicit empty role is unsupported. If a build object
+  ID occurs across documents, neither object settings nor plate assignments
+  can identify the right object by number. Report the affected records
+  instead of using the last occurrence.
 - In PrusaSlicer `Metadata/Slic3r_PE_model.config`, `firstid` and `lastid`
   are inclusive, zero-based source triangle numbers. Apply
   [volume types](https://github.com/prusa3d/PrusaSlicer/issues/15694) even
   if the application name is missing. Translate the ranges using
   `skippedFaces`, the ascending source indices of collapsed triangles.
-  Require complete, disjoint ranges on a single mesh.
+  Require complete, disjoint ranges on a single mesh. Keep a range of
+  collapsed faces as a zero-count span without changing adjacent roles.
 - Report unsupported roles, ambiguous matches and invalid ranges by object.
   Keep the geometry, but do not treat an unresolved modifier as a solid.
   A broken plate assignment doesn't erase valid modifiers, or vice versa.

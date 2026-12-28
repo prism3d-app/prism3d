@@ -7,6 +7,8 @@ type Role = "model" | "negative" | "modifier" | "blocker" | "enforcer" | "unsupp
 
 /** Index into BuildItem.parts, then a zero-based span of retained triangles, not vertex indices. */
 export interface Volume {
+  /** Direct component occurrence; a single authored part can contribute several mesh spans. */
+  readonly component: number;
   readonly role: Role;
   readonly name: string | null;
   readonly settings: ReadonlyMap<string, string>;
@@ -75,13 +77,13 @@ export function addRegion(record: ObjectRecord, tag: QualifiedTag) {
 function role(region: Region | undefined): Role {
   if (!region) return "model";
   const kind = "subtype" in region ? region.subtype : region.fields.get("volume_type");
-  if (kind) return kinds.get(kind) ?? "unsupported";
+  if (kind !== null && kind !== undefined) return kinds.get(kind) ?? "unsupported";
   return region.fields.get("modifier") === "1" ? "modifier" : "model";
 }
 
-function volume(part: number, first: number, count: number, region?: Region): Volume {
+function volume(component: number, part: number, first: number, count: number, region?: Region): Volume {
   const settings = region?.fields ?? new Map<string, string>();
-  return { part, first, count, role: role(region), name: settings.get("name")?.trim() || null, settings };
+  return { component, part, first, count, role: role(region), name: settings.get("name")?.trim() || null, settings };
 }
 
 // Many different object IDs can refer to one mesh. Don't scan its entire skipped list again for each ID.
@@ -106,8 +108,7 @@ function ranges(part: PlacedPart, input: Range[]) {
     if (range.first !== next || range.last < next || range.last >= total) return null;
     next = range.last + 1;
     const end = retainedBefore(skippedFaces, next);
-    if (first === end) return null;
-    output.push(volume(0, first, end - first, range));
+    output.push(volume(part.component, 0, first, end - first, range));
     first = end;
   }
   return next === total ? output : null;
@@ -115,25 +116,33 @@ function ranges(part: PlacedPart, input: Range[]) {
 
 // ShareMesh writes one record per component, even when several components reuse a mesh.
 // Only a complete ordered match can disambiguate repeated IDs, including IDs local to different documents.
-function byPart(components: readonly PlacedPart[], records: readonly Part[]) {
+function match(components: BuildItem["components"], records: readonly Part[]) {
   if (records.length === components.length && records.every((record, i) => record.id === components[i]?.id)) {
-    return components.map((part, i) => volume(i, 0, part.mesh.triangles.length / 3, records[i]));
+    return records;
   }
   const indices = new Map<number, number | null>();
   for (const [i, { id }] of components.entries()) indices.set(id, indices.has(id) ? null : i);
-  const matches = new Map<number, Part>();
+  const matches: Part[] = [];
   for (const record of records) {
     const index = indices.get(record.id);
     if (typeof index !== "number") return null;
     indices.delete(record.id);
-    matches.set(index, record);
+    matches[index] = record;
   }
-  return components.map((part, i) => volume(i, 0, part.mesh.triangles.length / 3, matches.get(i)));
+  return matches;
+}
+
+function byPart(item: BuildItem, records: readonly Part[]) {
+  const matches = match(item.components, records);
+  if (!matches) return null;
+  return item.parts.map(({ component, mesh }, i) =>
+    volume(component, i, 0, mesh.triangles.length / 3, matches[component]),
+  );
 }
 
 function regions(item: BuildItem, record: ObjectRecord) {
   if (record.invalid) return null;
-  if (!record.ranges.length) return byPart(item.parts, record.parts);
+  if (!record.ranges.length) return byPart(item, record.parts);
   const [part] = item.parts;
   if (!part || item.parts.length !== 1 || record.parts.length) return null;
   return ranges(part, record.ranges);
@@ -145,7 +154,7 @@ function objectSettings(item: BuildItem, record: ObjectRecord): ObjectSettings {
     regions(item, record) ??
     item.parts.map(
       (part, index): Volume => ({
-        ...volume(index, 0, part.mesh.triangles.length / 3),
+        ...volume(part.component, index, 0, part.mesh.triangles.length / 3),
         role: "unsupported",
       }),
     );
@@ -153,11 +162,14 @@ function objectSettings(item: BuildItem, record: ObjectRecord): ObjectSettings {
 }
 
 /** Objects and repeated copies within the same project share one table of settings. */
-export function objects(records: ReadonlyMap<number, ObjectRecord>, items: readonly BuildItem[], warnings: Warning[]) {
-  const byId = new Map(items.map((item) => [item.id, item]));
+export function objects(
+  records: ReadonlyMap<number, ObjectRecord>,
+  copies: ReadonlyMap<number, readonly BuildItem[] | null>,
+  warnings: Warning[],
+) {
   const result = new Map<number, ObjectSettings>();
   for (const [id, record] of records) {
-    const item = byId.get(id);
+    const item = copies.get(id)?.[0];
     const details = item && objectSettings(item, record);
     if (!details || details.volumes.some((volume) => volume.role === "unsupported")) {
       warnings.push({ kind: "modifier", object: id > 0 ? id : null });

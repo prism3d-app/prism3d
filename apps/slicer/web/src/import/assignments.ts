@@ -93,19 +93,20 @@ function modelSettings(path: string) {
   return { reader, list, records };
 }
 
+// Both tables identify objects by number only. If that number spans documents neither table can bind it safely.
 function index(items: readonly BuildItem[]) {
-  const byObject = new Map<number, BuildItem[]>();
+  const byObject = new Map<number, BuildItem[] | null>();
   for (const item of items) {
-    const copies = byObject.get(item.id) ?? [];
-    copies.push(item);
-    byObject.set(item.id, copies);
+    const copies = byObject.get(item.id);
+    if (copies === undefined) byObject.set(item.id, [item]);
+    else if (copies?.[0]?.document === item.document) copies.push(item);
+    else byObject.set(item.id, null);
   }
   return byObject;
 }
 
 /** `instance_id` counts occurrences of one object from zero, not items in the entire build. */
-function assign(model: Model, list: readonly Membership[], path: string) {
-  const copies = index(model.items);
+function assign(model: Model, list: readonly Membership[], path: string, copies: ReturnType<typeof index>) {
   const seen = new Set<number>();
   const plates = new Map<number, Assignment>();
   for (const { fields: plate, instances, invalid } of list) {
@@ -134,8 +135,9 @@ export function assignments(model: Model, warnings: Warning[]) {
   try {
     reader.write(part.bytes);
     reader.end();
-    details = objects(records, model.items, warnings);
-    const listed = list.length ? assign(model, list, part.path) : null;
+    const copies = index(model.items);
+    details = objects(records, copies, warnings);
+    const listed = list.length ? assign(model, list, part.path, copies) : null;
     return { listed, objects: details };
   } catch (error) {
     if (!(error instanceof ArchiveError) || error.reason !== "damaged") throw error;

@@ -161,11 +161,43 @@ test("unknown modifier types stay visible and are never interpreted as positive 
   expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
 });
 
+test("a collapsed-only range leaves the roles and settings of its neighbours intact", async () => {
+  const config = range(0, 0, "ModelPart") + range(1, 1, "NegativeVolume") + range(2, 2, "SupportEnforcer");
+  const result = await project(volumes, `<object id="3">${config}</object>`, prusa);
+  expect(result.warnings).toEqual([]);
+  expect(result.objects.get(3)?.volumes.map((v) => [v.role, v.name, v.first, v.count])).toEqual([
+    ["model", "Faces 0", 0, 1],
+    ["negative", "Faces 1", 1, 0],
+    ["enforcer", "Faces 2", 1, 1],
+  ]);
+});
+
+test("explicitly empty roles cannot become solids", async () => {
+  for (const [file, record] of [
+    [bam, part(3, "")],
+    [prusa, range(0, 2, "")],
+  ] as const) {
+    const result = await project(volumes, `<object id="3">${record}</object>`, file);
+    expect(result.objects.get(3)?.volumes[0]?.role).toBe("unsupported");
+    expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
+  }
+});
+
+test("a missing role still identifies an ordinary part", async () => {
+  for (const [file, record] of [
+    [bam, '<part id="3"/>'],
+    [prusa, '<volume firstid="0" lastid="2"/>'],
+  ] as const) {
+    const result = await project(volumes, `<object id="3">${record}</object>`, file);
+    expect(result.objects.get(3)?.volumes[0]).toMatchObject({ component: 0, part: 0, count: 2, role: "model" });
+    expect(result.warnings).toEqual([]);
+  }
+});
+
 test("unusable volume boundaries never assign a cutter to the wrong faces", async () => {
   for (const invalid of [
     range(0, 1, "ModelPart"),
     range(0, 1, "ModelPart") + range(1, 2, "NegativeVolume"),
-    range(0, 0, "ModelPart") + range(1, 1, "NegativeVolume") + range(2, 2, "ModelPart"),
     range(0, 3, "ModelPart"),
     range(0, 2, "ModelPart") + part(3, "normal_part"),
     part(99, "negative_part"),
@@ -245,6 +277,99 @@ test("reordered or incomplete records cannot assign a modifier by a repeated ID 
     expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
     expect(result.objects.get(3)?.volumes.map((v) => v.role)).toEqual(["unsupported", "unsupported", "unsupported"]);
   }
+});
+
+test("a negative assembly applies to both leaves even if one external leaf shares the assembly ID", async () => {
+  const model =
+    mesh(1, first) +
+    `<object id="2"><components>
+    ${component(1, 0)}${component(2, 7, "/3D/other.model")}
+  </components></object>` +
+    assembly(component(2, 2));
+  const result = await project(model, `<object id="3">${part(2, "negative_part")}</object>`, bam, {
+    ...external,
+    "3D/other.model": `<model xmlns="${core}"><resources>${mesh(2, second)}</resources></model>`,
+  });
+  expect(result.objects.get(3)?.volumes.map((v) => [v.part, v.role])).toEqual([
+    [0, "negative"],
+    [1, "negative"],
+  ]);
+  expect(result.warnings).toEqual([]);
+});
+
+test("settings follow each direct assembly occurrence, not the mesh ID inside it", async () => {
+  const model =
+    mesh(1, first) +
+    `<object id="4"><components>${component(1, 1)}</components></object>` +
+    assembly(component(4, 2) + component(4, 12));
+  const config = part(4, "normal_part") + part(4, "modifier_part", '<metadata key="extruder" value="2"/>');
+  const result = await project(model, `<object id="3">${config}</object>`);
+  expect(result.objects.get(3)?.volumes.map((v) => [v.component, v.role, v.settings.get("extruder")])).toEqual([
+    [0, "model", undefined],
+    [1, "modifier", "2"],
+  ]);
+  expect(result.warnings).toEqual([]);
+});
+
+test("a nested negative part keeps one editable component and one record per leaf at any depth", async () => {
+  const cutter = `<object id="4"><components>${component(1, 0)}${component(2, 5)}</components></object>`;
+  const group = `<object id="5"><components>${component(4, 1)}</components></object>`;
+  for (const id of [4, 5]) {
+    const model = mesh(1, first) + mesh(2, second) + cutter + group + assembly(component(1, 20) + component(id, 10));
+    const config = part(
+      id,
+      "negative_part",
+      '<metadata key="name" value="Bores"/><metadata key="extruder" value="2"/>',
+    );
+    const result = await project(model, `<object id="3">${config}</object>`);
+    expect(result.warnings).toEqual([]);
+    const spans = result.objects.get(3)?.volumes ?? [];
+    expect(spans.map((v) => [v.component, v.part, v.role, v.name, v.settings.get("extruder")])).toEqual([
+      [0, 0, "model", null, undefined],
+      [1, 1, "negative", "Bores", "2"],
+      [1, 2, "negative", "Bores", "2"],
+    ]);
+    expect(spans[1]?.settings).toBe(spans[2]?.settings);
+  }
+});
+
+test("every leaf gets its parent's role regardless of leaf ID, sibling order or record order", async () => {
+  const cutter = `<object id="4"><components>${component(1, 0)}${component(2, 5)}</components></object>`;
+  for (const [left, right] of [
+    [1, 4],
+    [4, 1],
+  ] as const) {
+    const model = mesh(1, first) + mesh(2, second) + cutter + assembly(component(left, 0) + component(right, 7));
+    for (const config of [
+      part(4, "negative_part"),
+      part(1, "support_blocker") + part(4, "negative_part"),
+      part(4, "negative_part") + part(1, "support_blocker"),
+    ]) {
+      const result = await project(model, `<object id="3">${config}</object>`);
+      const spans = result.objects.get(3)?.volumes ?? [];
+      const children = left === 4 ? spans.slice(0, 2) : spans.slice(1);
+      expect(children.map((v) => v.role)).toEqual(["negative", "negative"]);
+      expect(result.warnings).toEqual([]);
+    }
+  }
+});
+
+test("build IDs shared between documents cannot silently acquire the same settings or plate assignments", async () => {
+  const model = `<model xmlns="${core}" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06">
+    <resources>${mesh(3, first)}</resources>
+    <build><item objectid="3"/><item objectid="3" p:path="/3D/other.model"/></build></model>`;
+  const config = `<object id="3">${part(3, "negative_part")}</object>${plate(1, 1)}${plate(2, 0)}`;
+  const result = await project("", config, bam, {
+    ...external,
+    "3D/build.model": model,
+    "3D/other.model": `<model xmlns="${core}"><resources>${mesh(3, first + second)}</resources></model>`,
+  });
+  expect(result.warnings).toEqual([
+    { kind: "modifier", object: 3 },
+    { kind: "settings", path: bam, key: null },
+  ]);
+  expect(result.plates.map((p) => p.items.map((i) => i.index))).toEqual([[0, 1]]);
+  expect(result.objects.has(3)).toBe(false);
 });
 
 test("an excessive region list refuses the project instead of retaining a partial table", async () => {
