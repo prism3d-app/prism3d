@@ -32,6 +32,28 @@ test("draw updates only copy replaced meshes and retain the stable identity of u
   expect(store.bodies).toEqual([]);
 });
 
+test("a hidden body is only marked, and stays hidden through rebuilds until it is shown", () => {
+  const publisher = new DrawPublication();
+  const store = new DrawStore();
+  const receive = (...bodies: (typeof first)[]) => store.receive(publisher.next(bodies));
+  const visible = () => store.bodies.map((body) => body.visible !== false);
+  receive(first, second);
+  const drawn = store.bodies;
+  store.setHidden(second.id, true);
+  expect(visible()).toEqual([true, false]);
+  expect(store.bodies).toBe(store.bodies);
+  expect(store.bodies[0]).toBe(drawn[0]);
+  expect(store.bodies[1]?.geometry).toBe(drawn[1]?.geometry);
+  receive(first, { ...second, mesh: { ...mesh } });
+  expect(visible()).toEqual([true, false]);
+  receive(first);
+  expect(visible()).toEqual([true]);
+  receive(first, second);
+  expect(visible()).toEqual([true, false]);
+  store.setHidden(second.id, false);
+  expect(visible()).toEqual([true, true]);
+});
+
 test("a new worker can publish an empty result over a prior drawing after a retry", () => {
   const store = new DrawStore();
   store.receive(new DrawPublication().next([first]));

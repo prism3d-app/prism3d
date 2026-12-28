@@ -92,10 +92,32 @@ function checkedBodies(rows: readonly unknown[], prior: readonly ViewBody[]) {
 /** The viewport's draw data stay separate from frequently updated design metadata. */
 export class DrawStore {
   #bodies: readonly ViewBody[] = [];
+  /** By ID, so a body stays hidden when it is built again or comes back with an undo. */
+  readonly #hidden = new Set<string>();
+  #seen: readonly ViewBody[] = [];
   #status: Drawn["status"] | "invalid" = "ready";
 
+  /** The hidden ones too, each marked. The list stays the same object until something changes. */
   get bodies() {
-    return this.#bodies;
+    return this.#seen;
+  }
+
+  isHidden(id: string) {
+    return this.#hidden.has(id);
+  }
+
+  /** Only the view changes. The design knows nothing of it. */
+  setHidden(id: string, isHidden: boolean) {
+    if (isHidden) this.#hidden.add(id);
+    else this.#hidden.delete(id);
+    this.#look();
+  }
+
+  #look() {
+    const isAnyHidden = this.#bodies.some(({ id }) => this.#hidden.has(id));
+    this.#seen = isAnyHidden
+      ? this.#bodies.map((body) => (this.#hidden.has(body.id) ? { ...body, visible: false } : body))
+      : this.#bodies;
   }
 
   get status() {
@@ -104,12 +126,15 @@ export class DrawStore {
 
   clear() {
     this.#bodies = [];
+    this.#hidden.clear();
+    this.#look();
     this.#status = "ready";
   }
 
   receive(value: unknown) {
     this.#status = this.#apply(value);
     if (this.#status === "unavailable" || this.#status === "too-large") this.#bodies = [];
+    this.#look();
   }
 
   #apply(value: unknown) {

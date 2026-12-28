@@ -23,10 +23,13 @@ function reasonOf(step: Step, failure: Failure): string {
   }
 }
 
-/** The first step that failed, which can be why later ones did, and the reason in plain words. */
-export function firstFailed({ state, failures, view }: Shown) {
+/**
+ * The first step that failed, which can be why later ones did, and the reason in plain words. `isDrawn` when the last
+ * good model can be seen: it can be too large to draw.
+ */
+export function firstFailed({ state, failures }: Shown, isDrawn: boolean) {
   const step = state.design.steps.find(({ id }) => failures.has(id));
   const failure = step && failures.get(step.id);
   if (!failure) return undefined;
-  return { name: step.name, reason: `${reasonOf(step, failure)}${view ? " The last good model is shown." : ""}` };
+  return { name: step.name, reason: `${reasonOf(step, failure)}${isDrawn ? " The last good model is shown." : ""}` };
 }
