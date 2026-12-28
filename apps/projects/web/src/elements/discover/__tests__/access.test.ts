@@ -5,6 +5,15 @@ import { click, first, mount, page, searchPath, settings, settingsPath, submit }
 
 afterEach(cleanupProjectsFixture);
 
+test("Discover opens as its own destination without tabs and focuses its heading on arrival", async () => {
+  const { tagged } = mount();
+  tagged.arrived = true;
+  const title = await screen.findByRole("heading", { name: "Discover", level: 1 });
+  expect(document.activeElement).toBe(title);
+  expect(screen.queryByRole("navigation", { name: "Library" })).toBeNull();
+  await screen.findByRole("form", { name: "Discover search" });
+});
+
 test("a failed settings read can recover without submitting a search", async () => {
   const view = mount({ [`GET ${settingsPath}`]: { status: 503 } });
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("settings_unavailable");

@@ -10,7 +10,7 @@ const grouped = "/api/projects/library/grouped";
 
 async function openChooser(page: Page) {
   await page.goto("/workspace/library");
-  await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Library", level: 1, exact: true })).toBeVisible();
   const add = page.getByRole("link", { name: "Add to Library", exact: true });
   await expect(add).toHaveAttribute("href", chooser);
   await add.click();

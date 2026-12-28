@@ -20,13 +20,6 @@ projects-discover .projects-discover-view-title {
   font: var(--type-page-title);
 }
 
-projects-discover > .project-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-8);
-}
-
 projects-discover .projects-discover-view-panel,
 projects-discover .projects-discover-view-results {
   display: grid;
@@ -99,12 +92,6 @@ projects-discover .projects-discover-import-action {
   font: var(--type-body-strong);
 }
 
-projects-discover .projects-discover-view-chip[aria-current="page"] {
-  border-color: var(--ink);
-  background: var(--sunken);
-  font: var(--type-body-strong);
-}
-
 projects-discover .projects-discover-view-chip:disabled,
 projects-discover .projects-discover-view-primary:disabled,
 projects-discover .projects-discover-view-chip[aria-disabled="true"] {
@@ -114,6 +101,7 @@ projects-discover .projects-discover-view-chip[aria-disabled="true"] {
 
 projects-discover .projects-discover-view-chip:focus-visible,
 projects-discover .projects-discover-view-primary:focus-visible,
+projects-discover .projects-discover-view-title:focus-visible,
 projects-discover .projects-discover-view-card-preview:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 3px;

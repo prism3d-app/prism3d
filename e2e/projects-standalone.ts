@@ -117,6 +117,8 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await (await workspaceLink(nav, "Discover")).click();
   await leavePrompt(page).answer("Leave without saving");
   await expect(page).toHaveURL(discover);
+  await expect(page.getByRole("heading", { name: "Discover", level: 1, exact: true })).toBeVisible();
+  await expect(await workspaceLink(nav, "Discover")).toHaveAttribute("aria-current", "page");
   await page.getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL("/help/projects/print-uploads");
   same();
@@ -126,10 +128,8 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
   await page.goto(`${library}?from=bookmark`);
-  await expect(
-    page.getByRole("navigation", { name: "Library", exact: true }).getByRole("link", { name: "Projects" }),
-  ).toHaveAttribute("aria-current", "page");
-  await expect(nav.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("heading", { name: "Library", level: 1, exact: true })).toBeVisible();
+  await expect(await workspaceLink(nav, "Library")).toHaveAttribute("aria-current", "page");
 
   await page.goto(cadPath);
   await expect(page).toHaveTitle("CAD · Projects");

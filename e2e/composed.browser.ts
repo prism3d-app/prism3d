@@ -68,7 +68,7 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
     ["All printers", "/", "Printers", "Printers"],
     ["My spools", "/filament/spools", "My spools", "Filament"],
     ["Library", "/workspace/library", "Library", "Workspace"],
-    ["Discover", "/workspace/discover", "Library", "Workspace"],
+    ["Discover", "/workspace/discover", "Discover", "Workspace"],
     ["Slicer", "/workspace/slicer", "Slicer", "Workspace"],
     ["Print queue", "/printers/queue", "Print queue", "Printers"],
     ["Help", "/help", "Help", null],

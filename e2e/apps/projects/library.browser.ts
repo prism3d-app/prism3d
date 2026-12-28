@@ -156,7 +156,7 @@ function libraryControls(page: Page) {
   };
 }
 
-test("Library previews and applies local search, sort and filters in Gallery and List", async ({ page }) => {
+test("Library search stays local and combines with sort and filters in Gallery and List", async ({ page }) => {
   const projects = [
     savedRecord("zebra", "Zebra clamp"),
     savedRecord("cedar", "Cedar clamp", { ...ready, status: "completed" }),
@@ -165,6 +165,7 @@ test("Library previews and applies local search, sort and filters in Gallery and
     savedRecord("birch", "Birch clamp"),
     savedRecord("anvil", "Anvil bracket"),
   ];
+  // The fixture fails on every unhandled API or external request, including Discover search.
   await answerRead(page, libraryApi, { storage_configured: true, projects });
   await page.goto("/workspace/library");
 
@@ -174,6 +175,7 @@ test("Library previews and applies local search, sort and filters in Gallery and
   const recentClamps = ["Zebra clamp", "Cedar clamp", "Pin clamp", "Maple clamp", "Birch clamp"];
   const filteredClamps = ["Birch clamp", "Zebra clamp"];
   await expect(galleryView).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("searchbox", { name: "Search model sites", exact: true })).toHaveCount(0);
   await expect(count).toHaveText("6 projects");
   await search.fill("CLAMP");
   await expect(count).toHaveText("5 matches");

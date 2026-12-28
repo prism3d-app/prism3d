@@ -14,7 +14,7 @@ import {
   projectPath,
 } from "../../screen/navigation";
 import { RouteMemory, type Visit, visit } from "../../screen/route-memory";
-import { banner, librarySections } from "../../screen/ui";
+import { banner } from "../../screen/ui";
 import "./page.css";
 
 type Placement = { tag: string; inputs: Record<string, unknown> };
@@ -34,7 +34,9 @@ function placement(
 /** Only standalone Projects also opens at its root. In the full app that is Printers. */
 function ownsAddress(page: Document, standalone: boolean) {
   const path = projectPath(page.location.pathname, page);
-  return inLibrary(path) || inUploads(path) || (standalone && (path === "" || path === "/index.html"));
+  return (
+    path === DISCOVER || inLibrary(path) || inUploads(path) || (standalone && (path === "" || path === "/index.html"))
+  );
 }
 
 /** The page owns only the visit and which owner element is placed for it. */
@@ -144,11 +146,8 @@ class ProjectsPage extends LitElement {
 
   protected override render() {
     const path = this.#visit?.path ?? LIBRARY;
-    return html`${
-      inUploads(path) || path === DISCOVER
-        ? nothing
-        : html`<h1 class="projects-page-title">Library</h1>${librarySections(false, "projects-page-chip")}`
-    }
+    const needsLibraryTitle = inLibrary(path) && (!isLibraryList(path) || !this.#screen);
+    return html`${needsLibraryTitle ? html`<h1 class="projects-page-title">Library</h1>` : nothing}
       <div class="projects-outlet" @projects-scope=${this.#scope} @projects-library-view=${this.#libraryView}>
         ${this.#content()}
       </div>`;
