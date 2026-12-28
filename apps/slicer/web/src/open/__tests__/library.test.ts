@@ -3,6 +3,7 @@ import type { SavedRevision } from "@prism3d/shared/library";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { type LibraryModel, libraryDownload, readLibraryModel } from "../library";
 import { ModelReader } from "../open-model";
+import type { FromWorker } from "../worker-side";
 
 const chosen: SavedRevision = {
   projectId: "project",
@@ -81,4 +82,31 @@ test("a different profile cannot retry a captured revision request", async () =>
   source.runtime.setSession(null);
   expect(libraryDownload(source)).toBeUndefined();
   expect(await readLibraryModel(source, new AbortController().signal)).toBe("library-access");
+});
+
+test("a worker that finishes after the verified profile changes never publishes the model", async () => {
+  const sent = Promise.withResolvers<void>();
+  const source = model(async () => new Response("pending worker input"));
+  class DelayedWorker extends EventTarget {
+    ended = false;
+    postMessage() {
+      sent.resolve();
+    }
+    terminate() {
+      this.ended = true;
+    }
+  }
+  const worker = new DelayedWorker();
+  const reader = new ModelReader(source.runtime.openWork);
+  const opening = reader.open(chosen.fileName, source, () => worker);
+  await sent.promise;
+  source.runtime.setSession({ epoch: 2, access: { role: "admin", profile: "other", version: 1 } });
+  const data = {
+    type: "opened",
+    result: { status: "ready", format: "3mf", plates: [], warnings: 0 },
+  } satisfies FromWorker;
+  worker.dispatchEvent(new MessageEvent("message", { data }));
+  expect(await opening.opened).toEqual({ status: "library-access" });
+  expect(worker.ended).toBe(true);
+  reader.cancel();
 });

@@ -83,8 +83,8 @@ export async function openEarlierFromLibrary(
     expect(await saved.json()).not.toMatchObject({ revision_id: original.revision });
   } finally {
     release.resolve();
-    await page.unroute(original.href, hold);
   }
   await expect(page.getByText("Slicer revision fixture / Revision 1")).toBeVisible();
+  await page.unroute(original.href, hold);
   await expectChosenPixels(page, browserName, info);
 }
