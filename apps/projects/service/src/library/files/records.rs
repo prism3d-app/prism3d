@@ -275,7 +275,7 @@ impl Save<'_> {
     ) -> Result<(), ApiError> {
         let method = match self.source {
             // The group records credit with its matching entry.
-            Source::Grouped(_) => return Ok(()),
+            Source::Grouped(_) | Source::OwnDesign => return Ok(()),
             Source::External { .. } => "working_directory",
             Source::Upload(_) | Source::Artifact(_) => "device",
         };
@@ -301,6 +301,7 @@ impl Save<'_> {
             Source::External { automatic: false } => {
                 ("external", None, None, Some(self.profile), None)
             }
+            Source::OwnDesign => ("own_design", Some(self.profile), None, None, None),
             Source::Artifact(_) => (
                 "local_upload",
                 Some(self.profile),

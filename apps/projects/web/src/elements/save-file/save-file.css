@@ -1,0 +1,131 @@
+projects-save-file {
+  display: grid;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+projects-save-file .projects-save-file-title {
+  font: var(--type-card-title);
+  overflow-wrap: anywhere;
+}
+
+projects-save-file .projects-save-file-title:focus {
+  outline: none;
+}
+
+projects-save-file .projects-save-file-about {
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+projects-save-file .projects-save-file-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+projects-save-file .projects-save-file-problem {
+  color: var(--danger);
+  font: var(--type-body);
+}
+
+projects-save-file .projects-save-file-form,
+projects-save-file .projects-save-file-failed {
+  display: grid;
+  gap: var(--space-16);
+}
+
+/* The dialog is the card, so the document's form card does not apply here. */
+projects-save-file .projects-save-file-form {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+projects-save-file .projects-save-file-field {
+  display: grid;
+  gap: var(--space-8);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+projects-save-file .projects-save-file-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.75rem;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+projects-save-file .projects-save-file-list {
+  display: grid;
+  gap: var(--space-16);
+  max-height: 50vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+projects-save-file .projects-save-file-row {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 4rem;
+  padding: var(--space-12);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+projects-save-file .projects-save-file-row:hover {
+  background: var(--sunken);
+}
+
+projects-save-file .projects-save-file-row::after {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: var(--space-6);
+  border: solid currentcolor;
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+  content: "";
+}
+
+projects-save-file .projects-save-file-label {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+
+projects-save-file .projects-save-file-detail {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-save-file .projects-save-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  justify-content: flex-end;
+}
+
+projects-save-file .projects-save-file-row:focus-visible,
+projects-save-file .projects-save-file-input:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: calc(-1 * var(--space-2));
+}

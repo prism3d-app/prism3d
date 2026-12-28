@@ -37,6 +37,8 @@ async function leaveDesignRunning(page: Page) {
   expect(sections).toEqual(["Library", "Discover", "Help", "Settings"]);
   await expect(page).toHaveURL(standInCad);
   same();
+  // The next document has the installed CAD again.
+  await page.unrouteAll();
 }
 
 async function checkStorageHelp(page: Page) {

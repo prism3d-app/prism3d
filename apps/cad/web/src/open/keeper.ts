@@ -1,9 +1,9 @@
 import { randomToken } from "../design/design";
-import type { Draft, Keep, keepDraft } from "../drafts/drafts";
+import type { Draft, discardSaved, Keep, keepDraft } from "../drafts/drafts";
 import { type PackageContent, writePackage } from "../package/package";
 
 /** Where an open design is kept until it is saved. */
-export interface Place extends Pick<Draft, "id" | "profile" | "name" | "writer"> {
+export interface Place extends Pick<Draft, "id" | "profile" | "name" | "writer" | "isFromDevice"> {
   /** The stamp it had when it was opened. */
   readonly seen?: string | undefined;
 }
@@ -14,6 +14,7 @@ export type Kept = "writing" | "kept" | "failed";
 export interface KeeperOptions {
   readonly place: Place;
   readonly keep: typeof keepDraft;
+  readonly discard: typeof discardSaved;
   /** `id` is the unsaved design it is kept as now. */
   readonly tell: (kept: Kept, id: string) => void;
   readonly onFault: (error: unknown) => void;
@@ -22,11 +23,13 @@ export interface KeeperOptions {
 /** Writes an open design to this browser, one write at a time. What is replaced while it waits is never written. */
 export class Keeper {
   #id: string;
+  #name: string;
   #next: PackageContent | undefined;
   #writing: Promise<void> | undefined;
 
   constructor(private readonly options: KeeperOptions) {
     this.#id = options.place.id;
+    this.#name = options.place.name;
   }
 
   /** Settles when nothing is left to write. It never fails. */
@@ -38,6 +41,29 @@ export class Keeper {
     this.#next = content;
     this.options.tell("writing", this.#id);
     this.#writing ??= this.#write();
+  }
+
+  /** From the next write on. */
+  rename(name: string) {
+    this.#name = name;
+  }
+
+  /** The design is in Library now. A change that comes in the meantime is written after it. */
+  async discard() {
+    while (this.#writing) await this.#writing;
+    this.#writing = this.#discard();
+    await this.#writing;
+  }
+
+  async #discard() {
+    const { writer, seen } = this.options.place;
+    try {
+      await this.options.discard({ id: this.#id, writer, seen });
+    } catch (error) {
+      this.options.onFault(error);
+    }
+    this.#writing = undefined;
+    if (this.#next) this.#writing = this.#write();
   }
 
   async #write() {
@@ -55,7 +81,13 @@ export class Keeper {
     try {
       const file = await writePackage(content);
       if (!file) return "failed";
-      const draft: Keep = { ...this.options.place, id: this.#id, editedAt: Date.now(), stamp: randomToken() };
+      const draft: Keep = {
+        ...this.options.place,
+        id: this.#id,
+        name: this.#name,
+        editedAt: Date.now(),
+        stamp: randomToken(),
+      };
       this.#id = await this.options.keep(draft, file, randomToken());
       return "kept";
     } catch (error) {
