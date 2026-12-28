@@ -291,16 +291,20 @@ impl Fixture {
         std::fs::write(path, data).unwrap();
     }
 
-    pub async fn set_required(&self, required: bool) {
+    pub async fn set_profile_version(&self, version: i64) {
+        let statement = "insert into profiles(id, name, access_version) values ($1, 'Fixture', $2)
+                         on conflict(id) do update set access_version=excluded.access_version";
         match &self.db.pool {
-            HostPool::Sqlite(pool) => sqlx::query("update sign_in_policy set required = $1")
-                .bind(required)
+            HostPool::Sqlite(pool) => sqlx::query(statement)
+                .bind(id(42))
+                .bind(version)
                 .execute(pool)
                 .await
                 .unwrap()
                 .rows_affected(),
-            HostPool::Postgres(pool) => sqlx::query("update sign_in_policy set required = $1")
-                .bind(required)
+            HostPool::Postgres(pool) => sqlx::query(statement)
+                .bind(id(42))
+                .bind(version)
                 .execute(pool)
                 .await
                 .unwrap()
@@ -340,17 +344,17 @@ impl Fixture {
         };
     }
 
-    pub async fn assert_required(&self, data: &[u8], format: DatabaseFormat) {
+    pub async fn assert_original_profile(&self, data: &[u8], format: DatabaseFormat) {
         match &self.db.pool {
             HostPool::Sqlite(_) => {
                 assert_eq!(format, DatabaseFormat::SqliteOnlineBackup);
                 let copy = tempfile::NamedTempFile::new().unwrap();
                 std::fs::write(copy.path(), data).unwrap();
                 let db = rusqlite::Connection::open(copy.path()).unwrap();
-                let value: bool = db
-                    .query_row("select required from sign_in_policy", [], |r| r.get(0))
+                let version: i64 = db
+                    .query_row("select access_version from profiles", [], |r| r.get(0))
                     .unwrap();
-                assert!(value);
+                assert_eq!(version, 1);
             }
             HostPool::Postgres(pool) => {
                 assert_eq!(format, DatabaseFormat::PostgresExport);
@@ -359,18 +363,15 @@ impl Fixture {
                     .lines()
                     .map(|line| serde_json::from_str(line).unwrap())
                     .collect();
-                let (_, row) = rows
-                    .iter()
-                    .find(|(name, _)| name == "sign_in_policy")
-                    .unwrap();
-                let value: bool = sqlx::query_scalar(
-                    "select required from json_populate_record(null::sign_in_policy, $1::json)",
+                let (_, row) = rows.iter().find(|(name, _)| name == "profiles").unwrap();
+                let version: i64 = sqlx::query_scalar(
+                    "select access_version from json_populate_record(null::profiles, $1::json)",
                 )
                 .bind(row.to_string())
                 .fetch_one(pool)
                 .await
                 .unwrap();
-                assert!(value);
+                assert_eq!(version, 1);
             }
         }
     }

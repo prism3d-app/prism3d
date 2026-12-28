@@ -1,7 +1,6 @@
 import type { FetchApi } from "../../../../shared/web/src/runtime";
 import { leaveFor } from "../../../../shared/web/src/unsaved";
-import { appHref, appPath, isIngress } from "../app-path";
-import { loginPath } from "../sign-in/flow";
+import { appHref, appPath, isIngress, loginPath } from "../app-path";
 import { appRequest, reportIngressDenial } from "./requests";
 
 function logicalAddress(address: string) {
@@ -17,10 +16,8 @@ export const releaseFetch: FetchApi = async (address, init) => {
   const response = await appRequest(logical, init);
   if (init.signal?.aborted || reportIngressDenial(response)) return response;
   if (response.status === 401 && appPath() === "/" && lostWorkshopAccess(logical, init.method)) {
-    const { pathname, search, hash } = window.location;
-    leaveFor(loginPath(pathname + search + hash));
-  }
-  if (!isIngress() && response.status === 401 && appPath() === "/settings") {
+    leaveFor(loginPath(appPath() + location.search));
+  } else if (!isIngress() && response.status === 401) {
     // A section can refuse an operation even when the workshop session is current.
     window.dispatchEvent(new Event("prism3d:refresh-access"));
   }

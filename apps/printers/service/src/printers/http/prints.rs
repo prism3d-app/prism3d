@@ -56,21 +56,14 @@ fn denied(error: IdentityError) -> ApiError {
     })
 }
 
-// Unlike ordinary fleet monitoring, a revoked cookie must not downgrade to
-// anonymous access. Recheck the *same* viewer after the Machines snapshot.
+// Recheck the same session after the Machines snapshot.
 pub(super) struct Viewer(pub(super) Caller);
 
 impl FromRequestParts<AppState> for Viewer {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> ApiResult<Self> {
-        let caller = state
-            .identity
-            .viewer(&parts.headers)
-            .await
-            .map_err(internal("verify print viewer"))?
-            .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
-        let viewer = Self(caller);
+        let viewer = Self(state.current_session(&parts.headers).await?.caller);
         viewer.check(state).await?;
         Ok(viewer)
     }

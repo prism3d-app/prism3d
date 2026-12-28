@@ -43,10 +43,8 @@ export function open(body: unknown = empty, options: Partial<SectionContext> = {
     invoiceAi: false,
     ingressPath,
     visible: true,
-    policy: "required",
     returnUrl: new URL(location.href),
     reportAvailable() {},
-    reportPolicy() {},
     navigate() {},
     ...options,
   };

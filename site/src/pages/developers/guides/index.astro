@@ -23,7 +23,7 @@ const sections = [
 
   <h2 id="client">Register a read-only client</h2>
   <ol>
-    <li>Ask a workshop Admin to turn on <strong>Require sign-in</strong> under Settings → General → Sign-in.</li>
+    <li>Sign in as a workshop Admin.</li>
     <li>Under Settings → Filament → Filament API clients, choose <strong>Register a client</strong>.
       Give it a name and select only Read for Spools (<code>spools:read</code>).</li>
     <li>Save the client ID and the one-time secret in your service’s secret store. If you lose the secret,
@@ -85,6 +85,5 @@ const { access_token: accessToken } = await token.json();`}
   <h2 id="errors">If access fails</h2>
   <p>Read the token endpoint’s OAuth <code>error</code> on 400 or 401. For 400, check the grant and
     requested scopes. For 401, check the ID, secret and whether the registration was revoked.
-    A 404 problem of type <code>urn:prism3d:problem:unavailable</code> means the workshop does not
-    require sign-in. That disables the entire public filament API, including the token endpoint.</p>
+    A workshop sign-in cannot replace a client token.</p>
 </Docs>

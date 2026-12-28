@@ -76,7 +76,7 @@ impl Workshop {
         }
         let response = request.send().await.expect("send");
         let status = response.status();
-        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert_eq!(response.headers()["cache-control"], "private, no-store");
         (status, response.json().await.unwrap_or(Value::Null))
     }
 

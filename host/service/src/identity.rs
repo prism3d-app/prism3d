@@ -4,20 +4,20 @@ mod automations;
 mod devices;
 mod production;
 
-use std::future::{Future, ready};
+use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
 
 use axum::http::{HeaderMap, StatusCode};
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
-    IdentityError, JobControl, ProfileId, bind_caller_audience,
+    Action, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity, IdentityError,
+    JobControl, ProfileId, bind_caller_audience,
 };
 use prism3d_host_db::{Pool, Transaction};
+use prism3d_identity::Host;
 use prism3d_identity::cookie::Session;
 use prism3d_identity::sign_in::permissions::{self, Access};
 use prism3d_identity::sign_in::{self, AuthenticatedSession, Target};
-use prism3d_identity::{ForwardedIdentity, Host};
 
 pub use automations::LocalAutomationPermissions;
 pub use devices::LocalHomeAssistant;
@@ -37,11 +37,6 @@ struct BoundIdentity {
     audience: CallerAudience,
 }
 
-enum Evidence {
-    Session(AuthenticatedSession),
-    Guest,
-}
-
 // Only a borrowed Caller reaches the owner. Dropping it releases both Host
 // locks. An owner recheck must not try to acquire a second pool connection
 // while this request holds one (in particular, the only SQLite writer).
@@ -51,7 +46,7 @@ struct HeldAdmin {
 }
 
 impl HeldAdmin {
-    async fn recheck(&self, action: Action) -> Result<Admission, IdentityError> {
+    async fn recheck(&self, action: Action) -> Result<ProfileId, IdentityError> {
         if action != Action::Administer {
             return Err(IdentityError::Forbidden);
         }
@@ -63,7 +58,7 @@ impl HeldAdmin {
                 IdentityError::Unavailable
             })?;
         valid
-            .then(|| Admission::Profile(self.session.profile_id.into()))
+            .then(|| self.session.profile_id.into())
             .ok_or(IdentityError::NotAdmitted)
     }
 }
@@ -84,7 +79,7 @@ impl LocalIdentity {
     }
 
     /// Verify the incoming session and issue a caller with its original credential
-    /// and expiry. Missing or revoked sessions do not issue Guest evidence.
+    /// and expiry. Missing or revoked sessions yield no caller.
     ///
     /// # Errors
     /// Returns the database error if the sign-in could not be verified.
@@ -95,23 +90,11 @@ impl LocalIdentity {
         let session = sign_in::checked_session(&self.inner.host, headers).await?;
         Ok(session.map(|session| {
             let profile = session.profile_id.into();
-            (self.inner.issuer.issue(Evidence::Session(session)), profile)
+            (self.inner.issuer.issue(session), profile)
         }))
     }
 
-    /// Verify anonymous admission. Use this only for explicit Guest ingress,
-    /// not as a fallback after a session has been rejected.
-    ///
-    /// # Errors
-    /// Returns the database error if the sign-in policy could not be read.
-    pub async fn verified_guest(&self) -> Result<Option<Caller>, sqlx::Error> {
-        Ok(permissions::guest_access(&self.inner.host)
-            .await?
-            .map(|_| self.inner.issuer.issue(Evidence::Guest)))
-    }
-
-    /// Read the legacy HTTP access decision, which may treat a revoked
-    /// credential as signed out in an open installation.
+    /// Read the current HTTP session's grant.
     ///
     /// # Errors
     /// Returns the database error if access could not be read.
@@ -119,8 +102,14 @@ impl LocalIdentity {
         permissions::current(&self.inner.host, headers).await
     }
 
+    // Establish provenance only. Each operation must still recheck the exact
+    // credential and grant at its own read or write boundary.
+    fn session<'a>(&self, caller: &'a Caller) -> Result<&'a AuthenticatedSession, IdentityError> {
+        self.inner.audience.evidence(caller)
+    }
+
     /// Hold the exact session credential and matching grant on the bundle's
-    /// existing write transaction. A Guest or foreign caller cannot hold a grant.
+    /// existing write transaction. A foreign caller cannot hold a grant.
     ///
     /// # Errors
     /// Returns the database error if the credential or grant could not be held.
@@ -130,12 +119,10 @@ impl LocalIdentity {
         caller: &Caller,
         action: Action,
     ) -> Result<Option<Access>, sqlx::Error> {
-        match self.inner.audience.evidence::<Evidence>(caller) {
-            Ok(Evidence::Session(session)) => {
-                permissions::hold_grant(db, session, legacy_action(action)).await
-            }
-            Ok(Evidence::Guest) | Err(_) => Ok(None),
-        }
+        let Ok(session) = self.session(caller) else {
+            return Ok(None);
+        };
+        permissions::hold_grant(db, session, legacy_action(action)).await
     }
 
     /// Hold the authenticated caller's exact credential and grant for another
@@ -164,7 +151,7 @@ impl LocalIdentity {
     /// Exchange a local request for an Admin-only caller after reading the
     /// body. Keep the original credential and grant stable through the write.
     pub(crate) async fn held_admin(&self, caller: &Caller) -> Result<Option<Caller>, sqlx::Error> {
-        let Ok(Evidence::Session(session)) = self.inner.audience.evidence(caller) else {
+        let Ok(session) = self.session(caller) else {
             return Ok(None);
         };
         let Some((_, transaction)) = self.hold_actions(caller, &[Action::Administer]).await? else {
@@ -190,25 +177,18 @@ impl LocalIdentity {
         Ok(Some(guard))
     }
 
-    /// Keep the current Admin grant (and, for API clients, the sign-in policy)
-    /// locked through a write in another registered owner's store.
+    /// Keep the current Admin grant locked through a Filament write.
+    ///
+    /// # Errors
+    /// Returns the database error if the grant cannot be held.
     pub async fn hold_filament_administration(
         &self,
         caller: &Caller,
-        require_sign_in: bool,
     ) -> Result<Option<Transaction<'static>>, sqlx::Error> {
-        let mut guard = self.inner.host.pool.begin().await?;
-        if self
-            .hold(&mut guard, caller, Action::Administer)
+        Ok(self
+            .hold_actions(caller, &[Action::Administer])
             .await?
-            .is_none()
-        {
-            return Ok(None);
-        }
-        if !filament_sign_in(&mut guard, require_sign_in).await? {
-            return Ok(None);
-        }
-        Ok(Some(guard))
+            .map(|(_, guard)| guard))
     }
 
     /// Reopen the cookie and recheck it using only the bundle's existing
@@ -232,51 +212,32 @@ impl LocalIdentity {
     }
 
     async fn read_access(&self, caller: &Caller) -> Result<Access, IdentityError> {
-        let access = match self.inner.audience.evidence::<Evidence>(caller)? {
-            Evidence::Guest => permissions::guest_access(&self.inner.host).await,
-            Evidence::Session(session) => self.read_session_access(session).await,
-        }
-        .map_err(|error| {
-            tracing::error!(%error, "could not recheck Host caller");
-            IdentityError::Unavailable
-        })?;
-        access.ok_or(IdentityError::NotAdmitted)
-    }
-
-    async fn read_session_access(
-        &self,
-        session: &AuthenticatedSession,
-    ) -> Result<Option<Access>, sqlx::Error> {
+        let session = self.session(caller)?;
         // The immutable provider configuration was checked at issuance. Read
         // the exact grant and credential together without holding a write fence.
-        permissions::read_session_access(&self.inner.host.pool, session).await
+        let access = permissions::read_session_access(&self.inner.host.pool, session)
+            .await
+            .map_err(|error| {
+                tracing::error!(%error, "could not recheck Host caller");
+                IdentityError::Unavailable
+            })?;
+        access.ok_or(IdentityError::NotAdmitted)
     }
 }
 
 /// Keep the standalone Host's exact Admin grant through a Filament write.
-/// API client administration also requires the current policy to require sign-in.
 ///
 /// # Errors
-/// Returns the database error if the grant or required policy cannot be held.
+/// Returns the database error if the grant cannot be held.
 pub async fn hold_local_filament_administration(
     pool: &Pool,
     session: &Session,
-    require_sign_in: bool,
 ) -> sqlx::Result<Option<Transaction<'static>>> {
     let mut guard = pool.begin().await?;
-    if !permissions::hold(&mut guard, session, permissions::Action::Administer).await?
-        || !filament_sign_in(&mut guard, require_sign_in).await?
-    {
+    if !permissions::hold(&mut guard, session, permissions::Action::Administer).await? {
         return Ok(None);
     }
     Ok(Some(guard))
-}
-
-async fn filament_sign_in(db: &mut Transaction<'_>, require_sign_in: bool) -> sqlx::Result<bool> {
-    if !require_sign_in {
-        return Ok(true);
-    }
-    permissions::hold_sign_in_required(db).await
 }
 
 impl Identity for LocalIdentity {
@@ -284,27 +245,21 @@ impl Identity for LocalIdentity {
         &'a self,
         caller: &'a Caller,
         target: AdmissionTarget,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async move {
             let target = match target {
                 AdmissionTarget::Inventory => Target::Inventory,
                 AdmissionTarget::Profile => Target::Profile,
-                AdmissionTarget::FilamentClients => Target::Clients,
+                AdmissionTarget::FilamentClients => Target::FilamentClients,
             };
             let access = self.read_access(caller).await?;
-            let identity = sign_in::admit_access(&self.inner.host, target, ready(Ok(Some(access))))
-                .await
-                .map_err(|status| match status {
+            let identity =
+                sign_in::admit_access(target, &access).map_err(|status| match status {
                     StatusCode::UNAUTHORIZED => IdentityError::NotAdmitted,
                     StatusCode::FORBIDDEN => IdentityError::Forbidden,
                     _ => IdentityError::Unavailable,
                 })?;
-            Ok(match identity {
-                ForwardedIdentity::Guest => Admission::Guest,
-                ForwardedIdentity::Admin(profile) | ForwardedIdentity::Member(profile) => {
-                    Admission::Profile(profile.into())
-                }
-            })
+            Ok(identity.profile().into())
         })
     }
 
@@ -312,7 +267,7 @@ impl Identity for LocalIdentity {
         &'a self,
         caller: &'a Caller,
         action: Action,
-    ) -> Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         if let Ok(held) = self.inner.audience.evidence::<HeldAdmin>(caller) {
             return Box::pin(held.recheck(action));
         }
@@ -321,12 +276,7 @@ impl Identity for LocalIdentity {
             if !access.allows(legacy_action(action)) {
                 return Err(IdentityError::Forbidden);
             }
-            Ok(match access {
-                Access::Guest => Admission::Guest,
-                Access::Admin { profile, .. } | Access::Member { profile, .. } => {
-                    Admission::Profile(profile.into())
-                }
-            })
+            Ok(access.profile().into())
         })
     }
 }

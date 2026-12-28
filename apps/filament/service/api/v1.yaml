@@ -8,10 +8,9 @@ info:
     This document is the contract, written by hand. Within `v1`, fields and endpoints may be added; removing or
     renaming anything, adding a required input, narrowing a type, or changing a unit or a meaning makes `v2`.
 
-    **Signing in.** Register a client in the workshop's settings, under Filament, with the scopes it needs. Exchange
+    **Signing in.** An Admin registers a client in Settings → Filament with the scopes it needs. Exchange
     its id and secret for an access token at `POST /token` with the OAuth client-credentials grant, then send the
-    token as `Authorization: Bearer <token>`. A token in a URL is refused. While the workshop runs without sign-in,
-    every request is refused, the token request included.
+    token as `Authorization: Bearer <token>`. A token in a URL is refused. Browser sessions do not grant API access.
 
     **Conventions.**
     - Every property of an answer is present. A value that is missing is `null`.
@@ -55,8 +54,7 @@ paths:
       description: |
         The OAuth 2.0 client-credentials grant (RFC 6749 section 4.4). Its answer and its 400 and 401 refusals
         follow OAuth, not the problem format the rest of the API uses. A wrong, unknown or revoked client is
-        refused with 401. A workshop that does not offer the public API at all answers 404 as every other operation
-        does, with a problem: there is no OAuth server to answer.
+        refused with 401.
       security: []
       requestBody:
         required: true
@@ -95,8 +93,6 @@ paths:
               examples:
                 revoked:
                   $ref: "#/components/examples/OAuthInvalidClient"
-        "404":
-          $ref: "#/components/responses/Unavailable"
 
   /spools:
     get:
@@ -156,7 +152,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/Unavailable"
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Invalid"
     post:
@@ -199,7 +195,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/Unavailable"
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Invalid"
 
@@ -653,7 +649,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/Unavailable"
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Invalid"
 
@@ -735,7 +731,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/Unavailable"
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Invalid"
     post:
@@ -904,7 +900,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404":
-          $ref: "#/components/responses/Unavailable"
+          $ref: "#/components/responses/NotFound"
         "422":
           $ref: "#/components/responses/Invalid"
 
@@ -1226,7 +1222,7 @@ components:
             forbidden:
               $ref: "#/components/examples/Forbidden"
     NotFound:
-      description: Nothing has this code or id.
+      description: No such operation, code or id.
       content:
         application/problem+json:
           schema:
@@ -1234,15 +1230,6 @@ components:
           examples:
             not_found:
               $ref: "#/components/examples/NotFound"
-    Unavailable:
-      description: The workshop runs without sign-in, so the public API is not offered.
-      content:
-        application/problem+json:
-          schema:
-            $ref: "#/components/schemas/Problem"
-          examples:
-            unavailable:
-              $ref: "#/components/examples/Unavailable"
     Conflict:
       description: The spool's state does not allow this, such as removing a spool still in stock.
       content:
@@ -2385,14 +2372,6 @@ components:
         status: 404
         detail: No spool has the code K7Q2N.
         instance: /api/filament/v1/spools/K7Q2N
-        errors: null
-    Unavailable:
-      value:
-        type: urn:prism3d:problem:unavailable
-        title: This workshop does not offer the public API.
-        status: 404
-        detail: The workshop runs without sign-in.
-        instance: null
         errors: null
     Conflict:
       value:

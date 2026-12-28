@@ -36,6 +36,8 @@ pub struct AppState {
     pub public_url: String,
     pub providers: Arc<Vec<Provider>>,
     pub http: reqwest::Client,
+    /// Self-contained public entry. Never substitute the installed app manifest.
+    pub login_index: Option<Arc<str>>,
     pub web_index: Option<Arc<str>>,
 }
 

@@ -231,7 +231,12 @@ async fn a_printing_job_serves_the_slicers_largest_thumbnail_until_the_printer_i
     let (_db, app, id) = bench(print.clone()).await;
     let key = until_image_key(&app).await;
 
-    let served = plate_image(&app, &id, &key).await;
+    let signed_out = common::with_cookie(&app, None).await;
+    let denied = plate_image(&signed_out, &id, &key).await;
+    assert_eq!(denied.status(), 401);
+    assert!(denied.bytes().await.unwrap().is_empty());
+    let user = common::as_user(&app).await;
+    let served = plate_image(&user, &id, &key).await;
     assert_eq!(served.status(), 200);
     assert_eq!(served.headers()["content-type"], "image/png");
     assert_eq!(served.headers()["x-content-type-options"], "nosniff");

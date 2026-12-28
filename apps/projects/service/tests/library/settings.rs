@@ -107,10 +107,12 @@ async fn standalone_host_must_supply_one_profile_and_one_admin_grant_for_shared_
                 .try_clone()
                 .unwrap()
                 .header("X-Prism3D-Profile", &profile);
-            let ambiguous = admin.header("X-Prism3D-Role", "member");
-            assert_eq!(actor.send().await.unwrap().status(), 403, "{url}");
+            let ambiguous = admin.header("X-Prism3D-Role", "user");
+            let user = actor.try_clone().unwrap().header("X-Prism3D-Role", "user");
+            assert_eq!(user.send().await.unwrap().status(), 403, "{url}");
+            assert_eq!(actor.send().await.unwrap().status(), 401, "{url}");
             assert_eq!(duplicate.send().await.unwrap().status(), 401, "{url}");
-            assert_eq!(ambiguous.send().await.unwrap().status(), 403, "{url}");
+            assert_eq!(ambiguous.send().await.unwrap().status(), 401, "{url}");
         }
     }
 }
@@ -145,7 +147,7 @@ async fn requires_a_trusted_profile_and_never_edits_explicit_deployment_storage(
     for request in [api.client.get(&url), api.client.put(&url).json(&json!({}))] {
         let response = request
             .header("X-Prism3D-Profile", profile.to_string())
-            .header("X-Prism3D-Role", "member")
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap();
@@ -155,6 +157,7 @@ async fn requires_a_trusted_profile_and_never_edits_explicit_deployment_storage(
         .client
         .get(url.replace("/settings", "/destinations"))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();

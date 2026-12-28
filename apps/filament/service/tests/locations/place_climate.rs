@@ -87,7 +87,7 @@ async fn detach(service: &Service, id: &str, binding: &Value) -> (u16, Value) {
 
 #[tokio::test]
 async fn standalone_only_allows_a_local_admin_to_change_bindings() {
-    let (service, member) = support::local::with_member().await;
+    let (service, user) = support::local::with_user().await;
     let shelf = place(&service, "shelf").await;
     let mut sensor = device();
     sensor["source"] = json!("supervisor");
@@ -99,17 +99,21 @@ async fn standalone_only_allows_a_local_admin_to_change_bindings() {
     assert_eq!(status, 200, "{saved}");
     let revision = saved["revision"].as_str().unwrap();
     let url = service.url(&format!("{CLIMATE}/{shelf}?revision={revision}"));
-    for client in [member.client(0), support::workshop_client("admin")] {
+    let user = user.client(0);
+    let forged = support::workshop_client("admin");
+    for (client, denied) in [(&user, 403), (&forged, 401)] {
         for edit in [client.put(&url).json(&sensor), client.delete(&url)] {
-            assert_eq!(edit.send().await.unwrap().status(), 403);
+            assert_eq!(edit.send().await.unwrap().status(), denied);
         }
-        let response = client.get(service.url(CLIMATE)).send().await.unwrap();
-        let body = response.json::<Value>().await.unwrap();
-        let binding = &body["bindings"][0];
-        assert_eq!(binding["entities"], sensor["entities"]);
-        for key in ["device_id", "device_name", "source"] {
-            assert_eq!(binding[key], "");
-        }
+    }
+    let read = service.url(CLIMATE);
+    assert_eq!(forged.get(&read).send().await.unwrap().status(), 401);
+    let response = user.get(read).send().await.unwrap();
+    let body = response.json::<Value>().await.unwrap();
+    let binding = &body["bindings"][0];
+    assert_eq!(binding["entities"], sensor["entities"]);
+    for key in ["device_id", "device_name", "source"] {
+        assert_eq!(binding[key], "");
     }
     assert_eq!(service.get(CLIMATE).await, json!({"bindings": [saved]}));
     assert_eq!(detach(&service, &shelf, &saved).await.0, 204);
@@ -117,7 +121,7 @@ async fn standalone_only_allows_a_local_admin_to_change_bindings() {
 
 #[tokio::test]
 async fn standalone_withholds_active_bindings_until_the_host_can_prove_the_current_source() {
-    let (service, member) = support::local::with_member().await;
+    let (service, user) = support::local::with_user().await;
     let shelf = place(&service, "shelf").await;
     set_source(&service.host_pool, LOCAL_SOURCE, SOURCE_ID).await;
     let mut sensor = device();
@@ -129,9 +133,9 @@ async fn standalone_withholds_active_bindings_until_the_host_can_prove_the_curre
         .execute(&service.host_pool)
         .await
         .expect("make Host lookup unavailable");
-    let client = member.client(0);
+    let client = user.client(0);
     let read = || client.get(service.url(CLIMATE)).send();
-    let response = read().await.expect("request a member's bindings");
+    let response = read().await.expect("request a user's bindings");
     assert_eq!(response.status(), 503);
     let response: Value = response.json().await.expect("source error");
     assert_eq!(response["code"], "home_assistant_source_unavailable");
@@ -152,7 +156,7 @@ async fn standalone_withholds_active_bindings_until_the_host_can_prove_the_curre
 #[tokio::test]
 async fn a_local_edit_or_unlink_cannot_outlive_the_admin_passkey() -> sqlx::Result<()> {
     for method in [Method::PUT, Method::DELETE] {
-        let service = support::standalone().await;
+        let (service, user) = support::local::with_user().await;
         let shelf = place(&service, "shelf").await;
         let mut sensor = device();
         sensor["source"] = json!(LOCAL_SOURCE);
@@ -178,7 +182,18 @@ async fn a_local_edit_or_unlink_cannot_outlive_the_admin_passkey() -> sqlx::Resu
         }
         revoke.commit().await?;
         assert_eq!(request.await.0, 403);
-        let current = service.get(CLIMATE).await;
+        assert_eq!(service.fetch(CLIMATE).await.status(), 401);
+        let current: Value = user
+            .client(0)
+            .get(service.url(CLIMATE))
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json()
+            .await
+            .unwrap();
         assert_eq!(current["bindings"][0]["revision"], revision);
     }
     Ok(())
@@ -189,7 +204,7 @@ async fn monitoring_links_readings_without_exposing_device_configuration() {
     let service = connected_service().await;
     let shelf = place(&service, "shelf").await;
     assert_eq!(put(&service, &shelf, device()).await.0, 200);
-    let response = support::workshop_client("guest")
+    let response = support::workshop_client("user")
         .get(service.url(CLIMATE))
         .send()
         .await
@@ -364,8 +379,8 @@ async fn a_switch_preserves_existing_bindings_but_refuses_old_source_saves() {
     wrong_address["source_id"] = json!(OTHER_SOURCE_ID);
     assert_stale_source(put(&service, &cabinet, wrong_address).await);
     assert_eq!(service.get(CLIMATE).await, json!({ "bindings": [saved] }));
-    let guest = support::workshop_client("guest").get(service.url(CLIMATE));
-    let body: Value = guest.send().await.unwrap().json().await.unwrap();
+    let user = support::workshop_client("user").get(service.url(CLIMATE));
+    let body: Value = user.send().await.unwrap().json().await.unwrap();
     assert_eq!(body, json!({ "bindings": [] }));
 }
 

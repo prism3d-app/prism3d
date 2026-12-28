@@ -3,7 +3,7 @@ id: projects.discover-communities
 title: Add a site to Discover filters
 ---
 
-Members and Admins can add public model sites to **Settings → Library → Discover communities**. The additions belong to your profile. Built-in communities are listed separately.
+You can add public model sites to **Settings → Library → Discover communities**. The additions belong to your profile. Built-in communities are listed separately.
 
 1. Under **Add a community**, give the site a **Name** you’ll recognize.
 2. In **Domain**, enter the public hostname only. Leave out `https://`, paths and links to individual models. If the domain is already listed, use the existing entry.

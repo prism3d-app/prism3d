@@ -5,23 +5,24 @@ from contextlib import closing
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from uuid import UUID
 
 from tools.packaging.checks import Problem
 from tools.packaging.owner_schema import MIGRATION_COUNTS, OWNER_TABLES
 from tools.packaging.recovery import (
+    INVENTORY_COUNTS,
+    SEEDED_LABELS,
     Images,
     Rule,
     Run,
-    check_denied,
     check_empty,
     check_inventory,
+    check_library,
     check_migration_dependencies,
     check_refusal,
     check_unused,
     copy_sqlite_files,
-    default_library,
     images,
-    labels,
     sqlite_owner,
 )
 from tools.packaging.recovery_layout import (
@@ -31,6 +32,7 @@ from tools.packaging.recovery_layout import (
     MOUNTED,
     POSTGRES_STANDALONE,
     POSTGRES_WORKSHOP,
+    STORAGE,
     WITHOUT_PROJECTS,
     WITHOUT_WORKFLOW,
     WORKSHOP,
@@ -377,17 +379,20 @@ class SQLiteFiles(unittest.TestCase):
             with closing(sqlite3.connect(database)) as conn:
                 conn.execute("PRAGMA journal_mode = WAL")
                 conn.execute("CREATE TABLE places (id integer)")
+                conn.execute("CREATE TABLE spools (id integer)")
                 conn.execute("CREATE TABLE _sqlx_migrations (version integer, success integer, checksum blob)")
                 conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
                 conn.execute("INSERT INTO _sqlx_migrations VALUES (1, 1, ?)", (b"\xcd" * 48,))
+                conn.execute("INSERT INTO spools VALUES (1)")
                 conn.commit()
                 archive = root / "database.tar"
                 with tarfile.open(archive, "w") as files:
                     files.add(volume, arcname="database")
                 self.assertEqual(copy_sqlite_files(archive, "database", root), {"filament.sqlite3"})
-            schema, history = sqlite_owner(root, MOUNTED)
-            self.assertEqual(schema, "_sqlx_migrations\nplaces")
-            self.assertEqual(history, f"1|t|{'cd' * 48}")
+            owner = sqlite_owner(root, MOUNTED)
+            self.assertEqual(owner.schema, "_sqlx_migrations\nplaces\nspools")
+            self.assertEqual(owner.history, f"1|t|{'cd' * 48}")
+            self.assertEqual(check_empty(owner.inventory_counts), [Problem(Rule.INVENTORY_NOT_EMPTY)])
 
     def test_missing_file_is_not_silently_created(self) -> None:
         with TemporaryDirectory() as tempdir:
@@ -398,20 +403,33 @@ class SQLiteFiles(unittest.TestCase):
 
 
 class Library(unittest.TestCase):
-    def test_default_local_destination_stays_available(self) -> None:
-        library = {
-            "id": "library",
-            "name": "Workshop Library",
-            "kind": "filesystem",
-            "is_default": True,
-            "available": True,
-            "external": None,
-        }
-        settings = {"can_add_s3": False, "locations": [library]}
-        self.assertEqual(default_library(settings), "library")
-        self.assertIsNone(default_library(changed(settings, "locations", 0, "available", to=False)))
-        self.assertIsNone(default_library(changed(settings, "locations", 0, "available", to=1)))
-        self.assertIsNone(default_library(changed(settings, "locations", 0, "is_default", to=False)))
+    def test_sqlite_library_binding_must_match_the_startup_location_and_disk_marker(self) -> None:
+        location, marker = UUID(int=1), UUID(int=2)
+        with TemporaryDirectory() as tmp, closing(sqlite3.connect(Path(tmp) / STORAGE.file)) as conn:
+            conn.executescript("""
+                CREATE TABLE _sqlx_migrations (version integer, success integer, checksum blob);
+                CREATE TABLE storage_installation (singleton integer, initial_location blob);
+                CREATE TABLE storage_locations (id blob, marker blob, name text, root_key text, bucket_binding blob);
+            """)
+            conn.execute("INSERT INTO storage_installation VALUES (1, ?)", (location.bytes,))
+            conn.execute(
+                "INSERT INTO storage_locations VALUES (?, ?, 'Workshop Library', 'Workshop Library', NULL)",
+                (location.bytes, marker.bytes),
+            )
+            conn.commit()
+            binding = sqlite_owner(Path(tmp), STORAGE).storage_binding
+            self.assertEqual(binding, f"{location}|{marker}")
+            self.assertEqual(check_library(binding, str(marker), None), [])
+            self.assertEqual(check_library(binding, str(location), None), [Problem(Rule.STORAGE_LOCATION)])
+            conn.execute("UPDATE storage_locations SET bucket_binding = x'01'")
+            conn.commit()
+            self.assertEqual(sqlite_owner(Path(tmp), STORAGE).storage_binding, "")
+
+    def test_recreation_cannot_rebind_an_existing_marker_to_a_new_location(self) -> None:
+        marker = str(UUID(int=2))
+        before = f"{UUID(int=1)}|{marker}"
+        after = f"{UUID(int=3)}|{marker}"
+        self.assertEqual(check_library(after, marker, before), [Problem(Rule.STORAGE_LOCATION, "binding changed")])
 
 
 class Arguments(unittest.TestCase):
@@ -430,11 +448,6 @@ class Arguments(unittest.TestCase):
                 images(argv)
 
 
-def stock(place: str = "A1B", spool: str = "S1234", grams: int = 417) -> dict[str, object]:
-    spools = [{"code": spool, "starting_grams": grams, "remaining_grams": 417}]
-    return {"places": [{"name": "Recovery shelf", "code": place, "spools": spools}], "not_placed": []}
-
-
 class Verification(unittest.TestCase):
     def test_migration_only_startup_prepares_the_workshop_databases_without_a_server(self) -> None:
         sqlite = "workshop-schema\n"
@@ -450,31 +463,37 @@ class Verification(unittest.TestCase):
         self.assertEqual(check_migration_dependencies(POSTGRES_WORKSHOP, full + "projects-postgres\n"), problem)
         self.assertEqual(check_migration_dependencies(WITHOUT_PROJECTS, full), problem)
 
-    def test_only_a_forbidden_answer_shows_the_write_was_denied(self) -> None:
-        self.assertEqual(check_denied("403"), [])
-        self.assertEqual(check_denied("201"), [Problem(Rule.WRITE_ALLOWED, "HTTP 201")])
-        self.assertEqual(check_denied("502"), [Problem(Rule.WRITE_ALLOWED, "HTTP 502")])
-
     def test_a_clean_install_has_an_empty_inventory(self) -> None:
-        self.assertEqual(check_empty({"places": [], "not_placed": []}), [])
-        self.assertEqual(check_empty(stock()), [Problem(Rule.INVENTORY_NOT_EMPTY)])
+        self.assertEqual(check_empty("0|0\n"), [])
+        for counts in ("", "0|1", "1|0"):
+            self.assertEqual(check_empty(counts), [Problem(Rule.INVENTORY_NOT_EMPTY)])
 
-    def test_the_seeded_shelf_and_spool_carry_their_label_codes(self) -> None:
-        self.assertEqual(labels(stock()), ("A1B", "S1234"))
-
-    def test_a_missing_weight_or_label_is_not_the_seeded_inventory(self) -> None:
-        self.assertIsNone(labels(stock(grams=0)))
-        self.assertIsNone(labels(stock(place="")))
-        self.assertIsNone(labels(stock(spool="S12")))
-        self.assertIsNone(labels({"places": [], "not_placed": []}))
+    def test_the_owner_query_requires_the_seeded_weights_and_shelf_assignment(self) -> None:
+        with closing(sqlite3.connect(":memory:")) as conn:
+            conn.executescript("""
+                CREATE TABLE places (id, kind, name, column_count, row_count, code);
+                CREATE TABLE spools (place_id, starting_weight_grams, remaining_weight_grams, bought_as,
+                                     archived_at, removed_at, code);
+                INSERT INTO places VALUES (1, 'shelf', 'Recovery shelf', 1, 1, 'A2B');
+                INSERT INTO spools VALUES (1, 417, 417, 'spool', NULL, NULL, 'S2345');
+            """)
+            self.assertEqual(conn.execute(INVENTORY_COUNTS).fetchone(), (1, 1))
+            self.assertEqual(conn.execute(SEEDED_LABELS).fetchall(), [("A2B", "S2345")])
+            for change in ("place_id = NULL", "starting_weight_grams = 416", "remaining_weight_grams = 0"):
+                with self.subTest(change=change):
+                    conn.execute(f"UPDATE spools SET {change}")
+                    self.assertEqual(conn.execute(SEEDED_LABELS).fetchall(), [])
+                    conn.rollback()
 
     def test_the_inventory_survives_each_stage_with_the_same_labels(self) -> None:
-        self.assertEqual(check_inventory(stock(), None), [])
-        self.assertEqual(check_inventory(stock(), ("A1B", "S1234")), [])
+        self.assertEqual(check_inventory("1|1\n", "A2B|S2345", None), [])
+        self.assertEqual(check_inventory("1|1\n", "A2B|S2345", "A2B|S2345"), [])
 
     def test_lost_inventory_and_reassigned_labels_are_reported(self) -> None:
-        self.assertEqual(check_inventory({"places": [], "not_placed": []}, None), [Problem(Rule.INVENTORY_CHANGED)])
-        self.assertEqual(check_inventory(stock(spool="S9999"), ("A1B", "S1234")), [Problem(Rule.LABELS_CHANGED)])
+        for counts, labels in (("0|0", ""), ("1|1", ""), ("1|1", "A2B|S23"), ("1|2", "A2B|S2345")):
+            with self.subTest(counts=counts, labels=labels):
+                self.assertEqual(check_inventory(counts, labels, None), [Problem(Rule.INVENTORY_CHANGED)])
+        self.assertEqual(check_inventory("1|1", "A2B|S9999", "A2B|S2345"), [Problem(Rule.LABELS_CHANGED)])
 
     def test_filament_must_exit_one_for_the_stated_reason(self) -> None:
         self.assertEqual(
@@ -493,6 +512,40 @@ class Verification(unittest.TestCase):
 
 
 class WorkshopRecovery(unittest.TestCase):
+    def test_only_an_omitted_workflow_can_return_not_found_for_the_queue(self) -> None:
+        def proxy(path: str, *_options: str) -> str:
+            return {"/login": "200", "/api/production/queue": "404"}.get(path, "401")
+
+        with TemporaryDirectory() as tmp:
+            reduced = Run(WITHOUT_WORKFLOW, "unix:///test", Path(tmp))
+            with patch.object(reduced, "proxy", side_effect=proxy) as requests:
+                reduced.verify_routes()
+                self.assertIn("/api/production/queue", {call.args[0] for call in requests.call_args_list})
+            full = Run(WORKSHOP, "unix:///test", Path(tmp))
+            with patch.object(full, "proxy", side_effect=proxy), self.assertRaises(ToolError):
+                full.verify_routes()
+
+    def test_standalone_restore_compares_labels_with_the_original_owner_data(self) -> None:
+        with TemporaryDirectory() as tmp:
+            run = Run(POSTGRES_STANDALONE, "unix:///test", Path(tmp))
+            rows = {INVENTORY_COUNTS: "1|1\n", SEEDED_LABELS: "A2B|S2345\n"}
+
+            def psql(db: object, query: str) -> str:
+                self.assertEqual(db, POSTGRES_STANDALONE.inventory)
+                return rows[query]
+
+            with (
+                patch.object(run, "verify_postgres"),
+                patch.object(run, "verify_routes"),
+                patch.object(run, "installation"),
+                patch.object(run, "psql", side_effect=psql),
+            ):
+                run.verify_data("seed")
+                run.verify_data("recreate")
+                rows[SEEDED_LABELS] = "A2B|S9999\n"
+                with self.assertRaises(ToolError):
+                    run.verify_data("restore")
+
     def test_starting_the_app_is_gated_on_all_mounted_schemas(self) -> None:
         self.assertTrue(self.start_workshop())
 
@@ -524,10 +577,10 @@ class WorkshopRecovery(unittest.TestCase):
                 return "finished-container"
             if args == ("ps", "--all", "--services"):
                 return "\n".join(POSTGRES_WORKSHOP.services if apps_started else {*stores, "workshop-schema"})
-            if args[:4] == ("exec", "-T", "projects", "curl"):
+            if args[:3] == ("exec", "-T", "projects"):
                 self.assertTrue(apps_started)
-                self.assertEqual(args[-1], "http://127.0.0.1:8080/api/slicer")
-                return '{"state":"empty","installed":[]}'
+                self.assertEqual(args[-1], "/var/lib/project-storage/slices/.prism3d-storage")
+                return ""
             if args[:2] == ("exec", "-T"):
                 service = args[2]
                 if args[-1].startswith("SELECT version,"):

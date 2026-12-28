@@ -1,17 +1,11 @@
-import type { BrowserRuntime, Resource, Session } from "@prism3d/shared/runtime";
+import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
+import { sessionResource } from "../fleet-data/access";
 import type { Camera, Printer } from "../fleet-data/printers";
 import { startRelay } from "./relay";
 import { type SnapshotView, showSnapshots } from "./snapshots";
-import { cameraOwner, cameraPath, type FeedState, feedActive } from "./source";
+import { cameraPath, type FeedState, feedActive } from "./source";
 
-// A runtime resource observes the document's session changes without another HTTP read.
 // Browser-owned media won't be canceled by Query Core when the old session is retired.
-const sessionResource: Resource<Session> = {
-  owner: cameraOwner,
-  key: ["camera-session"],
-  read: async ({ session }) => session,
-};
-
 export function watchCameraSession(runtime: BrowserRuntime, changed: (session: Session | null) => void) {
   let previous = runtime.session;
   const watch = runtime.watch(sessionResource, () => {

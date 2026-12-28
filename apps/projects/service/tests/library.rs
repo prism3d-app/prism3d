@@ -249,6 +249,7 @@ impl Api {
         let response = self
             .project_request(reqwest::Method::POST, project, "working-directory")
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .json(&json!({}))
             .send()
             .await
@@ -259,7 +260,9 @@ impl Api {
     async fn get(&self, path: &str, profile: Option<Uuid>) -> Response {
         let request = self.client.get(format!("{}{path}", self.endpoint));
         let request = match profile {
-            Some(id) => request.header("X-Prism3D-Profile", id.to_string()),
+            Some(id) => request
+                .header("X-Prism3D-Profile", id.to_string())
+                .header("X-Prism3D-Role", "user"),
             None => request,
         };
         request.send().await.unwrap()
@@ -269,6 +272,7 @@ impl Api {
         self.client
             .post(&self.endpoint)
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Upload", "1")
             .multipart(form)
             .send()

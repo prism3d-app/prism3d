@@ -220,6 +220,7 @@ async fn branch_removal_impact_tracks_current_locations_and_preserves_downloads(
         .api
         .project_request(reqwest::Method::POST, project_id(&other), "files")
         .header("X-Prism3D-Profile", peer.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .multipart(upload(Uuid::new_v4(), "copy.step", b"shared", None))
         .send()

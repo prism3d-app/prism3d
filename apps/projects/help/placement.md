@@ -3,7 +3,7 @@ id: projects.placement
 title: Choose where a project is kept
 ---
 
-Open the project in **Library** and choose **Placement**. Both Members and Admins can approve a move for a workspace project. A [new storage default](help:projects.storage-locations) affects new projects only.
+Open the project in **Library** and choose **Placement**. Both Users and Admins can approve a move for a workspace project. A [new storage default](help:projects.storage-locations) affects new projects only.
 
 Use **Move project** for a one-time move. For an automatic move, choose **Choose policy** and pick a rule that starts at the project’s current location. If none are available, ask an Admin to check the locations and policies in Settings. Selecting a policy opens a preview. It does not reserve space or approve anything.
 

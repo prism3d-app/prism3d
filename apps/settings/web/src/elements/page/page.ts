@@ -17,12 +17,11 @@ class SettingsPage extends LitElement {
 
   protected override render() {
     const context = this.settingsContext;
-    if (!context?.session || context.session.access.role === "guest") {
+    if (!context?.session) {
       this.visit = undefined;
       return html`<p role="status">Sign in to open Settings.</p>`;
     }
-    const session: SettingsSession = { ...context.session, access: context.session.access };
-    return this.forSession({ ...context, session });
+    return this.forSession({ ...context, session: context.session });
   }
 
   private forSession(context: VisitContext) {
@@ -42,7 +41,7 @@ function sameSession(previous: SettingsSession, next: SettingsSession) {
     before.role !== after.role
   )
     return false;
-  if (before.role === "member" && after.role === "member") {
+  if (before.role === "user" && after.role === "user") {
     return JSON.stringify(before.printer_ids) === JSON.stringify(after.printer_ids);
   }
   return true;

@@ -33,6 +33,7 @@ impl Design {
             .api
             .project_request(method, self.case.id, &path)
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap()
@@ -80,6 +81,7 @@ impl Design {
             .case
             .post(self.case.id, form)
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Upload", "1")
             .send()
             .await
@@ -315,6 +317,7 @@ async fn locks_need_a_profile_and_a_file_in_this_project() {
             let answer = api
                 .project_request(method.clone(), project, &format!("{path}{end}"))
                 .header("X-Prism3D-Profile", writer.to_string())
+                .header("X-Prism3D-Role", "user")
                 .send()
                 .await
                 .unwrap();

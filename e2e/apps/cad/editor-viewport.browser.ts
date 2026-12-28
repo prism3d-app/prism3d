@@ -6,6 +6,7 @@ import type { CadEditor } from "../../../apps/cad/web/src/elements/editor/editor
 import { writePackage } from "../../../apps/cad/web/src/package/package";
 import { digestOf } from "../../../shared/web/src/cad/result";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
+import { userSession } from "../session";
 import { canCheckPixels } from "./viewport-support";
 
 const saved: Design = {
@@ -16,7 +17,7 @@ const saved: Design = {
 };
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
 });
 
 for (const profile of [

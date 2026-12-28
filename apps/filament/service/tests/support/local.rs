@@ -4,7 +4,6 @@ use super::Service;
 use prism3d_identity::cookie::{SessionKey, Way, way_cookie};
 use prism3d_identity::cookie_headers::SESSION_COOKIE;
 use reqwest::{Client, header};
-use serde_json::json;
 use sqlx::PgPool;
 use uuid::Uuid;
 
@@ -59,7 +58,7 @@ impl Person {
 }
 
 /// The usual Admin client on `Service`, plus a second person for grant and session tests.
-pub async fn with_member() -> (Service, Person) {
+pub async fn with_user() -> (Service, Person) {
     with_tailscale(filament_service::DEFAULT_TAILSCALE_API).await
 }
 
@@ -87,23 +86,9 @@ pub async fn with_settings(
         .await
         .expect("start standalone");
     let admin = Person::seed(&host.pool, key, "Ada", "admin").await;
-    let member = Person::seed(&host.pool, key, "Grace", "member").await;
+    let user = Person::seed(&host.pool, key, "Grace", "user").await;
     (
         super::serving(database, host, None, server, admin.client(0)),
-        member,
+        user,
     )
-}
-
-pub async fn set_required(service: &Service, required: bool) {
-    let (status, body) = service
-        .post("/api/sign-in-policy", json!({ "required": required }))
-        .await;
-    assert_eq!(status, 204, "{body}");
-}
-
-/// Public API clients can only be registered and used with sign-in required.
-pub async fn required() -> Service {
-    let service = super::standalone().await;
-    set_required(&service, true).await;
-    service
 }

@@ -140,7 +140,7 @@ class PlanSession extends DryerEditor {
   }
 
   protected override render() {
-    if (this.runtime.session?.access.role === "guest") return nothing;
+    if (!this.runtime.session) return nothing;
     const state = this.selection();
     return html`${dryingDialog(this, {
       title: "Plan a drying session",

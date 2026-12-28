@@ -12,7 +12,7 @@ import { groupLink } from "./workspace-links";
 
 const path = "/api/session/permissions";
 const permissions = `GET ${path}`;
-const member = { role: "member", profile: "ada", version: 0, printer_ids: null };
+const user = { role: "user", profile: "ada", version: 0, printer_ids: null } as const;
 const html = document.documentElement;
 const prefix = "/api/hassio_ingress/fixture";
 let close: (() => void) | undefined;
@@ -68,7 +68,7 @@ test.each([
   ["/printers/parts", "printers-parts", "Parts & supplies"],
   ["/help/filament/places", "help-page", "Help"],
 ])("one release document opens %s", async (address, tag, label) => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await open(address);
   await placed(tag);
   const nav = screen.getByRole("complementary");
@@ -91,12 +91,12 @@ test.each([
   ],
   ["prism3d", undefined, { standaloneFilament: false, climate: true, invoiceAi: true, notifications: true }],
 ] as const)("%s gives Settings its own release facts", async (product, installed, facts) => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await inComposition(releaseFixture(installed), async () => {
     await open("/settings", product);
     const page = (await placed("settings-page")) as HTMLElement & { settingsContext: SettingsContext };
     expect(page.settingsContext).toMatchObject({ ...facts, ingressPath: "" });
-    expect(page.settingsContext.session?.access).toEqual({ ...member, role: "member" });
+    expect(page.settingsContext.session?.access).toEqual(user);
   });
 });
 
@@ -104,7 +104,7 @@ test.each([
   ["prism3d", undefined, "CAD · Prism3D"],
   ["projects", ["projects", "cad", "help", "settings"], "CAD · Projects"],
 ] as const)("%s opens CAD, which has no sidebar entry", async (product, installed, title) => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await inComposition(releaseFixture(installed), async () => {
     await open("/workspace/cad", product);
     await placed("cad-page");
@@ -116,7 +116,7 @@ test.each([
 });
 
 test("standalone Projects names itself and marks its page standalone", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await inComposition(releaseFixture(["projects", "help", "settings"]), async () => {
     await open("/workspace/library", "projects");
     expect((await placed("projects-page")).hasAttribute("standalone")).toBe(true);
@@ -125,7 +125,7 @@ test("standalone Projects names itself and marks its page standalone", async () 
 });
 
 test("an address no installed app owns shows an error beside working navigation", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
     await open("/workspace/library", "filament");
     expect((await screen.findByRole("alert")).dataset["error"]).toBe("publication_unavailable");
@@ -134,7 +134,7 @@ test("an address no installed app owns shows an error beside working navigation"
 });
 
 test("a short local outage pauses the open Filament page and restores the same one on retry", async () => {
-  const api = fakeApi({ [permissions]: { body: member } });
+  const api = fakeApi({ [permissions]: { body: user } });
   await open("/filament/spools/K7Q2M");
   const page = (await placed("filament-inventory")) as HTMLElement & { active: boolean };
   expect(page.active).toBe(true);
@@ -145,7 +145,7 @@ test("a short local outage pauses the open Filament page and restores the same o
   expect(page.active).toBe(false);
   expect(page.style.display).toBe("none");
   expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
-  api.route(permissions, { body: member });
+  api.route(permissions, { body: user });
   fireEvent.click(retry);
   await waitFor(() => expect(page.active).toBe(true));
   expect(page.style.display).toBe("");
@@ -155,7 +155,7 @@ test("a short local outage pauses the open Filament page and restores the same o
 
 test("a short local outage returns to the same Library screen and destination", async () => {
   const api = fakeApi({
-    [permissions]: { body: member },
+    [permissions]: { body: user },
     "GET /api/projects/library": { body: { projects: [], storage_configured: true } },
   });
   await open("/workspace/library");
@@ -169,7 +169,7 @@ test("a short local outage returns to the same Library screen and destination", 
   fireEvent(window, new Event("focus"));
   const retry = await accessRetry();
   expect(library.isConnected).toBe(false);
-  api.route(permissions, { body: member });
+  api.route(permissions, { body: user });
   fireEvent.click(retry);
   await waitFor(() => expect(library.isConnected).toBe(true));
   expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
@@ -178,21 +178,21 @@ test("a short local outage returns to the same Library screen and destination", 
 test("lost ingress access removes the page, and a verified retry starts a new visit", async () => {
   ingress();
   const admission = `GET ${prefix}${path}`;
-  const api = fakeApi({ [admission]: { body: member } });
+  const api = fakeApi({ [admission]: { body: user } });
   await open("/filament/spools", "filament");
   const prior = await placed("filament-inventory");
   api.route(admission, { status: 503 });
   fireEvent(window, new Event("focus"));
   await screen.findByRole("heading", { name: "Filament can't check your access right now" });
   expect(prior.isConnected).toBe(false);
-  api.route(admission, { body: member });
+  api.route(admission, { body: user });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
   expect((await placed("filament-inventory")) === prior).toBe(false);
   expect(api.navigations()).toEqual([]);
 });
 
 test("a page that finishes loading during an outage is discarded, and a retry places a fresh one", async () => {
-  const api = fakeApi({ [permissions]: { body: member } });
+  const api = fakeApi({ [permissions]: { body: user } });
   const runtime = runtimeFor(document);
   const loading = Promise.withResolvers<HTMLElement>();
   const late = document.createElement("div");
@@ -206,14 +206,14 @@ test("a page that finishes loading during an outage is discarded, and a retry pl
   const retry = await accessRetry();
   loading.resolve(late);
   await loading.promise;
-  api.route(permissions, { body: member });
+  api.route(permissions, { body: user });
   fireEvent.click(retry);
   await placed("help-page");
   expect(late.isConnected).toBe(false);
 });
 
 test("a page that cannot load says so in its own place and leaves navigation working", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   using _ = spyOn(runtimeFor(document), "place").mockRejectedValue(new Error("missing module"));
   await open("/help");
   const alert = await screen.findByRole("alert");
@@ -224,7 +224,7 @@ test("a page that cannot load says so in its own place and leaves navigation wor
 
 test("a release document opens its shell at any address other than sign-in", async () => {
   window.history.replaceState(null, "", "/help");
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   const root = document.createElement("div");
   root.id = "root";
   document.body.append(root);
@@ -232,14 +232,6 @@ test("a release document opens its shell at any address other than sign-in", asy
   await placed("help-page");
 });
 
-test("a standalone document signs in under its own name, and a document without a root reports it", async () => {
-  window.history.replaceState(null, "", "/login");
-  fakeApi({ "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } } });
+test("a protected release document without a root reports it", async () => {
   await expect(startRelease("filament")).rejects.toThrow("Missing release root");
-  const root = document.createElement("div");
-  root.id = "root";
-  document.body.append(root);
-  await startRelease("filament");
-  expect(root.querySelector("prism3d-sign-in")?.getAttribute("product")).toBe("filament");
-  await screen.findByRole("button", { name: "Sign in with a passkey" });
 });

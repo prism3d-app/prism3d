@@ -4,6 +4,7 @@ use project_service::retention::{Change, Error, Reference, State, Target};
 async fn put(api: &Api, profile: Uuid, id: Uuid, body: Value) -> Response {
     let request = axum::http::Request::put(format!("/api/projects/artifacts/{id}/retention"))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("Content-Type", "application/json")
         .body(axum::body::Body::from(body.to_string()))
         .unwrap();
@@ -71,6 +72,7 @@ async fn hours_left(api: &Api, id: Uuid) -> i32 {
 pub(super) async fn listed(api: &Api, profile: Uuid) -> Vec<Value> {
     let request = axum::http::Request::get("/api/projects/artifacts")
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .body(axum::body::Body::empty())
         .unwrap();
     let response = api.router.clone().oneshot(request).await.unwrap();

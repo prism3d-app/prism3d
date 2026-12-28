@@ -66,6 +66,7 @@ impl LibraryMove {
             .client
             .post(format!("{}/{}/move", self.api.endpoint, self.id()))
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .json(&json!({
                 "source_id":source["location_id"],
                 "location_revision":source["location_revision"],
@@ -117,6 +118,7 @@ impl LibraryMove {
             .client
             .post(format!("{}/{}/files", self.api.endpoint, self.id()))
             .header("X-Prism3D-Profile", self.writer.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Upload", "1")
             .multipart(form)
             .send()
@@ -170,6 +172,7 @@ async fn moving_a_project_keeps_the_models_and_exact_inputs_of_a_layout() {
         .client
         .put(url)
         .header("X-Prism3D-Profile", case.writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .json(&sources)
         .send()
         .await

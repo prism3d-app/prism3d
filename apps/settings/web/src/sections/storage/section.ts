@@ -5,7 +5,7 @@ import { LocalSettingsSection, type SectionSession, SettingsReadError } from "..
 import { type Change, type StorageSettings, save, storageResource } from "./api";
 import type { Problem, Screen, View } from "./controls";
 import { syncPickers } from "./placement";
-import { failedRead, failedSave, member, screen } from "./view";
+import { failedRead, failedSave, screen, user } from "./view";
 import "./storage.css";
 
 interface Binding extends SectionSession {
@@ -193,7 +193,7 @@ export class SettingsStorage extends LocalSettingsSection {
       if (event.key === "Escape" && !event.defaultPrevented) this.back();
     };
     return html`<div id="storage" tabindex="-1" @keydown=${key}>
-      ${this.settings.session.access.role === "member" ? member(this.projects) : this.admin()}
+      ${this.settings.session.access.role === "admin" ? this.admin() : user(this.projects)}
     </div>`;
   }
 

@@ -75,9 +75,7 @@ async function readings(page: Page, channel: typeof bed, prefix = "") {
 
 async function openFleet(page: Page, events: string, prefix = "") {
   await workshopApi(page, () => [printer(failed.printer_id, "Atlas", { print_readings: true })], {
-    access: prefix
-      ? { role: "member", profile: scope, version: 1, printer_ids: [failed.printer_id] }
-      : { role: "guest" },
+    access: { role: "user", profile: scope, version: 1, printer_ids: prefix ? [failed.printer_id] : [] },
   });
   await page.route("**/api/printers/events", (route) => route.fulfill({ status: 307, headers: { location: events } }));
   await page.route("**/api/printers/prints?limit=25", (route) =>
@@ -187,7 +185,10 @@ test("an idle phone tile opens history and clears the selected archive if access
 });
 
 for (const width of [1280, 390]) {
-  test(`a guest inspects the failed run's archive by keyboard at ${width}px`, async ({ page, stream }) => {
+  test(`a User with no printer grants inspects the failed run's archive by keyboard at ${width}px`, async ({
+    page,
+    stream,
+  }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 980 });
     const writes = await openFleet(page, stream.url);
     const history = page.getByRole("button", { name: "Print history", exact: true });

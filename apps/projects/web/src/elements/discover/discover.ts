@@ -63,7 +63,7 @@ class ProjectsDiscover extends LitElement {
 
   protected override updated() {
     this.details.sync(!this.signedOut);
-    if (this.signedOut && this.session && this.session.access.role !== "guest") this.requireSignIn();
+    if (this.signedOut && this.session) this.requireSignIn();
   }
 
   override disconnectedCallback() {

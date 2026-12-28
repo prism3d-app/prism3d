@@ -35,6 +35,15 @@ use crate::StartError;
 
 mod document;
 
+/// The public login document is independent of the protected application shell.
+pub(super) async fn login_index(root: &Path) -> Result<Option<Arc<str>>, StartError> {
+    match document::login(root).await {
+        Ok(html) => Ok(Some(html.into())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(StartError::Index(error)),
+    }
+}
+
 /// Both documents share the same Vite assets. Older builds only have the index;
 /// in both cases the marker is required before enabling standalone identity.
 ///
@@ -66,9 +75,11 @@ pub fn bundled(root: &Path, state: AppState) -> Router<AppState> {
 }
 
 pub fn bundle_document(root: &Path, state: AppState, document: &'static str) -> Router<AppState> {
-    let page = get_service(ServeFile::new(root.join(document))).layer(
-        SetResponseHeaderLayer::overriding(CACHE_CONTROL, HeaderValue::from_static("no-cache")),
-    );
+    let page =
+        get_service(ServeFile::new(root.join(document))).layer(SetResponseHeaderLayer::overriding(
+            CACHE_CONTROL,
+            HeaderValue::from_static("private, no-store"),
+        ));
     pages(page, state).layer(SetResponseHeaderLayer::overriding(
         HeaderName::from_static("x-prism3d-document"),
         HeaderValue::from_static("host"),

@@ -1,5 +1,6 @@
 import { runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { canOperate } from "../../fleet-data/access";
 import { availableControls, type Control, type Printer } from "../../fleet-data/printers";
 import { notices, type Outcome } from "../../fleet-data/requests";
 import { type Action, bindingOf, printerActionAvailable, run } from "./actions";
@@ -56,7 +57,7 @@ class PrintersControls extends LitElement {
 
   private get canOperate() {
     const access = this.runtime.session?.access;
-    return this.operable && access !== undefined && access.role !== "guest";
+    return Boolean(this.operable && access && this.printer && canOperate(access, this.printer));
   }
 
   override disconnectedCallback() {
@@ -85,7 +86,7 @@ class PrintersControls extends LitElement {
 
   protected override render() {
     const printer = this.printer;
-    if (!printer) {
+    if (!printer || !this.session) {
       this.lightTip.render();
       this.transportTip.render();
       return nothing;

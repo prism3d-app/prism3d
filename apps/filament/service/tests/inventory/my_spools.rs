@@ -14,7 +14,7 @@ const PETG_ORANGE: &str = "0f6c2f6e-0001-4000-8000-000000000005";
 async fn service() -> Service {
     support::service()
         .await
-        .with_client(support::workshop_client("member"))
+        .with_client(support::workshop_client("user"))
 }
 
 /// Adds a place of `kind` named `name` and answers its code.

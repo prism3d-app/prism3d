@@ -43,8 +43,7 @@ pub use printers::{
 #[cfg(unix)]
 pub use printers::{PlateAdvisory, PlateProbe};
 
-/// Register the two fleet preferences. Both require a current profile even
-/// when guests can monitor the workshop.
+/// Register the two preferences scoped to the current profile.
 fn profile_preference_routes() -> Router<app::AppState> {
     display_preference::routes().merge(camera_preferences::routes())
 }

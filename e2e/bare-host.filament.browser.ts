@@ -150,7 +150,9 @@ test("the built Filament layout navigates and places catalog without a release s
   await page.evaluate(async () => {
     const specifier = "@prism3d/shared/runtime";
     const configured: { runtimeFor: typeof runtimeFor } = await import(specifier);
-    configured.runtimeFor(document).setSession({ epoch: 1, access: { role: "guest" } });
+    configured
+      .runtimeFor(document)
+      .setSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: null } });
     history.replaceState(null, "", "/filament/catalog");
   });
   await page.getByRole("button", { name: "Show filament-inventory" }).click();

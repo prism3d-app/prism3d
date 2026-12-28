@@ -9,7 +9,7 @@ use prism3d_contracts::host::production_access_v1::{
 };
 use prism3d_host::{HostTransaction, LocalIdentity, LocalProductionSubmitters};
 use prism3d_identity::cookie::Way;
-use support::{PASSKEY, PROFILE, VERSION, database, host, member, session_headers};
+use support::{PASSKEY, PROFILE, VERSION, database, host, session_headers, user};
 use uuid::Uuid;
 
 #[tokio::test]
@@ -17,7 +17,7 @@ async fn sqlite_assignment_reads_the_last_committed_grant_while_a_writer_is_held
     let database = test_support::HostDatabase::start_sqlite().await;
     let pool = &database.pool;
     let machine = Uuid::from_u128(3);
-    member(pool, &[machine]).await;
+    user(pool, &[machine]).await;
     let identity = LocalIdentity::new(host(pool).await);
     let (grant, access) = bind_production_access();
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
@@ -48,7 +48,7 @@ async fn sqlite_assignment_reads_the_last_committed_grant_while_a_writer_is_held
 async fn recorded_submitter_requires_its_registration_and_exact_grant_history() {
     let database = database().await;
     let machine = Uuid::from_u128(3);
-    member(&database.pool, &[machine]).await;
+    user(&database.pool, &[machine]).await;
     let host = host(&database.pool).await;
     let identity = LocalIdentity::new(host.clone());
     let (grant, access) = bind_production_access();
@@ -56,11 +56,15 @@ async fn recorded_submitter_requires_its_registration_and_exact_grant_history() 
     let port = LocalProductionSubmitters::new(identity.clone(), access, Uuid::from_u128(9));
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
     let (caller, _) = identity.verified_session(&headers).await.unwrap().unwrap();
-    let guest = identity.verified_guest().await.unwrap().unwrap();
+    let (foreign, _) = LocalIdentity::new(host)
+        .verified_session(&headers)
+        .await
+        .unwrap()
+        .unwrap();
 
     assert_eq!(
-        port.capture_submitter(&grant, &guest).await,
-        Err(ProductionAccessError::Identity(IdentityError::Forbidden))
+        port.capture_submitter(&grant, &foreign).await,
+        Err(ProductionAccessError::Identity(IdentityError::NotAdmitted))
     );
     assert_eq!(
         port.capture_submitter(&foreign_grant, &caller).await,
@@ -117,8 +121,8 @@ async fn recorded_submitter_requires_its_registration_and_exact_grant_history() 
 async fn a_host_behind_its_peer_does_not_reinstate_recorded_authority() {
     let (current, older) = tokio::join!(database(), database());
     let machine = Uuid::from_u128(3);
-    member(&current.pool, &[machine]).await;
-    member(&older.pool, &[machine]).await;
+    user(&current.pool, &[machine]).await;
+    user(&older.pool, &[machine]).await;
     let history = Uuid::from_u128(9);
     let identity = LocalIdentity::new(host(&current.pool).await);
     let (grant, access) = bind_production_access();

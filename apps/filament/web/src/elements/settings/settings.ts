@@ -74,7 +74,7 @@ class FilamentSettings extends LitElement {
 
   protected override render() {
     const settings = this.settings;
-    if (!settings) return nothing;
+    if (!settings || !this.boundRuntime) return nothing;
     const invoice = this.invoice.render();
     return html`<div class="settings-page-columns filament-settings-columns">
       ${settings.standaloneFilament ? invoice : nothing}
@@ -86,7 +86,7 @@ class FilamentSettings extends LitElement {
 }
 
 function identityOf(session: Session | null | undefined) {
-  if (session && session.access.role !== "guest") {
+  if (session) {
     const {
       access: { profile, role, version },
       epoch,

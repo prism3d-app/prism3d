@@ -40,7 +40,10 @@ impl Workshop {
             .await
             .expect("reach the invoice reader");
         let status = response.status();
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
         (status, response.json().await.unwrap_or(Value::Null))
     }
 

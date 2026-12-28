@@ -29,14 +29,23 @@ async fn main() {
     eprintln!("Setup code: {setup}");
     let root = web_root();
     let index = ServeFile::new(root.join("index.html"));
-    let host = config
+    let mut host = config
         .identity
         .into_host(pool, &root, "index.html")
         .expect("serve the disposable host");
+    host.login_index = Some(
+        tokio::fs::read_to_string(root.join("login.html"))
+            .await
+            .expect("packaged sign-in document")
+            .into(),
+    );
     let router = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/", get(|| async { Redirect::to("/workspace") }))
-        .route_service("/_prism3d/release/projects", index)
+        .merge(admission::private_routes(
+            host.clone(),
+            Router::new().route_service("/_prism3d/release/projects", index),
+        ))
         .merge(help_documents(admission::admitted_document(
             host.clone(),
             Target::Profile,

@@ -1,6 +1,7 @@
-import { type BrowserRuntime, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type TemplateResult } from "lit";
 import { keyed } from "lit/directives/keyed.js";
+import { sessionResource } from "../../fleet-data/access";
 import { bambuControls, type Printer, reach, type Slot } from "../../fleet-data/printers";
 import { printersResource } from "../../fleet-data/resources";
 import { AssignmentDialog } from "./assign-dialog";
@@ -33,6 +34,7 @@ class PrintersFilament extends LitElement {
   declare canEdit: boolean;
   declare runtime: BrowserRuntime | undefined;
   private readonly printers = new ResourceController<Printer[]>(this);
+  private readonly session = new ResourceController<Session>(this);
   private readonly inventory = new SlotReads(this);
   private readonly ids = new Map<string, string>();
   private readonly slotPopover = new SlotPopover(this, (id) => this.ids.get(id));
@@ -45,6 +47,7 @@ class PrintersFilament extends LitElement {
   }
 
   protected override willUpdate(changes: ReadonlyMap<PropertyKey, unknown>) {
+    if (!this.hasUpdated || changes.has("runtime")) this.session.use(this.browser, sessionResource);
     if (changes.has("printer") || changes.has("printerId") || changes.has("runtime")) {
       const lookup = this.printerId && !this.printer;
       this.printers.use(lookup ? this.browser : undefined, lookup ? printersResource : undefined);
@@ -92,6 +95,7 @@ class PrintersFilament extends LitElement {
   }
 
   private get current() {
+    if (!this.browser.session) return undefined;
     const value = this.printers.value;
     const printers = value?.status === "ready" || value?.status === "failed" ? value.data : undefined;
     return this.printer ?? printers?.find(({ id }) => id === this.printerId);
@@ -107,8 +111,7 @@ class PrintersFilament extends LitElement {
   }
 
   private get writable() {
-    const access = this.browser.session?.access;
-    return !this.monitoring && access !== undefined && access.role !== "guest";
+    return !this.monitoring && this.browser.session !== null;
   }
 
   private read(tile: Tile): SlotRead {

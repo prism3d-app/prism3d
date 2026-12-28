@@ -1,7 +1,7 @@
 import type { Access } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Destination } from "../../../../shared/web/src/manifest";
-import { appPath, isIngress, loginPath } from "../app-path";
+import { isIngress } from "../app-path";
 import { destinationKey } from "../release/routes";
 import { type ReleaseManifest, readReleaseManifest, releaseNavigation } from "../release-manifest";
 import { github, mark, sidebarIcon } from "./icons";
@@ -94,7 +94,7 @@ export class Prism3dFrame extends LitElement {
 
   get #verified() {
     const { current, accessRole: role } = this;
-    return current !== null && (role === "guest" || role === "member" || role === "admin");
+    return current !== null && (role === "user" || role === "admin");
   }
 
   protected override willUpdate() {
@@ -116,10 +116,7 @@ export class Prism3dFrame extends LitElement {
     const names = products[product] ?? products.prism3d;
     const navId = `prism3d-navigation-${this.#id}`;
     const verified = this.#verified;
-    // Standalone Projects has always treated its local host as a profile for navigation.
-    const role = product === "projects" && this.accessRole === "guest" ? "member" : (this.accessRole ?? "guest");
-    const guest = role === "guest";
-    const navigation = verified ? releaseNavigation(this.#manifest, role) : undefined;
+    const navigation = verified && this.accessRole ? releaseNavigation(this.#manifest, this.accessRole) : undefined;
     return html`
       <aside class="sidebar" ?data-menu-open=${verified && this.#menu.open} @focusout=${this.#menu.leave}>
         <div class="sidebar-top">
@@ -127,8 +124,8 @@ export class Prism3dFrame extends LitElement {
           ${verified ? this.#menuButton(navId, names.menu) : nothing}
         </div>
         <div class="sidebar-middle" @scroll=${this.#scroll}>
-          ${navigation ? this.#navigation(navId, navigation, guest) : nothing}
-          ${this.collapsed ? nothing : this.#footer(product, navigation, guest)}
+          ${navigation ? this.#navigation(navId, navigation) : nothing}
+          ${this.collapsed ? nothing : this.#footer(product, navigation)}
         </div>
         ${sidebarWidthButton(this.collapsed, this.#tips, this.#toggleWidth)}
         ${this.openWork.announcement()}
@@ -146,35 +143,25 @@ export class Prism3dFrame extends LitElement {
       </button>`;
   }
 
-  #navigation(id: string, navigation: Navigation, guest: boolean) {
-    const page = this.ownerDocument;
+  #navigation(id: string, navigation: Navigation) {
     return html`
       <nav id=${id} aria-label="Main" class="sidebar-links">
         ${this.#groups.primary(id, navigation.primary, this.collapsed, this.#link)}
         ${this.openWork.links(this.collapsed)}
-        ${guest && !isIngress(page) ? this.#signIn(page) : nothing}
-        ${this.#menu.open ? this.#menuEnd(navigation, guest) : nothing}
+        ${this.#menu.open ? this.#menuEnd(navigation) : nothing}
       </nav>`;
   }
 
   /** What the wide sidebar keeps in its footer. */
-  #menuEnd({ automations, settings, help }: Navigation, guest: boolean) {
+  #menuEnd({ automations, settings, help }: Navigation) {
     const links = [automations, settings, help].filter((item) => item !== undefined);
-    return html`${links.map((item) => this.#link(item, { phoneOnly: true }))}${this.#session(guest, "menu")}`;
+    return html`${links.map((item) => this.#link(item, { phoneOnly: true }))}${this.#session("menu")}`;
   }
 
   /** Sign out, for a signed-in profile outside ingress, then this browser's theme. */
-  #session(guest: boolean, place: "menu" | "footer") {
-    const signedIn = this.#verified && !guest && !isIngress(this.ownerDocument);
+  #session(place: "menu" | "footer") {
+    const signedIn = this.#verified && !isIngress(this.ownerDocument);
     return session(place, signedIn, `prism3d-theme-${place}-${this.#id}`, () => this.requestUpdate());
-  }
-
-  #signIn(page: Document) {
-    const { search, hash } = page.location;
-    return this.#link(
-      { label: "Sign in", path: loginPath(appPath(page) + search + hash) },
-      { tip: this.collapsed, icon: "M10 3h7v14h-7M3 10h10m-4-4 4 4-4 4" },
-    );
   }
 
   #link = (item: Destination, options?: SidebarLinkOptions) =>
@@ -190,7 +177,7 @@ export class Prism3dFrame extends LitElement {
     this.#groups.placeFlyout();
   };
 
-  #footer(product: Product, navigation: Navigation | undefined, guest: boolean) {
+  #footer(product: Product, navigation: Navigation | undefined) {
     const tips = this.#tips;
     const label = "Prism3D on GitHub";
     return html`
@@ -206,7 +193,7 @@ export class Prism3dFrame extends LitElement {
         </div>
         ${navigation?.automations ? this.#link(navigation.automations) : nothing}
         ${navigation?.settings ? this.#link(navigation.settings) : nothing}
-        ${this.#session(guest, "footer")}
+        ${this.#session("footer")}
       </div>`;
   }
 

@@ -266,7 +266,7 @@ async fn a_publisher_gap_reaches_the_existing_review_surface_without_a_later_inp
     assert_eq!(rig.try_monitor().err(), Some(DeviceError::Ambiguous));
     pause.resume.notify_one();
     rig.wait(1, true).await;
-    let result = expect(workshop_client("guest").get(&rig.server.url), 200).await;
+    let result = expect(workshop_client("user").get(&rig.server.url), 200).await;
     assert_eq!(result["input_review"], true);
     assert_eq!(monitor.retire().await, Err(DrainError::Gap));
     assert!(!monitor.retry());

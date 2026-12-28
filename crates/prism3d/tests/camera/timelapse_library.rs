@@ -62,21 +62,14 @@ async fn render(db: &common::Database, clip: Uuid, state: &str) -> Uuid {
 }
 
 #[tokio::test]
-async fn guests_and_members_cannot_see_play_configure_or_delete_workshop_clips() {
+async fn only_admins_can_see_play_configure_or_delete_workshop_clips() {
     let db = common::database().await;
     let (app, printer) = bambu_printer(&db, "bambu-h3c", 9).await;
     let id = clip(&db, printer, "ready").await;
     let before = library(&app).await;
-    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
-    for required in [false, true] {
-        sqlx::query("update sign_in_policy set required = $1")
-            .bind(required)
-            .execute(&db.host_pool)
-            .await
-            .unwrap();
-        for (cookie, status) in [("unrelated=guest", 401), (member.as_str(), 403)] {
-            assert_denied(&app, printer, id, cookie, status).await;
-        }
+    let user = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    for (cookie, status) in [("unrelated=1", 401), (user.as_str(), 403)] {
+        assert_denied(&app, printer, id, cookie, status).await;
         assert_eq!(library(&app).await, before);
     }
 }

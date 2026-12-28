@@ -171,10 +171,10 @@ async fn recovery_resume_needs_an_operator_and_uses_the_native_job_not_the_task(
     assert_eq!(offer["state"], "offered");
     assert_eq!(offer["code"], "0700-8011");
     assert_eq!(offer["actions"], json!(["refill_resume"]));
-    let member = common::session_cookie(&workshop.db.host_pool, workshop.provider).await;
+    let user = common::session_cookie(&workshop.db.host_pool, workshop.provider).await;
     for (cookie, status) in [
         ("".into(), StatusCode::UNAUTHORIZED),
-        (member, StatusCode::FORBIDDEN),
+        (user, StatusCode::FORBIDDEN),
     ] {
         let read = common::client()
             .get(workshop.url())

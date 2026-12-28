@@ -55,6 +55,7 @@ impl Bundle {
             providers: Arc::default(),
             http: Client::new(),
             web_index: None,
+            login_index: None,
         };
         let (grant, access) = bind_source_configuration();
         let mut settings = settings(&inventory, "/nonexistent/catalog".into());
@@ -90,16 +91,16 @@ impl Bundle {
     }
 }
 
-async fn admin(pool: &PgPool, host: &Host) -> (Uuid, String) {
+async fn profile_cookie(pool: &PgPool, host: &Host, role: &str) -> (Uuid, String) {
     let (profile, passkey): (Uuid, Uuid) = sqlx::query_as(
         "with profile as (
             insert into profiles (id, name, workshop_role)
-            values (gen_random_uuid(), 'Fixture Admin', 'admin') returning id
+            values (gen_random_uuid(), 'Fixture', $1) returning id
          )
          insert into passkeys(id, profile_id, credential_id, credential, label)
          select gen_random_uuid(), id, uuid_send(gen_random_uuid()), '{}', 'Fixture key' from profile
          returning profile_id, id",
-    ).fetch_one(pool).await.unwrap();
+    ).bind(role).fetch_one(pool).await.unwrap();
     let proof = way_cookie(&host.session_key, Way::Passkey(passkey), profile, 0);
     (profile, format!("{SESSION_COOKIE}={proof}"))
 }
@@ -107,7 +108,7 @@ async fn admin(pool: &PgPool, host: &Host) -> (Uuid, String) {
 #[tokio::test]
 async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
     let bundle = Bundle::start().await;
-    let (profile, cookie) = admin(&bundle.workshop.pool, &bundle.host).await;
+    let (profile, cookie) = profile_cookie(&bundle.workshop.pool, &bundle.host, "admin").await;
     let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
@@ -120,15 +121,6 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
             .header("cookie", &cookie)
             .json(&serde_json::json!({"name": "fixture", "scopes": ["spools:read"]}))
     };
-    assert_eq!(
-        register().send().await.unwrap().status(),
-        StatusCode::FORBIDDEN
-    );
-
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&bundle.workshop.pool)
-        .await
-        .unwrap();
     for (origin, status) in [
         (&bundle.direct, StatusCode::OK),
         (&bundle.proxy, StatusCode::UNAUTHORIZED),
@@ -141,10 +133,10 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
         assert_eq!(probe.status(), status);
     }
     let unauthenticated = client.get(&catalog).send().await.unwrap();
-    assert_eq!(unauthenticated.status(), StatusCode::FOUND);
+    assert_eq!(unauthenticated.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         unauthenticated.headers()["location"],
-        "/login/return/filament/catalog?from=saved"
+        "/login?next=%2Ffilament%2Fcatalog%3Ffrom%3Dsaved"
     );
     let admitted = client
         .get(&catalog)
@@ -153,6 +145,7 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
         .await
         .unwrap();
     assert_eq!(admitted.status(), StatusCode::OK);
+    assert_eq!(admitted.headers()["cache-control"], "private, no-store");
     assert_eq!(admitted.headers()["x-prism3d-document"], "host");
     assert_eq!(
         admitted.text().await.unwrap(),
@@ -188,9 +181,55 @@ async fn mounted_inventory_uses_the_exact_host_session_and_release_document() {
 }
 
 #[tokio::test]
+async fn neither_listener_accepts_forged_profiles_or_allows_user_administration() {
+    let bundle = Bundle::start().await;
+    let client = Client::new();
+    for origin in [&bundle.direct, &bundle.proxy] {
+        for path in [
+            "catalog",
+            "spools",
+            "events",
+            "clients",
+            "labels/spools/K7Q2M.png",
+        ] {
+            let response = client
+                .get(format!("{origin}{API}/{path}"))
+                .header("x-prism3d-role", "admin")
+                .header("x-prism3d-profile", Uuid::new_v4().to_string())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), StatusCode::UNAUTHORIZED, "{path}");
+            assert!(!response.headers().contains_key("location"));
+        }
+    }
+    let (_, cookie) = profile_cookie(&bundle.workshop.pool, &bundle.host, "user").await;
+    for origin in [&bundle.direct, &bundle.proxy] {
+        for (path, status) in [
+            ("spools", 200),
+            ("events", 200),
+            ("clients", 403),
+            ("trusted-proxies", 403),
+            ("v1/spools", 401),
+        ] {
+            let response = client
+                .get(format!("{origin}{API}/{path}"))
+                .header("cookie", &cookie)
+                .header("x-prism3d-role", "admin")
+                .header("x-prism3d-profile", Uuid::new_v4().to_string())
+                .send()
+                .await
+                .unwrap();
+            assert_eq!(response.status(), status, "{path}");
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_bundled_document_does_not_redirect_when_host_admission_is_unavailable() {
     let bundle = Bundle::start().await;
-    sqlx::query("alter table sign_in_policy rename to unavailable_sign_in_policy")
+    let (_, cookie) = profile_cookie(&bundle.workshop.pool, &bundle.host, "user").await;
+    sqlx::query("alter table profiles rename to unavailable_profiles")
         .execute(&bundle.workshop.pool)
         .await
         .unwrap();
@@ -199,6 +238,7 @@ async fn a_bundled_document_does_not_redirect_when_host_admission_is_unavailable
         .build()
         .unwrap()
         .get(format!("{}/filament/catalog", bundle.proxy))
+        .header("cookie", cookie)
         .send()
         .await
         .unwrap();

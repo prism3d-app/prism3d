@@ -11,7 +11,7 @@ Keep the workshop landing on All printers. **Workspace** follows **Printers** an
 The [workspace access rule](../adr/0023-project-app.md#workspace-library-access-transition)
 applies to Library in both releases. Tell people before saving that the workspace can
 open and edit the files. Print uploads are still personal; a Library
-bookmark grants neither guest access nor authority to print.
+bookmark neither bypasses sign-in nor grants authority to print.
 
 ### Saved links and return paths
 
@@ -27,7 +27,7 @@ bookmark grants neither guest access nor authority to print.
 | `/workspace/uploads` | Direct private uploads address, pending the Print queue move in #1289 |
 | `/workspace/uploads/{id}` | The requested print upload, only for the person who uploaded it |
 
-The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. CAD has no sidebar link until [#1306](https://github.com/prism3d-app/prism3d/issues/1306). Slicer is installed with Projects. Do not treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
+The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. CAD has no sidebar link until [#1306](https://github.com/prism3d-app/prism3d/issues/1306). Slicer is installed with Projects. Do not treat the address review screen as a product page.
 
 Use the [Slicer opening card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=710-138)
 with the system file picker. Show [progress and Cancel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1390-12616)
@@ -38,7 +38,7 @@ separately. Keep the warning marks on the affected parts.
 A [phone bookmark](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1564-1269)
 offers Library and Help, not the editor or a download for an unsaved device file.
 
-Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested destination after sign-in, even when the rest of the workshop is open. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
+Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested local destination after sign-in. Never replay a write. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
 
 The sidebar and phone menu remember Library and Discover independently by their published destination paths. Returning to Library restores the exact project address and scroll position, including a revision anchor when one was selected. The linked revision or snapshot takes focus without moving the restored position, even when its files load late. Choosing the current destination opens its start page. Context links and Back/Forward are not sidebar returns. Do not remember import or personal-work forms, and clear addresses and scroll positions when the profile loses access or changes.
 
@@ -115,7 +115,7 @@ In those dialogs, keep the listing optional and specific to the selected downloa
 
 Show named models with their files, and a **Project files** group for unassigned items. Keep empty models available for new uploads. Let writers create and rename models and change a file's group without duplicating the file or changing history. The original 3MF remains downloadable and the project stays listed even if the file is unassigned.
 
-Keep **From revision** (a previous save of this file) distinct from **Made from** (exact inputs from other files). Let members follow those links in either direction using **Used in**. Show the tool and settings when recorded. Do not silently choose the newest inputs. Let writers record a missing input set once, explaining that changes require another save.
+Keep **From revision** (a previous save of this file) distinct from **Made from** (exact inputs from other files). Let people follow those links in either direction using **Used in**. Show the tool and settings when recorded. Do not silently choose the newest inputs. Let writers record a missing input set once, explaining that changes require another save.
 
 ## File browser and previews
 
@@ -147,7 +147,7 @@ Show the relative path, size, change and base revision where known. Require a de
 
 For [#360](https://github.com/prism3d-app/prism3d/issues/360), use **Settings → Library → Project configuration → Revision policies**. The [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-339) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=452-341) frames show the **Library** category; keep `/settings?category=projects` and omit preview-only controls.
 
-In **Policy scope**, let signed-in members choose **Workshop** or a named storage location. For **Project**, require an explicit selection from projects the member can write to. Edit one file kind at a time, and show the target, effective rule and its source before **Save policy**. Project rules override location rules, which override workshop rules. **Reset policy** restores inheritance for that file kind. Never replace someone else's edit silently. Saving or resetting a policy must not start a scan or delete revisions.
+In **Policy scope**, only Admins may choose **Workshop** or a named storage location. For **Project**, require a User or Admin to select a writable project. Edit one file kind at a time, and show the target, effective rule and its source before **Save policy**. Project rules override location rules, which override workshop rules. **Reset policy** restores inheritance for that file kind. Never replace someone else's edit silently. Saving or resetting a policy must not start a scan or delete revisions.
 
 Keep policy editing out of the Library list and project detail, including **Files**, on desktop and phone. Keep automatic-capture status, **Scan again**, manual review and manual saves in the project's **External changes** workflow, and keep **Pin** in revision history.
 

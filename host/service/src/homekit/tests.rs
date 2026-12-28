@@ -8,7 +8,7 @@ mod removal;
 use prism3d_contracts::{
     host::{
         devices_v1::{Capability, Evidence, SwitchState, Target},
-        identity_v1::{Admission, IdentityError},
+        identity_v1::IdentityError,
     },
     observations::measurements_v1::{Finite, Quality, Reading, Unit},
 };
@@ -25,7 +25,7 @@ const PIN: &str = "53417482";
 
 fn admin() -> Administration {
     Administration {
-        _guard: PermissionHold::from_guard(Admission::Profile(Uuid::from_u128(50).into()), ()),
+        _guard: PermissionHold::from_guard(Uuid::from_u128(50).into(), ()),
     }
 }
 
@@ -152,7 +152,7 @@ async fn only_current_admin_grants_can_manage_pairings() {
         Device::new(vec![temperature()]).await,
         assignment(Temperature),
     );
-    for caller in [&w.member, &w.viewer] {
+    for caller in [&w.user, &w.viewer] {
         assert_eq!(
             Administration::hold(&*w.host, caller).await.err(),
             Some(DeviceError::Identity(IdentityError::Forbidden))

@@ -135,12 +135,17 @@ test("a list that fails can be tried again, for the projects and for the files",
   expect(await screen.findByRole("button", { name: /Revision 3/ })).toBeTruthy();
 });
 
-test.each([
-  ["a guest", { session: { epoch: 1, access: { role: "guest" } } }],
-  ["nobody signed in", { session: null }],
-] as const)("%s is asked to sign in and shown no project", async (_, options) => {
-  choose({ [library]: list(station) }, { path: "/workspace/cad", ...options });
+test("a signed-out user is asked to sign in and shown no project", async () => {
+  choose({ [library]: list(station) }, { path: "/workspace/cad", session: null });
   const link = await screen.findByRole("link", { name: "Sign in" });
   expect(link.getAttribute("href")).toBe("/login?next=%2Fworkspace%2Fcad");
   expect(screen.queryByRole("button", { name: "Weather station" })).toBeNull();
+});
+
+test("a missing Supervisor session offers neither local sign-in nor a project", async () => {
+  const { api } = choose({ [library]: list(station) }, { session: null, ingressPath: "/ingress" });
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Weather station" })).toBeNull();
+  expect(api.requests).toEqual([]);
 });

@@ -1,6 +1,8 @@
 import { type Browser, expect, type Page } from "@playwright/test";
+import { joinWorkshop } from "./owner-passkey";
 import { ownerSandbox, restrictToOwner, test } from "./owner-session";
 import { connectPrinter, printerProtocol } from "./printers-protocol";
+import { expectUnauthorized } from "./sign-in";
 
 async function printerState(page: Page) {
   const answer = await page.request.get(`${printerProtocol()}/printer/objects/query?print_stats`, {
@@ -10,30 +12,46 @@ async function printerState(page: Page) {
   return (await answer.json()).result.status.print_stats.state;
 }
 
-async function guestCannotPause(browser: Browser) {
+async function onlyAdminCanPause(browser: Browser, admin: Page, id: string) {
   const { baseURL } = ownerSandbox();
-  const guest = await browser.newPage({ baseURL, storageState: { cookies: [], origins: [] } });
+  const visitor = await browser.newPage({ baseURL, storageState: { cookies: [], origins: [] } });
   try {
-    await restrictToOwner(guest.context());
-    await guest.goto("/");
-    expect(await (await guest.request.get("/api/session/permissions")).json()).toEqual({ role: "guest" });
-    const card = guest.getByRole("article").filter({ has: guest.getByRole("heading", { name: "Lit", exact: true }) });
+    await restrictToOwner(visitor.context());
+    const path = `/api/printers/${id}`;
+    await expectUnauthorized(visitor.request, [
+      "/api/session/permissions",
+      "/api/printers",
+      "/api/printers/events",
+      `${path}/finish-photo`,
+      `${path}/plate-image`,
+      `${path}/camera/snapshot`,
+      `${path}/camera/mjpeg`,
+      `${path}/camera/stream`,
+    ]);
+    const pause = () =>
+      visitor.request.post(`${path}/controls`, {
+        data: { control: "pause", automatic: false },
+        maxRedirects: 0,
+      });
+    expect((await pause()).status()).toBe(401);
+    expect(await printerState(admin)).toBe("printing");
+    await joinWorkshop(admin, visitor, "River", "/");
+    const card = visitor
+      .getByRole("article")
+      .filter({ has: visitor.getByRole("heading", { name: "Lit", exact: true }) });
     await expect(card.getByText("bracket.gcode", { exact: true })).toBeVisible();
     await expect(card.getByRole("button", { name: "Pause" })).toHaveCount(0);
-    const printers = await (await guest.request.get("/api/printers")).json();
+    const printers = await (await visitor.request.get("/api/printers")).json();
     const printer = printers.find((entry: { name: string }) => entry.name === "Lit");
-    expect(printer).toMatchObject({ id: expect.any(String), status: "connected", job_state: "printing" });
-    const refused = await guest.request.post(`/api/printers/${printer.id}/controls`, {
-      data: { control: "pause", automatic: false },
-    });
-    expect(refused.status()).toBe(401);
-    expect(await printerState(guest)).toBe("printing");
+    expect(printer).toMatchObject({ id, status: "connected", job_state: "printing" });
+    expect((await pause()).status()).toBe(403);
+    expect(await printerState(admin)).toBe("printing");
   } finally {
-    await guest.close();
+    await visitor.close();
   }
 }
 
-test("a Guest cannot pause; an Admin pauses, resumes, lights, stops and clears the plate", async ({
+test("a User can only monitor the active print; an Admin pauses, resumes, lights, stops and clears the plate", async ({
   browser,
   page,
 }) => {
@@ -48,7 +66,7 @@ test("a Guest cannot pause; an Admin pauses, resumes, lights, stops and clears t
 
   const pause = card.getByRole("button", { name: "Pause" });
   await expect(pause).toBeEnabled();
-  await guestCannotPause(browser);
+  await onlyAdminCanPause(browser, page, (await created.json()).id);
   // Keyboard focus, so its tooltip shows: over to Stop and back. Stop always follows Pause in the
   // job actions, while the card above them still fills in as the printer's first reports arrive,
   // so a step back from Pause could land on a control that then appears in between.

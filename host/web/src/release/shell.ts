@@ -11,7 +11,7 @@ import { LastPages, whenMissing } from "./last-pages";
 import { ShellNotice } from "./notice";
 import { showOpenWork } from "./open-work";
 import { configurePage, pageAddress, pageTitle, pausable, staysOnPage, takeFocus } from "./page";
-import { opensHere, type ReleaseRoute, releasePath, releaseRoute, requiresProfile } from "./routes";
+import { opensHere, type ReleaseRoute, releasePath, releaseRoute } from "./routes";
 import { ScrollMemory } from "./scroll-memory";
 import { UnsavedChanges, withinPage } from "./unsaved-changes";
 
@@ -25,7 +25,7 @@ export async function openRelease(root: HTMLElement, product: Product) {
     shell.unavailable("This page");
     return () => root.replaceChildren();
   }
-  const guard = trackAccess(runtime, shell.view(runtime), () => shell.requiresProfile);
+  const guard = trackAccess(runtime, shell.view(runtime));
   return () => {
     guard.dispose();
     shell.dispose();
@@ -74,10 +74,6 @@ class ReleaseShell {
     window.addEventListener(accessEnding, this.#forget, { signal });
   }
 
-  get requiresProfile() {
-    return this.product === "projects" || requiresProfile(this.#manifest, appPath());
-  }
-
   dispose() {
     this.#listeners.abort();
   }
@@ -89,7 +85,6 @@ class ReleaseShell {
       failed: (status: FailureStatus, retry: () => void) => this.#failed(status, retry, runtime),
       replaced: () => {
         this.#forget();
-        this.#discard();
         this.root.replaceChildren();
       },
     };
@@ -166,7 +161,6 @@ class ReleaseShell {
     }
     // The new address opens once access is verified again.
     if (!this.#verified) this.#discard();
-    else if (access.role === "guest" && requiresProfile(this.#manifest, path)) location.reload();
     else this.#move(this.#scroll.at(location));
   };
 
@@ -176,7 +170,7 @@ class ReleaseShell {
     this.#frame.accessRole = null;
     const ingress = isIngress();
     if (status !== 503) this.#forget();
-    if (status === 503 && !ingress) this.#suspend(runtime);
+    else if (!ingress) this.#suspend(runtime);
     else this.#discard();
     const message = this.root.ownerDocument.createElement("div");
     this.#notice.replace(message);
@@ -244,6 +238,8 @@ class ReleaseShell {
 
   #forget = () => {
     this.#verified = false;
+    this.#session = undefined;
+    this.#discard();
     this.#last.forget();
     this.#scroll.forget();
   };

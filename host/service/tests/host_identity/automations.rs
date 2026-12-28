@@ -47,27 +47,24 @@ fn status() -> Status {
 #[tokio::test]
 async fn only_a_current_admin_of_the_registered_audience_can_enable_rules() {
     let db = database().await;
-    member(&db.pool, &[]).await;
+    user(&db.pool, &[]).await;
     let local = host(&db.pool).await;
     let identity = LocalIdentity::new(local.clone());
     let (grant, port) = bind(&identity, history());
     let (foreign, _) = automation_access_v1::bind();
-    let guest = identity.verified_guest().await.unwrap().unwrap();
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
-    let member = verified_caller(&identity, &headers).await;
-    for caller in [&guest, &member] {
-        assert_eq!(
-            port.administer(&grant, caller).await.err(),
-            Some(Error::Forbidden)
-        );
-    }
+    let user = verified_caller(&identity, &headers).await;
+    assert_eq!(
+        port.administer(&grant, &user).await.err(),
+        Some(Error::Forbidden)
+    );
     fixture_query!(execute, &db.pool,
         "update profiles set workshop_role='admin', printer_ids=null, access_version=$1 where id=$2",
         VERSION + 1, PROFILE).unwrap();
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION + 1);
     let other = verified_caller(&LocalIdentity::new(local), &headers).await;
     let admin = verified_caller(&identity, &headers).await;
-    for caller in [&member, &other] {
+    for caller in [&user, &other] {
         assert_eq!(
             port.administer(&grant, caller).await.err(),
             Some(Error::Forbidden)
@@ -107,7 +104,7 @@ async fn a_missing_suspended_or_demoted_profile_cannot_supply_a_background_grant
     fixture_query!(
         execute,
         &db.pool,
-        "update profiles set suspended=false, workshop_role='member'"
+        "update profiles set suspended=false, workshop_role='user'"
     )
     .unwrap();
     assert_eq!(check().await.err(), Some(Error::Forbidden));
@@ -193,7 +190,7 @@ async fn restart_uses_the_exact_enablement_never_a_browser_session_or_another_hi
 async fn grant_changes_wait_for_delivery_without_reserving_the_host_writer() {
     let db = database().await;
     let local = host(&db.pool).await;
-    member(&db.pool, &[]).await;
+    user(&db.pool, &[]).await;
     fixture_query!(
         execute,
         &db.pool,

@@ -1,4 +1,4 @@
-//! Signing in with passkeys or configured identity providers, and the settings that control it.
+//! Signing in with passkeys or configured identity providers.
 
 use axum::Router;
 use axum::extract::{Request, State};
@@ -21,12 +21,10 @@ mod passkey_store;
 mod passkeys;
 mod people;
 pub mod permissions;
-mod policy;
 mod preset;
 mod provider;
 mod provider_file;
 mod relying_party;
-mod rules;
 mod session;
 mod settings_api;
 mod token_fault;
@@ -34,6 +32,7 @@ mod token_fault;
 pub use cookie::Session as AuthenticatedSession;
 pub use cookie::code_challenge;
 pub use cookie::random_token;
+pub use cookie::safe_next;
 pub use cookie::session_cookie;
 pub use jwks::{Jwks, decoding_key, select_key};
 pub use profiles::setup_code;
@@ -42,10 +41,8 @@ pub use provider::public_origin;
 pub use provider_file::Secrets;
 pub use provider_file::read_providers;
 pub use provider_file::read_providers_file;
-pub use session::admitted;
 pub use session::{
-    Target, admit_access, allow_public_api, authorize, checked_session, current_profile,
-    current_session,
+    Target, admit_access, admitted, authorize, checked_session, current_profile, current_session,
 };
 pub use token_fault::log_id_token_refusal;
 
@@ -82,10 +79,11 @@ fn configured_issuer(engine: Engine, issuers: &[String]) -> Expr {
 }
 
 /// Only the local sign-in host mounts these routes. People and Settings also
-/// check the actor's authority, regardless of whether admission is open.
+/// check the actor's authority for the requested action.
 pub fn routes(host: Host) -> Router {
     let protected = settings_api::routes()
         .merge(people::routes())
+        .merge(permissions::access_routes())
         .merge(devices::routes())
         .route_layer(middleware::from_fn_with_state(
             host.clone(),

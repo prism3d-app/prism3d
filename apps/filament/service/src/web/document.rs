@@ -6,6 +6,7 @@ use std::path::Path;
 pub(super) const DOCUMENT_LIMIT: usize = 256 * 1024;
 
 enum Entry {
+    Login,
     Standalone,
     LegacyIndex,
 }
@@ -13,10 +14,22 @@ enum Entry {
 impl Entry {
     const fn name(&self) -> &'static str {
         match self {
+            Self::Login => "login.html",
             Self::Standalone => "standalone.html",
             Self::LegacyIndex => "index.html",
         }
     }
+}
+
+pub(super) async fn login(root: &Path) -> io::Result<String> {
+    let root = root.to_owned();
+    tokio::task::spawn_blocking(move || {
+        let root = root.canonicalize()?;
+        let read = reader(&root)?;
+        read_bounded(read(Entry::Login))
+    })
+    .await
+    .map_err(io::Error::other)?
 }
 
 pub(super) async fn standalone(root: &Path) -> io::Result<String> {

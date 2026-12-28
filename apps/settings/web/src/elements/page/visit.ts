@@ -1,5 +1,5 @@
 import { html, LitElement, nothing } from "lit";
-import type { SectionContext, SettingsContext, SignInPolicy } from "../../../../../../shared/web/src/settings";
+import type { SectionContext, SettingsContext } from "../../../../../../shared/web/src/settings";
 import { contributes, settingsRuntime } from "../../settings-runtime";
 import {
   atSettings,
@@ -29,7 +29,6 @@ export class SettingsVisit extends LitElement {
   declare context: VisitContext;
   declare private address: ReturnType<typeof readSettingsAddress>;
   private returnUrl = new URL(window.location.href);
-  private policy: SignInPolicy = "loading";
   private available = new Map<string, boolean>();
   private accounts: SettingsAccounts | undefined;
   private accountReturn = this.returnUrl;
@@ -172,10 +171,8 @@ export class SettingsVisit extends LitElement {
     return {
       ...this.context,
       visible,
-      policy: this.context.ingressPath ? "required" : this.policy,
       returnUrl: section === "overlays" ? new URL(window.location.href) : this.returnUrl,
       reportAvailable: (available) => this.reportAvailable(section, available),
-      reportPolicy: this.reportPolicy,
       navigate: this.navigate,
     };
   }
@@ -190,12 +187,6 @@ export class SettingsVisit extends LitElement {
   }
 
   private reportCommunityAvailable = (available: boolean) => this.reportAvailable("community", available);
-
-  private reportPolicy = (policy: SignInPolicy) => {
-    if (!this.isConnected || this.policy === policy) return;
-    this.policy = policy;
-    this.requestUpdate();
-  };
 
   private clearAccounts = () => {
     this.accounts = undefined;

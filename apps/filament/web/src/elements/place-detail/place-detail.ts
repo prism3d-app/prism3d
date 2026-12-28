@@ -133,7 +133,7 @@ export const element = class FilamentPlaceDetail extends LitElement {
     }
     ${dryer ? html`<p class="filament-place-detail-note place-note">Putting a spool in a dryer does not record drying.</p>` : nothing}
     ${placeCode(place.code, place.path, this.print)}
-    ${access().role !== "guest" ? this.editor(answer) : nothing}`;
+    ${access() ? this.editor(answer) : nothing}`;
   }
 
   private editor({ place, shelf }: OnePlace) {

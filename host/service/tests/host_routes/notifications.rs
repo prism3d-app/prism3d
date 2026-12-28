@@ -15,7 +15,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::Server;
-use crate::support::{PASSKEY, VERSION, database, fixture_query, host, member, session_headers};
+use crate::support::{PASSKEY, VERSION, database, fixture_query, host, session_headers, user};
 
 const PATH: &str = "/api/settings/notifications";
 
@@ -31,7 +31,7 @@ async fn settings(pool: &HostPool, key: Option<SettingsKey>) -> Server {
     let monitor = HomeAssistantMonitor::start_without_filament(pool)
         .await
         .unwrap();
-    member(pool, &[]).await;
+    user(pool, &[]).await;
     Server::start(settings_routes(
         &local,
         key.map(Arc::new),

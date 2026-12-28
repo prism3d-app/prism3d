@@ -141,16 +141,16 @@ async fn each_preset_expires_in_the_requested_number_of_hours() {
 }
 
 #[tokio::test]
-async fn guests_and_members_cannot_inspect_issue_or_revoke_grants() {
+async fn only_admins_can_inspect_issue_or_revoke_grants() {
     let db = common::database().await;
     let (app, printer) = workshop(&db, "http://live.test/stream").await;
     let body = draft(&app, printer).await;
     let (id, _) = create(&app, &body).await;
     let before = tokens(&app).await;
-    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    let user = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     let client = common::client();
     let url = endpoint(&app);
-    for (cookie, status) in [("unrelated=guest", 401), (member.as_str(), 403)] {
+    for (cookie, status) in [("unrelated=1", 401), (user.as_str(), 403)] {
         for request in [
             client.get(&url),
             client.post(&url).json(&body),

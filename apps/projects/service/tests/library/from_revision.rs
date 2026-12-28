@@ -16,6 +16,7 @@ fn request(api: &Api, who: Uuid, input: &Value) -> reqwest::RequestBuilder {
     api.client
         .post(format!("{}/from-revision", api.endpoint))
         .header("X-Prism3D-Profile", who.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .json(input)
 }
@@ -237,7 +238,7 @@ async fn a_copy_requires_the_current_profile_scope_and_exact_source() {
         .await
         .unwrap();
     response_json(unscoped, 412).await;
-    let guest = case
+    let signed_out = case
         .api
         .client
         .post(format!("{}/from-revision", case.api.endpoint))
@@ -247,7 +248,7 @@ async fn a_copy_requires_the_current_profile_scope_and_exact_source() {
         .send()
         .await
         .unwrap();
-    response_json(guest, 401).await;
+    response_json(signed_out, 401).await;
     let editor = Uuid::new_v4();
     let switched = request(&case.api, editor, &input)
         .header(SCOPE, case.writer.to_string())
@@ -485,6 +486,7 @@ async fn a_new_model_elsewhere_keeps_its_credit_and_a_private_source_after_expor
             &format!("snapshots/{snapshot}/restore"),
         )
         .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .json(&json!({
             "request_id": Uuid::new_v4(),
             "location_revision": detail["location_revision"],

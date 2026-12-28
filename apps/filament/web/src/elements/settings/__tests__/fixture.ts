@@ -14,9 +14,9 @@ export const providers = "/api/ai/providers";
 export const modelPath = (id: string) => `${providers}/${id}/models`;
 
 export const admin = { epoch: 1, access: { role: "admin", profile: "fixture", version: 1 } } as const;
-export const member = {
+export const user = {
   epoch: 2,
-  access: { role: "member", profile: "member", version: 1, printer_ids: null },
+  access: { role: "user", profile: "user", version: 1, printer_ids: null },
 } as const;
 
 const runtimes = new Set<BrowserRuntime>();
@@ -90,9 +90,7 @@ export function mount(options: Partial<SectionContext> = {}, initial: Record<str
     climate: true,
     invoiceAi: false,
     visible: true,
-    policy: "required",
     reportAvailable: (value) => available.push(value),
-    reportPolicy: () => {},
     navigate: (href) => navigations.push(href),
     returnUrl: new URL("http://localhost/settings?category=filament"),
     ...options,

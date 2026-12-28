@@ -289,7 +289,7 @@ async fn check_slicer(address: SocketAddr) {
         let response = client
             .get(format!("http://{address}/api/slicer"))
             .header("X-Prism3D-Profile", uuid::Uuid::new_v4().to_string())
-            .header("X-Prism3D-Role", "member")
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap();
@@ -375,6 +375,7 @@ async fn the_standalone_binary_persists_shared_organization_across_restart() {
     let response = client
         .post(format!("{library}/start"))
         .header("X-Prism3D-Profile", &first)
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Import-Scope", &first)
         .header("X-Prism3D-Mutation", "1")
         .json(&json!({"start_id": Uuid::new_v4(), "location_id": location, "title": "Bracket"}))
@@ -387,6 +388,7 @@ async fn the_standalone_binary_persists_shared_organization_across_restart() {
     let response = client
         .patch(format!("{library}/{project}/organization"))
         .header("X-Prism3D-Profile", &second)
+        .header("X-Prism3D-Role", "user")
         .json(&json!({"field": "status", "value": "completed"}))
         .send()
         .await
@@ -401,6 +403,7 @@ async fn the_standalone_binary_persists_shared_organization_across_restart() {
     let response = client
         .get(format!("http://{address}/api/projects/library/{project}"))
         .header("X-Prism3D-Profile", &first)
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();
@@ -417,6 +420,7 @@ async fn deployed_location(client: &reqwest::Client, address: SocketAddr, owner:
             "http://{address}/api/projects/storage/destinations"
         ))
         .header("X-Prism3D-Profile", owner)
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();
@@ -444,6 +448,7 @@ async fn upload_original(
     let response = client
         .post(format!("http://{address}/api/projects/artifacts"))
         .header("X-Prism3D-Profile", owner)
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Import-Scope", owner)
         .header("X-Prism3D-Upload", "1")
         .multipart(upload)
@@ -468,6 +473,7 @@ async fn assert_original(
     let response = client
         .get(&url)
         .header("X-Prism3D-Profile", owner)
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();
@@ -477,6 +483,7 @@ async fn assert_original(
     let response = client
         .get(&url)
         .header("X-Prism3D-Profile", uuid::Uuid::new_v4().to_string())
+        .header("X-Prism3D-Role", "admin")
         .send()
         .await
         .unwrap();
@@ -578,7 +585,7 @@ async fn stop(service: &mut Child) {
 }
 
 #[tokio::test]
-async fn projects_health_requires_exactly_one_trusted_profile() {
+async fn projects_health_requires_exactly_one_trusted_profile_and_role() {
     let db = OwnerDatabase::fresh().await;
     let bind = "127.0.0.1:0".parse().expect("bind");
     let (listener, router, _) = start_database(&db.database, bind, Config::default())
@@ -596,30 +603,32 @@ async fn projects_health_requires_exactly_one_trusted_profile() {
     assert_eq!(health.text().await.expect("body"), "ok");
 
     let url = format!("http://{addr}/api/projects/health");
-    let anonymous = client.get(&url).send().await.expect("anonymous request");
-    assert_eq!(anonymous.status(), 401);
-    let malformed = client
-        .get(&url)
-        .header("X-Prism3D-Profile", "not-a-profile")
-        .send()
-        .await
-        .expect("malformed profile");
-    assert_eq!(malformed.status(), 401);
-    let duplicate = client
-        .get(&url)
-        .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
-        .header("X-Prism3D-Profile", "2abb7249-545c-4439-ac38-707b6a932f1c")
-        .send()
-        .await
-        .expect("duplicate profile");
-    assert_eq!(duplicate.status(), 401);
-    let signed_in = client
-        .get(&url)
-        .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
-        .send()
-        .await
-        .expect("proxied request");
-    assert_eq!(signed_in.status(), 200);
+    let id = uuid::Uuid::new_v4().to_string();
+    let profile = || client.get(&url).header("X-Prism3D-Profile", &id);
+    let user = || profile().header("X-Prism3D-Role", "user");
+    for invalid in [
+        client.get(&url),
+        client.get(&url).header("X-Prism3D-Role", "admin"),
+        client
+            .get(&url)
+            .header("X-Prism3D-Profile", "not-a-profile")
+            .header("X-Prism3D-Role", "user"),
+        profile(),
+        profile().header("X-Prism3D-Role", "member"),
+        profile().header("X-Prism3D-Role", "guest"),
+        profile().header("X-Prism3D-Role", "unknown"),
+        user().header("X-Prism3D-Profile", &id),
+        user().header("X-Prism3D-Role", "user"),
+        user().header("X-Prism3D-Role", "admin"),
+        user().header("Cookie", "session=untrusted"),
+    ] {
+        let denied = invalid.send().await.unwrap();
+        assert_eq!(denied.status(), 401);
+        assert_eq!(denied.headers()["cache-control"], "private, no-store");
+    }
+    for valid in [user(), profile().header("X-Prism3D-Role", "admin")] {
+        assert_eq!(valid.send().await.unwrap().status(), 200);
+    }
     server.abort();
 }
 
@@ -650,6 +659,39 @@ async fn startup_reports_connection_and_bind_failures() {
 }
 
 #[tokio::test]
+async fn direct_workspace_reads_never_return_private_pages_or_assets_without_a_full_identity() {
+    let db = OwnerDatabase::fresh().await;
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/web");
+    let config =
+        Config::from_lookup(|key| (key == "PROJECT_WEB_ROOT").then(|| root.into())).unwrap();
+    let (listener, router, _) =
+        start_database(&db.database, "127.0.0.1:0".parse().unwrap(), config)
+            .await
+            .unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, router).await });
+    let client = reqwest::Client::new();
+    for path in [
+        "/workspace",
+        "/workspace/slicer",
+        "/projects/assets/test.js",
+    ] {
+        let get = || client.get(format!("http://{address}{path}"));
+        for request in [
+            get(),
+            get().header("X-Prism3D-Profile", uuid::Uuid::new_v4().to_string()),
+        ] {
+            let response = request.send().await.unwrap();
+            assert_eq!(response.status(), 401, "{path}");
+            assert!(!response.headers().contains_key("x-prism3d-document"));
+            assert_eq!(response.headers()["cache-control"], "private, no-store");
+            assert!(response.json::<serde_json::Value>().await.unwrap()["error"].is_string());
+        }
+    }
+    server.abort();
+}
+
+#[tokio::test]
 async fn serves_only_canonical_workspace_documents_and_the_existing_project_assets() {
     let db = OwnerDatabase::fresh().await;
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/web");
@@ -665,7 +707,14 @@ async fn serves_only_canonical_workspace_documents_and_the_existing_project_asse
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .unwrap();
-    let get = |path| client.get(format!("http://{address}{path}")).send();
+    let profile = uuid::Uuid::new_v4().to_string();
+    let get = |path| {
+        client
+            .get(format!("http://{address}{path}"))
+            .header("X-Prism3D-Profile", &profile)
+            .header("X-Prism3D-Role", "user")
+            .send()
+    };
     let index = include_str!("fixtures/web/index.html");
     for path in [
         "/workspace",
@@ -750,20 +799,19 @@ async fn library_requires_a_bundled_profile_and_stays_readable_without_storage()
         .await
         .unwrap();
     assert_eq!(response.status(), 401);
-    let profile = "d4464fe5-f670-41c5-a3a0-becd71e938ff";
-    let response = client
-        .get(&library)
-        .header("X-Prism3D-Profile", profile)
-        .send()
-        .await
-        .unwrap();
+    let as_user = |request: reqwest::RequestBuilder| {
+        request
+            .header("X-Prism3D-Profile", "d4464fe5-f670-41c5-a3a0-becd71e938ff")
+            .header("X-Prism3D-Role", "user")
+    };
+    let response = as_user(client.get(&library)).send().await.unwrap();
     assert_eq!(response.status(), 200);
     assert_eq!(
         response.json::<serde_json::Value>().await.unwrap(),
         serde_json::json!({ "storage_configured": false, "projects": [] })
     );
     for upload_header in [None, Some("0")] {
-        let request = client.post(&library).header("X-Prism3D-Profile", profile);
+        let request = as_user(client.post(&library));
         let request = if let Some(value) = upload_header {
             request.header("X-Prism3D-Upload", value)
         } else {
@@ -777,9 +825,7 @@ async fn library_requires_a_bundled_profile_and_stays_readable_without_storage()
         assert_eq!(response.status(), 403);
         assert!(response.json::<serde_json::Value>().await.unwrap()["error"].is_string());
     }
-    let response = client
-        .post(&library)
-        .header("X-Prism3D-Profile", profile)
+    let response = as_user(client.post(&library))
         .header("X-Prism3D-Upload", "1")
         .multipart(
             reqwest::multipart::Form::new()
@@ -796,9 +842,7 @@ async fn library_requires_a_bundled_profile_and_stays_readable_without_storage()
         .unwrap();
     assert_eq!(response.status(), 503);
     assert!(response.json::<serde_json::Value>().await.unwrap()["error"].is_string());
-    let response = client
-        .get(format!("{origin}/api/projects/discover/settings"))
-        .header("X-Prism3D-Profile", profile)
+    let response = as_user(client.get(format!("{origin}/api/projects/discover/settings")))
         .send()
         .await
         .unwrap();

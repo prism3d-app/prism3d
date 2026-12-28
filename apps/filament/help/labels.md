@@ -7,7 +7,7 @@ Use a **Library label** for a physical roll. Its QR code opens that spool, even 
 
 ## Print or save the label
 
-1. Open the roll in [My spools](help:filament.find-spool) and find **Library label**. On an in-stock spool, a Member or Admin can choose **Print label** to jump to the choices. This does not send anything to a printer.
+1. Open the roll in [My spools](help:filament.find-spool) and find **Library label**. On an in-stock spool, choose **Print label** to jump to the choices. This does not send anything to a printer.
 2. Choose **File type**. Use **PDF** for a 40 × 30 mm page, **PNG** for a label app that takes images, or **SVG** for a vector file.
 3. Check the spool code and the four slots in the preview. Choose **View** to open the file in a new tab and print from there, or **Download** to save it.
 

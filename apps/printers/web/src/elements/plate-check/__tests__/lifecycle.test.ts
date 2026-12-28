@@ -61,7 +61,7 @@ test("disconnect discards a pending capture; reattaching starts with no inspecti
   expect(plate.nameField().value).toBe("");
 });
 
-test("the runtime drops old pixels when access changes and does not ask the API for members", async () => {
+test("the runtime drops old pixels when access changes and does not ask the API for users", async () => {
   const plate = await visit();
   const late = Promise.withResolvers<Response>();
   plate.route(post, () => late.promise);
@@ -72,7 +72,7 @@ test("the runtime drops old pixels when access changes and does not ask the API 
   const before = plate.traffic.length;
   plate.runtime.setSession({
     epoch: 2,
-    access: { role: "member", profile: "fixture", version: 1, printer_ids: ["atlas"] },
+    access: { role: "user", profile: "fixture", version: 1, printer_ids: ["atlas"] },
   });
   expect((await plate.ui.findByRole("alert")).getAttribute("data-error")).toBe("forbidden");
   expect(request?.signal?.aborted).toBe(true);

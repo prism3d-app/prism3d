@@ -16,7 +16,7 @@ use prism3d_contracts::{
 use tokio::time::timeout;
 use uuid::Uuid;
 
-use super::{Evidence, LocalIdentity, permissions};
+use super::{LocalIdentity, permissions};
 
 // The worker also bounds the entire preparation, including resource checks.
 const WAIT: Duration = Duration::from_secs(5);
@@ -68,11 +68,17 @@ impl LocalAutomationPermissions {
     }
 
     async fn interactive(&self, caller: &Caller) -> Result<AdminHold, Error> {
-        let host = &self.identity.inner;
-        let Ok(Evidence::Session(session)) = host.audience.evidence(caller) else {
+        let Ok(session) = self.identity.session(caller) else {
             return Err(Error::Forbidden);
         };
-        let mut tx = host.host.pool.begin_fence().await.map_err(unavailable)?;
+        let mut tx = self
+            .identity
+            .inner
+            .host
+            .pool
+            .begin_fence()
+            .await
+            .map_err(unavailable)?;
         permissions::hold_grant(&mut tx, session, permissions::Action::Administer)
             .await
             .map_err(unavailable)?

@@ -20,7 +20,7 @@ use std::sync::Arc;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequestParts, Path, Request, State};
 use axum::http::request::Parts;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -190,12 +190,13 @@ pub async fn start_database(
             .map_err(StartError::Register)?;
     }
 
-    let mut router = Router::new()
-        .route("/health", get(|| async { "ok" }))
-        .route("/api/projects/health", get(project_health));
+    let mut router = Router::new().route("/api/projects/health", get(project_health));
     if let Some(root) = &config.web_root {
         router = router.merge(web_routes(root));
     }
+    let router = router
+        .route_layer(axum::middleware::from_fn(private_request))
+        .route("/health", get(|| async { "ok" }));
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     let (config, registration) = connectors::initialize(config, &pool).await?;
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -256,8 +257,6 @@ async fn project_health(_: Profile) -> &'static str {
     "ok"
 }
 
-/// The private listener is reachable through the trusted proxy. It receives
-/// the profile from the session check, never the browser's cookie or header.
 /// Profile asserted by the private Workspace proxy, never a public credential.
 #[derive(Clone, Copy)]
 pub struct Profile(Uuid);
@@ -273,17 +272,58 @@ impl<S: Send + Sync> FromRequestParts<S> for Profile {
     type Rejection = Unauthorized;
 
     async fn from_request_parts(parts: &mut Parts, _: &S) -> Result<Self, Self::Rejection> {
-        let mut profiles = parts.headers.get_all("X-Prism3D-Profile").iter();
-        let profile = profiles
-            .next()
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| Uuid::parse_str(value).ok())
-            .ok_or(Unauthorized)?;
-        if profiles.next().is_some() {
-            return Err(Unauthorized);
-        }
-        Ok(Self(profile))
+        parts
+            .extensions
+            .get::<VerifiedProfile>()
+            .map(|identity| identity.profile)
+            .ok_or(Unauthorized)
     }
+}
+
+#[derive(Clone, Copy)]
+enum Role {
+    User,
+    Admin,
+}
+
+/// The proxy's decision for one Workspace request. The role does not grant
+/// access to another profile's private resources.
+#[derive(Clone, Copy)]
+pub struct VerifiedProfile {
+    profile: Profile,
+    role: Role,
+}
+
+impl VerifiedProfile {
+    /// The owner of personal data for this request.
+    #[must_use]
+    pub fn id(self) -> Uuid {
+        self.profile.id()
+    }
+
+    /// Whether this request may administer shared Workspace settings.
+    #[must_use]
+    pub fn is_admin(self) -> bool {
+        matches!(self.role, Role::Admin)
+    }
+}
+
+fn forwarded(headers: &HeaderMap) -> Option<VerifiedProfile> {
+    let mut profiles = headers.get_all("x-prism3d-profile").iter();
+    let id = Uuid::parse_str(profiles.next()?.to_str().ok()?).ok()?;
+    let mut roles = headers.get_all("x-prism3d-role").iter();
+    let role = match roles.next()?.as_bytes() {
+        b"user" => Role::User,
+        b"admin" => Role::Admin,
+        _ => return None,
+    };
+    if profiles.next().is_some() || roles.next().is_some() || headers.contains_key(header::COOKIE) {
+        return None;
+    }
+    Some(VerifiedProfile {
+        profile: Profile(id),
+        role,
+    })
 }
 
 pub struct Unauthorized;
@@ -298,8 +338,15 @@ fn json_error(status: StatusCode, error: &'static str) -> Response {
     (status, Json(serde_json::json!({ "error": error }))).into_response()
 }
 
-async fn no_store(request: Request, next: Next) -> Response {
-    let mut response = next.run(request).await;
+/// Admit Workspace routes only behind the private proxy that strips browser
+/// credentials and replaces both identity headers with the Host's decision.
+pub async fn private_request(mut request: Request, next: Next) -> Response {
+    let mut response = if let Some(identity) = forwarded(request.headers()) {
+        request.extensions_mut().insert(identity);
+        next.run(request).await
+    } else {
+        Unauthorized.into_response()
+    };
     response.headers_mut().insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, no-store"),

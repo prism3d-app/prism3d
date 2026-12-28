@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { fixture, member, settle, status } from "../../../settings/__tests__/fixture";
+import { fixture, settle, status, user } from "../../../settings/__tests__/fixture";
 import { element } from "../settings";
 
 const mount = (routes: Parameters<typeof fixture>[2], input?: Parameters<typeof fixture>[3]) =>
@@ -100,7 +100,7 @@ test("changing the camera mode preserves a concurrently saved rate and reveals o
       [`GET ${camera}`]: () => Response.json(cameras),
       [`PUT ${camera}`]: () => status(204),
     },
-    { session: member },
+    { session: user },
   );
   const mode = await view.screen.findByRole<HTMLSelectElement>("combobox", { name: "Live feeds" });
   const rate = view.screen.getByRole<HTMLSelectElement>("combobox", { name: "Maximum frame rate" });
@@ -165,7 +165,7 @@ test("a recording-policy conflict reads the new revision and does not replay the
 });
 
 test("omits absent sections rather than inventing profile defaults", async () => {
-  const view = mount({}, { session: member });
+  const view = mount({}, { session: user });
   await waitFor(() => expect(view.availability.at(-1)).toBe(false));
   expect(view.screen.queryByRole("region", { name: "Fleet display" })).toBeNull();
   expect(view.screen.queryByRole("region", { name: "Cameras view" })).toBeNull();
@@ -415,7 +415,7 @@ test("losing policy access during a save removes Print history but leaves Fleet 
   await view.screen.findByRole("button", { name: "Default view: Cards" });
 });
 
-test("an expired workshop session requests sign-in with the exact current bookmark", async () => {
+test("an expired workshop session requests sign-in with the current category but no fragment", async () => {
   const pending = Promise.withResolvers<Response>();
   const view = mount({ [`GET ${history}`]: () => pending.promise });
   const frame = view.document.defaultView;
@@ -423,7 +423,7 @@ test("an expired workshop session requests sign-in with the exact current bookma
   frame.history.replaceState(null, "", "about:/settings?category=printers#history");
   using assign = spyOn(frame.location, "assign").mockImplementation(() => {});
   pending.resolve(status(401));
-  await waitFor(() => expect(assign.mock.calls).toEqual([["/login?next=%2Fsettings%3Fcategory%3Dprinters%23history"]]));
+  await waitFor(() => expect(assign.mock.calls).toEqual([["/login?next=%2Fsettings%3Fcategory%3Dprinters"]]));
   expect(view.screen.queryByRole("region", historyCard)).toBeNull();
 });
 
@@ -446,8 +446,8 @@ test.each([
   expect(view.sent(`PUT ${history}`)).toEqual([]);
 });
 
-test("a member can read Fleet display without reading or seeing Print history", async () => {
-  const view = mount({ [`GET ${display}`]: () => Response.json(layout) }, { session: member });
+test("a user can read Fleet display without reading or seeing Print history", async () => {
+  const view = mount({ [`GET ${display}`]: () => Response.json(layout) }, { session: user });
   await view.screen.findByRole("button", { name: "Default view: Cards" });
   expect(view.screen.queryByRole("region", historyCard)).toBeNull();
   expect(view.sent(`GET ${history}`)).toEqual([]);

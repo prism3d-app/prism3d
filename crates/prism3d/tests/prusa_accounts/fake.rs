@@ -303,7 +303,7 @@ fn identity(prusa: &Prusa, bearer: &str) -> Value {
     json!({"structuredContent":{
         "id":format!("{PRIVATE}id-{subject}"),
         "email":format!("{PRIVATE}{code}@example.com"),
-        "full_name":format!("{PRIVATE}Member {code}")
+        "full_name":format!("{PRIVATE}User {code}")
     }})
 }
 

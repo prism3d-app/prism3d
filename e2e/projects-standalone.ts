@@ -7,6 +7,7 @@ import { releaseManifest } from "./release-document";
 import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
+import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
 import { openStep } from "./slicer-page";
 import { installStandIn, standInCad } from "./stand-in-app";
@@ -61,16 +62,18 @@ async function enterWorkspace(page: Page) {
   const code = process.env["PROJECTS_SETUP_CODE"];
   if (!code) throw new Error("Use the disposable Projects host fixture with its setup code.");
   const forged = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": "72224391-68ec-417c-9dd4-c94f3e47e646" };
-  const forbidden = await page.request.get("/api/projects/library", { headers: forged });
-  expect(forbidden.status()).toBe(401);
+  await expectUnauthorized(
+    page.request,
+    ["/api/projects/library", "/projects/assets/apps/projects/help/index.json", "/api/session/permissions"],
+    forged,
+  );
   await expectPrivateSlicer(page);
 
   for (const path of ["/library", "/workspace/slicer/more", "/workspace/designs"]) {
     expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
   }
 
-  await page.goto(`${library}?from=saved-link`);
-  expect(new URL(page.url()).searchParams.get("next")).toBe(`${library}?from=saved-link`);
+  await expectLogin(page, `${library}?from=saved-link`);
   await enroll(page, "Set up", "Ada", code);
   await expect(page).toHaveURL(`${library}?from=saved-link`);
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
@@ -162,14 +165,16 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await policy.click();
   await expect(capture).toHaveValue("every");
   expect((await page.request.get("/projects/assets/absent.js")).status()).toBe(404);
+  await test.step("Library navigation and access checks stay beneath a Supervisor prefix", () => underPrefix(page));
 });
 
-test("standalone Library navigation and access checks stay beneath a Supervisor prefix", async ({ page }) => {
+async function underPrefix(page: Page) {
   // #500 owns the production package. Supply the same trusted document metadata and
   // permission responses as an ingress host, but use the candidate's real release assets.
   const prefix = "/api/hassio_ingress/projects-fixture";
   const importPage = "/workspace/library/import";
-  const supplied = await page.request.get("/login");
+  // Use the authenticated release document and assets. Login never publishes the app manifest.
+  const supplied = await page.request.get(library, { maxRedirects: 0 });
   expect(supplied.ok()).toBe(true);
   const document = (await supplied.text())
     .replace('<html lang="en"', `<html lang="en" data-filament-host="home-assistant" data-ingress-path="${prefix}"`)
@@ -182,7 +187,7 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
     if (path.startsWith("/projects/assets/")) {
       await route.fulfill({ response: await route.fetch({ url: `${url.origin}${path}` }) });
     } else if (path === "/api/session/permissions") {
-      await route.fulfill({ json: { role: "member", profile: "ingress-fixture", version: 1, printer_ids: null } });
+      await route.fulfill({ json: { role: "user", profile: "ingress-fixture", version: 1, printer_ids: null } });
     } else if (path === "/api/projects/library") {
       expect(route.request().headers()["x-filament-if-profile"]).toBe("ingress-fixture");
       await route.fulfill(denied ? { status: 401 } : { json: { projects: [], storage_configured: true } });
@@ -234,4 +239,4 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
   await expect(page).toHaveURL(`${prefix}${library}`);
   expect(addresses).toContain(`${prefix}/api/projects/library`);
   expect(addresses.filter((path) => path.startsWith("/api/") && !path.startsWith(`${prefix}/`))).toEqual([]);
-});
+}

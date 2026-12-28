@@ -9,7 +9,7 @@ use prism3d_contracts::{
             Assignment, BindingEdit, BindingHold, BindingKey, BindingOwner, Capability, Channel,
             DeviceError, DeviceGrant, Devices, EditHold, Endpoint, Operation, Outlet, Transition,
         },
-        identity_v1::{Admission, Caller},
+        identity_v1::{Caller, ProfileId},
     },
     observations::measurements_v1::{PlaceId, Resource},
 };
@@ -114,7 +114,7 @@ impl PlaceChannels {
 }
 
 impl BindingOwner for PlaceChannels {
-    fn hold(&self, _: Admission, key: BindingKey) -> Operation<'_, BindingHold> {
+    fn hold(&self, _: ProfileId, key: BindingKey) -> Operation<'_, BindingHold> {
         // All workshop viewers may see bound, visible place measurements.
         Box::pin(async move {
             let place = place_id(key.resource)?;

@@ -126,16 +126,12 @@ pub(crate) async fn any_profiles(db: Read<'_, '_>) -> sqlx::Result<bool> {
     query_read!(db, select, query_scalar_with, fetch_one)
 }
 
-pub(crate) fn ordered_roster() -> SelectStatement {
-    Query::select()
+pub(crate) fn locked_roster(engine: Engine) -> SelectStatement {
+    let mut select = Query::select()
         .column("id")
         .from("profiles")
         .order_by("id", Order::Asc)
-        .take()
-}
-
-pub(crate) fn locked_roster(engine: Engine) -> SelectStatement {
-    let mut select = ordered_roster();
+        .take();
     lock(&mut select, engine, LockType::Update);
     select
 }
@@ -214,7 +210,6 @@ pub async fn admit(pool: &Pool, arrival: &Arrival<'_>) -> Result<Admission, sqlx
         .take();
     let linked: Option<Uuid> = query_tx!(&mut change, select, query_scalar_with, fetch_optional)?;
     if let Some(profile) = linked {
-        super::bootstrap::confirm(&mut change, profile).await?;
         change.commit().await?;
         return Ok(Admission::Linked(profile));
     }
@@ -272,7 +267,6 @@ pub async fn join(
     id: Uuid,
     name: &str,
 ) -> Result<bool, sqlx::Error> {
-    lock_enrollment_roster(tx).await?;
     let delete = Query::delete()
         .from_table("join_codes")
         .and_where(Expr::col("id").eq(code))
@@ -298,28 +292,11 @@ pub async fn join(
         .values_panic([
             Expr::val(id),
             Expr::val(name),
-            Expr::val(if admin { "admin" } else { "member" }),
+            Expr::val(if admin { "admin" } else { "user" }),
         ])
         .take();
     query_tx!(tx, insert, query_with, execute)?;
-    if admin {
-        let delete = Query::delete()
-            .from_table("workshop_admin_bootstrap")
-            .take();
-        query_tx!(tx, delete, query_with, execute)?;
-    }
     Ok(true)
-}
-
-async fn lock_enrollment_roster(tx: &mut Transaction<'_>) -> sqlx::Result<()> {
-    // Take the PostgreSQL roster table lock before any code lock, just like nomination.
-    if let Transaction::Postgres(db) = tx {
-        // ast-grep-ignore: owner-handwritten-query
-        sqlx::query("lock table profiles in row exclusive mode")
-            .execute(&mut **db)
-            .await?;
-    }
-    Ok(())
 }
 
 #[cfg(test)]

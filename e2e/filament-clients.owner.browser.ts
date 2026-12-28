@@ -71,6 +71,11 @@ test("a sessionless scale needs write scope to weigh a spool and loses access on
     const id = field(client, "id");
     const credentials = { grant_type: "client_credentials", client_id: id, client_secret: field(client, "secret") };
     const { spool, reader } = await weighSpool(page, stranger, credentials);
+    expect((await page.request.get(spool)).status()).toBe(401);
+    for (const path of ["/api/session/permissions", "/api/filament/spools", "/api/filament/clients"]) {
+      expect((await stranger.get(path, { headers: reader, maxRedirects: 0 })).status()).toBe(401);
+    }
+    expect((await stranger.storageState()).cookies).toEqual([]);
 
     expect((await page.request.delete(`/api/filament/clients/${id}`)).status()).toBe(204);
     const denied = await stranger.get(spool, { headers: reader });

@@ -4,6 +4,7 @@ import { filesResource, type ProjectHistory } from "../../project-files/file-api
 import { newestRevisions, type SavedFile } from "../../project-files/saved-file";
 import { type Library, LibraryReadError, libraryResource, type Project } from "../../screen/library";
 import { signInHref } from "../../screen/navigation";
+import { projectsIngress } from "../../screen/owner";
 import "./choose-file.css";
 
 const savedDay = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
@@ -74,10 +75,11 @@ export class ProjectsChooseFile extends LitElement {
   #missing(value: ReadValue<unknown> | undefined, what: string, retry: () => void): Contents {
     if (!value || value.status === "loading") return { body: note("Loading…") };
     if (isSignedOut(value)) {
-      const href = signInHref(this.ownerDocument);
       return {
         body: note("Sign in to open files from Library.", "alert"),
-        action: html`<a class="projects-choose-file-link" href=${href}>Sign in</a>`,
+        ...(!projectsIngress(this.ownerDocument) && {
+          action: html`<a class="projects-choose-file-link" href=${signInHref(this.ownerDocument)}>Sign in</a>`,
+        }),
       };
     }
     return { body: note(`Could not load ${what}.`, "alert"), action: action("Try again", retry) };

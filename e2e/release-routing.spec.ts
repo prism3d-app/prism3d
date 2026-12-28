@@ -159,8 +159,15 @@ for (const [bookmark, heading] of [
   });
 }
 
-test("retired addresses and missing Printer assets return 404 without redirects", async ({ request }) => {
-  for (const path of ["/production", "/timelapses", "/assets/apps/printers/missing.js"]) {
+test("retired addresses return 404 and a missing asset never serves the release document", async ({
+  request,
+  page,
+}) => {
+  for (const path of ["/production", "/timelapses"]) {
     expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(404);
   }
+  const missing = "/assets/apps/printers/missing.js";
+  expect((await request.get(missing, { maxRedirects: 0 })).status()).toBe(401);
+  await signIn(page);
+  expect((await page.request.get(missing, { maxRedirects: 0 })).status()).toBe(404);
 });

@@ -234,7 +234,8 @@ describe("recovery eligibility", () => {
     const button = await view.summary.findByRole("button", { name: retry });
     view.runtime.setSession(null);
     await view.job.updateComplete;
-    expect(view.summary.queryByRole("button", { name: retry })).toBeNull();
+    expect(button.isConnected).toBe(false);
+    expect(view.screen.queryByRole("button", { name: retry })).toBeNull();
     fireEvent.click(button);
     expect(sent(view)).toEqual([]);
   });

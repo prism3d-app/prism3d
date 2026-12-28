@@ -36,28 +36,15 @@ async fn only_admins_can_read_or_update_the_workshop_policy_and_stale_edits_conf
     let url = format!("{}/api/printers/recording-policy", app.url);
     let initial = policy(&app).await;
     assert_eq!(initial["threshold"], "first_flow");
-    let visitor = anonymous::serve(&db).await;
-    let guest = format!("{}/api/printers/recording-policy", visitor.url);
-    for request in [
-        common::client().get(&guest),
-        common::client().put(&guest).json(&initial),
-    ] {
-        assert_eq!(request.send().await.unwrap().status(), 401);
-    }
-    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
-    for request in [
-        common::client().get(&url),
-        common::client().put(&url).json(&initial),
-    ] {
-        assert_eq!(
-            request
-                .header("Cookie", &member)
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            403
-        );
+    let user = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    for (cookie, status) in [("unrelated=1", 401), (user.as_str(), 403)] {
+        for request in [
+            common::client().get(&url),
+            common::client().put(&url).json(&initial),
+        ] {
+            let response = request.header("Cookie", cookie).send().await.unwrap();
+            assert_eq!(response.status(), status);
+        }
     }
     let saved = change(&app, "completion").await;
     let put = |body: Value| common::client().put(&url).json(&body).send();

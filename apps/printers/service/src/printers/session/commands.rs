@@ -274,6 +274,9 @@ mod tests {
     {
         let db = crate::test_database::Database::new().await;
         let identity = std::sync::Arc::new(crate::startup_tests::IdentityFixture::default());
+        identity
+            .admin
+            .store(true, std::sync::atomic::Ordering::SeqCst);
         let caller = identity.caller();
         let sessions = Sessions::default();
         let id = Uuid::new_v4();

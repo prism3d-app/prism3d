@@ -1,6 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { HelpIndexEntry } from "../../../shared/web/src/help/publication";
 import { capture, fixedWorkshop } from "../../visual";
+import { userSession } from "../session";
 
 fixedWorkshop();
 
@@ -26,7 +27,7 @@ const article = `<p>Find <strong>printers</strong>, filament and <a href="https:
 <table><thead><tr><th>App</th><th>Keeps</th></tr></thead><tbody><tr><td>Filament</td><td>Spools</td></tr></tbody></table>`;
 
 async function publish(page: Page) {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await page.route("**/help/index.json", async (route) => {
     const response = await route.fetch();
     const entries: HelpIndexEntry[] = await response.json();

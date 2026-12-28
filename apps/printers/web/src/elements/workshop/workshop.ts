@@ -78,8 +78,8 @@ class PrintersWorkshop extends LitElement {
   protected override render() {
     if (!this.isConnected) return nothing;
     const session = runtimeFor(this.ownerDocument).session;
-    const returning = this.prusaReturn && session && session.access.role !== "guest";
-    const view: View | undefined = this.view ?? (returning ? { mode: "prusa-return" } : undefined);
+    if (!session) return nothing;
+    const view: View | undefined = this.view ?? (this.prusaReturn ? { mode: "prusa-return" } : undefined);
     return keyed(
       session,
       html`<div class="printers-workshop-view" @printer-editor-open=${this.open} @printer-editor-close=${this.close}

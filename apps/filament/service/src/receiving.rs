@@ -81,16 +81,13 @@ impl From<Row> for OnOrder {
 }
 
 /// The spools on order, the oldest order first and its spools in the order they were added.
-pub async fn list(
-    State(state): State<AppState>,
-    axum::Extension(access): axum::Extension<crate::access::Inventory>,
-) -> Result<Response, Failure> {
-    let rows = on_order(&state.pool, access.can_edit).await?;
+pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
+    let rows = on_order(&state.pool).await?;
     let spools: Vec<OnOrder> = rows.into_iter().map(OnOrder::from).collect();
     Ok(Json(json!({ "spools": spools })).into_response())
 }
 
-async fn on_order(pool: &Pool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
+async fn on_order(pool: &Pool) -> sqlx::Result<Vec<Row>> {
     let mut query = Query::select();
     query
         .columns([("s", "id"), ("s", "code")])
@@ -102,16 +99,8 @@ async fn on_order(pool: &Pool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
             Func::cast_as(Expr::col("starting_weight_grams"), "float8"),
             "starting_grams",
         )
-        .expr_as(
-            Expr::case(
-                Expr::val(can_edit),
-                Func::cast_as(Expr::col("price"), "float8"),
-            ),
-            "price",
-        );
-    for field in ["currency", "bought_on", "seller", "order_number"] {
-        query.expr_as(Expr::case(Expr::val(can_edit), Expr::col(field)), field);
-    }
+        .expr_as(Func::cast_as(Expr::col("price"), "float8"), "price")
+        .columns(["currency", "bought_on", "seller", "order_number"]);
     query_pool!(
         pool,
         query

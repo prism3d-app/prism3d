@@ -1,7 +1,8 @@
 import { expect, type Locator, test } from "@playwright/test";
+import { userSession } from "../session";
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
 });
 
 async function expectFocus(link: Locator, accent: string) {

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { resolveObjectURL } from "node:buffer";
 import { mock } from "node:test";
 import { fireEvent } from "@testing-library/dom";
-import { api, fixture, member, printer, settle, status, target } from "./fixture";
+import { api, fixture, printer, settle, target, user } from "./fixture";
 
 const IMAGE = { name: "Prusa Connect snapshot" };
 const CAPTURED = "2026-11-25T17:58:00Z";
@@ -18,14 +18,14 @@ function picture(age = 120, headers: Record<string, string> = {}, image = new Ui
   });
 }
 
-test("a member manually loads, refreshes and closes a private snapshot and focus returns to View snapshot", async () => {
+test("a user manually loads, refreshes and closes a private snapshot and focus returns to View snapshot", async () => {
   let age = 120;
   const host = fixture(({ path, body, init }) => {
     expect(path).toBe(`${api}/snapshot`);
     expect(body).toEqual(target);
     expect(init).toMatchObject({ method: "POST", cache: "no-store", credentials: "same-origin", redirect: "error" });
     return picture(age);
-  }, member);
+  }, user);
   const mounted = host.mount("snapshot");
   const trigger = await mounted.screen.findByRole("button", { name: "View snapshot" });
   expect(host.calls).toEqual([]);
@@ -129,7 +129,7 @@ test.each(["close", "disconnect", "pagehide", "session"] as const)(
     if (stop === "close") await mounted.click("Close snapshot");
     if (stop === "disconnect") mounted.view.remove();
     if (stop === "pagehide") host.window.dispatchEvent(new Event("pagehide"));
-    if (stop === "session") host.runtime.setSession({ ...member, epoch: 2 });
+    if (stop === "session") host.runtime.setSession({ ...user, epoch: 2 });
     await settle();
     expect(signal?.aborted).toBe(true);
     pending.resolve(picture(1));
@@ -155,11 +155,14 @@ test.each([
   expect(!!mounted.screen.queryByRole("button", { name: "View snapshot" })).toBe(change.cloud_snapshots !== false);
 });
 
-test("unspecified consent and guest access offer no private picture action", async () => {
+test("unspecified consent and a missing session offer no private picture action", async () => {
   const { cloud_snapshots: _, ...withoutConsent } = printer;
   const noConsent = fixture().mount("snapshot", withoutConsent);
-  const guest = fixture(() => status(500), { epoch: 1, access: { role: "guest" } }).mount("snapshot");
-  await Promise.all([noConsent.view.updateComplete, guest.view.updateComplete]);
+  const host = fixture();
+  host.runtime.setSession(null);
+  const signedOut = host.mount("snapshot");
+  await Promise.all([noConsent.view.updateComplete, signedOut.view.updateComplete]);
   expect(noConsent.screen.queryByRole("button")).toBeNull();
-  expect(guest.screen.queryByRole("button")).toBeNull();
+  expect(signedOut.screen.queryByRole("button")).toBeNull();
+  expect(host.calls).toEqual([]);
 });

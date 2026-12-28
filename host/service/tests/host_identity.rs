@@ -1,7 +1,5 @@
 #[path = "host_identity/automations.rs"]
 mod automations;
-#[path = "host_identity/bootstrap.rs"]
-mod bootstrap;
 #[path = "host_identity/devices.rs"]
 mod devices;
 mod support;
@@ -10,8 +8,7 @@ use std::time::Duration;
 
 use axum::http::HeaderMap;
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, JobControl,
-    bind_caller_audience,
+    Action, AdmissionTarget, Caller, Identity, IdentityError, JobControl, bind_caller_audience,
 };
 use prism3d_host::{HostPool, HostTransaction, LocalIdentity};
 use prism3d_identity::cookie::Way;
@@ -19,7 +16,7 @@ use prism3d_identity::sign_in::permissions::{self, Access};
 use sqlx::postgres::PgPoolOptions;
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use support::{
-    PASSKEY, PROFILE, VERSION, close, database, fixture_query, host, member, session_headers,
+    PASSKEY, PROFILE, VERSION, close, database, fixture_query, host, session_headers, user,
 };
 use uuid::Uuid;
 
@@ -29,8 +26,7 @@ const PRINTER: Uuid = Uuid::from_u128(3);
 async fn sqlite_admission_reads_the_committed_grant_without_waiting_for_a_writer() {
     let database = test_support::HostDatabase::start_sqlite().await;
     let pool = &database.pool;
-    member(pool, &[PRINTER]).await;
-    require_sign_in(pool, true).await;
+    user(pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(pool).await);
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
     let caller = verified_caller(&identity, &headers).await;
@@ -53,13 +49,13 @@ async fn sqlite_admission_reads_the_committed_grant_without_waiting_for_a_writer
     .expect("read the committed credential while revocation is still uncommitted");
     assert_eq!(
         access.unwrap(),
-        Some(Access::Member {
+        Some(Access::User {
             profile: PROFILE,
             version: VERSION,
             printer_ids: Some(vec![PRINTER]),
         })
     );
-    assert_eq!(admission, Ok(Admission::Profile(PROFILE.into())));
+    assert_eq!(admission, Ok(PROFILE.into()));
 
     let hold = identity.hold_request(&headers, Action::ViewWorkshop);
     tokio::pin!(hold);
@@ -88,58 +84,56 @@ async fn verified_caller(identity: &LocalIdentity, headers: &HeaderMap) -> Calle
     caller
 }
 
-async fn require_sign_in(pool: &HostPool, required: bool) {
-    fixture_query!(
-        execute,
-        pool,
-        "update sign_in_policy set required=$1",
-        required
-    )
-    .expect("change fixture sign-in policy");
-}
-
 #[tokio::test]
 async fn caller_from_another_issuer_never_enters_the_registered_audience() {
     let database = database().await;
+    user(&database.pool, &[]).await;
     let host = host(&database.pool).await;
     let identity = LocalIdentity::new(host.clone());
     let other = LocalIdentity::new(host);
     let (issuer, _) = bind_caller_audience();
     let unverified = issuer.issue(PROFILE);
-    let guest = other.verified_guest().await.unwrap().unwrap();
-    for caller in [&unverified, &guest] {
+    let foreign = verified_caller(&other, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    for caller in [&unverified, &foreign] {
         assert_eq!(
             identity.admit(caller, AdmissionTarget::Inventory).await,
             Err(IdentityError::NotAdmitted)
         );
+        assert!(matches!(
+            identity.hold_filament_administration(caller).await,
+            Ok(None)
+        ));
     }
     assert_eq!(
         other
             .clone()
-            .admit(&guest, AdmissionTarget::Inventory)
+            .admit(&foreign, AdmissionTarget::Inventory)
             .await,
-        Ok(Admission::Guest)
+        Ok(PROFILE.into())
     );
 }
 
 #[tokio::test]
-async fn filament_client_admission_requires_a_verified_admin_and_closed_workshop() {
+async fn filament_client_admission_requires_a_current_verified_admin() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
-    let member = verified_caller(&identity, &headers).await;
+    let user = verified_caller(&identity, &headers).await;
     assert_eq!(
-        identity.admit(&member, AdmissionTarget::Profile).await,
-        Ok(Admission::Profile(PROFILE.into()))
+        identity.admit(&user, AdmissionTarget::Profile).await,
+        Ok(PROFILE.into())
     );
-    require_sign_in(&database.pool, true).await;
     assert_eq!(
         identity
-            .admit(&member, AdmissionTarget::FilamentClients)
+            .admit(&user, AdmissionTarget::FilamentClients)
             .await,
         Err(IdentityError::Forbidden)
     );
+    assert!(matches!(
+        identity.hold_filament_administration(&user).await,
+        Ok(None)
+    ));
     fixture_query!(
         execute, &database.pool,
         "update profiles set workshop_role='admin', printer_ids=null, access_version=$1 where id=$2",
@@ -152,57 +146,36 @@ async fn filament_client_admission_requires_a_verified_admin_and_closed_workshop
         identity
             .admit(&admin, AdmissionTarget::FilamentClients)
             .await,
-        Ok(Admission::Profile(PROFILE.into()))
+        Ok(PROFILE.into())
     );
-    require_sign_in(&database.pool, false).await;
     assert_eq!(
         identity
-            .admit(&admin, AdmissionTarget::FilamentClients)
+            .admit(&user, AdmissionTarget::FilamentClients)
             .await,
-        Err(IdentityError::Forbidden)
+        Err(IdentityError::NotAdmitted)
     );
 }
 
 #[tokio::test]
-async fn explicit_guest_follows_open_mode_but_has_no_profile_or_write_permission() {
+async fn a_missing_session_cannot_supply_a_profile_or_grant() {
     let database = database().await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let guest = identity.verified_guest().await.unwrap().unwrap();
-    assert_eq!(
-        identity.admit(&guest, AdmissionTarget::Inventory).await,
-        Ok(Admission::Guest)
-    );
-    assert_eq!(
-        identity.admit(&guest, AdmissionTarget::Profile).await,
-        Err(IdentityError::NotAdmitted)
-    );
-    assert_eq!(
-        identity
-            .admit(&guest, AdmissionTarget::FilamentClients)
-            .await,
-        Err(IdentityError::Forbidden)
-    );
-    assert_eq!(
-        identity.authorize(&guest, Action::Submit).await,
-        Err(IdentityError::Forbidden)
-    );
-    require_sign_in(&database.pool, true).await;
-    assert_eq!(
-        identity.authorize(&guest, Action::ViewWorkshop).await,
-        Err(IdentityError::NotAdmitted)
-    );
-    assert!(matches!(identity.verified_guest().await, Ok(None)));
-    require_sign_in(&database.pool, false).await;
-    assert_eq!(
-        identity.authorize(&guest, Action::ViewWorkshop).await,
-        Ok(Admission::Guest)
-    );
+    let headers = HeaderMap::new();
+    assert!(matches!(
+        identity.verified_session(&headers).await,
+        Ok(None)
+    ));
+    assert_eq!(identity.current(&headers).await.unwrap(), None);
+    assert!(matches!(
+        identity.hold_request(&headers, Action::ViewWorkshop).await,
+        Ok(None)
+    ));
 }
 
 #[tokio::test]
-async fn a_removed_passkey_revokes_v1_caller_but_legacy_reads_can_downgrade() {
+async fn a_removed_passkey_revokes_the_caller_and_http_access() {
     let database = database().await;
-    member(&database.pool, &[PRINTER]).await;
+    user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
     let caller = verified_caller(&identity, &headers).await;
@@ -227,10 +200,7 @@ async fn a_removed_passkey_revokes_v1_caller_but_legacy_reads_can_downgrade() {
         identity.verified_session(&headers).await,
         Ok(None)
     ));
-    assert_eq!(
-        identity.current(&headers).await.unwrap(),
-        Some(Access::Guest)
-    );
+    assert_eq!(identity.current(&headers).await.unwrap(), None);
     let mut tx = database.pool.begin().await.unwrap();
     assert_eq!(
         identity
@@ -250,7 +220,7 @@ async fn a_removed_passkey_revokes_v1_caller_but_legacy_reads_can_downgrade() {
 #[tokio::test]
 async fn permission_checks_resolve_printer_scope_and_reject_old_grant_versions() {
     let database = database().await;
-    member(&database.pool, &[PRINTER]).await;
+    user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
     let caller = verified_caller(&identity, &headers).await;
@@ -263,7 +233,7 @@ async fn permission_checks_resolve_printer_scope_and_reject_old_grant_versions()
     };
     assert_eq!(
         identity.authorize(&caller, permitted).await,
-        Ok(Admission::Profile(PROFILE.into()))
+        Ok(PROFILE.into())
     );
     assert_eq!(
         identity.authorize(&caller, outside_scope).await,
@@ -285,14 +255,14 @@ async fn permission_checks_resolve_printer_scope_and_reject_old_grant_versions()
     let caller = verified_caller(&identity, &new_headers).await;
     assert_eq!(
         identity.authorize(&caller, permitted).await,
-        Ok(Admission::Profile(PROFILE.into()))
+        Ok(PROFILE.into())
     );
 }
 
 #[tokio::test]
-async fn scoped_members_can_work_on_their_own_requests_but_not_administer_the_workshop() {
+async fn scoped_users_can_work_on_their_own_requests_but_not_administer_the_workshop() {
     let database = database().await;
-    member(&database.pool, &[PRINTER]).await;
+    user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
     let caller = verified_caller(&identity, &headers).await;
@@ -314,7 +284,7 @@ async fn scoped_members_can_work_on_their_own_requests_but_not_administer_the_wo
     ] {
         assert_eq!(
             identity.authorize(&caller, action).await,
-            Ok(Admission::Profile(own)),
+            Ok(own),
             "{action:?}"
         );
     }
@@ -336,45 +306,27 @@ async fn scoped_members_can_work_on_their_own_requests_but_not_administer_the_wo
 }
 
 #[tokio::test]
-async fn an_unavailable_database_is_not_an_open_guest_decision() {
+async fn an_unavailable_database_prevents_verification_even_for_an_existing_caller() {
     let database = database().await;
+    user(&database.pool, &[]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
-    let guest = identity.verified_guest().await.unwrap().unwrap();
+    let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
+    let caller = verified_caller(&identity, &headers).await;
     close(&database.pool).await;
     assert_eq!(
-        identity.admit(&guest, AdmissionTarget::Inventory).await,
+        identity.admit(&caller, AdmissionTarget::Inventory).await,
         Err(IdentityError::Unavailable)
     );
     assert!(matches!(
-        identity.verified_guest().await,
+        identity.verified_session(&headers).await,
         Err(sqlx::Error::PoolClosed)
     ));
 }
 
 #[tokio::test]
-async fn anonymous_workshop_admission_does_not_hold_a_session_grant() {
-    let database = database().await;
-    let identity = LocalIdentity::new(host(&database.pool).await);
-    let guest = identity.verified_guest().await.unwrap().unwrap();
-    let action = Action::ViewWorkshop;
-    assert_eq!(
-        identity.authorize(&guest, action).await,
-        Ok(Admission::Guest)
-    );
-
-    let mut tx = database.pool.begin().await.unwrap();
-    assert!(
-        !identity
-            .recheck(&HeaderMap::new(), &mut tx, action)
-            .await
-            .unwrap()
-    );
-}
-
-#[tokio::test]
 async fn an_already_expired_session_is_refused_even_when_the_grant_cannot_be_locked() {
     let database = database().await;
-    member(&database.pool, &[PRINTER]).await;
+    user(&database.pool, &[PRINTER]).await;
     let identity = LocalIdentity::new(host(&database.pool).await);
     let headers = session_headers(Way::Passkey(PASSKEY), VERSION);
     let mut session = identity.legacy_session(&headers).await.unwrap();
@@ -405,7 +357,7 @@ async fn an_already_expired_session_is_refused_even_when_the_grant_cannot_be_loc
 #[tokio::test]
 async fn bundle_recheck_uses_the_callers_sole_database_connection() {
     let database = database().await;
-    member(&database.pool, &[PRINTER]).await;
+    user(&database.pool, &[PRINTER]).await;
     let pool = if let Some(url) = database.postgres_url() {
         PgPoolOptions::new()
             .max_connections(1)
@@ -435,7 +387,7 @@ async fn bundle_recheck_uses_the_callers_sole_database_connection() {
     let access = identity.hold(&mut tx, &caller, action).await.unwrap();
     assert_eq!(
         access,
-        Some(Access::Member {
+        Some(Access::User {
             profile: PROFILE,
             version: VERSION,
             printer_ids: Some(vec![PRINTER])
@@ -453,7 +405,7 @@ async fn bundle_recheck_uses_the_callers_sole_database_connection() {
 }
 
 async fn administrator(pool: &HostPool) -> LocalIdentity {
-    member(pool, &[]).await;
+    user(pool, &[]).await;
     fixture_query!(
         execute,
         pool,
@@ -465,21 +417,16 @@ async fn administrator(pool: &HostPool) -> LocalIdentity {
 }
 
 #[tokio::test]
-async fn a_client_write_holds_the_closed_policy_until_the_owner_finishes() {
+async fn a_client_write_holds_the_admin_grant_until_the_owner_finishes() {
     let database = database().await;
     let pool = &database.pool;
     let identity = administrator(pool).await;
     let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
-    assert!(matches!(
-        identity.hold_filament_administration(&caller, true).await,
-        Ok(None)
-    ));
-    require_sign_in(pool, true).await;
     let guard = identity
-        .hold_filament_administration(&caller, true)
+        .hold_filament_administration(&caller)
         .await
         .unwrap()
-        .expect("admit the client write with its sign-in policy locked");
+        .expect("admit the client write with the Admin grant locked");
 
     if let Some(pool) = pool.postgres() {
         let mut writer = pool.begin().await.unwrap();
@@ -487,10 +434,10 @@ async fn a_client_write_holds_the_closed_policy_until_the_owner_finishes() {
             .execute(&mut *writer)
             .await
             .unwrap();
-        let blocked = sqlx::query("update sign_in_policy set required=false")
+        let blocked = sqlx::query("update profiles set suspended=true")
             .execute(&mut *writer)
             .await
-            .expect_err("the workshop must stay closed during the client write");
+            .expect_err("the Admin grant must remain held during the client write");
         assert_eq!(
             blocked
                 .as_database_error()
@@ -500,9 +447,9 @@ async fn a_client_write_holds_the_closed_policy_until_the_owner_finishes() {
         );
         writer.rollback().await.unwrap();
         guard.rollback().await.unwrap();
-        require_sign_in(&database.pool, false).await;
+        suspend(&database.pool).await;
     } else {
-        let writer = require_sign_in(pool, false);
+        let writer = suspend(pool);
         tokio::pin!(writer);
         assert!(
             tokio::time::timeout(Duration::from_millis(100), &mut writer)
@@ -519,33 +466,34 @@ async fn a_client_write_holds_the_closed_policy_until_the_owner_finishes() {
         identity
             .admit(&caller, AdmissionTarget::FilamentClients)
             .await,
-        Err(IdentityError::Forbidden)
+        Err(IdentityError::NotAdmitted)
     );
+    assert!(matches!(
+        identity.hold_filament_administration(&caller).await,
+        Ok(None)
+    ));
+}
+
+async fn suspend(pool: &HostPool) {
+    fixture_query!(execute, pool, "update profiles set suspended=true").unwrap();
 }
 
 #[tokio::test]
-async fn client_administration_refuses_an_unverifiable_policy_until_it_returns() {
+async fn client_administration_refuses_an_unverifiable_credential_until_it_returns() {
     let database = database().await;
     let pool = &database.pool;
     let identity = administrator(pool).await;
     let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
-    let guest = identity.verified_guest().await.unwrap().unwrap();
-    assert!(matches!(
-        identity.hold_filament_administration(&guest, false).await,
-        Ok(None)
-    ));
-    require_sign_in(pool, true).await;
-
     fixture_query!(
         execute,
         pool,
-        "alter table sign_in_policy rename to fixture_policy"
+        "alter table passkeys rename to fixture_passkeys"
     )
     .unwrap();
     let error = identity
-        .hold_filament_administration(&caller, true)
+        .hold_filament_administration(&caller)
         .await
-        .expect_err("do not permit a client write without the policy");
+        .expect_err("do not permit a client write without an exact credential");
     assert_eq!(
         error
             .as_database_error()
@@ -567,13 +515,13 @@ async fn client_administration_refuses_an_unverifiable_policy_until_it_returns()
     fixture_query!(
         execute,
         pool,
-        "alter table fixture_policy rename to sign_in_policy"
+        "alter table fixture_passkeys rename to passkeys"
     )
     .unwrap();
     assert_eq!(
         identity
             .admit(&caller, AdmissionTarget::FilamentClients)
             .await,
-        Ok(Admission::Profile(PROFILE.into()))
+        Ok(PROFILE.into())
     );
 }

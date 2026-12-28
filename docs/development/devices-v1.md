@@ -58,8 +58,8 @@ always changes source ID, even on switching back.
    instant and a never-reused revision. Commit both interval changes together,
    even for the same meter. A detach with an expected revision and no selection
    closes a dormant binding without contacting its old provider.
-3. **Read.** `current` requires `ViewWorkshop` and owner visibility, including
-   for an open Guest. Resolve only the authorized role, drop the preliminary
+3. **Read.** `current` requires a verified profile, `ViewWorkshop` and owner
+   visibility. Resolve only the authorized role, drop the preliminary
    owner guard, acquire the source fence and recheck the exact owner row and
    visibility. Discard readings from old configurations or other channels.
    No sample in the current interval is `None`, not a predecessor reading.
@@ -252,7 +252,7 @@ from that same Host audience. Do not register a second refresh loop.
 - `current` takes a place and role, never a provider name or arbitrary
   target. It checks visibility even for an empty role, releases the lookup
   guards and asks `Devices` to recheck the exact assignment under the source
-  fence. An admitted Guest can monitor. `Unbound` means no assignment;
+  fence. `Unbound` means no assignment;
   `Waiting` means no sample in this interval. An observation carries its
   time, unit and freshness. An outage is unavailable, not zero. A changed
   source or binding, lost permission or failed dependency returns an error.
@@ -339,8 +339,7 @@ Machines port; direct-device enrollment belongs to
 [#600](https://github.com/prism3d-app/prism3d/issues/600).
 
 `LocalIdentity` locks the session's profile and exact credential, requiring
-more than one minute of validity for the bounded operation. An explicit Guest
-can only view, under the locked open-workshop policy. Discovery releases
+more than one minute of validity for the bounded operation. Discovery releases
 these locks during the probe and reacquires them before returning. For a
 bound operation `LocalHomeAssistant` transfers the same transaction into
 the source hold. This locks the source row on PostgreSQL and avoids taking

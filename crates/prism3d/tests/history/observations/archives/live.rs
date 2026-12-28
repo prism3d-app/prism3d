@@ -131,7 +131,7 @@ async fn check_live_read(w: &Workshop, archives: &Archives<'_>, run: &Run, openi
     let identity = w.app.state.identity.as_ref();
     let access = owner.access(identity, archive, terminal, "bed");
     let reader = archives.reader(ResourceOwner::Machines, identity, &access, limits());
-    let (caller, _) = member(w).await;
+    let (caller, _) = user(w).await;
     let range = TimeRange::new(terminal.attempt.started_at, terminal.ended_at).unwrap();
     let request = Request {
         archive,

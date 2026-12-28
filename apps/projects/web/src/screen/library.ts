@@ -72,8 +72,7 @@ export function libraryResource(extension?: string): Resource<Library> {
     owner: projectsOwner,
     key: extension === undefined ? ["library"] : ["library", { extension }],
     staleTime: 0,
-    async read({ request, session }) {
-      if (session.access.role === "guest") throw new LibraryReadError(401);
+    async read({ request }) {
       const response = await request(path);
       if (!response.ok) throw new LibraryReadError(response.status);
       const library: Library = await response.json();
@@ -90,7 +89,6 @@ export function projectResource(id: string): Resource<Project> {
     key: ["project", id],
     staleTime: 0,
     async read(context) {
-      if (context.session.access.role === "guest") throw new LibraryReadError(401);
       return presentProject(await readProjectJson<Project>(context, path));
     },
   };

@@ -1,5 +1,9 @@
 //! Each host validates its own deployment key before accepting requests.
 
+mod return_path;
+
+pub use return_path::safe_next;
+
 use aes_gcm::Aes256Gcm;
 use aes_gcm::KeyInit;
 use aes_gcm::aead::Aead;
@@ -166,23 +170,6 @@ pub fn random_token() -> String {
 pub fn code_challenge(verifier: &str) -> String {
     use sha2::Digest;
     URL_SAFE_NO_PAD.encode(sha2::Sha256::digest(verifier.as_bytes()))
-}
-
-/// A post-login path on this origin. Anything else becomes the workshop root.
-pub fn safe_next(value: Option<&str>) -> String {
-    let Some(value) = value else {
-        return "/".to_string();
-    };
-    let safe = value.starts_with('/')
-        && !value.starts_with("//")
-        && !value.starts_with("/login")
-        && !value.contains(['\\', '\u{007f}'])
-        && !value.chars().any(|character| character.is_control());
-    if safe {
-        value.to_string()
-    } else {
-        "/".to_string()
-    }
 }
 
 fn seal<T: Serialize>(key: &SessionKey, value: &T) -> String {
@@ -352,12 +339,37 @@ mod tests {
 
     #[test]
     fn next_url_stays_on_this_site() {
-        assert_eq!(safe_next(Some("/printers")), "/printers");
-        assert_eq!(safe_next(Some("//evil.example")), "/");
-        assert_eq!(safe_next(Some("https://evil.example")), "/");
-        assert_eq!(safe_next(Some("/login/callback")), "/");
-        assert_eq!(safe_next(Some("/\\evil.example")), "/");
-        assert_eq!(safe_next(Some("/printers\n")), "/");
+        for path in [
+            "/printers",
+            "/workspace/library/projects/%66?from=saved+link&view=files%23notes",
+            "/?search=%E2%98%83%20and%20%C3%A9",
+            "/settings?category=filament&from=stock%2Flist",
+        ] {
+            assert_eq!(safe_next(Some(path)), path);
+        }
+        for path in [
+            "//evil.example",
+            "https://evil.example",
+            "/login/callback",
+            "/%6cogin",
+            "/logout",
+            "/%41PI/people",
+            "/overlay",
+            "/\\evil.example",
+            "/%2fevil.example",
+            "/%252Fevil.example",
+            "/%5Cevil.example",
+            "/settings/%2E%2e//evil.example",
+            "/printers\n",
+            "/printers%0a",
+            "/printers?name=%250D",
+            "/printers?name=bad%5cpath",
+            "/printers?name=%FF",
+            "/printers#secret",
+            "/settings?token=private",
+        ] {
+            assert_eq!(safe_next(Some(path)), "/", "{path}");
+        }
         assert_eq!(safe_next(None), "/");
     }
 

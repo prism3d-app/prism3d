@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { capture, fixedWorkshop } from "../../visual";
+import { userSession } from "../session";
 
 fixedWorkshop();
 
@@ -10,9 +11,7 @@ const start = [`${elements}/start/start.ts`, `${elements}/start/start.css`, ...s
 const editor = [`${elements}/editor/editor.ts`, `${elements}/editor/editor.css`, ...shared];
 
 async function open(page: Page) {
-  await page.route("**/api/session/permissions", (route) =>
-    route.fulfill({ json: { role: "member", profile: "maker", version: 1, printer_ids: null } }),
-  );
+  await userSession(page);
   await page.goto("/workspace/cad");
   await expect(page.getByRole("heading", { level: 1, name: "CAD" })).toBeVisible();
 }

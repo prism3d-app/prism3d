@@ -3,7 +3,7 @@ id: settings.people
 title: Manage people and devices
 ---
 
-Open **Settings → General**. An Admin sees **People** and can invite Members and change access. A Member sees **My devices** instead. Only you can manage your own passkeys and recovery code.
+Open **Settings → General**. An Admin sees **People** and can invite Users and change access. A User sees **My devices** instead. Only you can manage your own passkeys and recovery code.
 
 ## Add a device
 
@@ -22,14 +22,14 @@ If you lose access, open **Adding a device?** on the sign-in page. Enter the rec
 
 If no Admin can sign in, ask the person running the installation to [recover Admin access](help:help.regain-access#when-no-admin-can-sign-in).
 
-## Invite a Member
+## Invite a User
 
 Choose **Create invite code**. Give the code privately to one person. On the sign-in page, they choose **Have an invite code?** to join. The code works once before the expiry shown. Choose **Withdraw** to cancel an unused invitation.
 
 ## Change access
 
-Choose **Change access** beside a name. An Admin can manage people and shared settings. A suspended person cannot sign in until you restore access.
+Choose **Change access** beside a name. Everyone joins as a User after setup. Choose **Admin** only for someone who should also manage people, equipment and shared settings.
 
-If Printers is installed, you can give a Member access to all local printers, including future ones, or select specific printers. Select none to allow monitoring without operation.
+If Printers is installed, you can give a User access to all local printers, including future ones, or select specific printers. Select none to allow monitoring without operation.
 
 **Save access** signs that person out and revokes their outstanding codes. **Remove** signs them out and they need a new invitation to return. Keep at least one Admin who can sign in.

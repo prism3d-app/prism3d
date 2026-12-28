@@ -45,9 +45,11 @@ test("an unknown code is not found", async () => {
   expect(screen.queryByRole("region", { name: "Weight" })).toBeNull();
 });
 
-test("guests can see weight without purchase, tags, or write controls", async () => {
-  await detail(spool, {}, { access: { role: "guest" } });
-  await screen.findByRole("region", { name: "Weight" });
+test("a signed-out spool shows no inventory, tags or write controls", async () => {
+  const { api } = await detail(spool, {}, { access: "signed-out" });
+  await screen.findByRole("status", { name: "Spool access required" });
+  expect(api.sent("GET", path)).toEqual([]);
+  expect(screen.queryByRole("region", { name: "Weight" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Update weight" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Move" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Purchase details" })).toBeNull();

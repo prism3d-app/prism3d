@@ -29,7 +29,7 @@ use uuid::Uuid;
 
 use super::{Server, notifications::home_assistant::admin_fixture};
 use crate::support::{
-    PASSKEY, VERSION, close, database, fixture_query, host, member, session_headers,
+    PASSKEY, VERSION, close, database, fixture_query, host, session_headers, user,
 };
 
 const PATH: &str = "/api/settings/capture";
@@ -180,7 +180,7 @@ async fn promote(pool: &HostPool) {
 async fn withhold_after_demotion(method: Method) -> (Value, Value) {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
-    member(&db.pool, &[]).await;
+    user(&db.pool, &[]).await;
     promote(&db.pool).await;
     let paused = Arc::new(Paused {
         owner: Empty(identity.clone()),
@@ -209,7 +209,7 @@ async fn withhold_after_demotion(method: Method) -> (Value, Value) {
         fixture_query!(
             execute,
             &db.pool,
-            "update profiles set workshop_role='member'"
+            "update profiles set workshop_role='user'"
         )
         .unwrap();
         paused.release.notify_one();
@@ -233,7 +233,7 @@ async fn withhold_after_demotion(method: Method) -> (Value, Value) {
 async fn unavailable_is_not_an_empty_policy_and_is_private_to_admins() {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
-    member(&db.pool, &[]).await;
+    user(&db.pool, &[]).await;
     let server = Server::start(local_routes(identity, None, Offer::Printers)).await;
     assert_eq!(server.get(PATH).await.status(), StatusCode::UNAUTHORIZED);
     for method in [Method::GET, Method::POST, Method::PUT] {
@@ -290,7 +290,7 @@ async fn read_and_save_share_a_single_host_connection_without_losing_the_admin_h
         )
     };
     let local = host(&pool).await;
-    member(&pool, &[]).await;
+    user(&pool, &[]).await;
     promote(&pool).await;
     let identity = Arc::new(LocalIdentity::new(local.clone()));
     let owner = Arc::new(Empty(identity.clone()));
@@ -318,7 +318,7 @@ async fn read_and_save_share_a_single_host_connection_without_losing_the_admin_h
 async fn a_grant_revoked_during_upload_cannot_reach_the_save() {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
-    member(&db.pool, &[]).await;
+    user(&db.pool, &[]).await;
     promote(&db.pool).await;
     let routes = local_routes(
         identity.clone(),
@@ -348,7 +348,7 @@ async fn a_grant_revoked_during_upload_cannot_reach_the_save() {
 async fn only_complete_unambiguous_documents_can_reach_the_owner() {
     let db = database().await;
     let identity = Arc::new(LocalIdentity::new(host(&db.pool).await));
-    member(&db.pool, &[]).await;
+    user(&db.pool, &[]).await;
     promote(&db.pool).await;
     let server = Server::start(local_routes(
         identity.clone(),

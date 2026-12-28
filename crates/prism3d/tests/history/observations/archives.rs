@@ -251,7 +251,7 @@ async fn publish(
     assert_eq!(cancelled.record, None);
     let owner = PrintArchives::new(w.db.pool.clone());
     let identity = w.app.state.identity.as_ref();
-    let (caller, _) = member(w).await;
+    let (caller, _) = user(w).await;
     let access = owner.access(identity, ARCHIVE.into(), cancelled, "bed");
     let request = Request {
         archive: ARCHIVE.into(),
@@ -299,7 +299,7 @@ async fn admin(w: &Workshop) -> Caller {
     caller
 }
 
-async fn member(w: &Workshop) -> (Caller, Uuid) {
+async fn user(w: &Workshop) -> (Caller, Uuid) {
     let cookie = common::session_cookie(&w.db.host_pool, common::test_provider().id).await;
     let mut headers = HeaderMap::new();
     headers.insert("cookie", cookie.parse().unwrap());
@@ -345,7 +345,7 @@ async fn selection(
 
 async fn verify(w: &Workshop, archives: &Archives<'_>, run: &Run, other: TerminalPrint) {
     let identity = w.app.state.identity.as_ref();
-    let (caller, profile) = member(w).await;
+    let (caller, profile) = user(w).await;
     let owner = PrintArchives::new(w.db.pool.clone());
     let (terminal, archive) = selection(&owner, archives, run).await;
     let access = owner.access(identity, archive, terminal, "bed");
@@ -388,7 +388,7 @@ async fn verify(w: &Workshop, archives: &Archives<'_>, run: &Run, other: Termina
         reader.read(&caller, request).await,
         Err(ReadError::Access(IdentityError::NotAdmitted))
     );
-    let (fresh, _) = member(w).await;
+    let (fresh, _) = user(w).await;
     // Check both sides before changing the binding: a stale connection alone
     // would deny access, and could hide a missing tombstone or lost job.
     archives.expire(archive.into()).await.unwrap();

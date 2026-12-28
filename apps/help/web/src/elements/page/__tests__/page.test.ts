@@ -34,7 +34,7 @@ const filamentIndex = `GET ${filament.help.index}`;
 async function open(installed: readonly InstalledApp[]) {
   const home = new element();
   const runtime = new BrowserRuntime({ installed });
-  runtime.setSession({ epoch: 0, access: { role: "guest" } });
+  runtime.setSession({ epoch: 0, access: { role: "user", profile: "reader", version: 1, printer_ids: [] } });
   home.runtime = runtime;
   document.body.append(home);
   await home.updateComplete;
@@ -293,7 +293,7 @@ test("a change of session discards the previous index before showing the new one
   runtime.setSession(null);
   await waitFor(() => expect(view.queryByRole("listitem")).toBeNull());
   api.route(generalIndex, { body: [{ ...start, title: "Updated" }] });
-  runtime.setSession({ epoch: 1, access: { role: "guest" } });
+  runtime.setSession({ epoch: 1, access: { role: "user", profile: "other", version: 1, printer_ids: [] } });
   expect((await view.findByRole("listitem")).textContent).toBe("Updated");
 });
 

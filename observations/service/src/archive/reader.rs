@@ -4,7 +4,7 @@
 use std::{num::NonZeroU32, time::Duration};
 
 use prism3d_contracts::{
-    host::identity_v1::{Action, Admission, Caller, Identity, IdentityError},
+    host::identity_v1::{Action, Caller, Identity, IdentityError, ProfileId},
     observations::{
         archives_v1::{
             ArchiveAccess, ArchiveId, ArchiveReader, Gap, ReadError, RecordedSession, Request,
@@ -70,19 +70,19 @@ impl Archives<'_> {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Decision {
-    admission: Admission,
+    profile: ProfileId,
     scope: Scope,
 }
 
 impl Reader<'_> {
     async fn decide(&self, caller: &Caller, request: Request) -> Result<Decision, IdentityError> {
-        let admission = self
+        let profile = self
             .identity
             .authorize(caller, Action::ViewWorkshop)
             .await?;
         let scope = self.access.authorize(caller, request).await?;
         scope.check(self.domain, request)?;
-        Ok(Decision { admission, scope })
+        Ok(Decision { profile, scope })
     }
 
     async fn recheck(

@@ -42,7 +42,7 @@ If the list works but usage doesn't update, check that the proxy passes WebSocke
 2. In the Spoolman sidebar, choose **Refresh**, then **Select spool** or **Change Spool** for each tool. Match the loaded spool. Check the material and remaining weight beside that tool.
 3. If the connection fails, check the address from the OctoPrint host. For a certificate error, give the plugin the trusted certificate chain rather than turning verification off. Save and refresh again.
 
-The plugin reports use when a job pauses or ends. A timeout can cause a retry even if Prism3D already deducted the filament. Check the spool's history before recording any more use. If the weight is wrong, a Member or Admin can [weigh the spool and correct it](help:filament.weight#update-the-weight).
+The plugin reports use when a job pauses or ends. A timeout can cause a retry even if Prism3D already deducted the filament. Check the spool's history before recording any more use. If the weight is wrong, [weigh the spool and correct it](help:filament.weight#update-the-weight).
 
 ## Home Assistant
 

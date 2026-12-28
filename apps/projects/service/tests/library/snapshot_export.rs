@@ -9,6 +9,7 @@ pub(super) async fn snapshot(api: &Api, project: Uuid, writer: Uuid) -> Uuid {
     let created = api
         .project_request(Method::POST, project, "snapshots")
         .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .json(&json!({
             "request_id": Uuid::new_v4(), "generation": generation,
             "name": "Test", "description": null, "release": false

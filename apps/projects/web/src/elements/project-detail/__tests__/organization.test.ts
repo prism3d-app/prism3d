@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, user } from "../../../screen/__tests__/fixture";
 import type { ProjectOrganization } from "../../../screen/project-organization";
 import { detail, fixture, project } from "./fixture";
 
@@ -107,7 +107,7 @@ test("a late save from a previous profile does not replace the verified project"
   route(`GET ${detail}`, { body: { ...project, organization: { ...project.organization, priority: "low" } } });
   runtime.setSession({
     epoch: 2,
-    access: { ...member.access, role: "member", profile: "bob", version: 1, printer_ids: null },
+    access: { ...user.access, role: "user", profile: "bob", version: 1, printer_ids: null },
   });
   response.resolve({ body: { ...project.organization, priority: "high" } });
   const verified = await waitFor(() => {

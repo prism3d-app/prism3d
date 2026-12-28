@@ -3,7 +3,7 @@ import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { printerFixture } from "../../../fleet-data/__tests__/printer-fixture";
 import { noDetails } from "../../../fleet-data/details";
 import type { Printer } from "../../../fleet-data/printers";
-import { fixture, member, settle, status } from "../../../settings/__tests__/fixture";
+import { fixture, settle, status, user } from "../../../settings/__tests__/fixture";
 import { element } from "../streaming-overlays";
 
 const path = "/api/printers/overlay-tokens";
@@ -96,12 +96,12 @@ test.each(["overlay-tokens", "overlay-browser-source"])(
   },
 );
 
-test("an inactive screen or a member does not start an admin's fleet or token requests", async () => {
+test("an inactive screen or a user does not start an admin's fleet or token requests", async () => {
   const view = mount({ [fleetRoute]: fleet }, { visible: false });
   await view.element.updateComplete;
   expect(view.calls).toEqual([]);
-  view.runtime.setSession(member);
-  view.element.settings = { ...view.settings, session: member, visible: true };
+  view.runtime.setSession(user);
+  view.element.settings = { ...view.settings, session: user, visible: true };
   await view.element.updateComplete;
   expect(view.calls).toEqual([]);
   expect(view.screen.queryByRole("heading", { name: "Streaming overlays" })).toBeNull();

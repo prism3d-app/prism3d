@@ -113,7 +113,7 @@ contract. Admission or a decision cached in a stream is not enough.
 | `prism3d::app` | Release state and app route registration. No domain logic. |
 | `error` | `ApiError`. A handler returns it instead of building a status, and every 500 is logged where it is created. |
 | `prism3d_host::pages` | The built shell, page admission and the Settings fallback. |
-| `prism3d_identity::sign_in` | The local host's passkeys, providers, login, profile grants and sign-in policy. Handlers use `prism3d_identity::Host`, never printer state. |
+| `prism3d_identity::sign_in` | The local host's passkeys, providers, login and profile grants. Handlers use `prism3d_identity::Host`, never printer state. |
 | `printer_service` | Equipment route admission, printer protocols, sessions, cameras, readings and history; catalog enrichment and profile-scoped fleet and camera preferences. |
 | `production-service` | Owner database for grouped plate requests and reservations; the bundled queue reads progress. No printer connections, machine history writes or direct access to Projects storage. |
 

@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 import { defineConfig, type ProxyOptions } from "vite";
 import { appearanceHead } from "./vite.appearance.ts";
+import { publicPages } from "./vite.public.ts";
 import { releaseElements } from "./vite.release.ts";
 
 const workshop = { entry: "workshop", selection: "workshop", mount: "/" } as const;
@@ -35,7 +36,7 @@ export default defineConfig(({ command, mode }) => {
     root: resolve(import.meta.dirname, entry),
     // The Projects dev server owns the whole port; only its built assets have a prefix.
     base: command === "serve" && entry === "projects" ? "/" : mount,
-    plugins: [appearanceHead(), releaseElements(`${mount}assets/`, selection)],
+    plugins: [appearanceHead(), publicPages(entry), releaseElements(`${mount}assets/`, selection)],
     // Filament's server prefixes the HTML. Lazy chunks and fonts resolve against their importer at ingress.
     ...(entry === "filament" && {
       experimental: { renderBuiltUrl: (_, { hostType }) => ({ relative: hostType !== "html" }) },

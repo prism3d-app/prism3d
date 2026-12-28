@@ -159,25 +159,27 @@ async fn only_a_dryer_with_current_power_and_valid_settings_can_be_configured() 
 }
 
 #[tokio::test]
-async fn bundled_observes_one_elapsed_run_and_allows_member_corrections() {
+async fn bundled_observes_one_elapsed_run_and_allows_user_corrections() {
     let dryer = Dryer::new(support::service().await).await;
-    cycle(dryer, workshop_client("guest"), workshop_client("member")).await;
+    cycle(dryer, workshop_client("user")).await;
 }
 
 #[tokio::test]
-async fn standalone_observes_one_elapsed_run_and_allows_member_corrections() {
-    let (service, member) = support::local::with_member().await;
-    cycle(Dryer::new(service).await, Client::new(), member.client(0)).await;
+async fn standalone_observes_one_elapsed_run_and_allows_user_corrections() {
+    let (service, user) = support::local::with_user().await;
+    cycle(Dryer::new(service).await, user.client(0)).await;
 }
 
-async fn cycle(dryer: Dryer, guest: Client, member: Client) {
+async fn cycle(dryer: Dryer, user: Client) {
     let original = dryer.spool(Some(&dryer.code)).await;
     let replacement = dryer.spool(None).await;
     dryer.enable().await;
     let url = dryer.service.url(&dryer.path);
-    for reader in [&guest, &member] {
-        expect(reader.put(&url).json(&config()), 403).await;
-        expect(reader.delete(&url), 403).await;
+    let signed_out = Client::new();
+    expect(signed_out.get(&url), 401).await;
+    for (reader, status) in [(&signed_out, 401), (&user, 403)] {
+        expect(reader.put(&url).json(&config()), status).await;
+        expect(reader.delete(&url), status).await;
     }
     dryer
         .publish(&[
@@ -201,13 +203,13 @@ async fn cycle(dryer: Dryer, guest: Client, member: Client) {
         ])
         .await;
     dryer.wait_for_background_recording().await;
-    let page = expect(guest.get(&url), 200).await;
+    let page = expect(user.get(&url), 200).await;
     assert_eq!(page["meter_name"], Value::Null);
     let sessions = page["sessions"].as_array().unwrap();
     assert_eq!(sessions.len(), 1, "{sessions:?}");
     let run = &sessions[0];
     check_cycle(&dryer, run, &original).await;
-    correct(&dryer, &guest, &member, run, &original, &replacement).await;
+    correct(&dryer, &signed_out, &user, run, &original, &replacement).await;
 }
 
 async fn check_cycle(dryer: &Dryer, run: &Value, original: &str) {
@@ -252,8 +254,8 @@ fn check_provenance(history: &Value, session: &Value, place: &str) {
 
 async fn correct(
     dryer: &Dryer,
-    guest: &Client,
-    member: &Client,
+    signed_out: &Client,
+    user: &Client,
     run: &Value,
     original: &str,
     replacement: &str,
@@ -262,11 +264,11 @@ async fn correct(
     let revision = run["revision"].as_str().unwrap();
     let discard = format!("{url}?revision={revision}");
     let correction = dryer.correction(run, replacement, -115, -70);
-    expect(guest.put(&url).json(&correction), 403).await;
-    expect(guest.delete(&discard), 403).await;
-    expect(member.put(&url).json(&correction), 204).await;
-    expect(member.put(&url).json(&correction), 409).await;
-    expect(member.delete(&discard), 409).await;
+    expect(signed_out.put(&url).json(&correction), 401).await;
+    expect(signed_out.delete(&discard), 401).await;
+    expect(user.put(&url).json(&correction), 204).await;
+    expect(user.put(&url).json(&correction), 409).await;
+    expect(user.delete(&discard), 409).await;
 
     let sessions = dryer.sessions().await;
     assert_eq!(sessions.len(), 1);
@@ -281,7 +283,7 @@ async fn correct(
     check_provenance(&history[0], run, &dryer.code);
 
     let revision = saved["revision"].as_str().unwrap();
-    expect(member.delete(format!("{url}?revision={revision}")), 204).await;
+    expect(user.delete(format!("{url}?revision={revision}")), 204).await;
     assert!(dryer.sessions().await.is_empty());
     assert!(dryer.history(replacement).await.is_empty());
 }

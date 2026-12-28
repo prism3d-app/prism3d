@@ -87,7 +87,7 @@ class FilamentSpoolDetail extends LitElement {
   }
 
   private get editable() {
-    return this.session !== null && this.session.access.role !== "guest";
+    return this.session !== null;
   }
 
   private loaded(spool: Spool) {

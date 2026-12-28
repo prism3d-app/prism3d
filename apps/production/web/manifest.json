@@ -3,9 +3,7 @@
   "label": "Print queue",
   "help": ["production.availability"],
   "routes": [{ "path": "/printers/queue", "element": "production-page" }],
-  "sidebar": [
-    { "path": "/printers/queue", "label": "Print queue", "group": "printers", "order": 1, "access": "member" }
-  ],
+  "sidebar": [{ "path": "/printers/queue", "label": "Print queue", "group": "printers", "order": 1, "access": "user" }],
   "settingsSections": [],
   "elements": [{ "tag": "production-page" }],
   "uses": []

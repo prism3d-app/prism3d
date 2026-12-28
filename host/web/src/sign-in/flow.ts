@@ -1,3 +1,7 @@
+import { loginPath, safeNext } from "../../../../shared/web/src/app-path";
+
+export { loginPath, safeNext };
+
 export type SignInChoice = {
   id: string;
   name: string;
@@ -38,32 +42,10 @@ export function joinError(error: string | null): boolean {
   return error === "unknown" || error === "code" || error === "name";
 }
 
-/**
- * A path on this site to go to after signing in, or `/`: never another site, a `javascript:`
- * address, or the sign-in page again. The server checks a provider's `next` the same way.
- */
-export function safeNext(value: string | null): string {
-  if (value === null) return "/";
-  const safe =
-    value.startsWith("/") &&
-    !value.startsWith("//") &&
-    !value.startsWith("/login") &&
-    !value.includes("\\") &&
-    // Every control character, C1 (U+0080 to U+009F) included, as the server's safe_next refuses.
-    !Array.from(value).some((character) => isControl(character.charCodeAt(0)));
-  return safe ? value : "/";
-}
-
-function isControl(code: number): boolean {
-  return code < 0x20 || (code >= 0x7f && code <= 0x9f);
-}
-
 export function signInStart(id: string, next: string): string {
-  const params = new URLSearchParams({ provider: id, next });
+  const params = new URLSearchParams({ provider: id, next: safeNext(next) });
   return `/login/start?${params.toString()}`;
 }
-
-export { loginPath } from "../app-path";
 
 export function shouldSkipSignIn(choices: SignInChoices, error: string | null, stay: boolean): boolean {
   return !choices.passkeys && choices.providers.length === 1 && !choices.setup && error === null && !stay;
@@ -78,11 +60,12 @@ export const noPasskeys = "Passkeys need this workshop at an https address with 
  */
 export function elsewhere(address: string | undefined, here: Location): string | null {
   if (!address) return null;
-  let origin: string;
+  let target: URL;
   try {
-    origin = new URL(address).origin;
+    target = new URL(address);
   } catch {
     return null;
   }
-  return origin === here.origin ? null : `${origin}${here.pathname}${here.search}${here.hash}`;
+  if (target.origin === here.origin || !["http:", "https:"].includes(target.protocol)) return null;
+  return target.origin + loginPath(new URLSearchParams(here.search).get("next") ?? "/");
 }

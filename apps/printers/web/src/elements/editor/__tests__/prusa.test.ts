@@ -9,11 +9,11 @@ import {
   enter,
   error,
   local,
-  member,
   mount,
   prusa,
   status,
   submit,
+  user,
   type View,
 } from "./fixture";
 
@@ -61,7 +61,7 @@ const fleetId = (item: PrusaPrinter) => `prusa:${item.account_id}:${item.id}:${i
 function returning(search = callback, routes = {}) {
   return mount({
     mode: "prusa-return",
-    session: member,
+    session: user,
     search,
     routes: {
       [accounts]: () => links(garage),
@@ -72,7 +72,7 @@ function returning(search = callback, routes = {}) {
   });
 }
 
-test("a Member return is read once, then review and explicit confirmation link only the tested printer", async () => {
+test("a User return is read once, then review and explicit confirmation link only the tested printer", async () => {
   const view = returning(callback, { [enroll]: () => status(204) });
   const blue = await view.screen.findByRole("checkbox", { name: /Blue/ });
   expect(blue).toHaveProperty("checked", false);
@@ -377,10 +377,11 @@ test("only the model prefills; sharing needs consent and never exposes private d
   const preview = await view.screen.findByRole("dialog", { name: "Share with the workshop?" });
   const dialog = within(preview);
   // The request cannot prove that the sharing audience and private scope were disclosed first.
-  expect(dialog.getByText(/including guests in open workshops/)).toBeInstanceOf(HTMLParagraphElement);
-  expect(dialog.getByText("Your Prusa Connect account and any Buddy3D camera feed stay private.")).toBeInstanceOf(
-    HTMLParagraphElement,
-  );
+  for (const audience of ["workshop", "private"]) {
+    const notice = preview.querySelector<HTMLElement>(`[data-audience="${audience}"]`);
+    expect(notice?.hidden).toBe(false);
+    expect(notice?.textContent?.trim().length).toBeGreaterThan(0);
+  }
   expect(dialog.getAllByRole("term").map((term) => term.textContent)).toEqual(["Name", "Model", "Location"]);
   expect(dialog.getAllByRole("definition").map((value) => value.textContent)).toEqual(["Shared XL", prusa.name, "Lab"]);
   expect(preview.textContent?.includes("Private XL")).toBe(false);

@@ -38,7 +38,7 @@ pub async fn host(pool: &HostPool) -> prism3d_identity::Host {
     .identity
 }
 
-pub async fn member(pool: &HostPool, machines: &[Uuid]) {
+pub async fn user(pool: &HostPool, machines: &[Uuid]) {
     let statement = "insert into profiles (id, name, access_version, printer_ids) \
                      values ($1, 'Fixture', $2, $3)";
     match pool {
@@ -57,7 +57,7 @@ pub async fn member(pool: &HostPool, machines: &[Uuid]) {
             .await
             .map(drop),
     }
-    .expect("add fixture Member with scoped grant");
+    .expect("add fixture User with scoped grant");
     // Session checks only need the passkey's row, not a WebAuthn ceremony.
     fixture_query!(
         execute,

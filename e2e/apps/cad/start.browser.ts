@@ -1,8 +1,9 @@
 import { expect, type Page, test } from "@playwright/test";
+import { userSession } from "../session";
 import { expectCleanVisits, watchVisits } from "../visits";
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
 });
 
 const engineFile = /\.wasm$/;

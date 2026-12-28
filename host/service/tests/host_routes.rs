@@ -27,7 +27,7 @@ use prism3d_identity::cookie::Way;
 use prism3d_identity::ingress::Ingress;
 use prism3d_identity::sign_in::Target;
 use reqwest::{Client, Response, redirect};
-use support::{PASSKEY, VERSION, database, host, member, session_headers};
+use support::{PASSKEY, VERSION, database, host, session_headers, user};
 use tokio::net::TcpListener;
 use tokio::task::JoinHandle;
 use uuid::Uuid;
@@ -59,6 +59,15 @@ impl Server {
     async fn get(&self, path: &str) -> Response {
         self.client
             .get(format!("{}{path}", self.origin))
+            .send()
+            .await
+            .unwrap()
+    }
+
+    async fn get_as_user(&self, path: &str) -> Response {
+        self.client
+            .get(format!("{}{path}", self.origin))
+            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
             .send()
             .await
             .unwrap()
@@ -147,10 +156,16 @@ async fn host_starts_and_serves_sign_in_without_app_tables_or_routes() {
     let server = Server::start(router).await;
 
     assert_eq!(server.get("/health").await.status(), StatusCode::OK);
-    assert_eq!(server.get("/login").await.status(), StatusCode::OK);
-    let check = server.get("/api/session/check").await;
-    assert_eq!(check.status(), StatusCode::NO_CONTENT);
-    assert_eq!(check.headers()["x-prism3d-role"], "guest");
+    let login = server.get("/login").await;
+    assert_eq!(login.status(), StatusCode::OK);
+    assert_ne!(
+        login.text().await.unwrap(),
+        "<!DOCTYPE html><title>Host fixture</title>"
+    );
+    let check = server.get("/api/session/profile").await;
+    assert_eq!(check.status(), StatusCode::UNAUTHORIZED);
+    assert!(!check.headers().contains_key("x-prism3d-role"));
+    assert!(!check.headers().contains_key("x-prism3d-profile"));
     assert_eq!(
         server.get("/api/ai/providers").await.status(),
         StatusCode::UNAUTHORIZED
@@ -161,14 +176,89 @@ async fn host_starts_and_serves_sign_in_without_app_tables_or_routes() {
     );
     assert_eq!(
         server.get("/api/settings/release-updates").await.status(),
-        StatusCode::FORBIDDEN
+        StatusCode::UNAUTHORIZED
     );
     let root = server.get("/").await;
-    assert_eq!(root.status(), StatusCode::OK);
+    assert_eq!(root.status(), StatusCode::SEE_OTHER);
+    assert_eq!(root.headers()[header::LOCATION], "/login?next=%2F");
+}
+
+#[tokio::test]
+async fn packaged_login_is_public_but_help_assets_require_a_current_session() {
+    let database = database().await;
+    user(&database.pool, &[]).await;
+    let root = tempfile::tempdir().unwrap();
+    let login = "<!DOCTYPE html><title>Login fixture</title>";
+    tokio::fs::write(root.path().join("login.html"), login)
+        .await
+        .unwrap();
+    let assets = root.path().join("assets");
+    tokio::fs::create_dir(&assets).await.unwrap();
+    tokio::fs::write(assets.join("help.json"), b"[]")
+        .await
+        .unwrap();
+    let server = Server::start(host_routes(host(&database.pool).await, root.path())).await;
+
+    let response = server.get("/login").await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.text().await.unwrap(), login);
+    let asset = "/assets/help.json";
+    assert_eq!(server.get(asset).await.status(), StatusCode::UNAUTHORIZED);
+    let response = server.get_as_user(asset).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.text().await.unwrap(), "[]");
     assert_eq!(
-        root.headers()[header::CONTENT_TYPE],
-        "text/html; charset=utf-8"
+        server.get_as_user("/assets/missing.js").await.status(),
+        StatusCode::NOT_FOUND
     );
+
+    support::fixture_query!(execute, &database.pool, "delete from passkeys").unwrap();
+    let revoked = server.get_as_user(asset).await;
+    assert_eq!(revoked.status(), StatusCode::UNAUTHORIZED);
+    assert!(!revoked.headers().contains_key(header::LOCATION));
+}
+
+#[tokio::test]
+async fn profile_check_ignores_forged_browser_identity_and_rechecks_suspension() {
+    let database = database().await;
+    user(&database.pool, &[]).await;
+    let server = Server::start(host_routes(
+        host(&database.pool).await,
+        Path::new("no-web-build"),
+    ))
+    .await;
+    let request = || {
+        server
+            .client
+            .get(format!("{}/api/session/profile", server.origin))
+            .header("x-prism3d-profile", Uuid::from_u128(99).to_string())
+            .header("x-prism3d-role", "admin")
+    };
+    let forged = request().send().await.unwrap();
+    assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
+    assert!(!forged.headers().contains_key("x-prism3d-role"));
+    assert!(!forged.headers().contains_key("x-prism3d-profile"));
+    let session = || {
+        request()
+            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+            .send()
+    };
+    let verified = session().await.unwrap();
+    assert_eq!(verified.status(), StatusCode::NO_CONTENT);
+    assert_eq!(verified.headers()["x-prism3d-role"], "user");
+    assert_eq!(
+        verified.headers()["x-prism3d-profile"],
+        support::PROFILE.to_string()
+    );
+    support::fixture_query!(
+        execute,
+        &database.pool,
+        "update profiles set suspended=true"
+    )
+    .unwrap();
+    let suspended = session().await.unwrap();
+    assert_eq!(suspended.status(), StatusCode::UNAUTHORIZED);
+    assert!(!suspended.headers().contains_key("x-prism3d-profile"));
 }
 
 #[test]
@@ -234,7 +324,7 @@ async fn absent_apps_do_not_serve_their_documents() {
 #[tokio::test]
 async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_editors() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let host = host(&database.pool).await;
     let server = Server::start(bundle_routes(
         host,
@@ -246,12 +336,6 @@ async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_edit
         Router::new(),
     ))
     .await;
-    support::fixture_query!(
-        execute,
-        &database.pool,
-        "update sign_in_policy set required=true"
-    )
-    .unwrap();
     for path in [
         "/workspace/cad",
         "/workspace/slicer",
@@ -265,13 +349,7 @@ async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_edit
             StatusCode::NOT_FOUND,
             "{path}"
         );
-        let signed_in = server
-            .client
-            .get(format!("{}{path}", server.origin))
-            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
-            .send()
-            .await
-            .unwrap();
+        let signed_in = server.get_as_user(path).await;
         assert_eq!(signed_in.status(), StatusCode::NOT_FOUND, "{path}");
     }
 }
@@ -279,7 +357,7 @@ async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_edit
 #[tokio::test]
 async fn signing_back_in_keeps_the_exact_project_bookmark() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let server = Server::start(host_routes(
         host(&database.pool).await,
         Path::new("no-web-build"),
@@ -320,9 +398,9 @@ async fn signing_back_in_keeps_the_exact_project_bookmark() {
 }
 
 #[tokio::test]
-async fn help_serves_the_release_to_guests_and_returns_members_to_their_bookmark() {
+async fn help_requires_a_session_and_returns_users_to_their_bookmark() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let host = host(&database.pool).await;
     let index = host.web_index.clone().unwrap();
     let server = Server::start(bundle_routes(
@@ -337,7 +415,12 @@ async fn help_serves_the_release_to_guests_and_returns_members_to_their_bookmark
     .await;
     let bookmark = "/help/filament/places?from=labels&view=all";
     for path in ["/help", bookmark, "/help/other-app/first-3d-print"] {
-        let response = server.get(path).await;
+        assert_eq!(
+            server.get(path).await.status(),
+            StatusCode::SEE_OTHER,
+            "{path}"
+        );
+        let response = server.get_as_user(path).await;
         assert_eq!(response.status(), StatusCode::OK, "{path}");
         assert_eq!(
             response.headers()[header::CACHE_CONTROL],
@@ -359,39 +442,23 @@ async fn help_serves_the_release_to_guests_and_returns_members_to_their_bookmark
             "{path}"
         );
     }
-    support::fixture_query!(
-        execute,
-        &database.pool,
-        "update sign_in_policy set required=true"
-    )
-    .unwrap();
     let denied = server.get(bookmark).await;
     assert_eq!(denied.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         denied.headers()[header::LOCATION],
         "/login?next=%2Fhelp%2Ffilament%2Fplaces%3Ffrom%3Dlabels%26view%3Dall"
     );
-    let member = |path: &str| {
-        server
-            .client
-            .get(format!("{}{path}", server.origin))
-            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
-            .send()
-    };
-    let login = member(denied.headers()[header::LOCATION].to_str().unwrap())
-        .await
-        .unwrap();
+    let login = server
+        .get_as_user(denied.headers()[header::LOCATION].to_str().unwrap())
+        .await;
     assert_eq!(login.status(), StatusCode::SEE_OTHER);
     assert_eq!(login.headers()[header::LOCATION], bookmark);
-    let page = member(bookmark).await.unwrap();
-    assert_eq!(page.status(), StatusCode::OK);
-    assert_eq!(page.text().await.unwrap(), index.as_ref());
 }
 
 #[tokio::test]
-async fn a_profile_only_release_keeps_help_private_even_when_sign_in_is_optional() {
+async fn standalone_projects_keeps_help_private() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let host = host(&database.pool).await;
     let index = host.web_index.clone().unwrap();
     let server = Server::start(help_documents(admission::admitted_document(
@@ -400,23 +467,17 @@ async fn a_profile_only_release_keeps_help_private_even_when_sign_in_is_optional
     )))
     .await;
     let path = "/help/projects/library";
-    let guest = server.get(path).await;
-    assert_eq!(guest.status(), StatusCode::SEE_OTHER);
+    let signed_out = server.get(path).await;
+    assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
     assert_eq!(
-        guest.headers()[header::LOCATION],
+        signed_out.headers()[header::LOCATION],
         "/login?next=%2Fhelp%2Fprojects%2Flibrary"
     );
     assert_eq!(
         server.get("/help/assets/app.js").await.status(),
         StatusCode::NOT_FOUND
     );
-    let response = server
-        .client
-        .get(format!("{}{path}", server.origin))
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
-        .send()
-        .await
-        .unwrap();
+    let response = server.get_as_user(path).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers()[header::CACHE_CONTROL],
@@ -428,7 +489,7 @@ async fn a_profile_only_release_keeps_help_private_even_when_sign_in_is_optional
 #[tokio::test]
 async fn installed_printer_fallback_does_not_bypass_host_admission() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let mut host = host(&database.pool).await;
     host.web_index = None;
     let root = Path::new("no-web-build");
@@ -443,40 +504,37 @@ async fn installed_printer_fallback_does_not_bypass_host_admission() {
     ))
     .await;
 
-    let guest = server.get("/").await;
-    assert_eq!(guest.status(), StatusCode::OK);
-    assert_eq!(
-        guest.headers()[header::CONTENT_TYPE],
-        "text/plain; charset=utf-8"
-    );
-    assert_eq!(guest.headers()[header::CACHE_CONTROL], "private, no-store");
-    assert_eq!(server.get("/help").await.status(), StatusCode::NOT_FOUND);
-    support::fixture_query!(
-        execute,
-        &database.pool,
-        "update sign_in_policy set required=true"
-    )
-    .unwrap();
     let signed_out = server.get("/").await;
     assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
-    assert_eq!(signed_out.headers()[header::LOCATION], "/login?next=/");
-    let signed_in = server
-        .client
-        .get(&server.origin)
-        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
-        .send()
-        .await
-        .unwrap();
+    assert_eq!(signed_out.headers()[header::LOCATION], "/login?next=%2F");
+    let signed_in = server.get_as_user("/").await;
     assert_eq!(signed_in.status(), StatusCode::OK);
+    assert_eq!(
+        signed_in.headers()[header::CONTENT_TYPE],
+        "text/plain; charset=utf-8"
+    );
+    assert_eq!(
+        signed_in.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    assert_eq!(
+        server.get_as_user("/help").await.status(),
+        StatusCode::NOT_FOUND
+    );
 }
 
 #[tokio::test]
 async fn installed_printer_documents_keep_their_distinct_http_admission() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
+    let root = tempfile::tempdir().unwrap();
+    let renderer = "<!DOCTYPE html><title>Overlay fixture</title>";
+    tokio::fs::write(root.path().join("overlay.html"), renderer)
+        .await
+        .unwrap();
     let server = Server::start(bundle_routes(
         host(&database.pool).await,
-        Path::new("no-web-build"),
+        root.path(),
         Some((
             WorkshopProfile::WithoutWorkflow,
             get(|| async { "Printer fixture" }),
@@ -505,15 +563,16 @@ async fn installed_printer_documents_keep_their_distinct_http_admission() {
     assert_eq!(overlay.status(), StatusCode::OK);
     assert_eq!(overlay.headers()["referrer-policy"], "no-referrer");
     assert_eq!(overlay.headers()["x-robots-tag"], "noindex, nofollow");
+    assert_eq!(overlay.text().await.unwrap(), renderer);
     for retired in ["/production", "/timelapses"] {
         assert_eq!(server.get(retired).await.status(), StatusCode::NOT_FOUND);
     }
 }
 
 #[tokio::test]
-async fn printer_section_placeholders_require_a_profile_without_changing_guest_fleet_access() {
+async fn fleet_and_printer_sections_require_a_current_profile() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let host = host(&database.pool).await;
     let index = host.web_index.as_deref().unwrap().to_owned();
     let server = Server::start(bundle_routes(
@@ -526,32 +585,39 @@ async fn printer_section_placeholders_require_a_profile_without_changing_guest_f
         Router::new(),
     ))
     .await;
-    assert_eq!(server.get("/").await.status(), StatusCode::OK);
     for (address, target) in [
+        ("/", "/login?next=%2F"),
+        ("/?view=fleet", "/login?next=%2F%3Fview%3Dfleet"),
+        ("/settings?token=do-not-forward", "/login?next=%2F"),
+        ("/printers/parts?%63ode=one-time", "/login?next=%2F"),
         (
             "/printers/maintenance?from=bookmark",
             "/login?next=%2Fprinters%2Fmaintenance%3Ffrom%3Dbookmark",
         ),
         ("/printers/parts", "/login?next=%2Fprinters%2Fparts"),
     ] {
-        let guest = server.get(address).await;
-        assert_eq!(guest.status(), StatusCode::SEE_OTHER);
-        assert_eq!(guest.headers()[header::LOCATION], target);
-        let signed_in = server
-            .client
-            .get(format!("{}{address}", server.origin))
-            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
-            .send()
-            .await
-            .unwrap();
+        let signed_out = server.get(address).await;
+        assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
+        assert_eq!(signed_out.headers()[header::LOCATION], target);
+        let signed_in = server.get_as_user(address).await;
         assert_eq!(signed_in.status(), StatusCode::OK);
         assert_eq!(signed_in.text().await.unwrap(), index);
     }
+    let write = server
+        .client
+        .post(format!("{}/printers/parts", server.origin))
+        .body("must not be replayed")
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(write.status(), StatusCode::METHOD_NOT_ALLOWED);
+    assert!(!write.headers().contains_key(header::LOCATION));
 }
 
 #[tokio::test]
 async fn the_workshop_document_routes_follow_the_selected_profile() {
     let database = database().await;
+    user(&database.pool, &[]).await;
     let root = tempfile::tempdir().unwrap();
     let projects = root.path().join("projects");
     tokio::fs::create_dir(&projects).await.unwrap();
@@ -575,8 +641,10 @@ async fn the_workshop_document_routes_follow_the_selected_profile() {
             Router::new(),
         ))
         .await;
-        let response = server.get("/_prism3d/release/projects").await;
+        let path = "/_prism3d/release/projects";
+        let response = server.get_as_user(path).await;
         if let Some(entry) = projects_entry {
+            assert_eq!(server.get(path).await.status(), StatusCode::UNAUTHORIZED);
             assert_eq!(response.status(), StatusCode::OK);
             assert_eq!(response.headers()["x-prism3d-document"], "host");
             assert_eq!(response.headers()[header::CONTENT_TYPE], "text/html");
@@ -585,16 +653,16 @@ async fn the_workshop_document_routes_follow_the_selected_profile() {
             assert_eq!(response.status(), StatusCode::NOT_FOUND);
         }
         assert_eq!(
-            server.get("/printers/queue").await.status(),
+            server.get_as_user("/printers/queue").await.status(),
             StatusCode::NOT_FOUND,
         );
     }
 }
 
 #[tokio::test]
-async fn production_requires_a_current_signed_in_profile_even_in_an_open_workshop() {
+async fn production_requires_a_current_signed_in_profile() {
     let database = database().await;
-    member(&database.pool, &[]).await;
+    user(&database.pool, &[]).await;
     let host = host(&database.pool).await;
     let index = host.web_index.as_deref().unwrap().to_owned();
     let server = Server::start(bundle_routes(

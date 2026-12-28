@@ -68,7 +68,6 @@ export class DiscoverConnections {
     const settings = this.settings.value;
     return (
       !session ||
-      session.access.role === "guest" ||
       settings?.status === "signed-out" ||
       (settings?.status === "failed" && settings.error instanceof DiscoverError && settings.error.status === 401)
     );

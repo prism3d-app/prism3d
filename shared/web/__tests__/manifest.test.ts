@@ -202,19 +202,23 @@ test("a page outside the sidebar subtree can point to an existing destination, n
   );
 });
 
-test("an installed destination can join a navigation group and be desktop-only", () => {
+test.each(["user", "admin"] as const)("a %s destination can join a navigation group and be desktop-only", (access) => {
   const manifest = declaration();
   const sidebar = [
-    { path: "/fixture", label: "Fixture", group: "workspace", desktopOnly: true, access: "admin", order: 2 },
+    { path: "/fixture", label: "Fixture", group: "workspace", desktopOnly: true, access, order: 2 },
   ] as const;
   expect(readAppManifest({ ...manifest, sidebar }).sidebar).toEqual(sidebar);
 });
 
-test.each([{ group: "unknown" }, { desktopOnly: "yes" }, { group: null }, { access: "guest" }, { order: 1.5 }])(
-  "a sidebar destination refuses malformed metadata: %j",
-  (fault) => {
-    const manifest = declaration();
-    const sidebar = [{ path: "/fixture", label: "Fixture", ...fault }];
-    expect(manifestProblem(() => readAppManifest({ ...manifest, sidebar }))).toEqual({ code: "invalid-shape" });
-  },
-);
+test.each([
+  { group: "unknown" },
+  { desktopOnly: "yes" },
+  { group: null },
+  { access: "guest" },
+  { access: "member" },
+  { order: 1.5 },
+])("a sidebar destination refuses malformed metadata: %j", (fault) => {
+  const manifest = declaration();
+  const sidebar = [{ path: "/fixture", label: "Fixture", ...fault }];
+  expect(manifestProblem(() => readAppManifest({ ...manifest, sidebar }))).toEqual({ code: "invalid-shape" });
+});

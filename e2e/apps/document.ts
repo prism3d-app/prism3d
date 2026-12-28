@@ -47,7 +47,8 @@ const runtime = installRuntime(document, {
 startAppearance();
 if (route.tag !== "printers-overlay") {
   const result = await readAccess(ingressPath, new AbortController().signal);
-  if ("access" in result) runtime.setSession({ epoch: 1, access: result.access });
+  if (!("access" in result)) throw new Error(`Missing isolated app session: ${result.status}`);
+  runtime.setSession({ epoch: 1, access: result.access });
 }
 // Mount the owner's contribution directly, without bringing in the Settings app.
 const contribution =
@@ -67,19 +68,17 @@ await window.isolatedVisit.open();
 function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
   const query = new URLSearchParams(location.search);
   if (screen.localName === "printers-settings") {
-    if (!session || session.access.role === "guest") throw new Error("Missing Settings session");
+    if (!session) throw new Error("Missing Settings session");
     const settings: SectionContext = {
-      session: { ...session, access: session.access },
+      session,
       installed: manifest.apps,
       visible: true,
       ingressPath: "",
       standaloneFilament: false,
       climate: false,
       invoiceAi: false,
-      policy: "required",
       returnUrl: new URL(location.href),
       reportAvailable: () => {},
-      reportPolicy: () => {},
       navigate: (href) => location.assign(href),
     };
     Object.assign(screen, { settings });

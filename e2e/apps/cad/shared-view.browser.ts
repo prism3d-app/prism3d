@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { bodyId, type Transform } from "../../../shared/web/src/viewport";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
+import { userSession } from "../session";
 import { canCheckPixels } from "./viewport-support";
 import type * as Timing from "./viewport-timings";
 
@@ -9,7 +10,7 @@ const surface = (page: Page) => page.locator("viewport-view");
 const canvas = (page: Page) => surface(page).locator("canvas");
 
 async function open(page: Page) {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await page.goto("/workspace/cad");
   await page.getByRole("button", { name: "Blank design" }).click();
   await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
@@ -106,7 +107,7 @@ test("a missing renderer leaves the CAD editor usable", async ({ page }) => {
       },
     });
   });
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await page.goto("/workspace/cad");
   await page.getByRole("button", { name: "Blank design" }).click();
   await expect(surface(page).getByRole("status")).toContainText("3D preview is unavailable");

@@ -23,6 +23,8 @@ printers-streaming-overlays .printers-streaming-overlays-art {
   /* allow-raw-type: OBS text scales with the video frame and the chosen artwork size, not the page. */
   font: 600 calc(var(--overlay-unit) * var(--overlay-scale)) / 1.2 var(--font);
   font-variant-numeric: tabular-nums;
+  /* The same artwork has proportional text advances in the full OBS output. */
+  text-rendering: geometricPrecision;
   color: var(--on-scrim);
   text-shadow: 0 0.04em 0.15em var(--scrim);
 }

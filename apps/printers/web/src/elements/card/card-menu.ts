@@ -29,7 +29,7 @@ export function disclosure({ name }: FleetPrinter, panel: string, expanded: bool
   </button>`;
 }
 
-export function viewOnly(access: Extract<Access, { role: "member" }>, printer: Printer) {
+export function viewOnly(access: Extract<Access, { role: "user" }>, printer: Printer) {
   const restricted = access.printer_ids !== null && !access.printer_ids.includes(printer.id);
   return html`<p class="quiet">${restricted ? "View only · Printer access restricted" : "View only · No verified print owner"}</p>`;
 }

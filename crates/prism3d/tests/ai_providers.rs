@@ -174,7 +174,10 @@ impl Workshop {
         }
         let response = request.send().await.expect("reach the AI provider routes");
         let status = response.status();
-        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        assert_eq!(
+            response.headers()[header::CACHE_CONTROL],
+            "private, no-store"
+        );
         let text = response.text().await.expect("a reply");
         assert!(!text.contains(KEY), "a reply carried the key: {text}");
         (status, serde_json::from_str(&text).unwrap_or(Value::Null))
@@ -285,35 +288,35 @@ async fn a_saved_key_is_sealed_and_never_sent_back() {
 }
 
 #[tokio::test]
-async fn members_use_shared_models_but_cannot_manage_shared_connections() {
+async fn users_use_shared_models_but_cannot_manage_shared_connections() {
     let db = common::database().await;
     let workshop = Workshop::new(&db, settings_key()).await;
     let admin = workshop.person("Ada").await;
-    let member = common::session_cookie(&db.host_pool, workshop.provider).await;
+    let user = common::session_cookie(&db.host_pool, workshop.provider).await;
     let local = workshop.local("v1", None);
     assert_eq!(
-        workshop.add(&member, local.clone()).await.0,
+        workshop.add(&user, local.clone()).await.0,
         StatusCode::FORBIDDEN
     );
     let (_, shared) = workshop.add(&admin, local).await;
     assert_eq!(
-        workshop.offered(&member, &shared["id"]).await.0,
+        workshop.offered(&user, &shared["id"]).await.0,
         StatusCode::OK
     );
     assert_eq!(
         workshop
-            .change(&member, &shared["id"], workshop.local("other", None))
+            .change(&user, &shared["id"], workshop.local("other", None))
             .await
             .0,
         StatusCode::FORBIDDEN
     );
     assert_eq!(
-        workshop.remove(&member, &shared["id"]).await,
+        workshop.remove(&user, &shared["id"]).await,
         StatusCode::FORBIDDEN
     );
-    assert_eq!(workshop.listed(&member).await, vec![shared]);
+    assert_eq!(workshop.listed(&user).await, vec![shared]);
     assert_eq!(
-        workshop.add(&member, anthropic(Some(KEY))).await.0,
+        workshop.add(&user, anthropic(Some(KEY))).await.0,
         StatusCode::CREATED
     );
 }

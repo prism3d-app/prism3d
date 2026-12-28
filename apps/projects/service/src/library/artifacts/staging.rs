@@ -17,7 +17,7 @@ pub(in crate::library) fn routes() -> Router<Library> {
         .route("/gcode/activate", post(activate))
         .route("/gcode/uncertain", post(uncertain))
         .layer(DefaultBodyLimit::max(1024))
-        .layer(axum::middleware::from_fn(crate::no_store))
+        .layer(axum::middleware::from_fn(crate::private_request))
 }
 
 #[derive(Deserialize)]

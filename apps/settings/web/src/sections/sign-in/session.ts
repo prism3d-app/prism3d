@@ -1,5 +1,6 @@
 import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import { LitElement, nothing } from "lit";
+import { loginPath } from "../../../../../../shared/web/src/app-path";
 import { learnMore } from "../../../../../../shared/web/src/help/controls";
 import type { SectionContext, SettingsSession } from "../../../../../../shared/web/src/settings";
 import { settingsRuntime } from "../../settings-runtime";
@@ -49,7 +50,6 @@ function sameSession(actual: Session, expected: SettingsSession) {
   const { access } = actual;
   return (
     actual.epoch === expected.epoch &&
-    access.role !== "guest" &&
     access.role === expected.access.role &&
     access.profile === expected.access.profile &&
     access.version === expected.access.version
@@ -57,9 +57,10 @@ function sameSession(actual: Session, expected: SettingsSession) {
 }
 
 export function signIn(document: Document, settings: SectionContext) {
-  const { pathname, search, hash } = document.defaultView?.location ?? settings.returnUrl;
-  const next = pathname === "/settings" ? pathname + search + hash : "/settings";
-  document.defaultView?.location.assign(`/login?next=${encodeURIComponent(next)}`);
+  if (settings.ingressPath) return;
+  const current = document.defaultView?.location;
+  const { pathname, search } = current?.pathname === "/settings" ? current : settings.returnUrl;
+  document.defaultView?.location.assign(loginPath(pathname === "/settings" ? pathname + search : "/settings"));
 }
 
 export function record(value: unknown): value is Record<string, unknown> {

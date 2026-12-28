@@ -254,6 +254,7 @@ impl Release {
             providers: Arc::default(),
             http: reqwest::Client::new(),
             web_index: None,
+            login_index: None,
         });
         let mut staging = tempfile::Builder::new();
         #[cfg(unix)]

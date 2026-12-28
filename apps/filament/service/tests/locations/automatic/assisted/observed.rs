@@ -24,7 +24,7 @@ impl Dryer {
 #[tokio::test]
 async fn only_the_current_detection_can_be_claimed_and_manual_finish_requires_standby_to_rearm() {
     let dryer = Dryer::new(support::service().await).await;
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let spool = dryer.spool(Some(&dryer.code)).await;
     dryer.enable().await;
     dryer.publish(&[Watts(-75, 63.), Watts(-65, 58.)]).await;
@@ -38,23 +38,23 @@ async fn only_the_current_detection_can_be_claimed_and_manual_finish_requires_st
     }
     let mut form = plan(&[&spool]);
     let url = dryer.start_url();
-    expect(member.post(&url).json(&form), 409).await;
+    expect(user.post(&url).json(&form), 409).await;
     form["detected_id"] = json!(Uuid::new_v4());
-    expect(member.post(&url).json(&form), 409).await;
+    expect(user.post(&url).json(&form), 409).await;
     form["detected_id"] = detected["id"].clone();
-    let guest = workshop_client("guest");
-    expect(guest.post(&url).json(&form), 403).await;
-    let id = dryer.start_plan(&member, &form).await;
+    let signed_out = Client::new();
+    expect(signed_out.post(&url).json(&form), 401).await;
+    let id = dryer.start_plan(&user, &form).await;
     assert_eq!(json!(id), detected["id"]);
-    expect(member.post(&url).json(&form), 409).await;
+    expect(user.post(&url).json(&form), 409).await;
     let active = dryer.only_session(id, "active").await;
     assert_eq!(active["started_at"], detected["started_at"]);
     assert_eq!(active["detected_start"], json!(dryer.at(-75)));
     assert_eq!(active["peak_watts"], 63.);
     assert_plan(&active, None);
     let finish = format!("{}/{id}/finish", dryer.start_url());
-    expect(guest.post(finish).json(&finish_body(&active)), 403).await;
-    let saved = dryer.finish_plan(&member, &active).await;
+    expect(signed_out.post(finish).json(&finish_body(&active)), 401).await;
+    let saved = dryer.finish_plan(&user, &active).await;
 
     // Neither more high readings nor a brief thermostat dip is another session.
     dryer
@@ -85,12 +85,12 @@ async fn only_the_current_detection_can_be_claimed_and_manual_finish_requires_st
 
 #[tokio::test]
 async fn standalone_interruption_leaves_a_manual_timer_even_after_power_returns_and_goes_idle() {
-    let (service, person) = support::local::with_member().await;
+    let (service, person) = support::local::with_user().await;
     let dryer = Dryer::new(service).await;
-    let member = person.client(0);
+    let user = person.client(0);
     let spool = dryer.spool(None).await;
     dryer.enable().await;
-    let id = dryer.start_plan(&member, &plan(&[&spool])).await;
+    let id = dryer.start_plan(&user, &plan(&[&spool])).await;
     dryer.backdate(id, -100, 1).await;
     dryer
         .replay(&[
@@ -115,20 +115,20 @@ async fn standalone_interruption_leaves_a_manual_timer_even_after_power_returns_
     assert_eq!(interrupted["spools"][0]["ended_at"], Value::Null);
     assert_plan(&interrupted, None);
     assert!(dryer.history(&spool).await.is_empty());
-    let saved = dryer.finish_plan(&member, &interrupted).await;
+    let saved = dryer.finish_plan(&user, &interrupted).await;
     dryer.assert_history(&spool, &saved).await;
 }
 
 #[tokio::test]
 async fn later_detection_and_standby_complete_the_plan_and_correction_keeps_its_measurements() {
     let dryer = Dryer::new(support::service().await).await;
-    let member = workshop_client("member");
+    let user = workshop_client("user");
     let spool = dryer.spool(None).await;
     dryer.enable().await;
     dryer
         .bind(json!({"power":"sensor.watts", "temperature":"sensor.temperature"}))
         .await;
-    let id = dryer.start_plan(&member, &plan(&[&spool])).await;
+    let id = dryer.start_plan(&user, &plan(&[&spool])).await;
     dryer.backdate(id, -120, 1).await;
     // The plan already owns this dryer even though the meter is not drawing power yet.
     let settings = dryer.service.url(&dryer.path);
@@ -176,7 +176,7 @@ async fn later_detection_and_standby_complete_the_plan_and_correction_keeps_its_
     dryer.assert_history(&spool, &saved).await;
 
     let edit = dryer.correction(&saved, &spool, -110, -45);
-    expect(member.put(dryer.review_url(&saved)).json(&edit), 204).await;
+    expect(user.put(dryer.review_url(&saved)).json(&edit), 204).await;
     let corrected = dryer.only_session(id, "recorded").await;
     assert_eq!(corrected["corrected"], true);
     assert_eq!(corrected["spools"], edit["spools"]);

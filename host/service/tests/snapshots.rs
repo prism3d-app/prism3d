@@ -40,7 +40,7 @@ fn ready(status: Status) -> Box<Manifest> {
 #[tokio::test]
 async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_current_rows() {
     let fixture = Fixture::new().await;
-    fixture.set_required(true).await;
+    fixture.set_profile_version(1).await;
     let client = fixture.connect();
     let original = ready(client.request().await.unwrap());
     let image = host_image(&original);
@@ -62,7 +62,7 @@ async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_cur
     assert_eq!(image.image.schema_version, SchemaVersion(4));
     let stale = client.grant(HandoffAction::Status);
     drop(client);
-    fixture.set_required(false).await;
+    fixture.set_profile_version(2).await;
     let mut registration = fixture.registration();
     registration.release.build = ReleaseBuild([99; 32]);
     registration.peers.reverse();
@@ -78,14 +78,16 @@ async fn a_lost_reply_reopens_the_original_build_and_verified_host_image_not_cur
         Sha256::digest(&bytes).as_slice(),
         image.image.content.sha256
     );
-    fixture.assert_required(&bytes, image.image.format).await;
+    fixture
+        .assert_original_profile(&bytes, image.image.format)
+        .await;
 }
 
 #[tokio::test]
 async fn a_writer_cannot_cross_the_cut_and_a_pin_outlives_ordinary_owner_release() {
     let fixture = Fixture::new().await;
     let reference = fixture.publish().await;
-    fixture.set_required(true).await;
+    fixture.set_profile_version(1).await;
     let client = fixture.connect();
     fixture.pause();
     let request = client.request();
@@ -100,7 +102,7 @@ async fn a_writer_cannot_cross_the_cut_and_a_pin_outlives_ordinary_owner_release
     assert!(futures_util::poll!(&mut writer).is_pending());
     let write = async {
         let _writer = writer.await;
-        fixture.set_required(false).await;
+        fixture.set_profile_version(2).await;
         fixture.unlink(reference).await;
     };
     fixture.resume();
@@ -133,7 +135,9 @@ async fn a_writer_cannot_cross_the_cut_and_a_pin_outlives_ordinary_owner_release
     );
     let image = host_image(&original);
     let bytes = read(client.open(Artifact::Image(image)).await.unwrap()).await;
-    fixture.assert_required(&bytes, image.image.format).await;
+    fixture
+        .assert_original_profile(&bytes, image.image.format)
+        .await;
     let artifact = Artifact::Object(pin);
     let reader = client.open(artifact).await.unwrap();
     client.release().await.unwrap();

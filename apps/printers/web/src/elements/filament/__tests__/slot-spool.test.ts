@@ -4,7 +4,6 @@ import {
   ams,
   clean,
   fixture,
-  guest,
   holder,
   lookup,
   matched,
@@ -129,19 +128,28 @@ test("a monitoring-only printer identifies an unknown tag without offering to ad
   expect(panel().queryByRole("link", { name: /Add.*spool/ })).toBeNull();
 });
 
-test("a guest can inspect an unmatched slot without editing, including after a session becomes read-only", async () => {
+test("losing the session removes closed sensor tiles without an active inventory read", async () => {
+  const api = fixture();
+  const element = api.mount(printer({ slots: [orange], details: ams }));
+  await element.updateComplete;
+  expect(screen.getAllByRole("button").length).toBeGreaterThan(0);
+  api.runtime.setSession(null);
+  await element.updateComplete;
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  expect(api.calls).toEqual([]);
+});
+
+test("losing the session closes a slot assignment and removes the printer's tiles", async () => {
   const api = fixture({ routes: { [lookup]: () => matched(null, place) } });
   const element = api.mount(printer({ slots: [orange], details: ams }));
   await openTile();
   fireEvent.click(await screen.findByRole("button", { name: "Assign a spool…" }));
   await screen.findByRole("dialog");
-  api.runtime.setSession({ ...guest, epoch: 2 });
+  api.runtime.setSession(null);
   await element.updateComplete;
   expect(screen.queryByRole("dialog")).toBeNull();
-  await openTile();
-  expect((await screen.findByText(/No RFID tag, so this slot can't be matched/)).tagName).toBe("P");
-  expect(panel().queryByRole("button", { name: /Assign/ })).toBeNull();
-  expect(panel().queryByRole("link", { name: /Add/ })).toBeNull();
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+  expect(screen.queryAllByRole("link")).toHaveLength(0);
 });
 
 test("the link to add a previously unknown tagged spool carries the reported slot's details", async () => {

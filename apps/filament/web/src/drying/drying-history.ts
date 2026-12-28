@@ -109,16 +109,15 @@ class DryingHistory extends DryingElement {
 
   protected override render() {
     const { value, error } = readValue(this.spool.value);
-    if (!value) return nothing;
+    if (!this.session || !value) return nothing;
     const archived = value.archived_at !== null;
     if (archived && !value.drying.length) return nothing;
-    const member = this.session !== null && this.session.access.role !== "guest";
     const read = this.spool.value;
-    const canCorrect = member && !error && !(read?.status === "ready" && read.refreshing);
+    const canCorrect = !error && !(read?.status === "ready" && read.refreshing);
     return html`<section class=${dryingClass("history", "spool-panel spool-list spool-drying")} aria-labelledby=${this.titleId}>
       <header class=${dryingClass("history-head")}><h2 class=${dryingClass("history-title")} id=${this.titleId}>Drying</h2>
         ${
-          !archived && member
+          !archived
             ? html`<button type="button" class=${linkClass}
           @click=${() => this.open({ kind: "record" })}>${this.narrow ? "Record" : "Record drying"}</button>`
             : nothing
@@ -136,7 +135,7 @@ class DryingHistory extends DryingElement {
       </ul>`
           : nothing
       }
-    </section>${member ? this.dialog(value) : nothing}`;
+    </section>${this.dialog(value)}`;
   }
 }
 

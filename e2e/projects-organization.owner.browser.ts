@@ -5,8 +5,8 @@ import { ownerSandbox, test as ownerTest, restrictToOwner } from "./owner-sessio
 const library = "/workspace/library";
 const title = "Workbench tray";
 
-const test = ownerTest.extend<{ member: Page }>({
-  async member({ browser }, use) {
+const test = ownerTest.extend<{ user: Page }>({
+  async user({ browser }, use) {
     const page = await browser.newPage({ baseURL: ownerSandbox().baseURL, storageState: { cookies: [], origins: [] } });
     try {
       await restrictToOwner(page.context());
@@ -98,7 +98,7 @@ async function expectCompletedInBothViews(page: Page, projectPath: string) {
 
 test("an imported project with optional organization keeps its shared stage and priority through status changes", async ({
   page: admin,
-  member,
+  user,
 }) => {
   const projectPath = await importFile(admin);
   await expect(stage(admin).getByRole("option", { name: "Not set", exact: true })).toHaveJSProperty("selected", true);
@@ -108,12 +108,12 @@ test("an imported project with optional organization keeps its shared stage and 
   await saveOrganization(admin, () => stage(admin).selectOption("ready"));
   await saveOrganization(admin, () => priority(admin).selectOption("high"));
   await expectReadyProject(admin, "active");
-  await joinWorkshop(admin, member, "Rowan Reed", projectPath);
-  await expectReadyProject(member, "active");
+  await joinWorkshop(admin, user, "Rowan Reed", projectPath);
+  await expectReadyProject(user, "active");
 
-  await changeStatus(member, admin, "Complete", "completed");
+  await changeStatus(user, admin, "Complete", "completed");
   await expectCompletedInBothViews(admin, projectPath);
-  await changeStatus(admin, member, "Reopen", "active");
-  await changeStatus(member, admin, "Set aside", "set_aside");
-  await changeStatus(admin, member, "Resume", "active");
+  await changeStatus(admin, user, "Reopen", "active");
+  await changeStatus(user, admin, "Set aside", "set_aside");
+  await changeStatus(admin, user, "Resume", "active");
 });

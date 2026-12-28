@@ -158,7 +158,7 @@ async fn a_stale_camera_save_leaves_both_profiles_unchanged() {
 }
 
 #[tokio::test]
-async fn camera_preferences_require_a_current_session_even_in_an_open_workshop() {
+async fn camera_preferences_require_a_current_session() {
     let db = common::database().await;
     let provider = common::test_provider();
     let removed = add_profile(&db.host_pool, "Ada").await;

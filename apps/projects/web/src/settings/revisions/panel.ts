@@ -48,9 +48,7 @@ export class RevisionPolicies implements ReactiveController {
 
   private bind() {
     const runtime = this.runtime;
-    const role = runtime?.session?.access.role;
-    const allowed = role === "admin" || role === "member";
-    if (this.module.status === "loaded") this.module.editor.use(this.open && allowed ? runtime : undefined);
+    if (this.module.status === "loaded") this.module.editor.use(this.open && runtime?.session ? runtime : undefined);
   }
 
   private toggle = () => {

@@ -1,7 +1,7 @@
 //! The public filament API at `/api/filament/v1` (ADR 0021): a versioned contract for integrations,
 //! described by `api/v1.yaml`, beside the app's own API, which may change with its screens. Each
 //! operation calls the same code the app's routes do; only the shape, the units and who may call
-//! differ. The proxy forwards it only while sign-in is required.
+//! differ. Client credentials are independent of browser sessions.
 
 mod caller;
 mod catalog;

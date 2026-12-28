@@ -29,17 +29,14 @@ export interface SettingsRoute extends HTMLElement {
   settingsContext: SettingsContext | undefined;
 }
 
-export type SignInPolicy = "loading" | "required" | "open" | "unavailable";
-export type SettingsSession = Session & { readonly access: Exclude<Session["access"], { readonly role: "guest" }> };
+export type SettingsSession = Session;
 
 /** Input for installed Settings contributions, assigned before they connect. */
 export interface SectionContext extends Omit<SettingsContext, "session"> {
   readonly session: SettingsSession;
   readonly visible: boolean;
-  readonly policy: SignInPolicy;
   readonly returnUrl: URL;
   readonly reportAvailable: (available: boolean) => void;
-  readonly reportPolicy: (policy: SignInPolicy) => void;
   /** Navigate to a Settings category/bookmark without discarding other editors. */
   readonly navigate: (href: string) => void;
 }

@@ -147,6 +147,38 @@ pub(super) async fn usb_workshop(db: &common::Database) -> (App, Uuid) {
 }
 
 #[tokio::test]
+async fn revoking_a_user_closes_both_camera_transports_and_denies_reconnection() {
+    let db = common::database().await;
+    let (admin, id) = usb_workshop(&db).await;
+    let user = common::as_user(&admin).await;
+    let mut socket = stream(&user, id, "2").await.unwrap();
+    socket_jpegs(&mut socket, 1, (32, 24)).await;
+    let mut video = mjpeg(&user, id, "?fps=2").await;
+    assert_eq!(video.status(), 200);
+    assert!(video.chunk().await.unwrap().is_some());
+
+    sqlx::query("update profiles set suspended=true, access_version=access_version+1 where workshop_role='user'")
+        .execute(&db.host_pool)
+        .await
+        .unwrap();
+    tokio::time::pause();
+    tokio::time::advance(Duration::from_secs(11)).await;
+    tokio::time::resume();
+    within(Duration::from_secs(3), async {
+        closed(socket, true).await;
+        while video.chunk().await.unwrap().is_some() {}
+    })
+    .await;
+    assert_eq!(mjpeg(&user, id, "").await.status(), 401);
+    let Error::Http(refusal) = stream(&user, id, "2").await.unwrap_err() else {
+        panic!("expected a refused WebSocket upgrade");
+    };
+    assert_eq!(refusal.status(), 401);
+    let mut authorized = watch(&admin, id).await;
+    socket_jpegs(&mut authorized, 1, (32, 24)).await;
+}
+
+#[tokio::test]
 async fn removing_the_camera_closes_a_limited_socket_even_if_the_browser_stays_open() {
     let db = common::database().await;
     let (app, id) = usb_workshop(&db).await;

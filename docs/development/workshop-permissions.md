@@ -1,16 +1,18 @@
 # Workshop permissions
 
-**Target for [#1446](https://github.com/prism3d-app/prism3d/issues/1446), not current behavior.** [ADR 0004](../adr/0004-oidc-sign-in.md#private-from-first-start) replaces the open mode of [#365](https://github.com/prism3d-app/prism3d/issues/365). [ADR 0023](../adr/0023-project-app.md#workshop-permissions-and-project-access) covers files. The running alpha still supports Guest monitoring until the implementing features land.
+**Current admission rule ([#1429](https://github.com/prism3d-app/prism3d/issues/1429)).** Every workshop is private from first start. In the bundle and standalone releases, require a verified **User** or **Admin** even for monitoring. Sign-in does not replace per-printer, resource or Admin checks. [ADR 0004](../adr/0004-oidc-sign-in.md#enforce-private-workshops-in-every-release) supersedes the open mode of [#365](https://github.com/prism3d-app/prism3d/issues/365). [ADR 0023](../adr/0023-project-app.md#workspace-library-access-transition) covers files.
+
+**Wider contract ([#1446](https://github.com/prism3d-app/prism3d/issues/1446)).** The matrix and verification plan also cover later work. Automatic HTTPS, revised People and suspension controls, linked identities, browser pairing, session management and immediate cross-tab and stream revocation are targets, not features delivered by #1429. For current local setup and recovery see [first sign-in](../../apps/help/help/first-sign-in.md) and [regain access](../../apps/help/help/regain-access.md).
 
 ## One profile contract
 
-On both Host databases a profile has an opaque UUID, display name, `workshop_role` (`admin` or `user`), `suspended` flag, `printer_ids` and monotonically increasing `access_version`. Suspension is not a third role. Use `admin` and `user` throughout the API, CLI, private headers, shared runtime and fixtures. No `member` alias, Guest profile or `sign_in_policy` row. Unknown values fail closed. This is one fresh alpha schema; do not convert or erase earlier data.
+On both SQLite and PostgreSQL a Host profile has an opaque UUID, display name, `workshop_role` (`admin` or `user`), `suspended` flag, `printer_ids` and monotonically increasing `access_version`. Suspension is not a third role. Use `admin` and `user` throughout the API, CLI, private headers, shared runtime and fixtures. No role aliases, anonymous profile or `sign_in_policy` row. Unknown values fail closed. This is one fresh alpha schema; do not convert or erase earlier data.
 
 `GET /api/session/permissions` returns `profile`, `version` and `role` from the current grant, plus `printer_ids` for a User only. Return `401` without a valid active session. Never cache this preview, expose a session secret or accept the preview back as authority. A profile/version precondition prevents a stale tab writing as someone else; it cannot authorize that write.
 
 In **People**, only Admins can list the roster and pending invites or change another person's access. `PUT /api/people/{id}/access` takes the displayed `version`, `role`, `suspended` and, for a User, explicit `printer_ids`: `null` means all current and future local printers, `[]` none, otherwise only the listed local printer UUIDs. Reject an omitted User scope, unknown or duplicate IDs, or an Admin scope. Never turn an empty selection into all printers. Require an explicit grant on restoration. Users can monitor shared printers even with no operation grant. With no Printers installed, no operation is available.
 
-Keep personal account controls in **Settings → General** for both roles. No separate account page, sidebar entry or account menu. **Sign out** stays in the sidebar, not in Settings. Personal credentials, linked accounts, browser sessions and recovery are self-only, even for Admins. Never show them in the Admin-only People roster. See [credential changes](workshop-sessions.md#revocation-and-recovery).
+Keep personal account controls in **Settings → General** for both roles. **Sign out** stays in the sidebar, not in Settings. Only the owner manages personal credentials and recovery, even when another person is an Admin. The [session proposal](workshop-sessions.md#revocation-and-recovery) extends that rule to linked accounts and browser management, not to the Admin-only People roster.
 
 An invitation creates a User; the inviter cannot grant Admin through it. Promotion is a separate versioned action. Deletion ends access, not a transfer of authorship or private data.
 
@@ -85,13 +87,15 @@ Users cannot move ahead of other people's work by changing printers, modify some
 
 ## Before sign-in
 
-Default deny, including on the first request of an empty installation. The proxy's
-[unverified IP page](workshop-connectivity.md#first-contact) is not the login origin.
-At the verified origin allow only these pre-session operations:
+Default deny, including on the first request of an empty installation. The proposed
+[unverified IP page](workshop-connectivity.md#first-contact) is not a login origin.
+On a local sign-in host allow only these pre-session operations:
 
 - Host: `GET /login`, `GET /login/return/{*page}`, `GET /api/sign-in` (setup needed, supported methods and their public choices only), and idempotent `POST /logout`. No account search, names, roles, provider secrets or installation contents.
-- Host: `GET /login/start`, `POST /login/join`, the configured provider callback (`GET` or form `POST`), and the passkey `POST` pairs under `/login/passkey`, `/login/passkey/join` and `/login/passkey/add` (options and completion). Register only the specific pending-request start, status, cancel and finish operations for [pairing](workshop-sessions.md#pairing) and [hosted sign-in](hosted-sign-in.md#one-request); require the request proof after start. **Approval, linking, invitation issuance and code creation are not public.** No wildcard exemption for `/login/*` or `/api/session/*`.
-- Each host: non-sensitive liveness probes and the exact immutable assets needed to render sign-in. Neither a generic asset prefix nor a missing path permits serving the release document. The inert OBS renderer and scoped integration endpoints below are not workshop pages.
+- Host: `GET /login/start`, `POST /login/join`, the configured provider callback (`GET` or form `POST`), and the passkey `POST` pairs under `/login/passkey`, `/login/passkey/join` and `/login/passkey/add` (options and completion). No wildcard exemption for `/login/*` or `/api/session/*`.
+- Non-sensitive liveness probes. The sign-in document is self-contained. Neither a generic asset prefix nor a missing path permits serving the release document. The self-contained OBS renderer and scoped integration endpoints below are not workshop pages.
+
+For future [pairing](workshop-sessions.md#pairing) and [hosted sign-in](hosted-sign-in.md#one-request), register only the specific pending-request start, status, cancel and finish operations; require the request proof after start. **Approval, linking, invitation issuance and code creation are not public.**
 
 For a protected document navigation, redirect to sign-in with a **relative, same-origin**
 return path. Validate before storing and again after sign-in. Preserve legitimate encoded
@@ -108,8 +112,8 @@ unavailable authority is an error, never evidence of an empty workshop.
 | Surface | Required decision |
 | --- | --- |
 | `/`, installed documents, sidebar, Settings, workspace tools, in-app Help pages, search index and Help assets | Host checks an active User or Admin before returning the shell or private content. Respect installed apps, phone restrictions and Admin-only pages. Public site documentation is a different publication. |
-| `/api/session/permissions`, private profile checks | Host validates the [browser session](workshop-sessions.md), exact method, profile and grants. A successful check alone conveys no capability. No public session introspection. |
-| `/api/people*`, `/api/identity-providers` | Host enforces the [profile contract](#one-profile-contract). Users may also read one collaborator's name by ID. Only Admins see configured provider details. Remove `/api/sign-in-policy` and any switch-only probes. |
+| `/api/session/permissions`, `/api/session/profile` | Host validates the session, exact method, profile and grants. A successful check alone conveys no capability. No public session introspection. The old `/api/session/check`, `/api/session/public-api` and `/api/sign-in-policy` routes are gone. |
+| `/api/people*`, `/api/identity-providers` | Host enforces the [profile contract](#one-profile-contract). Users may also read one collaborator's name by ID. Only Admins see configured provider details. |
 | `/api/printers*`, `/api/printer-models`, media and events | Printers requires a verified User for shared monitoring, including thumbnails, camera streams, snapshots, finish photos and plate images. Owner-only preferences. Require operation for `/controls` and `/plate-cleared`, including automatic camera lighting. Connection tests, timelapses and plate checks require Admin. |
 | `/api/settings/home-assistant*`, `/api/home-assistant/*` | Host requires Admin for setup, tests, discovery, bindings and arbitrary entity lookup. Users may read only telemetry bound to visible printers or filament locations. Only Admins can switch outlet power: Home Assistant cannot make a power cut conditional on the printer still being idle. |
 | `/api/projects/*` | A profile is always required. Keep file decisions in Projects. Give writers a safe destination picker, not access to storage configuration or probes. Require administration for `/storage/settings` configuration and workshop/location policy changes, not for per-project edits. |
@@ -122,19 +126,19 @@ unavailable authority is an error, never evidence of an empty workshop.
 
 In the bundle the proxy strips `X-Prism3D-Profile` and `X-Prism3D-Role` **before** authorization. For Projects, forward-auth via `/api/session/profile` supplies exactly one profile UUID and one `user` or `admin` role. Reject missing, duplicate or inconsistent trusted identity. Never forward the browser cookie to Projects or publish internal listeners. Writers use `/api/projects/storage/destinations` without reading configuration or probing credentials.
 
-Mounted Filament authenticates human requests **inside** the bundle using Host authority, not browser headers or another proxy decision. Keep the private socket private. Pass verified identity and a way to recheck it, never an installation key. Standalone hosts enforce the same contract with independent keys and sessions. Remove Guest issuance and the public-API policy probe, rather than preserving a second admission path.
+Mounted Filament authenticates human requests **inside** the bundle using Host authority, not browser headers or another proxy decision. Keep the private socket private. Pass verified identity and a way to recheck it, never an installation key. Standalone hosts enforce the same contract with independent keys and sessions. Filament authorizes integrations directly, without a Host policy probe. Neither a client token, an allowed address nor an OBS link creates a browser session.
 
 Mirror current capabilities in navigation, Settings and controls. Refresh them on sign-in, sign-out and account or grant changes. Clear private views and cached data when the profile changes. An open tab, a bookmarked settings URL and a forged request must all get the same decision.
 
 **Standalone Workspace** uses its host's trusted identity and administrative boundary, not a printer-service dependency. The host must protect page and API requests and forward one verified profile. Shared storage settings and workshop/location policies also require exactly one `admin` role. That role does not grant access to another profile's personal designs or staged files. The standalone web build does not implement sign-in.
 
-**[Standalone Filament](../../deploy/alpha/filament-standalone.md)** mounts the same sign-in host on its own [Host database](../../host/service/migrations/README.md). A fresh install starts with no profiles, credentials or Admin nomination. Only the setup code and a verified local passkey create the first Admin. Bundled Filament uses the Workshop Host.
+**[Standalone Filament](../../deploy/alpha/filament-standalone.md)** mounts the same sign-in host on its own [Host database](../../host/service/migrations/README.md). A fresh install starts with no profiles or credentials. It uses the same [first startup](#first-startup) as the bundle. Bundled Filament uses the Workshop Host.
 
 Standalone Caddy strips identity headers, supplies the client address and removes cookies from integration requests. Keep the service listener private. The local host checks every private request before handing inventory handlers the verified identity. Client settings require an Admin. This is not the [Home Assistant App ingress](https://github.com/prism3d-app/prism3d/issues/491).
 
 ## Home Assistant App
 
-`FILAMENT_MODE=home-assistant` is a distinct host, not an option on a local profile. Connecting a self-hosted workshop to Home Assistant for sensors never changes its sign-in policy. App packaging, including durable QR and NFC destinations, is [#497](https://github.com/prism3d-app/prism3d/issues/497). Do not print an ingress path or embed one in a tag. `PRISM3D_PUBLIC_URL` is a stable public origin for labels, not a source of identity.
+`FILAMENT_MODE=home-assistant` is a distinct host, not an option on a local profile. Connecting a self-hosted workshop to Home Assistant for sensors never changes how people sign in. App packaging, including durable QR and NFC destinations, is [#497](https://github.com/prism3d-app/prism3d/issues/497). Do not print an ingress path or embed one in a tag. `PRISM3D_PUBLIC_URL` is a stable public origin for labels, not a source of identity.
 
 - The [disposable ingress package check](ci.md#browser-sandboxes) runs the same Filament image with separate persistent SQLite files for Supervisor-backed Host and inventory. A deployment of this mode must keep both files on private local persistent disk; configure `PRISM3D_HOST_SQLITE_PATH` and `PRISM3D_FILAMENT_SQLITE_PATH` to files in its writable data directory, or explicitly supply a dedicated `DATABASE_URL` and/or `PRISM3D_FILAMENT_DATABASE_URL` for the owner using PostgreSQL. This does not publish a Home Assistant App or enable local sign-in.
 - Enable `ingress: true`, `panel_admin: false` and `homeassistant_api: true`. Use the [Supervisor Core proxy](https://developers.home-assistant.io/docs/apps/communication/), not a personal token or a caller-specified endpoint. Keep `SUPERVISOR_TOKEN` on the server: it has administrative power but is not the user. No `hassio_role: admin` or password authentication is needed.
@@ -146,9 +150,11 @@ Standalone Caddy strips identity headers, supplies the client address and remove
 - Browser requests carry `X-Filament-If-Profile` for the profile displayed in the tab. It is a precondition, not a credential. A mismatch refuses the request before a draft or an automatic invoice retry can be submitted under a different account. The App discards open editors when it loses access; switching identity requires a fresh page.
 - Machine access is off unless `FILAMENT_INTEGRATION_BIND` names a **separate private socket**. Keep client credentials behind TLS. Only v1 token and scoped operations and the Spoolman-compatible API are mounted there. Spoolman checks the actual peer address; do not put address-translating proxies in front of the allowlist. The Supervisor peer is refused and neither cookies nor forwarded client addresses grant machine access.
 
-**Recovery:** Reopen Filament from the Home Assistant sidebar after a session expires. Ask a Home Assistant administrator to restore an active account and supported group, then open a new session to refresh Supervisor's role. If verification is unavailable, check the Supervisor version, Core connectivity and App permissions, then retry. There is no local setup code, passkey, People page, sign-out, Guest mode or `permissions recover-admin` path. Back up and restore the database and optional settings key together with the same Home Assistant installation; recreating an account with the same name does not transfer personal data.
+**Recovery:** Reopen Filament from the Home Assistant sidebar after a session expires. Ask a Home Assistant administrator to restore an active account and supported group, then open a new session to refresh Supervisor's role. If verification is unavailable, check the Supervisor version, Core connectivity and App permissions, then retry. There is no local setup code, passkey, People page, sign-out or `permissions recover-admin` path. Back up and restore the database and optional settings key together with the same Home Assistant installation; recreating an account with the same name does not transfer personal data.
 
 ## Revocation and dispatch
+
+These are design requirements, including for future sessions, subscriptions and dispatch. Admission on a new request or reconnect does not itself revoke a running stream.
 
 - Do not cache session decisions or private responses across visitors. Use `private, no-store` on browser APIs and private media. The admitting host checks new connections and reconnects. Bind each stream to the exact session and resource. Stop delivery on revocation or expiry; a [change stream](../adr/0020-server-data-and-change-stream.md#end-delivery-on-revocation) carrying only invalidations is not exempt. Follow the [session invalidation rules](workshop-sessions.md#revocation-and-recovery).
 - Recheck the Admin's session after equipment probes, Home Assistant authentication and discovery. Use the same transaction to lock the profile and login method and save the configuration. Start the printer session or update the monitor only after a successful commit.
@@ -161,20 +167,22 @@ Standalone Caddy strips identity headers, supplies the client address and remove
 
 ## First startup
 
-`prism3d-identity` owns the [setup and invitation transitions](workshop-sessions.md#setup-and-invitations).
-Only an uninitialized installation can enter setup. Commit the installation's initialized
-state, first Admin, verified local passkey and code consumption together. Never enter
-setup because a query failed, a provider went offline, the roster is inaccessible or
-no Admin is currently able to sign in. Refuse inconsistent or incompatible stores;
-do not infer a new installation from a missing Host database beside existing owners.
-No nomination, upgrade or automatic deletion of earlier alpha data.
+On a fresh local installation, `prism3d-identity` issues a startup code. Redeem it
+with a passkey or a configured provider to create the first Admin. No nomination,
+upgrade or automatic deletion of earlier alpha data. Never enter setup because a
+query failed, a provider went offline, the roster is inaccessible or no Admin can
+sign in. Do not substitute an empty Host database beside existing owners.
+
+The proposed [setup and invitation transitions](workshop-sessions.md#setup-and-invitations)
+go further: require a local passkey even after provider verification and commit the
+installation's initialized state, first Admin, passkey and code consumption together.
 
 ## Recovery
 
-Personal recovery replaces local credentials **only on the same active profile**.
-An Admin cannot recover someone else's account. See [revocation and recovery](workshop-sessions.md#revocation-and-recovery) for session, credential and code effects.
+Personal recovery replaces local passkeys **only on the same active profile**.
+An Admin cannot recover someone else's account. See [revocation and recovery](workshop-sessions.md#revocation-and-recovery) for proposed session, credential and code effects.
 
-If no Admin can sign in, run `prism3d permissions recover-admin` privately on the deployment. The command writes a single-use code to standard output. Do not capture or share it. A new command replaces the old code. Within ten minutes redeem it at the verified workshop with a new passkey or an unlinked provider identity. This creates a **new** Admin. It never reopens setup or transfers private data. Existing profiles and grants remain; review them after recovery. If the address cannot enroll passkeys, fix the address or restore a provider first.
+If no local Admin can sign in, run `prism3d permissions recover-admin` in the workshop or `filament-service permissions recover-admin` in standalone Filament, privately on the deployment. The command writes a single-use code to standard output. Do not capture or share it. A new command replaces the old code. Within ten minutes redeem it at the configured address with a new passkey or an unused provider account. This creates a **new** Admin. It never reopens setup or transfers private data. Existing profiles and grants remain; review them after recovery. If the address cannot enroll passkeys, fix the address or restore a provider first.
 
 Serialize changes to grants, profiles and login methods under one consistent lock order. Recheck the actor and the resulting set of usable Admins before commit. Count only active Admins with a passkey usable at the current origin or an enabled provider link capable of [direct proof](workshop-sessions.md#lifetimes-and-proof). A remembered browser, pending invitation or recovery code alone is not a sign-in method. Reject removal, suspension, demotion or credential changes that leave none. A deployment change that disables the last provider requires recovery, not anonymous access.
 

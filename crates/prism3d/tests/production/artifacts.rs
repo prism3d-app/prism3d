@@ -93,6 +93,7 @@ impl Projects {
         let response = client
             .post(format!("{api}/artifacts"))
             .header("X-Prism3D-Profile", owner.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Import-Scope", owner.to_string())
             .header("X-Prism3D-Upload", "1")
             .multipart(form)
@@ -112,6 +113,7 @@ impl Projects {
         self.private
             .post(format!("http://localhost/gcode/{operation}"))
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .json(&selection)
             .send()
             .await
@@ -157,6 +159,7 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
         let response = client
             .post(format!("{}/gcode/{operation}", projects.api))
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap();
@@ -167,22 +170,24 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
             .private
             .get("http://localhost/api/projects/library")
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::NOT_FOUND
     );
-    assert_eq!(
-        projects
-            .private
-            .post("http://localhost/gcode/prepare")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
+    let prepare = || projects.private.post("http://localhost/gcode/prepare");
+    for request in [
+        prepare(),
+        prepare().header("X-Prism3D-Role", "user"),
+        prepare().header("X-Prism3D-Profile", Uuid::new_v4().to_string()),
+    ] {
+        assert_eq!(
+            request.send().await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }
 
 #[tokio::test]

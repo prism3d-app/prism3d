@@ -37,7 +37,7 @@ async fn manual_drying_is_scoped_to_its_place_and_participants_with_no_measured_
     associate(db, id, participant).await;
     let id = DryingResultId::Entry(id.into());
     let owner = fixture.owner(None);
-    let caller = fixture.guest();
+    let caller = fixture.caller();
     let result = owner
         .result(&caller, DryingSubject::Place(dryer.into()), id)
         .await

@@ -300,7 +300,6 @@ async fn workshop_listing(db: &Database, options: Options, forge: bool) -> Works
 /// The Workshop app listing <Forge> too, with sign-in required and `user-1` linked to a profile.
 async fn signed_in_forge_workshop(db: &Database) -> Workshop {
     let workshop = workshop_listing(db, Options::default(), true).await;
-    require_sign_in(&db.host_pool).await;
     link(&db.host_pool, &workshop.issuer, "user-1").await;
     workshop
 }
@@ -321,7 +320,6 @@ async fn signed_in_bare_workshop(db: &Database) -> Workshop {
 
 async fn signed_in_workshop_with(db: &Database, options: Options) -> Workshop {
     let workshop = workshop_with(db, options).await;
-    require_sign_in(&db.host_pool).await;
     link(&db.host_pool, &workshop.issuer, "user-1").await;
     workshop
 }
@@ -347,7 +345,7 @@ async fn link(pool: &PgPool, issuer: &str, subject: &str) -> Uuid {
     profile
 }
 
-async fn member_cookie(app: &App, provider: Uuid) -> String {
+async fn user_cookie(app: &App, provider: Uuid) -> String {
     let id = common::add_profile(app.host_postgres(), "Ada").await;
     linked(app, provider, id).await
 }
@@ -373,13 +371,6 @@ async fn admin_cookie(app: &App, provider: Uuid) -> String {
     linked(app, provider, id).await
 }
 
-async fn require_sign_in(pool: &PgPool) {
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(pool)
-        .await
-        .unwrap();
-}
-
 async fn fetch(url: String, cookie: Option<&str>) -> reqwest::Response {
     let mut request = common::client().get(url);
     if let Some(cookie) = cookie {
@@ -394,12 +385,6 @@ async fn send_json(url: String, cookie: Option<&str>, body: &Value) -> reqwest::
         request = request.header("cookie", cookie);
     }
     request.send().await.unwrap()
-}
-
-async fn set_required(app: &App, cookie: Option<&str>, required: bool) -> u16 {
-    let url = format!("{}/api/sign-in-policy", app.url);
-    let body = json!({ "required": required });
-    send_json(url, cookie, &body).await.status().as_u16()
 }
 
 fn location(response: &reqwest::Response) -> String {
@@ -488,29 +473,32 @@ async fn authorize(start: &reqwest::Response) -> (String, String) {
 }
 
 #[tokio::test]
-async fn sign_in_starts_off_and_once_on_gates_the_api_and_settings() {
+async fn a_fresh_workshop_is_private_before_the_first_profile_exists() {
     let db = common::database().await;
-    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
-    let open = fetch(format!("{}/api/printers", app.url), None).await;
-    assert_eq!(open.status(), 200);
-    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
-        .fetch_one(&db.host_pool)
-        .await
-        .unwrap();
-    assert!(!required);
-    assert_eq!(
-        set_required(&app, None, true).await,
-        403,
-        "only someone signed in turns it on"
-    );
-    let cookie = admin_cookie(&app, provider).await;
-    assert_eq!(set_required(&app, Some(&cookie), true).await, 204);
-
-    let unsigned = fetch(format!("{}/api/printers", app.url), None).await;
-    assert_eq!(unsigned.status(), 401);
+    let app = common::serve(&db).await;
+    for path in [
+        "/api/printers",
+        "/api/printers/events",
+        "/api/people",
+        "/api/session/permissions",
+        "/api/session/profile",
+        "/api/identity-providers",
+        "/api/settings/home-assistant",
+    ] {
+        let unsigned = common::client()
+            .get(format!("{}{path}", app.url))
+            .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "admin")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(unsigned.status(), 401, "{path}");
+        assert!(!unsigned.headers().contains_key("location"));
+        assert!(!unsigned.headers().contains_key("x-prism3d-profile"));
+    }
     let settings = fetch(format!("{}/settings", app.url), None).await;
     assert_eq!(settings.status(), 303);
-    assert_eq!(location(&settings), "/login?next=/settings");
+    assert_eq!(location(&settings), "/login?next=%2Fsettings");
 
     let category = fetch(format!("{}/settings?category=projects", app.url), None).await;
     assert_eq!(category.status(), 303);
@@ -615,7 +603,6 @@ async fn a_form_post_callback_requires_the_starting_browser_and_keeps_the_destin
     )
     .await;
     link(&db.host_pool, &issuer, "user-1").await;
-    require_sign_in(&db.host_pool).await;
 
     let url = format!("{}/login/start?provider={provider}&next=/settings", app.url);
     let started = fetch(url, None).await;
@@ -701,18 +688,15 @@ async fn a_badly_signed_id_token_is_denied_and_keeps_next() {
 async fn the_session_check_lets_in_whoever_the_api_lets_in() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
-    let url = format!("{}/api/session/check", app.url);
-    assert_eq!(fetch(url.clone(), None).await.status(), 204);
-
-    require_sign_in(&db.host_pool).await;
+    let url = format!("{}/api/session/profile", app.url);
     assert_eq!(fetch(url.clone(), None).await.status(), 401);
     let forged = "prism3d_session=forged";
     assert_eq!(fetch(url.clone(), Some(forged)).await.status(), 401);
-    let cookie = member_cookie(&app, provider).await;
+    let cookie = user_cookie(&app, provider).await;
     assert_eq!(fetch(url.clone(), Some(&cookie)).await.status(), 204);
 
     let restarted = common::serve(&db).await;
-    let url = format!("{}/api/session/check", restarted.url);
+    let url = format!("{}/api/session/profile", restarted.url);
     assert_eq!(
         fetch(url, Some(&cookie)).await.status(),
         401,
@@ -721,27 +705,31 @@ async fn the_session_check_lets_in_whoever_the_api_lets_in() {
 }
 
 #[tokio::test]
-async fn the_public_filament_api_is_offered_only_while_sign_in_is_required() {
+async fn there_are_no_switch_specific_probes_or_policy_endpoints() {
     let db = common::database().await;
-    let Workshop { app, .. } = workshop_with(&db, Options::default()).await;
-    let url = format!("{}/api/session/public-api", app.url);
-    let open = fetch(url.clone(), None).await;
-    assert_eq!(open.status(), 404);
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
+    let admin = admin_cookie(&app, provider).await;
+    for path in [
+        "/api/session/public-api",
+        "/api/session/check",
+        "/api/sign-in-policy",
+    ] {
+        let url = format!("{}{path}", app.url);
+        assert_eq!(fetch(url.clone(), None).await.status(), 404);
+        assert_eq!(fetch(url, Some(&admin)).await.status(), 404);
+    }
+    let url = format!("{}/api/sign-in-policy", app.url);
     assert_eq!(
-        open.headers()["content-type"],
-        "application/problem+json",
-        "the proxy hands this answer to the API's caller"
+        send_json(url, Some(&admin), &json!({"required": false}))
+            .await
+            .status(),
+        404
     );
-    let problem: Value = open.json().await.unwrap();
-    assert_eq!(problem["type"], "urn:prism3d:problem:unavailable");
-    assert_eq!(problem["status"], 404);
-    assert!(problem["instance"].is_null() && problem["errors"].is_null());
-
-    require_sign_in(&db.host_pool).await;
     assert_eq!(
-        fetch(url, None).await.status(),
-        204,
-        "callers bring the filament service's tokens, not a session"
+        fetch(format!("{}/api/printers", app.url), None)
+            .await
+            .status(),
+        401
     );
 }
 
@@ -775,10 +763,10 @@ async fn the_login_page_lists_every_provider_escaped_and_keeps_next() {
 async fn the_provider_list_shows_every_listed_provider_by_name_and_protocol_only() {
     let db = common::database().await;
     let workshop = signed_in_forge_workshop(&db).await;
-    let member = member_cookie(&workshop.app, workshop.provider).await;
+    let user = user_cookie(&workshop.app, workshop.provider).await;
     let cookie = admin_cookie(&workshop.app, workshop.provider).await;
     let url = format!("{}/api/identity-providers", workshop.app.url);
-    assert_eq!(fetch(url.clone(), Some(&member)).await.status(), 403);
+    assert_eq!(fetch(url.clone(), Some(&user)).await.status(), 403);
     let listed = fetch(url, Some(&cookie)).await;
     assert_eq!(listed.status(), 200);
     let listed: Value = listed.json().await.unwrap();
@@ -831,14 +819,14 @@ async fn settings_cannot_add_change_or_offer_presets_for_a_provider() {
 }
 
 #[tokio::test]
-async fn without_a_web_build_settings_says_where_sign_in_is_set() {
+async fn without_a_web_build_settings_says_where_providers_are_configured() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = signed_in_workshop(&db).await;
     assert_eq!(
         fetch(format!("{}/overlay", app.url), None).await.status(),
         404
     );
-    let cookie = member_cookie(&app, provider).await;
+    let cookie = user_cookie(&app, provider).await;
     let screen = fetch(format!("{}/settings", app.url), Some(&cookie)).await;
     assert_eq!(screen.status(), 200);
     let screen = screen.text().await.unwrap();
@@ -847,10 +835,7 @@ async fn without_a_web_build_settings_says_where_sign_in_is_set() {
     assert_eq!(texts(&page.named("h1")), ["Settings"]);
     assert_eq!(
         texts(&page.named("p")),
-        [
-            "Whether sign-in is required is set from the workshop screen. Sign-in providers come \
-          from the deployment's providers file."
-        ]
+        ["Sign-in providers come from the deployment's providers file."]
     );
     assert!(page.having("id", "root").is_empty());
 }
@@ -858,10 +843,17 @@ async fn without_a_web_build_settings_says_where_sign_in_is_set() {
 #[tokio::test]
 async fn the_public_overlay_never_falls_back_to_the_workshop_printer_list() {
     let db = common::database().await;
-    let app = common::serve(&db).await;
+    let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
+    let user = user_cookie(&app, provider).await;
     let page = |path: &str| fetch(format!("{}{path}", app.url), None);
     assert_eq!(page("/health").await.status(), 200);
-    let empty = Page::parse(&page("/").await.text().await.unwrap());
+    let empty = Page::parse(
+        &fetch(app.url.clone(), Some(&user))
+            .await
+            .text()
+            .await
+            .unwrap(),
+    );
     assert_eq!(printer_cards(&empty), []);
     assert_eq!(
         workshop_notes(&empty).last(),
@@ -879,7 +871,13 @@ async fn the_public_overlay_never_falls_back_to_the_workshop_printer_list() {
         execute
     )
     .unwrap();
-    let list = Page::parse(&page("/").await.text().await.unwrap());
+    let list = Page::parse(
+        &fetch(app.url.clone(), Some(&user))
+            .await
+            .text()
+            .await
+            .unwrap(),
+    );
     assert_eq!(
         printer_cards(&list),
         [
@@ -887,32 +885,33 @@ async fn the_public_overlay_never_falls_back_to_the_workshop_printer_list() {
             ("Studio <A>", "connected · private.gcode (printing)"),
         ]
     );
-    assert_eq!(page("/overlay").await.status(), 404);
-    require_sign_in(&db.host_pool).await;
     assert_eq!(page("/").await.status(), 303);
     assert_eq!(page("/overlay").await.status(), 404);
 }
 
 #[tokio::test]
-async fn a_web_build_serves_its_app_for_login_and_settings() {
+async fn login_and_overlay_never_serve_the_private_release_document() {
     let db = common::database().await;
-    let index = "<html><body><div id=\"root\"></div></body></html>";
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("login.html"), r#"<div id="root"></div>"#).unwrap();
+    std::fs::write(root.path().join("overlay.html"), "Overlay renderer").unwrap();
+    let index = "Private release manifest";
     let options = Options {
-        web_root: prism3d::web_root(),
+        web_root: root.path().to_owned(),
         workshop_index: Some(index.to_string()),
         ..Default::default()
     };
     let Workshop { app, provider, .. } = workshop_with(&db, options).await;
-    require_sign_in(&db.host_pool).await;
     let overlay = fetch(format!("{}/overlay?layout=portrait", app.url), None).await;
     assert_eq!(overlay.status(), 200);
     assert_eq!(overlay.headers()["referrer-policy"], "no-referrer");
     assert_eq!(overlay.headers()["cache-control"], "private, no-store");
-    assert_eq!(overlay.text().await.unwrap(), index);
+    assert_eq!(overlay.text().await.unwrap(), "Overlay renderer");
     let built_login = fetch(format!("{}/login?error=unavailable", app.url), None).await;
     assert_eq!(built_login.status(), 200);
     let built_login = built_login.text().await.unwrap();
     assert!(!built_login.contains(SECRET));
+    assert!(!built_login.contains(index));
     let shell = Page::parse(&built_login);
     assert_eq!(shell.having("id", "root").len(), 1);
     assert!(shell.having("class", "error").is_empty());
@@ -944,14 +943,9 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
             page.named("p").iter().any(|p| p.text.starts_with(intro)),
             "{path}"
         );
-        let back: Vec<_> = page
-            .named("a")
-            .into_iter()
-            .map(|link| (link.text.as_str(), link.attr("href")))
-            .collect();
-        assert_eq!(back, [("Back to workshop", Some("/"))]);
+        assert!(page.named("a").is_empty());
     }
-    let cookie = member_cookie(&app, provider).await;
+    let cookie = user_cookie(&app, provider).await;
     let home = fetch(format!("{}/", app.url), Some(&cookie)).await;
     assert_eq!(home.status(), 200);
     assert_eq!(home.text().await.unwrap(), index);
@@ -969,7 +963,7 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
 async fn a_provider_the_deployment_stops_listing_is_not_offered_and_its_sessions_are_refused() {
     let db = common::database().await;
     let workshop = signed_in_forge_workshop(&db).await;
-    let cookie = member_cookie(&workshop.app, workshop.provider).await;
+    let cookie = user_cookie(&workshop.app, workshop.provider).await;
     let options = Options {
         providers: vec![workshop.listed("<Forge>")],
         ..Options::default()
@@ -1040,23 +1034,14 @@ async fn the_login_page_fails_when_the_host_database_is_gone() {
 }
 
 #[tokio::test]
-async fn only_an_admin_can_change_the_sign_in_switch_in_either_mode() {
+async fn only_an_admin_can_read_the_provider_configuration() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
-    let member = member_cookie(&app, provider).await;
-    assert_eq!(set_required(&app, Some(&member), true).await, 403);
+    let user = user_cookie(&app, provider).await;
+    let url = format!("{}/api/identity-providers", app.url);
+    assert_eq!(fetch(url.clone(), Some(&user)).await.status(), 403);
     let cookie = admin_cookie(&app, provider).await;
-    assert_eq!(set_required(&app, Some(&cookie), true).await, 204);
-    let gated = fetch(format!("{}/settings", app.url), None).await;
-    assert_eq!(gated.status(), 303);
-    assert_eq!(set_required(&app, None, false).await, 401);
-    assert_eq!(set_required(&app, Some(&member), false).await, 403);
-
-    assert_eq!(set_required(&app, Some(&cookie), false).await, 204);
-    let open = fetch(format!("{}/settings", app.url), None).await;
-    assert_eq!(open.status(), 303);
-    assert_eq!(location(&open), "/login?next=/settings");
-    let list = fetch(format!("{}/api/identity-providers", app.url), Some(&cookie)).await;
+    let list = fetch(url, Some(&cookie)).await;
     assert_eq!(list.status(), 200);
     let list = list.text().await.unwrap();
     assert!(!list.contains(SECRET));
@@ -1068,47 +1053,46 @@ async fn only_an_admin_can_change_the_sign_in_switch_in_either_mode() {
 }
 
 #[tokio::test]
-async fn a_configured_web_root_serves_its_page_and_asset() {
+async fn configured_web_root_protects_app_assets_and_help_without_a_login_build() {
     let db = common::database().await;
-    let root = std::env::temp_dir().join(format!("prism3d-web-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&root);
-    std::fs::create_dir_all(root.join("assets")).unwrap();
-    std::fs::write(
-        root.join("index.html"),
-        "<div id=\"configured-root\"></div>",
-    )
-    .unwrap();
-    std::fs::write(root.join("assets/mark.js"), "configured-asset").unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::create_dir_all(root.join("assets/apps/help")).unwrap();
+    std::fs::create_dir_all(root.join("projects")).unwrap();
+    let paths = [
+        "assets/mark.js",
+        "assets/apps/help/index.json",
+        "projects/index.html",
+    ];
+    for path in paths {
+        std::fs::write(root.join(path), "private content").unwrap();
+    }
     let options = Options {
-        sessions: prism3d::Sessions::default(),
-        workshop_index: std::fs::read_to_string(root.join("index.html")).ok(),
-        web_root: root.clone(),
+        workshop_index: Some("private content".into()),
+        web_root: root.to_owned(),
         ..Options::default()
     };
-    let app = common::serve_with(&db, options).await;
-    // Follows redirects, as a browser would.
-    let client = reqwest::Client::new();
-    let page = client
-        .get(format!("{}/login", app.url))
-        .send()
-        .await
-        .unwrap();
+    let Workshop { app, provider, .. } = workshop_with(&db, options).await;
+    let page = fetch(format!("{}/login", app.url), None).await;
     assert_eq!(page.status(), 200);
-    let page = Page::parse(&page.text().await.unwrap());
-    let roots: Vec<_> = page
-        .named("div")
-        .into_iter()
-        .map(|div| div.attr("id"))
-        .collect();
-    assert_eq!(roots, [Some("configured-root")]);
-    let asset = client
-        .get(format!("{}/assets/mark.js", app.url))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(asset.status(), 200);
-    assert_eq!(asset.text().await.unwrap(), "configured-asset");
-    let _ = std::fs::remove_dir_all(&root);
+    assert!(!page.text().await.unwrap().contains("private content"));
+    let user = user_cookie(&app, provider).await;
+    for path in [paths[0], paths[1], "_prism3d/release/projects"] {
+        let url = format!("{}/{path}", app.url);
+        let denied = fetch(url.clone(), None).await;
+        assert_eq!(denied.status(), 401, "{path}");
+        assert!(!denied.text().await.unwrap().contains("private content"));
+        let asset = fetch(url, Some(&user)).await;
+        assert_eq!(asset.status(), 200, "{path}");
+        assert_eq!(asset.headers()["cache-control"], "private, no-store");
+        assert_eq!(asset.text().await.unwrap(), "private content");
+    }
+    assert_eq!(
+        fetch(format!("{}/assets/missing", app.url), Some(&user))
+            .await
+            .status(),
+        404
+    );
 }
 
 // The proxy sends a signed-out browser opening a filament page here, with the page's path and
@@ -1193,7 +1177,6 @@ async fn an_identity_with_no_profile_is_refused_and_asked_for_a_code() {
         issuer,
         ..
     } = workshop_with(&db, Options::default()).await;
-    require_sign_in(&db.host_pool).await;
     link(&db.host_pool, &issuer, "someone-else").await;
 
     let url = format!("{}/login/start?provider={provider}&next=/settings", app.url);
@@ -1206,7 +1189,6 @@ async fn an_identity_with_no_profile_is_refused_and_asked_for_a_code() {
 async fn the_setup_code_makes_the_first_profile_once() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
-    require_sign_in(&db.host_pool).await;
     let code = prism3d::setup_code(&db.host_store())
         .await
         .unwrap()
@@ -1244,7 +1226,6 @@ async fn the_setup_code_makes_the_first_profile_once() {
 async fn an_invite_code_works_once_is_never_listed_and_not_after_it_ends_or_is_withdrawn() {
     let db = common::database().await;
     let Workshop { app, provider, .. } = workshop_with(&db, Options::default()).await;
-    require_sign_in(&db.host_pool).await;
     let cookie = admin_cookie(&app, provider).await;
 
     let invite = create_invite(&app, &cookie).await;
@@ -1354,7 +1335,6 @@ async fn removing_a_profile_ends_its_sessions_and_someone_who_can_sign_in_stays(
     let db = common::database().await;
     let workshop = workshop_with(&db, Options::default()).await;
     let app = &workshop.app;
-    require_sign_in(&db.host_pool).await;
     let (you, mine) = signed_in_as(&workshop, &db.host_pool, "ada").await;
     let (other, theirs) = signed_in_as(&workshop, &db.host_pool, "grace").await;
     let remove = |id: &str| {
@@ -1376,7 +1356,6 @@ async fn removing_a_profile_ends_its_sessions_and_someone_who_can_sign_in_stays(
 async fn a_profile_is_not_removed_when_everyone_left_signs_in_with_a_provider_no_longer_listed() {
     let db = common::database().await;
     let workshop = workshop_with(&db, Options::default()).await;
-    require_sign_in(&db.host_pool).await;
     let app = &workshop.app;
     let (you, mine) = signed_in_as(&workshop, &db.host_pool, "ada").await;
     let stranded = link(&db.host_pool, "https://old.example", "grace").await;
@@ -1435,7 +1414,6 @@ async fn a_setup_code_stops_working_once_someone_is_in() {
 async fn without_the_web_app_the_login_page_says_setup_needs_it() {
     let db = common::database().await;
     let Workshop { app, .. } = workshop_with(&db, Options::default()).await;
-    require_sign_in(&db.host_pool).await;
     let page = fetch(format!("{}/login", app.url), None).await;
     assert_eq!(page.status(), 200, "the setup page is shown, not skipped");
     let page = Page::parse(&page.text().await.unwrap());
@@ -1453,7 +1431,7 @@ async fn without_the_web_app_the_login_page_says_setup_needs_it() {
 }
 
 #[tokio::test]
-async fn guests_cannot_see_or_manage_people_in_an_open_workshop() {
+async fn signed_out_requests_cannot_see_or_manage_people() {
     let db = common::database().await;
     let Workshop { app, .. } = workshop_with(&db, Options::default()).await;
     let someone = link(&db.host_pool, "https://issuer.example", "ada").await;
@@ -1482,23 +1460,23 @@ async fn guests_cannot_see_or_manage_people_in_an_open_workshop() {
         .await
         .unwrap();
 
-    assert_eq!(invited.status(), 403);
-    assert_eq!(withdrawn.status(), 403);
-    assert_eq!(removed.status(), 403);
-    let listed = people(&app, None).await;
-    assert_eq!(listed["people"], json!([]));
-    assert_eq!(listed["invites"], json!([]));
+    assert_eq!(invited.status(), 401);
+    assert_eq!(withdrawn.status(), 401);
+    assert_eq!(removed.status(), 401);
+    assert_eq!(
+        fetch(format!("{}/api/people", app.url), None)
+            .await
+            .status(),
+        401
+    );
+    assert_eq!(invites(&db).await, 1);
 }
 
 #[tokio::test]
-async fn opening_a_workshop_preserves_identity_but_does_not_grant_invite_rights() {
+async fn a_user_sees_only_their_own_identity_and_cannot_invite() {
     let db = common::database().await;
     let workshop = signed_in_workshop(&db).await;
-    let cookie = member_cookie(&workshop.app, workshop.provider).await;
-    sqlx::query("update sign_in_policy set required = false")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
+    let cookie = user_cookie(&workshop.app, workshop.provider).await;
 
     let invited = send_json(
         format!("{}/api/people/invites", workshop.app.url),
@@ -1548,7 +1526,6 @@ async fn under_way_as(
 ) -> (reqwest::StatusCode, Database) {
     let db = common::database().await;
     let workshop = workshop_with(&db, Options::default()).await;
-    require_sign_in(&db.host_pool).await;
     let (ada, cookie) = signed_in_as(&workshop, &db.host_pool, "ada").await;
     let (grace, _) = signed_in_as(&workshop, &db.host_pool, "grace").await;
     signed_in_as(&workshop, &db.host_pool, "linus").await;
@@ -1585,22 +1562,6 @@ async fn invites(db: &Database) -> i64 {
         .fetch_one(&db.host_pool)
         .await
         .unwrap()
-}
-
-#[tokio::test]
-async fn turning_sign_in_off_under_way_is_refused_once_its_caller_is_removed() {
-    let (status, db) = under_way_as(|url, _| {
-        common::client()
-            .post(format!("{url}/api/sign-in-policy"))
-            .json(&json!({ "required": false }))
-    })
-    .await;
-    assert_eq!(status, 403);
-    let required: bool = sqlx::query_scalar("select required from sign_in_policy")
-        .fetch_one(&db.host_pool)
-        .await
-        .unwrap();
-    assert!(required, "the workshop stays closed");
 }
 
 #[tokio::test]

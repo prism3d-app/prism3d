@@ -1,4 +1,4 @@
-import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, type OpenSession, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { EMPTY_DESIGN } from "../../design/design";
@@ -6,7 +6,7 @@ import { type Draft, discardDraft } from "../../drafts/drafts";
 import { Editing } from "../../open/editing";
 import { OpenDesign } from "../../open/open-design";
 import { fromBrowser, fromDevice, fromLibrary, type Opening } from "../../open/opening";
-import { type FileStatus, nameOf, profileOf, type SavedDesign, whileSameAccess } from "../../open/saved-design";
+import { currentProfile, type FileStatus, nameOf, type SavedDesign, whileSameAccess } from "../../open/saved-design";
 import { settled } from "../../open/settled";
 import { Confirm, closing, discarding, resuming } from "./confirm";
 import { type Changes, changesTo, interrupted } from "./resume";
@@ -26,6 +26,7 @@ const isDesign = (session: OpenSession): session is OpenDesign => session instan
 export class CadPage extends LitElement {
   /** Defaults to the runtime installed by the release host. */
   runtime?: BrowserRuntime;
+  readonly #session = new ResourceController<string>(this);
   #design: OpenDesign | undefined;
   #screen: HTMLElement | undefined;
   #loading: symbol | undefined;
@@ -59,6 +60,7 @@ export class CadPage extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    this.#session.use(this.#runtime, currentProfile);
     this.#unwatch = this.#work.subscribe(this.#follow);
   }
 
@@ -87,22 +89,20 @@ export class CadPage extends LitElement {
     return this.#runtime.openWork;
   }
 
-  /** Unsaved designs are kept for whoever is signed in. */
-  get #profile() {
-    return profileOf(this.#runtime);
-  }
-
   #startBlank = () => {
-    const origin = { profile: this.#profile, editing: new Editing(this.#runtime) };
+    const profile = this.#runtime.session?.access.profile;
+    if (!profile) return;
+    const origin = { profile, editing: new Editing(this.#runtime) };
     this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, origin));
   };
 
-  #openFile = ({ detail: file }: CustomEvent<File>) => this.#open(fromDevice(this.#runtime, file, this.#profile));
+  #openFile = ({ detail: file }: CustomEvent<File>) =>
+    this.#open(fromDevice(this.#runtime, file, this.#runtime.session?.access.profile));
 
   #openDraft = ({ detail: draft }: CustomEvent<Draft>) => this.#open(fromBrowser(this.#runtime, draft));
 
   #openSaved = async ({ detail: saved }: CustomEvent<SavedDesign>) => {
-    const open = () => void this.#open(fromLibrary(this.#runtime, saved, this.#profile));
+    const open = () => void this.#open(fromLibrary(this.#runtime, saved, this.#runtime.session?.access.profile));
     const isAllowed = whileSameAccess(this.#runtime);
     const changes = await changesTo(this.#runtime, saved);
     if (!isAllowed()) return;
@@ -153,7 +153,7 @@ export class CadPage extends LitElement {
     if (!newer || !design.isSaved) return design.editing?.start();
     this.#work.close(design);
     await this.updateComplete;
-    void this.#open(fromLibrary(this.#runtime, newer, this.#profile));
+    void this.#open(fromLibrary(this.#runtime, newer, this.#runtime.session?.access.profile));
   };
 
   #resumeSaving() {
@@ -213,7 +213,7 @@ export class CadPage extends LitElement {
   #given() {
     const runtime = this.#runtime;
     if (!this.#design) return { runtime };
-    return { runtime, design: this.#design, canSave: Boolean(this.#profile && runtime.apiBase("projects")) };
+    return { runtime, design: this.#design, canSave: Boolean(runtime.session && runtime.apiBase("projects")) };
   }
 
   /** What had the focus is gone, so a screen reader would otherwise start again from the top of the document. */
@@ -223,6 +223,7 @@ export class CadPage extends LitElement {
   }
 
   protected override render() {
+    if (!this.#runtime.session) return nothing;
     if (this.#size.isPhone) return tooNarrow(this.ownerDocument);
     if (this.#screen) return this.#screen;
     if (!this.#hasFailed) return nothing;

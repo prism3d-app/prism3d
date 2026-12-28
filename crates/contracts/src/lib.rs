@@ -23,7 +23,6 @@ pub mod host {
     pub mod automation_access_v1;
     pub mod configuration_v1;
     pub mod devices_v1;
-    pub mod filament_access_v1;
     pub mod identity_v1;
     pub mod notifications_v1;
     pub mod production_access_v1;

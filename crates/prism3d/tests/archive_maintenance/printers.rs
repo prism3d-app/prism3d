@@ -3,8 +3,8 @@ use std::{num::NonZeroU16, pin::Pin, sync::Arc};
 
 use prism3d_contracts::{
     host::identity_v1::{
-        Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
-        ProfileId, bind_caller_audience,
+        Action, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
+        bind_caller_audience,
     },
     observations::{
         capture_v1::{Phase, Purpose, Sampling},
@@ -21,7 +21,7 @@ use super::{FIRST, Site, Step, at, history, start};
 
 struct Editor(CallerAudience);
 
-type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Decision<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for Editor {
     fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Decision<'a> {
@@ -31,7 +31,7 @@ impl Identity for Editor {
     fn authorize<'a>(&'a self, caller: &'a Caller, action: Action) -> Decision<'a> {
         Box::pin(async move {
             assert_eq!(action, Action::Administer);
-            Ok(Admission::Profile(*self.0.evidence(caller)?))
+            self.0.evidence(caller).copied()
         })
     }
 }

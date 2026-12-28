@@ -109,16 +109,17 @@ test("the first spool can start in the catalog, an export file or the custom for
   expect(screen.queryByRole("searchbox")).toBeNull();
 });
 
-test("a phone shows the empty state for a Guest", async () => {
-  await open(path, { [SHELF]: { body: empty } }, { standalone: true, narrow: true, access: { role: "guest" } });
+test("a signed-out phone shows no inventory or onboarding", async () => {
+  await open(path, { [SHELF]: { body: empty } }, { standalone: true, narrow: true, access: "signed-out" });
   expect((await screen.findByRole("link", { name: "Sign in" })).getAttribute("href")).toBe(
     "/login?next=%2Ffilament%2Fspools",
   );
+  expect(screen.queryByRole("heading")).toBeNull();
   expect(screen.queryByRole("region", { name: start })).toBeNull();
   expect(screen.queryByRole("link", { name: /Add|Import/ })).toBeNull();
 });
 
-test("a phone shows the empty state for a Member", async () => {
+test("a phone shows the empty state for a User", async () => {
   await open(path, { [SHELF]: { body: empty } }, { standalone: true, narrow: true });
   await screen.findByRole("region", { name: start });
   expect(screen.getByRole("link", { name: "+ Add" }).getAttribute("href")).toBe(`${path}/new`);

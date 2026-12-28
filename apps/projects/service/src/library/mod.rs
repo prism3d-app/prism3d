@@ -223,7 +223,7 @@ fn public_routes() -> Router<Library> {
         .method_not_allowed_fallback(|| async {
             ApiError(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.")
         })
-        .layer(axum::middleware::from_fn(crate::no_store))
+        .layer(axum::middleware::from_fn(crate::private_request))
 }
 
 fn placement_routes() -> Router<Library> {
@@ -242,12 +242,11 @@ pub(crate) fn routes(library: Library) -> (Router, Router, Cleanup) {
 /// The private proxy (or the standalone host) must assert administration
 /// separately from the profile. Workspace editing never grants it.
 async fn require_admin(
-    profile: Profile,
+    axum::Extension(identity): axum::Extension<crate::VerifiedProfile>,
     mut request: axum::extract::Request,
     next: axum::middleware::Next,
 ) -> axum::response::Response {
-    let mut roles = request.headers().get_all("x-prism3d-role").iter();
-    if !roles.next().is_some_and(|role| role == "admin") || roles.next().is_some() {
+    if !identity.is_admin() {
         return ApiError(
             StatusCode::FORBIDDEN,
             "Only Admins can manage workshop settings.",
@@ -256,7 +255,7 @@ async fn require_admin(
     }
     request
         .extensions_mut()
-        .insert(StorageSettingsAdmin(profile));
+        .insert(StorageSettingsAdmin(identity.profile));
     next.run(request).await
 }
 

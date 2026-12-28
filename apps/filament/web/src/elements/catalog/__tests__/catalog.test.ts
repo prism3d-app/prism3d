@@ -204,17 +204,19 @@ test("a next page still loading for an old search neither holds up nor joins the
   expect(screen.getAllByRole("listitem")).toHaveLength(48);
 });
 
-test("an empty standalone Guest search offers no stock changes", async () => {
-  await mount(
+test("signing out clears the standalone search and stock changes", async () => {
+  const { runtime } = await mount(
     "filament-catalog",
     { [OVERVIEW]: { body: overview }, [SEARCH]: { body: page([]) } },
     {
       attributes: { search: "?q=zzz" },
       standalone: true,
-      access: { role: "guest" },
     },
   );
   await screen.findByRole("contentinfo");
+  await screen.findByRole("link", { name: "Add a custom spool" });
+  runtime.setSession(null);
+  await waitFor(() => expect(screen.queryAllByRole("contentinfo")).toHaveLength(0));
   expect(screen.queryByRole("link", { name: "Add a custom spool" })).toBeNull();
 });
 

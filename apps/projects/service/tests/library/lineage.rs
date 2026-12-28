@@ -13,6 +13,7 @@ impl Library {
         self.api
             .project_request(method, self.id, path)
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .json(&body)
     }
 
@@ -332,6 +333,7 @@ async fn another_workspace_profile_can_read_and_edit_models_and_inputs() {
     let response = case
         .post(case.id, upload(Uuid::new_v4(), "notes.txt", b"notes", None))
         .header("X-Prism3D-Profile", peer.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .send()
         .await

@@ -40,15 +40,15 @@ async fn wait_for_status(client: &Client, url: &str, expected: &str) {
 #[tokio::test]
 async fn an_app_rechecks_a_refused_sensor_connection_without_a_manual_editor() {
     let app = app().await;
-    let member = browser(MEMBER);
+    let user = browser(USER);
     let url = format!("{}/api/settings/home-assistant/status", app.url);
-    wait_for_status(&member, &url, "connected").await;
+    wait_for_status(&user, &url, "connected").await;
     for (reject, expected) in [(true, "not_connected"), (false, "connected")] {
         app.sensors.reject_ping.store(reject, Ordering::SeqCst);
         tokio::time::pause();
         tokio::time::advance(Duration::from_secs(11)).await;
         tokio::time::resume();
-        wait_for_status(&member, &url, expected).await;
+        wait_for_status(&user, &url, expected).await;
     }
 }
 
@@ -57,7 +57,7 @@ async fn sensor_status_and_discovery_never_carry_the_supervisor_token() {
     let app = app().await;
     let admin = browser(ADMIN);
     let settings = format!("{}/api/settings/home-assistant", app.url);
-    for client in [&admin, &browser(MEMBER)] {
+    for client in [&admin, &browser(USER)] {
         let health = body(client.get(format!("{settings}/status")), 200).await;
         assert!(!health.to_string().contains("fixture")); // allow-text-assert: the secret "fixture" is absent
     }
@@ -69,13 +69,13 @@ async fn sensor_status_and_discovery_never_carry_the_supervisor_token() {
 #[tokio::test]
 async fn supervisor_sensors_are_automatic_but_discovery_and_linking_require_admin() {
     let app = app().await;
-    let member = browser(MEMBER);
+    let user = browser(USER);
     let admin = browser(ADMIN);
     let settings = format!("{}/api/settings/home-assistant", app.url);
     let devices = format!("{settings}/devices");
     let status = format!("{settings}/status");
     let snapshot = format!("{}/api/home-assistant/climate/readings", app.url);
-    for client in [&admin, &member] {
+    for client in [&admin, &user] {
         expect(client.get(&settings), 404).await;
         expect(client.put(&settings), 404).await;
         expect(client.post(format!("{settings}/test")), 404).await;
@@ -87,7 +87,7 @@ async fn supervisor_sensors_are_automatic_but_discovery_and_linking_require_admi
         ));
         assert!(health.get("url").is_none());
     }
-    expect(member.get(&devices), 403).await;
+    expect(user.get(&devices), 403).await;
     let discovery = body(admin.get(&devices), 200).await;
     assert_eq!(discovery["source"], "supervisor");
     let dryer = body(
@@ -100,29 +100,28 @@ async fn supervisor_sensors_are_automatic_but_discovery_and_linking_require_admi
     let place = dryer["code"].as_str().unwrap();
     let url = format!("{}/api/filament/place-climate/{place}", app.url);
     let form = sensors::binding(&discovery);
-    expect(member.put(&url).json(&form), 403).await;
+    expect(user.put(&url).json(&form), 403).await;
     expect(admin.put(&url).json(&form), 200).await;
     let links = body(
-        member.get(format!("{}/api/filament/place-climate", app.url)),
+        user.get(format!("{}/api/filament/place-climate", app.url)),
         200,
     )
     .await;
     assert_eq!(links["bindings"][0]["source_id"], discovery["source_id"]);
     assert_eq!(links["bindings"][0]["source"], "");
-    sensors::check(&body(member.post(&snapshot).json(&sensors::request()), 200).await);
+    sensors::check(&body(user.post(&snapshot).json(&sensors::request()), 200).await);
     expect(
-        member
-            .post(&snapshot)
+        user.post(&snapshot)
             .json(&json!({"entities":["sensor.hidden"]})),
         403,
     )
     .await;
     app.sensors.online.store(false, Ordering::SeqCst);
-    let outage = expect(member.post(&snapshot).json(&sensors::request()), 503).await;
+    let outage = expect(user.post(&snapshot).json(&sensors::request()), 503).await;
     assert!(!outage.headers().contains_key("x-filament-access"));
-    expect(member.get(format!("{}/api/filament/places", app.url)), 200).await;
+    expect(user.get(format!("{}/api/filament/places", app.url)), 200).await;
     app.sensors.online.store(true, Ordering::SeqCst);
-    sensors::check(&body(member.post(&snapshot).json(&sensors::request()), 200).await);
+    sensors::check(&body(user.post(&snapshot).json(&sensors::request()), 200).await);
 }
 
 #[tokio::test]

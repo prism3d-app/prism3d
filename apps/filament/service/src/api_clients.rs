@@ -1,10 +1,9 @@
 //! The public filament API's clients, registered in the workshop's settings under Filament
 //! (ADR 0021). A client has a name and the scopes it may have. Its secret is shown once, when it is
 //! registered, and kept only as a hash. A client belongs to the workshop, not to whoever registered
-//! it, and anyone who can change settings can revoke it.
+//! it, and any Admin can revoke it.
 //!
-//! The proxy or standalone gate requires workshop-wide sign-in and the shared
-//! administration middleware verifies the Admin identity for all three routes.
+//! The shared administration middleware verifies the Admin identity for all three routes.
 
 mod scope;
 pub mod secret;
@@ -76,7 +75,7 @@ async fn register(
     let Json(registration) = registration?;
     let (name, scopes) = checked(&registration)?;
     let (secret, secret_hash) = secret::fresh();
-    let mut tx = admin.begin_clients().await?;
+    let mut tx = admin.begin().await?;
     let client = store::register(&mut tx, &name, &scopes, &secret_hash)
         .await?
         .ok_or_else(|| Failure::Conflict("A client already has that name.".into()))?;
@@ -87,7 +86,7 @@ async fn register(
 }
 
 async fn revoke(admin: Admin, Path(id): Path<Uuid>) -> Result<Response, Failure> {
-    let mut tx = admin.begin_clients().await?;
+    let mut tx = admin.begin().await?;
     let revoked = store::revoke(&mut tx, id).await?;
     admin.commit(tx).await?;
     if revoked {

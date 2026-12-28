@@ -44,7 +44,7 @@ async function frameWith(...items: RunningWork[]) {
   const frame = new Prism3dFrame();
   frame.current = "Library";
   frame.navigationPath = library;
-  frame.accessRole = "member";
+  frame.accessRole = "user";
   frame.openWork.show(items);
   document.body.append(frame);
   await frame.updateComplete;

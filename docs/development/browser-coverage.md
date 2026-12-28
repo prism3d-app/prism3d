@@ -38,10 +38,10 @@ verify the mounted capability and preferred channel with disposable owners.
 ## Recorded print readings
 
 The [recorded-print scenarios](../../e2e/apps/printers/recorded-prints.browser.ts)
-use the built Printers publication with a guest and disposable HTTP fixtures.
+use the built Printers publication with a signed-in profile and disposable HTTP fixtures.
 They distinguish two attempts with the same name, open a verified partial archive
 after graph expiry, switch to another channel and use the table and return
-controls on desktop and phone. A Member under a simulated Supervisor prefix
+controls on desktop and phone. A User under a simulated Supervisor prefix
 retries an unavailable archive, then loses the original binding. The test checks
 the prefixed requests, focused alert and removal of readings. This exercises
 the runtime's ingress path, not a Home Assistant installation.
@@ -77,7 +77,7 @@ exercise the actual recorder's read, preview and save boundary for each offer.
 The [browser fixtures](../../e2e/apps/settings/capture-products.browser.ts)
 exercise the corresponding restricted presets, controls and prefixed navigation. The [standalone and Supervisor
 sandboxes](../../e2e/standalone-capture.ts) check the unmounted case; the
-[Workshop sandbox](../../e2e/composed.browser.ts) follows a Member's link from
+[Workshop sandbox](../../e2e/composed.browser.ts) follows a User's link from
 [Capture Help](../../apps/settings/help/capture.md). These checks do not prove
 installed activation or upgrade support; those checks belong to
 [#478](https://github.com/prism3d-app/prism3d/issues/478).
@@ -108,7 +108,7 @@ are under `e2e/apps/` unless otherwise noted.
 | `projects-import.spec.ts` (split into standalone Projects) | `projects/discover.browser.ts` checks a shared saved link without a fetch and the native dialog/chooser. `projects-import.owner.browser.ts` and `projects-storage.owner.browser.ts` keep real 3MF rebuild/original bytes, MakerWorld and Inbox, scoped retries, saved credit, branching, snapshot/restore, exact downloads, revision preview and working directory. The external-edit case still moves a project to a real sandbox filesystem, simulates an edit in its checked tmpfs mount, and observes the stored capture. | No storage or external-edit assertions were replaced with fixtures. |
 | `my-designs.spec.ts`; `projects-print-uploads.spec.ts` | My Designs is retired. Library history and snapshot tests cover exact links; isolated Uploads and `projects-print-uploads.owner.browser.ts` check directly addressed private uploads, retained bytes, discard, recovery and pin. | The profile-switch case in `passkeys.spec.ts` crosses Host identity and Library idea intake. |
 | `default-search-provider.spec.ts`; `searxng-engines.spec.ts`; `community-accounts.spec.ts` | Not moved. | Settings writes visible to Discover, saved engines affecting provider results, and same-tab account authorization and disconnect. |
-| `settings.spec.ts`; theme control portion of `workshop.spec.ts` (split) | `settings/settings.browser.ts`: General without contributors, role-scoped sign-in controls, rejected write/retry/reload, the compact **Learn more** chip beside a card title and the superscript `?` with its description under it. The theme control and **Sign out** left Settings for the sidebar: [`frame.test.ts`](../../host/web/src/__tests__/frame.test.ts) covers who sees them, and `workshop.spec.ts` keeps keyboard theme selection, reload retention and the sign-out round trip in the composed workshop. It also keeps the AI provider removal dialog open during the one fixtured DELETE (Escape and outside click) and checks the empty provider list after removal. `e2e/printers-preferences.owner.browser.ts` preserves the Admin recording threshold save, reload and restoration. | Keep installed-owner card packing and keyboard navigation, Host sign-in return, Back/Forward and focus between General and the real Projects storage contribution, Projects failure isolation with shell links intact, and Home Assistant dryer binding across Host and Filament. Keep the saved canvas surviving real app navigation and loading before modules. |
+| `settings.spec.ts`; theme control portion of `workshop.spec.ts` (split) | `settings/settings.browser.ts`: General without contributors, Admin-only provider configuration and contextual Help. The theme control and **Sign out** left Settings for the sidebar: [`frame.test.ts`](../../host/web/src/__tests__/frame.test.ts) covers who sees them, and `workshop.spec.ts` keeps keyboard theme selection, reload retention and the sign-out round trip in the composed workshop. It also keeps the AI provider removal dialog open during the one fixtured DELETE (Escape and outside click) and checks the empty provider list after removal. `e2e/printers-preferences.owner.browser.ts` preserves the Admin recording threshold save, reload and restoration. | Keep installed-owner card packing and keyboard navigation, Host sign-in return, Back/Forward and focus between General and the real Projects storage contribution, Projects failure isolation with shell links intact, and Home Assistant dryer binding across Host and Filament. Keep the saved canvas surviving real app navigation and loading before modules. |
 
 The saved Brave-key and Prusa lookup cases run only on the owner side of the existing Settings contribution
 fixture. The shared contract cases still run against both owner and stand-in publications; the stand-ins do not
@@ -145,7 +145,7 @@ the SQLite volume mounted read-only. It never tries the other backend. No databa
 | Behavior | Real browser proof |
 | --- | --- |
 | Connection and status | [Printer setup](../../e2e/printers-owner.browser.ts): rejected key saves nothing, correction connects, the running job returns after reload. Retain the U1 readings, phone labels, edit with saved key, canceled removal and confirmed removal. |
-| Control authorization | [Controls](../../e2e/printers-controls.owner.browser.ts): a separate Guest can monitor but has no Pause control; a direct pause is refused (401) and the simulated printer stays printing. The Admin pauses that same job, resumes, changes the light, dismisses then confirms Stop and clears the plate. The heater panel keeps real sampled history and temperature refusal. |
+| Control authorization | [Controls](../../e2e/printers-controls.owner.browser.ts): a refused pause leaves the simulated printer printing. The Admin pauses that same job, resumes, changes the light, dismisses then confirms Stop and clears the plate. The heater panel keeps real sampled history and temperature refusal. |
 | Fleet delivery and layout | [Fleet](../../e2e/printers-fleet.owner.browser.ts): responsive packing and a second authenticated tab's printer arrives by SSE without a list refresh. |
 | Saved view and recording threshold | [Preferences](../../e2e/printers-preferences.owner.browser.ts): check real profile-scoped save, chooser focus, details through Add/Cancel, a visit-only toggle and reset on reload. Workshop recording policy survives a stale revision conflict and reload; a current revision restores the default. |
 | Saved camera references | [Plate check](../../e2e/printers-plate-check.owner.browser.ts): require inspection, calibrate, enable and reload, compare on desktop and phone, then remove and verify reset after reload. |
@@ -169,7 +169,7 @@ sh e2e/run-standalone.sh --engine postgres --config owner.config.ts
 Each run starts [standalone Filament](../../compose.filament.yaml) with its own Caddy proxy, Host
 identity and shell, Settings publication and [private protocol fixture](../../e2e/standalone.yaml).
 No other app service or live equipment is needed. [Setup](../../e2e/owner-session.config.ts) creates
-an Admin with a virtual passkey, requires sign-in and matches the profile to the fresh Host database.
+an Admin with a virtual passkey and matches the profile to the fresh Host database.
 The catalog purchase test matches the new spool code, lot, seller and unassigned place to a native
 `spools` row. The [read-only checks](../../e2e/owner-database.ts) use `host.sqlite3` and
 `filament.sqlite3` or the [two private PostgreSQL databases](../../deploy/compose/filament.postgres.yaml),
@@ -190,7 +190,7 @@ through the [catalog purchase form](../../e2e/filament-inventory.ts).
 | Sessionless scale | Anonymous and forged profiles cannot list clients. An Admin registers a scale. Its `spools:read` token can read stock but cannot weigh it (403, still 840 g). Retry with `condition:write` and verify 635 g after reload. Revocation rejects both the issued token and a new grant (401). |
 
 This tests browser reload, not process restart. The separate [standalone sign-in flow](../../e2e/standalone-login.ts)
-covers Guest and Member policy changes. Keep Workshop admission and bookmarks, Settings handoffs, gateway
+covers signed-out denial and User access changes. Keep Workshop admission and bookmarks, Settings handoffs, gateway
 address checks, Machines slot conflicts and real printer stock synchronization in
 [combined E2E](https://github.com/prism3d-app/prism3d/issues/536).
 
@@ -219,7 +219,7 @@ matches the newly registered drive's ID and name against the Storage catalog.
 
 | Behavior | Real browser proof |
 | --- | --- |
-| Membership and revision retry | [Access](../../e2e/projects-access.owner.browser.ts): a Member imports a private 3MF. The workshop Admin sees no project and gets 404 for both the original and an edit. The same edit succeeds for the Member; replay returns the same file and revision IDs. Both download links return their exact, distinct archives after reload. |
+| Workspace access and revision retry | [Access](../../e2e/projects-access.owner.browser.ts): a User can find, download and branch an Admin's Library project. Replaying the save returns the same file and revision IDs. Both download links return their exact, distinct archives after reload. Signed-out requests may not read, download or save files. |
 | Import and recovery | [Import](../../e2e/projects-import.owner.browser.ts): correct a rejected Inbox title without losing the selection. Recover a lost save or receipt without duplicating the project. Check the rebuilt 3MF parts separately from the original ZIP bytes. |
 | Grouped and local files | [Grouped intake](../../e2e/projects-grouped-import.owner.browser.ts) keeps same-name ZIP members, credit and bytes separate, recovers a committed receipt and copies an earlier revision. [Local intake](../../e2e/projects-local.owner.browser.ts) checks STEP and Inbox originals, source IDs and private evidence exclusion. |
 | Ideas and saved links | [Project starts](../../e2e/projects-start.owner.browser.ts) check a title without a file, an idempotent retry after a lost response, cancel before file transfer and phone intake into the same project with its reference credit intact. |

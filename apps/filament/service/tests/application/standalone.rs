@@ -81,6 +81,8 @@ struct LoginShell {
     title: String,
     links: Vec<String>,
     paragraphs: Vec<String>,
+    alert: bool,
+    script: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -111,6 +113,9 @@ impl TokenSink for LoginTokens {
                 };
                 match (tag.kind, tag_name) {
                     (TagKind::StartTag, "html") => shell.host = attribute("data-filament-host"),
+                    (TagKind::StartTag, "main") => {
+                        shell.alert = attribute("role").as_deref() == Some("alert")
+                    }
                     (TagKind::StartTag, "a") => shell.links.extend(attribute("href")),
                     (TagKind::StartTag, "title") => {
                         self.text.set(Some(LoginText::Title));
@@ -122,6 +127,7 @@ impl TokenSink for LoginTokens {
                     }
                     (TagKind::EndTag, "title" | "p") => self.text.set(None),
                     (TagKind::StartTag, "script") => {
+                        shell.script = true;
                         return TokenSinkResult::RawData(RawKind::ScriptData);
                     }
                     (TagKind::StartTag, "style") => {
@@ -150,6 +156,14 @@ fn login_shell(html: &str) -> LoginShell {
     tokenizer.sink.shell.into_inner()
 }
 
+pub(super) fn assert_ingress_denial(html: &str) {
+    let page = login_shell(html);
+    assert!(page.alert);
+    assert!(!page.script);
+    assert!(page.links.is_empty());
+    assert_eq!(page.host, None);
+}
+
 fn command(database: &str, mode: &str, action: &str) -> std::process::Output {
     Command::new(env!("CARGO_BIN_EXE_filament-service"))
         .args(["permissions", action])
@@ -175,7 +189,7 @@ async fn standalone_recovery_command_is_local_to_a_migrated_installation() {
     let list = run("list");
     assert!(list.status.success());
     let roster: Value = serde_json::from_slice(&list.stdout).unwrap();
-    assert_eq!(roster[0]["workshop_role"], "member");
+    assert_eq!(roster[0]["workshop_role"], "user");
     let recovered = run("recover-admin");
     assert!(recovered.status.success());
     let code = String::from_utf8(recovered.stdout).unwrap();
@@ -383,7 +397,7 @@ fn session_key() -> cookie::SessionKey {
 }
 
 #[tokio::test]
-async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
+async fn standalone_protects_inventory_settings_and_help_before_setup() {
     let (db, inventory) = tokio::join!(test_support::postgres(), OwnerDatabase::fresh());
     let mut settings = settings(&inventory);
     settings.mode = Mode::Standalone;
@@ -407,19 +421,16 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
         "/help",
         "/help/filament/places",
     ] {
-        assert_eq!(page(path).await, STANDALONE_INDEX, "{path}");
+        let response = client.get(format!("{base}{path}")).send().await.unwrap();
+        assert_eq!(response.status(), 303, "{path}");
+        assert_eq!(
+            response.headers()[header::LOCATION],
+            format!("/login?next={}", urlencoding::encode(path))
+        );
     }
     let login = login_shell(&page("/login?next=/library").await);
-    assert_eq!(login.host.as_deref(), Some("standalone"));
-    assert_eq!(login.title, "Filament by Prism3D");
-    assert_eq!(login.links, ["/"]);
-    let home = client
-        .get(format!("{base}{}", login.links[0]))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(home.status(), 303);
-    assert_eq!(home.headers()[header::LOCATION], "/filament");
+    assert!(!login.script);
+    assert!(login.links.is_empty());
     // A workshop destination must not change what the Filament fallback tells the person.
     let filament_login = login_shell(&page("/login?next=/filament").await);
     assert!(!login.paragraphs.is_empty(), "missing sign-in guidance");
@@ -466,7 +477,44 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
 }
 
 #[tokio::test]
-async fn standalone_automations_is_for_an_admin_even_when_inventory_is_open() {
+async fn only_the_packaged_login_page_is_public_and_private_assets_require_a_session() {
+    let (db, inventory) = tokio::join!(test_support::postgres(), OwnerDatabase::fresh());
+    let mut settings = settings(&inventory);
+    settings.mode = Mode::Standalone;
+    settings.web_root = super::web::build();
+    let login = r#"<!doctype html><html data-filament-host="standalone"><title>Login fixture</title><div id="root"></div></html>"#;
+    std::fs::write(settings.web_root.join("login.html"), login).unwrap();
+    let (listener, router) =
+        start_with_identity(&settings, &db.url, session_key(), vec![provider().await])
+            .await
+            .unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(filament_service::serve(listener, router));
+    let client = Client::builder().redirect(Policy::none()).build().unwrap();
+    let public = client.get(format!("{base}/login")).send().await.unwrap();
+    assert_eq!(public.status(), 200);
+    let page = login_shell(&public.text().await.unwrap());
+    assert_eq!(page.host.as_deref(), Some("standalone"));
+    assert_eq!(page.title, "Login fixture");
+    let asset = || client.get(format!("{base}/filament/assets/app-1a2b.js"));
+    assert_eq!(asset().send().await.unwrap().status(), 401);
+    let code = profiles::setup_code(&db.pool.clone().into())
+        .await
+        .unwrap()
+        .unwrap();
+    let session = join(&client, &base, &code).await;
+    let allowed = asset()
+        .header(header::COOKIE, session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(allowed.status(), 200);
+    assert_eq!(allowed.text().await.unwrap(), "console.log('filament')");
+    std::fs::remove_dir_all(settings.web_root).unwrap();
+}
+
+#[tokio::test]
+async fn standalone_automations_is_for_an_admin() {
     let (db, inventory) = tokio::join!(test_support::postgres(), OwnerDatabase::fresh());
     let mut settings = settings(&inventory);
     settings.mode = Mode::Standalone;
@@ -483,7 +531,7 @@ async fn standalone_automations_is_for_an_admin_even_when_inventory_is_open() {
     let forged = page().header("x-prism3d-role", "admin");
     let denied = forged.send().await.unwrap();
     assert_eq!(denied.status(), 303);
-    let next = "/login?next=/automations";
+    let next = "/login?next=%2Fautomations";
     assert_eq!(denied.headers()[header::LOCATION], next);
 
     let code = profiles::setup_code(&db.pool.clone().into())
@@ -517,30 +565,15 @@ async fn standalone_expired_admin_session_is_never_a_grant() {
     expired.exp = 0;
     let stale = format!("{name}={}", expired.sealed(&key));
     let places = format!("{base}/api/filament/places");
-    for (required, read, write) in [(false, 200, 403), (true, 401, 401)] {
-        let response = client
-            .post(format!("{base}/api/sign-in-policy"))
-            .header(header::COOKIE, &live)
-            .json(&json!({"required":required}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(response.status(), 204);
-        let get = client
-            .get(&places)
-            .header(header::COOKIE, &stale)
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(get.status(), read);
-        let post = client
+    for request in [
+        client.get(&places),
+        client
             .post(&places)
-            .header(header::COOKIE, &stale)
-            .json(&json!({"kind":"shelf","name":"Store"}))
-            .send()
-            .await
-            .unwrap();
-        assert_eq!(post.status(), write);
+            .json(&json!({"kind":"shelf","name":"Store"})),
+        client.get(format!("{base}/api/filament/events")),
+    ] {
+        let response = request.header(header::COOKIE, &stale).send().await.unwrap();
+        assert_eq!(response.status(), 401);
     }
 }
 
@@ -563,14 +596,6 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
     assert_eq!(count, 1);
     let code = profiles::setup_code(&host_pool).await.unwrap().unwrap();
     let session = join(&client, base, &code).await;
-    let policy = client
-        .post(format!("{base}/api/sign-in-policy"))
-        .header(header::COOKIE, &session)
-        .json(&json!({"required": true}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(policy.status(), 204);
     server.server.abort();
     assert!((&mut server.server).await.unwrap_err().is_cancelled());
     let server = host(&db, &inventory, key, providers.clone()).await;
@@ -623,9 +648,4 @@ async fn standalone_provider_enrollment_and_required_pages_share_one_session() {
             .status(),
         303
     );
-    sqlx::query("alter table sign_in_policy rename to unavailable")
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    assert_eq!(page().send().await.unwrap().status(), 500);
 }

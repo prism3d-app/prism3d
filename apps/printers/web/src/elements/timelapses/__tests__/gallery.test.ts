@@ -198,7 +198,7 @@ test("a signed-out or downgraded session never requests or retains the admin lib
   view.runtime.setSession(admin);
   await view.click("View print");
   const video = view.screen.getByLabelText<HTMLVideoElement>(vase.name);
-  view.runtime.setSession({ epoch: 2, access: { role: "member", profile: "fixture", version: 1, printer_ids: null } });
+  view.runtime.setSession({ epoch: 2, access: { role: "user", profile: "fixture", version: 1, printer_ids: null } });
   expect((await view.screen.findByRole("alert")).getAttribute("data-error")).toBe("forbidden");
   expect(view.screen.queryByLabelText(vase.name)).toBeNull();
   expect(video.hasAttribute("src")).toBe(false);
