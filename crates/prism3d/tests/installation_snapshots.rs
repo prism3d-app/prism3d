@@ -160,7 +160,7 @@ async fn check_images(client: &Client, manifest: &Manifest, machines: Engine, pi
         (Module::Storage, 2, 17, other_group),
         (Module::Observations, 3, 8, other_group),
         (Module::Production, 4, 1, machine_group),
-        (Module::Filament, 5, 4, other_group),
+        (Module::Filament, 5, 5, other_group),
         (
             Module::Machines,
             printers,

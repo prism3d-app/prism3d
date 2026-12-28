@@ -27,6 +27,25 @@ fn changed(notices: &[&str]) -> Changed {
     changed
 }
 
+#[tokio::test]
+async fn release_wakeups_coalesce_place_changes_and_resets_without_inventory_payloads() {
+    let changes = Changes::default();
+    let mut hints = changes.completion_wakeups();
+    changes.send(Message::Changed(changed(&["spools:DRY"])));
+    assert!(!hints.has_changed().unwrap());
+    for code in ["places:DRY", "places:WET"] {
+        changes.send(Message::Changed(changed(&[code])));
+    }
+    assert!(hints.has_changed().unwrap());
+    hints.borrow_and_update();
+    assert!(!hints.has_changed().unwrap());
+    changes.send(Message::Reset);
+    assert!(hints.has_changed().unwrap());
+    hints.borrow_and_update();
+    drop(changes);
+    assert!(hints.changed().await.is_err());
+}
+
 #[test]
 fn notices_of_a_kind_are_gathered_into_one_list_of_ids() {
     let gathered = changed(&["spools:K7Q2M", "places:a", "spools:B3XR9", "spools:K7Q2M"]);
@@ -305,7 +324,9 @@ async fn a_lagged_sqlite_stream_resets_then_reads_the_latest_notice_until_the_re
     let pool = sqlite_pool().await;
     let changes = Changes {
         sender: broadcast::channel(1).0,
+        ..Changes::default()
     };
+    let mut hints = changes.completion_wakeups();
     let mut current = changes.subscribe();
     let mut lagged = std::pin::pin!(messages(
         changes.subscribe(),
@@ -326,9 +347,12 @@ async fn a_lagged_sqlite_stream_resets_then_reads_the_latest_notice_until_the_re
 
     let first = lagged.next().await;
     assert!(matches!(first, Some(Message::Reset)), "{first:?}");
+    assert!(hints.has_changed().unwrap());
+    hints.borrow_and_update();
     assert_shelf_notice(lagged.next().await, "AAB");
     relay.abort();
     assert!(relay.await.expect_err("relay cancelled").is_cancelled());
+    assert!(hints.changed().await.is_err());
     assert!(matches!(
         futures_util::poll!(lagged.next()),
         std::task::Poll::Ready(None)

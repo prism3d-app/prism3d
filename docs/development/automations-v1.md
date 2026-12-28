@@ -181,11 +181,13 @@ disconnected hint source does not prevent recovery. Stop and supervise a
 failed store, not a replacement database.
 
 - [Machines](module-contracts.md#machines-terminal-jobs-v1) supplies scoped,
-  terminal job outcomes; Filament supplies recorded
+  terminal job outcomes; [Filament](filament-owner-v1.md#recorded-dryer-completions) supplies recorded
   completed sessions. They supply contiguous commit order and one exact
   stream identity and generation, with revision one for the original fact.
   A later revision records a correction, not a new notification. Neither
   Projects' print grant nor a Filament inventory read authorizes this feed.
+  The [drying test](../../crates/prism3d/tests/automation_drying.rs) runs
+  the real Filament, Host and rule owners with fake delivery.
 - A reading rule selects a domain resource, immutable binding revision and
   compatible metric. Require `EveryReading` eligibility from capture v1 and
   a new owner-issued `Recovery` grant for each
@@ -291,9 +293,8 @@ use fixture grants, feeds and delivery receipts. The
 [release test](../../crates/prism3d/tests/workshop_permissions/automations.rs)
 connects the real local Host and rule owner with fake jobs and delivery.
 The [job test](../../crates/prism3d/tests/automation_jobs.rs) uses the
-Machines feed and fake delivery. Still needed: the scoped
-[Filament](https://github.com/prism3d-app/prism3d/issues/1274) feed
-and [runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
+Machines feed and fake delivery. Still needed:
+[runtime composition](https://github.com/prism3d-app/prism3d/issues/1276).
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
 delivery and the corresponding receipt adapter. The editor, deletion flow and any draft
 simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).

@@ -42,6 +42,55 @@ Commit detector state, review/output participation and the validated input curso
 
 **Source evidence.** [AMS interval writer](../../apps/printers/service/src/printers/drying.rs) and [Filament AMS entry projection](../../apps/filament/service/src/ams_drying.rs); [trigger and visit schema](../../apps/filament/service/migrations/postgres/0001_filament.sql), [automatic worker](../../apps/filament/service/src/automatic/worker.rs), [assisted reconciliation](../../apps/filament/service/src/automatic/assisted.rs), and [history projection](../../apps/filament/service/src/automatic/history.rs). A scoped result read is not a subscription.
 
+## Recorded dryer completions
+
+[`completions_v1`](../../crates/contracts/src/filament/completions_v1.rs) is a
+separate read port for Automations. Its source is the Filament inventory
+history scoped to one dryer UUID, rule ID and rule revision. Use
+`completions_v1::bind()` once per release registration. Give the verifier
+to [`Feed::new`](../../apps/filament/service/src/completions.rs) and the
+grant and owner port to [`Drying::new`](../../apps/automations/service/src/drying.rs).
+Neither grant replaces [Host authorization](automations-v1.md#background-authorization).
+
+Keep `Drying::admin`'s result private to the current `Admin` object under
+the interactive Host hold. Workshop Admins may see historical dryer
+references and disable rules even after removal. Enable and preview require
+the live dryer. `Drying::execution` selects only the enabled rule from
+the verified `RunHold`. Never cache a request, input or reader. Keep both
+the Host and place holds through commit, disclosure or dispatch. The release
+checks the destination separately. Run one Filament process; a concurrent
+discard or removal conflicts with an active read hold for that dryer.
+No inventory transaction spans delivery.
+
+The session's recorded end is authoritative, including an unassigned
+session. Active sessions and interruptions without an end produce no event.
+A review supplying the first end is a completion. Visits, manual spool
+entries and AMS intervals are not dryer sessions. Neither measurements,
+temperature targets nor elapsed time can complete one here.
+
+- Session transactions serialize on a per-place tail. The journal keeps the
+  original session ID, ordinal revision, end time and position. Edits append
+  corrections, even after pruning or when the original predates migration 5.
+  Spool participation changes do not create new completions.
+- Every enable starts at the current committed tail. Subscribe to the
+  mounted `Changes::completion_wakeups()` first. This release-only watch
+  coalesces place invalidations and resets, carries no evidence or authority
+  and needs no forwarding task inside Filament. On disconnection stop
+  polling that receiver; startup and periodic reads still catch up.
+- Agree a [`RecoveryWindow`](../../crates/contracts/src/recovery_v1.rs) per
+  dryer. `Feed::maintain_history` timestamps up to 1,024 committed positions
+  from the front and prunes only a contiguous prefix past both limits.
+  Until the release schedules maintenance, the journal is retained.
+- A transient failure is `Unavailable`; retry at the saved checkpoint.
+  A prefix below the floor is `Expired`. A wrong source, generation or
+  ahead checkpoint is `Divergent`. An unsupported record, missing position
+  or discarded session is a gap, not a notification or an empty suffix.
+  Automations stops that rule as `Gap`; inspect the lost range before
+  explicitly enabling a new revision at the verified tail. Before serving a
+  divergent restore, stop readers and writers and use the existing
+  `inventory::fence_divergent_restore` under external custody. Never infer
+  lineage from the restored store itself.
+
 ## Channel disposition and proof boundary
 
 `printer_positions`, `job_usage` and `ams_drying` become bounded post-commit wake-ups plus Machines owner reads. `printer_moves` and `print_usage` have no non-test inter-owner subscriber in the [boundary inventory](module-boundary-inventory.md#postgres-notifications): drop their raw payloads, not the resulting Filament records. Filament refreshes from authoritative input and queues its own private browser invalidations instead of using the `filament_changes` channel. The [Printers Lit slot inventory](../../apps/printers/web/src/elements/filament/slot-inventory.ts) watches the Filament browser stream, but is not a Machines service subscriber. Browser composition remains screen-private and doesn't make slot assignment a public HTTP API.

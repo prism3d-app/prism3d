@@ -185,7 +185,9 @@ async fn assert_owner_schema(pool: &Pool, owners: [bool; 4]) {
             versions,
             if machines {
                 (1..=i64::try_from(machines::SCHEMA_VERSION).unwrap()).collect()
-            } else if host || filament {
+            } else if filament {
+                vec![1, 2, 3, 4, 5]
+            } else if host {
                 vec![1, 2, 3, 4]
             } else {
                 vec![1]

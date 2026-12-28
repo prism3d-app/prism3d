@@ -8,7 +8,7 @@ use prism3d_contracts::snapshots_v1::{History, OwnerAction, SchemaVersion, Snaps
 use prism3d_snapshots::Config;
 use serde_json::Value;
 
-use super::{Workshop, id, ingest};
+use super::{Workshop, id, ingest, inventory};
 
 #[tokio::test]
 async fn the_filament_image_preserves_exact_detector_edges_without_replay() {
@@ -25,6 +25,9 @@ async fn the_filament_image_preserves_exact_detector_edges_without_replay() {
                 .unwrap(),
         );
     }
+    let journal = completions(&owners.inventory).await;
+    assert_eq!(journal.len(), 1);
+    assert_eq!(journal[0].session_id, uuid::Uuid::from(sessions[0]));
     let bytes = image(&owners.inventory).await;
     owners.close_inventory().await;
     let directory = tempfile::tempdir().unwrap();
@@ -42,12 +45,37 @@ async fn the_filament_image_preserves_exact_detector_edges_without_replay() {
         }
     };
     copy.migrate().await.unwrap();
+    assert_eq!(completions(&copy).await, journal);
     for run in expected {
         assert_eq!(
             DryingCapture::resolve(&copy, run.session()).await.unwrap(),
             Some(run)
         );
     }
+}
+
+#[derive(Debug, PartialEq, sqlx::FromRow)]
+struct Recorded {
+    session_id: uuid::Uuid,
+    position: i64,
+    revision: i64,
+    tail: i64,
+    floor: i64,
+    source: uuid::Uuid,
+    generation: uuid::Uuid,
+}
+
+async fn completions(db: &Database) -> Vec<Recorded> {
+    inventory!(
+        db,
+        sqlx::query_as(
+            "select c.session_id,c.position,c.revision,s.tail,s.floor,h.source,h.generation
+             from dryer_completions c join dryer_completion_streams s using (place_id)
+             join dryer_completion_versions v using (session_id,revision)
+             cross join filament_inventory_history h order by c.position"
+        ),
+        fetch_all
+    )
 }
 
 async fn image(db: &Database) -> Vec<u8> {
@@ -69,7 +97,7 @@ async fn image(db: &Database) -> Vec<u8> {
     };
     let capture = owner.grant(key, OwnerAction::Capture);
     let image = owner.port.capture(&capture, key).await.unwrap().image;
-    assert_eq!(image.image.schema_version, SchemaVersion(4));
+    assert_eq!(image.image.schema_version, SchemaVersion(5));
     let open = owner.grant(key, OwnerAction::Open(image));
     let mut reader = owner.port.open_image(&open, key, image).await.unwrap();
     let mut data = Vec::new();
@@ -91,6 +119,16 @@ async fn image(db: &Database) -> Vec<u8> {
 
 async fn restore(pool: &sqlx::PgPool, bytes: &[u8]) {
     filament_service::migrate(pool).await.unwrap();
+    // Import the captured stream, not new positions in arbitrary export order.
+    let mut tx = pool.begin().await.unwrap();
+    sqlx::raw_sql(
+        "alter table places disable trigger create_dryer_stream;
+         alter table dryer_sessions disable trigger record_dryer_completion;
+         delete from filament_inventory_history;",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let rows: Vec<(String, Value)> = std::str::from_utf8(bytes)
         .unwrap()
         .lines()
@@ -111,7 +149,7 @@ async fn restore(pool: &sqlx::PgPool, bytes: &[u8]) {
                 ", $1::json) on conflict do nothing"
             ))
             .bind(serde_json::to_string(&selected).unwrap())
-            .execute(pool)
+            .execute(&mut *tx)
             .await
             .unwrap();
         }};
@@ -119,4 +157,17 @@ async fn restore(pool: &sqlx::PgPool, bytes: &[u8]) {
     restore!("places");
     restore!("place_channels");
     restore!("dryer_sessions");
+    restore!("filament_inventory_history");
+    restore!("dryer_completion_streams");
+    restore!("dryer_completion_versions");
+    restore!("dryer_completions");
+    sqlx::raw_sql(
+        "set constraints all immediate;
+         alter table dryer_sessions enable trigger record_dryer_completion;
+         alter table places enable trigger create_dryer_stream;",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }

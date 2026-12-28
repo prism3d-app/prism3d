@@ -1,5 +1,6 @@
 //! One owner for shared automation rules, timers and decisions.
 
+pub mod drying;
 mod evaluate;
 mod input;
 pub mod jobs;

@@ -121,6 +121,7 @@ pub(super) async fn apply(
             "This session is still running or has changed. Reload the dryer.".into(),
         ));
     }
+    let _guard;
     if let Some(mut edit) = edit {
         edit.validate()?;
         let spans = edit.spans(&mut tx).await?;
@@ -141,6 +142,7 @@ pub(super) async fn apply(
         )?;
         history::replace(&mut tx, id, place, &spans).await?;
     } else {
+        _guard = crate::completions::removing(place)?;
         query_tx!(
             &mut tx,
             Query::delete()

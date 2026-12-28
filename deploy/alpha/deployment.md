@@ -391,6 +391,13 @@ build, first restore a verified, matching pre-upgrade backup of the stopped
 installation, including its keys and files. Restoring that point discards
 later writes, including any accepted after the newer build began serving.
 
+**Filament rollback boundary:** On SQLite and PostgreSQL, opening inventory
+can install migration 5 (dryer completions) even if startup later fails or
+no rules are installed. A build with only migrations 1–4 refuses that store.
+Keep the migrated store and recover forward, or restore a verified matching
+backup of the complete stopped installation, keys and files before using the
+older release. Restoring loses later changes. Never edit migration history.
+
 **Storage rollback boundary:** Starting this release applies catalog migrations
 15 and 16 (quotas, warnings and the suggested destination), even before anyone
 opens Settings. A binary that only knows migrations 1–14 cannot reopen that
