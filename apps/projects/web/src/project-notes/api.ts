@@ -37,6 +37,7 @@ export function notesResource(project: string, visit: string): Resource<readonly
     key: ["project-notes", project, visit],
     oneVisit: true,
     staleTime: 0,
+    reportRefreshing: true,
     // Projects has no change stream; recheck visibility while the notes are on screen.
     pollWhileDisconnected: NOTE_RECHECK_MS,
     async read(context) {

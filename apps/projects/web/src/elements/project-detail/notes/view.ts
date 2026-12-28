@@ -29,7 +29,8 @@ const button = "projects-project-detail-chip projects-project-detail-note-button
 const action = "projects-project-detail-action projects-project-detail-note-button";
 
 export function notesView(view: View) {
-  return html`<section class="projects-project-detail-notes" aria-labelledby=${view.heading} @keydown=${view.escape}>
+  return html`<section class="projects-project-detail-notes" aria-labelledby=${view.heading}
+    data-state=${notesState(view)} @keydown=${view.escape}>
     <h2 class="projects-project-detail-title" id=${view.heading} tabindex="-1">Notes</h2>
     <div class="card projects-project-detail-notes-card">
       ${view.title ? html`<p class="projects-project-detail-meta">${view.title}</p>` : nothing}
@@ -37,13 +38,19 @@ export function notesView(view: View) {
       <div class="projects-project-detail-notes-actions">
         ${
           view.value?.status === "ready" && view.draft === undefined && !view.blocked
-            ? html`<button id=${view.add} class=${button} type="button" ?disabled=${!view.writable} @click=${view.start}>Add note</button>`
+            ? html`<button id=${view.add} class=${button} type="button" aria-disabled=${!view.writable} @click=${view.start}>Add note</button>`
             : nothing
         }
         <button class=${button} type="button" @click=${view.close}>Project</button>
       </div>
     </div>
   </section>`;
+}
+
+function notesState({ value, blocked }: View) {
+  if (blocked) return "denied";
+  if (value?.status === "ready") return value.data.length ? "ready" : "empty";
+  return value?.status === "loading" || !value ? "loading" : "failed";
 }
 
 function contents(view: View) {
@@ -73,7 +80,7 @@ function contents(view: View) {
 function row(note: ProjectNote, view: View) {
   const personal = note.visibility === "personal";
   const text = `${view.heading}-${note.id}`;
-  return html`<li class="projects-project-detail-note">
+  return html`<li class="projects-project-detail-note" data-visibility=${note.visibility}>
     <strong>${personal ? "Only me" : "Workspace"}</strong>
     <p class="projects-project-detail-note-text" id=${text}>${note.text}</p>
     ${
@@ -120,6 +127,5 @@ function feedback(view: View) {
 }
 
 export function savedMessage(change: NoteChange) {
-  if (change.kind === "add") return "Note saved. Only you can see it.";
-  return change.visibility === "workspace" ? "Note shared with the workspace." : "Note is personal again.";
+  return change.kind === "add" ? "Note saved." : "Visibility change saved.";
 }

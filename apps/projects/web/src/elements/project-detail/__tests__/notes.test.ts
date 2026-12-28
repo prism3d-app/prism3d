@@ -26,13 +26,20 @@ const unshare = "Make this note personal";
 async function open(api: ReturnType<typeof fixture>) {
   const button = await api.ui.findByRole("button", { name: "Notes" });
   fireEvent.click(button);
-  return within(await api.ui.findByRole("region", { name: "Notes" }));
+  const panel = await api.ui.findByRole("region", { name: "Notes" });
+  return { ...within(panel), panel };
 }
 
 function row(view: ReturnType<typeof within>, text: string) {
-  const card = view.getByText(text, { exact: true }).closest("li");
+  const items: HTMLElement[] = view.getAllByRole("listitem");
+  const card = items.find((item) => within(item).queryByText(text, { exact: true }));
   if (!card) throw new Error("Missing note row");
-  return within(card);
+  return { ...within(card), card };
+}
+
+async function empty(view: Awaited<ReturnType<typeof open>>) {
+  await waitFor(() => expect(view.panel.getAttribute("data-state")).toBe("empty"));
+  expect(view.queryAllByRole("listitem")).toHaveLength(0);
 }
 
 test("the Notes view reads on entry and returns focus without keeping a cached note", async () => {
@@ -53,9 +60,9 @@ test("the Notes view reads on entry and returns focus without keeping a cached n
   api.route(`GET ${path}`, () => response.promise);
   const again = await open(api);
   expect(again.queryByText(first.text)).toBeNull();
-  expect(again.getByRole("status").textContent).toBe("Loading notes…");
+  expect(again.panel.getAttribute("data-state")).toBe("loading");
   response.resolve({ body: { notes: [] } });
-  await again.findByText("No notes yet.");
+  await empty(again);
   expect(api.sent("GET", path)).toHaveLength(2);
 });
 
@@ -72,12 +79,12 @@ test("the visibility button confirms only the selected author's note and keeps f
   fireEvent.click(button);
   await waitFor(() => expect(button.getAttribute("aria-disabled")).toBe("true"));
   fireEvent.click(button);
-  expect(selected.queryByText("Workspace")).toBeNull();
+  expect(selected.card.getAttribute("data-visibility")).toBe("personal");
   api.route(`GET ${path}`, { body: { notes: [first, workspace] } });
   confirmed.resolve({ body: workspace });
   const personal = await selected.findByRole("button", { name: unshare });
   expect(document.activeElement === personal).toBe(true);
-  expect(row(view, first.text).getByText("Only me").textContent).toBe("Only me");
+  expect(row(view, first.text).card.getAttribute("data-visibility")).toBe("personal");
   expect(api.sent("PATCH", target).map(({ body }) => body)).toEqual([{ visibility: "workspace" }]);
   api.route(`PATCH ${target}`, () => {
     api.route(`GET ${path}`, { body: { notes: [first, second] } });
@@ -86,10 +93,32 @@ test("the visibility button confirms only the selected author's note and keeps f
   await waitFor(() => expect(personal.getAttribute("aria-disabled")).toBe("false"));
   fireEvent.click(personal);
   await selected.findByRole("button", { name: share });
-  expect(selected.queryByText("Workspace")).toBeNull();
+  expect(selected.card.getAttribute("data-visibility")).toBe("personal");
 });
 
-test("a note shared by somebody else is read-only and an inaccessible list draws no stale content", async () => {
+test("a delayed make-personal receipt does not replace the workspace visibility from a newer change", async () => {
+  const api = fixture({ routes: { [`GET ${path}`]: { body: { notes: [workspace] } } } });
+  const view = await open(api);
+  await view.findByText(second.text);
+  const selected = row(view, second.text);
+  const latest = Promise.withResolvers<{ body: { notes: ProjectNote[] } }>();
+  api.route(`PATCH ${path}/${second.id}`, () => {
+    // The make-personal write committed, but another tab shared it again before its reply.
+    api.route(`GET ${path}`, () => latest.promise);
+    return { body: second };
+  });
+  fireEvent.click(selected.getByRole("button", { name: unshare }));
+  await waitFor(() => expect(api.sent("GET", path)).toHaveLength(2));
+  expect(selected.card.getAttribute("data-visibility")).toBe("workspace");
+  expect(selected.getByRole("button", { name: unshare }).getAttribute("aria-disabled")).toBe("true");
+  latest.resolve({ body: { notes: [workspace] } });
+  await waitFor(() =>
+    expect(selected.getByRole("button", { name: unshare }).getAttribute("aria-disabled")).toBe("false"),
+  );
+  expect(selected.card.getAttribute("data-visibility")).toBe("workspace");
+});
+
+test("a failed read can recover and a note shared by somebody else is read-only", async () => {
   const api = fixture({ routes: { [`GET ${path}`]: { status: 503 } } });
   const view = await open(api);
   await view.findByRole("alert");
@@ -97,7 +126,7 @@ test("a note shared by somebody else is read-only and an inaccessible list draws
   api.route(`GET ${path}`, { body: { notes: [{ ...workspace, is_author: false }] } });
   fireEvent.click(view.getByRole("button", { name: "Try again" }));
   await view.findByText(second.text);
-  expect(row(view, second.text).getByText("Workspace").textContent).toBe("Workspace");
+  expect(row(view, second.text).card.getAttribute("data-visibility")).toBe("workspace");
   expect(row(view, second.text).queryByRole("button")).toBeNull();
 });
 
@@ -122,7 +151,7 @@ test("new notes start personal and the composer preserves text only until cancel
   });
   fireEvent.submit(view.getByRole("form", { name: "Add note" }));
   await view.findByText(first.text);
-  expect(row(view, first.text).getByText("Only me").textContent).toBe("Only me");
+  expect(row(view, first.text).card.getAttribute("data-visibility")).toBe("personal");
   await waitFor(() => expect(view.queryByLabelText("Note") === null).toBe(true));
   expect(api.sent("POST", path).map(({ body }) => body)).toEqual([{ text: first.text }]);
 });
@@ -167,7 +196,7 @@ test("a denied refresh discards notes and draft and a new visit must read again"
   fireEvent.click(view.getByRole("button", { name: "Project" }));
   api.route(`GET ${path}`, { body: { notes: [] } });
   const again = await open(api);
-  await again.findByText("No notes yet.");
+  await empty(again);
   expect(again.queryByText(second.text)).toBeNull();
   expect(again.queryByLabelText("Note")).toBeNull();
 });
@@ -200,7 +229,7 @@ test("profile changes and sign-out clear drafts and a late write cannot reopen t
   await api.ui.findByRole("button", { name: "Notes" });
   expect(api.ui.queryByText(first.text)).toBeNull();
   const current = await open(api);
-  await current.findByText("No notes yet.");
+  await empty(current);
   expect(current.queryByText(second.text)).toBeNull();
   expect(current.queryByLabelText("Note")).toBeNull();
   fireEvent.click(current.getByRole("button", { name: "Add note" }));

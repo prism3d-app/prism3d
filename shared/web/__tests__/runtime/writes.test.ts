@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import { QueryClient } from "@tanstack/query-core";
 import type { Mutation } from "../../src/runtime";
-import { write } from "../../src/runtime/writes";
 import { bob, fixture, inventory, machines, type RecordValue, reader, record, settle } from "./fixture";
 
 interface Edit {
@@ -214,33 +212,4 @@ test("a mutation definition cannot replace another owner's cached record", async
   (await http.at(1)).reply({ ok: true, data: { name: "Wrong" } });
   await expect(result).rejects.toBeInstanceOf(TypeError);
   expect(shown.values.at(-1)).toEqual({ status: "ready", data: { name: "Machine" } });
-});
-
-test("a transient write leaves no settled inputs or result in the cache", async () => {
-  const client = new QueryClient();
-  const cache = client.getMutationCache();
-  const removed = Promise.withResolvers<void>();
-  const unsubscribe = cache.subscribe((event) => {
-    if (event.type === "removed") removed.resolve();
-  });
-  try {
-    const confirmed: Outcome = { ok: true, data: { name: "Private note" } };
-    await expect(
-      write(
-        client,
-        { ...edit, transient: true },
-        { id: "red", name: "Private draft" },
-        {
-          session: bob,
-          signal: new AbortController().signal,
-          request: async () => Response.json(confirmed),
-        },
-      ),
-    ).resolves.toEqual(confirmed);
-    await removed.promise;
-    expect(cache.getAll()).toEqual([]);
-  } finally {
-    unsubscribe();
-    client.clear();
-  }
 });

@@ -57,11 +57,12 @@ test("an open visit reads its own notes and other authors' shared notes without 
     key: ["project-notes", project, "visit-one"],
     oneVisit: true,
     staleTime: 0,
+    reportRefreshing: true,
     pollWhileDisconnected: 5_000,
   });
-  expect(await read(api.runtime)).toEqual({ status: "ready", data: [note, colleague] });
+  expect(await read(api.runtime)).toEqual({ status: "ready", data: [note, colleague], refreshing: false });
   api.route(`GET ${notesPath}`, { body: { notes: [] } });
-  expect(await read(api.runtime, "visit-two")).toEqual({ status: "ready", data: [] });
+  expect(await read(api.runtime, "visit-two")).toEqual({ status: "ready", data: [], refreshing: false });
 });
 
 test("a refused notes read reports the HTTP status and a later read can recover", async () => {
@@ -70,7 +71,7 @@ test("a refused notes read reports the HTTP status and a later read can recover"
   expect(result).toMatchObject({ status: "failed", data: undefined, error: { status: 403 } });
   if (result.status === "failed") expect(result.error).toBeInstanceOf(LibraryReadError);
   api.route(`GET ${notesPath}`, { body: { notes: [note] } });
-  expect(await read(api.runtime)).toEqual({ status: "ready", data: [note] });
+  expect(await read(api.runtime)).toEqual({ status: "ready", data: [note], refreshing: false });
 });
 
 test.each([

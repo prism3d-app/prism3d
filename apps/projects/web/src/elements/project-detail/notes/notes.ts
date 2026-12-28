@@ -1,4 +1,4 @@
-import { type BrowserRuntime, type Resource, ResourceController, type WriteEffects } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, type Resource, ResourceController } from "@prism3d/shared/runtime";
 import type { LitElement } from "lit";
 import { html } from "lit";
 import { type NoteChange, notesResource, type ProjectNote, validNoteText, writeNote } from "../../../project-notes/api";
@@ -116,7 +116,9 @@ export class ProjectNotes {
 
   private writableNotes() {
     const value = this.read.value;
-    return value?.status === "ready" && (this.write === "idle" || this.write === "refused") ? value.data : undefined;
+    return value?.status === "ready" && !value.refreshing && (this.write === "idle" || this.write === "refused")
+      ? value.data
+      : undefined;
   }
 
   private beginWrite(change: NoteChange) {
@@ -139,7 +141,10 @@ export class ProjectNotes {
           transient: true,
           record: () => ["project-notes", page.project],
           write: (action, context) => writeNote(page.project, action, context, page.abort.signal),
-          effects: (note, action, cache) => this.confirm(page, note, action, cache),
+          effects: (_receipt, _action, cache) => {
+            // A receipt acknowledges this write, not the latest visibility in another view.
+            if (this.current(page)) cache.invalidate(page.resource.key);
+          },
         },
         change,
       );
@@ -157,13 +162,6 @@ export class ProjectNotes {
       this.draft = undefined;
       this.updateFocus(this.add);
     } else this.host.requestUpdate();
-  }
-
-  private confirm(page: Open, note: ProjectNote, action: NoteChange, cache: WriteEffects) {
-    if (!this.current(page)) return;
-    const current = this.read.value;
-    if (current?.status === "ready") cache.replace(page.resource, confirmedNotes(current.data, action, note));
-    else cache.invalidate(page.resource.key);
   }
 
   private writeFailed(error: unknown) {
@@ -239,9 +237,4 @@ export class ProjectNotes {
 function canApply(notes: readonly ProjectNote[], change: NoteChange) {
   if (change.kind === "add") return validNoteText(change.text);
   return notes.some((note) => note.id === change.id && note.is_author && note.visibility !== change.visibility);
-}
-
-function confirmedNotes(notes: readonly ProjectNote[], change: NoteChange, saved: ProjectNote) {
-  if (change.kind === "add" && !notes.some(({ id }) => id === saved.id)) return [...notes, saved];
-  return notes.map((note) => (note.id === saved.id ? saved : note));
 }

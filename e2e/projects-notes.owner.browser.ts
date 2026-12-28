@@ -107,7 +107,7 @@ function notesHeading(page: Page) {
 }
 
 function noteRows(page: Page) {
-  return page.getByRole("main").getByRole("listitem");
+  return page.getByRole("region", { name: "Notes", exact: true }).getByRole("listitem");
 }
 
 function noteRow(page: Page, text: string) {
@@ -128,6 +128,7 @@ async function expectEmptyNotesOnOpen(page: Page, path: string, notes: string) {
   ]);
   expect(loaded.status()).toBe(200);
   expect(await loaded.json()).toEqual({ notes: [] });
+  await expect(page.getByRole("region", { name: "Notes", exact: true })).toHaveAttribute("data-state", "empty");
   await expect(noteRows(page)).toHaveCount(0);
 }
 
@@ -135,7 +136,7 @@ async function addNote(page: Page, text: string) {
   await page.getByRole("button", { name: "Add note", exact: true }).click();
   await page.getByLabel("Note", { exact: true }).fill(text);
   await page.getByRole("button", { name: "Save note", exact: true }).click();
-  await expect(noteRow(page, text).getByText("Only me", { exact: true })).toBeVisible();
+  await expect(noteRow(page, text)).toHaveAttribute("data-visibility", "personal");
 }
 
 test("only the selected workspace note appears in a reader's open Notes, never on the project summary", async ({
@@ -163,14 +164,14 @@ test("only the selected workspace note appears in a reader's open Notes, never o
   await expectEmptyNotesOnOpen(reader, path, notes);
   const selected = noteRow(author, sharedText);
   await selected.getByRole("button", { name: shareNote, exact: true }).click();
-  await expect(selected.getByText("Workspace", { exact: true })).toBeVisible();
-  await expect(noteRow(author, personalText).getByText("Only me", { exact: true })).toBeVisible();
+  await expect(selected).toHaveAttribute("data-visibility", "workspace");
+  await expect(noteRow(author, personalText)).toHaveAttribute("data-visibility", "personal");
 
   // The reader stays in Notes while both visibility changes arrive from the real service.
   await reader.clock.fastForward(notesRefreshMs);
   const workspaceNote = noteRow(reader, sharedText);
   await expect(workspaceNote.getByText(sharedText, { exact: true })).toBeVisible();
-  await expect(workspaceNote.getByText("Workspace", { exact: true })).toBeVisible();
+  await expect(workspaceNote).toHaveAttribute("data-visibility", "workspace");
   await expect(noteRows(reader)).toHaveCount(1);
   await expect(reader.getByText(personalText, { exact: true })).toHaveCount(0);
   for (const action of [shareNote, unshareNote]) {
@@ -183,7 +184,7 @@ test("only the selected workspace note appears in a reader's open Notes, never o
   await expect(author.getByText(sharedText, { exact: true })).toHaveCount(0);
   await openNotes(author, path);
   await selected.getByRole("button", { name: unshareNote, exact: true }).click();
-  await expect(selected.getByText("Only me", { exact: true })).toBeVisible();
+  await expect(selected).toHaveAttribute("data-visibility", "personal");
 
   await reader.clock.fastForward(notesRefreshMs);
   await expect(noteRows(reader)).toHaveCount(0);
