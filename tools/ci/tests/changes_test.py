@@ -194,7 +194,7 @@ class Changes(unittest.TestCase):
             for owner in ("observations", "apps/automations"):
                 with self.subTest(owner=owner, path=path):
                     result = self.plan(f"{owner}/service/{path}")
-                    linked = owner == "observations" and path != "tests/history.rs"
+                    linked = path != "tests/history.rs"
                     self.assertEqual(result.checks, checks)
                     self.assertEqual(result.rust_lanes, {"shared", "prism3d"} if linked else {"shared"})
                     self.assertEqual(result.composed, ENGINES if linked else ())
