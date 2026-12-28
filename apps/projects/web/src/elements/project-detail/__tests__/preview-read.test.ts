@@ -180,6 +180,14 @@ test.each([
   expect(await read(new Response(data, { headers }), name)).toEqual(new Float32Array(triangle));
 });
 
+test("STL preview joins solids and leaves collapsed facets out of the triangle count", async () => {
+  const flat = solid.replace("2e+1", "0");
+  const bytes = `${flat}\n${solid.replace("normal 0", "normal nan")}\n${solid}`;
+  expect(await read(new Response(bytes, { headers }), "clip.stl")).toEqual(
+    new Float32Array([...triangle, ...triangle]),
+  );
+});
+
 test("refuses incomplete geometry, non-finite numbers, invalid references and flat triangles", async () => {
   const invalid = binaryStl();
   new DataView(invalid.buffer).setFloat32(108, Number.NaN, true);

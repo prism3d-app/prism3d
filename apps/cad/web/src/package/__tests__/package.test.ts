@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { Archive } from "@prism3d/shared/archive";
 import { plate, types } from "../../design/__tests__/fixtures";
 import { apply } from "../../design/apply";
 import { randomId } from "../../design/design";
 import { writeDesign } from "../../design/document";
 import { StepTypes } from "../../design/step-types";
-import { Archive } from "../archive";
 import { digestOf } from "../digest";
 import { PACKAGE_LIMITS, readPackage, writePackage } from "../package";
 import { pathOfMesh, writeResult } from "../result";
