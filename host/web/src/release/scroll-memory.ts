@@ -1,4 +1,5 @@
 const personScrolls = ["wheel", "touchstart", "pointerdown", "keydown"] as const;
+const addressKey = ({ pathname, search, hash }: URL | Location) => pathname + search + hash;
 
 /** Where each address was scrolled to. A section that comes back is built again, so the browser cannot restore it. */
 export class ScrollMemory {
@@ -9,14 +10,25 @@ export class ScrollMemory {
     private readonly view: Window,
     private readonly content: HTMLElement,
     signal: AbortSignal,
+    private readonly admitted: () => boolean,
   ) {
-    view.addEventListener("scroll", this.#record, { passive: true, signal });
+    view.addEventListener("scroll", this.remember, { passive: true, signal });
     signal.addEventListener("abort", () => this.#restoring?.abort());
   }
 
   /** Read it before the content changes: a shorter page scrolls by itself. */
-  at({ pathname, search }: URL | Location) {
-    return this.#positions.get(pathname + search) ?? 0;
+  at(address: URL | Location) {
+    return this.#positions.get(addressKey(address)) ?? 0;
+  }
+
+  /** A link can be followed before the scroll event for the outgoing page has been delivered. */
+  remember = () => {
+    if (this.admitted()) this.#positions.set(addressKey(this.view.location), this.view.scrollY);
+  };
+
+  forget() {
+    this.#positions.clear();
+    this.#restoring?.abort();
   }
 
   /** Wait until the content is long enough. The person's own scrolling comes first. */
@@ -38,9 +50,4 @@ export class ScrollMemory {
     signal.addEventListener("abort", () => sized.disconnect());
     sized.observe(this.content);
   }
-
-  #record = () => {
-    const { pathname, search } = this.view.location;
-    this.#positions.set(pathname + search, this.view.scrollY);
-  };
 }

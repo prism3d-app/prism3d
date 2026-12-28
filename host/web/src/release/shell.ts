@@ -1,5 +1,6 @@
 import { followedLink } from "../../../../shared/web/src/links";
 import type { Access, BrowserRuntime } from "../../../../shared/web/src/runtime";
+import { accessEnding } from "../../../../shared/web/src/unsaved";
 import { appPath, isIngress } from "../app-path";
 import { Prism3dFrame, type Product } from "../frame/frame";
 import { type FailureStatus, trackAccess } from "../release-access";
@@ -9,12 +10,10 @@ import { placePublished, releaseRuntime } from "./document";
 import { LastPages, whenMissing } from "./last-pages";
 import { ShellNotice } from "./notice";
 import { showOpenWork } from "./open-work";
-import { configurePage, followsAddress, pageTitle, pausable, takeFocus } from "./page";
+import { configurePage, pageAddress, pageTitle, pausable, staysOnPage, takeFocus } from "./page";
 import { opensHere, type ReleaseRoute, releasePath, releaseRoute, requiresProfile } from "./routes";
 import { ScrollMemory } from "./scroll-memory";
 import { UnsavedChanges, withinPage } from "./unsaved-changes";
-
-const pageAddress = () => location.pathname + location.search;
 
 /** The server admits the document. The shell checks access again, then places the page for its address. */
 export async function openRelease(root: HTMLElement, product: Product) {
@@ -68,11 +67,12 @@ class ReleaseShell {
     this.#notice.status("Checking workshop access…");
     root.replaceChildren(this.#frame);
     const { signal } = this.#listeners;
-    this.#last = new LastPages(this.#manifest, signal);
-    this.#scroll = new ScrollMemory(window, this.#main, signal);
+    this.#last = new LastPages(this.#manifest, signal, () => this.#verified);
+    this.#scroll = new ScrollMemory(window, this.#main, signal, () => this.#verified);
     this.#unsaved = new UnsavedChanges(this.#main, root, signal);
     document.addEventListener("click", this.#follow, { signal });
     window.addEventListener("popstate", this.#return, { signal });
+    window.addEventListener(accessEnding, this.#forget, { signal });
   }
 
   get requiresProfile() {
@@ -89,6 +89,7 @@ class ReleaseShell {
       show: (access: Access) => this.#show(access, runtime),
       failed: (status: FailureStatus, retry: () => void) => this.#failed(status, retry, runtime),
       replaced: () => {
+        this.#forget();
         this.#discard();
         this.root.replaceChildren();
       },
@@ -118,13 +119,6 @@ class ReleaseShell {
     void this.#place(route, runtime);
   }
 
-  /** Whether the open page is still the one for the address, or follows the address itself. */
-  #stillOpen(route: ReleaseRoute | undefined) {
-    const opened = this.#opened;
-    if (opened?.route?.tag !== route?.tag) return false;
-    return opened?.address === pageAddress() || followsAddress(route?.tag);
-  }
-
   /** Open the address in this page. Keyboard focus and the scroll position move with it. */
   #move(top: number) {
     const session = this.#session;
@@ -137,12 +131,14 @@ class ReleaseShell {
 
   #follow = (event: MouseEvent) => {
     const link = followedLink(event);
-    if (!link) return;
-    const last = this.#last.of(link, this.#current);
+    if (!link || !this.#session) return;
+    const current = releaseRoute(this.#manifest, appPath(), this.#session.access)?.destination;
+    const last = this.#last.of(link, current);
     const url = last ?? new URL(link.href);
     if (!this.#opens(url)) return;
     event.preventDefault();
     this.#last.remember();
+    this.#scroll.remember();
     const top = last ? this.#scroll.at(last) : 0;
     if (url.href !== location.href) history.pushState(null, "", url);
     this.#move(top);
@@ -167,11 +163,8 @@ class ReleaseShell {
     if (!this.#session) return;
     const { access } = this.#session;
     const path = appPath();
-    if (this.#stillOpen(releaseRoute(this.#manifest, path, access))) {
-      if (this.#verified) {
-        this.#last.remember();
-        this.#select();
-      }
+    if (staysOnPage(this.#opened, releaseRoute(this.#manifest, path, access))) {
+      this.#select();
       return;
     }
     // The new address opens once access is verified again.
@@ -185,7 +178,7 @@ class ReleaseShell {
     this.#frame.current = null;
     this.#frame.accessRole = null;
     const ingress = isIngress();
-    if (status !== 503) this.#last.forget();
+    if (status !== 503) this.#forget();
     if (status === 503 && !ingress) this.#suspend(runtime);
     else this.#discard();
     const message = this.root.ownerDocument.createElement("div");
@@ -242,9 +235,16 @@ class ReleaseShell {
 
   #select = () => {
     if (!this.#verified || !this.#session) return;
+    this.#last.remember();
     const path = appPath();
     this.#current = releaseRoute(this.#manifest, path, this.#session.access)?.label ?? "";
     this.#frame.current = this.#current;
     this.#frame.navigationPath = path;
+  };
+
+  #forget = () => {
+    this.#verified = false;
+    this.#last.forget();
+    this.#scroll.forget();
   };
 }
