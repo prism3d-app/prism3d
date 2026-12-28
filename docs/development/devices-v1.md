@@ -106,6 +106,18 @@ one grant and one writer. With no selection the worker still updates live
 slots. Only the trusted release can select series. Selection is not a grant
 to read history, and a switch cannot be selected for publication.
 
+For ordered Filament inputs, register
+[`capture_dryers`](observations-dryer-inputs-v1.md#paired-refresh) on that same
+owner. The snapshot and source checks, paired backlog and shutdown status
+are independent of graph capture. Never derive a pair from `Devices::current`.
+
+Core discovery and switch verification can also interrupt known meters.
+Only a publisher poll takes those prior outages, ahead of its graph samples.
+The adapter retains up to 1,024 unpublished meter outages and the refresh
+reports overflow in `Refresh::outages_lost`. Reconcile any lost coverage.
+An intervening power outage without the original assignment snapshot or a
+buffer overflow signals a paired gap, never a join with the next counter.
+
 `start` consumes the refresh owner and polls immediately, then every 30
 seconds for Core or five seconds for a direct plug. Notify `changed` after
 a configuration commit or reconnect. Hints coalesce, and polls never overlap.

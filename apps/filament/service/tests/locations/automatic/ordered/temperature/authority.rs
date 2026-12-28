@@ -93,7 +93,14 @@ async fn a_foreign_grant_or_retired_source_cannot_publish_even_to_the_same_place
         rig.record(&before, measured(changed)).await,
         Err(SensorBindingError::StaleSource)
     );
-    let watts = rig.read(Capability::Power).await;
+    let watts = rig
+        .peer
+        .provider
+        .hold(rig.target(Capability::Power).endpoint)
+        .await
+        .unwrap()
+        .latest()
+        .unwrap();
     assert_eq!(
         rig.record(&before, watts).await,
         Err(SensorBindingError::Forbidden)

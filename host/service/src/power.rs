@@ -1,6 +1,8 @@
 //! One release-owned refresh loop per configured connection. Discovery,
 //! Machines controls and history publication share the same live adapter.
 
+mod dryer;
+pub(crate) mod projection;
 mod publication;
 
 use std::{
@@ -9,10 +11,11 @@ use std::{
     time::Duration,
 };
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::devices_v1::{
-        Authority, BindingOwner, Capability, DeviceError, DeviceGrant, Devices, Endpoint, Provider,
-        Sample, bind_device_host, bind_devices,
+        Authority, BindingOwner, Capability, DeviceError, DeviceGrant, Devices, Endpoint,
+        Operation, Provider, Sample, bind_device_host, bind_devices,
     },
     observations::measurements_v1::{
         MeasurementWriter, ProducerAccess, ResourceOwner, WriteOutcome, bind_producer,
@@ -20,13 +23,15 @@ use prism3d_contracts::{
 };
 use tokio::{sync::watch, task::JoinHandle};
 
-use self::publication::Destination;
+pub use self::dryer::{DryerError, DryerStatus};
+use self::{dryer::Dryers, publication::Destination};
 use crate::{LocalHomeAssistant, tasmota::Tasmota};
+use prism3d_home_assistant::HomeAssistantDevices;
 
 #[derive(Clone)]
 enum Source {
     HomeAssistant(Arc<LocalHomeAssistant>),
-    Tasmota(Arc<Tasmota>, Arc<dyn Authority>),
+    Independent(Arc<dyn PowerProvider>, Arc<dyn Authority>),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,48 +40,74 @@ pub enum Connection {
     Connected,
 }
 
-struct Batch {
-    status: Result<Connection, DeviceError>,
-    samples: Vec<Sample>,
+/// Evidence from one validated provider request, including explicit outages.
+pub struct Batch {
+    pub status: Result<Connection, DeviceError>,
+    pub captured_at: DateTime<Utc>,
+    /// Earlier outages without this poll's assignment snapshot. Graph only.
+    pub prior_outages: Vec<Sample>,
+    pub outages_lost: bool,
+    pub samples: Vec<Sample>,
+}
+
+/// Trusted release adapter. Poll all consumers together, never reconstruct
+/// a batch by reading live slots after the provider request.
+pub trait PowerProvider: Provider {
+    /// Interval between refreshes without change hints.
+    fn cadence(&self) -> Duration;
+
+    /// Collect at most one input per channel under one source revision.
+    ///
+    /// # Errors
+    /// Refuse unverifiable state. Report probe failures with known outages
+    /// in the batch instead, so they can precede reconnects in history.
+    fn poll_power(&self) -> Operation<'_, Option<Batch>>;
+}
+
+impl PowerProvider for HomeAssistantDevices {
+    fn cadence(&self) -> Duration {
+        // Three missed Core polls expire live state.
+        Duration::from_secs(30)
+    }
+
+    fn poll_power(&self) -> Operation<'_, Option<Batch>> {
+        Box::pin(async move {
+            Ok(self.poll().await?.map(|poll| Batch {
+                status: poll.catalog.map(|_| Connection::Connected),
+                captured_at: poll.captured_at,
+                prior_outages: poll.prior_outages,
+                outages_lost: poll.outages_lost,
+                samples: poll.samples,
+            }))
+        })
+    }
+}
+
+impl PowerProvider for Tasmota {
+    fn cadence(&self) -> Duration {
+        // Two missed plug polls expire live state.
+        Duration::from_secs(5)
+    }
+
+    fn poll_power(&self) -> Operation<'_, Option<Batch>> {
+        Box::pin(async move {
+            let poll = self.poll().await?;
+            Ok(Some(Batch {
+                status: poll.status().map(|()| Connection::Connected),
+                captured_at: poll.captured_at,
+                prior_outages: Vec::new(),
+                outages_lost: false,
+                samples: poll.samples().to_vec(),
+            }))
+        })
+    }
 }
 
 impl Source {
-    fn provider(&self) -> &dyn Provider {
+    fn provider(&self) -> &dyn PowerProvider {
         match self {
             Self::HomeAssistant(host) => host.provider(),
-            Self::Tasmota(plug, _) => plug.as_ref(),
-        }
-    }
-
-    fn cadence(&self) -> Duration {
-        // Three missed Core polls or two missed plug polls expire live state.
-        match self {
-            Self::HomeAssistant(_) => Duration::from_secs(30),
-            Self::Tasmota(..) => Duration::from_secs(5),
-        }
-    }
-
-    async fn poll(&self) -> Result<Batch, DeviceError> {
-        match self {
-            Self::HomeAssistant(host) => {
-                let Some(poll) = host.provider().poll().await? else {
-                    return Ok(Batch {
-                        status: Ok(Connection::Unconfigured),
-                        samples: Vec::new(),
-                    });
-                };
-                Ok(Batch {
-                    status: poll.catalog.map(|_| Connection::Connected),
-                    samples: poll.samples,
-                })
-            }
-            Self::Tasmota(plug, _) => {
-                let poll = plug.poll().await?;
-                Ok(Batch {
-                    status: poll.status().map(|()| Connection::Connected),
-                    samples: poll.samples().to_vec(),
-                })
-            }
+            Self::Independent(provider, _) => provider.as_ref(),
         }
     }
 }
@@ -86,6 +117,8 @@ impl Source {
 pub struct PowerRefresh {
     source: Source,
     selected: HashMap<Endpoint, Destination>,
+    dryers: Option<Dryers>,
+    outages_lost: bool,
 }
 
 impl PowerRefresh {
@@ -97,6 +130,8 @@ impl PowerRefresh {
         let refresh = Self {
             source: Source::HomeAssistant(host.clone()),
             selected: HashMap::new(),
+            dryers: None,
+            outages_lost: false,
         };
         (refresh, host)
     }
@@ -106,11 +141,20 @@ impl PowerRefresh {
     #[must_use]
     pub fn tasmota(plug: Tasmota, authority: Arc<dyn Authority>) -> (Self, Arc<Tasmota>) {
         let plug = Arc::new(plug);
-        let refresh = Self {
-            source: Source::Tasmota(plug.clone(), authority),
-            selected: HashMap::new(),
-        };
+        let refresh = Self::independent(plug.clone(), authority);
         (refresh, plug)
+    }
+
+    /// Register one connection whose admission is independent of its source
+    /// fence. For shared local Host transactions use `home_assistant` instead.
+    #[must_use]
+    pub fn independent(provider: Arc<dyn PowerProvider>, authority: Arc<dyn Authority>) -> Self {
+        Self {
+            source: Source::Independent(provider, authority),
+            selected: HashMap::new(),
+            dryers: None,
+            outages_lost: false,
+        }
     }
 
     /// Registration callback for Machines. Does not start a worker.
@@ -120,7 +164,7 @@ impl PowerRefresh {
             Source::HomeAssistant(host) => {
                 bind_device_host(ResourceOwner::Machines, host.clone(), bindings)
             }
-            Source::Tasmota(plug, authority) => bind_devices(
+            Source::Independent(plug, authority) => bind_devices(
                 ResourceOwner::Machines,
                 authority.clone(),
                 plug.clone(),
@@ -186,6 +230,10 @@ impl PowerRefresh {
 #[derive(Clone, Debug)]
 pub struct Refresh {
     pub status: Result<Connection, DeviceError>,
+    /// Latched if the provider overflowed its unpublished outage buffer.
+    pub outages_lost: bool,
+    /// Separate from graph history. `None` means no paired registration.
+    pub dryers: Option<DryerStatus>,
     /// Channels with an in-flight write. Health is visible before they finish.
     pub pending: HashSet<Endpoint>,
     pub writes: HashMap<Endpoint, Result<WriteOutcome, DeviceError>>,
@@ -194,9 +242,29 @@ pub struct Refresh {
 /// Dropping the last sender requests shutdown without cancelling a pending
 /// submission. Join it before replacing the connection or selected series.
 pub struct PowerMonitor {
-    task: JoinHandle<Result<PowerRefresh, tokio::task::JoinError>>,
+    task: JoinHandle<Result<PowerRefresh, ShutdownError>>,
     wake: watch::Sender<()>,
     latest: watch::Receiver<Option<Refresh>>,
+}
+
+/// An interrupted publication returns the drained owner for reconciliation.
+/// Failure of the monitor itself cannot guarantee a drain.
+#[derive(thiserror::Error)]
+pub enum ShutdownError {
+    #[error("power monitor failed: {0}")]
+    Monitor(#[from] tokio::task::JoinError),
+    #[error("power publication interrupted: {cause}")]
+    Publication {
+        #[source]
+        cause: tokio::task::JoinError,
+        owner: Box<PowerRefresh>,
+    },
+}
+
+impl std::fmt::Debug for ShutdownError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(self, f)
+    }
 }
 
 impl PowerMonitor {
@@ -217,7 +285,7 @@ impl PowerMonitor {
     ///
     /// # Errors
     /// Reports an interrupted worker rather than claiming a clean shutdown.
-    pub async fn shutdown(self) -> Result<PowerRefresh, tokio::task::JoinError> {
+    pub async fn shutdown(self) -> Result<PowerRefresh, ShutdownError> {
         drop(self.wake);
         self.task.await?
     }
