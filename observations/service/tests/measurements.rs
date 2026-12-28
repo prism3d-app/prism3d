@@ -376,6 +376,16 @@ async fn scoped_history(db: &Fixture) {
     };
     writer.submit(&producer, last).await.unwrap();
     assert_eq!(reader.latest(&grant).await.unwrap().observation, Some(last));
+    let detector = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let tail = reader
+        .catch_up(&detector, None, NonZeroU32::MAX)
+        .await
+        .unwrap()
+        .next();
+    assert_eq!(
+        reader.as_of(&detector, tail, at(22)).await.unwrap().latest,
+        Some(last)
+    );
 }
 
 async fn denied(db: &Fixture) {
@@ -515,9 +525,29 @@ async fn replay(db: &Fixture) {
     assert_eq!(second.next().position, 4);
     assert_eq!(second.inputs()[0].observation, late);
     assert_eq!(second.inputs()[1].observation, estimated);
+    let graph = issuer.issue(place(), ReadPurpose::History).unwrap();
+    assert_eq!(
+        reader.as_of(&graph, first.next(), at(20)).await,
+        Err(ReplayError::Read(ReadError::Forbidden))
+    );
+    for (time, latest) in [
+        (9, None),
+        (10, Some(zero)),
+        (19, Some(late)),
+        (20, Some(unavailable)),
+        (29, Some(estimated)),
+    ] {
+        let point = reader.as_of(&grant, first.next(), at(time)).await.unwrap();
+        assert_eq!(point.tail, second.next());
+        assert_eq!(point.latest, latest);
+    }
     // The internal prefix includes two observations invisible to this binding.
     db.change("update observation_series set replay_floor=4 where tail=6")
         .await;
+    assert_eq!(
+        reader.as_of(&grant, second.next(), at(20)).await,
+        Err(ReplayError::Expired)
+    );
     assert_eq!(
         reader.catch_up(&grant, None, NonZeroU32::MIN).await,
         Err(ReplayError::Expired)
@@ -550,6 +580,10 @@ async fn missing_receipt(db: &Fixture) {
             .is_empty()
     );
     db.change("delete from observations where position=5").await;
+    assert_eq!(
+        reader.as_of(&grant, cursor, at(22)).await,
+        Err(ReplayError::Gap)
+    );
     assert_eq!(
         reader.catch_up(&grant, Some(cursor), NonZeroU32::MIN).await,
         Err(ReplayError::Gap)

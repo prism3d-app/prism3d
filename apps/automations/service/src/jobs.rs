@@ -32,7 +32,7 @@ impl Jobs {
         ))
     }
 
-    /// Bind `Execution::input` only to the original enabler's exact revision.
+    /// Bind the trigger only to the original enabler's exact revision.
     /// # Errors
     /// Report revoked, missing, unavailable or divergent inputs.
     pub async fn execution(&self, hold: &RunHold) -> Result<Input, Error> {

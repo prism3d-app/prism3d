@@ -11,6 +11,7 @@ async fn enabled_job_starts_at_tail_and_preview_does_not_authorize_or_consume() 
         let new = event(20, Evidence::Job(Outcome::Finished));
         site.job(new);
         let expected = Evaluation {
+            condition: None,
             fact: new,
             since: None,
             decision: Decision::Notify,
@@ -37,9 +38,10 @@ async fn retries_and_corrections_cannot_send_twice_across_restart() {
     for site in Workshop::both().await {
         let owner = site.open().await;
         owner
-            .save(&site.admin, FIRST, None, rule(JOB))
+            .save(&site.admin, FIRST, None, gated(JOB))
             .await
             .unwrap();
+        site.sample(1, Some(51.)).await;
         let finished = event(21, Evidence::Job(Outcome::Finished));
         let corrected = Fact {
             revision: NonZeroU64::new(2).unwrap(),
@@ -59,6 +61,7 @@ async fn retries_and_corrections_cannot_send_twice_across_restart() {
         let runs = again.history(&site.admin, FIRST).await.unwrap();
         assert_eq!(runs.len(), 2);
         assert_eq!(runs[1].evaluation.fact, corrected);
+        assert_eq!(runs[1].evaluation.condition, None);
         assert_eq!(
             runs[1].evaluation.decision,
             Decision::Skip(Skip::Correction)
@@ -318,9 +321,10 @@ async fn a_failed_intent_insert_rolls_back_the_explanation_receipt_and_checkpoin
     for site in Workshop::both().await {
         let owner = site.open().await;
         owner
-            .save(&site.admin, FIRST, None, rule(JOB))
+            .save(&site.admin, FIRST, None, gated(JOB))
             .await
             .unwrap();
+        site.sample(1, Some(80.)).await;
         let fact = event(44, Evidence::Job(Outcome::Finished));
         site.job(fact);
         site.db.hide_actions(true).await;
@@ -328,13 +332,20 @@ async fn a_failed_intent_insert_rolls_back_the_explanation_receipt_and_checkpoin
         assert_eq!(owner.history(&site.admin, FIRST).await, Ok(vec![]));
         assert_eq!(site.mails(), []);
         site.db.hide_actions(false).await;
+        drop(owner);
+        let owner = site.open().await;
+        let preview = owner.preview(&site.admin, FIRST).await.unwrap();
+        assert_eq!(preview[0].fact, fact);
         assert_eq!(
-            owner.preview(&site.admin, FIRST).await.unwrap()[0].fact,
-            fact
+            preview[0].condition,
+            Some(prism3d_contracts::automations_v1::ConditionResult::Passed(
+                event(1, Evidence::Measured(80.))
+            ))
         );
         owner.reconcile().await.unwrap();
         let committed = owner.history(&site.admin, FIRST).await.unwrap();
         assert_eq!(committed.len(), 1);
+        assert_eq!(committed[0].evaluation, preview[0]);
         assert_eq!(
             site.mails(),
             [(committed[0].delivery.unwrap().action, fact)]

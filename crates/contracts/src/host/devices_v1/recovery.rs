@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use super::{BindingKey, BindingOwner, Capability, DeviceError};
 use crate::{
-    automations_v1::{Metric, Resource as Target, Trigger},
+    automations_v1::{Binding as Revision, Metric, ReadingCondition, Resource as Target, Trigger},
     binding::Binding,
     host::{
         automation_access_v1::{AdminHold, Profile, RunHold},
@@ -38,7 +38,7 @@ impl Grant {
     }
 }
 
-/// A run is restricted to its original trigger; it is not an Admin session.
+/// A run is restricted to its original inputs; it is not an Admin session.
 #[derive(Clone, Copy)]
 pub enum Caller<'a> {
     Interactive(&'a Administration),
@@ -58,7 +58,17 @@ impl BindingKey {
         else {
             return None;
         };
-        Some(Self {
+        Some(Self::sensor(resource, binding, metric))
+    }
+
+    /// Exact second input approved with the trigger, not a second trigger.
+    #[must_use]
+    pub fn condition(condition: ReadingCondition) -> Self {
+        Self::sensor(condition.resource, condition.binding, condition.metric)
+    }
+
+    fn sensor(resource: Target, binding: Revision, metric: Metric) -> Self {
+        Self {
             resource: match resource {
                 Target::Printer(id) => Resource::Machine(id.0.into()),
                 Target::Location(id) => Resource::Place(id.0.into()),
@@ -70,7 +80,7 @@ impl BindingKey {
                 Metric::Watts => Capability::Power,
                 Metric::KilowattHours => Capability::Energy,
             },
-        })
+        }
     }
 
     /// Test the resource, immutable assignment revision and measurement
@@ -132,7 +142,10 @@ impl Bindings {
         let (registration, profile) = match caller {
             Caller::Interactive(admin) => (&admin.registration, admin.profile),
             Caller::Background(grant, hold) => {
-                if BindingKey::reading(hold.status().rule.trigger) != Some(key) {
+                let rule = hold.status().rule;
+                if BindingKey::reading(rule.trigger) != Some(key)
+                    && rule.condition.map(BindingKey::condition) != Some(key)
+                {
                     return Err(DeviceError::Forbidden);
                 }
                 (&grant.0, hold.profile())

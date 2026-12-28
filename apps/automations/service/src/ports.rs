@@ -138,10 +138,16 @@ pub struct Measurements {
     pub reader: Arc<dyn ReplayReader>,
 }
 
-/// A lease for exactly one rule revision, authority, input and configured
+/// Retain both owner leases together. Only the trigger supplies new work.
+pub struct Inputs {
+    pub trigger: Input,
+    pub condition: Option<Box<Measurements>>,
+}
+
+/// A lease for exactly one rule revision, authority, inputs and configured
 /// destination. Keep each check ordered against revocation through Drop.
 pub struct Execution {
-    pub input: Input,
+    pub inputs: Inputs,
     pub destination: Box<dyn Notification>,
 }
 
@@ -170,10 +176,10 @@ pub trait Receipts: Send + Sync {
     ) -> Operation<'_, Option<OutcomeOfDelivery>>;
 }
 
-/// Retain resource fences acquired by `visible` and `input` through
+/// Retain resource fences acquired by `visible` and `inputs` through
 /// disclosure or commit. Host admission is a separate prerequisite.
 pub trait Admin: Send + Sync {
-    /// Verify access to this exact historical resource and destination.
+    /// Verify the exact historical trigger, condition binding and destination.
     /// # Errors
     /// Use `Problem::Missing` only for a domain omitted by the product.
     /// A selected domain must check saved references even without a live
@@ -183,7 +189,7 @@ pub trait Admin: Send + Sync {
     /// Obtain a recovery read only; validate the destination when enabling.
     /// # Errors
     /// Reject missing dependencies, permissions or unverified bindings.
-    fn input(&self, status: Status) -> Operation<'_, Input>;
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs>;
 }
 
 /// Trusted Host and owner adapter, held only by release composition.
@@ -203,8 +209,8 @@ pub trait Access: Send + Sync {
     /// Fail closed if access cannot be established.
     fn admin<'a>(&'a self, hold: &'a AdminHold) -> Operation<'a, Box<dyn Admin>>;
 
-    /// Revalidate this exact resource, binding, required capture policy and
-    /// destination. Retain their fences independently of Host permission.
+    /// Revalidate both inputs, required capture policies and the destination.
+    /// Retain their fences independently of Host permission.
     /// # Errors
     /// A replacement or unavailable owner cannot inherit the authorization.
     fn execution<'a>(&'a self, hold: &'a RunHold) -> Operation<'a, Execution>;

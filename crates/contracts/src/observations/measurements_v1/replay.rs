@@ -1,5 +1,7 @@
 use std::{collections::HashSet, future::Future, num::NonZeroU32, pin::Pin};
 
+use chrono::{DateTime, Utc};
+
 use crate::ids::uuid_id;
 
 use super::{BindingScope, HistoryGrant, Observation, ReadError, VERSION};
@@ -184,8 +186,27 @@ fn check_inputs(
     Ok(())
 }
 
+/// One detector sample and the verified commit boundary of the same snapshot.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AsOf {
+    pub tail: Cursor,
+    pub latest: Option<Observation>,
+}
+
 /// Recoverable reading of committed inputs for an authorized consumer.
 pub trait ReplayReader: Send + Sync {
+    /// Last detector input at or before `at`, including outages and estimates.
+    /// Break ties by latest commit. The checkpoint protects continuity, not
+    /// event time: an earlier commit may still be the answer.
+    /// # Errors
+    /// Refuse invalid recovery grants, broken coverage or expired evidence.
+    fn as_of<'a>(
+        &'a self,
+        grant: &'a HistoryGrant,
+        checkpoint: Cursor,
+        at: DateTime<Utc>,
+    ) -> Pin<Box<dyn Future<Output = Result<AsOf, ReplayError>> + Send + 'a>>;
+
     /// Read committed, unreduced inputs, not graph points or notices. A known
     /// break in input coverage returns `Gap`, never a page across that break.
     ///

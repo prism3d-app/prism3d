@@ -3,14 +3,15 @@
 
 use std::{num::NonZeroU32, sync::Arc};
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{
         Requirement, RuleInput,
         recovery::{Access, Detector, Error, Recovery, Window},
     },
     measurements_v1::{
-        BindingScope, Cursor, HistoryAccess, HistoryGrant, ReadError, ReadPurpose, ReplayError,
-        ReplayPage, ReplayReader,
+        AsOf, BindingScope, Cursor, HistoryAccess, HistoryGrant, ReadError, ReadPurpose,
+        ReplayError, ReplayPage, ReplayReader,
     },
 };
 use tokio::sync::Mutex;
@@ -116,7 +117,29 @@ impl Recorder {
     }
 }
 
+impl Held {
+    fn authorize(&self, grant: &HistoryGrant) -> Result<BindingScope, ReplayError> {
+        let scope = self.access.authorize(grant, ReadPurpose::Recovery)?;
+        if scope != self.scope {
+            return Err(ReplayError::WrongScope);
+        }
+        Ok(scope)
+    }
+}
+
 impl ReplayReader for Held {
+    fn as_of<'a>(
+        &'a self,
+        grant: &'a HistoryGrant,
+        checkpoint: Cursor,
+        at: DateTime<Utc>,
+    ) -> Reply<'a, AsOf, ReplayError> {
+        Box::pin(async move {
+            let scope = self.authorize(grant)?;
+            self.store.as_of(scope, checkpoint, at).await
+        })
+    }
+
     fn catch_up<'a>(
         &'a self,
         grant: &'a HistoryGrant,
@@ -124,10 +147,7 @@ impl ReplayReader for Held {
         limit: NonZeroU32,
     ) -> Reply<'a, ReplayPage, ReplayError> {
         Box::pin(async move {
-            let scope = self.access.authorize(grant, ReadPurpose::Recovery)?;
-            if scope != self.scope {
-                return Err(ReplayError::WrongScope);
-            }
+            let scope = self.authorize(grant)?;
             self.store.replay(scope, after, limit.min(MAX_ROWS)).await
         })
     }
