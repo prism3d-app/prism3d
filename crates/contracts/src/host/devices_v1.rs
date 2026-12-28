@@ -12,12 +12,14 @@ use crate::observations::measurements_v1::{
 };
 
 mod bindings;
+mod meter;
 mod port;
 mod readings;
 pub mod recovery;
 mod session;
 
 pub use bindings::{Assignment, BindingEdit, BindingKey, EditHold, Transition};
+pub use meter::{MeterHold, MeterSource};
 pub use port::{
     Authority, BindingHold, BindingOwner, DeviceGrant, Devices, Outlet, PermissionHold, Provider,
     SourceHold, SwitchCommand, SwitchOutcome, bind_device_host, bind_devices,

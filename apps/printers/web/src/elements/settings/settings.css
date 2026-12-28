@@ -138,6 +138,17 @@ printers-settings .printers-settings-alert-actions {
   gap: var(--space-8);
 }
 
+printers-settings .printers-settings-power-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-12);
+}
+
+printers-settings .printers-settings-power-alert-card {
+  overflow-wrap: anywhere;
+}
+
 printers-settings .printers-settings-select {
   max-inline-size: 100%;
   margin-inline-start: auto;

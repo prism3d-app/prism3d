@@ -143,6 +143,10 @@ impl LocalHomeAssistant {
         &self.provider
     }
 
+    pub(crate) fn meter_source(&self) -> prism3d_contracts::host::devices_v1::MeterSource {
+        prism3d_contracts::host::devices_v1::MeterSource::new(self.provider.clone())
+    }
+
     /// Set the observation clock before sharing this connection in a test.
     #[cfg(feature = "power-fixture")]
     #[must_use]

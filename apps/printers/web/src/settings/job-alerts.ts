@@ -30,20 +30,21 @@ export interface JobAlerts extends Readonly<Record<PrintEvent, string | null>> {
   readonly destinations: readonly Selection[];
 }
 
-export function validTemplate(value: string) {
+export function validTemplate(value: string, additional?: string) {
+  const text = value.replace("{printer}", "");
   return (
     /\P{White_Space}/u.test(value) &&
     !/[\p{Cc}\p{Cs}]/u.test(value) &&
-    !/[{}]/.test(value.replace("{printer}", "")) &&
+    !/[{}]/.test(additional ? text.replace(additional, "") : text) &&
     new TextEncoder().encode(value).length <= TEMPLATE_BYTES
   );
 }
 
-function uuid(value: unknown): value is string {
+export function uuid(value: unknown): value is string {
   return text(value) && UUID.test(value);
 }
 
-function selection(value: unknown): Selection {
+export function selection(value: unknown): Selection {
   if (!record(value) || !uuid(value["id"]) || !uuid(value["revision"])) throw new Error("Invalid destination");
   return { id: value["id"], revision: value["revision"] };
 }
@@ -121,7 +122,7 @@ export function exact(row: Selection, other: Selection) {
   return row.id === other.id && row.revision === other.revision;
 }
 
-export function unavailable(draft: JobAlerts, list: readonly Recipient[]) {
+export function unavailable(draft: Pick<JobAlerts, "destinations">, list: readonly Recipient[]) {
   return draft.destinations.filter((item) => !list.some((row) => exact(row, item) && selectable(row)));
 }
 

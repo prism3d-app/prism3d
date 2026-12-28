@@ -48,9 +48,16 @@ pub(super) fn install(
     identity: Arc<LocalIdentity>,
     home_assistant: HomeAssistantMonitor,
 ) -> (Runtime, Installed, HomeAssistantMonitor) {
-    let (refresh, source) = PowerRefresh::home_assistant(identity.installed_home_assistant());
+    let (mut refresh, source) = PowerRefresh::home_assistant(identity.installed_home_assistant());
     let (home_assistant, pauses) = home_assistant.coordinate_power();
     let devices = PowerDevices::new(pool.clone(), |bindings| refresh.machines(bindings));
+    let (printer, alerts) = printer.with_power_alerts(refresh.meter_source());
+    if let Some(alerts) = alerts {
+        refresh.observe_meters(move |samples| {
+            let alerts = alerts.clone();
+            async move { alerts.observe(samples).await }
+        });
+    }
     let installed = Installed {
         pool: pool.clone(),
         picker: Picker { identity, source },

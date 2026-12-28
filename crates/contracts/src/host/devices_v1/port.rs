@@ -55,6 +55,12 @@ pub trait Provider: Send + Sync {
     /// # Errors
     /// Refuses a removed source, ambiguous identity or unavailable fence.
     fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>>;
+
+    /// Like `hold`, but a saved source whose meter registry has not yet
+    /// been verified must return `Unavailable`, not `SourceChanged`.
+    fn hold_meter(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
+        self.hold(endpoint)
+    }
 }
 
 /// Owned source fence shared with replacement, removal and credential rotation.

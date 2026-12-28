@@ -52,6 +52,7 @@ impl DevicePoll {
 #[derive(Default)]
 pub(super) struct Live {
     version: Option<SourceVersion>,
+    verified: bool,
     // Do not relabel a previously observed state with a rotated credential.
     high_water: Option<DateTime<Utc>>,
     retired_through: Option<DateTime<Utc>>,
@@ -88,6 +89,7 @@ impl Live {
         if self.version == Some(version) {
             return;
         }
+        self.verified = false;
         if self.version.is_some_and(|old| old.source == version.source) {
             self.retired_through = self.high_water;
             // Preserve identity, never old samples. Until the new credential
@@ -145,6 +147,7 @@ impl Live {
         }
         self.slots = next;
         self.invalid = None;
+        self.verified = true;
         Catalog::new(version, generation, self.slots.keys().copied())
     }
 
@@ -191,6 +194,19 @@ impl Live {
             return Err(DeviceError::SourceChanged);
         }
         Catalog::new(version, endpoint.generation, self.slots.keys().copied())
+    }
+
+    pub(super) fn meter_catalog(
+        &self,
+        version: SourceVersion,
+        endpoint: Endpoint,
+    ) -> Result<Catalog, DeviceError> {
+        // The caller has verified the saved source and generation. Before a
+        // successful probe we cannot tell whether the channel was removed.
+        if self.version != Some(version) || !self.verified {
+            return Err(DeviceError::Unavailable);
+        }
+        self.catalog(version, endpoint)
     }
 
     pub(super) fn latest(&self, target: Target) -> Option<Sample> {

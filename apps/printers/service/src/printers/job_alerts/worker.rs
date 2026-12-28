@@ -4,7 +4,7 @@
 use std::{sync::Arc, time::Duration};
 
 use futures::future::join_all;
-use prism3d_contracts::host::notifications_v1::{Content, Destination, Error, Receipt};
+use prism3d_contracts::host::notifications_v1::{ActionId, Content, Destination, Error, Receipt};
 
 use super::{Sender, store};
 use crate::database::Pool;
@@ -38,26 +38,22 @@ pub(super) async fn drain_one(pool: &Pool, sender: &Sender) -> sqlx::Result<bool
 
 impl store::Pending {
     async fn process(&self, pool: &Pool, sender: &Sender) -> sqlx::Result<bool> {
-        let host = &sender.host;
-        let grant = &sender.grant;
         let action = self.event_id.into();
         let destination = Destination {
             id: self.destination_id.into(),
             revision: self.revision.into(),
         };
-        // Check even fresh work before claiming. If Host cannot verify
-        // its ledger yet, leave it eligible for a later pass.
-        let result = match host.receipt(grant, action, destination).await {
-            Ok(Some(receipt)) => Ok(receipt),
-            Ok(None) if self.claimed => Ok(Receipt::Uncertain),
-            Ok(None) => {
-                if !self.claim(pool).await? {
-                    return Ok(true);
-                }
-                host.deliver(grant, action, destination, Content::Printer(&self.message))
-                    .await
-            }
-            Err(error) => Err(error),
+        let Some(result) = reconcile(
+            sender,
+            action,
+            destination,
+            &self.message,
+            self.claimed,
+            || self.claim(pool),
+        )
+        .await?
+        else {
+            return Ok(true);
         };
         if result != Ok(Receipt::Delivered) {
             tracing::warn!(event = %self.event_id, destination = %self.destination_id, ?result,
@@ -71,4 +67,31 @@ impl store::Pending {
         self.retire(pool).await?;
         Ok(true)
     }
+}
+
+/// One text attempt through the existing Host contract. A surviving claim
+/// can only look up the original action; absence is not permission to resend.
+pub(crate) async fn reconcile(
+    sender: &Sender,
+    action: ActionId,
+    destination: Destination,
+    message: &str,
+    claimed: bool,
+    claim: impl AsyncFnOnce() -> sqlx::Result<bool>,
+) -> sqlx::Result<Option<Result<Receipt, Error>>> {
+    let host = &sender.host;
+    let grant = &sender.grant;
+    let result = match host.receipt(grant, action, destination).await {
+        Ok(Some(receipt)) => Ok(receipt),
+        Ok(None) if claimed => Ok(Receipt::Uncertain),
+        Ok(None) => {
+            if !claim().await? {
+                return Ok(None);
+            }
+            host.deliver(grant, action, destination, Content::Printer(message))
+                .await
+        }
+        Err(error) => Err(error),
+    };
+    Ok(Some(result))
 }

@@ -52,6 +52,7 @@ pub struct Runtime(pub(crate) AppState);
 pub(crate) struct AppState {
     pub(crate) pool: Pool,
     power: Option<Arc<crate::power::PowerDevices>>,
+    pub(crate) power_alerts: Option<Arc<crate::power::alerts::Alerts>>,
     pub(crate) job_alerts: Option<Arc<printers::job_alerts::Alerts>>,
     pub(crate) clips: Option<Arc<crate::ClipStorage>>,
     pub(crate) http: reqwest::Client,
@@ -87,6 +88,7 @@ impl Runtime {
         Ok(Self(AppState {
             pool: ports.pool,
             power: None,
+            power_alerts: None,
             job_alerts: None,
             clips,
             http: ports.http,
@@ -142,6 +144,7 @@ impl Runtime {
         };
         printers::routes(&self.0.sessions)
             .merge(printers::job_alerts::routes())
+            .merge(crate::power::alerts::routes(self.0.power.clone()))
             .merge(power)
             .route_layer(middleware::from_fn_with_state(
                 self.0.clone(),

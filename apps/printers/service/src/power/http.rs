@@ -67,7 +67,7 @@ pub fn discovery_version(version: SourceVersion, generation: SourceGeneration) -
     )
 }
 
-fn failure(error: DeviceError) -> ApiError {
+pub(super) fn failure(error: DeviceError) -> ApiError {
     match error {
         DeviceError::Identity(IdentityError::NotAdmitted) => {
             ApiError::Status(StatusCode::UNAUTHORIZED)
@@ -94,7 +94,7 @@ fn failure(error: DeviceError) -> ApiError {
     }
 }
 
-async fn session(app: &AppState, headers: &HeaderMap) -> ApiResult<Caller> {
+pub(super) async fn session(app: &AppState, headers: &HeaderMap) -> ApiResult<Caller> {
     app.identity
         .session(headers)
         .await

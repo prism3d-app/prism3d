@@ -34,6 +34,7 @@ use crate::{
 pub(crate) struct IdentityFixture {
     pub(crate) denied: AtomicBool,
     pub(crate) admin: AtomicBool,
+    pub(crate) verified_session: AtomicBool,
 }
 
 type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -72,7 +73,14 @@ impl Authority for IdentityFixture {
     }
 
     fn session<'a>(&'a self, _: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>> {
-        Box::pin(async { Ok(None) })
+        Box::pin(async {
+            Ok((self.verified_session.load(Ordering::SeqCst)
+                && !self.denied.load(Ordering::SeqCst))
+            .then(|| {
+                let (issuer, _) = bind_caller_audience();
+                (issuer.issue(()), Uuid::nil().into())
+            }))
+        })
     }
 
     fn hold<'a>(

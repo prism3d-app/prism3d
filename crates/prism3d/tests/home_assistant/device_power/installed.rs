@@ -9,6 +9,8 @@ use tokio::{io::BufReader, process::Child};
 use super::*;
 use crate::{POWER, READINGS, SETTINGS, read_json, save_connection, startup};
 
+#[path = "installed_alerts.rs"]
+mod alerts;
 #[path = "installed_safety.rs"]
 mod safety;
 

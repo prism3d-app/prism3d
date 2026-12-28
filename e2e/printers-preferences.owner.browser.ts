@@ -1,10 +1,38 @@
 import { expect, type Page } from "@playwright/test";
+import { onlyAppOrigin } from "./help-network";
 import { test } from "./owner-session";
 import { unmountedCapture } from "./standalone-capture";
 
 test("Printers-only Settings handles a Capture bookmark without probing an uninstalled recorder", async ({ page }) => {
   await unmountedCapture(page, "Printers");
 });
+
+for (const width of [1356, 390]) {
+  test(`published power-alert Help returns keyboard focus at ${width}px without control requests`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const offline = await onlyAppOrigin(page);
+    const writes: string[] = [];
+    await page.goto("/settings?category=printers#printer-power-alerts");
+    page.on("request", (request) => {
+      if (["POST", "PUT", "DELETE", "PATCH"].includes(request.method())) writes.push(request.url());
+    });
+    const card = page.getByRole("region", { name: "Printer power alerts" });
+    const trigger = card.getByRole("button", { name: "Learn more" });
+    await trigger.press("Enter");
+    const panel = page.getByRole("dialog", { name: "Help" });
+    const article = panel.getByRole("article", { name: "Send printer power alerts" });
+    await expect(article.getByText("When an alert is sent")).toBeVisible();
+    await expect(panel.getByRole("link", { name: "Open in Help" })).toHaveAttribute(
+      "href",
+      "/help/printers/power-alerts",
+    );
+    expect(await panel.evaluate((element) => element.matches(":modal"))).toBe(width === 390);
+    await panel.getByRole("button", { name: "Close help" }).press("Enter");
+    await expect(trigger).toBeFocused();
+    expect(writes).toEqual([]);
+    offline();
+  });
+}
 
 function saving(page: Page, path: string) {
   return page.waitForResponse(

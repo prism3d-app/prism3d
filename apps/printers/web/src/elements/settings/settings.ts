@@ -17,6 +17,7 @@ import { answer, SettingsElement, SettingsModal } from "../../settings/view";
 import { AlertEditor } from "./alerts";
 import * as cards from "./cards";
 import { omitted, PreferenceEdits, profileChanged, signedOut } from "./edits";
+import { PowerAlertEditor } from "./power-alert-editor";
 import "./settings.css";
 
 class PrintersSettings extends SettingsElement {
@@ -24,6 +25,7 @@ class PrintersSettings extends SettingsElement {
   private readonly cameras = new ResourceController<CameraPreferences | null>(this);
   private readonly policy = new ResourceController<Policy | null>(this);
   private readonly alerts = new AlertEditor(this, `${this.uid}-alerts`, () => this.signIn());
+  private readonly powerAlerts = new PowerAlertEditor(this, `${this.uid}-power-alerts`, () => this.signIn());
   private readonly modal = new SettingsModal(this);
   private opener: FleetPreference | undefined;
   private readonly edits = new PreferenceEdits({
@@ -42,7 +44,10 @@ class PrintersSettings extends SettingsElement {
   private refreshProfiles = () => {
     this.fleet.retry();
     this.cameras.retry();
-    if (this.settings?.visible) this.alerts.refresh();
+    if (this.settings?.visible) {
+      this.alerts.refresh();
+      this.powerAlerts.refresh();
+    }
   };
 
   override connectedCallback() {
@@ -242,6 +247,7 @@ class PrintersSettings extends SettingsElement {
       ${this.admin ? cards.overlayShortcut(overlays, this.settings.navigate) : nothing}
       ${this.admin ? this.policyCard() : nothing}
       ${this.admin ? this.alerts.render() : nothing}
+      ${this.admin ? this.powerAlerts.render() : nothing}
     </div>`;
   }
 }

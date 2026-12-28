@@ -153,10 +153,14 @@ impl HomeAssistantDevices {
         Ok(Some(poll))
     }
 
-    async fn acquire(&self, endpoint: Endpoint) -> Result<Box<dyn SourceHold>, DeviceError> {
+    async fn acquire(
+        &self,
+        endpoint: Endpoint,
+        meter: bool,
+    ) -> Result<Box<dyn SourceHold>, DeviceError> {
         let saved = self.saved().await?.ok_or(DeviceError::SourceChanged)?;
         let fence = self.fence(&saved).await?;
-        self.held(endpoint, saved, fence)
+        self.held(endpoint, saved, fence, meter)
     }
 
     /// Acquire a manual source on the Host's existing permission transaction.
@@ -181,7 +185,7 @@ impl HomeAssistantDevices {
                 reservation: Reservation::new(&saved, tx),
                 live: self.live.clone().lock_owned().await,
             };
-            self.held(endpoint, saved, fence)
+            self.held(endpoint, saved, fence, false)
         })
         .await
     }
@@ -191,13 +195,18 @@ impl HomeAssistantDevices {
         endpoint: Endpoint,
         saved: SavedConnection,
         fence: Fence,
+        meter: bool,
     ) -> Result<Box<dyn SourceHold>, DeviceError> {
         if endpoint.source != saved.source_id.into()
             || endpoint.generation != self.generation(&saved)
         {
             return Err(DeviceError::SourceChanged);
         }
-        let catalog = fence.live.catalog(version(&saved), endpoint)?;
+        let catalog = if meter {
+            fence.live.meter_catalog(version(&saved), endpoint)?
+        } else {
+            fence.live.catalog(version(&saved), endpoint)?
+        };
         Ok(Box::new(Held {
             fence,
             catalog,
@@ -248,7 +257,11 @@ impl Provider for HomeAssistantDevices {
     }
 
     fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
-        Box::pin(bounded(self.acquire(endpoint)))
+        Box::pin(bounded(self.acquire(endpoint, false)))
+    }
+
+    fn hold_meter(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
+        Box::pin(bounded(self.acquire(endpoint, true)))
     }
 }
 
