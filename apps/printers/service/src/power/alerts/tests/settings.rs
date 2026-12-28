@@ -95,7 +95,7 @@ async fn revoking_a_session_during_meter_read_withholds_the_admin_snapshot() {
             .unwrap();
     let response = response.unwrap();
     assert_eq!(response.status(), 403);
-    assert!(response.json::<Value>().await.unwrap().is_object());
+    assert!(response.bytes().await.unwrap().is_empty());
     assert!(f.delivery.sent().is_empty());
     server.abort();
 }
