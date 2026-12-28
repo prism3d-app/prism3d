@@ -1,6 +1,4 @@
 import { expect, type Page, test } from "@playwright/test";
-import type { Design } from "../../../apps/cad/web/src/design/design";
-import { writePackage } from "../../../apps/cad/web/src/package/package";
 import { capture, fixedWorkshop } from "../../visual";
 
 fixedWorkshop();
@@ -10,16 +8,6 @@ const shared = ["shared/web/action.css", "shared/web/document.css"];
 const page = [`${elements}/page/page.ts`, `${elements}/page/page.css`, ...shared];
 const start = [`${elements}/start/start.ts`, `${elements}/start/start.css`, ...shared];
 const editor = [`${elements}/editor/editor.ts`, `${elements}/editor/editor.css`, ...shared];
-
-const sized: Design = {
-  units: "mm",
-  parameters: [
-    { id: "p_wall", name: "wall", kind: "length", value: "2 mm", note: "" },
-    { id: "p_depth", name: "depth", kind: "length", value: "wall * 12", note: "Inside" },
-  ],
-  steps: [],
-  bodies: [],
-};
 
 async function open(page: Page) {
   await page.route("**/api/session/permissions", (route) =>
@@ -41,18 +29,12 @@ test("capture where a design starts", async ({ page: visit }, info) => {
 });
 
 test("capture an open design", async ({ page: visit }, info) => {
-  const file = await writePackage({ design: sized });
-  if (!file) throw new Error("The design is too large");
   await open(visit);
-  const input = visit.getByLabel("CAD design");
+  const blank = visit.getByRole("button", { name: "Blank design" });
   const view = visit.getByRole("region", { name: "Design", exact: true });
-  // CAD asks for a wider screen on a phone, so there is nothing to open a file with.
-  if (await input.count()) {
-    await input.setInputFiles({
-      name: "Sensor case.cad",
-      mimeType: "application/zip",
-      buffer: Buffer.from(await file.arrayBuffer()),
-    });
+  // CAD asks for a wider screen on a phone, so there is no design to open.
+  if (await blank.isVisible()) {
+    await blank.click();
     await expect(view).toHaveAttribute("aria-busy", "false");
   }
   await capture(visit, info, "cad-design", {
