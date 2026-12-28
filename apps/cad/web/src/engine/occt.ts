@@ -1,23 +1,15 @@
+import { type Drawing, drawShape, startKernel } from "@prism3d/shared/cad/kernel";
 import {
   BooleanOp,
   type EvolutionData,
   type OcctError,
   OcctErrorCode,
-  OcctKernel,
+  type OcctKernel,
   type ShapeHandle,
   type Vec3,
 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
-import {
-  type Body,
-  type Curve,
-  type Drawing,
-  type Engine,
-  EngineFailure,
-  type Point,
-  type Profile,
-  type Topology,
-} from "./engine";
+import { type Body, type Curve, type Engine, EngineFailure, type Point, type Profile, type Topology } from "./engine";
 import { followed, groups, type Named } from "./history";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
 
@@ -40,7 +32,7 @@ export class OcctEngine implements Engine {
   }
 
   static async start(wasm: URL | ArrayBuffer) {
-    return new OcctEngine(await OcctKernel.init({ wasm }));
+    return new OcctEngine(await startKernel(wasm));
   }
 
   extrude(step: string, profile: Profile, length: number): Body {
@@ -129,19 +121,7 @@ export class OcctEngine implements Engine {
   }
 
   draw(body: Body, tolerance: number): Drawing {
-    return this.#run(() => {
-      const mesh = this.#kernel.meshShape(this.#named(body).shape, { linearDeflection: tolerance });
-      const places = [...(mesh.faceGroupsIndexed ?? [])];
-      return {
-        mesh: { points: mesh.positions, triangles: mesh.indices },
-        faces: places.map((face, group) => ({
-          face,
-          // The kernel counts corners here, whatever its documentation says.
-          first: (mesh.faceGroups?.[group * 3] ?? 0) / 3,
-          count: (mesh.faceGroups?.[group * 3 + 1] ?? 0) / 3,
-        })),
-      };
-    });
+    return this.#run(() => drawShape(this.#kernel, this.#named(body).shape, tolerance));
   }
 
   volume(body: Body) {
