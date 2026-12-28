@@ -1,0 +1,134 @@
+import { randomUUID } from "node:crypto";
+import { expect, type Locator, type Page, type Route, type TestInfo } from "@playwright/test";
+import type { ViewportView } from "../shared/web/src/viewport/surface";
+import { importClip, originalLink } from "./projects-owner-files";
+
+const title = "Layer preview fixture";
+const name = "Frame.gcode";
+
+// An original two-layer fixture. The separate, purple upper stroke is visible from above.
+export function framePath(right = 40) {
+  return `G21
+G90
+M83
+G0 X10 Y10 Z0.2
+;TYPE:Outer wall
+G1 X${right} E1
+G1 Y40 E1
+G1 X10 E1
+G1 Y10 E1
+G0 Z0.4
+G0 X15 Y25
+;FEATURE: Top surface
+G1 X${right - 5} E1
+`;
+}
+
+async function savePath(page: Page, project: string, parent?: string) {
+  const response = await page.request.post(`/api/projects/library/${project}/files`, {
+    headers: { "X-Prism3D-Upload": "1" },
+    multipart: {
+      save_id: randomUUID(),
+      ...(parent && { parent_revision_id: parent }),
+      file: { name, mimeType: "application/octet-stream", buffer: Buffer.from(framePath(parent ? 90 : 40)) },
+    },
+  });
+  expect(response.status()).toBe(201);
+  const { revision_id: revision } = await response.json();
+  if (typeof revision !== "string") throw new Error("Expected the newly saved revision ID");
+  return revision;
+}
+
+async function chooseEarlier(page: Page) {
+  await page.getByRole("button", { name: "From Library", exact: true }).click();
+  const chooser = page.locator("projects-choose-file");
+  await chooser.getByRole("button", { name: title, exact: true }).click();
+  await chooser.getByRole("button", { name: /Frame\.gcode Sliced file · Revision 1 · Preview only/ }).click();
+}
+
+async function pathColors(canvas: Locator) {
+  await canvas.evaluate(
+    () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))),
+  );
+  const screenshot = await canvas.screenshot();
+  return canvas.page().evaluate(async (encoded) => {
+    const bytes = Uint8Array.from(atob(encoded), (symbol) => symbol.charCodeAt(0));
+    const image = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+    const context = new OffscreenCanvas(image.width, image.height).getContext("2d");
+    if (!context) throw new Error("Cannot inspect the canvas screenshot");
+    context.drawImage(image, 0, 0);
+    const { data } = context.getImageData(0, 0, image.width, image.height);
+    let orange = 0;
+    let purple = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const r = data[i] ?? 0;
+      const g = data[i + 1] ?? 0;
+      const b = data[i + 2] ?? 0;
+      if (r > 140 && r > g + 30 && g > b + 25) orange++;
+      if (b > 140 && b > g + 30 && r > g + 20) purple++;
+    }
+    return { orange, purple };
+  }, screenshot.toString("base64"));
+}
+
+async function inspectPath(page: Page, revisionHref: string, info: TestInfo) {
+  const view = page.locator("slicer-page viewport-view");
+  const canvas = view.locator("canvas");
+  const slider = page.getByRole("slider", { name: "Layer" });
+  await expect(page.getByRole("link", { name: "Download", exact: true })).toHaveAttribute("href", revisionHref);
+  await expect(page.getByRole("heading", { name: "Preview only", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /Slice|Print now/ })).toHaveCount(0);
+  await expect(slider).toHaveAttribute("aria-valuetext", "Layer 2 of 2, Z 0.40 mm");
+  await expect(canvas).toBeVisible();
+  expect(await view.evaluate((element: ViewportView) => element.bodies[0]?.geometry.points[3])).toBe(40);
+  await canvas.press("1");
+  await page.getByRole("button", { name: "Fit", exact: true }).click();
+  const camera = await view.evaluate((element: ViewportView) => element.camera);
+  const all = await pathColors(canvas);
+  expect(all.orange).toBeGreaterThan(30);
+  expect(all.purple).toBeGreaterThan(10);
+  const capture = info.outputPath("slicer-saved-toolpath.png");
+  await page.screenshot({ path: capture });
+  await info.attach("Saved G-code in Slicer", { path: capture, contentType: "image/png" });
+  await slider.press("Home");
+  await expect(slider).toHaveAttribute("aria-valuetext", "Layer 1 of 2, Z 0.20 mm");
+  expect(await view.evaluate((element: ViewportView) => element.bodies.map(({ linePrefix }) => linePrefix))).toEqual([
+    4, 0,
+  ]);
+  expect(await view.evaluate((element: ViewportView) => element.camera)).toEqual(camera);
+  const lower = await pathColors(canvas);
+  expect(lower.orange).toBeGreaterThan(30);
+  expect(lower.purple).toBe(0);
+  await canvas.press("ArrowRight");
+  await expect(slider).toHaveValue("1");
+}
+
+/** Uses the released Projects chooser and original read endpoint, saving a new sibling while the GET waits. */
+export async function previewEarlierToolpath(page: Page, info: TestInfo, dark: boolean) {
+  await page.setViewportSize(dark ? { width: 1024, height: 720 } : { width: 1360, height: 960 });
+  await page.emulateMedia({ colorScheme: dark ? "dark" : "light" });
+  await importClip(page, "fixture.3mf", title);
+  const { project } = await originalLink(page);
+  const revision = await savePath(page, project);
+  const href = `/api/projects/library/${project}/revisions/${revision}/original`;
+  const release = Promise.withResolvers<void>();
+  const reading = page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/original"));
+  const hold = async (route: Route) => {
+    await release.promise;
+    await route.continue();
+  };
+  await page.route(href, hold);
+  try {
+    await page.goto("/workspace/slicer");
+    await chooseEarlier(page);
+    expect(new URL((await reading).url()).pathname).toBe(href);
+    await expect(page.getByRole("progressbar", { name: "Opening preview" })).toBeVisible();
+    expect(await savePath(page, project, revision)).not.toBe(revision);
+  } finally {
+    release.resolve();
+  }
+  await expect(page.getByText(`${title} / Sliced revision 1`)).toBeVisible();
+  await page.unroute(href, hold);
+  await inspectPath(page, href, info);
+}

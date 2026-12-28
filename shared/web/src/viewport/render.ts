@@ -119,7 +119,12 @@ export class Renderer {
     gl.uniform1i(this.#unlit, body.geometry.lines ? 1 : 0);
     gl.bindVertexArray(buffer.array);
     if (buffer.indices) gl.drawElements(gl.TRIANGLES, buffer.count, gl.UNSIGNED_INT, 0);
-    else gl.drawArrays(body.geometry.lines ? gl.LINES : gl.TRIANGLES, 0, buffer.count);
+    else
+      gl.drawArrays(
+        body.geometry.lines ? gl.LINES : gl.TRIANGLES,
+        0,
+        body.linePrefix === undefined ? buffer.count : body.linePrefix * 2,
+      );
   }
 
   #tint({ geometry, first, count, color: [r, g, b], opacity }: Tint, [x, y, z]: Vector) {

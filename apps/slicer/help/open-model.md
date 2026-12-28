@@ -5,7 +5,7 @@ title: Open a file in Slicer
 
 On a computer, sign in and choose **Workspace → Slicer**. You don't need a printer or a filament inventory.
 
-- **From Library**: find a project, then choose a saved 3MF, STL, STEP or Prism3D CAD revision. The file name, project and revision are shown after it opens. If someone saves a newer revision meanwhile, Slicer still opens the one you chose. If that revision is unavailable, choose another one; Slicer won't substitute it.
+- **From Library**: find a project, then choose a saved 3MF, STL, STEP, Prism3D CAD or text G-code (`.gcode`) revision. G-code is marked **Preview only**. The file name, project and revision are shown after it opens. If someone saves a newer revision meanwhile, Slicer still opens the one you chose. If that revision is unavailable, choose another one; Slicer won't substitute it.
 - **From this device**: pick a file on your computer. Slicer opens a copy in this browser. Nothing is uploaded, added to Library or changed on your device.
 
 Opening from Library does not create a save or edit the saved file. Select **Cancel** to stop either kind of open.
@@ -18,7 +18,15 @@ Opening from Library does not create a save or edit the saved file. Select **Can
 
 Check any warnings before using a model. A part may be missing some of its shape, or painting, modifiers or settings may not have been read. Notes tell you about small gaps and geometry left out of a STEP file. **Dismiss** hides the message, not the warning mark on an affected part.
 
-You can inspect the plate and its parts. Slicer doesn't yet edit, save, slice or print these files. A G-code file (`.gcode` or `.bgcode`) or a 3MF with only toolpaths has no parts to edit. Choose the original model instead.
+You can inspect the plate and its parts. Slicer doesn't yet edit, save, slice or print these files. A sliced file has no parts to edit. Choose the original model for the plate view.
+
+## Preview a saved toolpath
+
+Choose a **Preview only** G-code revision from Library. **Back to Library** stops the open. With the preview open, use **Layer** to show deposited lines up through that layer. You can use the arrow keys or Home and End on the slider. The **Line type** key shows recognized purposes; unlabeled lines are shown as **Unclassified**. Orbiting, panning or fitting the view doesn't change the layer.
+
+Previewing does not start a print, connect to a printer or change the saved file. Use **Download** to retrieve the same original when you still have access. If 3D is unavailable, you can still read the layer information and download the file.
+
+Preview supports some planar, single-extruder text G-code files, not every slicer or printer dialect. It shows deposited straight lines, not travel or seams. Arcs, machine-specific commands, binary G-code and toolpaths inside a 3MF cannot be previewed here. The preview also has size limits (including 16 MiB and 250,000 deposited lines). A preview is not a check that the file can be printed safely.
 
 ## Look around a plate
 

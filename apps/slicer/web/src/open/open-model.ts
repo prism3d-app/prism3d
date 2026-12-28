@@ -1,5 +1,8 @@
 import type { SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime, OpenSession, OpenWork } from "@prism3d/shared/runtime";
+import type { ToolpathResult } from "../toolpath/format";
+import { toolpathAnswer } from "../toolpath/result";
+import { isTextToolpath } from "./kinds";
 import { type LibraryError, type LibraryModel, readLibraryModel, sameLibraryAccess } from "./library";
 import { usablePreview } from "./preview";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
@@ -7,8 +10,10 @@ import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
 type ModelWorker = Pick<Worker, "postMessage" | "addEventListener" | "terminate">;
 const startWorker = (): ModelWorker =>
   new Worker(new URL("./model.worker.ts", import.meta.url), { type: "module", name: "slicer" });
+const startToolpath = (): ModelWorker =>
+  new Worker(new URL("../toolpath/toolpath.worker.ts", import.meta.url), { type: "module", name: "slicer-toolpath" });
 type Page = Exclude<FromWorker, { type: "opened" }>;
-export type OpenResult = Opened | { readonly status: LibraryError };
+export type OpenResult = Opened | ToolpathResult | { readonly status: LibraryError };
 type Source = Blob | LibraryModel;
 const isLibrary = (source: Source): source is LibraryModel => "saved" in source;
 
@@ -23,7 +28,7 @@ export class ModelReader {
     return this.work.find((session): session is OpenModel => session instanceof OpenModel);
   }
 
-  open(name: string, file: Source, start = startWorker) {
+  open(name: string, file: Source, start?: () => ModelWorker) {
     this.cancel();
     const session = new OpenModel(name, file, start, this.kernelBase);
     this.work.hold(session);
@@ -31,7 +36,7 @@ export class ModelReader {
   }
 
   openLibrary(runtime: BrowserRuntime, saved: SavedRevision) {
-    return this.open(saved.fileName, { saved, runtime, session: runtime.session });
+    return this.open(saved.fileName, { saved: Object.freeze({ ...saved }), runtime, session: runtime.session });
   }
 
   cancel() {
@@ -41,7 +46,7 @@ export class ModelReader {
 
   leave() {
     const session = this.current;
-    if (session && session.shown.status !== "ready") this.work.close(session);
+    if (session && !session.ready) this.work.close(session);
   }
 }
 
@@ -63,17 +68,22 @@ export class OpenModel implements OpenSession {
   constructor(
     readonly name: string,
     readonly source: Source,
-    start = startWorker,
+    start?: () => ModelWorker,
     kernelBase?: string,
   ) {
     if (isLibrary(source)) {
       this.#shown = { status: "opening", receiving: true };
-      void this.#receive(source, start, kernelBase);
-    } else this.#start(source, start, kernelBase);
+      void this.#receive(source, start ?? (this.toolpath ? startToolpath : startWorker), kernelBase);
+    } else this.#start(source, start ?? startWorker, kernelBase);
   }
 
   get library() {
     return isLibrary(this.source) ? this.source : undefined;
+  }
+
+  get toolpath() {
+    const saved = this.library?.saved;
+    return saved !== undefined && isTextToolpath(saved.fileName);
   }
 
   async #receive(source: LibraryModel, start: () => ModelWorker, kernelBase: string | undefined) {
@@ -81,40 +91,56 @@ export class OpenModel implements OpenSession {
     if (this.#read.signal.aborted) return;
     if (!sameLibraryAccess(source)) return this.#show({ status: "library-access" });
     if (typeof file === "string") {
-      this.#show(file === "too-large" ? { status: "too-large" } : { status: file });
+      if (file === "too-large") this.#show({ status: file });
+      else if (file === "toolpath-large") this.#show({ status: file });
+      else this.#show({ status: file });
       return;
     }
     this.#shown = { status: "opening" };
     this.#changed();
-    this.#start(file, start, kernelBase);
+    if (!this.#read.signal.aborted) this.#start(file, start, kernelBase);
   }
 
   #start(file: Blob, start: () => ModelWorker, kernelBase: string | undefined) {
     try {
       const worker = start();
       this.#worker = worker;
-      worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
-        if (worker !== this.#worker) return;
-        if (data.type === "opened") return this.#show(data.result);
-        this.#waiting.get(data.id)?.(data);
-        this.#waiting.delete(data.id);
-      });
       const failed = () => {
         if (worker === this.#worker) this.#show({ status: "failed" });
       };
       worker.addEventListener("error", failed);
       worker.addEventListener("messageerror", failed);
-      worker.postMessage({ type: "open", name: this.name, file, ...(kernelBase && { kernelBase }) } satisfies ToWorker);
+      if (this.toolpath) {
+        worker.addEventListener("message", ({ data }: MessageEvent<unknown>) => {
+          if (worker === this.#worker) this.#show(toolpathAnswer(data));
+        });
+        worker.postMessage(file);
+      } else this.#startModel(worker, file, kernelBase);
     } catch (error) {
       this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
     }
   }
 
+  #startModel(worker: ModelWorker, file: Blob, kernelBase: string | undefined) {
+    worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
+      if (worker !== this.#worker) return;
+      if (data.type === "opened") return this.#show(data.result);
+      this.#waiting.get(data.id)?.(data);
+      this.#waiting.delete(data.id);
+    });
+    worker.postMessage({ type: "open", name: this.name, file, ...(kernelBase && { kernelBase }) } satisfies ToWorker);
+  }
+
   get shown() {
     return this.#shown;
   }
+
+  get ready() {
+    return this.shown.status === "ready" || this.shown.status === "toolpath";
+  }
+
   get state() {
-    return this.shown.status === "ready" || this.shown.status === "opening" ? "open" : "stopped";
+    return this.ready || this.shown.status === "opening" ? "open" : "stopped";
   }
 
   subscribe(listener: () => void) {
