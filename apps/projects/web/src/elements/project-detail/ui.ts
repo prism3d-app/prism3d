@@ -1,10 +1,15 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { LibraryReadError } from "../../screen/library";
+import { attachAddress, projectLink } from "../../screen/navigation";
 
 let nextId = 0;
 export const detailId = (kind: string) => `projects-detail-${kind}-${++nextId}`;
 export const savedDate = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
+
+export function attachLink(project: string, page: Document) {
+  return projectLink(attachAddress(project), "Add files", { className: "projects-project-detail-button", page });
+}
 
 export function banner(code: string, content: string) {
   return html`<p role="alert" class="banner project-banner" data-error=${code}>${content}</p>`;

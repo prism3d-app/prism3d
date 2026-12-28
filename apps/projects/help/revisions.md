@@ -23,7 +23,7 @@ The arrow points from the version someone edited to the version they saved. **Ti
 
 ## Check and download a save
 
-- Expand **Attribution** on the revision to check its creator, source and license. The project summary describes only the initial file.
+- Expand **Attribution** on the revision to check its creator, source and license. The project summary describes the initial import or saved link, not the credit for every file.
 - Choose **Preview** to inspect a supported file. Drag a model or use the arrow keys to rotate it. If a preview isn't available, download the file and open it in a trusted application.
 - Choose **Download** on the revision you want. On the initial file, **Download original** gives you the exact import. **Download 3MF** rebuilds a package from saved parts and can give a different checksum. An older import may have only the rebuilt copy.
 

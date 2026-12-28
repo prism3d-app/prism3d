@@ -35,6 +35,24 @@ exercise late answers, recovery, coverage and access loss with the shared runtim
 The [Machines tests](../../crates/prism3d/tests/history/observations/selections.rs)
 verify the mounted capability and preferred channel with disposable owners.
 
+## Recorded print readings
+
+The [recorded-print scenarios](../../e2e/apps/printers/recorded-prints.browser.ts)
+use the built Printers publication with a guest and disposable HTTP fixtures.
+They distinguish two attempts with the same name, open a verified partial archive
+after graph expiry, switch to another channel and use the table and return
+controls on desktop and phone. A Member under a simulated Supervisor prefix
+retries an unavailable archive, then loses the original binding. The test checks
+the prefixed requests, focused alert and removal of readings. This exercises
+the runtime's ingress path, not a Home Assistant installation.
+
+The [Workshop composition test](../../host/web/workshop/__tests__/printers-fleet.test.ts)
+replaces the viewer during an archive read. The old request must be cancelled,
+not replayed for the new viewer. The [history tests](../../apps/printers/web/src/elements/history/__tests__/)
+cover retry, pagination, replaced sources, expired recordings and access loss.
+This proves browser behavior, not installed activation or storage moves. See
+[Machines archive reads](machines-print-archives.md#software-proof) for service evidence.
+
 ## Capture in Settings
 
 The [Settings browser suite](../../e2e/apps/settings/capture-workflow.browser.ts) and
@@ -87,7 +105,7 @@ are under `e2e/apps/` unless otherwise noted.
 | `recent-prints.spec.ts` (moved) | `filament/recent-prints.browser.ts`: the same projected jobs, latest-three cap, date/state, precise grams, no machine name on a phone, and long-name text geometry. | The original browser spec injected every job at the Filament HTTP boundary. Actual Machines history and its reader still have database integration tests; this is a rendering check, not a real cross-app event. |
 | `projects.spec.ts` (thumbnail case moved) | `projects/discover.browser.ts`: 64px thumbnail, original link retained on failure, copy status and exact clipboard URL, SearXNG attribution after staging a different provider. `projects/navigation.browser.ts` separately covers bookmark/Back/focus and the no-provider Settings destination. | Real Host redirects and no-JS fallback, forged header rejection, sign-in and Settings navigation. |
 | `projects-grouped-import.spec.ts`; `projects-local.spec.ts` (moved to standalone Projects) | Projects intake, receipt and library suites check browser review; `projects-grouped-import.owner.browser.ts` and `projects-local.owner.browser.ts` also check real saved credits, exact originals, independent copies, Inbox and stored privacy/legacy snapshot behavior. | None; the standalone fixture includes the real Projects service and managed local Storage on both engines. |
-| `projects-import.spec.ts` (split into standalone Projects) | `projects/discover.browser.ts` checks private link text and native dialog/chooser. `projects-import.owner.browser.ts` and `projects-storage.owner.browser.ts` keep real 3MF rebuild/original bytes, MakerWorld and Inbox, scoped retries, saved credit, branching, snapshot/restore, exact downloads, revision preview and working directory. The external-edit case still moves a project to a real sandbox filesystem, simulates an edit in its checked tmpfs mount, and observes the stored capture. | No storage or external-edit assertions were replaced with fixtures. |
+| `projects-import.spec.ts` (split into standalone Projects) | `projects/discover.browser.ts` checks a shared saved link without a fetch and the native dialog/chooser. `projects-import.owner.browser.ts` and `projects-storage.owner.browser.ts` keep real 3MF rebuild/original bytes, MakerWorld and Inbox, scoped retries, saved credit, branching, snapshot/restore, exact downloads, revision preview and working directory. The external-edit case still moves a project to a real sandbox filesystem, simulates an edit in its checked tmpfs mount, and observes the stored capture. | No storage or external-edit assertions were replaced with fixtures. |
 | `my-designs.spec.ts`; `projects-print-uploads.spec.ts` (moved to standalone Projects) | Workspace/Uploads isolated tests check exact revision, Back focus, access refusal and phone recovery. `projects-my-designs.owner.browser.ts` and `projects-print-uploads.owner.browser.ts` also keep the stored item/revision/snapshot lifecycle and actual retained uploaded bytes, discard, recovery and pin. | The separate profile-switch case in `passkeys.spec.ts` still crosses Host identity and My Designs. |
 | `default-search-provider.spec.ts`; `searxng-engines.spec.ts`; `community-accounts.spec.ts` | Not moved. | Settings writes visible to Discover, saved engines affecting provider results, and same-tab account authorization and disconnect. |
 | `settings.spec.ts`; theme control portion of `workshop.spec.ts` (split) | `settings/settings.browser.ts`: General without contributors, role-scoped sign-in controls, rejected write/retry/reload, the compact **Learn more** chip beside a card title and the superscript `?` with its description under it. The theme control and **Sign out** left Settings for the sidebar: [`frame.test.ts`](../../host/web/src/__tests__/frame.test.ts) covers who sees them, and `workshop.spec.ts` keeps keyboard theme selection, reload retention and the sign-out round trip in the composed workshop. It also keeps the AI provider removal dialog open during the one fixtured DELETE (Escape and outside click) and checks the empty provider list after removal. `e2e/printers-preferences.owner.browser.ts` preserves the Admin recording threshold save, reload and restoration. | Keep installed-owner card packing and keyboard navigation, Host sign-in return, Back/Forward and focus between General and the real Projects storage contribution, Projects failure isolation with shell links intact, and Home Assistant dryer binding across Host and Filament. Keep the saved canvas surviving real app navigation and loading before modules. |
@@ -204,6 +222,7 @@ matches the newly registered drive's ID and name against the Storage catalog.
 | Membership and revision retry | [Access](../../e2e/projects-access.owner.browser.ts): a Member imports a private 3MF. The workshop Admin sees no project and gets 404 for both the original and an edit. The same edit succeeds for the Member; replay returns the same file and revision IDs. Both download links return their exact, distinct archives after reload. |
 | Import and recovery | [Import](../../e2e/projects-import.owner.browser.ts): correct a rejected Inbox title without losing the selection. Recover a lost save or receipt without duplicating the project. Check the rebuilt 3MF parts separately from the original ZIP bytes. |
 | Grouped and local files | [Grouped intake](../../e2e/projects-grouped-import.owner.browser.ts) keeps same-name ZIP members, credit and bytes separate, recovers a committed receipt and copies an earlier revision. [Local intake](../../e2e/projects-local.owner.browser.ts) checks STEP and Inbox originals, source IDs and private evidence exclusion. |
+| Ideas and saved links | [Project starts](../../e2e/projects-start.owner.browser.ts) check a title without a file, an idempotent retry after a lost response, cancel before file transfer and phone intake into the same project with its reference credit intact. |
 | History and storage | [Import](../../e2e/projects-import.owner.browser.ts) checks branch parents, exact downloads, recorded inputs, previews and snapshot export/restore. [Storage](../../e2e/projects-storage.owner.browser.ts) changes the default, moves the same project, downloads it after reload and captures manual and automatic external edits. |
 | Saved references | [My Designs](../../e2e/projects-my-designs.owner.browser.ts) reopens the selected revision by ID after a later save and reload, checks focus and Back, and reopens model and snapshot selections. Its simulated loss of access checks stale details, not server authorization. |
 | Private print uploads | [Uploads](../../e2e/projects-print-uploads.owner.browser.ts) discards a sliced upload, reloads on a phone, recovers it and checks the pinned state and retention reason. |

@@ -1,19 +1,23 @@
 import { html, nothing } from "lit";
 import { guard } from "lit/directives/guard.js";
 import { type ChartControls, chartPlot } from "./chart";
-import { fractionalSeconds, printHover, printSeries, timeline } from "./chart-data";
-import type { Gap, PrintGraph, PrintPoint, Stats } from "./print-data";
+import { type DisplayGap, fractionalSeconds, type PrintDisplay, printHover, printSeries, timeline } from "./chart-data";
+import type { PrintGraph, PrintPoint, Stats } from "./print-data";
 import "./print-chart.css";
 
-export const gapLabel: Readonly<Record<Gap["reason"], string>> = {
+export const gapLabel: Readonly<Record<DisplayGap["reason"], string>> = {
   outage: "Channel unavailable",
   expired: "No longer kept",
   not_captured: "Capture off",
   unknown: "Coverage unknown",
+  disabled: "Session capture off",
+  capacity: "Session capture limit · missing times unknown",
+  sampled: "Session sampled · some readings omitted",
+  interrupted: "Session capture interrupted · coverage uncertain",
 };
 
 interface PrintChartView extends ChartControls {
-  readonly graph: PrintGraph;
+  readonly graph: PrintDisplay;
   readonly table: boolean;
 }
 
@@ -61,8 +65,16 @@ interface Columns {
   readonly measuredOnly: boolean;
 }
 
-function time(utc: string, { includeDate }: Columns) {
+export function printTime(utc: string, includeDate: boolean) {
   return html`<time datetime=${utc}>${localTime(utc, includeDate)}</time>`;
+}
+
+export function spansDays({ from, to }: PrintDisplay) {
+  return new Date(from).toDateString() !== new Date(to).toDateString();
+}
+
+function interval({ from, to }: Pick<PrintDisplay, "from" | "to">, { includeDate }: Columns) {
+  return html`${printTime(from, includeDate)}–${printTime(to, includeDate)}`;
 }
 
 function targetCell(target: number | null, { targets, unit }: Columns, last: boolean) {
@@ -77,13 +89,13 @@ function targetCell(target: number | null, { targets, unit }: Columns, last: boo
 function pointRow(item: PrintPoint, columns: Columns) {
   if ("stats" in item) {
     return html`<tr data-quality="mean">
-      <th class="printers-history-cell" scope="row">${time(item.from, columns)}–${time(item.to, columns)}</th>
+      <th class="printers-history-cell" scope="row">${interval(item, columns)}</th>
       <td class="printers-history-cell">${statistics(item.stats, columns.unit)}
         ${item.resolution_seconds === null ? nothing : html`<br>Resolution ${item.resolution_seconds} s`}</td>
       ${targetCell(item.last_target, columns, true)}
     </tr>`;
   }
-  const at = time(item.at, columns);
+  const at = printTime(item.at, columns.includeDate);
   if (item.quality === "unavailable") {
     return html`<tr data-quality=${item.quality}>
       <th class="printers-history-cell" scope="row">${at}</th>
@@ -100,14 +112,14 @@ function pointRow(item: PrintPoint, columns: Columns) {
   </tr>`;
 }
 
-function needsBreak(previous: PrintPoint | Gap | undefined) {
+function needsBreak(previous: PrintPoint | DisplayGap | undefined) {
   return previous && !("reason" in previous) && !("quality" in previous && previous.quality === "unavailable");
 }
 
-function tableRow(item: PrintPoint | Gap, columns: Columns, previous: PrintPoint | Gap | undefined) {
+function tableRow(item: PrintPoint | DisplayGap, columns: Columns, previous: PrintPoint | DisplayGap | undefined) {
   if ("reason" in item) {
     return html`<tr class="printers-history-interruption" data-gap=${item.reason}>
-      <th class="printers-history-cell" scope="row">${time(item.from, columns)}–${time(item.to, columns)}</th>
+      <th class="printers-history-cell" scope="row">${interval(item, columns)}</th>
       <td class="printers-history-cell" colspan=${columns.targets ? 2 : 1}>${gapLabel[item.reason]}</td>
     </tr>`;
   }
@@ -115,14 +127,14 @@ function tableRow(item: PrintPoint | Gap, columns: Columns, previous: PrintPoint
   return html`${
     item.break_before && needsBreak(previous)
       ? html`<tr data-break-before>
-    <th class="printers-history-cell" scope="row">${time(before, columns)}</th>
+    <th class="printers-history-cell" scope="row">${printTime(before, columns.includeDate)}</th>
     <td class="printers-history-cell" colspan=${columns.targets ? 2 : 1}>Break before this reading</td>
   </tr>`
       : nothing
   }${pointRow(item, columns)}`;
 }
 
-export function hasTargets(graph: PrintGraph) {
+export function hasTargets(graph: PrintDisplay) {
   return graph.points.some((item) =>
     "stats" in item ? item.last_target !== null : "target" in item && item.target !== null,
   );
@@ -136,7 +148,7 @@ function tableView(
   const targets = hasTargets(graph);
   const measuredOnly = graph.points.every((item) => "quality" in item && item.quality === "measured");
   const columns = { unit: graph.unit, includeDate, targets, measuredOnly };
-  return html`<div class=${table ? "printers-history-print-table" : "printers-history-visually-hidden"}
+  return html`<div class=${table ? "printers-history-print-table" : "printers-history-visually-hidden"} data-focus="samples"
       tabindex=${table ? "0" : nothing} role=${table ? "region" : nothing} aria-label=${table ? `${name} samples` : nothing}>
     <table class="printers-history-samples">
       <caption class="printers-history-visually-hidden">${name} history</caption>
@@ -153,7 +165,7 @@ function tableView(
 export function printChart(view: PrintChartView) {
   const { graph, name, table } = view;
   const data = timeline(graph);
-  const includeDate = new Date(graph.from).toDateString() !== new Date(graph.to).toDateString();
+  const includeDate = spansDays(graph);
   // Pointer movement updates just the plot, not hundreds of accessible rows.
   const equivalent = guard([graph, name, table], () => tableView(view, data, includeDate));
   if (table) return html`${equivalent}`;

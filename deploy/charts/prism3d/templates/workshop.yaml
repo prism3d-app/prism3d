@@ -245,6 +245,12 @@ spec:
           secret:
             secretName: {{ .Values.providersSecret | quote }}
         {{- end }}
+        {{- if .Values.projects.enabled }}
+        - name: slicer-scratch
+          emptyDir:
+            medium: Memory
+            sizeLimit: {{ .Values.projects.slicerScratchMiB }}Mi
+        {{- end }}
         {{- if and .Values.projects.enabled .Values.projects.connectorsSecret }}
         - name: project-connectors
           secret:

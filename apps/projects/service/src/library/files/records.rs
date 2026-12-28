@@ -6,8 +6,8 @@ use uuid::Uuid;
 
 use super::{ApiError, History, Save, Saved, Source, extension, kind, models, store};
 use crate::database::{Pool, Transaction, expressions, query_tx};
-use crate::library::credit;
 use crate::library::policies::{Layers, Revision};
+use crate::library::{credit, locks};
 
 mod sqlite;
 
@@ -45,10 +45,6 @@ pub(super) async fn history(
     // A concurrent reassignment must not leave a file referencing a model
     // missing from the returned list. Read both in the same snapshot.
     let mut tx = store::snapshot(pool).await?;
-    let mut files = history_rows(&mut tx, profile, project).await?;
-    if files.is_empty() {
-        return Err(ApiError::not_found());
-    }
     // Reassignment and renaming change the path even when revision IDs
     // stay the same. Pair this snapshot with only its own publication.
     let query = Query::select()
@@ -56,7 +52,9 @@ pub(super) async fn history(
         .from("projects")
         .and_where(Expr::col("id").eq(project))
         .take();
-    let generation = query_tx!(&mut tx, query, query_scalar_with, fetch_one)?;
+    let generation = query_tx!(&mut tx, query, query_scalar_with, fetch_optional)?
+        .ok_or_else(ApiError::not_found)?;
+    let mut files = history_rows(&mut tx, profile, project).await?;
     let rules = Layers::project(&mut tx, project).await?;
     let protected = protected_revisions(&mut tx, project)
         .await?
@@ -197,6 +195,12 @@ impl Save<'_> {
         tx: &mut Transaction<'_>,
     ) -> Result<Option<Uuid>, ApiError> {
         let file = self.check_parent(tx).await?;
+        // What a desktop program saved has already happened, so no lock can stop it.
+        if let Some(id) = file
+            && !matches!(self.source, Source::External { .. })
+        {
+            locks::check(tx, id, self.profile, self.lock_session).await?;
+        }
         if let Some(model) = self.model {
             if file.is_some() {
                 return Err(ApiError::invalid("Revisions keep their file's model."));

@@ -237,9 +237,8 @@ async fn copy_history(
         }
         copied.revisions.push(key);
     }
-    if copied.revisions.is_empty() {
-        return Err(changed());
-    }
+    // An empty starter has no bytes to move. The final history comparison
+    // still rejects the switch if a first revision was added in the meantime.
     Ok(copied)
 }
 

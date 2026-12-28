@@ -36,6 +36,7 @@ pub fn routes() -> Router<AppState> {
     Router::new()
         .route("/api/people", get(people))
         .route("/api/people/{id}", delete(remove_profile))
+        .route("/api/people/{id}/name", get(name))
         .route("/api/people/invites", post(create_invite))
         .route("/api/people/invites/{id}", delete(withdraw_invite))
 }
@@ -126,6 +127,37 @@ async fn people(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<
         people,
         invites,
     }))
+}
+
+#[derive(Serialize)]
+struct Name {
+    name: String,
+}
+
+/// Anyone signed in can learn what one person is called, such as who is editing
+/// a file, and nothing else about them.
+async fn name(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> ApiResult<Json<Name>> {
+    match permissions::current(&state, &headers)
+        .await
+        .map_err(internal("profile name access"))?
+    {
+        Some(Access::Admin { .. } | Access::Member { .. }) => {}
+        Some(Access::Guest) => return Err(ApiError::Status(StatusCode::FORBIDDEN)),
+        None => return Err(ApiError::Status(StatusCode::UNAUTHORIZED)),
+    }
+    let select = Query::select()
+        .column("name")
+        .from("profiles")
+        .and_where(Expr::col("id").eq(id))
+        .take();
+    let name = query_pool!(&state.pool, select, query_scalar_with, fetch_optional)
+        .map_err(internal("profile name"))?
+        .ok_or(ApiError::Status(StatusCode::NOT_FOUND))?;
+    Ok(Json(Name { name }))
 }
 
 async fn visible_people(pool: &Pool, you: Option<Uuid>, admin: bool) -> sqlx::Result<Vec<Person>> {
