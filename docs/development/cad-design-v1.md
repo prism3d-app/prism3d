@@ -2,7 +2,7 @@
 
 How a CAD design is saved, how it changes, and what the engine must provide, for [#1208](https://github.com/prism3d-app/prism3d/issues/1208). [ADR 0033](../adr/0033-browser-cad.md) holds the decisions behind it.
 
-Built, in `apps/cad/web/src/`: the design, formulas, commands and undo in `design/`, the `.cad` file in `package/`, the engine in `engine/`, rebuilding in `build/` and the open design in `session/`. The app and the real step types are not. The tests use stand-in step types.
+Built, in `apps/cad/web/src/`: the design, formulas, commands and undo in `design/`, the `.cad` file in `package/`, the engine in `engine/`, rebuilding in `build/`, the open design in `session/`, its worker and handle in `open/` and the first screens in `elements/`. The real step types are not: each modeling feature adds its own to `step-types.ts`. The tests use stand-in step types.
 
 Three parts stay separate:
 

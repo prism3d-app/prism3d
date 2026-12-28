@@ -2,9 +2,18 @@
   "name": "@prism3d/cad",
   "private": true,
   "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
   "dependencies": {
     "@noble/hashes": "2.5.1",
+    "@prism3d/shared": "workspace:*",
     "@zip.js/zip.js": "2.27.0",
+    "lit": "3.3.3",
     "occt-wasm": "5.29.0"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "10.4.2",
+    "vite": "8.4.5"
   }
 }

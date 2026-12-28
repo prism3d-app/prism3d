@@ -1,0 +1,8 @@
+{
+  "id": "cad",
+  "routes": [{ "path": "/workspace/cad", "element": "cad-page" }],
+  "sidebar": [],
+  "settingsSections": [],
+  "elements": [{ "tag": "cad-page" }, { "tag": "cad-start" }, { "tag": "cad-editor" }],
+  "uses": []
+}

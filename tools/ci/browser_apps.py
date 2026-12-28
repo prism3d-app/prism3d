@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 APP_PATHS = {
+    "cad": ("apps/cad/",),
     "filament": (
         "apps/filament/",
         # Tested-merge selection also classifies deletions from the old root.

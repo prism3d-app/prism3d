@@ -180,7 +180,7 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
         return package
     if path.startswith(("apps/automations/service/", "apps/cad/web/")):
         # The workspace needs the Automations manifest, but no shipped binary links that owner yet.
-        # No product bundles CAD until its first screen (#34).
+        # No release includes CAD until #1340.
         return frozenset()
     owner = browser_apps.app_owner(path)
     if path.startswith("apps/") and owner is None:

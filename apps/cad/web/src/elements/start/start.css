@@ -1,0 +1,43 @@
+cad-start {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-width: 0;
+}
+
+cad-start .cad-start-bar {
+  display: flex;
+  align-items: center;
+  min-height: 3.125rem;
+  padding-inline: var(--space-24);
+  border-block-end: 1px solid var(--line);
+  background: var(--surface);
+}
+
+cad-start .cad-start-app {
+  font: var(--type-headline);
+}
+
+cad-start .cad-start-card {
+  display: grid;
+  gap: var(--space-20);
+  place-self: center;
+  justify-items: center;
+  width: min(37rem, 100% - var(--space-32));
+  padding: var(--space-32);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+cad-start .cad-start-picture {
+  display: grid;
+  place-items: center;
+  width: min(13.5rem, 100%);
+  height: 8.75rem;
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+}
+
+cad-start .cad-start-title {
+  font: var(--type-page-title);
+}
