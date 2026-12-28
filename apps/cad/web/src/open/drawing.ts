@@ -76,6 +76,17 @@ function checkedBody(value: unknown, previous: ReadonlyMap<string, ViewBody>): V
   return { id: bodyId(id), geometry: { points: mesh["points"], triangles: mesh["triangles"] } };
 }
 
+function checkedBodies(rows: readonly unknown[], prior: readonly ViewBody[]) {
+  const previous = new Map<string, ViewBody>(prior.map((body) => [body.id, body]));
+  const next = new Map<string, ViewBody>();
+  for (const row of rows) {
+    const body = checkedBody(row, previous);
+    if (!body || next.has(body.id)) return null;
+    next.set(body.id, body);
+  }
+  return [...next.values()];
+}
+
 /** The viewport's draw data stay separate from frequently updated design metadata. */
 export class DrawStore {
   #bodies: readonly ViewBody[] = [];
@@ -104,14 +115,9 @@ export class DrawStore {
     if (value["status"] === "too-large" || value["status"] === "unavailable") return value["status"];
     const rows: unknown = value["bodies"];
     if (value["status"] !== "ready" || !Array.isArray(rows)) return "invalid";
-    const previous = new Map<string, ViewBody>(this.#bodies.map((body) => [body.id, body]));
-    const next = new Map<string, ViewBody>();
-    for (const row of rows) {
-      const body = checkedBody(row, previous);
-      if (!body || next.has(body.id)) return "invalid";
-      next.set(body.id, body);
-    }
-    this.#bodies = [...next.values()];
+    const next = checkedBodies(rows, this.#bodies);
+    if (!next) return "invalid";
+    this.#bodies = next;
     return "ready";
   }
 }
