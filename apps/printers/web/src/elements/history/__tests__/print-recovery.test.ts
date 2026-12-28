@@ -67,6 +67,24 @@ test.each([401, 403, 404])("a graph refusal %d clears the job and moves focus to
   expect(view.screen.queryByRole("button", { name: "Bed" })).toBeNull();
 });
 
+test("retry after a lost binding waits for a fresh selection before showing any job", async () => {
+  let retry = false;
+  const current = Promise.withResolvers<Response>();
+  const view = live((url) => {
+    if (retry) return url.pathname.endsWith("/current") ? current.promise : Response.json(graph());
+    return url.pathname.endsWith("/graph") ? status(404) : undefined;
+  });
+  await view.waitForState("changed");
+  retry = true;
+  fireEvent.click(view.screen.getByRole("button", { name: "Try again" }));
+  await settle();
+  expect(view.state()).toBe("loading");
+  expect(view.screen.getByRole("region", { name: "This print" }).hasAttribute("data-job")).toBe(false);
+  current.resolve(status(404));
+  await view.waitForState("idle");
+  expect(view.screen.queryByRole("table")).toBeNull();
+});
+
 test("a delayed answer after a session switch never becomes the next viewer's graph", async () => {
   const pending = Promise.withResolvers<Response>();
   let next = false;

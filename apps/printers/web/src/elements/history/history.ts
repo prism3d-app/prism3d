@@ -129,7 +129,10 @@ class PrintersHistory extends LitElement {
 
   protected override updated() {
     const status = this.print?.status ?? this.view.status;
-    const restricted = ["denied", "signed-out", "changed", "unavailable"].includes(status);
+    // A missing legacy device graph is not a denial of the surrounding
+    // reading or controls. Only print-aware panels follow this access signal.
+    const restricted =
+      this.printReadings === true && ["denied", "signed-out", "changed", "unavailable"].includes(status);
     if (restricted !== this.restricted && (restricted || ["ready", "idle", "choose"].includes(status))) {
       this.restricted = restricted;
       this.dispatchEvent(new CustomEvent("printers-history-restricted", { bubbles: true, detail: restricted }));

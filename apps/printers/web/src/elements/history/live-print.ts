@@ -85,22 +85,30 @@ export class LivePrint {
   };
 
   read(runtime: BrowserRuntime, printer: string, series: string, start: string | null): PrintView {
-    if (!this.watching) {
-      this.watching = true;
-      const resource = currentResource(printer, series);
-      this.current.use(runtime, { ...resource, key: [...resource.key, start] });
-    }
+    if (!this.watching) this.watch(runtime, printer, series, start);
     const current = this.current.value;
-    if (current?.status !== "ready" || !current.data) {
+    if (current?.status !== "ready") {
       this.stopGraph();
-      if (current?.status === "ready") return { status: "idle" };
       if (current?.status === "failed") {
         const status = failure(current.error);
         return { status: status === "budget" ? "failed" : status };
       }
       return { status: current?.status ?? "loading" };
     }
+    // A retry or fresh visit must not open a graph from the selection
+    // being rechecked. An existing reader can refresh in place.
+    if (current.refreshing && !this.graphKey) return { status: "loading" };
+    if (!current.data) {
+      this.stopGraph();
+      return { status: "idle" };
+    }
     return this.select(runtime, current.data);
+  }
+
+  private watch(runtime: BrowserRuntime, printer: string, series: string, start: string | null) {
+    this.watching = true;
+    const resource = currentResource(printer, series);
+    this.current.use(runtime, { ...resource, key: [...resource.key, start] });
   }
 
   private select(runtime: BrowserRuntime, print: PrintSelection): PrintView {
