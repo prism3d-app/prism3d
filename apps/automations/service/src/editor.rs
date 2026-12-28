@@ -211,13 +211,15 @@ impl Automations {
         expected: Revision,
         mode: Mode,
     ) -> Result<Prepared, Error> {
-        // Recheck this exact revision under the edit fence before committing.
-        let status = self
-            .list(caller)
-            .await?
-            .into_iter()
-            .find(|s| s.id == id && s.revision == expected)
-            .ok_or(Error::Conflict)?;
+        // Do not make disabling one automation depend on visibility of
+        // unrelated inputs. Prepare rechecks this revision under its fence.
+        let status = {
+            let (_permission, admin) = self.admin(caller).await?;
+            let _custody = self.live_custody()?;
+            let status = self.load(id).await?.state.status;
+            admin.visible(status.rule).await?;
+            status
+        };
         let rule = Rule {
             mode,
             ..status.rule
@@ -235,10 +237,16 @@ impl Automations {
         catalog: &dyn Catalog,
         draft: Draft,
     ) -> Result<Prepared, Error> {
-        draft.validate()?;
+        // Admit the caller before reporting validation errors. A submitted
+        // mode must never cause live enablement checks during a disabled save.
+        let disabled = Rule {
+            mode: Mode::Disabled,
+            ..draft.rule
+        };
         let mut edit = self
-            .prepare(caller, draft.id, draft.expected, draft.rule)
+            .prepare(caller, draft.id, draft.expected, disabled)
             .await?;
+        draft.validate()?;
         installed(&catalog.choices(&edit._permission).await?, draft.rule)?;
         edit.row.state.name = draft.name.trim().to_owned();
         Ok(edit)

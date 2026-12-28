@@ -369,3 +369,40 @@ async fn delete_cancels_a_pending_deadline_even_during_input_outage() {
     assert_eq!(owner.list(admin).await.unwrap(), []);
     assert_eq!(site.mails(), []);
 }
+
+#[tokio::test]
+async fn disabling_and_renaming_keep_history_even_if_an_unrelated_rule_is_hidden() {
+    let site = Workshop::new(false).await;
+    let owner = site.open().await;
+    let admin = &site.admin;
+    let active = owner.save(admin, FIRST, None, rule(JOB)).await.unwrap();
+    owner.save(admin, SECOND, None, rule(DRYING)).await.unwrap();
+    site.job(event(75, Evidence::Job(Outcome::Finished)));
+    owner.reconcile().await.unwrap();
+    let runs = owner.history(admin, FIRST).await.unwrap();
+    assert_eq!(runs.len(), 1);
+    site.data().policy.write().await.hidden = Some(DRYING);
+    request(&owner, admin, Request::List, StatusCode::FORBIDDEN).await;
+    let disable = Request::SetMode {
+        id: FIRST,
+        expected: active.revision,
+        mode: Mode::Disabled,
+    };
+    assert_eq!(
+        request(&owner, admin, disable, StatusCode::OK).await,
+        "Changed"
+    );
+    site.data().policy.write().await.hidden = None;
+    let disabled = owner.list(admin).await.unwrap()[0];
+    assert_eq!(disabled.rule.mode, Mode::Disabled);
+    let mut modified = draft(disabled.rule);
+    modified.expected = Some(disabled.revision);
+    modified.name = "Renamed".into();
+    assert_eq!(
+        request(&owner, admin, Request::Save(modified), StatusCode::OK).await,
+        "Changed"
+    );
+    let list = request(&owner, admin, Request::List, StatusCode::OK).await;
+    assert_eq!(list["List"]["rules"][0]["name"], "Renamed");
+    assert_eq!(owner.history(admin, FIRST).await.unwrap(), runs);
+}

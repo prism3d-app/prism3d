@@ -298,6 +298,41 @@ test("rechecking history after an outage distinguishes decisions, deliveries and
   await find("New automation");
 });
 
+for (const outcome of ["Failed", "Uncertain"]) {
+  test(`a fired automation reports ${outcome} separately from the successful condition`, async () => {
+    const api = fakeApi({ [route]: { body: populated } });
+    const { page } = open();
+    await find("New automation");
+    const result = { ...run, delivery: { outcome } };
+    api.route(route, { body: { History: [{ Visible: { name: "Dryer", run: result } }] } });
+    await click("Run history");
+    await click(/Dryer/);
+    await find("Back to history");
+    expect(page.querySelector("[data-decision]")?.getAttribute("data-decision")).toBe("Notify");
+    expect(page.querySelector("[data-result]")?.getAttribute("data-result")).toBe("Passed");
+    expect(page.querySelector("[data-delivery]")?.getAttribute("data-delivery")).toBe(outcome);
+  });
+}
+
+test("leaving before preview returns cancels the read and keeps the draft", async () => {
+  const api = fakeApi({ [route]: { body: populated } });
+  open();
+  await click(/Drying complete/);
+  await click("Edit");
+  await click("Review changes");
+  await validate(api);
+  const pending = Promise.withResolvers<AbortSignal>();
+  api.route(route, (_, init) => {
+    if (init?.signal) pending.resolve(init.signal);
+    return new Promise(() => {});
+  });
+  await click("Preview");
+  const signal = await pending.promise;
+  fireEvent.keyDown(await find("Edit"), { key: "Escape" });
+  expect(signal.aborted).toBe(true);
+  expect((await screen.findByRole<HTMLInputElement>("textbox")).value).toBe(entry.name);
+});
+
 const cases: [string, Evaluation["condition"]][] = [
   ["Missing", "Missing"],
   ["Stale", { Stale: measured }],
