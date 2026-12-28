@@ -67,7 +67,9 @@ The cut surface shows solid material, with holes left open. Turn on **See-throug
 
 ## Measure a model
 
-Choose **Measure**. Pick an edge to read its length, or pick two faces, edges or corners to see the shortest distance between them. You can pick in the model or from **Bodies**. No Shift is needed for a second pick. Pick a selected part again to remove it, or pick a third part to start another measurement.
+Choose **Measure**. Pick a whole body in **Bodies** to see its size along the design's X, Y and Z axes and its solid volume. Pick an edge to read its length, or a face to read its area. Circular edges and cylindrical faces also show radius and diameter.
+
+Pick two faces, edges or corners to see the shortest distance between them. Two flat faces or two straight edges also show the smaller angle between their planes or directions. You can pick in the model or from **Bodies**. No Shift is needed for a second pick. Pick a selected part again to remove it, or pick a third part to start another measurement. Picking a whole body starts a measurement of that body alone.
 
 Choose **Copy** to copy the displayed value and its unit. Press Esc to clear the picks, and again to leave Measure. CAD measures the solid geometry of the model you see. If a step fails and CAD still shows the last good model, the measurement is of that model. A saved mesh alone cannot supply an exact measurement. Measuring does not edit or save the design.
 

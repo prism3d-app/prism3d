@@ -1,13 +1,5 @@
 import { drawShape, startKernel } from "@prism3d/shared/cad/kernel";
-import {
-  BooleanOp,
-  type EvolutionData,
-  type OcctError,
-  OcctErrorCode,
-  type OcctKernel,
-  type ShapeHandle,
-  type Vec3,
-} from "occt-wasm";
+import { BooleanOp, type EvolutionData, type OcctError, type OcctKernel, type ShapeHandle, type Vec3 } from "occt-wasm";
 import { type FaceName, faceNameOf } from "../design/names";
 import {
   type Body,
@@ -16,19 +8,19 @@ import {
   type Engine,
   EngineFailure,
   type MeasurePart,
+  type Point,
   type Profile,
   type Topology,
 } from "./engine";
 import { followed, groups, type Named } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
+import { angleBetween, measured, radiusOf, sizeOf } from "./measure";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
-import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf } from "./parts";
+import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf, withShapes } from "./parts";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
 const HASHES = 2 ** 31 - 1;
 const operations = { join: BooleanOp.Fuse, cut: BooleanOp.Cut, keep: BooleanOp.Common };
-
-const isOcct = (error: unknown): error is OcctError => error instanceof Error && error.name === "OcctError";
 
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
 
@@ -141,6 +133,36 @@ export class OcctEngine implements Engine {
     });
   }
 
+  bodySize(body: Body): Point | undefined {
+    const named = this.#bodies.get(body);
+    return named === undefined ? undefined : this.#measure(() => sizeOf(this.#kernel, named.shape));
+  }
+
+  faceArea(part: MeasurePart): number | undefined {
+    if (part.kind !== "face") return undefined;
+    return this.#measure((keep) => {
+      const shape = this.#part(part, keep);
+      return shape === undefined ? undefined : this.#kernel.getSurfaceArea(shape);
+    });
+  }
+
+  radius(part: MeasurePart): number | undefined {
+    if (part.kind === "corner") return undefined;
+    return this.#measure((keep) => {
+      const shape = this.#part(part, keep);
+      return shape === undefined ? undefined : radiusOf(this.#kernel, shape, part.kind);
+    });
+  }
+
+  angle(first: MeasurePart, second: MeasurePart): number | undefined {
+    if (first.kind !== second.kind || first.kind === "corner") return undefined;
+    return this.#measure((keep) => {
+      const a = this.#part(first, keep);
+      const b = this.#part(second, keep);
+      return a === undefined || b === undefined ? undefined : angleBetween(this.#kernel, a, b, first.kind);
+    });
+  }
+
   volume(body: Body) {
     return this.#kernel.getVolume(this.#named(body).shape);
   }
@@ -159,32 +181,12 @@ export class OcctEngine implements Engine {
     return named === undefined ? undefined : pickedShape(this.#kernel, named.shape, part, keep);
   }
 
-  #measure(work: (keep: KeepShape) => number | undefined): number | undefined {
-    try {
-      const value = this.#run(work);
-      return value !== undefined && Number.isFinite(value) && value >= 0 ? value : undefined;
-    } catch (error) {
-      if (error instanceof EngineFailure && error.reason === "impossible") return undefined;
-      throw error;
-    }
+  #measure<T extends number | Point>(work: (keep: KeepShape) => T | undefined): T | undefined {
+    return measured(() => this.#run(work));
   }
 
-  /** Run a step, let go of what it only needed on the way, and say why when the shape cannot be made. */
-  #run<T>(work: (keep: KeepShape) => T, atFault: (error: OcctError) => string[] = () => []): T {
-    const used: ShapeHandle[] = [];
-    const keep = (shape: ShapeHandle) => {
-      used.push(shape);
-      return shape;
-    };
-    try {
-      return work(keep);
-    } catch (error) {
-      if (!isOcct(error)) throw error;
-      const reason = error.code === OcctErrorCode.OutOfMemory ? "memory" : "impossible";
-      throw new EngineFailure(reason, atFault(error), { cause: error });
-    } finally {
-      for (const shape of used) this.#kernel.release(shape);
-    }
+  #run<T>(work: (keep: KeepShape) => T, atFault?: (error: OcctError) => string[]): T {
+    return withShapes(this.#kernel, work, atFault);
   }
 
   #roundedNames(step: string, input: Named, history: EvolutionData, items: ReadonlyMap<number | undefined, string>) {
