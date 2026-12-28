@@ -164,17 +164,20 @@ impl Setup {
         status: watch::Sender<Service>,
     ) {
         let mut delay = FIRST_RETRY;
-        let mut previous = None;
         loop {
             let started = Instant::now();
             let reason = self.serve(access.clone(), engines.clone(), &status).await;
-            status.send_replace(Service::Down(reason));
+            // A return from a healthy worker starts a new outage, even
+            // when its reason matches the last failure before recovery.
+            let repeated = matches!(
+                status.send_replace(Service::Down(reason)),
+                Service::Down(prior) if prior == reason
+            );
             if started.elapsed() >= MAX_RETRY {
                 delay = FIRST_RETRY;
             }
-            if previous != Some(reason) {
+            if !repeated {
                 tracing::warn!(reason, ?delay, "server slicing unavailable; retrying");
-                previous = Some(reason);
             }
             sleep(delay).await;
             delay = (delay * 2).min(MAX_RETRY);

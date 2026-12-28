@@ -195,6 +195,10 @@ name and exact result bytes. The editor should remove a suggested `.3mf`,
 intent returns 409, even if two plates happen to produce identical G-code.
 An ordinary upload and a server save cannot replay one another. A Library rejection of an
 oversized or over-expanded 3MF returns `413 limit`, not a temporary outage.
+Each new save intent creates a new sliced file. Saving a later slice as a
+revision of that same file needs an explicit target file, planned in
+[#1165](https://github.com/prism3d-app/prism3d/issues/1165). Equal names do
+not select an existing file for revision.
 
 For a local 257 MiB transfer in each direction with both actual Caddyfiles,
 put Caddy 2 on `PATH` and run `cargo test --locked -p project-service --bin
