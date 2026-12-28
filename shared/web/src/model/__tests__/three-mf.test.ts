@@ -260,6 +260,24 @@ test("retain credit, sparse face attributes and unknown extensions without inter
   expect([...(mesh?.attributes.get("paint_seam") ?? [])]).toEqual([[0, "4"]]);
 });
 
+test("face attributes retain their XML namespace instead of trusting a prefix", async () => {
+  const painted = block.replace(
+    '<triangle v1="0" v2="1" v3="2"/>',
+    `<triangle v1="0" v2="1" v3="2" xmlns:m="urn:a" m:color="4" xmlns:q="urn:q" q:color="1"/>
+     <triangle v1="0" v2="1" v3="2" xmlns:m="urn:b" m:color="8"/>`,
+  );
+  const result = await read({ [component]: painted });
+  if (result.status !== "ready") throw new Error(result.status);
+  const columns = result.items[0]?.parts[0]?.mesh.attributes;
+  expect(columns?.size).toBe(2);
+  expect(columns?.get("q:color")?.namespace).toBe("urn:q");
+  expect(columns?.get("m:color")?.namespace).toBeNull();
+  expect([...(columns?.get("m:color") ?? [])]).toEqual([
+    [0, "4"],
+    [1, "8"],
+  ]);
+});
+
 test("do not follow undeclared production models, external paths or XML directives", async () => {
   for (const other of [
     { [nested]: links("") },

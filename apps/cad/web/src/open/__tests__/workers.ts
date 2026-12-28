@@ -1,5 +1,6 @@
 import type { BuildStep } from "../../build/build-step";
 import type { StepTypes } from "../../design/step-types";
+import { keepDraft } from "../../drafts/drafts";
 import type { Engine } from "../../engine/engine";
 import { STEP_TYPES } from "../../step-types";
 import type { DesignWorker } from "../open-design";
@@ -8,6 +9,7 @@ import { type ToWorker, WorkerSide } from "../worker-side";
 export interface Given {
   readonly types?: StepTypes<BuildStep>;
   readonly start?: () => Promise<Engine>;
+  readonly keep?: typeof keepDraft;
 }
 
 /** A worker without a thread. Messages are copied and arrive later, as real ones do. */
@@ -15,9 +17,19 @@ export class LocalWorker extends EventTarget implements DesignWorker {
   isEnded = false;
   readonly #side: WorkerSide;
 
-  constructor({ types = STEP_TYPES, start = () => Promise.reject(new Error("No engine")) }: Given = {}) {
+  constructor({
+    types = STEP_TYPES,
+    start = () => Promise.reject(new Error("No engine")),
+    keep = keepDraft,
+  }: Given = {}) {
     super();
-    this.#side = new WorkerSide({ types, start, send: (message) => this.#tell(message), onFault: () => undefined });
+    this.#side = new WorkerSide({
+      types,
+      start,
+      keep,
+      send: (message) => this.#tell(message),
+      onFault: () => undefined,
+    });
   }
 
   postMessage(message: ToWorker) {

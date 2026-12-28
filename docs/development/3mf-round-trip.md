@@ -45,8 +45,8 @@ with G-code and no build items has no editable geometry.
   above the normal 32 KiB tag limit. A full nine-level tree with four
   children per split and four hex digits per leaf fits in one attribute.
   This is a reader budget, not a claim about a slicer's maximum depth.
-  Settings and paint codes are source data, not interpreted profiles
-  or decoded maps. A size refusal includes the budget that was exceeded.
+  The shared reader retains settings and paint codes as source data.
+  A size refusal includes the budget that was exceeded.
 - The [STL reader](../../shared/web/src/model/stl.ts) is shared with Library's
   preview. Bound the file before reading its bytes, and pass the maximum
   triangle count. Both ASCII and binary return XYZ triples in facet order;
@@ -150,6 +150,34 @@ or generate supports.
   A broken plate assignment doesn't erase valid modifiers, or vice versa.
   The table allows 256 plates, 20,000 instance records, 40,000 object and
   region records combined and 65,536 metadata fields.
+
+### Reading paint
+
+The [Slicer paint reader](../../apps/slicer/web/src/import/paint.ts)
+validates sparse layers once per mesh, not once per placed copy. Read
+filament, supports, seam and fuzzy skin independently. Bambu Studio and
+OrcaSlicer use `paint_color`, `paint_supports`, `paint_seam` and
+`paint_fuzzy_skin`. In the PrusaSlicer XML namespace the corresponding
+names are `mmu_segmentation`, `custom_supports`, `custom_seam` and
+`fuzzy_skin`. A channel isn't a profile: slot 3 is not a particular RGB
+color, and reading these instructions doesn't generate supports.
+
+Inside the worker, `visit` emits each
+[split and leaf](https://github.com/prusa3d/PrusaSlicer/issues/5294)
+in source traversal order. The face number refers to the retained mesh.
+A split has one more child than the number of split sides. The edge
+opposite the named vertex is split for one side and left intact for two.
+Zero inherits the default. Other states identify a filament or mark an
+area to enforce (1) or block (2). Empty attributes mean no paint. For
+Bambu Studio and OrcaSlicer, a continuation digit extends the filament
+range up to 32 (`EC` = 17, `0FC` = 18, `EFC` = 32). A second continuation
+is already out of range. Use the separate
+[extended slot encoding](https://github.com/perspektive3D/paintport/blob/main/docs/FORMAT.md)
+for PrusaSlicer version 2 color painting. Don't collapse subdivisions
+to one color. Count malformed faces by object and attribute, skip their
+whole trees and keep the other faces. Report unsupported triangle fields
+by name. The validation and visiting passes use the original column;
+neither allocates a tree per triangle or recurses into untrusted data.
 
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
 for generated projects. These tests check reading, not the behavior of a
