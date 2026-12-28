@@ -116,7 +116,9 @@ export class ProjectsChooseFile extends LitElement {
     if (!files.length) return { body: note(`This project no longer contains a ${choice?.noun ?? "file"}.`) };
     const list = files.map(({ savedAt, ...file }) => ({
       name: file.fileName,
-      detail: `Revision ${file.revision} · Saved ${savedDay.format(new Date(savedAt))}`,
+      detail: file.fileName.toLowerCase().endsWith(".gcode")
+        ? `Sliced file · Revision ${file.revision} · Preview only`
+        : `Revision ${file.revision} · Saved ${savedDay.format(new Date(savedAt))}`,
       choose: () => this.#chosen(file),
     }));
     return { body: rows(list) };

@@ -96,6 +96,51 @@ authority to a different address. No HTTP route sends notifications.
   selected with `service`. A changed source revision requires a new selection.
   No new URL, token or Supervisor credential is stored.
 
+## Host notification attachments v1
+
+[`host::notification_attachments_v1`](../../crates/contracts/src/host/notification_attachments_v1.rs)
+adds a separate in-process operation for Machines without changing
+[`notifications_v1`](#host-notification-delivery-v1). Host checks the same
+release registration and rejects non-Machines grants. Do not wire this port to
+Storage, Automations or HTTP. Machines owns authorization to use the original
+still and the recipient's opt-in for the selected destination revision. This
+contract does not select events, store preferences, acquire stills or start
+a sender. The producer in #1388 must call it from background work, with no
+machine session or owner writer held.
+
+**Before opt-in:** Anyone with the provider-generated file link can fetch the
+photo while ntfy retains it, even if they cannot read the topic. Don't opt in
+for photos that need access controls. #1388 must show this warning before
+allowing opt-in. ntfy controls expiry (its published default is three hours;
+tier limits can differ); Prism3D cannot promise a retention period, revoke a
+forwarded link or recall a downloaded copy. No Prism3D or camera URL is created,
+and no caller can send a remote-fetch URL, service name or credentials.
+
+- Uploads are supported only at the exact hosted `https://ntfy.sh` origin
+  (including the default configuration). Self-hosted ntfy remains text-only:
+  enabled upload storage, per-file limits and finite expiry are not verifiable
+  from the saved origin. Supporting it requires a product decision on how to
+  establish these properties, not an exploratory publish.
+- [Native ntfy upload](https://docs.ntfy.sh/publish/#attach-local-file) uses a
+  single `PUT` to the saved topic, with the JPEG as its body, a fixed anonymous
+  `X-Filename`, and RFC 2047 UTF-8 `X-Message`. Host accepts 8-bit grayscale or
+  RGB JPEGs up to 1920 pixels on either edge, and caps input and upload at
+  2 MiB, matching the published [ntfy.sh free tier](https://ntfy.sh/v1/tiers)
+  per-file limit, not a universal ntfy limit. Host decodes and re-encodes pixels
+  to omit the source metadata. The message still follows the v1 text bound. If
+  ntfy's header rules would change the text, Host uses JSON text instead.
+- Photos off, absent, invalid, oversized or unsupported use the existing text
+  request, selected before provider I/O. All Home Assistant service types stay
+  text-only. [Companion attachments](https://companion.home-assistant.io/docs/notifications/notification-attachments/)
+  require retrievable media; authenticated media hosting is out of scope.
+  Provider quotas, outages and policy may still reject an otherwise eligible
+  upload. Once a request is attempted Host does not send again, even as text.
+
+Both operations use the **same** caller/action/destination claim and
+`notifications_v1::receipt` at the original revision. Host stores no photo
+bytes or provider file link in the ledger. Changing representations or the
+selected revision does not clear a claim or create another capacity slot.
+
 ## Host device capabilities v1
 
 [`host::devices_v1`](../../crates/contracts/src/host/devices_v1.rs) gives each

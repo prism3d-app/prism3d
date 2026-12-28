@@ -11,6 +11,7 @@ import { expectLogin, expectUnauthorized } from "./sign-in";
 import { checkStandaloneTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
 import { openStep } from "./slicer-page";
+import { previewEarlierToolpath } from "./slicer-toolpath";
 import { installStandIn, standInCad } from "./stand-in-app";
 
 const library = "/workspace/library";
@@ -171,6 +172,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
 
   // Seeding this fixture deliberately visits two documents, outside the shell's same-page check.
   await openEarlierFromLibrary(page, browserName, info);
+  await previewEarlierToolpath(page, info, false);
 });
 
 async function underPrefix(page: Page) {

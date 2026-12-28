@@ -1,7 +1,8 @@
 import { html, type TemplateResult } from "lit";
 import type { OpenResult } from "../../open/open-model";
+import type { ToolpathResult } from "../../toolpath/format";
 
-type Refused = Exclude<OpenResult, { status: "ready" }>;
+type Refused = Exclude<OpenResult, { status: "ready" } | ToolpathResult>;
 
 interface Card {
   readonly title?: string;

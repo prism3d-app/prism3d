@@ -115,6 +115,26 @@ test("it asks for the projects that have such a file, and search narrows them by
   expect(document.activeElement).toBe(search);
 });
 
+test("the saved G-code row is preview only and still reports the exact older revision", async () => {
+  const { events } = choose(
+    {
+      [library]: list(station),
+      [filesOf("p1")]: {
+        body: {
+          files: [
+            file("slice", revision("early", null, 1, "Collar.GCODE"), revision("later", "early", 2, "Collar.GCODE")),
+          ],
+        },
+      },
+    },
+    undefined,
+    { extensions: ["gcode"], noun: "file", history: true },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Weather station" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Collar.GCODE Sliced file · Revision 1 · Preview only" }));
+  expect(events).toEqual([expect.objectContaining({ fileId: "slice", revisionId: "early", revision: 1 })]);
+});
+
 test("the newest revision of each branch can be chosen, newest first, and only of that type", async () => {
   const { events } = choose({ [library]: list(station), [filesOf("p1")]: history });
   fireEvent.click(await screen.findByRole("button", { name: "Weather station" }));

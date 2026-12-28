@@ -1,0 +1,144 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import { bodyId, type Vector, type ViewBody } from "@prism3d/shared/viewport";
+import type { ViewportView } from "@prism3d/shared/viewport-view";
+import { html, nothing } from "lit";
+import type { DrawLines, Purpose, Toolpath } from "../../toolpath/format";
+import "./toolpath.css";
+
+const palette: Record<Purpose, readonly [string, Vector]> = {
+  outer: ["Outer wall", [1, 0.48, 0.13]],
+  inner: ["Inner wall", [1, 0.75, 0.22]],
+  sparse: ["Sparse infill", [0.16, 0.66, 0.83]],
+  solid: ["Internal solid infill", [0.16, 0.55, 1]],
+  top: ["Top surface", [0.73, 0.48, 0.95]],
+  bottom: ["Bottom surface", [1, 0.38, 0.43]],
+  support: ["Support", [0.26, 0.81, 0.57]],
+  other: ["Unclassified", [0.83, 0.86, 0.91]],
+};
+
+function drawBody({ purpose, points }: DrawLines): ViewBody {
+  return { id: bodyId(`path:${purpose}`), geometry: { points, lines: true }, color: palette[purpose][1] };
+}
+
+/** Layer state changes which segments draw, not the geometry buffers, file session or camera. */
+export class ToolpathPreview {
+  readonly #bodies;
+  #layer;
+  #view: ViewportView | undefined;
+  #failed = false;
+  #results = true;
+
+  constructor(private readonly path: Toolpath) {
+    this.#bodies = path.lines.map(drawBody);
+    this.#layer = path.heights.length;
+  }
+
+  get placed() {
+    return this.#view !== undefined || this.#failed;
+  }
+
+  attach(placed?: HTMLElement) {
+    if (!placed) {
+      this.#failed = true;
+      return;
+    }
+    // The loader constructed the exact registered viewport tag.
+    const view = placed as ViewportView;
+    view.label = "3D toolpath";
+    this.#view = view;
+    this.#applyLayer();
+  }
+
+  #applyLayer() {
+    if (!this.#view) return;
+    this.#view.bodies = this.#bodies.map((body, index) => ({
+      ...body,
+      linePrefix: this.path.lines[index]?.ends[this.#layer - 1] ?? 0,
+    }));
+  }
+
+  #navigate(event: Event, update: () => void) {
+    const input = event.currentTarget;
+    if (!(input instanceof HTMLInputElement)) return;
+    const layer = input.valueAsNumber;
+    if (!Number.isInteger(layer) || layer < 1 || layer > this.path.heights.length) return;
+    this.#layer = layer;
+    this.#applyLayer();
+    update();
+  }
+
+  #legend() {
+    return html`<aside class="slicer-page-path-results" aria-label="Results">
+      <h2 class="slicer-page-path-heading">Preview only</h2>
+      <p>Line type</p>
+      <ul class="slicer-page-path-key">${this.path.lines.map(({ purpose }) => {
+        const [label, color] = palette[purpose];
+        const css = color.map((channel) => Math.round(channel * 255)).join(" ");
+        return html`<li class="slicer-page-path-type">${label}<span class="slicer-page-path-swatch" style=${`--path-color: rgb(${css})`} aria-hidden="true"></span></li>`;
+      })}</ul>
+    </aside>`;
+  }
+
+  render(update: () => void) {
+    const total = this.path.heights.length;
+    const height = `${this.path.heights[this.#layer - 1]?.toFixed(2)} mm`;
+    const layer = `Layer ${this.#layer} of ${total}`;
+    return html`<section class="slicer-page-path-preview" aria-label="Toolpath preview">
+      <div class="slicer-page-tools slicer-page-path-tools">
+        <span>Color by <strong>Line type</strong></span>
+        <button type="button" class="chip" aria-expanded=${this.#results} @click=${() => {
+          this.#results = !this.#results;
+          update();
+        }}>${this.#results ? "Hide results" : "Results"}</button>
+      </div>
+      <div class="slicer-page-path-stage">
+        <div class="slicer-page-path-view">
+          ${this.#view ?? html`<p class="slicer-page-path-view-note" role="status">${this.#failed ? "3D preview is unavailable." : "Loading 3D view…"}</p>`}
+        </div>
+        ${
+          total > 1
+            ? html`<label class="slicer-page-path-layers">
+          <span>Layer</span>
+          <span class="slicer-page-path-end" aria-hidden="true">${total}</span>
+          <input class="slicer-page-path-slider" type="range" min="1" max=${total} .value=${String(this.#layer)} aria-label="Layer"
+            aria-valuetext=${`${layer}, Z ${height}`} @input=${(event: Event) => this.#navigate(event, update)}>
+          <span class="slicer-page-path-end" aria-hidden="true">1</span>
+        </label>`
+            : nothing
+        }
+        ${this.#results ? this.#legend() : nothing}
+      </div>
+      <footer class="slicer-page-status slicer-page-path-status"><span>${layer} · Z ${height}</span><span>Preview only</span></footer>
+    </section>`;
+  }
+}
+
+/** A slow publication load must not hold a draw packet for each superseded file. */
+export class ToolpathMount {
+  #current: ToolpathPreview | undefined;
+  #pending = false;
+
+  sync(preview: ToolpathPreview | undefined, runtime: BrowserRuntime, update: () => void) {
+    this.#current = preview;
+    if (!preview || preview.placed || this.#pending) return;
+    this.#pending = true;
+    void this.#place(runtime, update);
+  }
+
+  async #place(runtime: BrowserRuntime, update: () => void) {
+    let view: HTMLElement | undefined;
+    try {
+      view = await runtime.place("host", "viewport-view");
+    } catch {
+      // The currently shown preview reports publication failure without losing its file actions.
+    }
+    this.#pending = false;
+    if (!this.#current) return;
+    this.#current.attach(view);
+    update();
+  }
+
+  disconnect() {
+    this.#current = undefined;
+  }
+}

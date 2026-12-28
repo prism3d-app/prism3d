@@ -1,9 +1,9 @@
 import type { ChooseFiles, SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime, Session } from "@prism3d/shared/runtime";
 import { html } from "lit";
-import { fileExtension, MODEL_EXTENSIONS } from "../../open/kinds";
+import { fileExtension, LIBRARY_EXTENSIONS } from "../../open/kinds";
 
-const choice: ChooseFiles = { extensions: MODEL_EXTENSIONS, noun: "Slicer model", history: true };
+const choice: ChooseFiles = { extensions: LIBRARY_EXTENSIONS, noun: "file Slicer can open", history: true };
 
 export class LibraryChoice {
   #pending: Promise<HTMLElement> | undefined;

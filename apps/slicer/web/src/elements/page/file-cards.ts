@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import { libraryDownload } from "../../open/library";
 import type { OpenModel, OpenResult } from "../../open/open-model";
+import type { ToolpathResult } from "../../toolpath/format";
 import { refusal } from "./refusal";
 import picture from "./spool-holder.svg?url&no-inline";
 
@@ -11,7 +12,7 @@ export function sources(device: () => void, library: (() => void) | undefined) {
     <section class="slicer-page-card" aria-label="Open in Slicer">
       <img class="slicer-page-picture" src=${picture} alt="" width="218" height="139">
       <h2 class="slicer-page-title">Open in Slicer</h2>
-      <p class="slicer-page-note slicer-page-intro">Open a 3MF with its plates, or start a new plate with an STL, STEP or CAD part.</p>
+      <p class="slicer-page-note slicer-page-intro">Open a 3MF with its plates, or start a new plate with an STL, STEP or CAD part.${library ? " Preview supported G-code from Library." : ""}</p>
       <div class="slicer-page-actions">
         ${library ? html`<button type="button" data-action="primary" data-from-library @click=${library}>From Library</button>` : nothing}
         <button type="button" data-action="secondary" @click=${device}>From this device</button>
@@ -30,7 +31,7 @@ export function opening(name: string, receiving: boolean, back: () => void) {
     </section>`;
 }
 
-interface Recovery {
+export interface Recovery {
   readonly retry: () => void;
   readonly choose: () => void;
   readonly back: () => void;
@@ -47,7 +48,11 @@ function primary(status: OpenResult["status"], { retry, cadHref }: Recovery) {
   return nothing;
 }
 
-export function failed(model: OpenModel, shown: Exclude<OpenResult, { status: "ready" }>, actions: Recovery) {
+export function failed(
+  model: OpenModel,
+  shown: Exclude<OpenResult, { status: "ready" } | ToolpathResult>,
+  actions: Recovery,
+) {
   const message = refusal(shown);
   const best = primary(shown.status, actions);
   const library = model.library;
@@ -69,10 +74,12 @@ export function failed(model: OpenModel, shown: Exclude<OpenResult, { status: "r
 
 export function openedIdentity(model: OpenModel, back: () => void) {
   const saved = model.library?.saved;
+  const original = model.toolpath && model.library && libraryDownload(model.library);
   return html`
     <div class="slicer-page-identity">
       <span class="slicer-page-name">${model.name}</span>
-      <span class="slicer-page-caption">${saved ? `${saved.projectTitle} / Revision ${saved.revision}` : "Browser copy / Not in Library"}</span>
+      <span class="slicer-page-caption">${saved ? `${saved.projectTitle} / ${model.toolpath ? "Sliced revision" : "Revision"} ${saved.revision}` : "Browser copy / Not in Library"}</span>
     </div>
-    <button type="button" data-action="secondary" @click=${back}>Open…</button>`;
+    <button type="button" data-action="secondary" @click=${back}>Open…</button>
+    ${original && model.shown.status !== "library-access" ? html`<a class="link-chip" href=${original} download>Download</a>` : nothing}`;
 }

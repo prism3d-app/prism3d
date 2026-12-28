@@ -24,6 +24,7 @@ pub mod host {
     pub mod configuration_v1;
     pub mod devices_v1;
     pub mod identity_v1;
+    pub mod notification_attachments_v1;
     pub mod notifications_v1;
     pub mod production_access_v1;
     pub mod source_bindings_v1;

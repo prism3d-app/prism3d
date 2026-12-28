@@ -23,6 +23,12 @@ On a saved project, **Project details** lets you choose a **Stage** and **Priori
 
 Choose **Set aside** to pause work or **Complete** when you're done. **Resume** and **Reopen** make the project active again without changing its stage or priority. **Ready** is a stage, not the same as completing the project. None of these actions starts, stops, or schedules a print.
 
+## Keep a note or share it with the workspace
+
+Open a project and choose **Notes → Add note**. When you choose **Save note**, the new note is marked **Only me**.
+
+To share one note with everyone signed into this workspace, choose **Show this note to workspace** on that note. Choose **Make this note personal** to stop sharing it. Neither action changes your other notes or your place in the project. You can read notes others have shared, but only the person who wrote a note can change who sees it.
+
 ## Where did I save it?
 
 - **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. To search model sites instead, open **Discover** from the **Workspace** menu. A Library search never sends your query to a model site.
@@ -41,7 +47,7 @@ A different nozzle size doesn't prevent slicing. Check the nozzle before printin
 
 Anyone signed into this installation can open and edit a Library project, including its files, earlier saves and snapshots. Bookmark an open project to return to it after signing in. Use the address under `/workspace/library/projects/`; old Library addresses no longer open the project. A bookmark does not share a project outside the workshop.
 
-Shared project access doesn't make your personal notes or where you left off visible to other people. A workspace note is visible to others signed into this installation, but it doesn't share your other notes. Library search doesn't search notes.
+Shared project access doesn't make your personal notes or where you left off visible to other people. Library search doesn't search notes.
 
 If you see **Project not found**, check that the link points to the installation where the project was saved. Signing in to a different installation won't make that Library available.
 
