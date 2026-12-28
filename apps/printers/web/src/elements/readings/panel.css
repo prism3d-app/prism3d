@@ -21,6 +21,10 @@ printers-readings .printers-readings-panel-above {
   margin: 0 0 var(--space-8);
 }
 
+printers-readings .printers-readings-panel[data-print-readings]:not(.printers-readings-panel-sheet) {
+  width: min(31rem, calc(100vw - 1rem));
+}
+
 printers-readings .printers-readings-panel:focus {
   outline: none;
 }

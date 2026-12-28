@@ -1,0 +1,25 @@
+CREATE TABLE slice_jobs (
+    id UUID PRIMARY KEY,
+    owner UUID NOT NULL,
+    file_key TEXT NOT NULL,
+    position BIGINT NOT NULL UNIQUE,
+    pending BIGINT NOT NULL,
+    retained BIGINT NOT NULL,
+    expires BIGINT,
+    document TEXT NOT NULL
+);
+
+CREATE INDEX slice_file ON slice_jobs (owner, file_key, position);
+
+CREATE TABLE slice_plates (
+    job UUID NOT NULL REFERENCES slice_jobs(id) ON DELETE CASCADE,
+    plate UUID NOT NULL,
+    input BYTEA NOT NULL,
+    output BYTEA,
+    PRIMARY KEY (job, plate)
+);
+
+CREATE TABLE slice_preferences (
+    target TEXT PRIMARY KEY,
+    server TEXT NOT NULL
+);

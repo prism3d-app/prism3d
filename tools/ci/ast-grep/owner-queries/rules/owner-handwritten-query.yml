@@ -8,6 +8,7 @@ files:
   - apps/printers/service/src/**/*.rs
   - apps/production/service/src/**/*.rs
   - apps/projects/service/src/**/*.rs
+  - apps/slicer/service/src/**/*.rs
   - crates/ai/src/**/*.rs
   - apps/filament/service/src/**/*.rs
   - crates/home-assistant/src/**/*.rs

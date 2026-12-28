@@ -25,6 +25,16 @@ The [#550](https://github.com/prism3d-app/prism3d/issues/550) fixture's checks n
 | Native stream opened under a prefix refreshes an already shown record | `e2e/contracts/filament.browser.ts` holds a browser `EventSource` response until a real publication shows the first stock value, then opens it without a stock notice. The prefixed private HTTP boundary is fixtured. |
 | Forbidden app, host and element imports, invalid templates, manifests, CSS and bundles | `python3 -m tools.ci.lit_build` corrupts only a disposable copy. The cross-app case type-checks the injected re-export of a real Printers type and then requires the named dependency violation. |
 
+## Active print readings
+
+The [Printers browser scenarios](../../e2e/apps/printers/print-graphs.browser.ts)
+open a reading on the built fleet, switch channels and show the table with the
+keyboard, then return focus to the tile on desktop and phone. The HTTP responses
+are fixtures. [Isolated history tests](../../apps/printers/web/src/elements/history/__tests__/)
+exercise late answers, recovery, coverage and access loss with the shared runtime.
+The [Machines tests](../../crates/prism3d/tests/history/observations/selections.rs)
+verify the mounted capability and preferred channel with disposable owners.
+
 ## Capture in Settings
 
 The [Settings browser suite](../../e2e/apps/settings/capture-workflow.browser.ts) and
@@ -207,7 +217,7 @@ navigation and real cross-app file handoffs in the [release suite](#crossings-th
 | --- | --- |
 | A deployment lists exactly the installed apps; omitted apps are not contacted. | The [composed suite](../../e2e/composed.md) runs the full Workshop and both `reduced-release.ts` profiles on each engine. Keep `navigation.spec.ts` and `workshop-without-filament.ts` for wider release coverage. |
 | Navigation across apps preserves access and framing on desktop and phone. | `navigation.spec.ts` and the navigation part of `workshop.spec.ts`: destinations, selected location, focus, collapse/expand, keyboard and scroll. |
-| An open session keeps running in the other sections and ends with access. | `running-session.spec.ts` in the full app, with `running-session-sidebar.spec.ts` for the link and the phone status, `ingress-running-session.ts` under the Home Assistant prefix and `projects-standalone.ts`, each with the [stand-in app](../../e2e/fixtures/stand-in/web/manifest.json) added to the packaged release. |
+| An open session keeps running in the other sections and ends with access. | `running-session.spec.ts` in the full app, with `running-session-sidebar.spec.ts` installing the [stand-in](../../e2e/fixtures/stand-in/web/manifest.json) under Workspace as CAD to check CAD → Library → same session, the rail and phone status. `ingress-running-session.ts` and `projects-standalone.ts` also use the stand-in in their respective releases. |
 | One Host session opens all admitted apps; one grant change takes effect everywhere. | `passkeys.spec.ts`, `people.spec.ts`, real admission cases in `projects.spec.ts` and `filament.spec.ts`, and the single-runtime and admission assertions in `release-routing.spec.ts`. |
 | Printers displays and follows a real Filament spool. | `composed.browser.ts` follows the live weight change and reopens the same placement and spool after a Workshop restart. `workshop.spec.ts` also covers a failed publication and reload recovery. `printers/filament-placement.browser.ts` proves the consumer with a stand-in but cannot replace this crossing. |
 | An owner contributes its settings and does not break other installed owners when down. | `settings.spec.ts`, `reduced-release.ts`, and `release-routing.spec.ts`; retain the user-facing distinctions between service unavailable and not installed. |

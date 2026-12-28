@@ -1,6 +1,18 @@
 import { html, nothing, svg } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
-import { gaps, hasReading, nearestReading, runs, sampleValue, stamp, tick, ticks, trace } from "./chart-data";
+import {
+  DAY,
+  gaps,
+  hasReading,
+  nearestReading,
+  runs,
+  type Series,
+  sampleValue,
+  stamp,
+  tick,
+  ticks,
+  trace,
+} from "./chart-data";
 import type { History, HistoryUnit } from "./history-data";
 
 const HEIGHT = 128;
@@ -8,15 +20,18 @@ const LEFT = 38;
 const TOP = 8;
 const BOTTOM = 110;
 
-interface ChartView {
-  readonly history: History;
+export interface ChartControls {
   readonly width: number;
   readonly name: string;
-  readonly unit: HistoryUnit;
-  readonly hasTargets: boolean;
   readonly pointer: number | undefined;
   readonly pointAt: (event: PointerEvent) => void;
   readonly clearPointer: () => void;
+}
+
+interface ChartView extends ChartControls {
+  readonly history: History;
+  readonly unit: HistoryUnit;
+  readonly hasTargets: boolean;
 }
 
 export function pointerOffset(event: PointerEvent) {
@@ -29,17 +44,18 @@ export function pointerOffset(event: PointerEvent) {
 }
 
 /** Pixel coordinates keep the text the same size on a phone's wider sheet. */
-function plot({ history, width, unit }: ChartView) {
-  const values = history.points.flatMap(({ value, target }) => [value, target]).filter((value) => value !== null);
+function plot({ readings, means, from, to, unit }: Series, width: number) {
+  const values = readings.flat().flatMap(({ value, target }) => (target === null ? [value] : [value, target]));
+  for (const mean of means) values.push(mean.value);
   const axis = ticks(values, unit === "%");
   const low = axis[0] ?? 0;
   const high = axis.at(-1) ?? 100;
-  const span = Math.max(1, history.to - history.from);
+  const span = to > from ? to - from : 1;
   return {
     axis,
     span,
     center: (LEFT + width) / 2,
-    x: (at: number) => LEFT + ((at - history.from) / span) * (width - LEFT),
+    x: (at: number) => LEFT + ((at - from) / span) * (width - LEFT),
     y: (value: number) => BOTTOM - ((value - low) / Math.max(1, high - low)) * (BOTTOM - TOP),
   };
 }
@@ -47,8 +63,14 @@ function plot({ history, width, unit }: ChartView) {
 type Plot = ReturnType<typeof plot>;
 
 /** Color bands over each gap; label the widest on whichever side has room. */
-function noReadings(history: History, { x, center }: Plot) {
-  const bands = gaps(history.points, history.to).map(([from, to]): [number, number] => [x(from), x(to)]);
+function noReadings(series: Series, { x, center }: Plot) {
+  const bands = series.bands.map(([from, to]): [number, number] => [x(from), x(to)]);
+  if (series.kind === "print") {
+    return bands.map(
+      ([from, to]) => svg`<rect class="printers-history-gap"
+      x=${from} y=${TOP} width=${to - from} height=${BOTTOM - TOP}></rect>`,
+    );
+  }
   const widest = bands.reduce<[number, number] | undefined>(
     (best, band) => (!best || band[1] - band[0] > best[1] - best[0] ? band : best),
     undefined,
@@ -69,7 +91,8 @@ function noReadings(history: History, { x, center }: Plot) {
   `;
 }
 
-function axes({ history, unit, width }: ChartView, { x, y, axis, span, center }: Plot) {
+function axes({ kind, from, origin, unit }: Series, width: number, { x, y, axis, span }: Plot) {
+  const divisions = kind === "device" || span > DAY ? 2 : 3;
   return svg`
     ${axis.map(
       (value) => svg`
@@ -77,56 +100,67 @@ function axes({ history, unit, width }: ChartView, { x, y, axis, span, center }:
       <text class="printers-history-tick" x=${LEFT - 6} y=${y(value)} dy="0.35em" text-anchor="end">${value}${unit}</text>
     `,
     )}
-    <text class="printers-history-tick" x=${x(history.from)} y=${HEIGHT - 2}>${tick(history.from, span)}</text>
-    <text class="printers-history-tick" x=${center} y=${HEIGHT - 2} text-anchor="middle">${tick(history.from + span / 2, span)}</text>
-    <text class="printers-history-tick" x=${width} y=${HEIGHT - 2} text-anchor="end">now</text>
-  `;
-}
-
-function traces({ history, unit }: ChartView, { x, y }: Plot) {
-  const targets = history.points.map(({ at, target }) => ({ at, value: target, target: null }));
-  return svg`
-    ${runs(targets).map((run) => svg`<path class="printers-history-target" d=${trace(run, x, y, true)}></path>`)}
-    ${runs(history.points).map((run) => {
-      const [first] = run;
-      return run.length === 1 && first
-        ? svg`<circle class="printers-history-lone" cx=${x(first.at)} cy=${y(first.value)} r="2"></circle>`
-        : svg`<path class="printers-history-reading" d=${trace(run, x, y, unit === "%")}></path>`;
+    ${Array.from({ length: divisions + 1 }, (_, index) => {
+      const at = from + (index * span) / divisions;
+      const label = index === divisions && kind === "device" ? "now" : tick(origin + at, span);
+      return svg`<text class="printers-history-tick" x=${x(at)} y=${HEIGHT - 2}
+        text-anchor=${index === 0 ? "start" : index === divisions ? "end" : "middle"}>${label}</text>`;
     })}
   `;
 }
 
-interface Hover {
-  readonly x: number;
-  readonly y: number;
-  readonly time: string;
-  readonly reading: string;
-  readonly target: string;
+function traces({ kind, readings, means, unit }: Series, { x, y }: Plot) {
+  const targets = readings.flatMap((run) => runs(run.map(({ at, target }) => ({ at, value: target, target: null }))));
+  const dots = readings.filter((run) => kind === "print" || run.length === 1).flat();
+  return svg`
+    ${targets.map((run) => {
+      const [first] = run;
+      return kind === "print" && run.length === 1 && first
+        ? svg`<circle class="printers-history-target-dot" cx=${x(first.at)} cy=${y(first.value)} r="2"></circle>`
+        : svg`<path class="printers-history-target" data-series=${kind} d=${trace(run, x, y, true)}></path>`;
+    })}
+    ${readings
+      .filter((run) => run.length > 1)
+      .map(
+        (run) =>
+          svg`<path class="printers-history-reading" data-series=${kind} d=${trace(run, x, y, unit === "%")}></path>`,
+      )}
+    ${dots.map(
+      ({ at, value }) =>
+        svg`<circle class="printers-history-lone" data-series=${kind} cx=${x(at)} cy=${y(value)} r="2"></circle>`,
+    )}
+    ${means.map(
+      ({ from, to, value }) => svg`<line class="printers-history-mean"
+      x1=${x(from)} x2=${x(to)} y1=${y(value)} y2=${y(value)}></line>`,
+    )}
+  `;
 }
 
-function hoverAt(view: ChartView, { span, x, y }: Plot): Hover | undefined {
+function hoverAt(view: ChartView, span: number) {
   if (view.pointer === undefined) return undefined;
   const point = nearestReading(view.history.points.filter(hasReading), view.history.from + span * view.pointer);
   if (!point) return undefined;
   return {
-    x: x(point.at),
-    y: y(point.value),
+    at: point.at,
+    value: point.value,
     time: stamp(point.at, span),
-    reading: sampleValue(point.value, view.unit),
-    target: point.target === null ? "" : ` · target ${sampleValue(point.target, view.unit)}`,
+    reading:
+      sampleValue(point.value, view.unit) +
+      (point.target === null ? "" : ` · target ${sampleValue(point.target, view.unit)}`),
   };
 }
 
-function tooltip(hover: Hover, center: number) {
+function tooltip(hover: NonNullable<Series["hover"]>, { x, y, center }: Plot, kind: Series["kind"]) {
+  const flip = x(hover.at) > center;
   const position = {
-    left: `${hover.x}px`,
-    top: `${hover.y}px`,
-    "--history-tip-x": hover.x > center ? "calc(-100% - 0.625rem)" : "0.625rem",
-    "--history-tip-y": hover.y > BOTTOM / 2 ? "calc(-100% - 0.6875rem)" : "0.6875rem",
+    [flip ? "right" : "left"]: flip ? `calc(100% - ${x(hover.at)}px)` : `${x(hover.at)}px`,
+    top: `${y(hover.value)}px`,
+    "--history-tip-x": flip ? "-0.625rem" : "0.625rem",
+    "--history-tip-y": y(hover.value) > BOTTOM / 2 ? "calc(-100% - 0.6875rem)" : "0.6875rem",
   };
-  return html`<div class="printers-history-tip" style=${styleMap(position)} aria-hidden="true">
+  return html`<div class="printers-history-tip" data-series=${kind} style=${styleMap(position)} aria-hidden="true">
     <small class="printers-history-tip-time">${hover.time}</small>
-    <strong class="printers-history-tip-value">${hover.reading}${hover.target}</strong>
+    <strong class="printers-history-tip-value">${hover.reading}</strong>
   </div>`;
 }
 
@@ -158,24 +192,41 @@ function sampleTable({ history, name, unit, hasTargets }: ChartView, span: numbe
 }
 
 export function historyChart(view: ChartView) {
-  const geometry = plot(view);
-  const hover = hoverAt(view, geometry);
+  const { from, to, points } = view.history;
+  const span = Math.max(1, to - from);
+  return html`${chartPlot(view, {
+    kind: "device",
+    from,
+    to,
+    origin: 0,
+    unit: view.unit,
+    readings: runs(points),
+    bands: gaps(points, to),
+    means: [],
+    hover: hoverAt(view, span),
+  })}${sampleTable(view, span)}`;
+}
+
+export function chartPlot(view: ChartControls, series: Series) {
+  const width = series.kind === "print" ? view.width - 6 : view.width;
+  const geometry = plot(series, width);
+  const { x, y } = geometry;
+  const { hover } = series;
   return html`
-    <svg class="printers-history-svg" role="img" aria-label=${`${view.name} history chart`}
-      width=${view.width} height=${HEIGHT}
+    <svg class="printers-history-svg" data-series=${series.kind} role="img" aria-label=${`${view.name} history chart`}
+      width=${width} height=${HEIGHT}
       @pointermove=${view.pointAt} @pointerdown=${view.pointAt} @pointerleave=${view.clearPointer}>
-      ${axes(view, geometry)}
-      ${noReadings(view.history, geometry)}
-      ${traces(view, geometry)}
+      ${axes(series, width, geometry)}
+      ${noReadings(series, geometry)}
+      ${traces(series, geometry)}
       ${
         hover
-          ? svg`<line class="printers-history-crosshair" x1=${hover.x} x2=${hover.x} y1="0" y2=${BOTTOM}></line>
-            <circle class="printers-history-highlight" cx=${hover.x} cy=${hover.y} r="5"></circle>`
+          ? svg`<line class="printers-history-crosshair" x1=${x(hover.at)} x2=${x(hover.at)} y1="0" y2=${BOTTOM}></line>
+            <circle class="printers-history-highlight" cx=${x(hover.at)} cy=${y(hover.value)} r="5"></circle>`
           : nothing
       }
-      <rect class="printers-history-hit" x=${LEFT} y="0" width=${Math.max(0, view.width - LEFT)} height=${BOTTOM}></rect>
+      <rect class="printers-history-hit" x=${LEFT} y="0" width=${Math.max(0, width - LEFT)} height=${BOTTOM}></rect>
     </svg>
-    ${hover ? tooltip(hover, geometry.center) : nothing}
-    ${sampleTable(view, geometry.span)}
+    ${hover ? tooltip(hover, geometry, series.kind) : nothing}
   `;
 }

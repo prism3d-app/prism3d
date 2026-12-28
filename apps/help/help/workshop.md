@@ -15,6 +15,11 @@ same project and scroll position. Choose the link for the destination you're alr
 to open its start page. Back and Forward still follow browser history. Forms aren't
 reopened by the sidebar, and signing out or changing profiles clears these return points.
 
+If an installed editor keeps a design open while you visit Library or another
+destination, its **Return to** link appears after the main links, even when Workspace
+is closed. On a phone, the status below the header has no link. Widen the window to
+return to the design. Signing out ends the session.
+
 ## Find a missing destination
 
 If the sidebar shows only icons, choose **Expand sidebar** at the bottom to see **Help** and **Settings**.

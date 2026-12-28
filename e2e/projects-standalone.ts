@@ -7,7 +7,7 @@ import { releaseManifest } from "./release-document";
 import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
-import { installStandIn } from "./stand-in-app";
+import { installStandIn, standInCad } from "./stand-in-app";
 
 const library = "/workspace/library";
 const discover = "/workspace/discover";
@@ -30,11 +30,12 @@ async function openUploadHelp(page: Page) {
 
 /** A design opened in this release goes on while the person is in its other sections. */
 async function leaveDesignRunning(page: Page) {
-  await installStandIn(page);
+  await installStandIn(page, "", "cad");
   await page.goto(workspace);
   const same = samePage(page);
-  const { sections } = await keepsRunning(page);
+  const { sections } = await keepsRunning(page, "CAD");
   expect(sections).toEqual(["Library", "Discover", "Help", "Settings"]);
+  await expect(page).toHaveURL(standInCad);
   same();
 }
 

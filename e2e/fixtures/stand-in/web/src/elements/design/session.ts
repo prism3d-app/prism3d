@@ -4,13 +4,12 @@ import type { Command, Snapshot } from "./contract";
 /** The handle a CAD app would lend to its elements. Only the worker changes the model. */
 export class DesignSession implements OpenSession {
   readonly name = "Spool holder";
-  readonly address = "/stand-in";
   readonly #worker = new Worker(new URL("./design.worker.ts", import.meta.url), { type: "module" });
   readonly #listeners = new Set<() => void>();
   #closed = false;
   snapshot: Snapshot | undefined;
 
-  constructor() {
+  constructor(readonly address: string) {
     this.#worker.addEventListener("message", ({ data }: MessageEvent<Snapshot>) => this.receive(data));
   }
 
