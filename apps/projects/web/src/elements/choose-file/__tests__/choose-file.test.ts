@@ -166,7 +166,7 @@ test.each([403, 404])("a project unavailable after selection never shows revisio
 });
 
 test("a list that fails can be tried again, for the projects and for the files", async () => {
-  const { api } = choose({ [library]: { status: 503 } });
+  const { api } = choose({ [library]: { status: 503 }, [filesOf("p1")]: { status: 503 } });
   await screen.findByRole("alert");
   api.route(library, list(station));
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
