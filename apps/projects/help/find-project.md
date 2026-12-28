@@ -41,6 +41,8 @@ A different nozzle size doesn't prevent slicing. Check the nozzle before printin
 
 Library and Workspace need a signed-in profile even when the workshop allows guests. Anyone signed into this installation can open and edit a Library project, including its files, earlier saves and snapshots. Bookmark an open project to return to it after signing in. Use the address under `/workspace/library/projects/`; old Library addresses no longer open the project. A bookmark does not share a project outside the workshop.
 
+Shared project access doesn't make your personal notes or where you left off visible to other people. A workspace note is visible to others signed into this installation, but it doesn't share your other notes. Library search doesn't search notes.
+
 If you see **Project not found**, check that the link points to the installation where the project was saved. Signing in to a different installation won't make that Library available.
 
 ## Before moving to the shared Library
