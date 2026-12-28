@@ -134,20 +134,25 @@ async function unpack(archive: Archive) {
   return parts;
 }
 
+function rootModel(parts: ReadonlyMap<string, Part>) {
+  let model: Part | undefined;
+  for (const [path, part] of parts) {
+    if (!path.endsWith(".rels")) continue;
+    const links = relationships(part, path);
+    const [name] = links;
+    if (path === ROOT && links.length === 1 && name?.endsWith(".model")) model = parts.get(name);
+  }
+  if (!model) throw new ArchiveError("damaged", ROOT);
+  return model;
+}
+
 /** Package layer only. Geometry, metadata and toolpaths are still untrusted bytes, never executable content. */
 export async function readThreeMfPackage(file: Blob, limits = LIMITS): Promise<ReadPackage> {
   try {
     const parts = await unpack(await Archive.open(file, { ...limits, allowFolders: true }));
     const types = parts.get(TYPES);
     if (!types) throw new ArchiveError("damaged", TYPES);
-    let model: Part | undefined;
-    for (const [path, part] of parts) {
-      if (!path.endsWith(".rels")) continue;
-      const links = relationships(part, path);
-      const [name] = links;
-      if (path === ROOT && links.length === 1 && name?.endsWith(".model")) model = parts.get(name);
-    }
-    if (!model) throw new ArchiveError("damaged", ROOT);
+    const model = rootModel(parts);
     checkContentTypes(types, key(model.path));
     return { status: "ready", model, parts };
   } catch (error) {

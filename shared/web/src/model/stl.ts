@@ -16,6 +16,16 @@ export function hasArea(data: Float32Array, i: number) {
   return ax * by !== ay * bx || ay * bz !== az * by || az * bx !== ax * bz;
 }
 
+function binaryFacet(view: DataView, at: number, points: Float32Array, start: number) {
+  // Check the stored normal too, but use the winding of the vertices for drawing.
+  for (let field = 0; field < 12; field++) {
+    const value = view.getFloat32(at + field * 4, true);
+    if (!(Math.abs(value) <= MAX_COORDINATE)) return false;
+    if (field >= 3) points[start + field - 3] = value;
+  }
+  return hasArea(points, start);
+}
+
 function binary(view: DataView, count: number, limit: number): ReadStl {
   if (!count) return { status: "damaged" };
   if (count > limit) return { status: "too-large" };
@@ -23,13 +33,7 @@ function binary(view: DataView, count: number, limit: number): ReadStl {
   let hasAttributes = false;
   for (let i = 0; i < count; i++) {
     const at = HEADER + i * RECORD;
-    // Check the stored normal too, but use the winding of the vertices for drawing.
-    for (let field = 0; field < 12; field++) {
-      const value = view.getFloat32(at + field * 4, true);
-      if (!(Math.abs(value) <= MAX_COORDINATE)) return { status: "damaged" };
-      if (field >= 3) points[i * 9 + field - 3] = value;
-    }
-    if (!hasArea(points, i * 9)) return { status: "damaged" };
+    if (!binaryFacet(view, at, points, i * 9)) return { status: "damaged" };
     // Several writers use this word for incompatible color encodings.
     if (view.getUint16(at + 48, true)) hasAttributes = true;
   }
@@ -44,25 +48,30 @@ function triple(fields: string[], at: number) {
   return numbers.every((value) => Math.abs(value) <= MAX_COORDINATE) ? numbers : null;
 }
 
-function facet(next: () => string[], points: Float32Array, at: number) {
-  if (next().join(" ") !== "outer loop" || at + 9 > points.length) return false;
+function vertices(next: () => string[], points: Float32Array, at: number) {
+  if (at + 9 > points.length) return false;
   for (let i = 0; i < 3; i++) {
-    const line = next();
-    const xyz = triple(line, 1);
-    if (line[0] !== "vertex" || !xyz) return false;
+    const vertex = next();
+    const xyz = triple(vertex, 1);
+    if (vertex[0] !== "vertex" || !xyz) return false;
     points.set(xyz, at + i * 3);
   }
-  return next().join(" ") === "endloop" && next().join(" ") === "endfacet" && hasArea(points, at);
+  return hasArea(points, at);
 }
 
-function ascii(text: string, limit: number): ReadStl {
-  if (/(?![\r\n\t])\p{Cc}/u.test(text)) return { status: "damaged" };
+function asciiFacet(line: string[], next: () => string[], points: Float32Array, at: number) {
+  if (line[0] !== "facet" || line[1] !== "normal" || !triple(line, 2)) return false;
+  if (next().join(" ") !== "outer loop" || !vertices(next, points, at)) return false;
+  return next().join(" ") === "endloop" && next().join(" ") === "endfacet";
+}
+
+function records(text: string) {
   const lines = text.matchAll(/[^\r\n]+/g);
-  let failure: ReadStl = { status: "damaged" };
+  let oversized = false;
   function next(): string[] {
     for (const [line] of lines) {
       if (line.length > MAX_LINE) {
-        failure = { status: "too-large" };
+        oversized = true;
         return [""];
       }
       const record = line.trim();
@@ -70,17 +79,21 @@ function ascii(text: string, limit: number): ReadStl {
     }
     return [];
   }
-  if (next()[0] !== "solid") return failure;
+  return { next, failure: (): ReadStl => ({ status: oversized ? "too-large" : "damaged" }) };
+}
+
+function ascii(text: string, limit: number): ReadStl {
+  const { next, failure } = records(text);
+  if (next()[0] !== "solid") return failure();
   // Even a minimal facet takes more than 64 bytes. Bound the allocation by both inputs.
   const points = new Float32Array(Math.min(limit, Math.floor(text.length / 64)) * 9);
   let used = 0;
   for (let line = next(); line[0] !== "endsolid"; line = next()) {
-    if (line[0] !== "facet" || line[1] !== "normal" || !triple(line, 2)) return failure;
-    if (used === limit * 9) return { status: "too-large" };
-    if (!facet(next, points, used)) return failure;
+    if (line[0] === "facet" && used === limit * 9) return { status: "too-large" };
+    if (!asciiFacet(line, next, points, used)) return failure();
     used += 9;
   }
-  if (!used || next().length) return failure;
+  if (!used || next().length) return failure();
   return { status: "ready", points: points.subarray(0, used), hasAttributes: false };
 }
 
@@ -97,5 +110,6 @@ export function readStl(bytes: Uint8Array, maxTriangles: number): ReadStl {
   } catch {
     return { status: "damaged" };
   }
+  if (/(?![\r\n\t])\p{Cc}/u.test(text)) return { status: "damaged" };
   return ascii(text, maxTriangles);
 }
