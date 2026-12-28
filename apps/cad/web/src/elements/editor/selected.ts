@@ -42,9 +42,8 @@ export function selectionNames(shown: Shown, { selection: { models } }: DrawStor
 
 /** What the status bar says of the parts that are selected and the one pointed at. */
 function selectionText(shown: Shown, drawing: DrawStore, focused: Picked | undefined) {
-  const { measuring, picked } = drawing.selection;
+  const { picked } = drawing.selection;
   const { fullName, nameOf, bodyOf } = selectionNames(shown, drawing);
-  if (measuring) return { title: "Measure", details: picked.length ? picked.map(fullName) : ["Nothing picked"] };
   const pointing = hintsOf(drawing, fullName, focused);
   const [first, ...others] = picked;
   if (!first) return { title: "Nothing selected", details: pointing };
@@ -76,6 +75,11 @@ function modelNote({ shown, drawing }: OpenDesign, isSlow: boolean) {
   return isDrawn && shown.failures.size ? "Last good model" : bodyCount(shown);
 }
 
+function measurementText(shown: Shown, drawing: DrawStore) {
+  const names = drawing.selection.picked.map(selectionNames(shown, drawing).fullName);
+  return { title: "Measure", details: names.length ? names : ["Nothing picked"] };
+}
+
 function titleOf({ shown, drawing }: OpenDesign, { box, focused }: Picking, inspection: CadInspection) {
   if (box)
     return {
@@ -90,7 +94,7 @@ function titleOf({ shown, drawing }: OpenDesign, { box, focused }: Picking, insp
       title: "Section view",
       details: [section.anchor.label, showDistance(section.distance, units)],
     };
-  return selectionText(shown, drawing, focused);
+  return drawing.selection.measuring ? measurementText(shown, drawing) : selectionText(shown, drawing, focused);
 }
 
 /** What the view is doing takes the place of how many bodies there are, but not of a warning. */

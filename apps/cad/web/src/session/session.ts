@@ -58,7 +58,6 @@ export class DesignSession {
   readonly #listeners = new Set<() => void>();
   #builder: Promise<Builder> | undefined;
   #result: Result = { isBuilding: false, isPaused: false, failures: new Map() };
-  /** An engine fault leaves the drawing, but not trustworthy solids to inspect. */
   #viewed: { readonly design: Design; readonly builder?: Builder } | undefined;
   #snapshot: Snapshot;
   #isClosed = false;
@@ -187,21 +186,26 @@ export class DesignSession {
   }
 
   async #build(number: number, design: Design) {
-    const isWanted = () => this.#result.isBuilding && number === this.#history.state.number && !this.#isClosed;
     this.#builder ??= this.#start();
     const starting = this.#builder;
     try {
       const builder = await starting;
-      if (!isWanted()) return;
+      if (!this.#isWanted(number)) return;
       const built = await builder.build(design, this.#options.onStep);
-      if (built && isWanted() && this.#builder === starting) this.#built(number, design, builder, built);
+      if (built && this.#isWanted(number) && this.#builder === starting) this.#built(number, design, builder, built);
     } catch (error) {
-      if (this.#builder === starting) {
-        this.#builder = undefined;
-        if (this.#viewed) this.#viewed = { design: this.#viewed.design };
-      }
-      if (isWanted()) this.#stop(error);
+      if (this.#builder === starting) this.#forgetEngine();
+      if (this.#isWanted(number)) this.#stop(error);
     }
+  }
+
+  #isWanted(number: number) {
+    return this.#result.isBuilding && number === this.#history.state.number && !this.#isClosed;
+  }
+
+  #forgetEngine() {
+    this.#builder = undefined;
+    if (this.#viewed) this.#viewed = { design: this.#viewed.design }; // Keep the drawing, not its solids.
   }
 
   #built(number: number, design: Design, builder: Builder, built: Built) {

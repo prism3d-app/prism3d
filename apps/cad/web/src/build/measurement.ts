@@ -1,4 +1,4 @@
-import { isBodyId, isList, isRecord, oneOf } from "@prism3d/shared/cad/shape";
+import { isBodyId, isList, isRecord, oneOf, readShape } from "@prism3d/shared/cad/shape";
 import type { Body, Engine, MeasurePart, Topology } from "../engine/engine";
 
 /** A part of the shown topology, not a saved reference or an engine handle. */
@@ -14,7 +14,11 @@ export interface Measurement {
 }
 
 const topologyList = { face: "faces", edge: "edges", corner: "corners" } as const;
-const isPartKind = oneOf("face", "edge", "corner");
+const partShape = {
+  body: isBodyId,
+  kind: oneOf("face", "edge", "corner"),
+  index: (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0,
+};
 
 function measured(kind: Measurement["kind"], mm: unknown): Measurement | undefined {
   return typeof mm === "number" && Number.isFinite(mm) && mm >= 0 ? { kind, mm } : undefined;
@@ -31,12 +35,17 @@ function resolvePart(
   bodies: ReadonlyMap<string, Body>,
   topologyOf: (body: Body) => Topology,
 ): MeasurePart | undefined {
-  if (!isRecord(pick)) return undefined;
-  const { body: id, kind, index } = pick;
-  if (!isBodyId(id) || !isPartKind(kind) || typeof index !== "number" || !Number.isSafeInteger(index) || index < 0)
-    return undefined;
+  const read = readShape(pick, partShape);
+  if (!read.ok) return undefined;
+  const { body: id, kind, index } = read.value;
   const body = bodies.get(id);
   return body && topologyOf(body)[topologyList[kind]][index] !== undefined ? { body, kind, index } : undefined;
+}
+
+function distance(engine: Engine, first: MeasurePart, second: MeasurePart | undefined) {
+  if (!second || (first.body === second.body && first.kind === second.kind && first.index === second.index))
+    return undefined;
+  return measured("distance", engine.shortestDistance(first, second));
 }
 
 /** Only the exact solids of the published view can answer; the drawing is never measured. */
@@ -51,8 +60,5 @@ export function measure(
   if (!first) return undefined;
   if (picks.length === 1)
     return first.kind === "edge" ? measured("length", engine.edgeLength(first.body, first.index)) : undefined;
-  const second = resolvePart(picks[1], bodies, topologyOf);
-  if (!second || (first.body === second.body && first.kind === second.kind && first.index === second.index))
-    return undefined;
-  return measured("distance", engine.shortestDistance(first, second));
+  return distance(engine, first, resolvePart(picks[1], bodies, topologyOf));
 }
