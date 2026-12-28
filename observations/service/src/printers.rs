@@ -343,9 +343,13 @@ impl PrinterGraphs for PrinterHistory {
         budget: NonZeroU32,
     ) -> Reply<'a, Graph, ReadError> {
         Box::pin(async move {
+            // Reading a historical interval must not turn the age clock
+            // back to job completion. Never date evidence in the future
+            // relative to the requested interval, even after a clock step.
+            let now = Utc::now().max(range.end());
             let answer = self
                 .reader
-                .at(&self.fallback, range.end())
+                .at(&self.fallback, now)
                 .range(grant, range, budget)
                 .await?;
             Ok(Graph {
