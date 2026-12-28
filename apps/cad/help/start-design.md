@@ -17,7 +17,19 @@ CAD is new. It can open a design and list its sizes, steps and bodies. It can't 
 
 The design stays open while you use other sections. Choose its name in the sidebar to go back to it. Choose **Open…** to close it and return to the start screen.
 
-A design is only in this browser tab until it can be saved. Reloading or closing the tab, signing out or switching profile closes it. A file you opened from Library or your device isn't changed.
+Reloading or closing the tab, signing out or switching profile closes the design. A file you opened from Library or your device isn't changed.
+
+## Go on with an unsaved design
+
+CAD keeps the changes to a new design, or to a file from your device, in this browser as you make them. A design you haven't changed isn't kept.
+
+1. Open CAD. **Not saved yet** lists your unsaved designs, the last edited first.
+2. Choose **Open** to go on with one, or **Discard** to delete it. You can't undo discarding.
+
+- Only you can open them, and only in this browser. Nothing is sent to Library.
+- Prism3D never deletes them. Clearing the browser's data does, and so does closing a private window. Safari can also delete them after seven days of use without a visit to this site.
+- If you change the same design in two tabs, CAD keeps both versions.
+- **This browser can’t keep your changes** means its storage is full or turned off. Keep the tab open until you've made room, then make another change.
 
 ## If CAD doesn't open
 
