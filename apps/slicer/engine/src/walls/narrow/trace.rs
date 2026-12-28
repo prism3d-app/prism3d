@@ -47,7 +47,7 @@ pub(super) fn network(
     budget: &mut Budget,
     out: &mut Vec<Candidate>,
 ) -> Result<(), WallError> {
-    let spans = axis::spans(feature, wide, settings, budget)?;
+    let (spans, unprintable) = axis::spans(feature, wide, settings, budget)?;
     if wide.is_empty() {
         if spans.is_empty() {
             return fallback(feature, island, settings, budget, out);
@@ -60,7 +60,7 @@ pub(super) fn network(
     }
     let first = out.len();
     walk(&spans, island, settings, out, feature, budget)?;
-    if incomplete(feature, wide, &out[first..]) {
+    if incomplete(feature, wide, &out[first..], unprintable) {
         out.push(Candidate::omit(
             island,
             feature.boundary[0],
@@ -70,7 +70,7 @@ pub(super) fn network(
     Ok(())
 }
 
-fn incomplete(feature: &Region, wide: &[Region], parts: &[Candidate]) -> bool {
+fn incomplete(feature: &Region, wide: &[Region], parts: &[Candidate], unprintable: f64) -> bool {
     let printed = parts
         .iter()
         .filter_map(|part| part.stroke.as_ref())
@@ -78,7 +78,7 @@ fn incomplete(feature: &Region, wide: &[Region], parts: &[Candidate]) -> bool {
         .map(|(a, b, w)| distance(a, b) * f64::from(w.0))
         .sum::<f64>();
     // Allow for round ends and intersections counted by both lines.
-    let needed = area(feature) - wide.iter().map(area).sum::<f64>();
+    let needed = area(feature) - wide.iter().map(area).sum::<f64>() - unprintable;
     // The opening can differ from its source by a few microns along a
     // long edge. Charge that rounding only for mixed wide/narrow regions.
     let rounding = if wide.is_empty() {

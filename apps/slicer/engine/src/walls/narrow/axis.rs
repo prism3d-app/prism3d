@@ -108,6 +108,7 @@ pub(super) struct Chord {
     pub start: f64,
     pub end: f64,
     pub opposing_lines: bool,
+    pub tip: bool,
 }
 
 fn edges(s: &Region) -> Vec<Edge> {
@@ -192,9 +193,14 @@ fn bisectors(
     b: Edge,
     first: bool,
     (limit, corner): (f64, f64),
+    tips: bool,
 ) -> impl Iterator<Item = Arc> {
     [
-        if first { Arc::lines(a, b, limit) } else { None },
+        if first {
+            Arc::lines(a, b, limit, tips)
+        } else {
+            None
+        },
         if b.reflex {
             Arc::parabola(a, b, limit)
         } else {
@@ -213,6 +219,7 @@ fn bisectors(
 pub(super) fn diagram(
     s: &Region,
     limit: f64,
+    tips: bool,
     budget: &mut Budget,
 ) -> Result<Vec<Chord>, WallError> {
     let mut work = budget.work;
@@ -235,7 +242,7 @@ pub(super) fn diagram(
             .expanded(2. * radius.0.max(if a.reflex { radius.1 } else { 0. }));
         near.retain(|&j| search.overlaps(edges[j].bounds));
         for &j in near.iter().filter(|&&j| j != i) {
-            for arc in bisectors(a, edges[j], j > i, radius) {
+            for arc in bisectors(a, edges[j], j > i, radius, tips) {
                 diagram.trace(arc, &index, &edges, &near, &mut work);
             }
             if work > MAX_WORK || diagram.spans.len() > MAX_CHORDS {

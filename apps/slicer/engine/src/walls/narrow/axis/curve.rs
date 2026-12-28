@@ -61,8 +61,13 @@ pub(super) struct Arc {
 }
 
 impl Arc {
-    pub(super) fn lines(a: Edge, b: Edge, limit: f64) -> Option<Self> {
-        if a.a == b.b || a.b == b.a || a.a == b.a || a.b == b.b {
+    pub(super) fn lines(a: Edge, b: Edge, limit: f64, tips: bool) -> Option<Self> {
+        if a.a == b.a || a.b == b.b {
+            return None;
+        }
+        // Only an acute convex point can project beyond a clipped
+        // 90-degree mitre. Other adjacent pairs are just corners.
+        if (a.a == b.b || a.b == b.a) && (!tips || a.dir.dot(b.dir) >= 0.) {
             return None;
         }
         let u = a.dir;
@@ -355,6 +360,9 @@ impl Arc {
                 start,
                 end,
                 opposing_lines: !self.points && !self.curved,
+                tip: !self.points
+                    && !self.curved
+                    && (self.first.a == self.second.b || self.first.b == self.second.a),
             });
         }
     }

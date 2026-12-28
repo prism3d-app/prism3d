@@ -58,9 +58,7 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   shrink and re-expand by the requested wall depth plus half the minimum line,
   rounding down just inside the threshold. Check the remaining width on a
   doubled grid so a 0.339 mm strip does not pass a 0.34 mm minimum.
-  Ignore rounding slivers up to 4 µm
-  thick and isolated clipped tips at acute convex corners of a thick part.
-  Never discard a detached island this way.
+  Ignore rounding slivers up to 4 µm thick, never detached islands.
 - Elsewhere choose the nearest whole number of nominal lines across the local
   thickness (ties up), at most twice the requested wall count. Use two if two
   minimum lines fit, even below two nominal widths. Never add a line that
@@ -86,6 +84,8 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   such a strip, not short zigzags across it.
 - For a uniform tube, derive thickness from area divided by mean perimeter,
   then verify that growing the hole back by that width reconstructs the tube.
+  If this fails and any part fits two lines, go straight to local widths:
+  searching for the last surviving inset cannot yield a single-line annulus.
   For uniform ribbons, find the last nonempty inset on a doubled grid and check
   that expanding it restores the area and holes. Simple straight and bent ribs can
   follow that ribbon. A narrow annulus follows the opening, offset outwards by
@@ -97,14 +97,20 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   A bounding-box tree finds sites within reach of the largest narrow-wall disc.
   For each pair, keep the part of the bisector where neither a segment nor
   an endpoint is closer. Test line/line, line/reflex vertex and vertex/vertex
-  pairs; adjacent edges alone describe a corner, not an extrusion into its tip.
+  pairs. Where a wide shell ends at a clipped acute point, also trace
+  the two adjacent sides. Keep their bisector from the first disc that
+  fits a minimum line to the shell cut. Exclude only the portion below
+  that diameter from the `Incomplete` area check. If the cut leaves no
+  printable branch, follow the original outline with the wall loops.
 - Approximate the resulting curves by chords with up to 5 µm centre deviation
   and 10 µm width interpolation error. Clip **after** finding the diagram,
   against material already covered by regular loops. Otherwise cutting a rib
   off its body invents a taper to zero and a false warning. Snap centres to the
   micron grid and coalesce nodes within 4 µm to keep a nearly tied junction
   together. Trace from ends and junctions, then trace closed circuits. Split
-  a taper at width thresholds and give each move its mean bead width. Keep
+  a taper at width thresholds and give each move its mean bead width.
+  Apply count hysteresis from the narrow end of a monotone taper, not
+  from whichever end happens to sort first in XY. Keep
   branches continuous through bends and width changes; a gap or a change of
   line count starts new paths.
 - At a junction, measure each entering strip away from its shared disc.
@@ -112,7 +118,7 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   and shorten each stroke by its share. A six-way junction with equal
   angles trims about 0.26 mm from each 0.6 mm arm. A broad junction can
   have its own perimeter loops. Derive them from the shrunken core to
-  avoid amplifying rounding at the bevels. At a shallow taper, inset
+  avoid amplifying rounding at the bevels. At a pointed taper, inset
   from the same end face where the variable tracks stop. A remaining
   island must fit a minimum line to pass to fill. If a narrow isolated feature
   has no usable branch, try a minimum bead on the longest safe inset edge
@@ -144,6 +150,11 @@ and spill separately. Check the taper every 0.05 mm. Check the 1.3 mm
 rib/block join every micron for 1 mm on either side of the cut, requiring
 no gap or overlap. These are geometric estimates, not a
 simulation of deposited plastic.
+
+The [point tests](../../apps/slicer/engine/tests/walls/thickness/tips.rs)
+subtract the union of round-ended moves and fill from the model and
+measure the distance to plastic at every tip. They check 5-, 6-, 8- and
+12-point stars and spikes from 8° to 90°, each at 0°, 7° and 17°.
 
 The [independent geometry checks](../../apps/slicer/engine/src/walls/narrow/axis/tests.rs)
 compare chord endpoints and midpoints to the two nearest distinct contacts on

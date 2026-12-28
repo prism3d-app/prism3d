@@ -46,15 +46,18 @@ pub(in crate::walls::narrow) fn spans(
     wide: &[Region],
     settings: WallSettings,
     budget: &mut Budget,
-) -> Result<Vec<Span>, WallError> {
+) -> Result<(Vec<Span>, f64), WallError> {
     let mut nodes = Nodes::default();
     let mut out = Vec::new();
-    let chords = diagram(
-        region,
-        f64::from(settings.opening().0 + settings.width.0),
-        budget,
-    )?;
-    for chord in super::mask::unfilled(chords, wide, budget)? {
+    let limit = f64::from(settings.opening().0 + settings.width.0);
+    // A clipped corner of the wide shell needs the bisector of the
+    // two sides meeting at its tip. Thin networks have no such cut.
+    let chords = diagram(region, limit, !wide.is_empty(), budget)?;
+    let mut unprintable = 0.;
+    for mut chord in super::mask::unfilled(chords, wide, budget)? {
+        if chord.tip {
+            unprintable += chord.trim_tip(f64::from(settings.minimum_line.0) / 2.);
+        }
         let a = nodes.node(chord.a)?;
         let b = nodes.node(chord.b)?;
         if a != b {
@@ -70,7 +73,7 @@ pub(in crate::walls::narrow) fn spans(
         super::opening::protect(&mut out, region, settings, budget)?;
         out.retain(|s| s.from != s.to);
     }
-    Ok(out)
+    Ok((out, unprintable))
 }
 
 fn cuts(
@@ -111,6 +114,34 @@ fn cuts(
 }
 
 impl Chord {
+    // Measure the sub-minimum part only after other sites and the
+    // regular-wall mask have clipped the bisector. At distance s down
+    // the bisector the disc radius is s sin(half angle), while the
+    // cross-section is 2s tan(half angle). Integrate that trapezoid.
+    fn trim_tip(&mut self, minimum: f64) -> f64 {
+        if self.start > self.end {
+            std::mem::swap(&mut self.start, &mut self.end);
+            std::mem::swap(&mut self.a, &mut self.b);
+        }
+        if self.start >= minimum {
+            return 0.;
+        }
+        let v = self.b - self.a;
+        let length = v.norm2().sqrt();
+        let rise = self.end - self.start;
+        let fraction = if self.end <= minimum {
+            1.
+        } else {
+            (minimum - self.start) / rise
+        };
+        // A convex tip under 90° has a half angle below 45°.
+        let cos = (1. - (rise / length).powi(2)).sqrt();
+        let skipped = length * fraction * (self.start + minimum.min(self.end)) / cos;
+        self.a = self.a + v * fraction;
+        self.start = minimum.min(self.end);
+        skipped
+    }
+
     fn convert(
         self,
         a: Point,

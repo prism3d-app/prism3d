@@ -192,8 +192,13 @@ async fn place(
         if split.remainder.is_empty() {
             layer.loops(std::slice::from_ref(region), 0, settings, budget)?;
         } else if !split.wide.is_empty() {
+            let first = narrow.len();
             narrow::branches(region, &split.wide, island, settings, budget, &mut narrow)?;
-            if packing::tapered(&split.core, settings) {
+            // If only unprintable corner tips lie beyond the mask, let
+            // the original mitres reach them instead of blunting the loops.
+            if narrow.len() == first {
+                layer.loops(std::slice::from_ref(region), 0, settings, budget)?;
+            } else if packing::tapered(&split.core, settings) {
                 layer.loops(&split.wide, 0, settings, budget)?;
             } else {
                 layer.loops(&split.core, settings.opening().0, settings, budget)?;
@@ -232,10 +237,8 @@ fn separate(
     // A pair of rounded offsets can leave a sliver a few grid steps
     // thick on curves. Never discard a detached tiny island this way.
     if !wide.is_empty() {
-        let corners = packing::corners(&region.boundary);
         remainder.retain(|feature| {
-            !packing::is_clipped_tip(feature, &corners)
-                && !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
+            !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
         });
     }
     Ok(Opening {

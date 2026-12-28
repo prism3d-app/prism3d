@@ -4,6 +4,7 @@
 mod junction;
 mod noise;
 mod sections;
+mod tips;
 
 use super::{layer, plan};
 use crate::fixtures::{point, rectangle};

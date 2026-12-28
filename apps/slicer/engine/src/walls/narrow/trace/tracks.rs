@@ -190,7 +190,17 @@ pub(super) fn stabilize(chain: &mut [Span], start: usize, end: usize, settings: 
     bends(chain, settings);
     // Re-use a count near the switch point only while the new thickness
     // still fits between that count's lower and upper bounds.
+    // XY ordering can reverse a taper as the part rotates. Start the
+    // hysteresis at its narrow end, without reversing the output path.
+    let descending = chain[0].width > chain[chain.len() - 1].width
+        && chain.windows(2).all(|w| w[0].width >= w[1].width);
+    if descending {
+        chain.reverse();
+    }
     hold_count(chain, settings);
+    if descending {
+        chain.reverse();
+    }
 }
 
 fn hold_count(chain: &mut [Span], settings: WallSettings) {
