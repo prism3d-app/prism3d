@@ -126,11 +126,12 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Both products carry the same catalog, web assets and licenses.
+# Both products carry the same catalog, web assets and licenses. Set web
+# permissions here: artifact extraction can leave files readable only by root.
 FROM scratch AS filament-assets
 COPY --from=catalog /catalog/catalog.sqlite.gz /catalog/manifest.json /usr/share/filament/catalog/
 COPY --from=catalog /catalog/licenses/ /usr/share/filament/licenses/
-COPY --from=web-payload /filament /usr/share/filament/web
+COPY --chmod=a+rX --from=web-payload /filament /usr/share/filament/web
 COPY crates/filament/fonts/OFL.txt /usr/share/filament/licenses/figtree-OFL.txt
 
 # Standalone Filament, reached only through its proxy.
@@ -156,8 +157,8 @@ RUN useradd --system --user-group --uid 10001 --no-create-home --shell /usr/sbin
     && install -d -o projects -g projects -m 0700 \
         /var/lib/project-storage /var/lib/project-storage/library /var/lib/project-storage/slices
 COPY --link --chmod=0755 --from=projects-payload /usr/local/bin/project-service /usr/local/bin/
-COPY --from=web-payload /projects /usr/share/projects/web
-COPY --from=web-payload /projects-standalone /usr/share/projects/standalone-web
+COPY --chmod=a+rX --from=web-payload /projects /usr/share/projects/web
+COPY --chmod=a+rX --from=web-payload /projects-standalone /usr/share/projects/standalone-web
 USER projects
 ENV PROJECT_BIND=0.0.0.0:8080
 ENV PROJECT_WEB_ROOT=/usr/share/projects/web
@@ -167,7 +168,7 @@ ENTRYPOINT ["project-service"]
 
 FROM runtime AS projects-host-fixture
 COPY --link --chmod=0755 --from=identity-payload /usr/local/bin/projects-host /usr/local/bin/projects-host
-COPY --from=web-payload /projects-standalone/index.html /usr/share/projects/standalone-web/index.html
+COPY --chmod=0644 --from=web-payload /projects-standalone/index.html /usr/share/projects/standalone-web/index.html
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host \
     && install -d -o projects-host -g projects-host -m 0700 /var/lib/projects-host/database
 USER projects-host
@@ -182,9 +183,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 COPY deploy/container/entrypoint.sh /entrypoint.sh
 COPY --link --chmod=0755 --from=workshop-payload /usr/local/bin/prism3d /usr/local/bin/
-COPY --from=web-payload /workshop /app/web/dist
-COPY --from=web-payload /projects/index.html /app/web/dist/projects/index.html
-COPY --from=web-payload /projects/with-workflow.html /app/web/dist/projects/with-workflow.html
+COPY --chmod=a+rX --from=web-payload /workshop /app/web/dist
+COPY --chmod=0644 --from=web-payload /projects/index.html /app/web/dist/projects/index.html
+COPY --chmod=0644 --from=web-payload /projects/with-workflow.html /app/web/dist/projects/with-workflow.html
 COPY --from=filaments /out/ /usr/share/prism3d/
 COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 RUN chmod +x /entrypoint.sh \
