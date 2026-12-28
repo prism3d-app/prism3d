@@ -67,7 +67,7 @@ pub(super) async fn fill(
     {
         check(progress, checkpoint).await?;
         let direction = rectangle_axis(region, beads, axis);
-        if direction.is_none() && fill_strip(plan, region, role, beads, budget)? {
+        if direction.is_none() && fill_strip(plan, region, role, beads, done + 1, budget)? {
             continue;
         }
         let axis = direction.unwrap_or(axis);
@@ -87,9 +87,10 @@ fn fill_strip(
     region: &Region,
     role: Role,
     beads: WallSettings,
+    layer: usize,
     budget: &mut Budget,
 ) -> Result<bool, SolidError> {
-    let (strip, work) = walls::strip(region, role, beads)?;
+    let (strip, work) = walls::strip(region, role, beads, layer)?;
     budget.charge(work)?;
     budget.add_lines(strip.len())?;
     for stroke in &strip {

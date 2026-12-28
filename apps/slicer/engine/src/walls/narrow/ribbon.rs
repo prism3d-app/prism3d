@@ -14,8 +14,12 @@ pub(crate) fn strip(
     region: &Region,
     role: Role,
     mut settings: WallSettings,
+    layer: usize,
 ) -> Result<(Vec<super::Extrusion>, usize), WallError> {
-    let mut budget = Budget::default();
+    let mut budget = Budget {
+        layer,
+        ..Budget::default()
+    };
     let mut paths = Vec::new();
     if let Some(band) = solid_band(region) {
         // Try up to 16 parallel passes for a ring left by a slope.
