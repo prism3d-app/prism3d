@@ -236,6 +236,19 @@ The session keeps earlier states of the design. Undo and redo move through one h
 
 ## The engine
 
+Start OpenCascade in the owning worker with `startKernel` from
+[`@prism3d/shared/cad/kernel`](../../shared/web/src/cad/kernel.ts).
+`drawShape` converts a shape to an indexed mesh and triangle spans by
+face. Calling it doesn't transfer ownership of the shape. Each app
+controls its worker lifetime and memory limits. CAD owns its modeling
+operations, face history and design state. Reading a saved `.cad` result
+through `@prism3d/shared/cad` doesn't load the kernel.
+
+Use [`withCadKernel`](../../shared/web/cad.config.ts) in the Vite config
+of an app that ships the kernel. It emits one external WebAssembly asset
+and the associated license and source notices. The Bun catalog pins one
+version of `occt-wasm` for the worker and shared adapter.
+
 The [session](#the-session) turns each step into calls to the engine. The engine knows shapes, not steps or formulas. It:
 
 - extrudes an outline, joins, cuts or overlaps two bodies, and rounds edges. Each feature adds the calls its steps need

@@ -11,6 +11,7 @@ listening and fail if a migration fails.
 | `0002` Managed object and destination references | [SQL](postgres/0002_managed_library_objects.sql) | [SQL](sqlite/0002_managed_library_objects.sql) |
 | `0003` Whole-project tier approvals and move receipts | [SQL](postgres/0003_project_tiering.sql) | [SQL](sqlite/0003_project_tiering.sql) |
 | `0004` Shared Library | [SQL](postgres/0004_shared_library.sql) | [SQL](sqlite/0004_shared_library.sql) |
+| `0005` File locks | [SQL](postgres/0005_file_locks.sql) | [SQL](sqlite/0005_file_locks.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty

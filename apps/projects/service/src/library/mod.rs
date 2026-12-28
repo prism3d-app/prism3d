@@ -9,6 +9,7 @@ mod files;
 mod grouped;
 mod inbox;
 mod intake;
+mod locks;
 mod managed;
 mod mesh;
 mod models;
@@ -179,6 +180,7 @@ fn public_routes() -> Router<Library> {
             "/api/projects/library/{id}/revisions/{revision}/inputs",
             put(files::record_inputs).layer(DefaultBodyLimit::max(16 * 1024)),
         )
+        .merge(locks::routes())
         .merge(placement_routes())
         .route(
             "/api/projects/library/{id}/move",
