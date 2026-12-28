@@ -9,7 +9,7 @@ from tools.ci.web_lint import PATHS
 Task = dict[str, object]
 RUNNER = {"cpus": 4, "memory": "16gb"}
 PYTHON = ["tools/__init__.py", "tools/process.py", "tools/ci/__init__.py"]
-OWNER_INPUTS = [*PYTHON, ".rwx/benchmark.yml", "tools/ci/rwx_evidence.py"]
+OWNER_INPUTS = [*PYTHON, "tools/ci/rwx_evidence.py"]
 
 # The Rust runner validates Cargo metadata for all packages, including peer tests.
 # Projects also compiles the shared inbox fixture into its test binary.
