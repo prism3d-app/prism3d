@@ -150,11 +150,14 @@ test("the tab asks before it closes only while the browser does not have the cha
 });
 
 test("the tab asks from the moment something changes until it is kept", async () => {
-  const { opened, built } = open();
+  const { opened, workers, built } = open();
   await built();
   const changes = [() => void opened.run(slot("20 mm")), () => opened.undo(), () => opened.redo()];
   for (const change of changes) {
+    const earlier = { type: "shown", shown: opened.shown };
     change();
+    // What the worker had already sent says nothing of this change.
+    workers[0]?.dispatchEvent(new MessageEvent("message", { data: earlier }));
     expect([asksBeforeLeaving(), opened.isAtRisk]).toEqual([true, false]);
     expect(await opened.settled()).toBe(true);
     expect(asksBeforeLeaving()).toBe(false);

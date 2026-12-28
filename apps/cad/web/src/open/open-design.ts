@@ -40,8 +40,6 @@ export class OpenDesign implements OpenSession {
   #shown: Shown;
   #isClosed = false;
   #hasChanged = false;
-  /** An undo or redo was sent, and what it did has not been shown yet. */
-  #isStepping = false;
   #lastWrite: ReturnType<typeof setTimeout> | undefined;
   #place: Place | undefined;
   #settle: (refused: Refused | undefined) => void = () => undefined;
@@ -89,8 +87,7 @@ export class OpenDesign implements OpenSession {
   /** The newest changes are not in this browser, or not yet. */
   get #isUnkept() {
     const { kept } = this.#shown;
-    const isWaiting = this.#waiting.size > 0 || this.#isStepping;
-    return Boolean(this.#place) && (isWaiting || kept === "writing" || kept === "failed");
+    return Boolean(this.#place) && (this.#waiting.size > 0 || kept === "writing" || kept === "failed");
   }
 
   /** Whether this browser has every change, once that is known. */
@@ -131,17 +128,19 @@ export class OpenDesign implements OpenSession {
   }
 
   undo() {
-    this.#step("undo", this.#shown.canUndo);
+    this.#step("undo");
   }
 
   redo() {
-    this.#step("redo", this.#shown.canRedo);
+    this.#step("redo");
   }
 
-  #step(type: "undo" | "redo", isPossible: boolean) {
+  #step(type: "undo" | "redo") {
+    if (!this.#worker) return;
+    this.#asked += 1;
     this.#hasChanged = true;
-    this.#isStepping = isPossible;
-    this.#send({ type });
+    this.#waiting.set(this.#asked, () => undefined);
+    this.#send({ type, id: this.#asked });
   }
 
   /** Try again after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
@@ -190,7 +189,6 @@ export class OpenDesign implements OpenSession {
     if (message.type === "closed") return this.#end();
     if (this.#isClosed) return;
     if (message.type === "shown") {
-      this.#isStepping = false;
       this.#show(this.#afterFailure(message.shown));
       return this.#settle(undefined);
     }
@@ -226,7 +224,6 @@ export class OpenDesign implements OpenSession {
   #dropAnswers() {
     for (const answer of this.#waiting.values()) answer(undefined);
     this.#waiting.clear();
-    this.#isStepping = false;
   }
 
   /** The browser asks before the tab closes or loads again. */

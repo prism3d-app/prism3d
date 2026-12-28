@@ -115,7 +115,7 @@ test("a message before a design is opened is a fault", () => {
     send: () => undefined,
     onFault: () => undefined,
   };
-  expect(() => new WorkerSide(given).receive({ type: "undo" })).toThrow("before a design was opened");
+  expect(() => new WorkerSide(given).receive({ type: "undo", id: 1 })).toThrow("before a design was opened");
 });
 
 /** A design saved with the pyramid as its last result. */

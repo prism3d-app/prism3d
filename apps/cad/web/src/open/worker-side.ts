@@ -29,7 +29,8 @@ export type ToWorker =
   /** A `.cad` file. It is copied only when it is read. `design` is what it has become since, when it was changed. */
   | ({ readonly type: "read"; readonly file: Blob; readonly design?: Design | undefined } & Keeping)
   | Change
-  | { readonly type: "undo" | "redo" | "retry" }
+  | { readonly type: "undo" | "redo"; readonly id: number }
+  | { readonly type: "retry" }
   /** Answered with `closed` once every change is kept. */
   | { readonly type: "close" };
 
@@ -58,7 +59,8 @@ export type FromWorker =
   | { readonly type: "shown"; readonly shown: Shown }
   | { readonly type: "refused"; readonly reason: Refused }
   | { readonly type: "closed" }
-  | { readonly type: "answer"; readonly id: number; readonly outcome: Outcome<readonly string[]> };
+  /** An undo or redo has no outcome. */
+  | { readonly type: "answer"; readonly id: number; readonly outcome?: Outcome<readonly string[]> | undefined };
 
 export interface WorkerSideOptions {
   readonly types: StepTypes<BuildStep>;
@@ -99,9 +101,13 @@ export class WorkerSide {
     if (message.type === "close") return void this.#close();
     const session = this.#session;
     if (!session) throw new Error(`${message.type} came before a design was opened`);
-    if (message.type !== "run") return session[message.type]();
-    const { id, command, seen } = message;
-    this.options.send({ type: "answer", id, outcome: session.run(command, seen, "person") });
+    if (message.type === "retry") return session.retry();
+    const answer = { type: "answer", id: message.id } as const;
+    if (message.type === "run") {
+      return this.options.send({ ...answer, outcome: session.run(message.command, message.seen, "person") });
+    }
+    session[message.type]();
+    this.options.send(answer);
   }
 
   async #close() {
