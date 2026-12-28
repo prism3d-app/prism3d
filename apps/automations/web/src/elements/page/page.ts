@@ -1,18 +1,21 @@
-import { LitElement } from "lit";
-import { comingSoon } from "../../../../../../shared/web/src/coming-soon";
+import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
+import { html, LitElement } from "lit";
+import "./rules";
+import { warning } from "./views";
 import "./page.css";
 
 export class AutomationsPage extends LitElement {
+  static override properties = { editor: { type: Boolean } };
+  declare editor: boolean;
+  runtime?: BrowserRuntime;
+
   protected override createRenderRoot() {
     return this;
   }
 
   protected override render() {
-    return comingSoon(
-      null,
-      "Automations",
-      "You'll be able to get a notification when something happens in the workshop, such as a print finishing or a dry box getting too humid.",
-    );
+    return html`<h1>Automations</h1>
+      ${this.editor ? html`<automations-rules .runtime=${this.runtime ?? runtimeFor(this.ownerDocument)}></automations-rules>` : warning("Unregistered")}`;
   }
 }
 

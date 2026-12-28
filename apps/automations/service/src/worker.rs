@@ -103,13 +103,23 @@ impl Automations {
     async fn check(&self, id: RuleId) -> Result<Option<DateTime<Utc>>, Error> {
         let _guard = self.fence(id).await;
         let _custody = self.live_custody()?;
-        let mut row = self.load(id).await?;
+        // An administrator may have deleted a rule since the sweep began.
+        let Some(row) = self.store.get(id).await? else {
+            return Ok(None);
+        };
         let status = row.state.status;
-        if status.rule.mode == Mode::Disabled
+        if row.deleted
+            || status.rule.mode == Mode::Disabled
             || status.problem.is_some_and(|p| p != Problem::Unavailable)
         {
             return Ok(None);
         }
+        self.advance(row).await
+    }
+
+    // Called only while check owns the rule fence and live custody.
+    async fn advance(&self, mut row: Row) -> Result<Option<DateTime<Utc>>, Error> {
+        let status = row.state.status;
         let result = bounded(async {
             let (host, grant) = self.access.permissions();
             let permission = host.background(grant, status, row.state.authority).await?;
@@ -119,27 +129,27 @@ impl Automations {
             Ok((permission, lease, plan))
         })
         .await;
-        match result {
+        let failure = match result {
             Ok((_permission, lease, plan)) => {
-                if plan.changed {
-                    self.record(&mut row, lease, plan.evaluations).await?;
+                if !plan.changed {
+                    return Ok(row.state.status.deadline);
+                }
+                match self.record(&mut row, lease, plan.evaluations).await {
+                    Ok(()) => return Ok(row.state.status.deadline),
+                    Err(Error::Dependency(Problem::JournalFull)) => Problem::JournalFull,
+                    Err(error) => return Err(error),
                 }
             }
-            Err(error) => {
-                // Discard all provisional progress, including a timed-out
-                // page. Transient outages may resume at the same checkpoint.
-                let problem = match error {
-                    Error::Dependency(problem) => problem,
-                    Error::Forbidden => Problem::Revoked,
-                    Error::Conflict | Error::Invalid | Error::Limit => Problem::Gap,
-                    Error::Store => return Err(error),
-                };
-                row = self.load(id).await?;
-                if status.problem != Some(problem) {
-                    row.state.stop(problem);
-                    self.store.commit(&mut row, &[], Journal::None).await?;
-                }
-            }
+            Err(Error::Dependency(problem)) => problem,
+            Err(Error::Forbidden) => Problem::Revoked,
+            Err(Error::Conflict | Error::Invalid | Error::Limit) => Problem::Gap,
+            Err(Error::Store) => return Err(Error::Store),
+        };
+        // Discard provisional progress, including a last-slot race at commit.
+        row = self.load(status.id).await?;
+        if status.problem != Some(failure) {
+            row.state.stop(failure);
+            self.store.commit(&mut row, &[], Journal::None).await?;
         }
         Ok(row.state.status.deadline)
     }

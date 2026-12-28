@@ -25,6 +25,8 @@ const HISTORY: usize = 64;
 
 #[derive(Serialize, Deserialize)]
 pub(crate) struct State {
+    #[serde(default)]
+    pub name: String,
     pub status: Status,
     pub authority: Authority,
     pub checkpoint: Option<Checkpoint>,

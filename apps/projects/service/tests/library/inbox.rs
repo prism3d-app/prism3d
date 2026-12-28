@@ -246,15 +246,10 @@ async fn correcting_text_after_a_validation_failure_can_reuse_the_same_inbox_fil
     let submit = |form| inbox.api.import(inbox.profile, form);
     let invalid = selection(Uuid::new_v4(), &id, &version).text("title", "X".repeat(4097));
     let rejection = response_json(submit(invalid).await, 422).await;
-    assert!(rejection.get("code").is_none());
-    assert_eq!(
-        rejection["error"],
-        "Import text fields must be at most 4096 bytes."
-    );
+    assert_eq!(rejection["code"], "invalid_input");
     let bad_id = selection(Uuid::new_v4(), "not-a-location", &version);
     let rejection = response_json(submit(bad_id).await, 422).await;
-    assert!(rejection.get("code").is_none());
-    assert_eq!(rejection["error"], "Choose a valid storage location.");
+    assert_eq!(rejection["code"], "invalid_input");
     let corrected = selection(Uuid::new_v4(), &id, &version).text("title", "Corrected");
     let saved = response_json(submit(corrected).await, 201).await;
     assert_eq!(saved["title"], "Corrected");

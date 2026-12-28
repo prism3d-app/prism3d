@@ -359,6 +359,24 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 - **History:** the service verifies the retained original and stores it at the destination. It never substitutes a rebuilt package. The new first revision has `origin: "revision"`, no edit parent and no input links. `/files` includes `source_revision` with `project_id` and `revision_id` for an existing source save. Snapshot exports keep attribution, not source IDs or private evidence.
 - **Recovery:** a 201 returns a [grouped receipt](#import-a-reviewed-group-of-local-designs) with one entry (`id` equals `import_id`, plus `model_id`, `file_id` and `revision_id`). Look up the receipt after a lost response. An identical retry returns 200. Changed intent, stale generation or changed binding returns 409.
 
+### Notes on a saved project
+
+`GET /api/projects/library/{id}/notes` returns `{notes: [...]}` with only the caller's own
+notes and those made visible to the workspace, ordered by creation time and then ID.
+Each note has `id`, `text`, `created_at` (UTC), `visibility` (`personal` or `workspace`)
+and `is_author`. The response does not include author profile IDs or resume state.
+
+`POST` to that collection accepts `{"text":"…"}` and returns 201 with the new
+personal note. The service trims the text and limits it to 4,000 UTF-8 bytes.
+`PATCH /api/projects/library/{id}/notes/{note}` accepts `{"visibility":"workspace"}`
+or `{"visibility":"personal"}` and returns the updated note. Only the verified
+author can change visibility. The service returns 404 for a missing project, a
+wrong note or project ID, or a visibility change by a different profile.
+Note responses are private and not cacheable. Projects service refusals include
+`code` as well as a message: `invalid_request` (400), `sign_in_required` (401),
+`not_found` (404), `payload_too_large` (413), `unsupported_media_type` (415)
+or `invalid_input` (422).
+
 ### Files in a saved project
 
 `GET /api/projects/library` lists the most recently updated projects first. Recency is the latest of project creation, any file revision save, and a change to Stage, Priority or Status. Creation time (newest first) and then project ID (ascending) break ties. The optional `?extension=cad` keeps only projects that have a file of that type, ignoring case, without changing how their recency is calculated. Give 1 to 16 letters and digits, without the dot. Anything else returns 422.

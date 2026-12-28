@@ -35,6 +35,7 @@ pub(super) const SQLITE_TABLES: &[&str] = &[
     "project_managed_releases",
     "project_managed_storage",
     "project_models",
+    "project_notes",
     "project_production_references",
     "project_revision_credits",
     "project_revision_inputs",

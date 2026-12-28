@@ -522,11 +522,14 @@ async fn replay(db: &Fixture) {
         reader.catch_up(&grant, None, NonZeroU32::MIN).await,
         Err(ReplayError::Expired)
     );
+    let retained = reader
+        .catch_up(&grant, Some(first.next()), NonZeroU32::MAX)
+        .await
+        .unwrap();
+    assert_eq!((second.floor(), retained.floor()), (0, 2));
     assert_eq!(
-        reader
-            .catch_up(&grant, Some(first.next()), NonZeroU32::MAX)
-            .await,
-        Ok(second)
+        (retained.inputs(), retained.next(), retained.more()),
+        (second.inputs(), second.next(), second.more())
     );
 }
 

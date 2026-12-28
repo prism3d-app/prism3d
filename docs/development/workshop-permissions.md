@@ -68,8 +68,11 @@ protected views and reject late results from the previous profile. Apply the sam
 rule to listings, direct links, file and snapshot downloads, and mutations.
 
 Sharing the Library does not share another profile's My Designs records, resume points,
-credentials or print uploads. Only that profile can open them. The redesigned notes flow
-will allow authors to share individual notes without sharing other personal data.
+credentials or print uploads. Only that profile can open them. Project notes start
+author-only. An active signed-in profile can read a note only if they wrote it or
+its author made it workspace-visible; only the author can change that visibility.
+The Admin role does not override this rule. Projects does not include notes in
+shared project summaries or allow caches to store note responses.
 Printer control and dispatch still require their own grants, even for a file everyone
 can edit.
 

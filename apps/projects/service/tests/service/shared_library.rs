@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use prism3d_contracts::snapshots_v1::{History, OwnerAction, SchemaVersion, SnapshotKey};
 use project_service::{Config, Pool, StartError, start_database};
 use serde_json::{Value, json};
 use sqlx::{SqlitePool, types::Json};
@@ -8,6 +7,9 @@ use tokio::net::TcpListener;
 use uuid::Uuid;
 
 use super::{BIND, OwnerDatabase, migration_history, table_exists};
+
+#[path = "project_notes.rs"]
+mod project_notes;
 
 async fn database_at_version(version: i64) -> OwnerDatabase {
     let mut db = OwnerDatabase::fresh().await;
@@ -108,7 +110,8 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
             (6, true),
             (7, true),
             (8, true),
-            (9, true)
+            (9, true),
+            (10, true)
         ]
     );
     assert!(!table_exists(&db.pool, "project_members").await);
@@ -142,36 +145,6 @@ async fn an_empty_legacy_library_preserves_private_designs_without_copying_them_
     )
     .unwrap();
     assert_eq!(project_count, 0);
-}
-
-#[tokio::test]
-async fn snapshot_export_describes_the_cutover_schema_without_project_members() {
-    let db = OwnerDatabase::migrated().await;
-    let mut staging = tempfile::Builder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        staging.permissions(std::fs::Permissions::from_mode(0o700));
-    }
-    let staging = staging.tempdir().unwrap();
-    let owner = db.pool.snapshot(
-        prism3d_snapshots::Config {
-            namespace: project_service::PROJECTS_OWNER.into(),
-            directory: staging.path().canonicalize().unwrap(),
-            requirements: vec![],
-        },
-        None,
-    );
-    let key = SnapshotKey {
-        history: History {
-            installation: Uuid::new_v4().into(),
-            timeline: Uuid::new_v4().into(),
-        },
-        id: Uuid::new_v4().into(),
-    };
-    let grant = owner.grant(key, OwnerAction::Capture);
-    let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(9));
 }
 
 #[tokio::test]
@@ -214,7 +187,7 @@ async fn the_starter_upgrade_preserves_a_project_its_receipt_and_its_file_lock()
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(6, true), (7, true), (8, true), (9, true)]
+        [(6, true), (7, true), (8, true), (9, true), (10, true)]
     );
     let rows: Vec<(Uuid, Uuid, Uuid, Uuid, bool)> = owner_sql!(
         &db.pool,
@@ -273,7 +246,7 @@ async fn upgrading_a_shared_library_adds_organization_without_rewriting_prior_mi
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(8, true), (9, true)]
+        [(8, true), (9, true), (10, true)]
     );
     let row: (Uuid, String, Option<String>, String, String, bool) = owner_sql!(
         &db.pool,

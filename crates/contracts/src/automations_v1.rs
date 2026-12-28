@@ -8,6 +8,8 @@ use uuid::Uuid;
 
 use crate::host::identity_v1::Caller;
 
+pub mod editor;
+
 /// Version of the in-process API, not the database schema.
 pub const VERSION: u16 = 1;
 
@@ -286,6 +288,16 @@ pub type Operation<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send
 
 /// Shared rule operations for a registered Host audience.
 pub trait Rules: Send + Sync {
+    /// Manage rules without exposing execution, receipt or recovery authority.
+    /// # Errors
+    /// Refuses unverified callers, resources, installation state or edits.
+    fn editor<'a>(
+        &'a self,
+        caller: &'a Caller,
+        catalog: &'a dyn editor::Catalog,
+        request: editor::Request,
+    ) -> Operation<'a, editor::Reply>;
+
     /// List current rules after checking administration and resource visibility.
     /// # Errors
     /// Refuses stale authority or unverifiable state.

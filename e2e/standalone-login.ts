@@ -246,10 +246,11 @@ test("standalone Filament Help lists its installed groups and links out to Print
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/help");
   const main = page.getByRole("main");
-  for (const name of ["General", "Filament", "Settings"]) {
+  const groups = ["General", "Filament", "Automations", "Settings"];
+  for (const name of groups) {
     await expect(main.getByRole("region", { name }).getByRole("link").first()).toBeVisible();
   }
-  await expect(main.getByRole("region")).toHaveCount(3);
+  await expect(main.getByRole("region")).toHaveCount(groups.length);
   await main.getByRole("region", { name: "Filament" }).getByRole("link", { name: "Find a spool" }).click();
   const article = main.getByRole("article");
   const exit = article.locator('a[data-help="printers.fleet"]');
