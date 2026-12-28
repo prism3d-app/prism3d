@@ -173,6 +173,28 @@ async fn a_missing_session_cannot_supply_a_profile_or_grant() {
 }
 
 #[tokio::test]
+async fn a_grant_hold_requires_a_nonempty_set_of_permitted_actions() {
+    let database = database().await;
+    user(&database.pool, &[]).await;
+    let identity = LocalIdentity::new(host(&database.pool).await);
+    let caller = verified_caller(&identity, &session_headers(Way::Passkey(PASSKEY), VERSION)).await;
+    for actions in [&[][..], &[Action::ViewWorkshop, Action::Administer][..]] {
+        assert!(
+            identity
+                .hold_actions(&caller, actions)
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    let allowed = identity
+        .hold_actions(&caller, &[Action::ViewWorkshop, Action::MaintainInventory])
+        .await
+        .unwrap();
+    assert_eq!(allowed.unwrap().0.profile(), PROFILE);
+}
+
+#[tokio::test]
 async fn a_removed_passkey_revokes_the_caller_and_http_access() {
     let database = database().await;
     user(&database.pool, &[PRINTER]).await;

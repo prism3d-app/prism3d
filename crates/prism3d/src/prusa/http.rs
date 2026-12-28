@@ -1,5 +1,4 @@
-//! Each signed-in person sees and manages only their own Prusa connections.
-//! Ownership comes from the session, never a caller-supplied profile ID.
+//! Prusa connections belong to the signed-in profile, never a caller-supplied ID.
 
 use axum::extract::{DefaultBodyLimit, FromRequestParts, Query, State, rejection::QueryRejection};
 use axum::http::{HeaderValue, Method, StatusCode, header, request::Parts};

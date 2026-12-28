@@ -66,7 +66,13 @@ test("a User can only monitor the active print; an Admin pauses, resumes, lights
 
   const pause = card.getByRole("button", { name: "Pause" });
   await expect(pause).toBeEnabled();
-  await onlyAdminCanPause(browser, page, (await created.json()).id);
+  // Read the saved printer through the API instead of a captured Chromium request body.
+  const saved = await page.request.get("/api/printers");
+  await expect(saved).toBeOK();
+  const printers: { id: string; name: string }[] = await saved.json();
+  const lit = printers.find((printer) => printer.name === "Lit");
+  if (!lit) throw new Error("The Admin's printer was not saved");
+  await onlyAdminCanPause(browser, page, lit.id);
   // Keyboard focus, so its tooltip shows: over to Stop and back. Stop always follows Pause in the
   // job actions, while the card above them still fills in as the printer's first reports arrive,
   // so a step back from Pause could land on a control that then appears in between.

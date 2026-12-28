@@ -99,6 +99,7 @@ pub use ingress::{HomeAssistant, start_home_assistant};
 pub use migrations::migrate;
 pub use mode::Mode;
 pub use prism3d_host::LocalConfig;
+pub use public_api::uninstalled_routes as uninstalled_public_api;
 pub use standalone::{PermissionsError, permissions_command, permissions_from_env};
 pub use start_error::StartError;
 pub use startup::{

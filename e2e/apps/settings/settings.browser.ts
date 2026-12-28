@@ -59,7 +59,7 @@ test("a setting's ? is a superscript after its label and its description opens u
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 });
     const question = page.getByRole("button", { name: "Help for Account recovery" });
-    const label = page.locator(".settings-page-people-recovery");
+    const label = page.getByRole("button", { name: "Recovery code" });
     await question.evaluate((element) => element.scrollIntoView({ block: "center" }));
     // The page lays out again after the resize, so measure until it has settled.
     await expect(async () => {
@@ -69,9 +69,11 @@ test("a setting's ? is a superscript after its label and its description opens u
       expect(mark.width).toBe(14);
       expect(mark.height).toBe(14);
       // Raised above the label's middle, and on the label's own line, not in a column of its own.
+      expect(mark.y).toBeGreaterThanOrEqual(line.y);
       expect(mark.y + mark.height / 2).toBeLessThan(line.y + line.height / 2);
-      expect(mark.x + mark.width).toBeLessThanOrEqual(line.x + line.width);
-      expect(mark.x - line.x).toBeLessThan(140);
+      const gap = mark.x - (line.x + line.width);
+      expect(gap).toBeGreaterThanOrEqual(0);
+      expect(gap).toBeLessThan(8);
     }).toPass();
     const mark = await question.boundingBox();
     if (!mark) throw new Error("The Account recovery row was not laid out");
@@ -88,7 +90,11 @@ test("a setting's ? is a superscript after its label and its description opens u
     if (!popover) throw new Error("The description did not open");
     expect(popover.y).toBeGreaterThanOrEqual(mark.y + mark.height);
     expect(popover.y - (mark.y + mark.height)).toBeLessThan(16);
-    if (width === 1280) expect(Math.abs(popover.x - mark.x)).toBeLessThan(2);
+    if (width === 1280) {
+      // Keep the popover under its trigger; flip to the other edge if it would overflow.
+      const expectedLeft = mark.x + popover.width <= width ? mark.x : mark.x + mark.width - popover.width;
+      expect(Math.abs(popover.x - expectedLeft)).toBeLessThan(2);
+    }
     await page.keyboard.press("Escape");
     await expect(tip).toHaveCount(0);
   }

@@ -44,6 +44,11 @@ use problem::FieldError;
 use problem::Problem;
 use units::Units;
 
+/// Return a public API problem, not a browser response, in releases without Filament.
+pub fn uninstalled_routes() -> Router {
+    Router::new().route("/api/filament/v1/{*path}", any(no_such_operation))
+}
+
 pub fn routes() -> Router<AppState> {
     Router::new()
         .route(

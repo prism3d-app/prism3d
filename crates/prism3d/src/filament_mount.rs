@@ -79,7 +79,10 @@ pub async fn configure(
         let monitor = HomeAssistantMonitor::start_without_filament(&host.pool)
             .await
             .map_err(|_error| RunError::HomeAssistantSettings)?;
-        return Ok((Router::new(), with_power_bindings(monitor, machines_pool)));
+        return Ok((
+            filament_service::uninstalled_public_api(),
+            with_power_bindings(monitor, machines_pool),
+        ));
     };
     mount(inventory, host, machines_pool, identity, printer, workshop).await
 }

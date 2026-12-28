@@ -332,6 +332,24 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap()
         .status();
     assert_eq!(status, StatusCode::NOT_FOUND);
+    for denied in [
+        client
+            .post(format!("http://{addr}/api/filament/v1/token"))
+            .send()
+            .await
+            .unwrap(),
+        client
+            .get(format!("http://{addr}/api/filament/v1/spools"))
+            .send()
+            .await
+            .unwrap(),
+    ] {
+        assert_eq!(denied.status(), StatusCode::NOT_FOUND);
+        assert_eq!(denied.headers()["content-type"], "application/problem+json");
+        let problem: serde_json::Value = denied.json().await.unwrap();
+        assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
+        assert_eq!(problem["status"], 404);
+    }
     let queue = client
         .get(format!("http://{addr}/api/production/queue"))
         .send()
@@ -571,7 +589,7 @@ async fn the_workshop_reopens_its_sqlite_host_alongside_a_postgres_filament_owne
         .await
         .unwrap();
     assert_eq!(forged.status(), StatusCode::UNAUTHORIZED);
-    assert!(!forged.text().await.unwrap().contains("Postgres shelf"));
+    assert!(forged.bytes().await.unwrap().is_empty());
     let places: serde_json::Value = client
         .get("http://localhost/api/filament/places")
         .header("cookie", &session)

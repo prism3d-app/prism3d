@@ -42,10 +42,10 @@ async function artworkPositions(page: Page) {
   await expect(artwork.getByText("64%", { exact: true })).toBeVisible();
   const font = await artwork.getByText("Nozzle 218°C", { exact: true }).evaluate(async (reading) => {
     const style = getComputedStyle(reading);
-    const loaded = await document.fonts.load(`600 ${style.fontSize} "Figtree Variable"`, reading.textContent ?? "");
-    return loaded.map((face) => face.status);
+    const faces = await document.fonts.load(`600 ${style.fontSize} "Figtree Variable"`, reading.textContent ?? "");
+    return faces.some((face) => face.status === "loaded");
   });
-  expect(font).toContain("loaded");
+  expect(font).toBe(true);
   const frame = await artwork.boundingBox();
   if (!frame) throw new Error("Missing overlay frame");
   const positions = [];

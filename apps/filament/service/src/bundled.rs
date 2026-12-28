@@ -61,20 +61,24 @@ async fn authenticate(
     mut request: Request,
     next: Next,
 ) -> Result<Response, StatusCode> {
-    let admitted = sign_in::authorize(&host, request.headers(), target).await?;
-    let profile = admitted.profile();
-    if !matches_profile(request.headers(), profile) {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let (caller, _) = identity
+    let (caller, caller_profile) = identity
         .verified_session(request.headers())
         .await
         .map_err(|error| {
             tracing::error!(%error, "Filament caller could not be verified");
-            StatusCode::SERVICE_UNAVAILABLE
+            StatusCode::INTERNAL_SERVER_ERROR
         })?
-        .filter(|(_, id)| uuid::Uuid::from(*id) == profile)
         .ok_or(StatusCode::UNAUTHORIZED)?;
+    // Resolve the route's grant after issuing the caller so the role we
+    // forward is based on the later check.
+    let admitted = sign_in::authorize(&host, request.headers(), target).await?;
+    let profile = admitted.profile();
+    if uuid::Uuid::from(caller_profile) != profile {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+    if !matches_profile(request.headers(), profile) {
+        return Err(StatusCode::FORBIDDEN);
+    }
     request.extensions_mut().insert(Arc::new(caller));
     let headers = request.headers_mut();
     headers.remove(header::COOKIE);

@@ -226,25 +226,32 @@ async fn neither_listener_accepts_forged_profiles_or_allows_user_administration(
 }
 
 #[tokio::test]
-async fn a_bundled_document_does_not_redirect_when_host_admission_is_unavailable() {
+async fn bundled_documents_and_private_apis_fail_closed_on_host_admission_outage() {
     let bundle = Bundle::start().await;
     let (_, cookie) = profile_cookie(&bundle.workshop.pool, &bundle.host, "user").await;
     sqlx::query("alter table profiles rename to unavailable_profiles")
         .execute(&bundle.workshop.pool)
         .await
         .unwrap();
-    let response = Client::builder()
+    let client = Client::builder()
         .redirect(reqwest::redirect::Policy::none())
         .build()
-        .unwrap()
-        .get(format!("{}/filament/catalog", bundle.proxy))
-        .header("cookie", cookie)
-        .send()
-        .await
         .unwrap();
-    assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-    assert!(!response.headers().contains_key("location"));
-    assert!(!response.headers().contains_key("x-prism3d-document"));
+    for path in ["/filament/catalog", "/api/filament/spools"] {
+        let response = client
+            .get(format!("{}{path}", bundle.proxy))
+            .header("cookie", &cookie)
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "{path}"
+        );
+        assert!(!response.headers().contains_key("location"));
+        assert!(!response.headers().contains_key("x-prism3d-document"));
+    }
 }
 
 #[tokio::test]

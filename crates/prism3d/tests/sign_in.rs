@@ -1053,7 +1053,7 @@ async fn only_an_admin_can_read_the_provider_configuration() {
 }
 
 #[tokio::test]
-async fn configured_web_root_protects_app_assets_and_help_without_a_login_build() {
+async fn private_workshop_content_is_absent_from_public_login_and_denied_assets() {
     let db = common::database().await;
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
@@ -1075,13 +1075,13 @@ async fn configured_web_root_protects_app_assets_and_help_without_a_login_build(
     let Workshop { app, provider, .. } = workshop_with(&db, options).await;
     let page = fetch(format!("{}/login", app.url), None).await;
     assert_eq!(page.status(), 200);
-    assert!(!page.text().await.unwrap().contains("private content"));
+    assert!(!page.text().await.unwrap().contains("private content")); // allow-text-assert: the fallback login must not leak private content
     let user = user_cookie(&app, provider).await;
     for path in [paths[0], paths[1], "_prism3d/release/projects"] {
         let url = format!("{}/{path}", app.url);
         let denied = fetch(url.clone(), None).await;
         assert_eq!(denied.status(), 401, "{path}");
-        assert!(!denied.text().await.unwrap().contains("private content"));
+        assert!(denied.bytes().await.unwrap().is_empty());
         let asset = fetch(url, Some(&user)).await;
         assert_eq!(asset.status(), 200, "{path}");
         assert_eq!(asset.headers()["cache-control"], "private, no-store");

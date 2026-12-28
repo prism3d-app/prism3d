@@ -10,6 +10,11 @@ import { answerDestinations, answerRead, importHeaders, libraryApi, test } from 
 
 fixedWorkshop();
 
+test.beforeEach(async ({ page }) => {
+  // Use the Admin session shape shared by the archived base and the current app.
+  await answerRead(page, "/api/session/permissions", { role: "admin", profile: "test-maker", version: 1 });
+});
+
 // The same capture runs against the base and the candidate. Use the routes of the build being served.
 const host = required(process.env["PRISM3D_VISUAL_HOST"], "isolated host directory");
 const manifest = resolve(host, "../apps/projects/web/dist/manifest.json");

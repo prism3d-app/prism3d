@@ -33,9 +33,11 @@ const anthropic = {
 const answers = {
   "/api/people": {
     you: maker.id,
-    people: [maker, { ...maker, id: "user", name: "Rowan", workshop_role: "user", passkeys: [] }],
+    people: [maker, { ...maker, id: "rowan", name: "Rowan", passkeys: [] }],
     invites: [{ id: "invite", created_at: "2026-01-01T09:00:00Z", expires_at: "2026-01-08T09:00:00Z" }],
   },
+  // Only the archived base asks. Compare the signed-in Settings state in both builds.
+  "/api/sign-in-policy": { required: true },
   "/api/printers": [{ id: "atlas", name: "Atlas" }],
   "/api/settings/release-updates": { enabled: true, installed: "2026.1.0", result: null },
   "/api/settings/home-assistant": connection,
