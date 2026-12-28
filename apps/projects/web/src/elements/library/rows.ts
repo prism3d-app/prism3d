@@ -32,14 +32,12 @@ export function savedProjects(matches: Project[], clear: () => void, cover: Cove
 }
 
 function savedProject(project: Project, cover: Cover) {
-  const source = projectSource(project.source_url);
   const description = projectDescription(project);
   return html`<li class="projects-library-record">
     ${projectCover(project, cover)}
     <div class="projects-library-summary">
       <h3 class="projects-library-subtitle">${projectLink(projectAddress(project.id), project.title, { page: cover.page })}</h3>
-      <p class="projects-library-row-note">${[source.name, project.creator].filter(Boolean).join(" · ")}</p>
-      <p class="projects-library-file-meta">Initial file license: ${project.license || "Unknown"}</p>
+      ${summaryCredit(project)}
       ${description ? html`<p class="projects-library-excerpt">${description}</p>` : nothing}
     </div>
     <div class="projects-library-file-facts">
@@ -52,4 +50,12 @@ function savedProject(project: Project, cover: Cover) {
         .join(" · ")}</p>
     </div>
   </li>`;
+}
+
+function summaryCredit({ source_url, revision_id, creator, license }: Project) {
+  if (revision_id === null && source_url === null) return nothing;
+  const { name } = projectSource(source_url);
+  const label = revision_id === null ? "Reference license" : "Initial file license";
+  return html`<p class="projects-library-row-note">${[name, creator].filter(Boolean).join(" · ")}</p>
+    <p class="projects-library-file-meta">${label}: ${license || "Unknown"}</p>`;
 }

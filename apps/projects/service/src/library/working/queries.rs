@@ -21,7 +21,7 @@ pub(super) fn mark(id: Uuid, support_folders: serde_json::Value) -> sea_query::U
 
 pub(super) fn working_record(engine: Engine, id: Uuid) -> SelectStatement {
     let presented = |field| {
-        Expr::col(("r", field)).if_null(expressions::json_text(
+        Expr::col(("library", field)).if_null(expressions::json_text(
             engine,
             Expr::col(("details", "embedded")),
             field,
@@ -37,7 +37,7 @@ pub(super) fn working_record(engine: Engine, id: Uuid) -> SelectStatement {
             ("p", "title"),
             ("p", "location_id"),
             ("p", "location_revision"),
-            ("r", "source_url"),
+            ("library", "source_url"),
         ])
         .expr_as(Expr::col(("p", "working_generation")), "generation")
         .expr_as(Expr::col(("p", "support_folders")), "folders")
@@ -55,33 +55,21 @@ pub(super) fn working_record(engine: Engine, id: Uuid) -> SelectStatement {
         .from_as("projects", "p")
         .join_as(
             JoinType::InnerJoin,
-            "project_files",
-            "f",
-            Expr::col(("f", "project_id")).equals(("p", "id")),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            REVISIONS,
-            "r",
-            Expr::col(("r", "file_id")).equals(("f", "id")),
-        )
-        .join_as(
-            JoinType::InnerJoin,
-            "project_imports",
-            "i",
-            Expr::col(("i", "revision_id")).equals(("r", "id")),
+            "project_library",
+            "library",
+            Expr::col(("library", "id")).equals(("p", "id")),
         )
         .join_as(
             JoinType::LeftJoin,
             "project_revision_presentations",
             "details",
-            Expr::col(("details", "revision_id")).equals(("r", "id")),
+            Expr::col(("details", "revision_id")).equals(("library", "revision_id")),
         )
         .join_as(
             JoinType::LeftJoin,
             "project_revision_credits",
             "credit",
-            Expr::col(("credit", "revision_id")).equals(("r", "id")),
+            Expr::col(("credit", "revision_id")).equals(("library", "revision_id")),
         )
         .join_as(
             JoinType::LeftJoin,

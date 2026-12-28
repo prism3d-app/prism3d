@@ -55,6 +55,8 @@ mod settings;
 mod snapshot_export;
 #[path = "library/snapshots.rs"]
 mod snapshots;
+#[path = "library/start.rs"]
+mod start;
 #[path = "library/usage.rs"]
 mod usage;
 #[path = "library/working.rs"]

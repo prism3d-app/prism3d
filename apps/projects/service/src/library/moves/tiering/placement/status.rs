@@ -12,6 +12,7 @@ use super::{
 pub(super) struct Status {
     location_revision: Uuid,
     current: Place,
+    has_retained_saves: bool,
     policies: Vec<Policy>,
     assignment: Option<Assignment>,
     receipt: Option<Receipt>,
@@ -213,6 +214,7 @@ impl Placement {
         Ok(Status {
             location_revision: self.revision,
             current: locations.get(self.source)?,
+            has_retained_saves: self.has_retained_saves,
             policies: policies
                 .into_iter()
                 .map(|p| locations.policy(p))

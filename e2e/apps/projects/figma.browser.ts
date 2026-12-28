@@ -6,7 +6,7 @@ import { checkControls } from "../figma/controls";
 import { measure } from "../figma/measure";
 import { answerRead, importHeaders, libraryApi, test } from "./fixtures";
 
-const project: Project = {
+const project = {
   id: "bracket",
   title: "Desk bracket",
   kind: "print",
@@ -21,7 +21,7 @@ const project: Project = {
   location_revision: "one",
   can_move: true,
   details: { has_cover: true },
-};
+} satisfies Project;
 
 test("Add to Library actions match the Figma components", async ({ page }) => {
   await page.route(`**${libraryApi}`, (route) =>

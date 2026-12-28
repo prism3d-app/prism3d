@@ -9,12 +9,12 @@ export type Project = {
   id: string;
   title: string;
   source_url: string | null;
-  kind?: "source" | "mesh" | "exchange" | "print" | undefined;
+  kind?: "source" | "mesh" | "exchange" | "print" | null | undefined;
   creator: string | null;
   license: string | null;
-  file_name: string;
+  file_name: string | null;
   file_count?: number;
-  revision_id: string;
+  revision_id: string | null;
   original?: { file_name: string; size: number; sha256: string } | undefined;
   location_id: string;
   location_revision: string;
@@ -56,7 +56,7 @@ export const projectApi = (id: string) => `library/${encodeURIComponent(id)}`;
 export const coverPath = (id: string) => `${projectApi(id)}/cover`;
 
 export function projectDownload(
-  { id, revision_id }: Pick<Project, "id" | "revision_id">,
+  { id, revision_id }: { id: string; revision_id: string },
   kind: "original" | "rebuilt",
 ) {
   const endpoint = kind === "original" ? "original" : "download";
@@ -115,16 +115,19 @@ export function errorMessage(error: unknown, fallback: string) {
 
 export function isProject(reply: Partial<Project> | null): reply is Project {
   if (!reply) return false;
-  const required = [
-    reply.id,
-    reply.title,
-    reply.file_name,
-    reply.revision_id,
-    reply.location_id,
-    reply.location_revision,
-    reply.location_name,
-  ];
-  return required.every(isNonEmptyString) && validAttribution(reply) && typeof reply.can_move === "boolean";
+  const required = [reply.id, reply.title, reply.location_id, reply.location_revision, reply.location_name];
+  return (
+    validAnchor(reply) &&
+    required.every(isNonEmptyString) &&
+    validAttribution(reply) &&
+    typeof reply.can_move === "boolean"
+  );
+}
+
+function validAnchor({ revision_id, file_name, kind }: Partial<Project>) {
+  return revision_id === null
+    ? file_name === null && kind === null
+    : [revision_id, file_name].every(isNonEmptyString) && kind !== null;
 }
 
 /** A write must not replace a complete record with a response that only acknowledges the action. */

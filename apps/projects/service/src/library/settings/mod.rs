@@ -214,6 +214,18 @@ pub(super) async fn backend(
     store::location(tx, id).await?.backend(state).await
 }
 
+/// Check the exact location without holding the SQLite writer during storage I/O.
+pub(super) async fn probe_reserved(
+    tx: &mut Transaction<'_>,
+    state: &Library,
+    id: Uuid,
+) -> Result<(), ApiError> {
+    reserve(tx, id).await?;
+    let location = store::location(&mut *tx, id).await?;
+    tx.during_io(async { location.backend(state).await?.confirm_binding().await })
+        .await
+}
+
 pub(super) async fn confirm_managed(state: &Library, id: Uuid) -> Result<(), ApiError> {
     if let Some(storage) = &state.managed_storage {
         return Backend::Managed(BoundLocation::new(
