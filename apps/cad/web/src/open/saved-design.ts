@@ -18,7 +18,9 @@ export interface FileStatus {
   readonly name: string;
   /** Set for a file from Library. */
   readonly saved?: SavedDesign;
-  readonly reason?: Refused | NotRead;
+  /** Set for an unsaved design in this browser. */
+  readonly isDraft?: boolean;
+  readonly reason?: Refused | NotRead | "discarded";
 }
 
 const projects = { id: "projects" };
@@ -30,6 +32,11 @@ const originalPath = ({ projectId, revisionId }: SavedDesign) =>
 export function downloadHref(runtime: BrowserRuntime, saved: SavedDesign) {
   const base = runtime.apiBase(projects.id);
   return base && base + originalPath(saved);
+}
+
+/** Undefined for a guest, and while nobody is signed in. */
+export function profileOf({ session }: BrowserRuntime) {
+  return session && session.access.role !== "guest" ? session.access.profile : undefined;
 }
 
 /**

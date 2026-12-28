@@ -27,6 +27,16 @@ A gap is not a zero. The channel may have been unavailable, capture may have bee
 
 The hour and day ranges show device history for the tile you opened, including other prints. Choose **This print** to return. **Close** or Escape returns to the tile.
 
+## Reopen a recorded print
+
+Where available, choose **Print history** in **Printers** or the readings panel. Select the printer, run and start time, not just the file name. A print started outside Prism3D can appear here too. A failed or interrupted print can have a complete recording.
+
+Choose a reading to see its **Retained graph**. After the print ends, **View archive** checks for a separate recording of that run and reading. It can still be available after the graph expires. **Table** shows the readings and gaps in text. **Back** returns to the graph for the same reading. **Print history** returns to the list.
+
+- **Verified archive** means the recording was checked. It can still be incomplete. A capture limit does not tell you exactly when readings went missing. Do not use the last sample as a cutoff.
+- **Recording pending** means the archive is not ready. **Try again** later. If the recording cannot be verified, Prism3D does not show unverified readings.
+- **No recording** means there is no matching archive. **Recording expired** means one was kept but is no longer available.
+
 ## Why can I see progress but not pause?
 
 - Guests and Members can follow a shared print. Only an Admin can pause, resume or stop it, and only if the connection supports the action.

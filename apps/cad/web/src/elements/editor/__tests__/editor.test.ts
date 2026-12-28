@@ -15,7 +15,7 @@ customElements.define("cad-editor", element);
 const withEngine: Given = { types, start: async () => new OtherEngine() };
 
 async function edit(design: Design | Blob, given = withEngine, saved?: SavedDesign) {
-  const opened = new OpenDesign("Bracket", design, saved, () => new LocalWorker(given));
+  const opened = new OpenDesign("Bracket", design, { saved }, () => new LocalWorker(given));
   const editor = new element();
   editor.design = opened;
   document.body.append(editor);
@@ -150,4 +150,23 @@ test("a design from Library shows its project and revision, and is not saved onc
   expect(view.queryByText("Not saved yet")).toBeNull();
   await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
   expect(await view.findByText("Not saved yet")).toBeTruthy();
+});
+
+test("a design whose changes the browser cannot keep says so", async () => {
+  const keep = () => Promise.reject(new Error("Full"));
+  const opened = new OpenDesign(
+    "Bracket",
+    slotted,
+    { profile: "maker" },
+    () => new LocalWorker({ ...withEngine, keep }),
+  );
+  const editor = Object.assign(new element(), { design: opened });
+  document.body.append(editor);
+  const view = within(editor);
+  await waitFor(() => expect(opened.shown.isBuilding).toBe(false));
+  expect(view.getByText("Only in this browser")).toBeTruthy();
+  await opened.run({ type: "parameter.change", parameter: "p_slot", value: "20 mm" });
+  expect(await view.findByRole("alert")).toBeTruthy();
+  expect(view.getByText("Only in this tab")).toBeTruthy();
+  opened.close();
 });
