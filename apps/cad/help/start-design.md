@@ -23,7 +23,7 @@ A design is only in this browser tab until it can be saved. Reloading or closing
 
 - **Use a wider screen** appears in a narrow window or on a phone. Widen the window, or open the same address on a computer. You can still [browse your projects in Library](help:projects.find-project).
 - **This browser can’t run CAD** means the browser is too old or has WebAssembly turned off. Use a current version of Chrome, Edge, Firefox or Safari.
-- **A design can’t be opened** gives the reason. If the file is from Library, you can still download it, or [open an earlier revision](help:projects.revisions).
+- **A design can’t be opened** gives the reason. If the file is from Library, you can still download it. You can also [download an earlier revision](help:projects.revisions) and open that from your device.
 - **View only** means the design was made with a newer version of Prism3D. Update this installation to change it.
 
-If you see **Not found** at `/workspace/cad`, this installation doesn't include Library.
+If `/workspace/cad` isn't found, this installation doesn't include Library, so it has no CAD either.
