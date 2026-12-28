@@ -1,11 +1,11 @@
-import { type BrowserRuntime, type Resource, ResourceController } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, type Resource, ResourceController, type WriteEffects } from "@prism3d/shared/runtime";
 import type { LitElement } from "lit";
 import { html } from "lit";
 import { type NoteChange, notesResource, type ProjectNote, validNoteText, writeNote } from "../../../project-notes/api";
 import { LibraryReadError, projectsOwner } from "../../../screen/owner";
 import { denied, detailId, focusId } from "../ui";
 import type { DetailVisit } from "../visit";
-import { notesView } from "./view";
+import { notesView, savedMessage } from "./view";
 import "./notes.css";
 
 type Open = {
@@ -111,31 +111,27 @@ export class ProjectNotes {
   }
 
   private current(page: Open) {
-    return (
-      this.page === page &&
-      page.runtime === this.visit.runtime &&
-      page.session === page.runtime.session &&
-      this.visit.record?.id === page.project
-    );
+    return this.page === page && page.session === page.runtime.session && this.visit.record?.id === page.project;
   }
 
-  private canWrite() {
-    return this.read.value?.status === "ready" && (this.write === "idle" || this.write === "refused");
-  }
-
-  private save = async (change: NoteChange) => {
-    const { page } = this;
+  private writableNotes() {
     const value = this.read.value;
-    if (page.kind !== "open" || !this.current(page) || value?.status !== "ready" || !this.canWrite()) return;
-    if (change.kind === "add") {
-      if (!validNoteText(change.text)) return;
-    } else {
-      const note = value.data.find(({ id }) => id === change.id);
-      if (!note?.is_author || note.visibility === change.visibility) return;
-    }
+    return value?.status === "ready" && (this.write === "idle" || this.write === "refused") ? value.data : undefined;
+  }
+
+  private beginWrite(change: NoteChange) {
+    const { page } = this;
+    const notes = this.writableNotes();
+    if (page.kind !== "open" || !this.current(page) || !notes || !canApply(notes, change)) return;
     this.write = "saving";
     this.notice = "";
     this.host.requestUpdate();
+    return page;
+  }
+
+  private save = async (change: NoteChange) => {
+    const page = this.beginWrite(change);
+    if (!page) return;
     try {
       await page.runtime.mutate(
         {
@@ -143,15 +139,7 @@ export class ProjectNotes {
           transient: true,
           record: () => ["project-notes", page.project],
           write: (action, context) => writeNote(page.project, action, context, page.abort.signal),
-          effects: (note, action, cache) => {
-            if (!this.current(page)) return;
-            const current = this.read.value;
-            if (current?.status !== "ready") {
-              cache.invalidate(page.resource.key);
-              return;
-            }
-            cache.replace(page.resource, confirmedNotes(current.data, action, note));
-          },
+          effects: (note, action, cache) => this.confirm(page, note, action, cache),
         },
         change,
       );
@@ -159,14 +147,24 @@ export class ProjectNotes {
       if (this.current(page)) this.writeFailed(error);
       return;
     }
-    if (!this.current(page)) return;
+    if (this.current(page)) this.finishWrite(change);
+  };
+
+  private finishWrite(change: NoteChange) {
     this.write = "idle";
     this.notice = savedMessage(change);
     if (change.kind === "add") {
       this.draft = undefined;
       this.updateFocus(this.add);
     } else this.host.requestUpdate();
-  };
+  }
+
+  private confirm(page: Open, note: ProjectNote, action: NoteChange, cache: WriteEffects) {
+    if (!this.current(page)) return;
+    const current = this.read.value;
+    if (current?.status === "ready") cache.replace(page.resource, confirmedNotes(current.data, action, note));
+    else cache.invalidate(page.resource.key);
+  }
 
   private writeFailed(error: unknown) {
     if (error instanceof LibraryReadError && [401, 403, 404].includes(error.status)) {
@@ -189,7 +187,7 @@ export class ProjectNotes {
   };
 
   private begin = () => {
-    if (!this.canWrite()) return;
+    if (!this.writableNotes()) return;
     this.notice = "";
     this.draft = "";
     this.updateFocus(this.field);
@@ -217,7 +215,7 @@ export class ProjectNotes {
       add: this.add,
       blocked: this.page.kind === "denied",
       value: this.read.value,
-      writable: this.canWrite(),
+      writable: this.writableNotes() !== undefined,
       write: this.write,
       notice: this.notice,
       draft: this.draft,
@@ -238,12 +236,12 @@ export class ProjectNotes {
   }
 }
 
+function canApply(notes: readonly ProjectNote[], change: NoteChange) {
+  if (change.kind === "add") return validNoteText(change.text);
+  return notes.some((note) => note.id === change.id && note.is_author && note.visibility !== change.visibility);
+}
+
 function confirmedNotes(notes: readonly ProjectNote[], change: NoteChange, saved: ProjectNote) {
   if (change.kind === "add" && !notes.some(({ id }) => id === saved.id)) return [...notes, saved];
   return notes.map((note) => (note.id === saved.id ? saved : note));
-}
-
-function savedMessage(change: NoteChange) {
-  if (change.kind === "add") return "Note saved. Only you can see it.";
-  return change.visibility === "workspace" ? "Note shared with the workspace." : "Note is personal again.";
 }

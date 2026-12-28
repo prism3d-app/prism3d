@@ -118,3 +118,8 @@ function feedback(view: View) {
   const status = view.write === "saving" ? "Saving…" : view.notice;
   return html`<p class="projects-project-detail-note-feedback" role="status" ?data-empty=${!status}>${status}</p>`;
 }
+
+export function savedMessage(change: NoteChange) {
+  if (change.kind === "add") return "Note saved. Only you can see it.";
+  return change.visibility === "workspace" ? "Note shared with the workspace." : "Note is personal again.";
+}

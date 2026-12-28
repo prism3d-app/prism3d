@@ -51,31 +51,34 @@ test("the standalone host uses the session, not a supplied profile, to authorize
   const permissions = await admin.request.get("/api/session/permissions");
   expect(permissions.status()).toBe(200);
   const access: unknown = await permissions.json();
-  if (!access || typeof access !== "object" || !("profile" in access) || typeof access.profile !== "string") {
-    throw new Error("Missing Admin profile");
-  }
   const saved = await member.request.post(notes, {
-    headers: { "X-Prism3D-Profile": access.profile },
+    headers: { "X-Prism3D-Profile": stringField(access, "profile") },
     data: { text: "Leave room for the lower shelf." },
   });
   expect(saved.status()).toBe(201);
   const note: unknown = await saved.json();
   expect(note).toMatchObject({ visibility: "personal", is_author: true });
-  if (!note || typeof note !== "object" || !("id" in note) || typeof note.id !== "string") {
-    throw new Error("Missing saved note ID");
-  }
+  const id = stringField(note, "id");
 
   const privateRead = await admin.request.get(notes, { headers: forged });
   expect(privateRead.status()).toBe(200);
   expect(await privateRead.json()).toEqual({ notes: [] });
-  const notePath = `${notes}/${note.id}`;
+  const notePath = `${notes}/${id}`;
   const data = { visibility: "workspace" };
   const refused = await admin.request.patch(notePath, { data, headers: forged });
   expect(refused.status()).toBe(404);
   expect(await refused.json()).toMatchObject({ code: "not_found" });
   expect((await member.request.patch(notePath, { data })).status()).toBe(200);
   expect(await (await admin.request.get(notes, { headers: forged })).json()).toEqual({
-    notes: [{ ...note, visibility: "workspace", is_author: false }],
+    notes: [
+      {
+        id,
+        text: "Leave room for the lower shelf.",
+        created_at: stringField(note, "created_at"),
+        visibility: "workspace",
+        is_author: false,
+      },
+    ],
   });
 
   const guest = await browser.newContext({
@@ -90,6 +93,14 @@ test("the standalone host uses the session, not a supplied profile, to authorize
     await guest.close();
   }
 });
+
+function stringField(value: unknown, name: string): string {
+  if (value && typeof value === "object") {
+    const field: unknown = Reflect.get(value, name);
+    if (typeof field === "string") return field;
+  }
+  throw new Error(`Missing ${name} in fixture response`);
+}
 
 function notesHeading(page: Page) {
   return page.getByRole("heading", { name: "Notes", exact: true });

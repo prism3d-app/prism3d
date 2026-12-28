@@ -54,17 +54,27 @@ export async function writeNote(
 ): Promise<ProjectNote> {
   requireMember(context);
   const path = `${projectApi(project)}/notes`;
-  if (change.kind === "add") {
-    const text = noteText(change.text);
-    if (text === undefined) throw new Error("Invalid project note text");
-    const note = decodeNote(await requestJson(context, path, 201, { ...json("POST", { text }), signal }));
-    if (!note.is_author || note.visibility !== "personal" || note.text !== text) {
-      throw new Error("Project note creation did not confirm the requested personal note");
-    }
-    return note;
-  }
+  return change.kind === "add"
+    ? createNote(context, path, change.text, signal)
+    : changeVisibility(context, path, change, signal);
+}
 
-  const { id, visibility } = change;
+async function createNote(context: RequestContext, path: string, draft: string, signal: AbortSignal) {
+  const text = noteText(draft);
+  if (text === undefined) throw new Error("Invalid project note text");
+  const note = decodeNote(await requestJson(context, path, 201, { ...json("POST", { text }), signal }));
+  if (!note.is_author || note.visibility !== "personal" || note.text !== text) {
+    throw new Error("Project note creation did not confirm the requested personal note");
+  }
+  return note;
+}
+
+async function changeVisibility(
+  context: RequestContext,
+  path: string,
+  { id, visibility }: Extract<NoteChange, { kind: "visibility" }>,
+  signal: AbortSignal,
+) {
   const reply = await requestJson(context, `${path}/${encodeURIComponent(id)}`, 200, {
     ...json("PATCH", { visibility }),
     signal,
@@ -113,15 +123,20 @@ function nonBlank(value: unknown): value is string {
 
 function decodeNote(value: unknown): ProjectNote {
   if (!isObject(value)) throw new Error("Expected a project note object");
-  const { id, text, visibility, is_author, created_at } = value;
-  if (!nonBlank(id) || typeof text !== "string" || !validNoteText(text) || !nonBlank(created_at)) {
-    throw new Error("Invalid project note ID, text or timestamp");
-  }
+  const { visibility, is_author } = value;
+  const fields = noteFields(value);
   if (visibility !== "personal" && visibility !== "workspace") throw new Error("Invalid project note visibility");
   if (typeof is_author !== "boolean" || (visibility === "personal" && !is_author)) {
     throw new Error("Invalid project note authorship");
   }
-  return { id, text, visibility, is_author, created_at };
+  return { ...fields, visibility, is_author };
+}
+
+function noteFields({ id, text, created_at }: Readonly<Record<string, unknown>>) {
+  if (!nonBlank(id) || typeof text !== "string" || !validNoteText(text) || !nonBlank(created_at)) {
+    throw new Error("Invalid project note ID, text or timestamp");
+  }
+  return { id, text, created_at };
 }
 
 function decodeNotes(value: unknown): readonly ProjectNote[] {
