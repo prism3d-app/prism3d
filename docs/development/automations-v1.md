@@ -391,7 +391,61 @@ as part of the same suites:
 `cargo test --locked -p prism3d --test automation_readings --test automation_jobs --test automation_drying --test automation_recovery`
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`.
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
-delivery and the corresponding receipt adapter. The editor, deletion flow and any draft
-simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).
+delivery and the corresponding receipt adapter.
 Installed combinations, coordinated registration and external recovery still need
 [#478](https://github.com/prism3d-app/prism3d/issues/478).
+
+## Editor boundary
+
+The [Automations publication](../../apps/automations/web/manifest.json) owns
+`/automations`. Only set `editor` on `automations-page` when the release has
+registered the editor. Without it the page reports unavailability and makes
+no API request. Publication, activation and Admin admission are separate.
+The isolated browser document sets the attribute for the contract fixture
+only. No installed release mounts this adapter yet.
+
+For a registered release, admit a bounded same-origin JSON POST at
+`/api/automations/editor` through Host. Supply the request-local verified
+`Caller`, `Runtime::rules()` and a trusted `Catalog` to
+[`respond`](../../apps/automations/service/src/editor.rs). Use the
+[editor messages](../../crates/contracts/src/automations_v1/editor.rs);
+the browser [checks replies](../../apps/automations/web/src/contract.ts).
+Never accept an actor, evidence or a notification address from the client.
+The catalog supplies only the current Admin's installed capabilities,
+including exact binding and destination revisions and safe display names.
+An omitted domain is absent, not an offline device. Mark unavailable
+choices explicitly. Retain resource edit exclusion in `Admin::visible`
+through commit and disclosure. A catalog entry is never proof of access.
+
+- `List` returns editable entries and choices. `History` independently
+  rechecks both current and historical references and returns at most 64
+  recent explanations across the workshop. A restricted explanation
+  carries no name, time, result or payload. A denied Admin sees no list.
+- `Validate`, `Preview` and `Save` repeat the same checks on a disabled
+  draft. Keep its ID stable across these operations. Validation does not
+  imply live capture. Preview uses the backend evaluator on the latest
+  committed event or up to one page of registered observations, without
+  changing any stored checkpoint, deadline, receipt or decision. It cannot
+  infer continuity before the page. A reading-dependent draft with valid
+  references but missing live input returns `PreviewUnavailable`, not
+  a predicted skip. An absent sample at the trigger time after successful
+  admission is a separate, evaluated result.
+- Saving never registers a detector. The release must arrange explicit
+  producer registration for the saved ID before enablement. `SetMode`
+  uses only the stored revision. Enablement checks live inputs, destination
+  and capture again and begins at the current tail. Disabling preserves
+  history. All edits check the expected revision, not the display name.
+- `Delete` uses the same edit and worker fence. Schema 4 removes the
+  automation and its history, including timers and settled actions, in one
+  token-checked commit. Only unresolved private actions can pin a disabled
+  parent and their original revisions. That parent has no name or history,
+  does not occupy an active slot and cannot be edited, inspected or run.
+  Settling the final receipt reclaims it without sending.
+
+Run `bun run --cwd apps/automations/web build`, then
+`(cd e2e && PRISM3D_BROWSER_APP=automations bunx playwright test -c apps.config.ts)`
+for the [isolated app](../../e2e/apps/automations/editor.browser.ts).
+The [service tests](../../apps/automations/service/tests/runtime/editor.rs)
+exercise the adapter and journals. The [registration test](../../crates/prism3d/tests/automation_readings/editor.rs)
+uses the real recorder, Host and binding, not a browser-supplied eligibility
+verdict. Run it with both engines as part of `automation_readings`.

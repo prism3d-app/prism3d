@@ -121,7 +121,12 @@ impl Write {
     }
 }
 
-pub(super) fn writes(state: &State, facts: &[Fact], entry: Journal) -> Result<Vec<Write>, Failure> {
+pub(super) fn writes(
+    row: &super::Row,
+    facts: &[Fact],
+    entry: Journal,
+) -> Result<Vec<Write>, Failure> {
+    let state = &row.state;
     let mut changes = Vec::new();
     if let Some(batch) = super::receipts(state.status.revision.0, facts) {
         changes.push(Write::Insert(batch));
@@ -144,6 +149,9 @@ pub(super) fn writes(state: &State, facts: &[Fact], entry: Journal) -> Result<Ve
     }
     if !facts.is_empty() || matches!(entry, Journal::Finish(_) | Journal::Revision(_)) {
         changes.push(Write::Prune(settled(state)));
+    }
+    if row.deleted {
+        changes.extend(remove(state.status.id));
     }
     Ok(changes)
 }
@@ -266,4 +274,36 @@ fn old_revisions(state: &State) -> DeleteStatement {
         .from_table(REVISIONS)
         .and_where(obsolete(state, "revision"))
         .take()
+}
+
+// Deletion has already retired the receipts, settled actions and display
+// window. Keep only the FK parents of unresolved markers, including when
+// the last one is later settled by the private receipt reconciler.
+fn remove(id: RuleId) -> [Write; 3] {
+    let pending = Query::select()
+        .column("pending_revision")
+        .from(ACTIONS)
+        .and_where(Expr::col("rule").eq(id.0))
+        .and_where(Expr::col("pending_revision").is_not_null())
+        .take();
+    let unlink = Query::update()
+        .table(REVISIONS)
+        .value("previous", None::<Uuid>)
+        .and_where(Expr::col("rule").eq(id.0))
+        .take();
+    let prune = Query::delete()
+        .from_table(REVISIONS)
+        .and_where(Expr::col("rule").eq(id.0))
+        .and_where(Expr::col("revision").not_in_subquery(pending.clone()))
+        .take();
+    let remove = Query::delete()
+        .from_table(super::RULES)
+        .and_where(Expr::col("id").eq(id.0))
+        .and_where(Expr::exists(pending).not())
+        .take();
+    [
+        Write::Unlink(unlink),
+        Write::Prune(prune),
+        Write::Prune(remove),
+    ]
 }

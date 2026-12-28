@@ -84,6 +84,17 @@ fn measurement(status: Status, source: &Measurements, key: BindingKey) -> Result
 }
 
 impl Checkpoint {
+    // Replay at most one complete page for a new, disposable simulation.
+    // Never use this boundary for enablement or worker recovery.
+    pub(crate) fn preview_start(mut self) -> Self {
+        let count = match self.stream {
+            Stream::Records(_) => 1,
+            Stream::Measurements { .. } => u64::from(PAGE.get()),
+        };
+        self.position.0 = self.position.0.saturating_sub(count);
+        self
+    }
+
     fn verify(self, current: Self) -> Result<(), Error> {
         if current.stream != self.stream || current.position.0 < self.position.0 {
             return Err(Problem::Gap.into());

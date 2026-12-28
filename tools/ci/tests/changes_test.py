@@ -196,7 +196,7 @@ class Changes(unittest.TestCase):
         plan = self.plan("apps/automations/web/src/elements/page/page.ts")
         self.assertEqual(plan.web, {"automations"})
         self.assertEqual(plan.composed, ENGINES)
-        self.assertEqual(plan.browser, set())
+        self.assertEqual(plan.browser, {"automations"})
         self.assertEqual(plan.coverage, ["automations-web"])
 
     def test_shared_services_select_only_their_linked_release_and_validators(self) -> None:

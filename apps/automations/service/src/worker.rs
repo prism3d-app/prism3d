@@ -103,9 +103,13 @@ impl Automations {
     async fn check(&self, id: RuleId) -> Result<Option<DateTime<Utc>>, Error> {
         let _guard = self.fence(id).await;
         let _custody = self.live_custody()?;
-        let mut row = self.load(id).await?;
+        // An administrator may have deleted a rule since the sweep began.
+        let Some(mut row) = self.store.get(id).await? else {
+            return Ok(None);
+        };
         let status = row.state.status;
-        if status.rule.mode == Mode::Disabled
+        if row.deleted
+            || status.rule.mode == Mode::Disabled
             || status.problem.is_some_and(|p| p != Problem::Unavailable)
         {
             return Ok(None);

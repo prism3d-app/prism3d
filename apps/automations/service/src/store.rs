@@ -31,6 +31,7 @@ pub(crate) struct Store {
 
 pub(crate) struct Row {
     pub token: Option<Uuid>,
+    pub deleted: bool,
     pub state: State,
 }
 
@@ -112,30 +113,31 @@ impl Store {
             let query = Query::select()
                 .columns(["id", "token", "document"])
                 .from(RULES)
+                .and_where(Expr::col("deleted").eq(false))
                 .order_by("id", Order::Asc)
                 .take();
             fetch!(tx, dialect, query, fetch_all)
         });
         records
             .into_iter()
-            .map(|(id, token, json)| decode(RuleId(id), token, &json))
+            .map(|(id, token, json)| decode(RuleId(id), token, &json, false))
             .collect()
     }
 
     pub async fn get(&self, id: RuleId) -> Result<Option<Row>, Failure> {
-        let record: Option<(Uuid, String)> = backend!(&self.pool, |db, dialect| {
+        let record: Option<(Uuid, String, bool)> = backend!(&self.pool, |db, dialect| {
             let mut tx = db.begin_with(self.pool.reader()).await?;
             let history: (Uuid, Uuid) = fetch!(tx, dialect, start::lineage(), fetch_one);
             self.verify(history)?;
             let query = Query::select()
-                .columns(["token", "document"])
+                .columns(["token", "document", "deleted"])
                 .from(RULES)
                 .and_where(Expr::col("id").eq(id.0))
                 .take();
             fetch!(tx, dialect, query, fetch_optional)
         });
         record
-            .map(|(token, json)| decode(id, token, &json))
+            .map(|(token, json, deleted)| decode(id, token, &json, deleted))
             .transpose()
     }
 
@@ -183,7 +185,7 @@ impl Store {
         let status = row.state.status;
         let document = serde_json::to_string(&row.state)?;
         let (begin, lineage) = self.pool.writer();
-        let journal = retention::writes(&row.state, facts, entry)?;
+        let journal = retention::writes(row, facts, entry)?;
         backend!(&self.pool, |db, dialect| {
             let mut tx = db.begin_with(begin).await?;
             let history: (Uuid, Uuid) = fetch!(tx, dialect, lineage, fetch_one);
@@ -192,6 +194,7 @@ impl Store {
                 let update = Query::update()
                     .table(RULES)
                     .values([("document", document.into()), ("token", token.into())])
+                    .value("deleted", row.deleted)
                     .and_where(Expr::col("id").eq(status.id.0))
                     .and_where(Expr::col("token").eq(previous))
                     .take();
@@ -200,6 +203,7 @@ impl Store {
                 let count = Query::select()
                     .expr(Expr::col("id").count())
                     .from(RULES)
+                    .and_where(Expr::col("deleted").eq(false))
                     .take();
                 let (size,): (i64,) = fetch!(tx, dialect, count, fetch_one);
                 if size >= MAX_RULES {
@@ -275,12 +279,13 @@ fn receipts(revision: Uuid, facts: &[Fact]) -> Option<sea_query::InsertStatement
     Some(insert)
 }
 
-fn decode(id: RuleId, token: Uuid, json: &str) -> Result<Row, Failure> {
+fn decode(id: RuleId, token: Uuid, json: &str, deleted: bool) -> Result<Row, Failure> {
     let state: State = serde_json::from_str(json)?;
     if state.status.id != id {
         return Err(Error::Store.into());
     }
     Ok(Row {
+        deleted,
         token: Some(token),
         state,
     })

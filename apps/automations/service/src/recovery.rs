@@ -73,7 +73,8 @@ impl Automations {
         original: Run,
         outcome: OutcomeOfDelivery,
     ) -> Result<(), Error> {
-        let mut row = self.load(id).await?;
+        // Private reconciliation can still settle a deleted rule's marker.
+        let mut row = self.store.get(id).await?.ok_or(Error::Store)?;
         let mut resolved = original;
         let delivery = resolved.delivery.as_mut().ok_or(Error::Store)?;
         delivery.outcome = outcome;

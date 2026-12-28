@@ -1,6 +1,7 @@
 //! One owner for shared automation rules, timers and decisions.
 
 pub mod drying;
+pub mod editor;
 mod evaluate;
 mod input;
 pub mod jobs;
@@ -15,6 +16,7 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use prism3d_contracts::{
     automations_v1::{
         Error, Evaluation, Mode, Operation, Problem, Revision, Rule, RuleId, Rules, Run, Status,
+        editor::{Catalog, Reply, Request},
     },
     host::{automation_access_v1::AdminHold, identity_v1::Caller},
 };
@@ -126,12 +128,20 @@ impl Automations {
     // Allocate only for a persisted id. Edits and the final check/send are
     // ordered per rule, without holding a database writer during external I/O.
     async fn fence(&self, id: RuleId) -> OwnedMutexGuard<()> {
-        let fence = self.fences.lock().await.entry(id.0).or_default().clone();
+        let mut fences = self.fences.lock().await;
+        // Deleted rules must not grow the registry. Keep every holder and waiter.
+        fences.retain(|_, lock| Arc::strong_count(lock) > 1);
+        let fence = fences.entry(id.0).or_default().clone();
+        drop(fences);
         fence.lock_owned().await
     }
 
     async fn load(&self, id: RuleId) -> Result<Row, Error> {
-        self.store.get(id).await?.ok_or(Error::Conflict)
+        self.store
+            .get(id)
+            .await?
+            .filter(|row| !row.deleted)
+            .ok_or(Error::Conflict)
     }
 
     async fn admin(&self, caller: &Caller) -> Result<(AdminHold, Box<dyn Admin>), Error> {
@@ -169,6 +179,9 @@ impl Automations {
             return Err(Error::Conflict);
         }
         if let Some(row) = &old {
+            if row.deleted {
+                return Err(Error::Conflict);
+            }
             admin.visible(row.state.status.rule).await?;
         }
         admin.visible(rule).await?;
@@ -192,8 +205,13 @@ impl Automations {
             (None, None)
         };
         let row = Row {
+            deleted: false,
             token: old.as_ref().and_then(|row| row.token),
             state: State {
+                name: old
+                    .as_ref()
+                    .map(|row| row.state.name.clone())
+                    .unwrap_or_default(),
                 status,
                 authority: permission.record(id, status.revision),
                 checkpoint,
@@ -227,6 +245,15 @@ async fn bounded<T>(operation: impl Future<Output = Result<T, Error>>) -> Result
 }
 
 impl Rules for Automations {
+    fn editor<'a>(
+        &'a self,
+        caller: &'a Caller,
+        catalog: &'a dyn Catalog,
+        request: Request,
+    ) -> Operation<'a, Reply> {
+        Box::pin(self.edit(caller, catalog, request))
+    }
+
     fn list<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Vec<Status>> {
         Box::pin(bounded(async move {
             let (_permission, admin) = self.admin(caller).await?;

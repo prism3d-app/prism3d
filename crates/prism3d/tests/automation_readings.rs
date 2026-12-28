@@ -3,6 +3,8 @@
 mod common;
 #[path = "automation_readings/contention.rs"]
 mod contention;
+#[path = "automation_readings/editor.rs"]
+mod editor;
 #[path = "automation_readings/fixture.rs"]
 mod fixture;
 
