@@ -4,7 +4,7 @@
 
 Approved [desktop](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7468&starting-point-node-id=750-7468&scaling=scale-down) and [phone](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7469&starting-point-node-id=750-7469&scaling=scale-down) walkthroughs for [#363](https://github.com/prism3d-app/prism3d/issues/363). Use page 18 for destinations and personal work. The review guide, scenario switches and sample data are not product controls.
 
-Keep the workshop landing on Printers. **Workspace** follows **Printers** and **Filament** in the primary destinations. It reveals **Library**, **Discover** and installed editors without changing the current screen. Keep configuration in Settings. Production remains separate from Workspace.
+Keep the workshop landing on All printers. **Workspace** follows **Printers** and **Filament** in the primary destinations. It reveals **Library**, **Discover** and installed editors without changing the current screen. Keep configuration in Settings. **Print queue** belongs under Printers, not Workspace.
 
 [Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers the same Workspace group and a Settings link to the [host-provided `/settings`](../development/README.md#projects-service), not a separate settings screen. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
 

@@ -13,6 +13,7 @@ import {
 } from "./place-sensors";
 import { publishedUrl, releaseManifest } from "./release-document";
 import { samePage } from "./same-page";
+import { groupLink } from "./shell-navigation";
 import { remainingWeight } from "./spool-reading";
 import { invoiceFlow } from "./standalone-ai";
 import { unmountedCapture } from "./standalone-capture";
@@ -386,7 +387,15 @@ test("the App opens inventory, catalog and Admin settings without a local accoun
   await page.goto(`${admin.prefix}/`);
   await expect(page).toHaveURL(`${admin.prefix}/filament/spools`);
   await expect(page.getByRole("link", { name: "Add a spool", exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Catalog", exact: true }).press("Enter");
+  await page.getByRole("complementary").getByRole("link", { name: "Automations", exact: true }).click();
+  await expect(page).toHaveURL(`${admin.prefix}/automations`);
+  await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
+  const inventoryNav = page.getByRole("navigation", { name: "Main" });
+  await (await groupLink(inventoryNav, "Filament", "Catalog")).press("Enter");
+  await expect(inventoryNav.getByRole("link", { name: "Catalog", exact: true })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
   const search = page.getByRole("searchbox", { name: "Search the catalog" });
   await search.fill("bambu basic");
   await expect(page).toHaveURL(`${admin.prefix}/filament/catalog?q=bambu+basic`);
@@ -495,6 +504,14 @@ test("manual stock, scanned returns and vendor invoices need no AI", async ({ pa
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const same = samePage(page);
+  await (await groupLink(nav, "Filament", "Places")).click();
+  await expect(page).toHaveURL(`${member.prefix}/filament/places`);
+  await (await groupLink(nav, "Filament", "My spools")).click();
+  await expect(page).toHaveURL(`${member.prefix}/filament/spools/${code}`);
+  await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
+  same();
   await vendorInvoice(page, member.prefix);
   await check();
 });
@@ -516,10 +533,10 @@ test("an ingress spool deep link loads the standalone publication and frame unde
   expect(response.status()).toBe(200);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
   const nav = page.getByRole("navigation", { name: "Main" });
-  const inventory = nav.getByRole("link", { name: "Filament", exact: true });
-  await expect(inventory).toHaveAttribute("href", `${member.prefix}/filament`);
+  const inventory = nav.getByRole("link", { name: "My spools", exact: true });
+  await expect(inventory).toHaveAttribute("href", `${member.prefix}/filament/spools`);
   await expect(inventory).toHaveAttribute("aria-current", "page");
-  await expect(nav.getByRole("link")).toHaveCount(1);
+  await expect(nav.getByRole("link")).toHaveCount(3);
   await check();
 });
 
@@ -538,8 +555,8 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   await expect(help).toHaveAttribute("aria-current", "page");
   await expect(help).toHaveAttribute("href", `${member.prefix}/help`);
   const same = samePage(page);
-  const filament = page.getByRole("complementary").getByRole("link", { name: "Filament", exact: true });
-  await filament.click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
   await help.click();
   await expect(page).toHaveURL(`${member.prefix}/help/filament/find-spool`);
@@ -551,7 +568,7 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
     await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
   }
   await expect(main.getByRole("region")).toHaveCount(3);
-  await filament.click();
+  await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
   await page.goBack();
   await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();

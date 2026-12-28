@@ -128,7 +128,10 @@ export function videoUrl(apiBase: string, clip: Clip) {
   return `${apiBase}${clipPath(clip)}/video?revision=${encodeURIComponent(clip.revision)}`;
 }
 
-export function publicHref(runtime: BrowserRuntime, path: "/" | "/timelapses" | "/timelapses?view=settings") {
+export function publicHref(
+  runtime: BrowserRuntime,
+  path: "/" | "/printers/timelapses" | "/printers/timelapses?view=settings",
+) {
   // The release installs Printers at /api/printers/ under the document's validated ingress prefix.
   const ingress = runtime.apiBase(owner.id)?.replace(/\/api\/printers\/$/, "") ?? "";
   return `${ingress}${path}`;

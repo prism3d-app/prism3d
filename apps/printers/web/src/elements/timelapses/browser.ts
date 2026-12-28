@@ -172,7 +172,7 @@ export class ClipBrowser {
             ${this.panelContent(panel, clip, apiBase, library)}`
         : html`
             <p class="printers-timelapses-back"><a class="link-chip" href=${publicHref(runtime, "/")}>Printers</a> / Timelapses</p>
-            ${heading("Timelapses", html`<a class="printers-timelapses-button printers-timelapses-secondary printers-timelapses-link" href=${publicHref(runtime, "/timelapses?view=settings")}>Capture settings</a>`)}
+            ${heading("Timelapses", html`<a class="printers-timelapses-button printers-timelapses-secondary printers-timelapses-link" href=${publicHref(runtime, "/printers/timelapses?view=settings")}>Capture settings</a>`)}
             ${this.changed ? banner("This timelapse changed. Review the latest recording before editing.", "clip_changed") : nothing}
             ${gallery(library, {
               actions: this.actions,

@@ -1,13 +1,15 @@
 //! The screens. The built web app is served when it exists; otherwise a plain fallback page.
 
 use axum::Router;
-use axum::extract::{Path, RawQuery, Request, State};
+use axum::extract::{OriginalUri, Path, RawQuery, Request, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::{MethodRouter, get};
 use prism3d_identity::{Host, error::ApiError, sign_in};
 use sign_in::see_other;
+
+use crate::admission::admitted_document;
 
 /// Mount only Help's home and page addresses. Help decides whether an ID
 /// exists; a missing asset must never get the release document instead.
@@ -49,8 +51,11 @@ where
 {
     let mut documents = Router::new();
     if printer_fallback.is_some() {
+        let member = admitted_document(host.clone(), sign_in::Target::Profile);
         documents = documents
-            .route("/timelapses", get(timelapses))
+            .route("/printers/maintenance", member.clone())
+            .route("/printers/parts", member)
+            .route("/printers/timelapses", get(timelapses))
             .route("/plate-check/{id}", get(plate_check))
             .route("/overlay", get(overlay))
             .route("/automations", get(automations));
@@ -63,8 +68,20 @@ where
     )
 }
 
-async fn timelapses(State(state): State<Host>, headers: HeaderMap) -> Response {
-    admin_page(&state, &headers, "/timelapses").await
+async fn timelapses(
+    State(state): State<Host>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+) -> Response {
+    let target = uri
+        .path_and_query()
+        .map_or(uri.path(), axum::http::uri::PathAndQuery::as_str);
+    let target = if uri.query().is_some() {
+        urlencoding::encode(target)
+    } else {
+        target.into()
+    };
+    admin_page(&state, &headers, &target).await
 }
 
 pub(super) async fn automations(State(state): State<Host>, headers: HeaderMap) -> Response {

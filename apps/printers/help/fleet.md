@@ -3,10 +3,12 @@ id: printers.fleet
 title: Find a printer in the fleet
 ---
 
-Open **Printers**. To see which machines are busy, select **Printing** above the printer cards.
+Open **Printers → All printers**. To see which machines are busy, select **Printing** above the printer cards.
 If a print has paused, look under **Needs attention** instead. Choose **All printers** to return to the full fleet.
 
 If the fleet is empty, an Admin can [connect a printer](help:printers.connect).
+
+**Maintenance** and **Parts & supplies** are coming soon. Admins can open **Timelapses** from the same Printers group.
 
 ## Search by name or model
 

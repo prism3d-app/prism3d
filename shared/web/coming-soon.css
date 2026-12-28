@@ -23,6 +23,7 @@
 }
 
 .coming-soon-card {
+  gap: var(--space-12);
   padding: var(--space-20);
   border: 1px solid var(--line);
   border-radius: var(--radius-xl);

@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { publishedUrl } from "./release-document";
 import { answerAccess, heldDesign, keepsRunning, restoreAccess, standIn } from "./running-session";
 import { samePage } from "./same-page";
+import { groupLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { installStandIn } from "./stand-in-app";
 
@@ -17,7 +18,7 @@ test("a section that cannot load leaves the session running", async ({ page }) =
   await page.route(await publishedUrl(page, "@prism3d/production/page"), (route) => route.abort());
   const app = standIn(page);
   const before = await app.start();
-  await app.sidebar.getByRole("link", { name: "Production", exact: true }).click();
+  await (await groupLink(app.sidebar, "Printers", "Print queue")).click();
   await expect(page.getByRole("alert")).toHaveAttribute("data-error", "publication_unavailable");
   await app.link.click();
   await app.expectSame(before);
@@ -30,7 +31,21 @@ test("a section that cannot load leaves the session running", async ({ page }) =
 test("a session keeps running through every installed section", async ({ page }) => {
   const same = samePage(page);
   const all = await keepsRunning(page);
-  expect(all.sections).toEqual(["Printers", "Filament", "Library", "Discover", "Production", "Help", "Settings"]);
+  expect(all.sections).toEqual([
+    "All printers",
+    "Print queue",
+    "Maintenance",
+    "Parts & supplies",
+    "Timelapses",
+    "My spools",
+    "Catalog",
+    "Places",
+    "Library",
+    "Discover",
+    "Help",
+    "Automations",
+    "Settings",
+  ]);
   same();
 });
 

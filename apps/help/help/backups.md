@@ -11,7 +11,7 @@ Record the product, release, image digests, HTTPS address and installed apps. Ke
 
 | Installation | What to include |
 | --- | --- |
-| Prism3D workshop | Host (profiles and settings), Machines (printers) and Filament (stock). Include Production if the workflow is enabled. SQLite files are in `/var/lib/prism3d/database` (`prism3d_database` in Compose). |
+| Prism3D workshop | Host (profiles and settings), Machines (printers) and Filament (stock). Include the Print queue database (`production.sqlite3`) if the workflow is enabled. SQLite files are in `/var/lib/prism3d/database` (`prism3d_database` in Compose). |
 | With Projects | Both Projects and Storage. Keep all of `/var/lib/project-storage` (`projects_storage` in Compose), including the local Library, even when both databases use PostgreSQL. |
 | Standalone Filament | Its own Host and Filament databases. SQLite files are in `/var/lib/filament/database` (`filament_database` in Compose). |
 

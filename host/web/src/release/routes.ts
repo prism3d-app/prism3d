@@ -12,7 +12,8 @@ export interface ReleaseRoute {
   readonly access: Destination["access"];
 }
 
-const adminTags = new Set(["printers-timelapses", "printers-plate-check"]);
+/** An Admin page beneath a destination that everyone can open. */
+const adminPage = "printers-plate-check";
 /** Has its own document, without the shell. */
 const overlay = "printers-overlay";
 
@@ -48,7 +49,7 @@ function toRoute(app: ReleaseApp, route: PageRoute, path: string): ReleaseRoute 
 }
 
 function mayOpen({ tag, access }: ReleaseRoute, role: Access["role"]) {
-  return adminTags.has(tag) ? role === "admin" : sees(access, role);
+  return tag === adminPage ? role === "admin" : sees(access, role);
 }
 
 function published({ apps }: ReleaseManifest, path: string) {
@@ -96,6 +97,11 @@ function find(manifest: ReleaseManifest, path: string) {
     const home = app.sidebar.find((item) => beneath(path, item.path))?.path;
     const route = app.routes.find((entry) => entry.path === home);
     if (route) return toRoute(app, route, path);
+    // An app's entry can sit above its first section, as /filament does.
+    const entry = app.routes.find(
+      ({ path: start, sidebarPath }) => sidebarPath && beneath(sidebarPath, start) && beneath(path, start),
+    );
+    if (entry) return toRoute(app, entry, path);
   }
   return undefined;
 }

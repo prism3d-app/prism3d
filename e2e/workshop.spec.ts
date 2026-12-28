@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { printerFixture, snapmakerU1 } from "./printer-fixture";
 import { publishedUrl, releaseManifest } from "./release-document";
+import { groupLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { remainingWeight } from "./spool-reading";
 import { addSlotPrinter, addSlotSpool, expectLiveSlotSpool, openSlotDetails, slotWeight } from "./workshop-spool";
@@ -97,11 +98,11 @@ test("the sidebar theme follows the system and the keyboard, then navigation and
   await expect(body).toHaveCSS("background-color", dark);
 
   const navigation = page.getByRole("navigation", { name: "Main" });
-  await navigation.getByRole("link", { name: "Printers" }).click();
+  await (await groupLink(navigation, "Printers", "All printers")).click();
   await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
   await expect(body).toHaveCSS("background-color", dark);
-  await navigation.getByRole("link", { name: "Filament" }).click();
-  await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
+  await (await groupLink(navigation, "Filament", "My spools")).click();
+  await expect(page.getByRole("heading", { name: "My spools", exact: true })).toBeVisible();
   await expect(body).toHaveCSS("background-color", dark);
   await page.reload();
   await expect(darkChoice).toBeChecked();

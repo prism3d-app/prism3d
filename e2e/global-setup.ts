@@ -2,7 +2,7 @@ import { expect, type FullConfig } from "@playwright/test";
 import { chromiumForSetup } from "./chromium-for-setup";
 import { connection } from "./place-sensors";
 import { required } from "./required";
-import { workspaceButton } from "./shell-navigation";
+import { groupLink, workspaceButton } from "./shell-navigation";
 import { requireWorkshopSignIn, setUpWorkshop, setupCode } from "./sign-in";
 
 /**
@@ -41,8 +41,18 @@ export default async function globalSetup(config: FullConfig) {
     await guest.getByRole("link", { name: "Back to workshop" }).click();
     await expect(guest.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
     await expect(workspaceButton(guest.getByRole("complementary"))).toHaveCount(0);
-    for (const name of ["Workspace", "Library", "Discover", "Production", "Settings"]) {
-      await expect(guest.getByRole("link", { name, exact: true })).toHaveCount(0);
+    for (const name of [
+      "Workspace",
+      "Library",
+      "Discover",
+      "Print queue",
+      "Maintenance",
+      "Parts & supplies",
+      "Timelapses",
+      "Automations",
+      "Settings",
+    ]) {
+      await expect(guest.getByRole("link", { name, exact: true, includeHidden: true })).toHaveCount(0);
     }
     await expect(guest.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     await expect(guest.getByRole("button", { name: "Add printer", exact: true })).toHaveCount(0);
@@ -68,7 +78,7 @@ export default async function globalSetup(config: FullConfig) {
     }
     expect((await guest.request.put("/api/filament/place-climate/ABC", { headers, data: {} })).status()).toBe(403);
     expect((await guest.request.get("/api/projects/storage/settings", { headers })).status()).toBe(401);
-    await guest.getByRole("link", { name: "Filament", exact: true }).click();
+    await (await groupLink(guest.getByRole("navigation", { name: "Main" }), "Filament", "My spools")).click();
     await expect(guest.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
     await expect(guest.getByRole("link", { name: "Add a spool" })).toHaveCount(0);
     await guest.goto("/workspace/library");

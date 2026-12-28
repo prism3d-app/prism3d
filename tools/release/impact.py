@@ -33,6 +33,7 @@ SHARED_INPUTS = {
     "shared/contracts/Cargo.toml",
     "apps/automations/service/Cargo.toml",
     "apps/slicer/engine/Cargo.toml",
+    "apps/slicer/service/Cargo.toml",
     "observations/service/Cargo.toml",  # Only the manifest enters the Docker build until a product links it.
 }
 SHARED_TREES = (
@@ -179,8 +180,8 @@ def classify(path: str, consumers: Mapping[str, set[str]]) -> frozenset[str] | N
     """Return affected units, an empty set for a known non-input, or None for owner review."""
     if package := _package(path):
         return package
-    if path.startswith(("apps/automations/service/", "apps/slicer/engine/")):
-        # The workspace needs the Automations manifest, but no shipped binary links that owner yet.
+    if path.startswith(("apps/automations/service/", "apps/slicer/engine/", "apps/slicer/service/")):
+        # The workspace needs the manifests, but no shipped binary links these libraries yet.
         return frozenset()
     owner = browser_apps.app_owner(path)
     if path.startswith("apps/") and owner is None:

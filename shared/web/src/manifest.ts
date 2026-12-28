@@ -1,4 +1,4 @@
-import { list, object, path, text } from "./manifest-values.ts";
+import { type destinationAccess, list, object, path, placement, text } from "./manifest-values.ts";
 
 export interface PageRoute {
   readonly path: string;
@@ -33,7 +33,7 @@ export interface PublishedElement {
 
 export interface AppManifest {
   readonly id: string;
-  /** What people call an app when its first sidebar entry does not name it. */
+  /** What people call the app, taking precedence over its first sidebar entry. */
   readonly label?: string;
   readonly routes: readonly Route[];
   readonly sidebar: readonly Destination[];
@@ -66,7 +66,6 @@ export class ManifestError extends Error {
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 const sidebarGroups = ["workspace", "printers", "filament"] as const;
-const destinationAccess = ["member", "admin"] as const;
 
 export function isAppId(value: string) {
   return slug.test(value);
@@ -88,13 +87,6 @@ function legacyRoute({ element, legacy }: Record<string, unknown>) {
 
 function route(value: unknown): value is Route {
   return object(value) && path(value["path"]) && (legacyRoute(value) || pageRoute(value));
-}
-
-function placement({ access, order }: Record<string, unknown>) {
-  return (
-    (access === undefined || destinationAccess.some((name) => name === access)) &&
-    (order === undefined || Number.isInteger(order))
-  );
 }
 
 function destination(value: unknown): value is Destination {

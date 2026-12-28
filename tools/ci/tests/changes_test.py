@@ -185,6 +185,13 @@ class Changes(unittest.TestCase):
         self.assertEqual(storage.rust_lanes, {"storage", "filament", "projects", "prism3d"})
         self.assertEqual(storage.checks, {"migrations"})
 
+    def test_the_automations_page_runs_its_own_web_tests_and_the_assembled_release(self) -> None:
+        plan = self.plan("apps/automations/web/src/elements/page/page.ts")
+        self.assertEqual(plan.web, {"automations"})
+        self.assertEqual(plan.composed, ENGINES)
+        self.assertEqual(plan.browser, set())
+        self.assertEqual(plan.coverage, ["automations-web"])
+
     def test_shared_services_select_only_their_linked_release_and_validators(self) -> None:
         for path, checks in (
             ("src/store/mod.rs", {"source", "queries"}),
@@ -192,7 +199,7 @@ class Changes(unittest.TestCase):
             ("migrations/postgres/0001_history.sql", {"migrations"}),
             ("migrations/sqlite/0001_history.sql", {"migrations"}),
         ):
-            for owner in ("observations", "apps/automations"):
+            for owner in ("observations", "apps/automations", "apps/slicer"):
                 with self.subTest(owner=owner, path=path):
                     result = self.plan(f"{owner}/service/{path}")
                     linked = owner == "observations" and path != "tests/history.rs"

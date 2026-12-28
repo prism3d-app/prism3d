@@ -60,6 +60,7 @@ flags:
     paths:
       - apps/automations/service/src/
       - apps/slicer/engine/src/
+      - apps/slicer/service/src/
       - crates/contracts/
       - crates/observations-bench/
       - crates/test-support/

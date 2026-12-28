@@ -59,7 +59,7 @@ test("opening and leaving Timelapses repeatedly leaves nothing running", async (
     route.fulfill({ json: { printers: [{ id: "one", name: "Atlas", bambu: true, mode: "off" }], clips: [] } }),
   );
   await watchVisits(page);
-  await page.goto("/timelapses");
+  await page.goto("/printers/timelapses");
   await expectCleanVisits(page, () => expect(page.getByRole("link", { name: "Capture settings" })).toBeVisible());
 });
 
