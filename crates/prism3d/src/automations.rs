@@ -20,8 +20,8 @@ use prism3d_host::LocalIdentity;
 use prism3d_snapshots::{Config, owner_v2::Participant};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
-pub use access::{Assignments, Capture, Filament, Machines};
 use access::Release;
+pub use access::{Assignments, Capture, Filament, Machines};
 use hints::Hints;
 
 /// Recheck the exact externally witnessed mount for every operation.
@@ -123,7 +123,11 @@ impl Installation {
         if self.product == Product::Projects {
             return Ok(None);
         }
-        let slot = self.slot.clone().try_lock_owned().or(Err(OpenError::AlreadyOpen))?;
+        let slot = self
+            .slot
+            .clone()
+            .try_lock_owned()
+            .or(Err(OpenError::AlreadyOpen))?;
         let config = configure();
         let (access, hints) = Release::bind(self.product, &config)?;
         let access = Arc::new(access);

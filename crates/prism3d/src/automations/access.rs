@@ -108,7 +108,10 @@ fn readings(
 }
 
 impl Release {
-    pub(super) fn bind(product: Product, config: &Registration<'_>) -> Result<(Self, Hints), Error> {
+    pub(super) fn bind(
+        product: Product,
+        config: &Registration<'_>,
+    ) -> Result<(Self, Hints), Error> {
         let (grant, verifier) = automation_access_v1::bind();
         let permissions = LocalAutomationPermissions::new(
             config.identity.clone(),
@@ -144,10 +147,18 @@ impl Release {
         });
         let capture = config.capture.as_ref();
         let printers = machines.and_then(|source| {
-            readings(ResourceOwner::Machines, source.assignments.as_ref(), capture)
+            readings(
+                ResourceOwner::Machines,
+                source.assignments.as_ref(),
+                capture,
+            )
         });
         let places = filament.and_then(|source| {
-            readings(ResourceOwner::Filament, source.assignments.as_ref(), capture)
+            readings(
+                ResourceOwner::Filament,
+                source.assignments.as_ref(),
+                capture,
+            )
         });
         if printers.is_ok() || places.is_ok() {
             hints.readings = capture.map(|source| source.observations.subscribe());
@@ -157,7 +168,12 @@ impl Release {
             grant,
             deployment: config.deployment.clone(),
             delivery: config.delivery.clone(),
-            feeds: Feeds { jobs, drying, printers, places },
+            feeds: Feeds {
+                jobs,
+                drying,
+                printers,
+                places,
+            },
         };
         Ok((release, hints))
     }
@@ -206,8 +222,12 @@ impl Access for Release {
         Box::pin(async move {
             let input = match hold.status().rule.trigger {
                 Trigger::Job { .. } => port(&self.feeds.jobs)?.execution(hold).await?,
-                Trigger::DryingCompleted { .. } => port(&self.feeds.drying)?.execution(hold).await?,
-                Trigger::Reading { resource, .. } => self.feeds.readings(resource)?.execution(hold).await?,
+                Trigger::DryingCompleted { .. } => {
+                    port(&self.feeds.drying)?.execution(hold).await?
+                }
+                Trigger::Reading { resource, .. } => {
+                    self.feeds.readings(resource)?.execution(hold).await?
+                }
             };
             Ok(Execution {
                 input,
@@ -237,7 +257,9 @@ impl Admin for Request {
             match status.rule.trigger {
                 Trigger::Job { .. } => port(&self.feeds.jobs)?.input(status).await,
                 Trigger::DryingCompleted { .. } => port(&self.feeds.drying)?.input(status).await,
-                Trigger::Reading { resource, .. } => self.feeds.readings(resource)?.input(status).await,
+                Trigger::Reading { resource, .. } => {
+                    self.feeds.readings(resource)?.input(status).await
+                }
             }
         })
     }

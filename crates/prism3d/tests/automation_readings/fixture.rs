@@ -261,6 +261,9 @@ macro_rules! seed {
     };
 }
 
+#[path = "combined.rs"]
+mod combined;
+
 async fn start_capture(
     observations: &Observations,
     identity: &LocalIdentity,
