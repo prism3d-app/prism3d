@@ -51,7 +51,7 @@ test("retry an unconfirmed link with the same project intent and no file transfe
   });
   expect(screen.getByLabelText<HTMLInputElement>("Web address").disabled).toBe(true);
   api.route(`POST ${start}`, { body: { project_id: "reference" } });
-  fireEvent.click(retry);
+  fireEvent.submit(screen.getByRole("form", { name: "Save a link" }));
   await waitFor(() => expect(api.sent("POST", start).map(({ body }) => body)).toEqual([first?.body, first?.body]));
   await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/reference"));
   expect(api.sent("POST", grouped)).toHaveLength(0);

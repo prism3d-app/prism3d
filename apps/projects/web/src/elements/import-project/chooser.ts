@@ -19,8 +19,6 @@ export function chooser({ library, grouped, project, savedRevisionId, startCopy,
   const { device, inbox } = grouped;
   const scope = library.importScope;
   if (scope) grouped.begin(scope);
-  const canCopy =
-    !project && scope && library.projects.some(({ can_move, file_count }) => can_move && file_count !== 0);
   return html`<div class=${intakeClass("grid")}>
     <section class=${`card ${intakeClass("panel")}`}>
       <p class=${intakeClass("label")}>From this device</p>
@@ -28,23 +26,7 @@ export function chooser({ library, grouped, project, savedRevisionId, startCopy,
       <p>Nothing is sent until you choose Save to Library on the next screen.</p>
       ${scope ? device.render() : alert("no_scope", "Reload Library to check your profile before choosing files.")}
       <p>Native CAD, STEP, IGES, STL, OBJ, PLY and 3MF</p>
-      ${
-        canCopy
-          ? html`<div>
-        <button id=${savedRevisionId} type="button" data-action="text" aria-describedby=${`${savedRevisionId}-hint`}
-          ?disabled=${device.reading} @click=${() => startCopy(scope)}>From a saved revision</button>
-        <p id=${`${savedRevisionId}-hint`} class=${intakeClass("hint")}>Start a project or a new model from a file already in Library.</p>
-      </div>`
-          : nothing
-      }
-      ${
-        project
-          ? nothing
-          : html`<div class=${intakeClass("actions")}>
-            ${button("Write an idea", () => start("idea"), { secondary: true, disabled: device.reading })}
-            ${button("Save a link only", () => start("reference"), { secondary: true, disabled: device.reading })}
-          </div>`
-      }
+      ${project ? nothing : starters(library, savedRevisionId, startCopy, start, device.reading)}
       <div>${button(project ? "Back to project" : "Back to Library", cancel)}</div>
     </section>
     <aside class=${`card ${intakeClass("panel")}`}>
@@ -58,4 +40,28 @@ export function chooser({ library, grouped, project, savedRevisionId, startCopy,
       ${scope ? inbox.render(library.inboxes ?? [], (source) => device.inbox(source), device.reading) : nothing}
     </aside>
   </div>`;
+}
+
+function starters(
+  library: Library,
+  id: string,
+  copy: Options["startCopy"],
+  start: Options["start"],
+  disabled: boolean,
+) {
+  const scope = library.importScope;
+  const canCopy = scope && library.projects.some(({ can_move, file_count }) => can_move && file_count !== 0);
+  return html`${
+    canCopy
+      ? html`<div>
+        <button id=${id} type="button" data-action="text" aria-describedby=${`${id}-hint`}
+          ?disabled=${disabled} @click=${() => copy(scope)}>From a saved revision</button>
+        <p id=${`${id}-hint`} class=${intakeClass("hint")}>Start a project or a new model from a file already in Library.</p>
+      </div>`
+      : nothing
+  }
+    <div class=${intakeClass("actions")}>
+      ${button("Write an idea", () => start("idea"), { secondary: true, disabled })}
+      ${button("Save a link only", () => start("reference"), { secondary: true, disabled })}
+    </div>`;
 }

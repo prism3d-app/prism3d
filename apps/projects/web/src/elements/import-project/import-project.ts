@@ -53,6 +53,16 @@ class ImportProject extends LitElement {
 
   protected override willUpdate() {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
+    this.bind(runtime);
+    const library = this.current;
+    const active = library?.storage_configured ? runtime : undefined;
+    this.grouped.use(this.listing || this.copying || this.starting ? undefined : active, library, this.attachTo);
+    this.manual.use(this.listing ? active : undefined, library);
+    this.copy.use(this.copying ? active : undefined);
+    this.start.use(this.starting ? active : undefined);
+  }
+
+  private bind(runtime: BrowserRuntime) {
     const first = !this.activeRuntime;
     if (runtime !== this.activeRuntime) {
       this.activeRuntime = runtime;
@@ -66,12 +76,6 @@ class ImportProject extends LitElement {
         if (first) this.start.reset(this.context?.bookmark);
       }
     }
-    const library = this.current;
-    const active = library?.storage_configured ? runtime : undefined;
-    this.grouped.use(this.mode === "local" || this.mode === "review" ? active : undefined, library, this.attachTo);
-    this.manual.use(this.listing ? active : undefined, library);
-    this.copy.use(this.copying ? active : undefined);
-    this.start.use(this.starting ? active : undefined);
   }
 
   protected override updated() {
@@ -128,10 +132,6 @@ class ImportProject extends LitElement {
   }
 
   protected override render() {
-    return this.content();
-  }
-
-  private content() {
     if (needsSignIn(this.library.value)) {
       return html`${alert("sign_in", "Library requires sign-in. Sign in again to continue.")}
         ${
@@ -157,6 +157,10 @@ class ImportProject extends LitElement {
         ${this.start.render({ ...options, scope: library.importScope, mode: this.starting, cancel: this.cancelStart })}`;
     const review = this.grouped.review;
     if (review) return this.grouped.renderReview(review, options);
+    return this.choose(library);
+  }
+
+  private choose(library: Library) {
     const target = this.attachTo;
     const project = target ? library.projects.find(({ id, can_move }) => id === target && can_move) : undefined;
     return html`${heading(this.heading, target ? "Add files to project" : "Add to Library")}

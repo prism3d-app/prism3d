@@ -84,34 +84,17 @@ export class StartProject {
     const { mode, scope, cancel } = options;
     const state = this.state;
     const attempt = "attempt" in state ? state.attempt : undefined;
-    const pending = state.status === "pending";
-    const changed = !!attempt && attempt.scope !== scope;
-    const address = this.fields.source_url.trim();
-    const validAddress = webUrl(address) !== null;
-    const valid = mode === "idea" ? !!this.fields.title.trim() : validAddress;
-    const canSubmit = !changed && !pending && !!(attempt || (scope && this.location.destination && valid));
-    const save = () => {
-      if (canSubmit) void this.submit(options, attempt);
-    };
     const submit = (event: SubmitEvent) => {
       event.preventDefault();
-      save();
+      const request = this.prepare(mode, scope);
+      if (request) void this.submit(options, request, state.status === "uncertain");
     };
     return html`<form class=${intakeClass("grid")} aria-label=${mode === "idea" ? "Write an idea" : "Save a link"}
-      novalidate ?data-unsaved=${Boolean(attempt || Object.values(this.fields).some(Boolean))} @submit=${submit}>
+      novalidate ?data-unsaved=${Object.values(this.fields).some(Boolean)} @submit=${submit}>
       <section class=${`card ${intakeClass("panel")}`}>
-        <p class=${intakeClass("label")}>${mode === "idea" ? "Idea only" : "Link only"}</p>
-        ${this.text("Project title", "title", !!attempt, { max: 160, required: mode === "idea", hint: mode === "reference" ? "Optional. Defaults to the site name." : undefined })}
-        ${mode === "reference" ? this.referenceFields(!!attempt, !!address && !validAddress) : nothing}
-        <div class=${intakeClass("actions")}>
-          ${
-            attempt
-              ? button("Retry save", save, { disabled: !canSubmit })
-              : button("Save to Library", undefined, { type: "submit", disabled: !canSubmit })
-          }
-          ${button("Cancel", cancel, { secondary: true, disabled: pending })}
-        </div>
-        ${feedback(state, changed)}
+        ${this.draftFields(mode, !!attempt)}
+        ${confirmation(state, this.canSave(mode, scope), cancel)}
+        ${feedback(state, scope)}
       </section>
       <aside class=${`card ${intakeClass("panel")}`}>
         <p class=${intakeClass("label")}>Details</p><h3>Saved in Library</h3>
@@ -121,11 +104,19 @@ export class StartProject {
     </form>`;
   }
 
-  private referenceFields(disabled: boolean, invalid: boolean) {
+  private draftFields(mode: StartMode, disabled: boolean) {
+    const idea = mode === "idea";
+    return html`<p class=${intakeClass("label")}>${idea ? "Idea only" : "Link only"}</p>
+      ${this.text("Project title", "title", disabled, { max: 160, required: idea, hint: idea ? undefined : "Optional. Defaults to the site name." })}
+      ${idea ? nothing : this.referenceFields(disabled)}`;
+  }
+
+  private referenceFields(disabled: boolean) {
+    const address = this.fields.source_url.trim();
     return html`${this.text("Web address", "source_url", disabled, {
       type: "url",
       required: true,
-      invalid,
+      invalid: !!address && !webUrl(address),
       hint: "Use an HTTP or HTTPS address without credentials.",
     })}
     ${this.text("Creator", "creator", disabled, { hint: "Optional. Only supplied credit is saved." })}
@@ -145,10 +136,7 @@ export class StartProject {
     );
   }
 
-  private async submit({ runtime, scope, saved }: Options, existing?: Attempt) {
-    const location = this.location.destination;
-    const attempt = existing ?? (location && scope ? this.attempt(scope, location) : undefined);
-    if (!attempt) return;
+  private async submit({ runtime, saved }: Options, attempt: Attempt, replay: boolean) {
     const pending: State = { status: "pending", attempt };
     this.state = pending;
     this.host.requestUpdate();
@@ -163,20 +151,40 @@ export class StartProject {
       return;
     }
     this.state =
-      outcome.status === "uncertain" || existing
+      outcome.status === "uncertain" || replay
         ? { status: "uncertain", attempt, problem: outcome.message }
         : { status: "editing", problem: outcome.message };
     this.host.requestUpdate();
   }
 
-  private attempt(scope: string, location: { id: string; name: string }) {
+  private canSave(mode: StartMode, scope?: string) {
+    const state = this.state;
+    if (!scope || state.status === "pending") return false;
+    if (state.status === "uncertain") return state.attempt.scope === scope;
+    if (!this.location.destination) return false;
+    return mode === "idea" ? !!this.fields.title.trim() : webUrl(this.fields.source_url.trim()) !== null;
+  }
+
+  private prepare(mode: StartMode, scope?: string): Attempt | undefined {
+    if (!scope || !this.canSave(mode, scope)) return;
+    if (this.state.status === "uncertain") return this.state.attempt;
+    const location = this.location.destination;
+    if (!location) return;
     const body = JSON.stringify({ ...this.fields, start_id: newId(), location_id: location.id });
     return { scope, body, location: location.name };
   }
 }
 
-function feedback(state: State, changed: boolean) {
-  if (changed) return alert("profile_changed", "Your profile changed. Start a new project to continue.");
+function confirmation(state: State, ready: boolean, cancel: () => void) {
+  return html`<div class=${intakeClass("actions")}>
+    ${button(state.status === "uncertain" ? "Retry save" : "Save to Library", undefined, { type: "submit", disabled: !ready })}
+    ${button("Cancel", cancel, { secondary: true, disabled: state.status === "pending" })}
+  </div>`;
+}
+
+function feedback(state: State, scope: string | undefined) {
+  if (state.status === "uncertain" && state.attempt.scope !== scope)
+    return alert("profile_changed", "Your profile changed. Start a new project to continue.");
   if (state.status === "pending") return html`<p role="status">Saving project…</p>`;
   return state.problem ? alert("start_failed", state.problem) : nothing;
 }

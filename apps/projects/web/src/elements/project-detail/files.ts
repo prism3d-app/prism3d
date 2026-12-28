@@ -179,7 +179,6 @@ export class DetailFiles {
     const hasImport = files.some((file) => file.revisions[0]?.id === project.revision_id);
     const models = history?.models;
     return html`${!hasImport ? importedFile(view) : nothing}
-      ${history && files.length === 0 && project.revision_id === null ? html`<p>No files yet.</p>` : nothing}
       ${
         models
           ? this.browser.render({ project, files, models, directory }, (model, group, paths, latest) =>

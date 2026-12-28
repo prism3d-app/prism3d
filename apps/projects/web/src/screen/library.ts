@@ -116,11 +116,18 @@ export function errorMessage(error: unknown, fallback: string) {
 export function isProject(reply: Partial<Project> | null): reply is Project {
   if (!reply) return false;
   const required = [reply.id, reply.title, reply.location_id, reply.location_revision, reply.location_name];
-  const anchor =
-    reply.revision_id === null
-      ? reply.file_name === null && reply.kind === null
-      : isNonEmptyString(reply.revision_id) && isNonEmptyString(reply.file_name) && reply.kind !== null;
-  return anchor && required.every(isNonEmptyString) && validAttribution(reply) && typeof reply.can_move === "boolean";
+  return (
+    validAnchor(reply) &&
+    required.every(isNonEmptyString) &&
+    validAttribution(reply) &&
+    typeof reply.can_move === "boolean"
+  );
+}
+
+function validAnchor({ revision_id, file_name, kind }: Partial<Project>) {
+  return revision_id === null
+    ? file_name === null && kind === null
+    : [revision_id, file_name].every(isNonEmptyString) && kind !== null;
 }
 
 /** A write must not replace a complete record with a response that only acknowledges the action. */
