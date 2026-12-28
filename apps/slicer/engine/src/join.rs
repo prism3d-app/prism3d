@@ -13,7 +13,7 @@ use crate::{Limit, Microns, Point, Section, SectionError, SectionWarning};
 
 mod orientation;
 mod sweep;
-pub(crate) use sweep::bound_crossings;
+pub(crate) use sweep::{bound_crossings, count_crossings};
 // A section with more broken edges needs mesh repair, not gap matching.
 const MAX_GAPS: usize = 128;
 // Only bridge gaps smaller than the 0.05 mm dimensional tolerance.
