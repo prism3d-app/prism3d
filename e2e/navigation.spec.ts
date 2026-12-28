@@ -89,7 +89,10 @@ test("sections and links open in the same page, and Back returns to where each o
   await page.setViewportSize({ width: 1280, height: 720 });
   await longFleet(page);
   const same = samePage(page);
-  await page.mouse.wheel(0, 900);
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo(0, 900);
+  });
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
   const sidebar = page.getByRole("complementary");
   for (const [name, group] of [

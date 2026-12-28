@@ -543,14 +543,13 @@ test("an ingress spool deep link loads the standalone publication and frame unde
 test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", async ({ page }) => {
   const member = await session(page.request, "member");
   const check = await guardIngress(page, member);
-  await page.goto(`${member.prefix}/help/filament/find-spool#search-your-inventory`);
+  const article = `${member.prefix}/help/filament/find-spool`;
+  const bookmark = `${article}#search-your-inventory`;
+  await page.goto(bookmark);
   const main = page.getByRole("main");
   await expect(main.getByRole("article")).toBeVisible();
   const contents = main.getByRole("navigation", { name: "Help contents" });
-  await expect(contents.getByRole("link", { name: "Find a spool" })).toHaveAttribute(
-    "href",
-    `${member.prefix}/help/filament/find-spool`,
-  );
+  await expect(contents.getByRole("link", { name: "Find a spool" })).toHaveAttribute("href", article);
   const help = page.getByRole("complementary").getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("aria-current", "page");
   await expect(help).toHaveAttribute("href", `${member.prefix}/help`);
@@ -559,7 +558,7 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page).toHaveURL(`${member.prefix}/filament/spools`);
   await help.click();
-  await expect(page).toHaveURL(`${member.prefix}/help/filament/find-spool`);
+  await expect(page).toHaveURL(bookmark);
   await expect(main.getByRole("article")).toBeVisible();
   await help.click();
   await expect(page).toHaveURL(`${member.prefix}/help`);
