@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import { Uint8ArrayReader, Uint8ArrayWriter, ZipWriter } from "@zip.js/zip.js/lib/zip-core-native.js";
 import { Archive, writeArchive } from "../../archive";
-import { GEOMETRY_LIMITS } from "../geometry";
 import { readThreeMf } from "../three-mf";
 
 const encode = (value: string) => new TextEncoder().encode(value);
@@ -132,11 +131,11 @@ test("bounds the file, entry count, expanded bytes, XML tables and paths separat
     { bytes: 10_000, entries: 10 },
     { bytes: 100_000, entries: 5 },
   ]) {
-    expect(await readThreeMf(zip, limits)).toEqual({ status: "too-large", at: "" });
+    expect(await readThreeMf(zip, limits)).toEqual({ status: "too-large", at: "", limit: "file" });
   }
-  expect(await read({ [root]: "x".repeat(1024 * 1024 + 1) })).toEqual({ status: "too-large", at: root });
+  expect(await read({ [root]: "x".repeat(1024 * 1024 + 1) })).toEqual({ status: "too-large", at: root, limit: "file" });
   const long = "a".repeat(1025);
-  expect(await read({ [long]: "" })).toEqual({ status: "too-large", at: long });
+  expect(await read({ [long]: "" })).toEqual({ status: "too-large", at: long, limit: "file" });
 });
 
 test("empty folder records count against the budget and are only allowed for 3MF, never symlinks", async () => {
@@ -146,7 +145,7 @@ test("empty folder records count against the budget and are only allowed for 3MF
   const file = new Blob([await zip.close()]);
   const limits = { entries: 5, bytes: 100_000 };
   expect(await readThreeMf(file)).toMatchObject({ status: "ready", model: "3d/plate.model" });
-  expect(await readThreeMf(file, limits)).toEqual({ status: "too-large", at: "" });
+  expect(await readThreeMf(file, limits)).toEqual({ status: "too-large", at: "", limit: "file" });
   await expect(Archive.open(file, limits)).rejects.toMatchObject({ reason: "damaged", path: "3D/" });
   const bad = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
   await bad.add(source, new Uint8ArrayReader(encode("outside")), { unixMode: 0o120777 });
@@ -188,6 +187,12 @@ test("local components retain distinct object identities and positions", async (
   expect(result.items[0]?.parts[0]).toMatchObject({ id: 2, document: "3d/plate.model", name: "Block" });
 });
 
+test("display names are not package paths", async () => {
+  const result = await read({ [component]: block.replace("Block", "Block #2: 50% scale?") });
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.items[0]?.parts[0]?.name).toBe("Block #2: 50% scale?");
+});
+
 test("retain credit, sparse face attributes and unknown extensions without interpreting them as geometry", async () => {
   const model = main.replace('requiredextensions="p"', 'xmlns:a="urn:extra" requiredextensions="p a"').replace(
     "<resources>",
@@ -208,12 +213,8 @@ test("retain credit, sparse face attributes and unknown extensions without inter
   );
   const mesh = result.items[0]?.parts[0]?.mesh;
   expect(mesh?.skipped).toBe(1);
-  expect(mesh?.attributes.get(0)).toEqual(
-    new Map([
-      ["paint_color", "0C"],
-      ["paint_seam", "4"],
-    ]),
-  );
+  expect([...(mesh?.attributes.get("paint_color") ?? [])]).toEqual([[0, "0C"]]);
+  expect([...(mesh?.attributes.get("paint_seam") ?? [])]).toEqual([[0, "4"]]);
 });
 
 test("do not follow undeclared production models, external paths or XML directives", async () => {
@@ -281,12 +282,100 @@ test("an empty build with toolpaths is distinguishable from a mixed package and 
 test("bound model input and expansion independently, including instances of shared geometry", async () => {
   const two = main.replace("</build>", '<item objectid="1"/></build>');
   const file = await packed({ ...files, [source]: two });
-  for (const cap of [{ objects: 1 }, { instances: 3 }, { points: 2 }, { triangles: 1 }, { metadata: 4 }]) {
-    expect((await readThreeMf(file, undefined, { ...GEOMETRY_LIMITS, ...cap })).status).toBe("too-large");
+  const limits = { bytes: 10_000, entries: 5 };
+  for (const geometry of [{ objects: 1 }, { points: 2 }, { triangles: 0 }, { metadata: 4 }]) {
+    expect(await readThreeMf(file, { ...limits, geometry })).toMatchObject({
+      status: "too-large",
+      limit: Object.keys(geometry)[0],
+    });
+  }
+  for (const build of [{ instances: 3 }, { triangles: 1 }]) {
+    expect(await readThreeMf(file, { ...limits, build })).toMatchObject({
+      status: "too-large",
+      limit: Object.keys(build)[0],
+    });
   }
   const oversized = block.replace("Block", "a".repeat(35_000));
   expect((await read({ [component]: oversized })).status).toBe("too-large");
 });
+
+test("face values have a separate byte and count budget and do not consume model metadata", async () => {
+  const painted = block.replace('v3="2"', 'v3="2" paint_color="1C"');
+  const file = await packed({ ...files, [component]: painted });
+  const limits = { bytes: 10_000, entries: 5 };
+  for (const paint of [{ bytes: 12 }, { columns: 0 }, { values: 0 }]) {
+    expect(await readThreeMf(file, { ...limits, paint })).toEqual({
+      status: "too-large",
+      limit: "paint",
+      at: component,
+    });
+  }
+  expect((await readThreeMf(file, { ...limits, geometry: { annotations: 0 } })).status).toBe("ready");
+});
+
+test("the long-attribute allowance is confined to triangles and stops at two MiB", async () => {
+  const painted = (code: string) => read({ [component]: block.replace('v3="2"', `v3="2" paint_color="${code}"`) });
+  const code = "4".repeat(2 * 1024 * 1024 - 1);
+  const result = await painted(code);
+  if (result.status !== "ready") throw new Error(result.status);
+  const values = result.items[0]?.parts[0]?.mesh.attributes.get("paint_color");
+  expect([...(values ?? [])][0]?.[1].length).toBe(2097151);
+  expect(await painted(`${code}44`)).toEqual({ status: "too-large", limit: "paint", at: component });
+  const long = model.replace('Id="root"', `Id="${"y".repeat(36000)}"`);
+  expect((await read({ [root]: links(long) })).status).toBe("too-large");
+});
+
+async function millionFaces(colors: readonly string[]) {
+  const triangle = `<triangle v1="0" v2="1" v3="2"/>`;
+  const [before = "", after = ""] = block.split(triangle);
+  const batch = encode(
+    colors
+      .map((code) => `<triangle v1="0" v2="1" v3="2" paint_color="${code}"/>`)
+      .join("")
+      .repeat(250),
+  );
+  const item = `<item objectid="1"/>`;
+  const assembly = main.replace(item, item.repeat(40));
+  const zip = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false });
+  for (const [path, data] of Object.entries({ ...files, [source]: assembly })) {
+    if (path !== component) await zip.add(path, new Uint8ArrayReader(encode(data)));
+  }
+  let remaining = 1000;
+  await zip.add(
+    component,
+    new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(encode(before));
+      },
+      pull(controller) {
+        if (remaining-- > 0) controller.enqueue(batch);
+        else {
+          controller.enqueue(encode(after));
+          controller.close();
+        }
+      },
+    }),
+  );
+  return new Blob([await zip.close()]);
+}
+
+test("one million painted faces can be placed forty times without duplicating their data", async () => {
+  const colors = ["4", "8", "0C", "1C"];
+  const result = await readThreeMf(await millionFaces(colors));
+  if (result.status !== "ready") throw new Error(result.status);
+  const meshes = result.items.map((build) => build.parts[0]?.mesh);
+  expect(meshes).toHaveLength(40);
+  expect(new Set(meshes).size).toBe(1);
+  const mesh = meshes[0];
+  expect(mesh?.triangles.length).toBe(3_000_000);
+  const column = mesh?.attributes.get("paint_color");
+  let count = 0;
+  for (const [face, value] of column ?? []) {
+    if (face !== count || value !== colors[count % 4]) throw new Error(`Wrong color on face ${face}`);
+    count++;
+  }
+  expect(count).toBe(1_000_000);
+}, 30_000);
 
 test("read several large plate meshes while streaming past embedded toolpaths", async () => {
   const triangle = `<triangle v1="0" v2="1" v3="2"/>`;

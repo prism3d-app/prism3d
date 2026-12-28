@@ -1,7 +1,10 @@
 import { parser, type QualifiedTag } from "sax";
 import { ArchiveError } from "../archive";
+import { FACE_VALUE_LENGTH } from "./attributes";
+import { LimitError } from "./limit";
 
 interface Reader {
+  readonly faceTags?: boolean;
   open(tag: QualifiedTag, depth: number): void;
   close?(name: string): void;
   text?(value: string): void;
@@ -22,14 +25,18 @@ function parse(path: string, work: () => void) {
 }
 
 export function xmlReader(path: string, reader: Reader) {
-  const xml = parser(true, { xmlns: true, strictEntities: true, maxTagDepth: 32, maxBufferLength: MAX_TAG });
+  const maxBufferLength = reader.faceTags ? FACE_VALUE_LENGTH + MAX_TAG : MAX_TAG;
+  const xml = parser(true, { xmlns: true, strictEntities: true, maxTagDepth: 32, maxBufferLength });
   const decoder = new TextDecoder("utf-8", { fatal: true });
-  let pending = false;
+  let pending: string | null = null;
   const blocked = (): never => {
     throw new ArchiveError("unsafe", path);
   };
   const checkTag = () => {
-    if (xml.position - xml.startTagPosition > MAX_TAG) throw new ArchiveError("too-large", path);
+    const face = reader.faceTags && pending?.split(":").at(-1) === "triangle";
+    const size = xml.position - xml.startTagPosition;
+    if (size > (face ? maxBufferLength : MAX_TAG)) throw new LimitError(path, face ? "paint" : "metadata");
+    if (size > MAX_TAG && Object.keys(xml.tag?.attributes ?? {}).length > 64) throw new LimitError(path, "paint");
   };
   xml.ondoctype = xml.onsgmldeclaration = blocked;
   xml.onprocessinginstruction = ({ name }) => {
@@ -39,12 +46,12 @@ export function xmlReader(path: string, reader: Reader) {
     if (reader.text) reader.text(text);
     else if (text.trim()) throw new ArchiveError("damaged", path);
   };
-  xml.onopentagstart = () => {
-    pending = true;
+  xml.onopentagstart = (tag) => {
+    pending = tag.name;
   };
   xml.onopentag = (tag) => {
     checkTag();
-    pending = false;
+    pending = null;
     reader.open(tag, xml.tags.length);
   };
   xml.onclosetag = (name) => reader.close?.(name);

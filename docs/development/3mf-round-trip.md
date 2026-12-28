@@ -26,14 +26,21 @@ with G-code and no build items has no editable geometry.
   meshes. Multiply row vectors by the returned 4 by 3 matrices, in millimetres.
   When `mirrored` is set the winding is reversed. Sparse triangle attributes
   refer to the retained faces after skipping any collapsed triangles.
-- The [geometry limits](../../shared/web/src/model/geometry.ts) apply across
-  documents and again to the expanded build. Allow three million points,
-  two million triangles, 10,000 object definitions, 20,000 references and
-  32 levels of components. Budget source names, metadata and face attributes
-  separately, up to 250,000 annotations and four million UTF-16 code units.
-  These bounds cover cost that ZIP sizes don't predict, including repeated
-  instances and references that double at each level. Settings and paint
-  codes are still source data, not interpreted profiles or decoded maps.
+- The [geometry limits](../../shared/web/src/model/geometry.ts) allow three
+  million source points, two million source triangles, 10,000 definitions
+  and 20,000 references across all documents. Allow 32 levels of components
+  and up to 20,000 references and 40 million triangles after instancing
+  (twenty copies of a full-size mesh). Check transformed bounds per instance
+  rather than visiting the same vertices over and over.
+- Budget source names and metadata separately, up to 250,000 annotations
+  and four million UTF-16 code units. [Face columns](../../shared/web/src/model/attributes.ts)
+  hold up to eight million values across 32,768 columns, with 64 MiB total
+  for UTF-8 names and values. A triangle tag may carry 2 MiB of paint
+  above the normal 32 KiB tag limit. A full nine-level tree with four
+  children per split and four hex digits per leaf fits in one attribute.
+  This is a reader budget, not a claim about a slicer's maximum depth.
+  Settings and paint codes are source data, not interpreted profiles
+  or decoded maps. A size refusal includes the budget that was exceeded.
 - The [STL reader](../../shared/web/src/model/stl.ts) is shared with Library's
   preview. Bound the file before reading its bytes, and pass the maximum
   triangle count. Both ASCII and binary return XYZ triples in facet order;
@@ -48,7 +55,9 @@ Run `bun test --preload ./shared/web/__tests__/setup.ts ./shared/web/src/model`
 for invented packages and meshes, including refusal cases. The large case
 generates four model parts with 200,000 total triangles and 288 MiB of
 embedded toolpaths. It checks the returned placements and the retained
-sidecars, not a time threshold. These readers do not yet ship a Slicer screen.
+sidecars. A separate test reads a million painted faces and places forty
+copies of the shared mesh. Neither test imposes a time threshold or proves
+GPU performance. These readers do not yet ship a Slicer screen.
 
 ## Check Library storage
 

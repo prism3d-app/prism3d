@@ -1,9 +1,11 @@
 import type { QualifiedTag } from "sax";
 import { ArchiveError } from "../archive";
+import { type FaceBudget, type FaceValues, faceAttributes } from "./attributes";
+import { LimitError } from "./limit";
 import { required } from "./package";
 import { hasArea } from "./stl";
 
-// Bound both source geometry and the work of drawing all instances, independently of XML byte limits.
+// Storage applies once per mesh. The second budget counts the triangles the renderer could be asked to draw.
 export const GEOMETRY_LIMITS = {
   points: 3_000_000,
   triangles: 2_000_000,
@@ -12,11 +14,12 @@ export const GEOMETRY_LIMITS = {
   annotations: 250_000,
   metadata: 4 * 1024 * 1024,
 };
+export const BUILD_LIMITS = { instances: 20_000, triangles: 40_000_000 };
 export type Budget = typeof GEOMETRY_LIMITS;
 
 export function spend(budget: Budget, field: keyof Budget, path: string, count = 1) {
   budget[field] -= count;
-  if (budget[field] < 0) throw new ArchiveError("too-large", path);
+  if (budget[field] < 0) throw new LimitError(path, field);
 }
 
 export function integer(tag: QualifiedTag, name: string, path: string, min = 0) {
@@ -42,7 +45,8 @@ export interface Mesh {
   readonly points: Float32Array;
   readonly triangles: Uint32Array;
   /** Sparse source data such as per-triangle paint or color, keyed by the retained triangle number. */
-  readonly attributes: ReadonlyMap<number, ReadonlyMap<string, string>>;
+  readonly attributes: ReadonlyMap<string, FaceValues>;
+  readonly bounds: readonly [Float32Array, Float32Array];
   readonly skipped: number;
 }
 
@@ -71,11 +75,13 @@ function triples<T extends Float32Array | Uint32Array>(make: new (size: number) 
   };
 }
 
-export function meshReader(path: string, budget: Budget, scale: number) {
+export function meshReader(path: string, budget: Budget, scale: number, paint: FaceBudget) {
   const points = triples(Float32Array);
   const triangles = triples(Uint32Array);
   const corners = new Float32Array(9);
-  const attributes = new Map<number, Map<string, string>>();
+  const attributes = faceAttributes(path, paint);
+  const min = new Float32Array(3).fill(Infinity);
+  const max = new Float32Array(3).fill(-Infinity);
   let skipped = 0;
 
   function point(tag: QualifiedTag, name: string, offset: number) {
@@ -85,15 +91,13 @@ export function meshReader(path: string, budget: Budget, scale: number) {
     return index;
   }
 
-  function annotate(tag: QualifiedTag) {
-    const values = new Map<string, string>();
-    for (const { name, value } of Object.values(tag.attributes)) {
-      if (name === "v1" || name === "v2" || name === "v3") continue;
-      spend(budget, "annotations", path);
-      spend(budget, "metadata", path, name.length + value.length);
-      values.set(name, value);
+  function includeCorners() {
+    for (let i = 0; i < corners.length; i++) {
+      const axis = i % 3;
+      const value = corners[i] ?? 0;
+      min[axis] = Math.min(min[axis] ?? Infinity, value);
+      max[axis] = Math.max(max[axis] ?? -Infinity, value);
     }
-    if (values.size) attributes.set(triangles.count, values);
   }
 
   return {
@@ -111,12 +115,19 @@ export function meshReader(path: string, budget: Budget, scale: number) {
         skipped++;
         return;
       }
-      if (Object.keys(tag.attributes).length > 3) annotate(tag);
+      includeCorners();
+      if (Object.keys(tag.attributes).length > 3) attributes.append(tag, triangles.count);
       triangles.append(a, b, c);
     },
     finish(): Mesh {
       if (!triangles.count) throw new ArchiveError("damaged", path);
-      return { points: points.values(), triangles: triangles.values(), skipped, attributes };
+      return {
+        points: points.values(),
+        triangles: triangles.values(),
+        skipped,
+        attributes: attributes.columns,
+        bounds: [min, max],
+      };
     },
   };
 }

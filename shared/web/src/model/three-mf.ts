@@ -1,6 +1,8 @@
 import { ArchiveError, type Limits } from "../archive";
+import { FACE_LIMITS } from "./attributes";
 import { type ModelDocument, readDocument } from "./document";
-import { type Budget, GEOMETRY_LIMITS, type Mesh, spend } from "./geometry";
+import { BUILD_LIMITS, GEOMETRY_LIMITS, type Mesh } from "./geometry";
+import { LimitError, type ModelLimit } from "./limit";
 import { type Package, readPackage } from "./package";
 import { checkPlacement, compose, type Instance, type Placement } from "./placement";
 
@@ -25,7 +27,8 @@ type ReadThreeMf =
       readonly items: readonly BuildItem[];
       readonly documents: ReadonlyMap<string, ModelDocument>;
     })
-  | { readonly status: ArchiveError["reason"]; readonly at: string };
+  | { readonly status: "too-large"; readonly at: string; readonly limit: ModelLimit }
+  | { readonly status: "unsafe" | "damaged"; readonly at: string };
 
 // The XML depth limit alone doesn't bound the component graph: references can form cycles or double at each level.
 const MAX_DEPTH = 32;
@@ -36,7 +39,7 @@ class Build {
   constructor(
     readonly source: Package,
     readonly documents: ReadonlyMap<string, ModelDocument>,
-    readonly budget: Budget,
+    readonly budget: typeof BUILD_LIMITS,
   ) {}
 
   #resolve(from: string, entry: Instance) {
@@ -53,12 +56,11 @@ class Build {
   #place(from: string, entry: Instance, placement: Placement, parts: PlacedPart[]) {
     const { doc, definition } = this.#resolve(from, entry);
     if (this.#active.has(entry)) throw new ArchiveError("damaged", doc.path);
-    if (this.#active.size >= MAX_DEPTH) throw new ArchiveError("too-large", doc.path);
-    spend(this.budget, "instances", doc.path);
+    if (this.#active.size >= MAX_DEPTH || --this.budget.instances < 0) throw new LimitError(doc.path, "instances");
     const { shape, id, name, type } = definition;
     if ("points" in shape) {
-      spend(this.budget, "points", doc.path, shape.points.length / 3);
-      spend(this.budget, "triangles", doc.path, shape.triangles.length / 3);
+      this.budget.triangles -= shape.triangles.length / 3;
+      if (this.budget.triangles < 0) throw new LimitError(doc.path, "triangles");
       checkPlacement(shape, placement, doc.path);
       parts.push({ ...placement, document: entry.document, id, name, type, mesh: shape });
     } else {
@@ -80,24 +82,38 @@ class Build {
   }
 }
 
-export async function readThreeMf(file: Blob, limits?: Limits, geometry = GEOMETRY_LIMITS): Promise<ReadThreeMf> {
-  const budget = { ...geometry };
+interface ReadLimits extends Limits {
+  readonly geometry?: Partial<typeof GEOMETRY_LIMITS>;
+  readonly build?: Partial<typeof BUILD_LIMITS>;
+  readonly paint?: Partial<typeof FACE_LIMITS>;
+}
+
+function refusal(error: unknown): Exclude<ReadThreeMf, { status: "ready" }> {
+  if (!(error instanceof ArchiveError)) throw error;
+  if (error.reason === "too-large") {
+    return { status: error.reason, at: error.path, limit: error instanceof LimitError ? error.limit : "file" };
+  }
+  return { status: error.reason, at: error.path };
+}
+
+export async function readThreeMf(file: Blob, limits?: ReadLimits): Promise<ReadThreeMf> {
+  const budget = { ...GEOMETRY_LIMITS, ...limits?.geometry };
+  const paint = { ...FACE_LIMITS, ...limits?.paint };
   const documents = new Map<string, ModelDocument>();
   try {
     const source = await readPackage(
       file,
       async (archive, name, path) => {
-        documents.set(name, await readDocument(archive, name, path, budget));
+        documents.set(name, await readDocument(archive, name, path, budget, paint));
       },
       limits,
     );
-    const items = new Build(source, documents, { ...geometry }).items();
+    const items = new Build(source, documents, { ...BUILD_LIMITS, ...limits?.build }).items();
     if (!items.length && ![...source.paths.keys()].some((path) => path.endsWith(".gcode"))) {
       throw new ArchiveError("damaged", source.model);
     }
     return { status: "ready", ...source, items, documents };
   } catch (error) {
-    if (!(error instanceof ArchiveError)) throw error;
-    return { status: error.reason, at: error.path };
+    return refusal(error);
   }
 }

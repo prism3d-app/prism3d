@@ -1,5 +1,6 @@
 import type { QualifiedTag } from "sax";
 import { type Archive, ArchiveError } from "../archive";
+import type { FaceBudget } from "./attributes";
 import { type Budget, integer, type Mesh, meshReader, spend } from "./geometry";
 import { required, target } from "./package";
 import { type Instance, instance, PRODUCTION } from "./placement";
@@ -47,6 +48,7 @@ const parent = new Map([
 ]);
 
 class ModelReader {
+  readonly faceTags = true;
   readonly objects = new Map<number, ObjectDefinition>();
   readonly items: Instance[] = [];
   readonly metadata = new Map<string, string>();
@@ -66,6 +68,7 @@ class ModelReader {
     readonly name: string,
     readonly path: string,
     readonly budget: Budget,
+    readonly paint: FaceBudget,
   ) {}
 
   #invalid(): never {
@@ -106,7 +109,7 @@ class ModelReader {
   #shape(tag: QualifiedTag) {
     if (this.#components || this.#mesh) this.#invalid();
     if (tag.local === "components") this.#components = [];
-    else this.#mesh = meshReader(this.path, this.budget, this.#scale);
+    else this.#mesh = meshReader(this.path, this.budget, this.#scale, this.paint);
   }
 
   #instance(tag: QualifiedTag) {
@@ -196,8 +199,9 @@ export async function readDocument(
   name: string,
   path: string,
   budget: Budget,
+  paint: FaceBudget,
 ): Promise<ModelDocument> {
-  const model = new ModelReader(name, path, budget);
+  const model = new ModelReader(name, path, budget, paint);
   const reader = xmlReader(path, model);
   await archive.scan(path, reader.write);
   reader.end();

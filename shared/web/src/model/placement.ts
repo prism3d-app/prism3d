@@ -52,27 +52,35 @@ export function instance(tag: QualifiedTag, name: string, path: string, scale: n
   };
 }
 
-function coordinate(m: readonly number[], data: ArrayLike<number>, at: number, axis: number, translate: boolean) {
-  let value = translate ? (m[9 + axis] ?? 0) : 0;
-  for (let j = 0; j < 3; j++) value += (data[at + j] ?? 0) * (m[j * 3 + axis] ?? 0);
+function coordinate(m: readonly number[], row: readonly number[], index: number) {
+  const axis = index % 3;
+  const at = index - axis;
+  let value = index >= 9 ? (m[9 + axis] ?? 0) : 0;
+  for (let j = 0; j < 3; j++) value += (row[at + j] ?? 0) * (m[j * 3 + axis] ?? 0);
   return value;
 }
 
 export function compose(outer: Placement, inner: Placement, path: string): Placement {
-  const matrix = inner.matrix.map((_, i, row) =>
-    bounded(coordinate(outer.matrix, row, i - (i % 3), i % 3, i >= 9), path),
-  );
+  const matrix = inner.matrix.map((_, i, row) => bounded(coordinate(outer.matrix, row, i), path));
   if (!determinant(matrix)) throw new ArchiveError("damaged", path);
   return { matrix, mirrored: outer.mirrored !== inner.mirrored };
 }
 
-/** Verify the combined transform, not just its individual factors. Instances still share the original vertex table. */
+/** The extrema of an affine transform lie at corners of the box. Never rescan every vertex per copy. */
 export function checkPlacement(mesh: Mesh, placement: Placement, path: string) {
   const { matrix } = placement;
-  const { points } = mesh;
-  for (let i = 0; i < points.length; i += 3) {
-    for (let axis = 0; axis < 3; axis++) {
-      bounded(coordinate(matrix, points, i, axis, true), path);
+  const [low, high] = mesh.bounds;
+  for (let axis = 0; axis < 3; axis++) {
+    let min = matrix[9 + axis] ?? 0;
+    let max = min;
+    for (let j = 0; j < 3; j++) {
+      const coefficient = matrix[j * 3 + axis] ?? 0;
+      const a = coefficient * (low[j] ?? 0);
+      const b = coefficient * (high[j] ?? 0);
+      min += Math.min(a, b);
+      max += Math.max(a, b);
     }
+    bounded(min, path);
+    bounded(max, path);
   }
 }
