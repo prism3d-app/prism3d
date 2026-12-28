@@ -1,0 +1,94 @@
+declare const viewportBodyId: unique symbol;
+
+/** Stable within the app's open model; never a triangle or topology index. */
+export type BodyId = string & { readonly [viewportBodyId]: true };
+
+export function bodyId(value: string): BodyId {
+  // The brand keeps app IDs distinct from labels and other strings; the owner supplies identity.
+  return value as BodyId;
+}
+
+export type Vector = readonly [x: number, y: number, z: number];
+export type Bounds = readonly [min: Vector, max: Vector];
+/** Three linear columns followed by translation. Coordinates are right-handed, Z up, in mm. */
+export type Transform = readonly [x: Vector, y: Vector, z: Vector, origin: Vector];
+
+export interface Geometry {
+  readonly points: Float32Array;
+  /** Omit for triangle soup: every three points form a triangle. */
+  readonly triangles?: Uint32Array;
+}
+
+export interface ViewBody {
+  readonly id: BodyId;
+  /** Immutable draw data. Reuse the same object for unchanged geometry or multiple instances. */
+  readonly geometry: Geometry;
+  readonly transform?: Transform;
+  readonly visible?: boolean;
+  readonly highlighted?: boolean;
+  /** RGB channels in [0, 1]. */
+  readonly color?: Vector;
+}
+
+export const IDENTITY: Transform = [
+  [1, 0, 0],
+  [0, 1, 0],
+  [0, 0, 1],
+  [0, 0, 0],
+];
+
+export function dot([x, y, z]: Vector, [a, b, c]: Vector) {
+  return x * a + y * b + z * c;
+}
+
+export function subtract([x, y, z]: Vector, [a, b, c]: Vector): Vector {
+  return [x - a, y - b, z - c];
+}
+
+export function center([[x, y, z], [a, b, c]]: Bounds): Vector {
+  return [(x + a) / 2, (y + b) / 2, (z + c) / 2];
+}
+
+export function corners([[x, y, z], [a, b, c]]: Bounds): Vector[] {
+  return [
+    [x, y, z],
+    [x, y, c],
+    [x, b, z],
+    [x, b, c],
+    [a, y, z],
+    [a, y, c],
+    [a, b, z],
+    [a, b, c],
+  ];
+}
+
+function triangleCount({ points, triangles }: Geometry) {
+  const vertices = points.length / 3;
+  const indices = triangles?.length ?? vertices;
+  if (!Number.isInteger(vertices) || indices % 3 !== 0 || triangles?.some((index) => index >= vertices)) return 0;
+  return indices / 3;
+}
+
+export function boundsOf(geometry: Geometry): Bounds | null {
+  const { points } = geometry;
+  if (!triangleCount(geometry)) return null;
+  const min: [number, number, number] = [Infinity, Infinity, Infinity];
+  const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+  for (const axis of [0, 1, 2] as const) {
+    for (let i = axis; i < points.length; i += 3) {
+      const value = points[i] ?? NaN;
+      if (!Number.isFinite(value)) return null;
+      min[axis] = Math.min(min[axis], value);
+      max[axis] = Math.max(max[axis], value);
+    }
+  }
+  return [min, max];
+}
+
+export function place([x, y, z]: Vector, [a, b, c, origin]: Transform): Vector {
+  return [
+    origin[0] + x * a[0] + y * b[0] + z * c[0],
+    origin[1] + x * a[1] + y * b[1] + z * c[1],
+    origin[2] + x * a[2] + y * b[2] + z * c[2],
+  ];
+}

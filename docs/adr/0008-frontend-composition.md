@@ -204,3 +204,13 @@ Existing slicers run as server jobs managed by Slicer's own backend module ([#11
 ~~The bundled shell shows **Library** and **Workspace** in place of a single Projects link, as two destinations in one Projects build.~~
 
 [#1290](https://github.com/prism3d-app/prism3d/issues/1290) groups **Library**, **Discover**, and installed editors under **Workspace**. The Host uses sidebar entries from the installed app manifests after applying its access rules. An entry can name a group and opt out of phone navigation. The group button has no address and cannot leave a page. Each child has its own URL, active state and return address; the open session link stays outside the group. Draft intake and private Print upload addresses do not replace the last Library visit.
+
+### A shared viewport for CAD and Slicer
+
+> Prefer transferring a fresh canvas with `transferControlToOffscreen()` and drawing in the model worker when its render context is supported.
+
+~~Prefer transferring a fresh canvas with `transferControlToOffscreen()` and drawing in the model worker when its render context is supported.~~
+
+For [#1354](https://github.com/prism3d-app/prism3d/issues/1354), the Host publishes one `viewport-view` element. Its WebGL2 canvas draws bounded snapshots on demand on the page. Model workers remain authoritative; a synchronous CAD rebuild does not share the viewport's queue. Camera changes need no worker round trip and do not resend or upload geometry. If WebGL cannot render, the preview says so without disabling the editor or moving the engine to the page. This decision does not retire the earlier worker proof.
+
+The element goes through the usual manifest loader, hosted once on the Projects asset surface because every release with either editor has that surface. See the [placement and drawing contract](../development/shared-viewport.md).

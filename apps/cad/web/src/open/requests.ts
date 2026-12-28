@@ -1,3 +1,6 @@
+/** How long a close or navigation waits for the last change to be kept, in milliseconds. */
+export const LAST_WRITE = 10_000;
+
 /** What the worker was asked and has yet to answer. An answer is undefined when it will never come. */
 export class Requests<T> {
   readonly #waiting = new Map<number, (answer: T | undefined) => void>();

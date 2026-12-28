@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { PublishedApp } from "../../shared/web/src/manifest.ts";
 import { releaseDocument } from "./release-document.ts";
+import { publishedElement } from "./src/release-manifest.ts";
 
 const shared = { lit: "/assets/lit.js", runtime: "/assets/runtime.js" };
 const printers: PublishedApp = {
@@ -48,6 +49,25 @@ const cad: PublishedApp = {
   uses: [],
 };
 const workshopApp = { manifest: printers, base: "/assets/apps/printers/" };
+
+test("editors share one viewport publication, and other releases omit it", () => {
+  const viewport = {
+    script: "/projects/assets/viewport-view.js",
+    stylesheet: "/projects/assets/viewport-view.css",
+  };
+  const documents = { ...shared, viewport };
+  const editor = releaseDocument([{ manifest: cad, base: "/projects/assets/apps/cad/" }], documents);
+  const name = "@prism3d/shared/viewport-view";
+  expect(editor.importMap.imports[name]).toBe(viewport.script);
+  expect(publishedElement(editor.manifest, "host", "viewport-view")).toEqual({
+    tag: "viewport-view",
+    module: name,
+    stylesheet: viewport.stylesheet,
+  });
+  const printersOnly = releaseDocument([workshopApp], documents);
+  expect(printersOnly.importMap.imports[name]).toBeUndefined();
+  expect(publishedElement(printersOnly.manifest, "host", "viewport-view")).toBeUndefined();
+});
 
 test("Workshop registers both owners with their own asset surfaces and one set of shared modules", () => {
   const document = releaseDocument(

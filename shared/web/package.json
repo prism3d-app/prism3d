@@ -13,6 +13,8 @@
     "./stl": "./src/model/stl.ts",
     "./three-mf": "./src/model/three-mf.ts",
     "./model-xml": "./src/model/xml.ts",
+    "./viewport": "./src/viewport/index.ts",
+    "./viewport-view": "./src/viewport/surface.ts",
     "./tokens.css": "./tokens.css"
   },
   "dependencies": {

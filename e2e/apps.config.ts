@@ -1,5 +1,5 @@
 import { defineConfig } from "@playwright/test";
-import { appPorts, browserApp } from "./apps/selection";
+import { appPort, browserApp } from "./apps/selection";
 import productionBareHost from "./bare-host.production.config";
 
 /** CAD needs more of a browser than the other apps do, so its tests run in each one it supports. */
@@ -11,7 +11,7 @@ const everyBrowser = [
 
 function isolatedApp(selection: string | undefined) {
   const app = browserApp(selection);
-  const origin = `http://127.0.0.1:${appPorts[app]}`;
+  const origin = `http://127.0.0.1:${appPort(app)}`;
   return defineConfig({
     testDir: `./apps/${app}`,
     testMatch: "*.browser.ts",

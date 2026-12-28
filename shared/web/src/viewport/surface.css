@@ -1,0 +1,186 @@
+viewport-view {
+  position: absolute;
+  inset: 0;
+  display: block;
+  overflow: hidden;
+  background: color-mix(in srgb, var(--scrim), var(--spectrum-blue) 6%);
+  color: var(--ink);
+}
+
+viewport-view .viewport-view-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+viewport-view .viewport-view-canvas:focus-visible {
+  outline: 2px solid var(--on-scrim);
+  outline-offset: calc(-1 * var(--space-4));
+}
+
+viewport-view .viewport-view-area,
+viewport-view .viewport-view-chooser-area {
+  position: absolute;
+  inset: var(--view-top) var(--view-right) var(--view-bottom) var(--view-left);
+  pointer-events: none;
+}
+
+viewport-view .viewport-view-chooser-area {
+  z-index: 1;
+}
+
+viewport-view .viewport-view-chooser {
+  position: absolute;
+  inset: var(--space-16) auto auto var(--space-12);
+  pointer-events: auto;
+}
+
+viewport-view .viewport-view-views-button {
+  background: var(--surface);
+}
+
+viewport-view .viewport-view-compass {
+  position: absolute;
+  inset: var(--space-12) var(--space-16) auto auto;
+}
+
+viewport-view .viewport-view-axis-label {
+  fill: var(--on-scrim);
+  text-anchor: middle;
+  dominant-baseline: central;
+  font: var(--type-body);
+}
+
+viewport-view .viewport-view-axis-X {
+  stroke: color-mix(in srgb, var(--spectrum-orange), var(--on-scrim) 40%);
+  stroke-width: 2;
+}
+
+viewport-view .viewport-view-axis-Y {
+  stroke: color-mix(in srgb, var(--spectrum-green), var(--on-scrim) 45%);
+  stroke-width: 2;
+}
+
+viewport-view .viewport-view-axis-Z {
+  stroke: color-mix(in srgb, var(--spectrum-blue), var(--on-scrim) 52%);
+  stroke-width: 2;
+}
+
+viewport-view .viewport-view-options,
+viewport-view .viewport-view-dock,
+viewport-view .viewport-view-notice,
+viewport-view .viewport-view-dialog {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  color: var(--ink);
+}
+
+viewport-view .viewport-view-options {
+  display: grid;
+  width: 13.625rem;
+  margin-block-start: var(--space-8);
+  padding: var(--space-8);
+}
+
+viewport-view .viewport-view-option,
+viewport-view .viewport-view-tool {
+  display: flex;
+  align-items: center;
+  min-height: 2.5rem;
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+viewport-view .viewport-view-option {
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding-inline: var(--space-12);
+}
+
+viewport-view .viewport-view-key {
+  color: var(--muted);
+  font: inherit;
+}
+
+viewport-view .viewport-view-tool {
+  justify-content: center;
+  gap: var(--space-4);
+  min-width: 2.5rem;
+  padding-inline: var(--space-8);
+}
+
+viewport-view .viewport-view-tool:hover,
+viewport-view .viewport-view-tool[aria-pressed="true"],
+viewport-view .viewport-view-option:hover,
+viewport-view .viewport-view-option[aria-current="true"] {
+  background: var(--sunken);
+}
+
+viewport-view .viewport-view-tool:focus-visible,
+viewport-view .viewport-view-option:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
+viewport-view .viewport-view-dock {
+  position: absolute;
+  inset: auto auto var(--space-16) 50%;
+  translate: -50% 0;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-12));
+  gap: var(--space-2);
+  padding: var(--space-4);
+  pointer-events: auto;
+}
+
+viewport-view .viewport-view-notice {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  translate: -50% -50%;
+  width: max-content;
+  max-width: calc(100% - 2 * var(--space-12));
+  margin: 0;
+  padding: var(--space-12);
+}
+
+viewport-view .viewport-view-dialog {
+  width: min(36.5rem, 100% - 2 * var(--space-16));
+  padding: var(--space-24);
+}
+
+viewport-view .viewport-view-dialog::backdrop {
+  background: color-mix(in srgb, var(--scrim) 42%, transparent);
+}
+
+viewport-view .viewport-view-heading,
+viewport-view .viewport-view-intro {
+  margin: 0 0 var(--space-12);
+}
+
+viewport-view .viewport-view-intro {
+  color: var(--muted);
+}
+
+viewport-view .viewport-view-instructions {
+  display: grid;
+  grid-template-columns: minmax(6rem, auto) 1fr;
+  gap: var(--space-8) var(--space-12);
+}
+
+viewport-view .viewport-view-description {
+  margin: 0;
+}
+
+viewport-view .viewport-view-close {
+  display: flex;
+  justify-content: end;
+}
