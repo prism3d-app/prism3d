@@ -45,8 +45,7 @@ test("a scope change clears remembered Library choices and links; checking the s
   expect(workspace.importContext).toBeUndefined();
   memory.move(workspace, library, 0);
   expect(library.point).toBeUndefined();
-  expect(memory.filter).toBe("");
-  expect(memory.layout).toBe("gallery");
+  expect(memory).toMatchObject({ filter: "", layout: "gallery" });
 });
 
 test("the sign-in bookmark retains its encoded ID, query and fragment beneath ingress", () => {
