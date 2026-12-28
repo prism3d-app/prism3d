@@ -8,6 +8,9 @@
     "shared/web",
     "site"
   ],
+  "catalog": {
+    "occt-wasm": "5.29.0"
+  },
   "scripts": {
     "check": "biome check .",
     "fix": "biome check --write .",
