@@ -61,7 +61,7 @@ export function mount(
       ...routes,
     },
     {
-      path: "/library/discover",
+      path: "/workspace/discover",
       ...(session !== undefined ? { session } : {}),
       ...(ingressPath ? { ingressPath } : {}),
     },

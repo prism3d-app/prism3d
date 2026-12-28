@@ -178,7 +178,7 @@ type Routes = Parameters<typeof projectsFixture>[0];
 export function fixture({
   record = project,
   files = history,
-  path = "/library/bracket",
+  path = "/workspace/library/projects/bracket",
   routes = {},
   ingressPath = "",
 }: {

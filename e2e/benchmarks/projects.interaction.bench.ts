@@ -7,7 +7,7 @@ test("Projects: save 3MF to Library detail", async ({ page }, info) => {
   const clip = clipFile("benchmark.3mf");
   await benchmark(info, info.title, async (round) => {
     const title = `Cable clip ${round}`;
-    await page.goto("/projects/library/import?source=listing");
+    await page.goto("/workspace/library/import?source=listing");
     await page.getByLabel("3MF file", { exact: true }).setInputFiles(clip);
     await page.getByLabel("Project name", { exact: true }).fill(title);
     await page.getByLabel("Original listing URL", { exact: true }).fill(listing);

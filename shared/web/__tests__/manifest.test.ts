@@ -168,8 +168,8 @@ test("an app cannot list a help page twice", () => {
   });
 });
 
-test.each([{ returns: "no" }, { returnsWithout: "new" }, { returnsWithout: [""] }])(
-  "a page route rejects a malformed return: %j",
+test.each([{ returns: "no" }, { returnsWithout: "new" }, { returnsWithout: [""] }, { sidebarPath: "fixture" }])(
+  "a page route rejects malformed navigation metadata: %j",
   (fault) => {
     const [route] = declaration().routes;
     const manifest = { ...declaration(), routes: [{ ...route, ...fault }] };
@@ -181,4 +181,14 @@ test("a page route can say what its section returns to", () => {
   const route = { path: "/fixture", element: "fixture-record", returns: false, returnsWithout: ["new"] };
   const manifest = { ...declaration(), routes: [route] };
   expect(readAppManifest(manifest)).toEqual(manifest);
+});
+
+test("a page outside the sidebar subtree can point to an existing destination, not just a route", () => {
+  const manifest = declaration();
+  const route = { path: "/search", element: "fixture-record", sidebarPath: "/fixture" };
+  const routes = [...manifest.routes, route];
+  expect(readAppManifest({ ...manifest, routes }).routes).toEqual(routes);
+  expect(() => readAppManifest({ ...manifest, routes, sidebar: [] })).toThrow(
+    "Route /search refers to undeclared sidebar destination /fixture",
+  );
 });

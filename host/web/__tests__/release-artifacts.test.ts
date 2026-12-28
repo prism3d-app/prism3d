@@ -138,12 +138,16 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   expect(projects.manifest).toEqual(workshop.manifest);
   const { manifest } = readAppBuild("projects");
   expect(manifest.routes.every((route) => "element" in route && route.element === "projects-page")).toBe(true);
-  expect(manifest.routes.map(({ path }) => path)).toEqual(
-    expect.arrayContaining([
-      "/library/{id}",
+  expect(new Set(manifest.routes.map(({ path }) => path))).toEqual(
+    new Set([
+      "/workspace",
+      "/workspace/library",
+      "/workspace/discover",
+      "/workspace/library/import",
+      "/workspace/library/projects/{id}",
+      "/workspace/designs",
+      "/workspace/uploads",
       "/workspace/uploads/{id}",
-      "/projects/library/{id}",
-      "/projects/workspace",
     ]),
   );
 });
@@ -189,8 +193,8 @@ test("standalone Projects retains its Library and Workspace destinations without
   const { manifest, importMap } = standalone;
   expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "help", "settings"]);
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
-    "/library",
-    "/workspace",
+    "/workspace/library",
+    "/workspace/designs",
     "/help",
     "/settings",
   ]);

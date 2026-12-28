@@ -35,7 +35,7 @@ test("Workspace submits the selected sliced file with its scope and shows the sa
     return route.fulfill({ status: 201, json: { id: upload.id } });
   });
 
-  await page.goto("/workspace");
+  await page.goto("/workspace/designs");
   await page.getByRole("link", { name: "Print uploads", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
   const row = page.getByRole("region", { name: "Uploads" }).getByRole("link", { name, exact: true });
@@ -79,7 +79,7 @@ test("a discarded print-upload bookmark can be recovered and pinned without anot
     current = { ...upload, state: "kept", reasons: ["pinned"], removes_at: null };
     return route.fulfill({ status: 204 });
   });
-  await page.goto("/workspace");
+  await page.goto("/workspace/designs");
   await page.getByRole("link", { name: "Print uploads", exact: true }).click();
   const row = page
     .getByRole("region", { name: "Uploads", exact: true })

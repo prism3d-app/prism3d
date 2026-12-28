@@ -24,7 +24,7 @@ test("the built Projects layout loads its own elements and API with only Project
   expect(paths.filter((path) => path.startsWith("/api/"))).toEqual([]);
   await page.getByRole("button", { name: "Show projects-page", exact: true }).click();
   await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Add to Library" })).toHaveAttribute("href", "/library/import");
+  await expect(page.getByRole("link", { name: "Add to Library" })).toHaveAttribute("href", "/workspace/library/import");
   expect(paths).toContain("/elements/projects-library.css");
   expect(paths).toContain("/elements/projects-library.js");
   expect(paths.filter((path) => path.startsWith("/api/"))).toEqual(["/api/projects/library"]);
@@ -32,7 +32,7 @@ test("the built Projects layout loads its own elements and API with only Project
   expect(paths.filter((path) => /\/(printers|filament|production|settings)(?:[/-]|$)/.test(path))).toEqual([]);
 });
 
-test("the bare Projects layout opens Workspace without requesting release configuration", async ({ page }) => {
+test("the bare Projects layout opens My Designs without requesting release configuration", async ({ page }) => {
   const paths: string[] = [];
   page.on("request", (request) => paths.push(new URL(request.url()).pathname));
   await page.route("**/api/projects/designs", (route) =>
@@ -45,14 +45,14 @@ test("the bare Projects layout opens Workspace without requesting release config
       json: { projects: [], storage_configured: true },
     }),
   );
-  await page.goto("/workspace");
+  await page.goto("/workspace/designs");
   await configureProjectSession(page);
   await page.getByRole("button", { name: "Show projects-page", exact: true }).click();
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("heading", { name: "0 projects" })).toBeVisible();
   expect(paths.filter((path) => path.startsWith("/api/"))).toEqual(["/api/projects/designs", "/api/projects/library"]);
   await page.getByRole("link", { name: "Browse Library" }).click();
-  await expect(page).toHaveURL("/library");
+  await expect(page).toHaveURL("/workspace/library");
   await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
   await page.goBack();
   await expect(page.getByRole("link", { name: "Browse Library" })).toBeFocused();

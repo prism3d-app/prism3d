@@ -379,3 +379,8 @@ new notes are author-only unless their author shares that note, and resume point
 personal. Private print uploads and credentials are never shared by Library access.
 A revision explicitly saved to a shared project does not grant access to any private
 upload it came from.
+
+[#1292](https://github.com/prism3d-app/prism3d/issues/1292) applies the same profile
+check to the [canonical Workspace pages](../design/projects.md#saved-links-and-return-paths)
+in both releases. Those paths supersede the page addresses in the original decision;
+the `project-service` API and static asset mounts stay separate.

@@ -16,8 +16,8 @@ export const project: Project = {
   can_move: false,
 };
 export const detail = "/api/projects/library/bracket";
-export const href = "/library/bracket";
-export const handoff = "/workspace?add=bracket";
+export const href = "/workspace/library/projects/bracket";
+export const handoff = "/workspace/designs?add=bracket";
 export const projectRead = `GET ${detail}`;
 export const filesRead = `GET ${detail}/files`;
 export const snapshotsRead = `GET ${detail}/snapshots`;

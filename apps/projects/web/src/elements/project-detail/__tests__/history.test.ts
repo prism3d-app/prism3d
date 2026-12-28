@@ -51,7 +51,7 @@ test("a history fragment reveals a filtered older revision and focuses the exact
 });
 
 test("an invalid escape in a saved fragment leaves file browsing available, and an unavailable revision is announced", async () => {
-  const { ui, root } = fixture({ path: "/library/bracket#revision-%c0" });
+  const { ui, root } = fixture({ path: "/workspace/library/projects/bracket#revision-%c0" });
   const files = await ui.findByRole("region", { name: "Files" });
   expect(within(files).queryByRole("alert")).toBeNull();
   hash("#revision-missing");
@@ -67,7 +67,7 @@ test("an invalid escape in a saved fragment leaves file browsing available, and 
 });
 
 test("a model deep link can focus an empty group, and a duplicate native event does not refocus it", async () => {
-  const { ui } = fixture({ path: "/library/bracket#model-empty" });
+  const { ui } = fixture({ path: "/workspace/library/projects/bracket#model-empty" });
   const group = await ui.findByRole("region", { name: "Empty model" });
   expect(document.activeElement === group).toBe(true);
   const filter = ui.getByRole("searchbox", { name: "Find files" });
@@ -273,7 +273,7 @@ test("a revision copied from another project links back to that exact revision",
   const { ui } = fixture({ files: { ...history, files } });
   const row = within(await ui.findByRole("group", { name: "clip.obj, revision 1" }));
   expect(row.getByRole("link", { name: "View source revision" }).getAttribute("href")).toBe(
-    "/library/previous-project#revision-old%2Fsave",
+    "/workspace/library/projects/previous-project#revision-old%2Fsave",
   );
 });
 

@@ -566,7 +566,7 @@ async fn startup_reports_connection_and_bind_failures() {
 }
 
 #[tokio::test]
-async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_paths() {
+async fn serves_only_canonical_workspace_documents_and_the_existing_project_assets() {
     let db = OwnerDatabase::fresh().await;
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/web");
     let config =
@@ -577,47 +577,60 @@ async fn serves_the_projects_shell_and_assets_without_falling_back_for_unknown_p
             .unwrap();
     let address = listener.local_addr().unwrap();
     let server = tokio::spawn(async move { axum::serve(listener, router).await });
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
     let get = |path| client.get(format!("http://{address}{path}")).send();
     let index = include_str!("fixtures/web/index.html");
-    let script = include_str!("fixtures/web/assets/test.js");
+    for path in [
+        "/workspace",
+        "/workspace/library",
+        "/workspace/discover",
+        "/workspace/library/import",
+        "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938ff?from=bookmark",
+        "/workspace/designs",
+        "/workspace/uploads",
+        "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
+    ] {
+        let response = get(path).await.unwrap();
+        assert_eq!(response.status(), 200, "{path}");
+        assert_eq!(
+            response.headers()["x-prism3d-document"],
+            "projects",
+            "{path}"
+        );
+        assert_eq!(response.text().await.unwrap(), index, "{path}");
+    }
+    let asset = get("/projects/assets/test.js").await.unwrap();
+    assert_eq!(asset.status(), 200);
+    assert!(!asset.headers().contains_key("x-prism3d-document"));
+    assert_eq!(
+        asset.text().await.unwrap(),
+        include_str!("fixtures/web/assets/test.js")
+    );
+
     for path in [
         "/projects",
         "/projects/",
         "/projects/discover",
         "/projects/library",
-        "/projects/library/import",
         "/projects/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
-        "/projects/workspace?from=bookmark",
-        "/projects/assets/test.js",
+        "/projects/workspace",
+        "/projects/workspace/uploads",
+        "/projects/assets/does-not-exist.js",
         "/library",
-        "/library/",
         "/library/discover",
         "/library/import",
         "/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
-        "/workspace",
         "/workspace/",
-        "/workspace/uploads",
-        "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
-        "/workspace?from=bookmark",
-    ] {
-        let response = get(path).await.unwrap();
-        assert!(response.status().is_success(), "{path}");
-        let expected = if path == "/projects/assets/test.js" {
-            script
-        } else {
-            index
-        };
-        assert_eq!(response.text().await.unwrap(), expected, "{path}");
-    }
-    for path in [
-        "/projects/does-not-exist",
-        "/projects/workspace/does-not-exist",
-        "/projects/library/does-not-exist",
-        "/projects/assets/does-not-exist.js",
-        "/library/does-not-exist",
-        "/library/import/extra",
+        "/workspace/cad",
+        "/workspace/slicer",
         "/workspace/does-not-exist",
+        "/workspace/library/import/extra",
+        "/workspace/library/projects",
+        "/workspace/library/projects/not-a-uuid",
+        "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938ff/extra",
         "/workspace/uploads/does-not-exist",
     ] {
         assert_eq!(get(path).await.unwrap().status(), 404, "{path}");

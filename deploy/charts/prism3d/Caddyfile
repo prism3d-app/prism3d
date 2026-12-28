@@ -11,18 +11,35 @@
 }
 
 (with_projects_document) {
-        reverse_proxy {$PROJECTS_UPSTREAM:projects:8080} {
-                header_up -Cookie
-                @entry {
-                        status 200
-                        header X-Prism3D-Document projects
-                        header Content-Type text/html*
+        # Projects requires a valid profile even when the workshop is open.
+        route {
+                forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
+                        uri /api/session/profile
+                        copy_headers X-Prism3D-Profile X-Prism3D-Role
+                        @refused status 401
+                        handle_response @refused {
+                                redir * /login/return{http.request.uri} 302
+                        }
                 }
-                handle_response @entry {
-                        rewrite * /_prism3d/release/projects
-                        reverse_proxy {$PRISM3D_UPSTREAM:prism3d:8080}
+                reverse_proxy {$PROJECTS_UPSTREAM:projects:8080} {
+                        header_up -Cookie
+                        @entry {
+                                status 200
+                                header X-Prism3D-Document projects
+                                header Content-Type text/html*
+                        }
+                        handle_response @entry {
+                                rewrite * /_prism3d/release/projects
+                                reverse_proxy {$PRISM3D_UPSTREAM:prism3d:8080}
+                        }
                 }
         }
+}
+
+(projects_app_paths) {
+        # Keep the installed page shapes in sync with project-service. Assets
+        # remain under /projects even though there are no pages there.
+        path_regexp ^(/workspace(/(library|discover|library/import|library/projects/[^/]+|designs|uploads(/[^/]+)?))?|/projects/assets(/.*)?)$
 }
 
 (without_projects_document) {
@@ -66,23 +83,11 @@
                 }
         }
 
-        # Projects requires a valid Prism3D profile even when the workshop is open.
-        # Drop the caller's profile header before copying the session check's trusted profile.
-        # Keep the explicit order: Caddy otherwise runs forward_auth first.
-        @projectsApp path /library /library/* /workspace /workspace/* /projects /projects/*
+        @projectsApp {
+                import projects_app_paths
+        }
         handle @projectsApp {
-                route {
-                        request_header -X-Prism3D-Profile
-                        forward_auth {$PRISM3D_UPSTREAM:prism3d:8080} {
-                                uri /api/session/profile
-                                copy_headers X-Prism3D-Profile X-Prism3D-Role
-                                @refused status 401
-                                handle_response @refused {
-                                        redir * /login/return{http.request.uri} 302
-                                }
-                        }
-                        import {$PROJECTS_PROFILE:with_projects}_document
-                }
+                import {$PROJECTS_PROFILE:with_projects}_document
         }
 
         @projectsApi path /api/projects /api/projects/*
@@ -108,7 +113,9 @@
         # The Projects link stays visible even when its upstream is unavailable.
         # Only change the response for the Projects app, not the API or other apps.
         handle_errors 502 {
-                @projectsPage path /library /library/* /workspace /workspace/* /projects /projects/*
+                @projectsPage {
+                        import projects_app_paths
+                }
                 respond @projectsPage "Projects is unavailable. Ask the workshop administrator to check that the Projects service is running." 503
         }
 }

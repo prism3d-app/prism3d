@@ -39,7 +39,7 @@ const hook: Project = {
 
 test("capture the Library with two saved projects", async ({ page }, info) => {
   await answerRead(page, libraryApi, { storage_configured: true, projects: [bracket, hook] });
-  await page.goto("/library");
+  await page.goto("/workspace/library");
   const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: bracket.title }) });
   await expect(row).toBeVisible();
   const sources = [
@@ -112,7 +112,7 @@ test("capture a project with its files, snapshots and working directory", async 
     ready: true,
     published: true,
   });
-  await page.goto(`/library/${bracket.id}`);
+  await page.goto(`/workspace/library/projects/${bracket.id}`);
   const files = page.getByRole("navigation", { name: "File browser" });
   const directory = page.getByRole("region", { name: "Working directory" });
   await page.getByRole("button", { name: "Snapshots" }).click();
@@ -151,7 +151,7 @@ test("capture the ways to add files to the Library", async ({ page }, info) => {
     }),
   );
   await answerDestinations(page);
-  await page.goto("/library/import");
+  await page.goto("/workspace/library/import");
   const choose = page.getByRole("button", { name: "Choose files" });
   await expect(choose).toBeVisible();
   const element = `${root}/elements/import-project`;
@@ -198,7 +198,7 @@ test("capture My Designs with active and completed work", async ({ page }, info)
     { ...design, id: "knob", status: "completed", details: { ...design.details, title: "Vise knob", stage: "ready" } },
   ];
   await answerRead(page, designsApi, { scope: "maker-scope", revision: "queue", items });
-  await page.goto("/workspace");
+  await page.goto("/workspace/designs");
   const card = page.getByRole("article", { name: design.details.title });
   await expect(card).toBeVisible();
   const sources = [

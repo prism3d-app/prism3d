@@ -6,6 +6,7 @@ import { RevisionCopy } from "../../intake/revision-start";
 import { alert, button, intakeClass, intakeId, readFeedback } from "../../intake/ui";
 import { type Library, LibraryReadError, libraryResource } from "../../screen/library";
 import {
+  DESIGNS,
   DISCOVER,
   type ImportContext,
   LIBRARY,
@@ -13,7 +14,6 @@ import {
   projectAddress,
   projectLink,
   signInHref,
-  WORKSPACE,
 } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
 import { storageSetup } from "../../screen/ui";
@@ -173,7 +173,7 @@ class ImportProject extends LitElement {
             : nothing
         }
         ${projectLink(
-          `${WORKSPACE}?new=link`,
+          `${DESIGNS}?new=link`,
           html`Save a link only <small>Keep the address in My Designs without copying the file.</small>`,
           { className: intakeClass("link") },
         )}

@@ -86,10 +86,10 @@ test("a place deleted meanwhile gives way to the start page, and a form is not o
   await expect(page).toHaveURL("/filament/catalog");
   await choose("Library");
   await page.getByRole("main").getByRole("link", { name: "Add to Library" }).first().click();
-  await expect(page).toHaveURL("/library/import");
+  await expect(page).toHaveURL("/workspace/library/import");
   await choose("Filament");
   await expect(page).toHaveURL("/filament/catalog");
   await choose("Library");
-  await expect(page).toHaveURL("/library");
+  await expect(page).toHaveURL("/workspace/library");
   same();
 });

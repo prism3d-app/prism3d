@@ -38,10 +38,10 @@ async function serve(page: Page) {
 }
 
 for (const [address, heading] of [
-  ["/library", "No saved projects yet"],
-  ["/library/import", "Other places to get files"],
-  ["/library/clamp", "clamp.step"],
-  ["/workspace", "What would you like to make?"],
+  ["/workspace/library", "No saved projects yet"],
+  ["/workspace/library/import", "Other places to get files"],
+  ["/workspace/library/projects/clamp", "clamp.step"],
+  ["/workspace/designs", "What would you like to make?"],
   ["/workspace/uploads", "Your print uploads"],
 ] as const) {
   test(`opening and leaving ${address} repeatedly leaves nothing running`, async ({ page }) => {
@@ -53,7 +53,7 @@ for (const [address, heading] of [
 
 test("opening and leaving Discover repeatedly leaves nothing running", async ({ page }) => {
   await serve(page);
-  await page.goto("/library/discover");
+  await page.goto("/workspace/discover");
   await expectCleanVisits(page, () =>
     expect(page.getByRole("searchbox", { name: "Search model sites" })).toBeVisible(),
   );
@@ -68,7 +68,7 @@ test("an import that finishes after leaving does not bring Projects back", async
     await upload.promise;
     await route.fulfill({ status: 201, json: { project_id: "clamp", entries: [entry] } });
   });
-  await page.goto("/library/import");
+  await page.goto("/workspace/library/import");
   await page.getByLabel("Choose files", { exact: true }).setInputFiles({
     name: "clamp.scad",
     mimeType: "text/plain",

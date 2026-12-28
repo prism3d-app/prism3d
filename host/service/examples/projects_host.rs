@@ -35,7 +35,7 @@ async fn main() {
         .expect("serve the disposable host");
     let router = Router::new()
         .route("/health", get(|| async { "ok" }))
-        .route("/", get(|| async { Redirect::to("/library") }))
+        .route("/", get(|| async { Redirect::to("/workspace") }))
         .route_service("/_prism3d/release/projects", index)
         .merge(help_documents(admission::admitted_document(
             host.clone(),

@@ -1,7 +1,7 @@
 import type { BrowserRuntime, ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import type { Library } from "../screen/library";
-import { LIBRARY, projectAddress, projectLink, UPLOADS, WORKSPACE } from "../screen/navigation";
+import { DESIGNS, LIBRARY, projectAddress, projectLink, UPLOADS } from "../screen/navigation";
 import { projectCover } from "../screen/ui";
 import { type Design, type DesignQueue, priorities, stages, statuses } from "./model";
 import { type Actions, button, header, notice } from "./view";
@@ -10,7 +10,7 @@ export function workspaceHeader() {
   const className = "projects-my-designs-chip";
   return html`${header("Workspace")}
     <nav aria-label="Workspace" class="projects-my-designs-actions">
-      ${projectLink(WORKSPACE, "My Designs", { className, current: "page" })}
+      ${projectLink(DESIGNS, "My Designs", { className, current: "page" })}
       ${projectLink(UPLOADS, "Print uploads", { className })}
     </nav>`;
 }

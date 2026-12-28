@@ -5,11 +5,11 @@ import { unzipSync, zipSync } from "fflate";
 import { test } from "./owner-session";
 import { required } from "./required";
 
-const chooser = "/library/import";
+const chooser = "/workspace/library/import";
 const grouped = "/api/projects/library/grouped";
 
 async function openChooser(page: Page) {
-  await page.goto("/library");
+  await page.goto("/workspace/library");
   await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
   const add = page.getByRole("link", { name: "Add to Library", exact: true });
   await expect(add).toHaveAttribute("href", chooser);
@@ -61,7 +61,7 @@ async function saveGroup(page: Page, writes: string[], title: string, count: num
   expect(response.status()).toBe(201);
   const { project_id, entries } = await response.json();
   expect(entries).toHaveLength(count);
-  await expect(page).toHaveURL(`/library/${project_id}`);
+  await expect(page).toHaveURL(`/workspace/library/projects/${project_id}`);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
   // Opening the saved project can immediately scan its working directory.
   const scan = `POST /api/projects/library/${project_id}/external-changes/scan`;
@@ -254,7 +254,7 @@ test("an earlier save starts an independent project with its original bytes, cre
   await page.getByLabel("Project name", { exact: true }).fill("Handle variant");
   await expect(page.getByRole("button", { name: "Save to Library" })).toBeEnabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
-  const pending = page.waitForResponse((res) => res.url().endsWith("/library/from-revision"));
+  const pending = page.waitForResponse((res) => new URL(res.url()).pathname === "/api/projects/library/from-revision");
   await page.getByRole("button", { name: "Save to Library" }).click();
   const response = await pending;
   expect(response.status()).toBe(201);
@@ -292,7 +292,7 @@ test("a lost grouped response opens the committed project from its receipt witho
   expect(writes).toEqual([]);
   await page.getByRole("button", { name: "Save to Library" }).click();
   expect((await receipt).status()).toBe(200);
-  await expect(page).toHaveURL(`/library/${project}`);
+  await expect(page).toHaveURL(`/workspace/library/projects/${project}`);
   expect(attempts).toBe(1);
   await expectOriginal(page, { ...file, region: "Model 1", initial: true });
 });

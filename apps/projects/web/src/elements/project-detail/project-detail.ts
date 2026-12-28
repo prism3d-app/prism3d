@@ -3,12 +3,12 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Project } from "../../screen/library";
 import {
   ADD_DESIGN,
+  DESIGNS,
   LIBRARY,
   projectLink,
   type ReturnPoint,
   restoreReturnFocus,
   signInHref,
-  WORKSPACE,
 } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
 import { projectDescription, projectKind, projectSource } from "../../screen/project-presentation";
@@ -227,7 +227,7 @@ class ProjectDetail extends LitElement {
 
   private attribution(project: Project) {
     const source = projectSource(project.source_url);
-    const action = projectLink(`${WORKSPACE}?add=${encodeURIComponent(project.id)}`, "Add to My Designs", {
+    const action = projectLink(`${DESIGNS}?add=${encodeURIComponent(project.id)}`, "Add to My Designs", {
       className: "projects-project-detail-action",
       returnKey: ADD_DESIGN,
       page: this.ownerDocument,

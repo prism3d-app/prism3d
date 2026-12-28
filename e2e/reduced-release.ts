@@ -45,6 +45,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
   await expectSelection();
   if (projects) {
     await nav.getByRole("link", { name: "Workspace" }).click();
+    await expect(page).toHaveURL("/workspace/designs");
     await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
     await expectSelection();
   } else {
@@ -56,7 +57,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     await categories.getByRole("link", { name: "Storage" }).click();
     await expect(page.getByRole("button", { name: "Check all" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
-    expect((await page.request.get("/library", { maxRedirects: 0 })).status()).toBe(404);
+    expect((await page.request.get("/workspace/library", { maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }
   expect(omittedRequests).toEqual([]);

@@ -26,7 +26,7 @@ test("empty Library offers the existing import and does not read destinations or
   const api = projectsFixture({ [`GET ${path}`]: list() });
   api.mount("projects-library", element);
   await screen.findByRole("heading", { name: "No saved projects yet" });
-  expect(screen.getByRole("link", { name: "Add to Library" }).getAttribute("href")).toBe("/library/import");
+  expect(screen.getByRole("link", { name: "Add to Library" }).getAttribute("href")).toBe("/workspace/library/import");
   expect(api.requests.map(({ path }) => path)).toEqual([path]);
 });
 
@@ -37,7 +37,9 @@ test("saved metadata remains visible when storage is not configured", async () =
   expect(screen.getByRole("link", { name: "Set up Library" }).getAttribute("href")).toBe(
     "/help/projects/storage-locations",
   );
-  expect(screen.getByRole("link", { name: bracket.title }).getAttribute("href")).toBe("/library/proj-1");
+  expect(screen.getByRole("link", { name: bracket.title }).getAttribute("href")).toBe(
+    "/workspace/library/projects/proj-1",
+  );
   expect(screen.queryByRole("link", { name: "Add to Library" })).toBeNull();
   expect(screen.queryByRole("img")).toBeNull();
 });
@@ -57,7 +59,9 @@ test("a failed Library read can recover and isn't mistaken for an empty Library"
   expect(screen.queryByRole("heading", { name: "No saved projects yet" })).toBeNull();
   api.route(`GET ${path}`, list(bracket));
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect((await screen.findByRole("link", { name: bracket.title })).getAttribute("href")).toBe("/library/proj-1");
+  expect((await screen.findByRole("link", { name: bracket.title })).getAttribute("href")).toBe(
+    "/workspace/library/projects/proj-1",
+  );
 });
 
 test("a failed refresh retains the saved rows but a profile refusal hides them", async () => {
@@ -68,10 +72,14 @@ test("a failed refresh retains the saved rows but a profile refusal hides them",
   view.remove();
   api.mount("projects-library", element);
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("refresh_failed");
-  expect(screen.getByRole("link", { name: bracket.title }).getAttribute("href")).toBe("/library/proj-1");
+  expect(screen.getByRole("link", { name: bracket.title }).getAttribute("href")).toBe(
+    "/workspace/library/projects/proj-1",
+  );
   api.route(`GET ${path}`, { status: 401 });
   fireEvent.click(screen.getByRole("button", { name: "Try again" }));
-  expect((await screen.findByRole("link", { name: "Sign in" })).getAttribute("href")).toBe("/login?next=%2Flibrary");
+  expect((await screen.findByRole("link", { name: "Sign in" })).getAttribute("href")).toBe(
+    "/login?next=%2Fworkspace%2Flibrary",
+  );
   expect(screen.queryByRole("link", { name: bracket.title })).toBeNull();
 });
 
@@ -82,12 +90,16 @@ test("Library searches title, creator, license and source, and clearing returns 
   for (const value of ["DESK", "ada workshop", "cc by-sa", "printable-42"]) {
     fireEvent.input(input, { target: { value } });
     await waitFor(() => expect(screen.queryByRole("link", { name: clip.title })).toBeNull());
-    expect(screen.getByRole("link", { name: bracket.title }).getAttribute("href")).toBe("/library/proj-1");
+    expect(screen.getByRole("link", { name: bracket.title }).getAttribute("href")).toBe(
+      "/workspace/library/projects/proj-1",
+    );
   }
   fireEvent.input(input, { target: { value: "no such project" } });
   await screen.findByRole("heading", { name: "No matching projects" });
   fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
-  expect((await screen.findByRole("link", { name: clip.title })).getAttribute("href")).toBe("/library/proj-2");
+  expect((await screen.findByRole("link", { name: clip.title })).getAttribute("href")).toBe(
+    "/workspace/library/projects/proj-2",
+  );
   expect(document.activeElement).toBe(input);
 });
 

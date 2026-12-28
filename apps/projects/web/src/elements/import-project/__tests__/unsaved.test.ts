@@ -20,7 +20,7 @@ test("adding files to Library asks once files are chosen, until they are removed
 });
 
 test("importing a 3MF asks once a file is chosen or its details are typed", async () => {
-  open({}, "/library/import?source=listing");
+  open({}, "/workspace/library/import?source=listing");
   await screen.findByRole("form", { name: "Import 3MF" });
   expect(asksToLeave()).toBe(false);
   value("Project name", "Clamp");

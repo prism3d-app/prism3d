@@ -1,12 +1,13 @@
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
 import { test } from "./owner-session";
+import { originalLink } from "./projects-owner-files";
 
-const workspace = "/workspace";
+const workspace = "/workspace/designs";
 
 async function importHook(page: Page) {
   const original = await readFile(new URL("./fixtures/inbox/hook.3mf", import.meta.url));
-  await page.goto("/projects/library/import?source=listing");
+  await page.goto("/workspace/library/import?source=listing");
   await page.getByLabel("3MF file", { exact: true }).setInputFiles({
     name: "reference.3mf",
     mimeType: "model/3mf",
@@ -94,9 +95,12 @@ test("a phone idea survives reload, keyboard reordering and completion without a
 
 test("Library handoff returns to the saved revision after a later save and checks access again", async ({ page }) => {
   const original = await importHook(page);
-  const project = page.url();
+  const { project: projectId } = await originalLink(page);
+  const project = `/workspace/library/projects/${projectId}`;
+  await expect(page).toHaveURL(project);
   const click = (name: string) => page.getByRole("button", { name, exact: true }).click();
   const addLink = page.getByRole("link", { name: "Add to My Designs" });
+  await expect(addLink).toHaveAttribute("href", `${workspace}?add=${projectId}`);
   await addLink.press("Enter");
   await click("Cancel");
   await expect(addLink).toBeFocused();
@@ -105,8 +109,7 @@ test("Library handoff returns to the saved revision after a later save and check
   await click("File revision");
   const [revision] = await page.getByRole("combobox", { name: "File revision" }).selectOption({ index: 1 });
   if (!revision) throw new Error("Missing revision ID for the selected file");
-  const path = new URL(project).pathname;
-  const target = `${path}#revision-${revision}`;
+  const target = `${project}#revision-${revision}`;
   await expect.poll(selection(page)).toContainEqual("reference.3mf, revision 1");
   await page.getByLabel("Design title").fill("Check first fit");
   await page.getByLabel("Private note").fill("Keep this size");
@@ -125,7 +128,7 @@ test("Library handoff returns to the saved revision after a later save and check
   });
   await dialog.getByRole("button", { name: "Save revision", exact: true }).click();
   await expect(page.getByRole("group", { name: "second.3mf, revision 2", exact: true })).toBeVisible();
-  const api = `/api/projects${path}`;
+  const api = `/api/projects/library/${projectId}`;
   const history = await page.request.get(`${api}/files`);
   expect(history.status()).toBe(200);
   expect(await history.json()).toMatchObject({

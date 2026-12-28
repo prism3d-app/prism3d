@@ -916,15 +916,22 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
     let shell = Page::parse(&built_login);
     assert_eq!(shell.having("id", "root").len(), 1);
     assert!(shell.having("class", "error").is_empty());
-    assert_eq!(
-        texts(&shell.inside("main", "p")).first(),
-        Some(&"Sign in to the workshop.")
+    assert!(
+        shell
+            .named("p")
+            .iter()
+            .any(|p| p.text == "Sign in to the workshop.")
     );
-    for (path, destination) in [
-        ("/projects/library", "Library"),
-        ("/library/import?source=listing", "Library"),
-        ("/projects/", "Library"),
-        ("/workspace?add=clip", "Workspace"),
+    for (path, intro) in [
+        ("/workspace", "Library requires sign-in"),
+        ("/workspace/discover", "Library requires sign-in"),
+        (
+            "/workspace/library/import?source=listing",
+            "Library requires sign-in",
+        ),
+        ("/workspace/designs?add=clip", "Workspace requires sign-in"),
+        ("/workspace/uploads", "Workspace requires sign-in"),
+        ("/projects/", "Sign in to the workshop."),
     ] {
         let url = format!(
             "{}/login?stay=1&next={}",
@@ -932,11 +939,8 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
             urlencoding::encode(path)
         );
         let page = Page::parse(&fetch(url, None).await.text().await.unwrap());
-        let intro =
-            format!("{destination} requires sign-in, even when the rest of the workshop is open.");
-        assert_eq!(
-            texts(&page.inside("main", "p")).first(),
-            Some(&intro.as_str()),
+        assert!(
+            page.named("p").iter().any(|p| p.text.starts_with(intro)),
             "{path}"
         );
         let back: Vec<_> = page
@@ -1133,9 +1137,11 @@ async fn a_page_opened_signed_out_returns_after_sign_in_with_its_search() {
     let plain = fetch(format!("{}/login/return/filament", app.url), None).await;
     assert_eq!(location(&plain), "/login?next=%2Ffilament");
 
-    // Another site is never a place to return to.
-    let elsewhere = fetch(format!("{}/login/return//evil.example/", app.url), None).await;
-    assert_eq!(location(&elsewhere), "/login?next=%2F");
+    // Another site is never a place to return to, even if the path was escaped.
+    for path in ["//evil.example/", "/%2Fevil.example/", "/%5Cevil.example/"] {
+        let elsewhere = fetch(format!("{}/login/return{path}", app.url), None).await;
+        assert_eq!(location(&elsewhere), "/login?next=%2F", "{path}");
+    }
 }
 
 /// Posts the join form: a code, a chosen name, and the provider to sign in with.

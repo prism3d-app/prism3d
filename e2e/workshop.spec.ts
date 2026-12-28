@@ -128,7 +128,7 @@ test("every app uses the saved dark canvas before its bundles load", async ({ pa
 
   // A slow load should not show a light page while waiting for the app styles or module.
   await page.route("**/assets/*.{js,css}", (route) => route.abort());
-  for (const path of ["/", "/filament/", "/projects/"]) {
+  for (const path of ["/", "/filament/", "/workspace/library"]) {
     const document = await page.goto(path, { waitUntil: "load" });
     expect(document?.ok(), path).toBe(true);
     const canvas = page.locator("html");

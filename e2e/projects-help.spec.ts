@@ -24,7 +24,7 @@ test("a missing revision in the Workshop still lets the reader consult Library H
   check();
 });
 
-for (const path of ["/library", "/library/import"]) {
+for (const path of ["/workspace/library", "/workspace/library/import"]) {
   test(`missing storage at ${path} opens bundled setup and returns an Admin to the right card`, async ({ page }) => {
     await signIn(page);
     const check = await onlyAppOrigin(page);

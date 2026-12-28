@@ -30,7 +30,7 @@ test("Add to Library actions match the Figma components", async ({ page }) => {
       json: { storage_configured: true, projects: [project], inboxes: ["Incoming"] },
     }),
   );
-  await page.goto("/library/import");
+  await page.goto("/workspace/library/import");
 
   // The three intake choices use Projects' own button, secondary and link styles, all on native buttons.
   await checkControls(page, "projects-import-project", {
@@ -65,7 +65,7 @@ test("Project file filters, snapshot controls and file type match the Figma comp
   await page.route(`**${detail}/cover`, (route) =>
     route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg"/>' }),
   );
-  await page.goto(`/library/${project.id}`);
+  await page.goto(`/workspace/library/projects/${project.id}`);
   await checkControls(page, "projects-project-detail:jumps", {
     chip: [page.getByRole("link", { name: "Browse files" })],
   });

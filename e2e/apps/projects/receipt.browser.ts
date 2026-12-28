@@ -78,11 +78,11 @@ test("after losing the grouped upload response, the browser opens the stored rec
   page,
 }) => {
   await serveLostResponse(page);
-  await page.goto("/library/import");
+  await page.goto("/workspace/library/import");
   await page.getByLabel("Choose files", { exact: true }).setInputFiles(file);
   await page.getByLabel("Project name", { exact: true }).fill("Recovered clamp");
   await page.getByRole("button", { name: "Save to Library" }).click();
-  await expect(page).toHaveURL("/library/recovered-clamp");
+  await expect(page).toHaveURL("/workspace/library/projects/recovered-clamp");
   await expect(page.getByRole("heading", { name: "Recovered clamp", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Download original", exact: true })).toHaveAttribute(
     "href",

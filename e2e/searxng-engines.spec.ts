@@ -60,7 +60,7 @@ test("SearXNG uses saved engine preferences without mixing results across change
     });
   });
 
-  await page.goto("/library/discover");
+  await page.goto("/workspace/discover");
   await page.getByRole("searchbox", { name: "Search model sites" }).fill("cable clip");
   const choose = page.getByRole("link", { name: "Choose search engines" });
   await expect(choose).toBeVisible();
@@ -70,7 +70,7 @@ test("SearXNG uses saved engine preferences without mixing results across change
   await expect(page.getByRole("button", { name: "Save", exact: true })).toBeDisabled();
   await pickEngine(page, "DuckDuckGo");
 
-  await page.goto("/library/discover");
+  await page.goto("/workspace/discover");
   await page.getByRole("searchbox", { name: "Search model sites" }).fill("cable clip");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   await expect(page.getByRole("article", { name: "First cable clip" })).toBeVisible();

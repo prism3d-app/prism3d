@@ -4,9 +4,9 @@
 use axum::Json;
 use axum::Router;
 use axum::extract::Form;
+use axum::extract::OriginalUri;
 use axum::extract::Path;
 use axum::extract::Query;
-use axum::extract::RawQuery;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use axum::response::Html;
@@ -133,17 +133,16 @@ fn plain_login(
     login_page(&names, error, next, product)
 }
 
-/// The proxy sends a browser here when it opens a page of another frontend, such as the filament
-/// app, without a session (`deploy/charts/prism3d/Caddyfile`). The proxy cannot encode an address, so the page's
-/// path and query arrive as they were, and leave as one encoded `next`: sign-in then returns the
-/// browser to the same page and search.
-async fn return_to(Path(page): Path<String>, RawQuery(query): RawQuery) -> Response {
-    let mut next = format!("/{page}");
-    if let Some(query) = query.filter(|query| !query.is_empty()) {
-        next.push('?');
-        next.push_str(&query);
-    }
-    let next = safe_next(Some(&next));
+/// The proxy prefixes the original path and query with `/login/return`. Keep its
+/// encoding so sign-in returns to the same bookmark, not a decoded variant.
+async fn return_to(Path(page): Path<String>, OriginalUri(uri): OriginalUri) -> Response {
+    let next = uri
+        .path_and_query()
+        .and_then(|address| address.as_str().strip_prefix("/login/return"))
+        // Keep rejecting encoded slashes or backslashes that would escape the
+        // current site when decoded. Only use the raw URI for the actual return.
+        .filter(|_| safe_next(Some(&format!("/{page}"))) != "/");
+    let next = safe_next(next);
     see_other(&format!("/login?next={}", urlencoding::encode(&next)), None)
 }
 

@@ -129,18 +129,19 @@ The [Library intake contract](library-intake.md) describes single-file and group
 `docker compose up --build -d` starts Projects with the workshop. On a fresh
 install, the Projects process hosts one managed Storage authority using a private
 SQLite catalog and persistent local Library; no object server is required. The
-proxy does not wait for Projects. Caddy routes `/library`, `/workspace`,
-`/projects` and `/api/projects/` to it without publishing its port. Bundled
+proxy does not wait for Projects. Caddy routes the published pages under `/workspace`,
+the `/projects/assets/` mount and `/api/projects/` without publishing its port. Bundled
 Projects uses the existing Prism3D session, so a person who has signed in with a
 passkey does not sign in again. The bundled build opens
-[Discover](https://prism3d.app/docs/projects/model-communities/) at `/library/discover` and
-[Library](https://prism3d.app/docs/projects/find-project/) at `/library`.
+[Discover](https://prism3d.app/docs/projects/model-communities/) at `/workspace/discover` and
+[Library](https://prism3d.app/docs/projects/find-project/) at `/workspace/library`.
+The `/workspace` entry opens Library too.
 
 The Projects page and API use `GET /api/session/profile`, which checks the caller's session independently of the workshop's **Require sign-in** switch. A valid session supplies the trusted profile header. Without one, page requests go to sign-in with a return address and API requests return 401. The optional Projects panel in an open workshop's Settings stays hidden for anonymous visitors. Filament API client management still requires workshop-wide sign-in. Upgrade `prism3d` and reload the proxy's Caddyfile together.
 
 Library and Workspace use the same owner build, `bun run --filter @prism3d/projects build` from the repository root. Its manifest publishes the route layout and the elements that own Projects data and actions. The layout only places elements. To prove the owner in isolation, build the app, run `PRISM3D_BARE_APP=projects bun run --filter @prism3d/host build`, then run `(cd e2e && bunx playwright test -c projects-bare.config.ts)` with the fixture port free (or set `PROJECTS_BARE_PORT` to an unused port). This supplies a fixture session and Projects API without the release frame, Settings or other apps.
 
-Keep `/projects/assets/` for the release's static files. Standalone proxies must forward the short page paths as well as existing `/projects` bookmarks. `/projects`, `/projects/` and `/projects/discover` still open Discover. Add new page paths explicitly in `project-service`; unknown paths and missing assets must not fall back to Discover.
+Keep `/projects/assets/` for release assets and `/api/projects/` for the service API. Standalone and bundled use the same [Workspace page paths](../design/projects.md#saved-links-and-return-paths). Declare each page in the owning manifest and serve it through the release's authenticated document route. A manifest page outside its sidebar destination's path can declare `sidebarPath` to preserve highlighting and return behavior. Legacy page paths and editor pages not installed in the release are not published.
 
 Projects defaults to its own local SQLite file. An explicit `DATABASE_URL` selects its dedicated PostgreSQL database with SQLx history in `public`. The standalone web document, assembled by `host/web` in the root `bun run build`, places the same Projects build with the shared Lit frame, sign-in and Settings. It expects a trusted Host and proxy to supply identity and admit `/settings` and Projects routes. Run `sh e2e/run-projects-standalone.sh` to exercise that contract with the real Projects service and disposable local identity and Projects databases. The fixture is not a production standalone distribution: Compose and Helm installation, Home Assistant-only identity, and production upgrade and recovery remain [#500](https://github.com/prism3d-app/prism3d/issues/500). Do not expose the service directly or accept profile headers from clients.
 
@@ -561,9 +562,9 @@ Use a fresh request UUID per experiment, even when two experiments use the same 
 
 Unknown or other profiles' item IDs and inaccessible links return 404 against the current list. Resuming or reopening an unavailable link also returns 404. The owner can still detach it or remove the item. No operation changes a production request or starts a printer.
 
-The Library handoff opens `/workspace?add={project_id}`. This preselects a project, never submits a request. Workspace reads available references under the current session and writes only on confirmation. Personal titles and notes are not part of the address or browser history.
+The Library handoff opens `/workspace/designs?add={project_id}`. This preselects a project, never submits a request. My Designs reads available references under the current session and writes only on confirmation. Personal titles and notes are not part of the address or browser history.
 
-**Open project** uses `/library/{project_id}` with `#model-{id}`, `#revision-{id}` or `#snapshot-{id}` when applicable. Resolve the exact ID against fresh Library data, not a name or list position. The linked revision number comes from save order, while a snapshot's selection comes from its captured entries, not its dependencies. Unavailable references must not expose previous labels or fall back to another save.
+**Open project** uses `/workspace/library/projects/{project_id}` with `#model-{id}`, `#revision-{id}` or `#snapshot-{id}` when applicable. Resolve the exact ID against fresh Library data, not a name or list position. The linked revision number comes from save order, while a snapshot's selection comes from its captured entries, not its dependencies. Unavailable references must not expose previous labels or fall back to another save.
 
 ## Prusa account (experimental)
 

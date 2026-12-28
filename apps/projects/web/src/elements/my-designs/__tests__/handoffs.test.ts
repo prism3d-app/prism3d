@@ -93,7 +93,7 @@ test("cancelling a direct Library handoff clears the action without creating wor
   const api = setupReference({ address: handoff });
   await click("Cancel");
   await screen.findByRole("button", { name: "Add a design" });
-  expect(window.location.pathname + window.location.search).toBe("/workspace");
+  expect(window.location.pathname + window.location.search).toBe("/workspace/designs");
   expect(api.sent("POST")).toEqual([]);
 });
 

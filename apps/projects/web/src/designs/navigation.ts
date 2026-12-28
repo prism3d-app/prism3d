@@ -1,6 +1,6 @@
 import { leaveWithoutAsking } from "../../../../../shared/web/src/unsaved";
 import { newId } from "../screen/id";
-import { type Bookmark, projectPath, type ReturnPoint, WORKSPACE } from "../screen/navigation";
+import { type Bookmark, DESIGNS, projectPath, type ReturnPoint } from "../screen/navigation";
 import { projectsHref } from "../screen/owner";
 import type { Design, DesignId } from "./model";
 
@@ -74,7 +74,7 @@ export class DesignNavigation {
   }
 
   pop() {
-    if (projectPath(this.view.location.pathname, this.page) !== WORKSPACE) return false;
+    if (projectPath(this.view.location.pathname, this.page) !== DESIGNS) return false;
     const next = entry(this.view) === this.entry ? this.forward : null;
     this.arrive(next ?? this.opener);
     return true;
@@ -123,7 +123,7 @@ export class DesignNavigation {
   private enter(screen: Screen) {
     if (this.visit.screen.kind === "list") this.open();
     if (this.visit.handoff === screen.kind) {
-      this.view.history.replaceState(this.view.history.state, "", projectsHref(this.page, WORKSPACE));
+      this.view.history.replaceState(this.view.history.state, "", projectsHref(this.page, DESIGNS));
       this.open();
     }
   }
@@ -134,7 +134,7 @@ export class DesignNavigation {
       this.view.history.back();
       return false;
     }
-    this.view.history.replaceState(this.view.history.state, "", projectsHref(this.page, WORKSPACE));
+    this.view.history.replaceState(this.view.history.state, "", projectsHref(this.page, DESIGNS));
     this.arrive(list);
     return true;
   }

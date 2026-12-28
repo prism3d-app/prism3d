@@ -2,15 +2,23 @@ import { html, nothing } from "lit";
 import { newId } from "./id";
 import { projectsHref, projectsIngress } from "./owner";
 
-export const LIBRARY = "/library";
-export const DISCOVER = `${LIBRARY}/discover`;
+const WORKSPACE = "/workspace";
+export const LIBRARY = `${WORKSPACE}/library`;
+export const DISCOVER = `${WORKSPACE}/discover`;
 export const IMPORT_PROJECT = `${LIBRARY}/import`;
-export const WORKSPACE = "/workspace";
+export const DESIGNS = `${WORKSPACE}/designs`;
 export const UPLOADS = `${WORKSPACE}/uploads`;
 export const ADD_DESIGN = "add-design";
 
-export const inWorkspace = (path: string) => path === WORKSPACE || path.startsWith(`${WORKSPACE}/`);
-export const inLibrary = (path: string) => path === LIBRARY || path.startsWith(`${LIBRARY}/`);
+const PROJECTS = `${LIBRARY}/projects`;
+const projectDetails = new RegExp(`^${PROJECTS}/([^/]+)$`);
+const uploadDetails = new RegExp(`^${UPLOADS}/([^/]+)$`);
+
+export const isLibraryList = (path: string) => path === WORKSPACE || path === LIBRARY;
+// Discover keeps the Library chips and their return behavior until they are separated.
+export const inLibrary = (path: string) => isLibraryList(path) || path === DISCOVER || path.startsWith(`${LIBRARY}/`);
+export const inUploads = (path: string) => path === UPLOADS || uploadDetails.test(path);
+export const inPersonalWork = (path: string) => path === DESIGNS || inUploads(path);
 
 function logicalPath(pathname: string, page: Document) {
   const prefix = projectsIngress(page);
@@ -18,19 +26,20 @@ function logicalPath(pathname: string, page: Document) {
   return pathname.startsWith(`${prefix}/`) ? pathname.slice(prefix.length) : pathname;
 }
 
-/** Resolve saved bookmarks without replacing their history entry, query or fragment. */
+/** Match only the app-relative pathname; never rewrite the browser address. */
 export function projectPath(pathname: string, page = document) {
-  const path = logicalPath(pathname, page).replace(/\/+$/, "");
-  if (path === "/projects" || path === "/projects/discover") return DISCOVER;
-  return path.replace(/^\/projects(?=\/(?:library|workspace)(?:\/|$))/, "");
+  return logicalPath(pathname, page).replace(/\/+$/, "");
 }
 
-export const projectAddress = (id: string) => `${LIBRARY}/${encodeURIComponent(id)}`;
+export const projectAddress = (id: string) => `${PROJECTS}/${encodeURIComponent(id)}`;
 export const uploadAddress = (id: string) => `${UPLOADS}/${encodeURIComponent(id)}`;
-export const uploadId = (path: string) => /^\/workspace\/uploads\/([\w-]+)$/.exec(path)?.[1];
+export const uploadId = (path: string) => {
+  const segment = uploadDetails.exec(path)?.[1];
+  return segment && /^[\w-]+$/.test(segment) ? segment : undefined;
+};
 
 export function projectId(path: string) {
-  const segment = /^\/library\/([^/]+)$/.exec(path)?.[1];
+  const segment = projectDetails.exec(path)?.[1];
   if (!segment) return null;
   try {
     return decodeURIComponent(segment);

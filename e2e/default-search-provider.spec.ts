@@ -63,7 +63,7 @@ test("save a default from Settings, switch for one visit, and clear an unavailab
   await expect(summary.getByRole("status")).toHaveAttribute("data-state", "default-saved");
   expect(searches).toHaveLength(0);
 
-  await page.goto("/library/discover");
+  await page.goto("/workspace/discover");
   const provider = page.getByRole("combobox", { name: "Search with" });
   await expect(provider).toHaveValue("brave");
   await provider.selectOption("searxng");
@@ -82,7 +82,7 @@ test("save a default from Settings, switch for one visit, and clear an unavailab
   await page.getByRole("link", { name: "Open search settings" }).click();
   await page.getByRole("button", { name: "Clear default" }).click();
   await expect(page.getByRole("button", { name: "Choose default" })).toBeVisible();
-  await page.goto("/library/discover");
+  await page.goto("/workspace/discover");
   await expect(provider).toHaveValue("searxng");
   expect(saves).toEqual([
     { action: "set_default_provider", default_provider: "brave" },

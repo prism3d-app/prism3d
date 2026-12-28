@@ -25,7 +25,7 @@ function verifyStorageLocation(id: string) {
 function projectIdOf(page: Page) {
   const { owner, baseURL } = ownerSandbox();
   const { origin, pathname } = new URL(page.url());
-  const match = /^\/library\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(pathname);
+  const match = /^\/workspace\/library\/projects\/([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/.exec(pathname);
   if (owner !== "projects" || origin !== baseURL || !match?.[1]) {
     throw new Error("Expected a Library project in the standalone Projects sandbox");
   }
@@ -123,7 +123,7 @@ async function captureExternalEdit(page: Page, directory: string) {
   const projectId = projectIdOf(page);
   const desktop = page.viewportSize() ?? { width: 1280, height: 720 };
   await expectNoRevisionPolicyEditor(page);
-  await page.goto("/projects/library");
+  await page.goto("/workspace/library");
   await expect(page.getByRole("link", { name: "Clip to move", exact: true })).toBeVisible();
   await expectNoRevisionPolicyEditor(page);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -179,7 +179,7 @@ test("a filesystem becomes the default, then an explicit move enables external e
   const archive = storage.getByRole("group", { name: "Design Archive" });
   await archive.getByRole("button", { name: "Make default" }).click();
   await expect(archive.getByText("Default", { exact: true })).toBeVisible();
-  await page.goto("/projects/library/import?source=listing");
+  await page.goto("/workspace/library/import?source=listing");
   const target = page.getByRole("combobox", { name: "Save to" });
   // The chosen location is named first, then what marks it, such as being the default.
   await expect

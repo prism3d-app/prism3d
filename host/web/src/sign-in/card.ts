@@ -32,10 +32,9 @@ export function intro(product: Product, setup: boolean, passkeys: boolean, next:
 
 /** This names the protected destination, but does not rewrite the original return path. */
 function profileDestination(next: string) {
-  const path = (next.split(/[?#]/, 1)[0] ?? "").replace(/\/+$/, "");
-  if (/^(?:\/projects)?\/workspace(?:\/|$)/.test(path)) return "Workspace";
-  if (path === "/projects" || path === "/projects/discover" || /^(?:\/projects)?\/library(?:\/|$)/.test(path))
-    return "Library";
+  const path = next.split(/[?#]/, 1)[0] ?? "";
+  if (/^\/workspace(?:\/discover|\/library(?:\/import|\/projects\/[^/]+)?)?$/.test(path)) return "Library";
+  if (/^\/workspace\/(?:designs|uploads(?:\/[^/]+)?)$/.test(path)) return "Workspace";
   return null;
 }
 

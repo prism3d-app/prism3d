@@ -4,7 +4,7 @@ import { restartWorkshopOwner } from "./owner-database";
 import { joinWorkshop } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
 import { expectProductionPlaceholder } from "./production-placeholder";
-import { clipFile, importClip } from "./projects-owner-files";
+import { clipFile, importClip, originalLink } from "./projects-owner-files";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings";
 import { releaseManifest } from "./release-document";
@@ -34,8 +34,10 @@ const admitted = test.extend<{ visitor: Page }>({
   },
 });
 
-test("one Host sign-in returns to a Library bookmark and opens the installed Workshop apps", async ({ page }) => {
-  const bookmark = "/library/import?source=listing";
+test("one Host sign-in returns to a Library import bookmark and opens the installed Workshop apps", async ({
+  page,
+}) => {
+  const bookmark = "/workspace/library/import?source=listing";
   await page.goto(bookmark);
   expect(new URL(page.url()).searchParams.get("next")).toBe(bookmark);
   await page.getByRole("link", { name: "Continue with Sandbox" }).click();
@@ -52,13 +54,15 @@ test("one Host sign-in returns to a Library bookmark and opens the installed Wor
 
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
-  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace", "/production"]);
+  await expect
+    .poll(() => destinations(nav))
+    .toEqual(["/", "/filament", "/workspace/library", "/workspace/designs", "/production"]);
 
   for (const [label, path, heading] of [
     ["Printers", "/", "Printers"],
     ["Filament", "/filament/spools", "Filament"],
-    ["Library", "/library", "Library"],
-    ["Workspace", "/workspace", "Workspace"],
+    ["Library", "/workspace/library", "Library"],
+    ["Workspace", "/workspace/designs", "Workspace"],
     ["Production", "/production", "Production"],
     ["Help", "/help", "Help"],
     ["Settings", "/settings", "Settings"],
@@ -139,7 +143,7 @@ admitted("Host source settings link a real Filament dryer and reject a stale sou
 });
 
 admitted("Projects Discover opens its real contribution in Workshop Settings", async ({ page }) => {
-  await page.goto("/library/discover");
+  await page.goto("/workspace/discover");
   await openDiscoverSettings(page);
   await expect(page.getByRole("region", { name: "Storage locations" })).toBeVisible();
   await expectDefaultLocalLibrary(page);
@@ -195,7 +199,7 @@ admitted(
     const remove = await addDiscoverCommunity(member, community.name, community.domain);
     await member.goto("about:blank");
     await restartWorkshopOwner("projects");
-    await member.goto("/library/discover");
+    await member.goto("/workspace/discover");
     await openDiscoverSettings(member);
     await expect(remove).toBeVisible();
     const path = "/api/projects/discover/settings";
@@ -207,14 +211,13 @@ admitted(
 );
 
 admitted(
-  "the bundled proxy requires a current profile for shared Library downloads and saves",
+  "a Library project bookmark survives joining and reload, and its downloads and saves require a current profile",
   async ({ page: admin, visitor }) => {
     const title = "Copperpetal clamp";
     const source = await importClip(admin, "copperpetal.3mf", title);
-    const detail = new URL(admin.url()).pathname;
-    const href = await admin.getByRole("link", { name: "Download original", exact: true }).getAttribute("href");
-    if (!href) throw new Error("Missing the exact original link");
-    const revision = required(href.split("/").at(-2), "the original revision ID");
+    const { href, project, revision } = await originalLink(admin);
+    const detail = `/workspace/library/projects/${project}`;
+    await expect(admin).toHaveURL(detail);
     const read = () => visitor.request.get(href, { maxRedirects: 0 });
     const upload = {
       maxRedirects: 0,
@@ -225,13 +228,19 @@ admitted(
         file: clipFile("copperpetal-wide.3mf"),
       },
     };
-    const save = () => visitor.request.post(`/api/projects${detail}/files`, upload);
+    const save = () => visitor.request.post(`/api/projects/library/${project}/files`, upload);
     expect((await read()).status()).toBe(401);
     expect((await save()).status()).toBe(401);
 
     // This invites the person to the Workshop, not to this project.
-    const { profile, version } = await joinWorkshop(admin, visitor, "Aster Mallow", detail);
-    await expect(visitor.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    const bookmark = `${detail}?from=bookmark#revision-${revision}`;
+    const { profile, version } = await joinWorkshop(admin, visitor, "Aster Mallow", bookmark);
+    const heading = visitor.getByRole("heading", { name: title, exact: true });
+    await expect(heading).toBeVisible();
+    await visitor.reload();
+    await expect(heading).toBeVisible();
+    await expect(visitor.getByRole("group", { name: "copperpetal.3mf, revision 1", exact: true })).toBeVisible();
+    await expect(visitor).toHaveURL(bookmark);
     const original = await read();
     expect(original.status()).toBe(200);
     expect(await original.body()).toEqual(source.buffer);

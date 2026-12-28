@@ -49,7 +49,7 @@ test("refreshing an inaccessible Inbox withdraws stale options and can recover w
 test("a rejected manual Inbox version needs another selection and preserves entered attribution", async () => {
   const api = open(
     { [`POST ${library}`]: { status: 422, body: { code: "invalid_file" } } },
-    "/library/import?source=listing",
+    "/workspace/library/import?source=listing",
   );
   await screen.findByLabelText("3MF file");
   choose("3MF file", file("local.3mf"));

@@ -229,6 +229,80 @@ async fn absent_apps_do_not_serve_their_documents() {
 }
 
 #[tokio::test]
+async fn the_workshop_does_not_serve_retired_workspace_paths_or_uninstalled_editors() {
+    let database = database().await;
+    member(&database.pool, &[]).await;
+    let host = host(&database.pool).await;
+    let server = Server::start(bundle_routes(
+        host,
+        Path::new("no-web-build"),
+        Some((
+            WorkshopProfile::WithoutWorkflow,
+            get(|| async { "Printer fixture" }),
+        )),
+        Router::new(),
+    ))
+    .await;
+    support::fixture_query!(
+        execute,
+        &database.pool,
+        "update sign_in_policy set required=true"
+    )
+    .unwrap();
+    for path in [
+        "/workspace/cad",
+        "/workspace/slicer",
+        "/library",
+        "/library/import",
+        "/projects",
+        "/projects/workspace",
+    ] {
+        assert_eq!(
+            server.get(path).await.status(),
+            StatusCode::NOT_FOUND,
+            "{path}"
+        );
+        let signed_in = server
+            .client
+            .get(format!("{}{path}", server.origin))
+            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(signed_in.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn the_sign_in_return_keeps_one_canonical_project_bookmark_and_its_query() {
+    let database = database().await;
+    member(&database.pool, &[]).await;
+    let server = Server::start(host_routes(
+        host(&database.pool).await,
+        Path::new("no-web-build"),
+    ))
+    .await;
+    let bookmark = "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938f%66?from=saved+link&view=files%23notes";
+    let response = server.get(&format!("/login/return{bookmark}")).await;
+    assert_eq!(response.status(), StatusCode::SEE_OTHER);
+    let login = response.headers()[header::LOCATION].to_str().unwrap();
+    assert_eq!(
+        login,
+        "/login?next=%2Fworkspace%2Flibrary%2Fprojects%2Fd4464fe5-f670-41c5-a3a0-becd71e938f%2566%3Ffrom%3Dsaved%2Blink%26view%3Dfiles%2523notes"
+    );
+
+    let signed_in = server
+        .client
+        .get(format!("{}{login}", server.origin))
+        .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(signed_in.status(), StatusCode::SEE_OTHER);
+    assert_eq!(signed_in.headers()[header::LOCATION], bookmark);
+}
+
+#[tokio::test]
 async fn help_serves_the_release_to_guests_and_returns_members_to_their_bookmark() {
     let database = database().await;
     member(&database.pool, &[]).await;

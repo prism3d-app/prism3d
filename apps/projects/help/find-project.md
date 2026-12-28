@@ -19,7 +19,7 @@ Open **Library → Projects**. On a phone, open **Menu** first. Each project has
 
 If there are no matches, choose **Clear search**. If the list failed to load or refresh, choose **Try again** before importing a second copy.
 
-Library and Workspace need a signed-in profile even when the workshop allows guests. Anyone signed into this installation can open and edit a Library project, including its files, earlier saves and snapshots. A bookmark can take you back after sign-in, but isn't a way to share a project outside the workshop.
+Library and Workspace need a signed-in profile even when the workshop allows guests. Anyone signed into this installation can open and edit a Library project, including its files, earlier saves and snapshots. Bookmark an open project to return to it after signing in. Use the address under `/workspace/library/projects/`; old Library addresses no longer open the project. A bookmark does not share a project outside the workshop.
 
 If you see **Project not found**, check that the link points to the installation where the project was saved. Signing in to a different installation won't make that Library available.
 

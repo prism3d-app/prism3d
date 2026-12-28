@@ -43,7 +43,7 @@ test("a copy to a new model uses one reviewed generation even when the same proj
   const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save to Library" });
   await waitFor(() => expect(save.disabled).toBe(false));
   fireEvent.click(save);
-  await waitFor(() => expect(window.location.pathname).toBe("/library/bracket"));
+  await waitFor(() => expect(window.location.pathname).toBe("/workspace/library/projects/bracket"));
   const binding = { project_id: project.id, generation: 3, location_revision: "binding" };
   expect(api.sent("POST", savedRevision)[0]?.body).toEqual({
     import_id: expect.any(String),

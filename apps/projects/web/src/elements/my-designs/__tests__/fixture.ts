@@ -53,7 +53,7 @@ export function transport({
   session = member,
   installed = true,
   ingressPath = "",
-  address = "/workspace",
+  address = "/workspace/designs",
 }: Setup = {}) {
   const api = projectsFixture(
     {

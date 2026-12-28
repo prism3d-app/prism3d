@@ -51,8 +51,8 @@ async function serveSearch(page: Page, first: readonly SearchResult[], next?: re
   });
 }
 
-async function search(page: Page, path = "/library/discover") {
-  await page.goto(path);
+async function search(page: Page) {
+  await page.goto("/workspace/discover");
   await page.getByRole("searchbox", { name: "Search model sites" }).fill("workshop");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   return page.getByRole("region", { name: "Search results" }).getByRole("article");
@@ -60,7 +60,7 @@ async function search(page: Page, path = "/library/discover") {
 
 test("Search in keeps checkboxes compact and community names on one line on desktop and phone", async ({ page }) => {
   await serveSearch(page, []);
-  await page.goto("/library/discover");
+  await page.goto("/workspace/discover");
   await page.getByText("Search in").click();
   const sites = page.getByRole("group", { name: "Communities" });
   const choice = sites.getByRole("checkbox", { name: "MyMiniFactory" });
@@ -84,7 +84,7 @@ test("Discover keeps the original listing when its thumbnail fails and copies th
 }) => {
   await serveSearch(page, [result("Globe", 123, thumbnail), result("Globe stand", 456, missingThumbnail)]);
   const thumbnailFailure = page.waitForResponse(missingThumbnail);
-  await search(page, "/projects/");
+  await search(page);
   const globe = page.getByRole("article", { name: "Globe", exact: true });
   await expect(globe.getByAltText("")).toBeVisible();
   await expect(globe.getByAltText("")).toHaveJSProperty("naturalWidth", 64);
@@ -317,11 +317,14 @@ test("saving a private Discover link sends only the text to My Designs and never
   });
   await serveSearch(page, [result("Globe fixture", 123, "https://www.printables.com/untrusted.png")]);
   const cards = await search(page);
-  await cards.getByRole("link", { name: "Save a link only" }).click();
+  const bookmark = cards.getByRole("link", { name: "Save a link only" });
+  await expect(bookmark).toHaveAttribute("href", "/workspace/designs?new=link");
+  await bookmark.click();
+  await expect(page).toHaveURL("/workspace/designs?new=link");
   await expect(page.getByLabel("Address", { exact: true })).toHaveValue("https://www.printables.com/model/123");
   await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Globe fixture");
   await page.getByRole("button", { name: "Save link", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Globe fixture", level: 1 })).toBeVisible();
-  await expect(page).toHaveURL("/workspace");
+  await expect(page).toHaveURL("/workspace/designs");
   // Any listing, untrusted image or Library write would fail the fixture.
 });

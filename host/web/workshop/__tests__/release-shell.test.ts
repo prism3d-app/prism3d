@@ -51,8 +51,10 @@ async function accessRetry() {
 test.each([
   ["/filament/spools/K7Q2M", "filament-inventory", "Filament"],
   ["/filament/no-such-page", "filament-inventory", "Filament"],
-  ["/library/import", "projects-page", "Library"],
-  ["/projects/workspace/uploads", "projects-page", "Workspace"],
+  ["/workspace", "projects-page", "Library"],
+  ["/workspace/discover", "projects-page", "Library"],
+  ["/workspace/library/import", "projects-page", "Library"],
+  ["/workspace/uploads", "projects-page", "Workspace"],
   ["/production", "production-page", "Production"],
   ["/help/filament/places", "help-page", "Help"],
 ])("one release document opens %s", async (address, tag, label) => {
@@ -83,7 +85,7 @@ test.each([
 test("standalone Projects names itself and marks its page standalone", async () => {
   fakeApi({ [permissions]: { body: member } });
   await inComposition(releaseFixture(["projects", "help", "settings"]), async () => {
-    await open("/library", "projects");
+    await open("/workspace/library", "projects");
     expect((await placed("projects-page")).hasAttribute("standalone")).toBe(true);
     expect(document.title).toBe("Library · Projects");
   });
@@ -92,7 +94,7 @@ test("standalone Projects names itself and marks its page standalone", async () 
 test("an address no installed app owns shows an error beside working navigation", async () => {
   fakeApi({ [permissions]: { body: member } });
   await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
-    await open("/library", "filament");
+    await open("/workspace/library", "filament");
     expect((await screen.findByRole("alert")).dataset["error"]).toBe("publication_unavailable");
     expect(screen.getByRole("link", { name: "Filament" }).getAttribute("aria-current")).toBeNull();
   });
@@ -120,7 +122,7 @@ test("a short local outage pauses the open Filament page and restores the same o
 
 test("a short local outage returns to the same Workspace screen and destination", async () => {
   const api = fakeApi({ [permissions]: { body: member } });
-  await open("/workspace");
+  await open("/workspace/designs");
   const page = await placed("projects-page");
   const designs = await waitFor(() => {
     const node = page.querySelector("projects-my-designs");

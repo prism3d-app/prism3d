@@ -18,7 +18,7 @@ test("a failed settings read can recover without submitting a search", async () 
 test("Discover preserves the return address when sign-in is required", async () => {
   const view = mount({}, null);
   const link = await screen.findByRole("link", { name: "Sign in" });
-  expect(link.getAttribute("href")).toBe("/login?next=%2Flibrary%2Fdiscover");
+  expect(link.getAttribute("href")).toBe("/login?next=%2Fworkspace%2Fdiscover");
   expect(screen.queryByRole("searchbox")).toBeNull();
   expect(view.requests).toEqual([]);
 });
@@ -37,7 +37,7 @@ test.each([settingsPath, searchPath])(
     const view = mount({ [`${path === settingsPath ? "GET" : "POST"} ${path}`]: { status: 401 } });
     if (path === searchPath) await submit("clip");
     expect((await screen.findByRole("alert")).dataset["error"]).toBe("signed_out");
-    expect(view.navigations).toEqual(["/login?next=%2Flibrary%2Fdiscover"]);
+    expect(view.navigations).toEqual(["/login?next=%2Fworkspace%2Fdiscover"]);
   },
 );
 

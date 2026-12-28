@@ -105,7 +105,7 @@ test("sections and links open in the same page, and Back returns to where each o
   await expect(page).toHaveURL("/help/help/workshop");
   await expect(page.getByRole("heading", { level: 1, name: "Find your way around Prism3D" })).toBeVisible();
 
-  for (const path of ["/help", "/settings", "/production", "/workspace", "/library"]) {
+  for (const path of ["/help", "/settings", "/production", "/workspace/designs", "/workspace/library"]) {
     await page.goBack();
     await expect(page).toHaveURL(path);
   }
@@ -285,7 +285,9 @@ test("desktop Help sits between About and Settings and expanding the rail restor
   const settings = sidebar.getByRole("link", { name: "Settings" });
   const collapse = sidebar.getByRole("button", { name: "Collapse sidebar" });
   const expand = sidebar.getByRole("button", { name: "Expand sidebar" });
-  await expect.poll(() => destinations(nav)).toEqual(["/", "/filament", "/library", "/workspace", "/production"]);
+  await expect
+    .poll(() => destinations(nav))
+    .toEqual(["/", "/filament", "/workspace/library", "/workspace/designs", "/production"]);
   const help = sidebar.getByRole("link", { name: "Help", exact: true });
   await expect(help).toHaveAttribute("href", "/help");
   const aboutRow = await bounds(about);
@@ -392,7 +394,7 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(close).toBeFocused();
   await expect
     .poll(() => destinations(nav))
-    .toEqual(["/", "/filament", "/library", "/workspace", "/production", "/settings", "/help"]);
+    .toEqual(["/", "/filament", "/workspace/library", "/workspace/designs", "/production", "/settings", "/help"]);
   // The open menu spells each destination out, not only its icon.
   for (const name of ["Printers", "Filament", "Library", "Workspace", "Production", "Settings", "Help"]) {
     await expect(nav.getByRole("link", { name, exact: true }).getByText(name, { exact: true })).toBeVisible();

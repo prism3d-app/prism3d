@@ -1,9 +1,9 @@
 import { expect } from "@playwright/test";
 import { answerDestinations, libraryApi, test } from "./fixtures";
 
-test("a mobile Workspace bookmark keeps its address and restores Browse Library focus on Back", async ({ page }) => {
+test("a mobile My Designs bookmark keeps its address and restores Browse Library focus on Back", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  const bookmark = "/projects/workspace?from=bookmark";
+  const bookmark = "/workspace/designs?from=bookmark";
   const publication = page.waitForResponse("**/published/owner/projects/elements/projects-page.js");
   await page.goto(bookmark);
   expect((await publication).status()).toBe(200);
@@ -17,7 +17,7 @@ test("a mobile Workspace bookmark keeps its address and restores Browse Library 
   await expect(page.getByRole("link", { name: "My Designs", exact: true })).toHaveAttribute("aria-current", "page");
   const browse = page.getByRole("link", { name: "Browse Library" });
   await browse.click();
-  await expect(page).toHaveURL("/library");
+  await expect(page).toHaveURL("/workspace/library");
   await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
   await page.goBack();
   await expect(page).toHaveURL(bookmark);
@@ -27,16 +27,14 @@ test("a mobile Workspace bookmark keeps its address and restores Browse Library 
 });
 
 test("an expired Library import session offers the precise bookmark as its sign-in return", async ({ page }) => {
-  const bookmark = "/library/import?source=listing";
+  const bookmark = "/workspace/library/import?source=listing";
   await answerDestinations(page);
   let expired = true;
   await page.route(`**${libraryApi}`, (route) => (expired ? route.fulfill({ status: 401 }) : route.fallback()));
   await page.goto(bookmark);
   await expect(page.getByRole("alert")).toHaveAttribute("data-error", "sign_in");
-  await expect(page.getByRole("link", { name: "Sign in", exact: true })).toHaveAttribute(
-    "href",
-    "/login?next=%2Flibrary%2Fimport%3Fsource%3Dlisting",
-  );
+  const signIn = page.getByRole("link", { name: "Sign in", exact: true });
+  await expect(signIn).toHaveAttribute("href", `/login?next=${encodeURIComponent(bookmark)}`);
   await expect(page.getByRole("form", { name: "Import 3MF" })).toHaveCount(0);
   expired = false;
   await page.reload();
@@ -50,9 +48,9 @@ test("Discover without a search provider leaves Library available and links to i
   await page.route("**/api/projects/discover/settings", (route) =>
     route.fulfill({ json: { providers: [], credentials_available: true, communities: [] } }),
   );
-  await page.goto("/library");
+  await page.goto("/workspace/library");
   await page.getByRole("link", { name: "Discover", exact: true }).click();
-  await expect(page).toHaveURL("/library/discover");
+  await expect(page).toHaveURL("/workspace/discover");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
   await expect(
@@ -63,7 +61,7 @@ test("Discover without a search provider leaves Library available and links to i
     "/settings?category=projects",
   );
   await page.getByRole("navigation", { name: "Library" }).getByRole("link", { name: "Projects" }).click();
-  await expect(page).toHaveURL("/library");
+  await expect(page).toHaveURL("/workspace/library");
   await expect(page.getByRole("link", { name: "Projects", exact: true })).toHaveAttribute("aria-current", "page");
   await expect(page.getByRole("link", { name: "Add to Library" })).toBeVisible();
 });

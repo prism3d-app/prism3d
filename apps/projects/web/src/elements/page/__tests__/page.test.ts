@@ -12,20 +12,21 @@ function fakeModule(tag: string) {
   const view = document.createElement("div");
   render(
     html`<h2>${tag}</h2>
-    ${projectLink("/library/a-file", "Open saved project")}
-    ${projectLink("/library", "Back to Library")}`,
+    ${projectLink("/workspace/library/projects/a-file", "Open saved project")}
+    ${projectLink("/workspace/library", "Back to Library")}`,
     view,
   );
   return view;
 }
 
 test.each([
-  ["/library", "projects-library", "Library"],
-  ["/projects/library/import/", "projects-import-project", "Library"],
-  ["/library/part%201", "projects-project-detail", "Library"],
-  ["/projects/", "projects-discover", "Library"],
-  ["/projects/discover", "projects-discover", "Library"],
-  ["/projects/workspace", "projects-my-designs", "Workspace"],
+  ["/workspace?from=direct#saved", "projects-library", "Library"],
+  ["/workspace/library", "projects-library", "Library"],
+  ["/workspace/library/import/", "projects-import-project", "Library"],
+  ["/workspace/library/projects/part%2F1", "projects-project-detail", "Library"],
+  ["/workspace/discover", "projects-discover", "Library"],
+  ["/workspace/designs", "projects-my-designs", "Workspace"],
+  ["/workspace/uploads", "projects-print-uploads", "Workspace"],
   ["/workspace/uploads/abc", "projects-print-uploads", "Workspace"],
 ])("places exactly one own element for %s without loading its data", async (path, tag, destination) => {
   const placements: string[][] = [];
@@ -43,22 +44,23 @@ test.each([
   await screen.findByRole("heading", { name: tag });
   expect(placements).toEqual([["projects", tag]]);
   expect(document.title).toBe(`${destination} · Projects`);
+  expect(window.location.pathname + window.location.search + window.location.hash).toBe(path);
   expect(api.requests).toEqual([]);
 });
 
-test("layout resolves legacy links beneath Supervisor and keeps escape and unrecognized paths inert", async () => {
+test("a canonical Library link stays beneath Supervisor, and unknown Library paths show a missing project", async () => {
   const prefix = "/api/hassio_ingress/fixture";
   const api = projectsFixture(
     {},
-    { path: "/projects/library", ingressPath: prefix, placeElement: async (_, tag) => fakeModule(tag) },
+    { path: "/workspace/library", ingressPath: prefix, placeElement: async (_, tag) => fakeModule(tag) },
   );
   api.mount("projects-page", element);
   const link = await screen.findByRole("link", { name: "Open saved project" });
-  expect(link.getAttribute("href")).toBe(`${prefix}/library/a-file`);
+  expect(link.getAttribute("href")).toBe(`${prefix}/workspace/library/projects/a-file`);
   fireEvent.click(link);
   await screen.findByRole("heading", { name: "projects-project-detail" });
-  expect(window.location.pathname).toBe(`${prefix}/library/a-file`);
-  window.history.replaceState(null, "", `${prefix}/library/deeper/unrecognized`);
+  expect(window.location.pathname).toBe(`${prefix}/workspace/library/projects/a-file`);
+  window.history.replaceState(null, "", `${prefix}/workspace/library/projects/a-file/unrecognized`);
   window.dispatchEvent(new PopStateEvent("popstate"));
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("project_not_found");
   expect(saysMissing()).toBe(true);
@@ -91,20 +93,24 @@ test("a publication failure leaves navigation available without probing its API"
   );
   api.mount("projects-page", element);
   await screen.findByRole("alert");
-  expect(screen.getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/library/discover");
+  expect(screen.getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/workspace/discover");
   expect(api.requests).toEqual([]);
 });
 
 test.each([
-  ["/filament/spools", false, "projects-workspace"],
-  ["/", false, "projects-workspace"],
+  ["/filament/spools", false, "projects-my-designs"],
+  ["/workspace/cad", false, "projects-my-designs"],
+  ["/workspace/slicer", false, "projects-my-designs"],
+  ["/workspace/designs/unrecognized", false, "projects-my-designs"],
+  ["/workspace/uploads/abc/unrecognized", false, "projects-my-designs"],
+  ["/", false, "projects-my-designs"],
   ["/", true, "projects-library"],
 ])("a move to %s with standalone %s shows %s", async (path, standalone, shown) => {
   const placed: string[] = [];
   const api = projectsFixture(
     {},
     {
-      path: "/workspace",
+      path: "/workspace/designs",
       placeElement: async (_, tag) => {
         placed.push(tag);
         return fakeModule(tag);
@@ -129,7 +135,7 @@ test("a detached page resumes its screen at the same address and follows an addr
   const api = projectsFixture(
     {},
     {
-      path: "/library",
+      path: "/workspace/library",
       placeElement: async (_, tag) => {
         placements.push(tag);
         return fakeModule(tag);
@@ -144,7 +150,7 @@ test("a detached page resumes its screen at the same address and follows an addr
   expect(heading.isConnected).toBe(true);
   expect(placements).toEqual(["projects-library"]);
   page.remove();
-  window.history.replaceState(null, "", "/workspace");
+  window.history.replaceState(null, "", "/workspace/designs");
   parent?.append(page);
   await screen.findByRole("heading", { name: "projects-my-designs" });
   expect(placements).toEqual(["projects-library", "projects-my-designs"]);

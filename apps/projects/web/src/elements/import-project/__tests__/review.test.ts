@@ -135,7 +135,7 @@ test("a folder and a partial download are refused in place", async () => {
   expect((await screen.findByRole("alert")).getAttribute("data-error")).toBe("folder");
   choose("Choose files", file("clip.3mf.part"));
   await waitFor(() => expect(screen.getByRole("alert").getAttribute("data-error")).toBe("unfinished"));
-  expect(window.location.pathname).toBe("/library/import");
+  expect(window.location.pathname).toBe("/workspace/library/import");
   expect(api.sent("POST", grouped)).toEqual([]);
 });
 
@@ -150,7 +150,7 @@ test("an unavailable location permits review but does not authorize another dest
 });
 
 test("an expired import offers the exact local return, but never local sign-in beneath Supervisor", async () => {
-  const path = "/library/import?source=listing#download";
+  const path = "/workspace/library/import?source=listing#download";
   const local = projectsFixture({ [`GET ${library}`]: { status: 401 } }, { path });
   const shown = local.mount("projects-import-project", element);
   const link = await screen.findByRole("link", { name: "Sign in" });

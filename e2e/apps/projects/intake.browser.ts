@@ -26,11 +26,11 @@ async function reviewCredit(page: Page, file: string, credit: Record<string, str
 
 async function openIntake(page: Page) {
   await answerDestinations(page);
-  await page.goto("/library");
+  await page.goto("/workspace/library");
   const add = page.getByRole("link", { name: "Add to Library", exact: true });
-  await expect(add).toHaveAttribute("href", "/library/import");
+  await expect(add).toHaveAttribute("href", "/workspace/library/import");
   await add.click();
-  await expect(page).toHaveURL("/library/import");
+  await expect(page).toHaveURL("/workspace/library/import");
   await expect(page.getByRole("heading", { name: "Add to Library", exact: true })).toBeVisible();
   return page.getByLabel("Choose files", { exact: true });
 }

@@ -84,5 +84,5 @@ export function elsewhere(address: string | undefined, here: Location): string |
   } catch {
     return null;
   }
-  return origin === here.origin ? null : `${origin}${here.pathname}${here.search}`;
+  return origin === here.origin ? null : `${origin}${here.pathname}${here.search}${here.hash}`;
 }
