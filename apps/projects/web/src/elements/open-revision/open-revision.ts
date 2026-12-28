@@ -62,16 +62,22 @@ export class ProjectsOpenRevision extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues<this>) {
-    const previous = changed.get("selection");
-    const selectionChanged =
-      changed.has("selection") && previous !== this.selection && (!previous || !sameRevision(previous, this.selection));
     if (!this.isConnected) return;
-    if (this.#needsRead || selectionChanged || changed.has("runtime") || changed.has("choice")) {
-      this.#chosen = false;
-      const { runtime, selection, choice } = this;
-      this.#revision.use(runtime, runtime && selection && choice ? exactRevision(selection, choice) : undefined);
-      this.#needsRead = false;
-    }
+    if (this.#needsRead || this.#selectionChanged(changed) || changed.has("runtime") || changed.has("choice"))
+      this.#read();
+  }
+
+  #selectionChanged(changed: PropertyValues<this>) {
+    if (!changed.has("selection")) return false;
+    const previous = changed.get("selection");
+    return previous !== this.selection && (!previous || !sameRevision(previous, this.selection));
+  }
+
+  #read() {
+    const { runtime, selection, choice } = this;
+    this.#chosen = false;
+    this.#revision.use(runtime, runtime && selection && choice ? exactRevision(selection, choice) : undefined);
+    this.#needsRead = false;
   }
 
   protected override updated() {

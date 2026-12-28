@@ -27,13 +27,19 @@ export async function openDesign(
   if (typeof given === "string") return tell({ ...status, reason: given });
   const { file, ...origin } = given;
   const name = status.isDraft ? status.name : nameOf(status.name);
-  const design = new OpenDesign(name, file, origin);
+  const result = await holdOpened(runtime, new OpenDesign(name, file, origin), allowed);
+  if (result !== true) tell(result && allowed() ? { ...status, reason: result } : undefined);
+}
+
+async function holdOpened(runtime: BrowserRuntime, design: OpenDesign, allowed: () => boolean) {
   const reason = await design.opened;
   // Another visit can have opened one in the meantime.
-  if (!reason && allowed() && !runtime.openWork.find((session) => session instanceof OpenDesign))
-    return runtime.openWork.hold(design);
+  if (!reason && allowed() && !runtime.openWork.find((session) => session instanceof OpenDesign)) {
+    runtime.openWork.hold(design);
+    return true;
+  }
   design.close();
-  tell(reason && allowed() ? { ...status, reason } : undefined);
+  return reason;
 }
 
 export const fromDevice = (runtime: BrowserRuntime, file: File, profile: string | undefined): Opening => ({

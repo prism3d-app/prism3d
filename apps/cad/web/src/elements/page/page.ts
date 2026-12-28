@@ -12,6 +12,7 @@ import { settled } from "../../open/settled";
 import { Confirm, closing, discarding, resuming } from "./confirm";
 import { type Changes, changesTo, interrupted } from "./resume";
 import { SaveDialog } from "./save-dialog";
+import { cadScreen } from "./screen";
 import { tooNarrow } from "./too-narrow";
 import "./page.css";
 
@@ -187,15 +188,9 @@ export class CadPage extends LitElement {
     this.#loading = loading;
     this.#design = this.#work.find(isDesign);
     this.#nameWindow();
-    let screen: HTMLElement | undefined;
-    try {
-      screen = await this.#runtime.place("cad", this.#design ? "cad-editor" : "cad-start");
-    } catch (error) {
-      console.error(error);
-    }
+    const screen = await cadScreen(this.#runtime, this.#design);
     if (this.#loading !== loading) return;
     this.#loading = screen ? undefined : "failed";
-    if (screen) Object.assign(screen, this.#given());
     const hadFocus = this.contains(this.ownerDocument.activeElement);
     this.#screen = screen;
     this.#openHandoff();
@@ -203,16 +198,13 @@ export class CadPage extends LitElement {
     await this.updateComplete;
     if (hadFocus) await this.#focusHeading();
     this.#resumeSaving();
+    await this.#offerInterrupted(screen);
+  };
+
+  async #offerInterrupted(screen: HTMLElement | undefined) {
     if (!screen || this.#design || this.#handoff.selection !== undefined) return;
     const changes = await interrupted(this.#runtime);
     if (changes && this.#screen === screen) this.#offer(changes);
-  };
-
-  /** What the screen needs. */
-  #given() {
-    const runtime = this.#runtime;
-    if (!this.#design) return { runtime };
-    return { runtime, design: this.#design, canSave: Boolean(runtime.session && runtime.apiBase("projects")) };
   }
 
   /** What had the focus is gone, so a screen reader would otherwise start again from the top of the document. */

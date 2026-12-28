@@ -222,6 +222,10 @@ export class SlicerPage extends LitElement {
     if (this.#handoff.waiting) {
       return model ? this.#handoff.occupied("a file", this.#back) : this.#handoff.render(this.#openHandoff);
     }
+    return this.#workspace(model);
+  }
+
+  #workspace(model: OpenModel | undefined) {
     return html`
       <input hidden type="file" aria-label="Device file" accept=${[...MODEL_EXTENSIONS, ...TOOLPATH_EXTENSIONS].map((extension) => `.${extension}`).join(",")} @change=${this.#chosen}>
       <header class="slicer-page-bar">

@@ -3,15 +3,19 @@ import { appHref } from "./app-path";
 import {
   type LibraryEditor,
   libraryEditorChoices,
+  type RevisionSelection,
   revisionSelection,
   type SavedRevision,
   sameRevision,
 } from "./library";
-import type { BrowserRuntime } from "./runtime";
+import type { BrowserRuntime, Session } from "./runtime";
+
+type Attempt = { runtime: BrowserRuntime; session: Session };
+type OpenRevision = (saved: SavedRevision) => void;
 
 /** Places the Library-owned exact revision reader without giving it the editor's session or worker. */
 export class RevisionHandoff {
-  #attempt: symbol | undefined;
+  #attempt: Attempt | undefined;
   #element: HTMLElement | undefined;
   #failed = false;
   #finished = false;
@@ -41,36 +45,42 @@ export class RevisionHandoff {
     this.#failed = false;
   }
 
-  async start(
-    runtime: BrowserRuntime,
-    open: (saved: SavedRevision) => void,
-    current?: { saved: SavedRevision | undefined },
-  ) {
+  async start(runtime: BrowserRuntime, open: OpenRevision, current?: { saved: SavedRevision | undefined }) {
     const selection = this.selection;
     const session = runtime.session;
-    if (!selection || !session || !this.waiting || this.#attempt) return;
+    if (!selection || !session || this.#finished || this.#attempt) return;
     if (current) {
       if (sameRevision(selection, current.saved)) this.finish();
       return;
     }
-    const attempt = Symbol("revision lookup");
+    const attempt = { runtime, session };
     this.#attempt = attempt;
-    const active = () => this.#attempt === attempt && this.host.isConnected && runtime.session === session;
+    await this.#place(attempt, selection, open);
+  }
+
+  #active(attempt: Attempt) {
+    return this.#attempt === attempt && this.host.isConnected && attempt.runtime.session === attempt.session;
+  }
+
+  async #place(attempt: Attempt, selection: RevisionSelection, open: OpenRevision) {
+    const { runtime } = attempt;
     try {
       const element = await runtime.place("projects", "projects-open-revision");
-      if (!active()) return;
-      element.addEventListener("projects-file-chosen", (event) => {
-        if (!active() || event.target !== element || !(event instanceof CustomEvent)) return;
-        const saved: SavedRevision | undefined = event.detail;
-        if (!sameRevision(selection, saved) || !saved) return;
-        this.finish();
-        open(saved);
-      });
+      if (!this.#active(attempt)) return;
+      element.addEventListener("projects-file-chosen", (event) => this.#chosen(attempt, selection, event, open));
       this.#element = Object.assign(element, { runtime, selection, choice: libraryEditorChoices[this.editor] });
     } catch {
-      if (active()) this.#failed = true;
+      if (this.#active(attempt)) this.#failed = true;
     }
-    if (active()) this.host.requestUpdate();
+    if (this.#active(attempt)) this.host.requestUpdate();
+  }
+
+  #chosen(attempt: Attempt, selection: RevisionSelection, event: Event, open: OpenRevision) {
+    if (!this.#active(attempt) || event.target !== this.#element || !(event instanceof CustomEvent)) return;
+    const saved: SavedRevision | undefined = event.detail;
+    if (!saved || !sameRevision(selection, saved)) return;
+    this.finish();
+    open(saved);
   }
 
   backLink() {
