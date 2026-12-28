@@ -204,7 +204,7 @@ async fn check_cancellation(api: &Router) {
         api,
         plan(job, source.clone()),
         Encoding::ThreeMf,
-        &[(FIRST, &box_3mf(160, Prepared3mf::GeometryOnly))],
+        &[(FIRST, &box_3mf(160, Prepared3mf::GeometryOnly).unwrap())],
     )
     .await;
     // Observe the real executable, not the queued state or the launcher.
@@ -261,8 +261,8 @@ async fn check_prepared_3mf(api: &Router) {
         selected,
         Encoding::ThreeMf,
         &[
-            (FIRST, &box_3mf(3, Prepared3mf::VendorSettings)),
-            (SECOND, &box_3mf(3, Prepared3mf::GeometryOnly)),
+            (FIRST, &box_3mf(3, Prepared3mf::VendorSettings).unwrap()),
+            (SECOND, &box_3mf(3, Prepared3mf::GeometryOnly).unwrap()),
         ],
     )
     .await;

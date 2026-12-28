@@ -65,7 +65,7 @@ async fn upstream_u1_slices_only_checked_prepared_3mf() {
     let engine = engine().await;
     let input = tempfile::tempdir().unwrap();
     let bad = input.path().join("vendor-settings");
-    tokio::fs::write(&bad, box_3mf(3, Prepared3mf::VendorSettings))
+    tokio::fs::write(&bad, box_3mf(3, Prepared3mf::VendorSettings).unwrap())
         .await
         .unwrap();
     assert!(matches!(
@@ -75,7 +75,7 @@ async fn upstream_u1_slices_only_checked_prepared_3mf() {
     assert_empty();
 
     let original = input.path().join("plate-lease");
-    let bytes = box_3mf(3, Prepared3mf::GeometryOnly);
+    let bytes = box_3mf(3, Prepared3mf::GeometryOnly).unwrap();
     tokio::fs::write(&original, &bytes).await.unwrap();
     let output = invoke(&engine, original.clone(), Encoding::ThreeMf)
         .await

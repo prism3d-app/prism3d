@@ -105,11 +105,10 @@ pub enum Prepared3mf {
 
 /// A prepared 3MF cuboid with the same size and placement as [`box_stl`].
 ///
-/// # Panics
-/// Panics if constructing the small in-memory package fails.
-#[must_use]
-pub fn box_3mf(height_mm: u8, kind: Prepared3mf) -> Vec<u8> {
-    use std::{fmt::Write as _, io::Write as _};
+/// # Errors
+/// Returns the ZIP writer's error if the in-memory package cannot be built.
+pub fn box_3mf(height_mm: u8, kind: Prepared3mf) -> zip::result::ZipResult<Vec<u8>> {
+    use std::io::Write as _;
     use zip::{ZipWriter, write::SimpleFileOptions};
 
     let mut model = String::from(
@@ -117,7 +116,7 @@ pub fn box_3mf(height_mm: u8, kind: Prepared3mf) -> Vec<u8> {
     );
     for z in [0, height_mm] {
         for (x, y) in [(0, 0), (10, 0), (10, 8), (0, 8)] {
-            write!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#).unwrap();
+            model.push_str(&format!(r#"<vertex x="{x}" y="{y}" z="{z}"/>"#));
         }
     }
     model.push_str("</vertices><triangles>");
@@ -129,11 +128,9 @@ pub fn box_3mf(height_mm: u8, kind: Prepared3mf) -> Vec<u8> {
         [2, 3, 7, 6],
         [3, 0, 4, 7],
     ] {
-        write!(
-            model,
+        model.push_str(&format!(
             r#"<triangle v1="{a}" v2="{b}" v3="{c}"/><triangle v1="{a}" v2="{c}" v3="{d}"/>"#
-        )
-        .unwrap();
+        ));
     }
     model.push_str(
         r#"</triangles></mesh></object></resources><build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 33 27 0"/></build></model>"#,
@@ -144,21 +141,19 @@ pub fn box_3mf(height_mm: u8, kind: Prepared3mf) -> Vec<u8> {
         ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="start" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>"#.as_slice()),
         ("3D/3dmodel.model", model.as_bytes()),
     ] {
-        zip.start_file(name, SimpleFileOptions::default()).unwrap();
-        zip.write_all(bytes).unwrap();
+        zip.start_file(name, SimpleFileOptions::default())?;
+        zip.write_all(bytes)?;
     }
     if kind == Prepared3mf::VendorSettings {
         zip.start_file(
             "Metadata/project_settings.config",
             SimpleFileOptions::default(),
-        )
-        .unwrap();
+        )?;
         zip.write_all(
             br#"{"printer_model":"Not selected","machine_start_gcode":"; fixture-note"}"#,
-        )
-        .unwrap();
+        )?;
     }
-    zip.finish().unwrap().into_inner()
+    Ok(zip.finish()?.into_inner())
 }
 
 #[cfg(test)]
