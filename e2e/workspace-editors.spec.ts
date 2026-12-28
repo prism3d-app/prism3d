@@ -2,13 +2,13 @@ import { expect, test } from "@playwright/test";
 import { workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
-test("a desktop-only link to the installed CAD editor is not offered on the phone", async ({ page }) => {
+test("desktop Workspace editor links disappear from the phone menu", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 720 });
   await signIn(page);
   const nav = page.getByRole("navigation", { name: "Main" });
   const workspace = workspaceButton(nav);
-  const cad = nav.getByRole("link", { name: "CAD", exact: true, includeHidden: true });
-  const slicer = nav.getByRole("link", { name: "Slicer", exact: true, includeHidden: true });
+  const cad = nav.getByRole("link", { name: "CAD", exact: true });
+  const slicer = nav.getByRole("link", { name: "Slicer", exact: true });
   await workspace.hover();
   await expect(cad).toBeVisible();
   await expect(cad).toHaveAttribute("href", "/workspace/cad");
