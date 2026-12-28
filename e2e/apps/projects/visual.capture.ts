@@ -1,11 +1,29 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { expect } from "@playwright/test";
 import type { Design } from "../../../apps/projects/web/src/designs/model";
 import type { FileRevision, ProjectHistory } from "../../../apps/projects/web/src/project-files/file-api";
 import type { Project } from "../../../apps/projects/web/src/screen/library";
+import { readPublishedApp } from "../../../shared/web/src/manifest";
+import { required } from "../../required";
 import { capture, fixedWorkshop } from "../../visual";
 import { answerDestinations, answerRead, designsApi, importHeaders, libraryApi, test } from "./fixtures";
 
 fixedWorkshop();
+
+// The same capture runs against the base and the candidate. Use the routes of the build being served.
+const host = required(process.env["PRISM3D_VISUAL_HOST"], "isolated host directory");
+const manifest = resolve(host, "../apps/projects/web/dist/manifest.json");
+const publication = readPublishedApp(JSON.parse(readFileSync(manifest, "utf8")));
+function destination(label: string) {
+  const item = publication.sidebar.find((entry) => entry.label === label);
+  return required(item, `${label} destination`).path;
+}
+const libraryPage = destination("Library");
+const projectRoute = required(
+  publication.routes.find(({ path }) => path.startsWith(`${libraryPage}/`) && path.endsWith("/{id}")),
+  "Library project route",
+).path;
 
 const root = "apps/projects/web/src";
 const shared = "shared/web/document.css";
@@ -39,7 +57,7 @@ const hook: Project = {
 
 test("capture the Library with two saved projects", async ({ page }, info) => {
   await answerRead(page, libraryApi, { storage_configured: true, projects: [bracket, hook] });
-  await page.goto("/workspace/library");
+  await page.goto(libraryPage);
   const row = page.getByRole("listitem").filter({ has: page.getByRole("link", { name: bracket.title }) });
   await expect(row).toBeVisible();
   const sources = [
@@ -112,7 +130,7 @@ test("capture a project with its files, snapshots and working directory", async 
     ready: true,
     published: true,
   });
-  await page.goto(`/workspace/library/projects/${bracket.id}`);
+  await page.goto(projectRoute.replace("{id}", encodeURIComponent(bracket.id)));
   const files = page.getByRole("navigation", { name: "File browser" });
   const directory = page.getByRole("region", { name: "Working directory" });
   await page.getByRole("button", { name: "Snapshots" }).click();
@@ -151,7 +169,7 @@ test("capture the ways to add files to the Library", async ({ page }, info) => {
     }),
   );
   await answerDestinations(page);
-  await page.goto("/workspace/library/import");
+  await page.goto(`${libraryPage}/import`);
   const choose = page.getByRole("button", { name: "Choose files" });
   await expect(choose).toBeVisible();
   const element = `${root}/elements/import-project`;
@@ -198,7 +216,7 @@ test("capture My Designs with active and completed work", async ({ page }, info)
     { ...design, id: "knob", status: "completed", details: { ...design.details, title: "Vise knob", stage: "ready" } },
   ];
   await answerRead(page, designsApi, { scope: "maker-scope", revision: "queue", items });
-  await page.goto("/workspace/designs");
+  await page.goto(destination("Workspace"));
   const card = page.getByRole("article", { name: design.details.title });
   await expect(card).toBeVisible();
   const sources = [
