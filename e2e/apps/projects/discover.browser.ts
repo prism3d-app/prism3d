@@ -50,8 +50,8 @@ async function serveSearch(page: Page, first: readonly SearchResult[], next?: re
   });
 }
 
-async function search(page: Page) {
-  await page.goto("/workspace/discover");
+async function search(page: Page, address = "/workspace/discover") {
+  await page.goto(address);
   await page.getByRole("searchbox", { name: "Search model sites" }).fill("workshop");
   await page.getByRole("button", { name: "Search", exact: true }).click();
   return page.getByRole("region", { name: "Search results" }).getByRole("article");
@@ -330,3 +330,49 @@ test("a Discover result starts a shared Library project without visiting or fetc
   await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", url);
   // Any request to the listing, an untrusted image, or an upload fails the fixture.
 });
+
+for (const surface of ["result card", "Model details"]) {
+  test(`cancelling Save a link only from ${surface} restores Discover and focus`, async ({ page }) => {
+    const address = "/workspace/discover?from=bookmark";
+    const other = result("Globe stand", 456);
+    const model = result("Globe fixture", 123);
+    await serveSearch(page, [other, model]);
+    await answerDestinations(page);
+    let searches = 0;
+    page.on("request", (request) => {
+      if (new URL(request.url()).pathname === "/api/projects/discover/search") searches++;
+    });
+
+    const cards = await search(page, address);
+    const card = cards.and(page.getByRole("article", { name: model.title, exact: true }));
+    const details = page.getByRole("dialog", { name: "Model details", exact: true });
+    if (surface === "Model details") await card.getByRole("button", { name: model.title, exact: true }).click();
+    const bookmark = (surface === "Model details" ? details : card).getByRole("link", {
+      name: "Save a link only",
+      exact: true,
+    });
+
+    const form = page.getByRole("form", { name: "Save a link", exact: true });
+    const title = form.getByLabel("Project title", { exact: true });
+    await bookmark.click();
+    await expect(form.getByLabel("Web address", { exact: true })).toHaveValue(model.url);
+    await expect(title).toHaveValue(model.title);
+    await title.fill("Discarded draft title");
+    await form.getByRole("button", { name: "Cancel", exact: true }).click();
+
+    await expect(page).toHaveURL(address);
+    await expect(form).toHaveCount(0);
+    await expect(page.getByRole("searchbox", { name: "Search model sites" })).toHaveValue("workshop");
+    await expect(cards.getByRole("heading")).toHaveText([other.title, model.title]);
+    if (surface === "Model details")
+      await expect(details.getByRole("heading", { name: model.title, exact: true })).toBeVisible();
+    else await expect(details).toBeHidden();
+    await expect(bookmark).toBeFocused();
+
+    // Opening the form again should start from the listing, not the cancelled edit.
+    await bookmark.click();
+    await expect(title).toHaveValue(model.title);
+    expect(searches, "returning to Discover does not repeat the search").toBe(1);
+    // The shared fixture rejects any listing request or Library write.
+  });
+}

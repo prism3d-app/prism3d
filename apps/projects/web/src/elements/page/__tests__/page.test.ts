@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { html, render } from "lit";
 import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
-import { DISCOVER, navigateProjects, projectLink } from "../../../screen/navigation";
+import { DISCOVER, navigateProjects, projectLink, referenceAddress } from "../../../screen/navigation";
 import { element } from "../page";
 
 afterEach(cleanupProjectsFixture);
@@ -127,6 +127,42 @@ test("late placement for an old visit cannot overwrite the current owner screen"
   library.resolve(fakeModule("projects-library"));
   await waitFor(() => expect(screen.getByRole("heading", { name: "projects-discover" })).toBeDefined());
   expect(screen.queryByRole("heading", { name: "projects-library" })).toBeNull();
+});
+
+test("cancelling a Discover reference reattaches its original visit at the same address", async () => {
+  const address = `${DISCOVER}?from=bookmark`;
+  const bookmark = { title: "Rail clip", url: "https://models.example/clip" };
+  const trigger = `discover-card:${bookmark.url}`;
+  const screenElement = document.createElement("projects-discover");
+  const parked: { trigger: string; top: number }[] = [];
+  Object.assign(screenElement, {
+    parkForReference(point: { trigger: string; top: number }) {
+      parked.push(point);
+      return () => true;
+    },
+  });
+  render(
+    html`<h2>Discover fixture</h2>
+      ${projectLink(referenceAddress, "Save a link only", { importContext: { bookmark }, returnKey: trigger })}`,
+    screenElement,
+  );
+  const api = projectsFixture(
+    {},
+    {
+      path: address,
+      placeElement: async (_, tag) => (tag === "projects-discover" ? screenElement : fakeModule(tag)),
+    },
+  );
+  api.mount("projects-page", element);
+  fireEvent.click(await screen.findByRole("link", { name: "Save a link only" }));
+  const heading = await screen.findByRole("heading", { name: "projects-import-project" });
+  expect(heading.parentElement).toMatchObject({ referenceReturn: address, context: { bookmark } });
+  expect(screenElement.isConnected).toBe(false);
+  expect(parked).toEqual([{ trigger, top: 0 }]);
+  navigateProjects(address, true);
+  await screen.findByRole("heading", { name: "Discover fixture" });
+  expect(screenElement.isConnected).toBe(true);
+  expect(window.location.pathname + window.location.search).toBe(address);
 });
 
 test("a publication failure identifies the Library without probing its API", async () => {

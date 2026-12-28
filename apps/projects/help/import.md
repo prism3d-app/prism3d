@@ -41,6 +41,8 @@ Discover opens from **Workspace** in the sidebar, or from **Menu → Workspace**
 
 Already have one 3MF and its listing address? Use **Discover → Import 3MF**, select the file, enter the **Original listing URL**, check **Save to** and choose **Save project**. To save a result in the shared Library without importing a file, choose **Save a link only** and review the title, link and storage location.
 
+If you choose **Cancel** on that link form, Discover returns to the same results and puts focus back on the action you opened. It doesn't send another search. Cancelling a file import also returns to the selected result.
+
 ## If the save doesn't finish
 
 If confirmation is lost, use **Check receipt** when offered. This checks whether the save went through without uploading again. Use **Retry import** for the same file selection or **Retry save** for the same idea or link, rather than starting over. If you left the page, [look in Library](help:projects.find-project) first.
