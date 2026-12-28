@@ -45,6 +45,8 @@ common_tables! {
     "machines_usage_stream",
     "overlay_tokens",
     "plate_references",
+    "power_alert_outbox",
+    "power_alert_policy",
     "print_recording_policy",
     "printer_change_outbox",
     "printer_history_bindings",

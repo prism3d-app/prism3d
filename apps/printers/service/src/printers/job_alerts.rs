@@ -4,7 +4,7 @@
 mod store;
 #[cfg(test)]
 mod tests;
-mod worker;
+pub(crate) mod worker;
 
 use std::sync::Arc;
 
@@ -29,18 +29,39 @@ const PRINTER: &str = "{printer}";
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Selection {
-    id: Uuid,
-    revision: Uuid,
+pub(crate) struct Selection {
+    pub(crate) id: Uuid,
+    pub(crate) revision: Uuid,
 }
 
 impl Selection {
-    fn destination(&self) -> Destination {
+    pub(crate) fn destination(&self) -> Destination {
         Destination {
             id: self.id.into(),
             revision: self.revision.into(),
         }
     }
+}
+
+pub(crate) fn valid_destinations(destinations: &[Selection]) -> bool {
+    let mut ids = std::collections::HashSet::new();
+    destinations.len() <= MAX_DESTINATIONS
+        && destinations.iter().all(|target| ids.insert(target.id))
+}
+
+pub(crate) fn valid_template(template: &str, additional: Option<&str>) -> bool {
+    if template.len() > TEMPLATE_BYTES
+        || template.trim().is_empty()
+        || template.chars().any(char::is_control)
+    {
+        return false;
+    }
+    let text = template.replacen(PRINTER, "", 1);
+    let text = match additional {
+        Some(marker) => text.replacen(marker, "", 1),
+        None => text,
+    };
+    !text.contains(['{', '}'])
 }
 
 #[derive(Deserialize, Serialize, sqlx::FromRow)]
@@ -56,22 +77,15 @@ struct Policy {
 
 impl Policy {
     fn valid(&self) -> bool {
-        let mut ids = std::collections::HashSet::new();
-        self.destinations.len() <= MAX_DESTINATIONS
-            && self.destinations.iter().all(|target| ids.insert(target.id))
+        valid_destinations(&self.destinations)
             && [&self.started, &self.failed, &self.finished]
                 .into_iter()
                 .flatten()
-                .all(|template| {
-                    template.len() <= TEMPLATE_BYTES
-                        && !template.trim().is_empty()
-                        && !template.chars().any(char::is_control)
-                        && !template.replacen(PRINTER, "", 1).contains(['{', '}'])
-                })
+                .all(|template| valid_template(template, None))
     }
 }
 
-fn render(template: &str, printer: &str) -> String {
+pub(crate) fn render(template: &str, printer: &str) -> String {
     let label: String = printer
         .chars()
         .take(LABEL_CHARS)
@@ -85,13 +99,13 @@ fn render(template: &str, printer: &str) -> String {
     template.replace(PRINTER, label)
 }
 
-struct Sender {
-    host: Box<dyn Notifications>,
-    grant: Grant,
+pub(crate) struct Sender {
+    pub(crate) host: Box<dyn Notifications>,
+    pub(crate) grant: Grant,
 }
 
 pub(crate) struct Alerts {
-    sender: Arc<Sender>,
+    pub(crate) sender: Arc<Sender>,
     task: tokio::task::JoinHandle<()>,
 }
 

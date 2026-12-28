@@ -55,13 +55,13 @@ class Schema(unittest.TestCase):
             with self.subTest(actual=actual):
                 self.assertEqual(check_history("production", actual), [Problem(Rule.HISTORY, "production")])
 
-    def test_machines_requires_terminal_jobs_after_power_labels(self) -> None:
+    def test_machines_requires_power_alerts_after_terminal_jobs(self) -> None:
         checksum = "a" * 96
-        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 9))
-        labels = old + f"9|t|{checksum}\n"
-        for history in (old, labels, labels + f"10|f|{checksum}\n", old + f"10|t|{checksum}\n"):
+        old = "".join(f"{version}|t|{checksum}\n" for version in range(1, 10))
+        jobs = old + f"10|t|{checksum}\n"
+        for history in (old, jobs, jobs + f"11|f|{checksum}\n", old + f"11|t|{checksum}\n"):
             self.assertEqual(check_history("machines", history), [Problem(Rule.HISTORY, "machines")])
-        self.assertEqual(check_history("machines", labels + f"10|t|{checksum}\n"), [])
+        self.assertEqual(check_history("machines", jobs + f"11|t|{checksum}\n"), [])
 
     def test_machines_requires_the_history_power_and_job_alert_tables(self) -> None:
         for table in (
@@ -69,6 +69,8 @@ class Schema(unittest.TestCase):
             "printer_power_assignments",
             "job_alert_policy",
             "job_alert_outbox",
+            "power_alert_policy",
+            "power_alert_outbox",
             "machine_job_changes",
             "machine_job_streams",
         ):

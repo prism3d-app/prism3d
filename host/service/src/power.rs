@@ -7,6 +7,7 @@ mod publication;
 
 use std::{
     collections::{HashMap, HashSet},
+    pin::Pin,
     sync::Arc,
     time::Duration,
 };
@@ -15,7 +16,7 @@ use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::devices_v1::{
         Authority, BindingOwner, Capability, DeviceError, DeviceGrant, Devices, Endpoint,
-        Operation, Provider, Sample, bind_device_host, bind_devices,
+        MeterSource, Operation, Provider, Sample, bind_device_host, bind_devices,
     },
     observations::measurements_v1::{
         MeasurementWriter, ProducerAccess, ResourceOwner, WriteOutcome, bind_producer,
@@ -119,7 +120,10 @@ pub struct PowerRefresh {
     selected: HashMap<Endpoint, Destination>,
     dryers: Option<Box<Dryers>>,
     outages_lost: bool,
+    meters: Option<MeterSink>,
 }
+
+type MeterSink = Box<dyn Fn(Vec<Sample>) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
 
 impl PowerRefresh {
     /// Consume the adapter once. Shared handles may discover and control,
@@ -132,6 +136,7 @@ impl PowerRefresh {
             selected: HashMap::new(),
             dryers: None,
             outages_lost: false,
+            meters: None,
         };
         (refresh, host)
     }
@@ -154,6 +159,7 @@ impl PowerRefresh {
             selected: HashMap::new(),
             dryers: None,
             outages_lost: false,
+            meters: None,
         }
     }
 
@@ -161,6 +167,23 @@ impl PowerRefresh {
     #[must_use]
     pub fn machines(&self, bindings: Arc<dyn BindingOwner>) -> (DeviceGrant, Devices) {
         self.devices(ResourceOwner::Machines, bindings)
+    }
+
+    /// Register one owner-local consumer of watts from this poll, even with
+    /// graph capture off. The callback may persist intent, not deliver it.
+    pub fn observe_meters<F: Future<Output = ()> + Send + 'static>(
+        &mut self,
+        observe: impl Fn(Vec<Sample>) -> F + Send + Sync + 'static,
+    ) {
+        self.meters = Some(Box::new(move |samples| Box::pin(observe(samples))));
+    }
+
+    #[must_use]
+    pub fn meter_source(&self) -> MeterSource {
+        match &self.source {
+            Source::HomeAssistant(host) => host.meter_source(),
+            Source::Independent(provider, _) => MeterSource::new(provider.clone()),
+        }
     }
 
     /// Bind place monitoring to the same provider, live slots and authority

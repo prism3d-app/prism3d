@@ -115,6 +115,37 @@ export function card(
   </section>`;
 }
 
+interface RecordingCard {
+  readonly id: string;
+  readonly href: string;
+  readonly current: Policy | null | undefined;
+  readonly pending: boolean;
+  readonly failed: boolean;
+  readonly feedback: Content;
+  readonly change: (threshold: Policy["threshold"]) => void;
+}
+
+export function recordingCard({ id, href, current, pending, failed, feedback, change }: RecordingCard) {
+  return card(
+    "print-history",
+    "Workshop",
+    id,
+    html`
+    <p class="printer-settings-controls printers-settings-controls"><a class="link-chip"
+      href=${href}>Timelapse capture settings</a></p>
+    ${feedback}
+    ${
+      current
+        ? policyControls(id, current, failed || pending, (value) => {
+            if (!failed && !pending) change(value as Policy["threshold"]);
+          })
+        : !failed
+          ? html`<p role="status">Loading the recording threshold…</p>`
+          : nothing
+    }`,
+  );
+}
+
 export function cameraControls(
   current: CameraPreferences,
   id: string,

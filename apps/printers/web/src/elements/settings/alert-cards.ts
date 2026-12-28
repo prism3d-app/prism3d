@@ -141,15 +141,22 @@ function availability(row: Recipient) {
   return row.enabled ? "Enabled" : "Disabled";
 }
 
-function choice(editor: Editor, row: Recipient, name: string) {
-  const { draft, edit, busy, id } = editor;
+interface DestinationEditor {
+  readonly id: string;
+  readonly draft: Pick<JobAlerts, "destinations">;
+  readonly busy: boolean;
+  readonly choose: (destinations: readonly Selection[]) => void;
+}
+
+function choice(editor: DestinationEditor, row: Recipient, name: string) {
+  const { draft, choose, busy, id } = editor;
   const { selected, blocked } = choiceState(draft, row);
   const hint = `${id}-${row.id}`;
   function toggle() {
     const destinations = selected
       ? draft.destinations.filter((item) => !exact(item, row))
       : [...draft.destinations, { id: row.id, revision: row.revision }];
-    edit({ ...draft, destinations });
+    choose(destinations);
   }
   return html`<label class="checkbox printers-settings-alert-row">
     <input type="checkbox" aria-label=${name} aria-describedby=${hint}
@@ -160,7 +167,7 @@ function choice(editor: Editor, row: Recipient, name: string) {
   </label>`;
 }
 
-function choiceState(draft: JobAlerts, row: Recipient) {
+function choiceState(draft: Pick<JobAlerts, "destinations">, row: Recipient) {
   const previous = draft.destinations.find((item) => item.id === row.id);
   const selected = !!previous && exact(previous, row) && selectable(row);
   const full = draft.destinations.length >= MAX_RECIPIENTS;
@@ -168,19 +175,29 @@ function choiceState(draft: JobAlerts, row: Recipient) {
 }
 
 // Host allows duplicate labels. Disambiguate both the choices and stale selections.
-function names(list: readonly Recipient[]) {
+export function recipientNames(list: readonly Recipient[]) {
   const counts = new Map<string, number>();
   for (const { name } of list) counts.set(name, (counts.get(name) ?? 0) + 1);
   return new Map(list.map(({ name, id }) => [id, counts.get(name) === 1 ? name : `${name} (${id})`]));
 }
 
-function remove(editor: Editor, item: Selection, name: string) {
+function remove(editor: DestinationEditor, item: Selection, name: string) {
   return html`<button type="button" data-action="secondary" ?disabled=${editor.busy}
     @click=${() =>
-      editor.edit({
-        ...editor.draft,
-        destinations: editor.draft.destinations.filter((row) => !exact(item, row)),
-      })}>Deselect ${name}</button>`;
+      editor.choose(editor.draft.destinations.filter((row) => !exact(item, row)))}>Deselect ${name}</button>`;
+}
+
+export function destinationChoices(editor: DestinationEditor, list: readonly Recipient[]) {
+  const stale = unavailable(editor.draft, list);
+  const labels = recipientNames(list);
+  return html`
+    ${stale.length ? banner("Some selections changed or are no longer available. Deselect them before saving. Choose any replacements yourself.", "unavailable_recipient") : nothing}
+    ${stale.map((item) => remove(editor, item, labels.get(item.id) ?? item.id))}
+    ${repeat(
+      list,
+      (row) => row.id,
+      (row) => choice(editor, row, labels.get(row.id) ?? row.name),
+    )}`;
 }
 
 export function companion(editor: Editor, list: readonly Recipient[], manage: string | undefined) {
@@ -191,19 +208,11 @@ export function companion(editor: Editor, list: readonly Recipient[], manage: st
       <p class="quiet">Do not include credentials, private file names or paths. These templates do not change Storage or rule messages.</p>
     </section>`;
   }
-  const stale = unavailable(draft, list);
-  const labels = names(list);
   return html`<section class="settings-page-card" aria-labelledby=${`${id}-destinations`}>
     ${settingsHeading("Destinations", undefined, `${id}-destinations`)}
     <p class="quiet">${draft.destinations.length} of ${MAX_RECIPIENTS} selected.
       ${list.some(selectable) ? "Select a destination to receive alerts." : "No enabled destinations are available."}</p>
-    ${stale.length ? banner("Some selections changed or are no longer available. Deselect them before saving. Choose any replacements yourself.", "unavailable_recipient") : nothing}
-    ${stale.map((item) => remove(editor, item, labels.get(item.id) ?? item.id))}
-    ${repeat(
-      list,
-      (row) => row.id,
-      (row) => choice(editor, row, labels.get(row.id) ?? row.name),
-    )}
+    ${destinationChoices({ ...editor, choose: (destinations) => editor.edit({ ...draft, destinations }) }, list)}
     ${manage ? html`<div><a class="link-chip" href=${manage}>Manage destinations</a></div>` : nothing}
   </section>`;
 }

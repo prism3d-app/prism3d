@@ -69,7 +69,7 @@ fn role(capability: Capability) -> Result<&'static str, DeviceError> {
     }
 }
 
-async fn lock_printer(
+pub(super) async fn lock_printer(
     tx: &mut Transaction<'_>,
     machine: MachineId,
     lock: LockType,
@@ -188,6 +188,24 @@ pub(super) async fn hold(
         exclusive(&mut tx, assignment).await?;
     }
     Ok((assignment, tx))
+}
+
+/// Keep the printer fence through the caller's policy check and write.
+pub(super) async fn meter(
+    tx: &mut Transaction<'_>,
+    id: Uuid,
+    revision: Uuid,
+) -> Result<Option<Assignment>, DeviceError> {
+    let id = id.into();
+    let connection = match lock_printer(tx, id, LockType::Share).await {
+        Ok(connection) => connection,
+        Err(DeviceError::BindingChanged) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    Ok(saved(tx, id, Capability::Power)
+        .await?
+        .filter(|row| row.connection_revision == connection && row.revision == revision)
+        .map(|row| row.assignment(id, Capability::Power)))
 }
 
 // The partial unique index excludes a concurrent second owner. Recheck

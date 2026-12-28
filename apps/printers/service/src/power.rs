@@ -1,6 +1,7 @@
 //! Optional, capability-based printer power. No polling, provider credentials,
 //! automatic commands or dependency from the printer and camera sessions.
 
+pub mod alerts;
 pub(crate) mod http;
 pub(crate) mod store;
 pub use http::discovery_version;

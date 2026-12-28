@@ -4,6 +4,7 @@
 mod choices;
 mod fence;
 mod readings;
+mod refresh;
 #[cfg(test)]
 mod tests;
 
@@ -111,52 +112,14 @@ impl HomeAssistantDevices {
         })
     }
 
-    /// Poll from the Host refresh owner, including after disconnect. This
-    /// never retries a command or treats a failed configuration as absent.
-    ///
-    /// # Errors
-    /// Returns a source, registry or transport failure; on a failed poll the
-    /// live slots for that version record the outage.
-    pub async fn refresh(&self) -> Result<Option<Catalog>, DeviceError> {
-        self.probe(false)
-            .await?
-            .map(|poll| poll.catalog)
-            .transpose()
-    }
-
-    /// One correlated snapshot for the trusted Host publisher. Never look
-    /// up samples one at a time after releasing the refresh lock.
-    ///
-    /// # Errors
-    /// Refuses an unverifiable source fence. Inspect `catalog` for probe errors.
-    pub async fn poll(&self) -> Result<Option<DevicePoll>, DeviceError> {
-        self.probe(true).await
-    }
-
-    async fn probe(&self, publishing: bool) -> Result<Option<DevicePoll>, DeviceError> {
-        let Some((_probe, saved)) = self.begin_probe().await? else {
-            return Ok(None);
-        };
-        let result = Snapshot::read(&saved.credentials).await.map_err(provider);
-        let mut fence = bounded(self.fence(&saved)).await?;
-        let now = (self.clock)();
-        let mut samples = Vec::new();
-        let catalog = fence.live.refresh(
-            version(&saved),
-            self.generation(&saved),
-            result,
-            now,
-            &mut samples,
-        );
-        let mut poll = DevicePoll::new(catalog, now, samples);
-        fence.live.route(&mut poll, publishing);
-        Ok(Some(poll))
-    }
-
-    async fn acquire(&self, endpoint: Endpoint) -> Result<Box<dyn SourceHold>, DeviceError> {
+    async fn acquire(
+        &self,
+        endpoint: Endpoint,
+        meter: bool,
+    ) -> Result<Box<dyn SourceHold>, DeviceError> {
         let saved = self.saved().await?.ok_or(DeviceError::SourceChanged)?;
         let fence = self.fence(&saved).await?;
-        self.held(endpoint, saved, fence)
+        self.held(endpoint, saved, fence, meter)
     }
 
     /// Acquire a manual source on the Host's existing permission transaction.
@@ -181,7 +144,7 @@ impl HomeAssistantDevices {
                 reservation: Reservation::new(&saved, tx),
                 live: self.live.clone().lock_owned().await,
             };
-            self.held(endpoint, saved, fence)
+            self.held(endpoint, saved, fence, false)
         })
         .await
     }
@@ -191,13 +154,18 @@ impl HomeAssistantDevices {
         endpoint: Endpoint,
         saved: SavedConnection,
         fence: Fence,
+        meter: bool,
     ) -> Result<Box<dyn SourceHold>, DeviceError> {
         if endpoint.source != saved.source_id.into()
             || endpoint.generation != self.generation(&saved)
         {
             return Err(DeviceError::SourceChanged);
         }
-        let catalog = fence.live.catalog(version(&saved), endpoint)?;
+        let catalog = if meter {
+            fence.live.meter_catalog(version(&saved), endpoint)?
+        } else {
+            fence.live.catalog(version(&saved), endpoint)?
+        };
         Ok(Box::new(Held {
             fence,
             catalog,
@@ -248,7 +216,11 @@ impl Provider for HomeAssistantDevices {
     }
 
     fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
-        Box::pin(bounded(self.acquire(endpoint)))
+        Box::pin(bounded(self.acquire(endpoint, false)))
+    }
+
+    fn hold_meter(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
+        Box::pin(bounded(self.acquire(endpoint, true)))
     }
 }
 

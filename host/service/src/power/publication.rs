@@ -7,7 +7,7 @@ use std::{
 };
 
 use prism3d_contracts::{
-    host::devices_v1::{DeviceError, Endpoint, Evidence, Sample, publish},
+    host::devices_v1::{Capability, DeviceError, Endpoint, Evidence, Sample, publish},
     observations::measurements_v1::{
         MeasurementWriter, ProducerGrant, Reading, WriteError, WriteOutcome,
     },
@@ -166,6 +166,19 @@ impl PowerRefresh {
                 before,
                 poll.as_ref().map(Option::as_ref).map_err(|&error| error),
             );
+        }
+        if let (Some(observe), Ok(Some(batch))) = (&self.meters, &poll)
+            && batch.status == Ok(Connection::Connected)
+        {
+            let meters = batch
+                .samples
+                .iter()
+                .copied()
+                .filter(|sample| sample.target().endpoint.channel.capability == Capability::Power)
+                .collect::<Vec<_>>();
+            if !meters.is_empty() {
+                observe(meters).await;
+            }
         }
         let status = self.record_graph(poll);
         // Keep this poll even if another writer failed during I/O, but

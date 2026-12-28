@@ -22,6 +22,8 @@ OWNER_TABLES = {
         "jobs",
         "job_alert_policy",
         "job_alert_outbox",
+        "power_alert_policy",
+        "power_alert_outbox",
         "machine_job_changes",
         "machine_job_streams",
         "recorded_prints",
@@ -68,7 +70,7 @@ REMOVED = {
 }
 MIGRATION_COUNTS = {
     "prism3d": 4,
-    "machines": 10,
+    "machines": 11,
     "filament": 6,
     "projects": 10,
     "production": 1,

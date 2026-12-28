@@ -33,6 +33,7 @@ use crate::{
 pub(crate) struct IdentityFixture {
     pub(crate) denied: AtomicBool,
     pub(crate) admin: AtomicBool,
+    pub(crate) verified_session: AtomicBool,
     preference_admission: Option<Result<ProfileId, IdentityError>>,
 }
 
@@ -80,7 +81,9 @@ impl Authority for IdentityFixture {
 
     fn session<'a>(&'a self, _: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>> {
         Box::pin(async {
-            Ok(self.preference_admission.map(|_| {
+            let verified =
+                self.verified_session.load(Ordering::SeqCst) || self.preference_admission.is_some();
+            Ok((verified && !self.denied.load(Ordering::SeqCst)).then(|| {
                 let (issuer, _) = bind_caller_audience();
                 (issuer.issue(()), Uuid::nil().into())
             }))
@@ -271,7 +274,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "power assignments",
             "job alerts",
             "power labels",
-            "terminal jobs"
+            "terminal jobs",
+            "power alerts",
         ]
     );
     let tables: Vec<String> = match &db.pool {
@@ -290,6 +294,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
     };
     assert!(tables.iter().any(|name| name == "printers"));
     assert!(tables.iter().any(|name| name == "printer_change_outbox"));
+    assert!(tables.iter().any(|name| name == "power_alert_policy"));
+    assert!(tables.iter().any(|name| name == "power_alert_outbox"));
     assert!(!tables.iter().any(|name| matches!(
         name.as_str(),
         "profiles" | "home_assistant_connection" | "production_queue" | "spools" | "projects"
