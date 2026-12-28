@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { changeAndClose, signIn, unsaved } from "./unsaved";
 
-const saveStatus = (page: Page) => page.getByRole("banner").getByRole("status");
+const saveStatus = (page: Page) => page.locator("cad-editor > header").getByRole("status");
 
 async function openUnsaved(page: Page) {
   await signIn(page, "maker", "/workspace/cad?projects=stand-in");
