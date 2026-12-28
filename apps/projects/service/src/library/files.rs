@@ -46,10 +46,20 @@ pub(super) struct Saved {
 }
 
 enum Source {
-    Upload(Uuid),
+    Upload(Uuid, Option<(Uuid, Uuid)>),
     Grouped(Uuid),
     Artifact(Uuid),
     External { automatic: bool },
+}
+
+impl Source {
+    fn result_ids(&self) -> (Option<Uuid>, Option<Uuid>, Option<Uuid>) {
+        match self {
+            Self::Artifact(id) => (Some(*id), None, None),
+            Self::Upload(_, Some((job, plate))) => (None, Some(*job), Some(*plate)),
+            _ => (None, None, None),
+        }
+    }
 }
 
 pub(super) struct Save<'a> {
@@ -172,6 +182,7 @@ async fn publish_file(
             fields
                 .save_id
                 .ok_or_else(|| ApiError::invalid("A save ID is required."))?,
+            fields.slice_result,
         ),
         source_url: fields.source_url,
         parent: fields.parent,
@@ -261,6 +272,8 @@ struct Input {
 #[derive(Default)]
 struct Fields {
     save_id: Option<Uuid>,
+    // Set only by the trusted release, never by the multipart parser.
+    slice_result: Option<(Uuid, Uuid)>,
     source_url: Option<String>,
     parent: Option<Uuid>,
     model: Option<Uuid>,

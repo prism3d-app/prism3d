@@ -110,12 +110,20 @@ async fn protected_revisions(
 
 impl Save<'_> {
     pub(super) async fn replay(&self, tx: &mut Transaction<'_>) -> Result<Option<Saved>, ApiError> {
-        let Source::Upload(save_id) = self.source else {
+        let Source::Upload(save_id, result) = self.source else {
             return Ok(None);
         };
         let engine = tx.engine();
         let matches = Expr::col(("f", "project_id"))
             .eq(self.project)
+            .and(store::is_not_distinct_from(
+                Expr::col(("r", "slice_job_id")),
+                result.map(|(job, _)| job),
+            ))
+            .and(store::is_not_distinct_from(
+                Expr::col(("r", "slice_plate_id")),
+                result.map(|(_, plate)| plate),
+            ))
             .and(store::is_not_distinct_from(
                 Expr::col(("r", "parent_revision_id")),
                 self.parent,
@@ -216,7 +224,7 @@ impl Save<'_> {
     async fn new_file(&self, tx: &mut Transaction<'_>) -> Result<Uuid, sqlx::Error> {
         let name = &self.file.original.file_name;
         let kind = match self.source {
-            Source::Artifact(_) => "sliced",
+            Source::Artifact(_) | Source::Upload(_, Some(_)) => "sliced",
             _ => kind(name),
         };
         let query = Query::insert()
@@ -277,7 +285,7 @@ impl Save<'_> {
             // The group records credit with its matching entry.
             Source::Grouped(_) => return Ok(()),
             Source::External { .. } => "working_directory",
-            Source::Upload(_) | Source::Artifact(_) => "device",
+            Source::Upload(..) | Source::Artifact(_) => "device",
         };
         credit::record(tx, revision, method, None, self.file.embedded.as_ref()).await
     }
@@ -308,15 +316,12 @@ impl Save<'_> {
                 None,
                 None,
             ),
-            Source::Upload(id) | Source::Grouped(id) => {
+            Source::Upload(id, _) | Source::Grouped(id) => {
                 let origin = self.parent.map_or("local_upload", |_| "parent");
                 (origin, Some(self.profile), Some(id), None, None)
             }
         };
-        let source_artifact = match self.source {
-            Source::Artifact(id) => Some(id),
-            _ => None,
-        };
+        let (source_artifact, job, plate) = self.source.result_ids();
         let mut conflict = OnConflict::columns(["saved_by", "save_id"]);
         conflict.do_nothing();
         let query = Query::insert()
@@ -338,6 +343,8 @@ impl Save<'_> {
                 "captured_by",
                 "source_url",
                 "source_artifact_id",
+                "slice_job_id",
+                "slice_plate_id",
             ])
             .values_panic([
                 expressions::uuid(tx.engine()),
@@ -356,6 +363,8 @@ impl Save<'_> {
                 Expr::val(captured_by),
                 Expr::val(self.source_url.as_deref()),
                 Expr::val(source_artifact),
+                Expr::val(job),
+                Expr::val(plate),
             ])
             .on_conflict(conflict)
             .returning(

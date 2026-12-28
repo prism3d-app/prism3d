@@ -189,6 +189,11 @@ are installed, `installed` with the registered server IDs otherwise, or HTTP 503
 Hide an empty option; show an unavailable reason. A registered adapter still
 needs the per-target availability check.
 
+Explicit Save binds the submitter's `save_id` to the job, plate, destination,
+name and exact result bytes. Replaying a changed intent returns 409, even if
+two plates happen to produce identical G-code. A Library rejection of an
+oversized or over-expanded 3MF returns `413 limit`, not a temporary outage.
+
 For a local 257 MiB transfer in each direction with both actual Caddyfiles,
 put Caddy 2 on `PATH` and run `cargo test --locked -p project-service --bin
 project-service -- both_release_proxies --ignored`. This opt-in trial uses
@@ -208,7 +213,7 @@ are defined in the [job model](../../apps/slicer/service/src/model.rs).
 | `POST /jobs/file` | Send the [current file and plate descriptions](../../apps/slicer/service/src/lookup.rs). A source is `{"device":"<draft UUID>"}` or `{"library":{"project":"<UUID>","file":"<UUID>","revision":"<UUID>"}}`. The response lists jobs for this file and identifies `current` sliced plates in each. |
 | `POST /jobs/{job}` | Send `{attempt, change}`. Change is `"cancel"`, `{"edit":"<plate UUID>"}` or `"retry"`. A later attempt rejects a stale command. |
 | `GET /jobs/{job}/{plate}/download` | Retrieve verified bytes as an attachment. |
-| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id}` to explicitly save via Projects. Return the new revision ID. |
+| `POST /jobs/{job}/{plate}/save` | Send `{destination, save_id, name}` to explicitly save via Projects. Use a filename stem such as `Spool holder · Plate 02`, without `.gcode`, `.bgcode` or `.3mf`. The server adds the actual extension and applies Library filename rules. Return the new revision ID. |
 
 Use a fresh job UUID per intent and retain it for an identical retry of a lost
 upload response. Changing bytes, target, plate order or settings under that ID

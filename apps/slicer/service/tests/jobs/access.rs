@@ -59,7 +59,7 @@ async fn private_results_do_not_grant_library_writes_and_an_admin_cannot_take_ov
     ));
     let other = Save {
         destination: ProjectId(id(99)),
-        ..SAVE
+        ..save_intent()
     };
     assert!(matches!(
         f.jobs.save(&f.user, JOB, FIRST, other).await,
@@ -71,7 +71,7 @@ async fn private_results_do_not_grant_library_writes_and_an_admin_cannot_take_ov
         Err(Error::Forbidden)
     ));
     assert!(matches!(
-        f.jobs.save(&f.user, JOB, FIRST, SAVE).await,
+        f.jobs.save(&f.user, JOB, FIRST, save_intent()).await,
         Err(Error::Forbidden)
     ));
 }

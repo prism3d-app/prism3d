@@ -22,6 +22,7 @@ const SECOND: Uuid = Uuid::from_u128(4);
 struct Controlled {
     started: Notify,
     finish: Notify,
+    format: Format,
 }
 
 impl Engine<VerifiedInput> for Controlled {
@@ -41,7 +42,7 @@ impl Engine<VerifiedInput> for Controlled {
                 size: plate.input_bytes,
                 stream: Box::new(Echo(plate.input)),
                 summary: Summary {
-                    format: Format::Gcode,
+                    format: self.format,
                     estimates: Estimates::default(),
                     messages: Vec::new(),
                 },
@@ -208,6 +209,7 @@ fn tool() -> (Arc<Controlled>, Engines) {
     let engine = Arc::new(Controlled {
         started: Notify::new(),
         finish: Notify::new(),
+        format: Format::Gcode,
     });
     let mut engines = Engines::new();
     engines.insert(Server::PrusaSlicer, engine.clone());
@@ -269,10 +271,11 @@ async fn exact_revision_and_profile_limit_download_and_explicit_save() {
 
 async fn check_save(api: &Router, project: &Value, url: &str) {
     let id = Uuid::new_v4();
+    let name = "Spool holder · Plate 02";
     let save = |destination: Value| {
         json_request(
             &format!("{url}/save"),
-            json!({"save_id":id,"destination":destination}),
+            json!({"save_id":id,"destination":destination,"name":name}),
         )
     };
     assert_eq!(
@@ -288,10 +291,11 @@ async fn check_save(api: &Router, project: &Value, url: &str) {
     );
     let revision: Uuid = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(request(api, save(project["id"].clone())).await.1, bytes);
+    release::check_name_and_replay(api, project, url, id).await;
     ready(api, SECOND).await;
     let changed = json_request(
         &format!("/api/slicer/jobs/{JOB}/{SECOND}/save"),
-        json!({"destination":project["id"],"save_id":id}),
+        json!({"destination":project["id"],"save_id":id,"name":name}),
     );
     assert_eq!(request(api, changed).await.0, StatusCode::CONFLICT);
     let path = format!(

@@ -164,6 +164,7 @@ impl Setup {
         status: watch::Sender<Service>,
     ) {
         let mut delay = FIRST_RETRY;
+        let mut previous = None;
         loop {
             let started = Instant::now();
             let reason = self.serve(access.clone(), engines.clone(), &status).await;
@@ -171,7 +172,10 @@ impl Setup {
             if started.elapsed() >= MAX_RETRY {
                 delay = FIRST_RETRY;
             }
-            tracing::warn!(reason, ?delay, "server slicing unavailable; retrying");
+            if previous != Some(reason) {
+                tracing::warn!(reason, ?delay, "server slicing unavailable; retrying");
+                previous = Some(reason);
+            }
             sleep(delay).await;
             delay = (delay * 2).min(MAX_RETRY);
         }

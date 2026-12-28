@@ -1,5 +1,122 @@
 use super::*;
 
+pub(super) async fn check_name_and_replay(api: &Router, project: &Value, url: &str, save_id: Uuid) {
+    let destination = project["id"].clone();
+    let path = format!(
+        "/api/projects/library/{}/files",
+        destination.as_str().unwrap()
+    );
+    let (_, bytes) = request(api, send(&path).body(Body::empty()).unwrap()).await;
+    let history: Value = serde_json::from_slice(&bytes).unwrap();
+    let files = history["files"].as_array().unwrap();
+    assert_eq!(files.len(), 2);
+    assert!(
+        files
+            .iter()
+            .any(|file| file["file_name"] == "Spool holder · Plate 02.gcode")
+    );
+    for (name, status) in [
+        ("../elsewhere", StatusCode::UNPROCESSABLE_ENTITY),
+        ("Already.GCODE", StatusCode::UNPROCESSABLE_ENTITY),
+        ("Wrong.3mf", StatusCode::UNPROCESSABLE_ENTITY),
+        ("Changed", StatusCode::CONFLICT),
+    ] {
+        let save = json_request(
+            &format!("{url}/save"),
+            json!({"destination":destination,"save_id":save_id,"name":name}),
+        );
+        assert_eq!(request(api, save).await.0, status);
+    }
+}
+
+#[test]
+fn retryable_and_permanent_save_refusals_remain_distinct() {
+    use access::refusal;
+    use slicer_service::Error;
+    assert!(matches!(
+        refusal(StatusCode::REQUEST_TIMEOUT),
+        Error::SaveTimeout
+    ));
+    assert!(matches!(
+        refusal(StatusCode::TOO_MANY_REQUESTS),
+        Error::Busy
+    ));
+    assert!(matches!(
+        refusal(StatusCode::INSUFFICIENT_STORAGE),
+        Error::Space
+    ));
+    assert!(matches!(
+        refusal(StatusCode::UNAUTHORIZED),
+        Error::Unauthorized
+    ));
+    assert!(matches!(refusal(StatusCode::FORBIDDEN), Error::Forbidden));
+    assert!(matches!(
+        refusal(StatusCode::SERVICE_UNAVAILABLE),
+        Error::Dependency
+    ));
+}
+
+#[tokio::test]
+async fn library_archive_limits_are_a_permanent_413_not_a_service_outage() {
+    let mut engines = Engines::new();
+    engines.insert(
+        Server::PrusaSlicer,
+        Arc::new(Controlled {
+            started: Notify::new(),
+            finish: Notify::new(),
+            format: Format::SlicedThreeMf,
+        }),
+    );
+    let f = fixture(Selection::Sqlite("slicer.sqlite3".into()), engines).await;
+    wait_for(&f.api, "installed").await;
+    let project = create_project(&f.api).await;
+    // The Library applies the same 413 to too many entries and expanded bytes.
+    // Exceed the entry limit without allocating a half-GiB fixture.
+    let mut archive = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for n in 0..=project_service::three_mf::Limits::default().entries {
+        archive
+            .start_file(
+                format!("parts/{n}"),
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+    }
+    let content = archive.finish().unwrap().into_inner();
+    let digest: [u8; 32] = Sha256::digest(&content).into();
+    let description=json!({"request":plan(json!({"device":JOB})),"plates":[{"id":SECOND,"encoding":"three_mf","input_bytes":content.len(),"checksum":digest}]}).to_string();
+    let upload = form(
+        "/api/slicer/jobs",
+        &[
+            ("plan", description.as_bytes(), None),
+            (&SECOND.to_string(), &content, Some("package.3mf")),
+        ],
+    );
+    assert_eq!(request(&f.api, upload).await.0, StatusCode::OK);
+    let path = format!("/api/slicer/jobs/{JOB}/{SECOND}/save");
+    let intent = json!({"destination":project["id"],"name":"Part","save_id":Uuid::new_v4()});
+    let (status, data) = tokio::time::timeout(
+        Duration::from_secs(10),
+        wait_for_save(&f.api, &path, &intent),
+    )
+    .await
+    .unwrap();
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&data).unwrap()["code"],
+        "limit"
+    );
+}
+
+async fn wait_for_save(api: &Router, path: &str, intent: &Value) -> (StatusCode, Vec<u8>) {
+    loop {
+        let response = request(api, json_request(path, intent.clone())).await;
+        if response.0 != StatusCode::NOT_FOUND {
+            return response;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+}
+
 #[tokio::test]
 async fn only_admins_set_a_shared_preference_and_no_grant_can_print() {
     let pg = test_support::postgres().await;

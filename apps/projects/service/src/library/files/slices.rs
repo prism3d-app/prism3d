@@ -16,6 +16,8 @@ pub struct SliceSave {
     pub project: Uuid,
     pub save_id: Uuid,
     pub name: String,
+    pub extension: &'static str,
+    pub result: (Uuid, Uuid),
     pub input: File,
     pub expected: Content,
 }
@@ -59,7 +61,7 @@ impl SliceLibrary {
         let binding = store::writer_location(&state.pool, intent.project, false).await?;
         let lease = state.begin_transfer()?;
         let limits = state.limits;
-        let name = file_name(&intent.name)?;
+        let name = slice_name(&intent.name, intent.extension)?;
         let file = with_codec(lease.clone(), move || {
             StagedFile::stage(intent.input, name, limits)
         })
@@ -71,6 +73,7 @@ impl SliceLibrary {
         }
         let fields = Fields {
             save_id: Some(intent.save_id),
+            slice_result: Some(intent.result),
             ..Fields::default()
         };
         let destination = Destination {
@@ -81,4 +84,18 @@ impl SliceLibrary {
         let (_, Json(saved)) = publish_file(state, destination, lease, file, fields).await?;
         Ok(saved.revision_id)
     }
+}
+
+fn slice_name(stem: &str, extension: &str) -> Result<String, ApiError> {
+    file_name(stem)?;
+    if let Some((_, suffix)) = stem.rsplit_once('.')
+        && ["gcode", "bgcode", "3mf"]
+            .iter()
+            .any(|known| suffix.eq_ignore_ascii_case(known))
+    {
+        return Err(ApiError::invalid(
+            "Enter a name without a sliced file extension.",
+        ));
+    }
+    file_name(&format!("{stem}.{extension}"))
 }

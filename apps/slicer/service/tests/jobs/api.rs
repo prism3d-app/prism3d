@@ -165,7 +165,7 @@ async fn preview_before_upload_and_reopen_to_download_the_exact_result() {
         call(
             api(&f),
             &format!("{path}/save"),
-            json!(SAVE),
+            json!(save_intent()),
             StatusCode::OK
         )
         .await,
@@ -245,7 +245,7 @@ async fn commands_are_attempt_scoped_and_a_spoofed_header_is_not_a_caller() {
     );
     let save = format!("{path}/{}/save", FIRST.0);
     assert_eq!(
-        call(api(&f), &save, json!(SAVE), StatusCode::NOT_FOUND).await["code"],
+        call(api(&f), &save, json!(save_intent()), StatusCode::NOT_FOUND).await["code"],
         "not_found"
     );
     let connected = Request {

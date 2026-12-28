@@ -271,11 +271,37 @@ async fn the_binary_answers_health_and_exits_cleanly_on_sigterm() {
         // The default logging configuration must still announce readiness.
         .env_remove("RUST_LOG")
         .env("PROJECT_STAGING_DIR", directory.path())
+        .env("PRISM3D_SLICER", "enabled")
         .spawn()
         .expect("start project-service");
-    check_health(&mut service).await;
+    let address = check_health(&mut service).await;
     check_private_listener(directory.path()).await;
+    timeout(Duration::from_secs(10), check_slicer(address))
+        .await
+        .unwrap();
     stop(&mut service).await;
+}
+
+#[cfg(unix)]
+async fn check_slicer(address: SocketAddr) {
+    let client = local_client();
+    loop {
+        let response = client
+            .get(format!("http://{address}/api/slicer"))
+            .header("X-Prism3D-Profile", uuid::Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "member")
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let value: serde_json::Value = response.json().await.unwrap();
+        if status == 200 {
+            assert_eq!(value["state"], "empty");
+            break;
+        }
+        assert_eq!(value["reason"], "starting");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 #[cfg(unix)]
@@ -297,7 +323,7 @@ async fn the_binary_restarts_with_its_private_receipt_and_independent_storage_ca
         history
             .last()
             .map(|(version, success, _)| (*version, *success)),
-        Some((6, true))
+        Some((7, true))
     );
     assert!(owner_database::table_exists(&pool, "project_artifacts").await);
     assert!(!owner_database::table_exists(&pool, "storage_writes").await);

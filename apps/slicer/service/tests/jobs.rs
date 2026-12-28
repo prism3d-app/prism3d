@@ -55,10 +55,13 @@ const FILE: Source = Source::Library {
     file: slicer_service::model::FileId(id(10)),
     revision: RevisionId(id(8)),
 };
-const SAVE: Save = Save {
-    destination: ProjectId(id(7)),
-    save_id: id(9),
-};
+fn save_intent() -> Save {
+    Save {
+        destination: ProjectId(id(7)),
+        save_id: id(9),
+        name: "Spool holder · Plate 02".into(),
+    }
+}
 
 struct Host {
     audience: CallerAudience,
@@ -118,7 +121,7 @@ impl Access for Host {
         intent: Save,
     ) -> Operation<'a, RevisionId> {
         Box::pin(async move {
-            if intent.destination != SAVE.destination {
+            if intent.destination != save_intent().destination {
                 return Err(Error::Forbidden);
             }
             assert_eq!(
@@ -766,7 +769,10 @@ async fn expiry_starts_at_completion_and_never_deletes_live_jobs() {
         assert_eq!(f.job().await.expires.unwrap().timestamp(), 186_400);
         f.host.clock.store(186_399, SeqCst);
         assert_eq!(
-            f.jobs.save(&f.user, JOB, FIRST, SAVE).await.unwrap(),
+            f.jobs
+                .save(&f.user, JOB, FIRST, save_intent())
+                .await
+                .unwrap(),
             RevisionId(id(9))
         );
         f.host.clock.store(186_400, SeqCst);

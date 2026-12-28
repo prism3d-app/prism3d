@@ -26,12 +26,17 @@ pub(super) struct Workspace {
     pub library: SliceLibrary,
 }
 
-fn refusal(status: StatusCode) -> Error {
+pub(super) fn refusal(status: StatusCode) -> Error {
     match status {
         StatusCode::NOT_FOUND => Error::Missing,
         StatusCode::CONFLICT => Error::Conflict,
         StatusCode::FORBIDDEN => Error::Forbidden,
-        StatusCode::UNPROCESSABLE_ENTITY => Error::Invalid,
+        StatusCode::UNAUTHORIZED => Error::Unauthorized,
+        StatusCode::PAYLOAD_TOO_LARGE => Error::Limit,
+        StatusCode::INSUFFICIENT_STORAGE => Error::Space,
+        StatusCode::TOO_MANY_REQUESTS => Error::Busy,
+        StatusCode::REQUEST_TIMEOUT => Error::SaveTimeout,
+        status if status.is_client_error() => Error::Invalid,
         _ => Error::Dependency,
     }
 }
@@ -105,7 +110,6 @@ impl Access for Workspace {
                 Format::Bgcode => "bgcode",
                 Format::SlicedThreeMf => "3mf",
             };
-            let name = format!("slice-{}-{}.{extension}", job.request.id.0, plate.0);
             // Retain the lease while Library stages and verifies this file.
             // No second in-memory copy or caller-supplied path is involved.
             let path = bytes.stream.path().to_owned();
@@ -120,7 +124,9 @@ impl Access for Workspace {
                     profile: hold.owner.0,
                     project: intent.destination.0,
                     save_id: intent.save_id,
-                    name,
+                    name: intent.name,
+                    extension,
+                    result: (job.request.id.0, plate.0),
                     input,
                     expected: Content {
                         bytes: bytes.size,
