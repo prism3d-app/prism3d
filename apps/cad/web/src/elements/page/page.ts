@@ -2,6 +2,7 @@ import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shar
 import { html, LitElement, nothing } from "lit";
 import { EMPTY_DESIGN } from "../../design/design";
 import { OpenDesign } from "../../open/open-design";
+import type { FileStatus } from "../../open/worker-side";
 import "./page.css";
 
 const isDesign = (session: OpenSession): session is OpenDesign => session instanceof OpenDesign;
@@ -19,6 +20,7 @@ export class CadPage extends LitElement {
   constructor() {
     super();
     this.addEventListener("cad-blank", this.#startBlank);
+    this.addEventListener("cad-file", this.#openFile);
     this.addEventListener("cad-close", this.#close);
   }
 
@@ -49,6 +51,19 @@ export class CadPage extends LitElement {
   }
 
   #startBlank = () => this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN));
+
+  /** Goes on when the page is left, as a design that is open does. */
+  #openFile = async ({ detail: file }: CustomEvent<File>) => {
+    const screen = this.#screen;
+    const tell = (status: FileStatus | undefined) => screen && Object.assign(screen, { status });
+    tell({ name: file.name });
+    const design = new OpenDesign(file.name.replace(/(?<=.)\.cad$/i, ""), file);
+    const reason = await design.opened;
+    // Another visit can have opened one in the meantime.
+    if (!reason && !this.#work.find(isDesign)) return this.#work.hold(design);
+    design.close();
+    tell(reason && { name: file.name, reason });
+  };
 
   #close = () => {
     if (this.#design) this.#work.close(this.#design);
@@ -93,6 +108,12 @@ export class CadPage extends LitElement {
         <h1 class="cad-page-title" tabindex="-1">CAD could not be loaded</h1>
         <button type="button" data-action="primary" @click=${this.#show}>Try again</button>
       </section>`;
+  }
+}
+
+declare global {
+  interface HTMLElementEventMap {
+    "cad-file": CustomEvent<File>;
   }
 }
 

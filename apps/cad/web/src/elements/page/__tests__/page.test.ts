@@ -2,6 +2,7 @@ import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { LocalWorker } from "../../../open/__tests__/workers";
+import { forged, saved } from "../../../package/__tests__/fixtures";
 import { element } from "../page";
 
 customElements.define("cad-page", element);
@@ -112,4 +113,35 @@ test("Try again loads a screen that failed", async () => {
   fireEvent.click(again);
   await screen.findByRole("heading", { name: "cad-start" });
   log.mockRestore();
+});
+
+async function choose(name: string, content: Blob) {
+  const heading = await screen.findByRole("heading", { name: "cad-start" });
+  const file = new File([content], name);
+  heading.dispatchEvent(new CustomEvent("cad-file", { bubbles: true, detail: file }));
+  return () => Reflect.get(heading.parentElement ?? {}, "status");
+}
+
+test("a file from this device opens in the editor under its own name", async () => {
+  visit();
+  await choose("Sensor case.CAD", await saved());
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(document.title).toBe("Sensor case · CAD");
+});
+
+test("a file that cannot be opened stays on the start screen with the reason", async () => {
+  visit();
+  const status = await choose("Model.cad", await forged({ "3D/3dmodel.model": "<model/>" }));
+  expect(status()).toEqual({ name: "Model.cad" });
+  await waitFor(() => expect(status()).toEqual({ name: "Model.cad", reason: "not-a-design" }));
+  expect(runtime.openWork.sessions).toEqual([]);
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]);
+});
+
+test("a file that opens after another design did is closed again", async () => {
+  visit();
+  await choose("Late.cad", await saved());
+  await startBlank();
+  await waitFor(() => expect(workers.map(({ isEnded }) => isEnded)).toEqual([true, false]));
+  expect(runtime.openWork.sessions.map(({ name }) => name)).toEqual(["Untitled design"]);
 });

@@ -21,7 +21,8 @@ export class LocalWorker extends EventTarget implements DesignWorker {
   }
 
   postMessage(message: ToWorker) {
-    const copy = structuredClone(message);
+    // The fake browser has its own kind of file, which Bun cannot copy.
+    const copy = message.type === "read" ? message : structuredClone(message);
     queueMicrotask(() => this.isEnded || this.#side.receive(copy));
   }
 

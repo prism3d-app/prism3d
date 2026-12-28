@@ -3,6 +3,9 @@ import { waitFor } from "@testing-library/dom";
 import { OtherEngine, slotted, types } from "../../build/__tests__/steps";
 import { type Design, EMPTY_DESIGN } from "../../design/design";
 import { EngineFailure } from "../../engine/engine";
+import { encode, forged, pyramid } from "../../package/__tests__/fixtures";
+import { digestOfDesign } from "../../package/digest";
+import { type PackageContent, writePackage } from "../../package/package";
 import { OpenDesign } from "../open-design";
 import { WorkerSide } from "../worker-side";
 import { type Given, LocalWorker } from "./workers";
@@ -10,7 +13,7 @@ import { type Given, LocalWorker } from "./workers";
 const withEngine: Given = { types, start: async () => new OtherEngine() };
 const slot = (value: string) => ({ type: "parameter.change", parameter: "p_slot", value });
 
-function open({ design = slotted, given = withEngine }: { design?: Design; given?: Given } = {}) {
+function open({ design = slotted, given = withEngine }: { design?: Design | Blob; given?: Given } = {}) {
   const workers: LocalWorker[] = [];
   const opened = new OpenDesign("Bracket", design, () => {
     const worker = new LocalWorker(given);
@@ -107,4 +110,94 @@ test("a listener that left is not called", async () => {
 test("a message before a design is opened is a fault", () => {
   const given = { types, start: async () => new OtherEngine(), send: () => undefined, onFault: () => undefined };
   expect(() => new WorkerSide(given).receive({ type: "undo" })).toThrow("before a design was opened");
+});
+
+/** A design saved with the pyramid as its last result. */
+async function saved(design: Design, of = design) {
+  const result = { design: digestOfDesign(of), bodies: [{ id: "s_plate/1", mesh: pyramid }] };
+  const file = await writePackage({ design, result } satisfies PackageContent);
+  if (!file) throw new Error("Too large");
+  return file;
+}
+
+const newerStep = (design: Design): Design => ({
+  ...design,
+  steps: design.steps.map((step) => (step.id === "s_slot" ? { ...step, version: 9 } : step)),
+});
+
+test("a file opens with its saved result in view, and is then built", async () => {
+  const { opened, built } = open({ design: await saved(slotted) });
+  expect(await opened.opened).toBeUndefined();
+  expect(opened.shown).toMatchObject({ isBuilding: true, view: { number: 1 }, state: { design: slotted } });
+  await built();
+  expect(opened.shown.view).toEqual({ number: 1, bodies: ["s_plate/1"] });
+  expect(await opened.run(slot("20 mm"))).toMatchObject({ ok: true });
+});
+
+test("a design with a step this version cannot run can only be viewed, and starts no engine", async () => {
+  let starts = 0;
+  const start = async () => {
+    starts += 1;
+    return new OtherEngine();
+  };
+  const design = newerStep(slotted);
+  const { opened } = open({ design: await saved(design, slotted), given: { types, start } });
+  expect(await opened.opened).toBeUndefined();
+  expect(opened.shown).toMatchObject({
+    isBuilding: false,
+    unavailable: ["s_slot"],
+    view: { number: 0, bodies: ["s_plate/1"] },
+    state: { design },
+  });
+  expect(await opened.run(slot("20 mm"))).toMatchObject({ ok: false });
+  expect(starts).toBe(0);
+});
+
+test("a file in a newer format shows its last result, also after its worker broke", async () => {
+  const file = await forged({ "design.json": JSON.stringify({ format: "prism3d.design", version: 2 }) });
+  const { opened, workers } = open({ design: file });
+  expect(await opened.opened).toBeUndefined();
+  expect(opened.shown).toMatchObject({ unavailable: [], isBuilding: false, view: undefined });
+  workers[0]?.break();
+  expect(opened.shown.stopped).toBe("fault");
+  opened.retry();
+  await waitFor(() => expect(opened.shown).toMatchObject({ unavailable: [], isBuilding: false }));
+  expect(opened.shown.stopped).toBeUndefined();
+});
+
+test.each([
+  ["damaged", () => new Blob([encode("not a package")])],
+  ["damaged", () => forged({ "design.json": JSON.stringify({ format: "prism3d.design", version: 1 }) })],
+  ["not-a-design", () => forged({ "3D/3dmodel.model": "<model/>" })],
+] as const)("a file that is %s is refused and its worker ends", async (reason, file) => {
+  const { opened, workers } = open({ design: await file() });
+  expect(await opened.opened).toBe(reason);
+  expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]);
+});
+
+test("a fault while reading is not blamed on the file", async () => {
+  const faults: unknown[] = [];
+  const said: unknown[] = [];
+  const side = new WorkerSide({
+    types,
+    start: async () => new OtherEngine(),
+    send: (message) => said.push(message),
+    onFault: (error) => faults.push(error),
+  });
+  const file = await saved(slotted);
+  const fault = new Error("Broken");
+  Object.defineProperty(file, "size", {
+    get() {
+      throw fault;
+    },
+  });
+  side.receive({ type: "read", file });
+  await waitFor(() => expect(said).toEqual([{ type: "refused", reason: "failed" }]));
+  expect(faults).toEqual([fault]);
+});
+
+test("a worker that cannot load refuses the file", async () => {
+  const { opened, workers } = open({ design: new Blob([]) });
+  workers[0]?.break();
+  expect(await opened.opened).toBe("failed");
 });

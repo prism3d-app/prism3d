@@ -1,7 +1,7 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
-import type { Design } from "../design/design";
+import { type Design, EMPTY_DESIGN } from "../design/design";
 import type { Outcome } from "../design/refusal";
-import type { FromWorker, Shown, ToWorker } from "./worker-side";
+import type { FromWorker, Refused, Shown, ToWorker } from "./worker-side";
 
 export const CAD_ADDRESS = "/workspace/cad";
 
@@ -24,12 +24,19 @@ export class OpenDesign implements OpenSession {
   #worker: DesignWorker | undefined;
   #shown: Shown;
   #isClosed = false;
+  #settle: (refused: Refused | undefined) => void = () => undefined;
+  /** Settles once there is a design to show, with why there is not when the file cannot be opened. */
+  readonly opened = new Promise<Refused | undefined>((resolve) => {
+    this.#settle = resolve;
+  });
 
+  /** `source` is the design to start with, or a `.cad` file to read it from. */
   constructor(
     readonly name: string,
-    design: Design,
+    private readonly source: Design | Blob,
     private readonly start = startWorker,
   ) {
+    const design = source instanceof Blob ? EMPTY_DESIGN : source;
     this.#shown = {
       state: { number: 1, design },
       canUndo: false,
@@ -37,7 +44,11 @@ export class OpenDesign implements OpenSession {
       isBuilding: true,
       failures: new Map(),
     };
-    this.#open(design);
+    this.#open(source);
+  }
+
+  get isFromFile() {
+    return this.source instanceof Blob;
   }
 
   /** The same object until something changes. */
@@ -72,7 +83,7 @@ export class OpenDesign implements OpenSession {
     if (this.#isClosed) return;
     if (this.#worker) return this.#send({ type: "retry" });
     this.#show({ ...this.#shown, canUndo: false, canRedo: false, isBuilding: true, stopped: undefined });
-    this.#open(this.#shown.state.design);
+    this.#open(this.#shown.unavailable ? this.source : this.#shown.state.design);
   }
 
   close() {
@@ -81,7 +92,7 @@ export class OpenDesign implements OpenSession {
     this.#end();
   }
 
-  #open(design: Design) {
+  #open(source: Design | Blob) {
     const worker = this.start();
     this.#worker = worker;
     worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
@@ -90,10 +101,9 @@ export class OpenDesign implements OpenSession {
     // It could not be loaded, or something in it broke. The browser has already logged why.
     worker.addEventListener("error", () => {
       if (worker !== this.#worker) return;
-      this.#end();
-      this.#show({ ...this.#shown, isBuilding: false, stopped: "fault" });
+      this.#fail("failed");
     });
-    this.#send({ type: "open", design });
+    this.#send(source instanceof Blob ? { type: "read", file: source } : { type: "open", design: source });
   }
 
   #send(message: ToWorker) {
@@ -101,9 +111,20 @@ export class OpenDesign implements OpenSession {
   }
 
   #receive(message: FromWorker) {
-    if (message.type === "shown") return this.#show(message.shown);
+    if (message.type === "shown") {
+      this.#show(message.shown);
+      return this.#settle(undefined);
+    }
+    if (message.type === "refused") return this.#fail(message.reason);
     this.#waiting.get(message.id)?.(message.outcome);
     this.#waiting.delete(message.id);
+  }
+
+  /** Before it has opened, that says why. After that, the design can be tried again. */
+  #fail(reason: Refused) {
+    this.#end();
+    this.#show({ ...this.#shown, isBuilding: false, stopped: "fault" });
+    this.#settle(reason);
   }
 
   #end() {

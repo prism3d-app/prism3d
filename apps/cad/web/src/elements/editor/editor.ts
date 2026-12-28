@@ -15,6 +15,15 @@ function isPanelShortcut({ key, shiftKey, ctrlKey, altKey, metaKey, repeat, targ
   return !(target instanceof Element && target.closest(typing));
 }
 
+/** Why a design can only be viewed. */
+function limit({ state, unavailable }: Shown) {
+  if (!unavailable) return undefined;
+  const [first, ...others] = state.design.steps.filter(({ id }) => unavailable.includes(id));
+  if (!first) return "It was saved in a newer format, so it can’t be changed here.";
+  const steps = others.length ? `${others.length + 1} of its steps` : `the ${first.name} step`;
+  return `This version can’t rebuild ${steps}, so the design can’t be changed here.`;
+}
+
 const bodyCount = (count: number) => `${count} ${count === 1 ? "body" : "bodies"}`;
 
 /** The open design, with its panel beside it. */
@@ -68,19 +77,35 @@ export class CadEditor extends LitElement {
 
   #close = () => this.dispatchEvent(new CustomEvent("cad-close", { bubbles: true }));
 
-  #header(design: OpenDesign, { canUndo, canRedo }: Shown) {
+  #changes(design: OpenDesign, { canUndo, canRedo, unavailable }: Shown) {
+    if (unavailable) return html`<p class="cad-editor-note">View only</p>`;
+    return html`
+      <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
+      <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
+      <p class="cad-editor-note">Not saved yet</p>`;
+  }
+
+  #header(design: OpenDesign, shown: Shown) {
     return html`
       <header class="cad-editor-bar">
         <h1 class="cad-editor-app" tabindex="-1">CAD</h1>
         <div class="cad-editor-document">
           <p class="cad-editor-name">${design.name}</p>
-          <p class="cad-editor-note">Only in this browser</p>
+          <p class="cad-editor-note">${design.isFromFile ? "From this device" : "Only in this browser"}</p>
         </div>
-        <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
-        <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
-        <p class="cad-editor-note">Not saved yet</p>
+        ${this.#changes(design, shown)}
         <button type="button" data-action="secondary" @click=${this.#close}>Open…</button>
       </header>`;
+  }
+
+  #viewOnly(shown: Shown) {
+    const reason = limit(shown);
+    if (!reason) return nothing;
+    return html`
+      <div class="cad-editor-limit" role="note">
+        <h2 class="cad-editor-section-title">View only · This design needs a newer version of Prism3D.</h2>
+        <p class="cad-editor-reason">${reason}</p>
+      </div>`;
   }
 
   #stopped(design: OpenDesign, reason: Shown["stopped"]) {
@@ -102,7 +127,7 @@ export class CadEditor extends LitElement {
         <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
-        ${hasPanel ? panel(shown) : nothing} ${this.#stopped(design, shown.stopped)}
+        ${hasPanel ? panel(shown) : nothing} ${this.#viewOnly(shown)} ${this.#stopped(design, shown.stopped)}
       </section>
       <footer class="cad-editor-status">
         <p class="cad-editor-selection">No selection</p>

@@ -1,7 +1,11 @@
-import { html, svg } from "lit";
+import { html, nothing, svg } from "lit";
 import type { Shown } from "../../open/worker-side";
 
-type Row = readonly [name: string, detail: string];
+interface Row {
+  readonly number?: string;
+  readonly name: string;
+  readonly value?: string;
+}
 
 const fold = svg`<path d="M6.75 13.5L11.25 9L6.75 4.5" />`;
 
@@ -17,10 +21,11 @@ function section(title: string, rows: readonly Row[], empty: string, isOpen = tr
         rows.length
           ? html`<ol class="cad-editor-rows">
               ${rows.map(
-                ([name, detail]) => html`
+                ({ number, name, value }) => html`
                   <li class="cad-editor-row">
+                    ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
                     <span class="cad-editor-row-name">${name}</span>
-                    <span class="cad-editor-detail">${detail}</span>
+                    ${value ? html`<span class="cad-editor-detail">${value}</span>` : nothing}
                   </li>`,
               )}
             </ol>`
@@ -30,21 +35,29 @@ function section(title: string, rows: readonly Row[], empty: string, isOpen = tr
 }
 
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel({ state: { design }, view }: Shown) {
+export function panel({ state: { design }, view, unavailable }: Shown) {
+  // Nothing is known of a newer format but its last result, which is not the same as having no steps.
+  const isKnown = unavailable?.length !== 0;
   const names = new Map(design.bodies.map(({ id, name }) => [id, name]));
-  const bodies = (view?.bodies ?? []).map((id, at): Row => [names.get(id) ?? `Body ${at + 1}`, ""]);
+  const bodies = (view?.bodies ?? []).map((id, at) => ({ name: names.get(id) ?? `Body ${at + 1}` }));
   return html`
     <aside class="cad-editor-panel" aria-label="Steps">
-      ${section(
-        "Sizes",
-        design.parameters.map(({ name, value }): Row => [name, value]),
-        "No sizes yet",
-      )}
-      ${section(
-        "Steps",
-        design.steps.map(({ name }, at): Row => [name, String(at + 1).padStart(2, "0")]),
-        "No steps yet",
-      )}
+      ${
+        isKnown
+          ? [
+              section(
+                "Sizes",
+                design.parameters.map(({ name, value }) => ({ name, value })),
+                "No sizes yet",
+              ),
+              section(
+                "Steps",
+                design.steps.map(({ name }, at) => ({ number: String(at + 1).padStart(2, "0"), name })),
+                "No steps yet",
+              ),
+            ]
+          : nothing
+      }
       ${section("Bodies", bodies, "No bodies yet", false)}
     </aside>`;
 }
