@@ -89,7 +89,7 @@ export class DetailFiles {
     const fragment = this.fragment;
     if (!fragment || fragment === this.followed || !this.historyChecked(project)) return;
     this.followed = fragment;
-    const available = fragmentAvailable(fragment, history);
+    const available = fragmentAvailable(fragment, history, project);
     if (fragment.kind === "snapshot" && available) return;
     this.revealHistory(fragment, history);
     this.pendingFocus = available ? fragment.anchor : this.unavailable;
@@ -152,7 +152,7 @@ export class DetailFiles {
 
   private fragmentNotice(project: Project, history: ProjectHistory | undefined) {
     const fragment = this.fragment;
-    if (!fragment || !this.historyChecked(project) || fragmentAvailable(fragment, history)) return nothing;
+    if (!fragment || !this.historyChecked(project) || fragmentAvailable(fragment, history, project)) return nothing;
     return html`<div id=${this.unavailable} tabindex="-1">
       ${banner(`${fragment.kind}_unavailable`, `This ${fragment.kind} is unavailable.`)}</div>`;
   }

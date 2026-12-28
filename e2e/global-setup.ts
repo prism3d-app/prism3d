@@ -23,8 +23,6 @@ export default async function globalSetup(config: FullConfig) {
     await setUpWorkshop(page, code);
     // This is the only point before parallel tests where sign-in is optional
     // and we have a signed-in profile. The Projects gates must accept it.
-    await page.goto("/workspace/designs");
-    await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
     await page.goto("/workspace/library");
     await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
     await page.goto("/workspace/discover");

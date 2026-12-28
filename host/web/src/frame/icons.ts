@@ -10,7 +10,6 @@ export const destinationIcons: Readonly<Record<string, string>> = {
     "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5.5 0a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0ZM10 4.5v3m0 5v3M4.5 10h3m5 0h3M10 18h8",
   "/workspace/library":
     "M2 6V4.5A1.5 1.5 0 0 1 3.5 3H8l2 2h6.5A1.5 1.5 0 0 1 18 6.5v8A1.5 1.5 0 0 1 16.5 16h-13A1.5 1.5 0 0 1 2 14.5V6ZM2 8h16",
-  "/workspace/designs": layers,
   "/workspace/discover": "M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0Zm-5-3-1.5 4.5L7 13l1.5-4.5L13 7Z",
   "/workspace/cad": "m10 2 7 4v8l-7 4-7-4V6l7-4ZM3 6l7 4 7-4m-7 4v8",
   "/workspace/slicer": layers,

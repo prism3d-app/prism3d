@@ -1,7 +1,6 @@
 import { test as base, expect, type Page, type Request } from "@playwright/test";
 
 export const libraryApi = "/api/projects/library";
-export const designsApi = "/api/projects/designs";
 export const importScope = "test-import-scope";
 export const importHeaders = { "X-Prism3D-Import-Scope": importScope };
 
@@ -53,7 +52,6 @@ export const test = base.extend({
         ? route.fulfill({ headers: importHeaders, json: { storage_configured: true, projects: [], inboxes: [] } })
         : route.fallback(),
     );
-    await answerRead(page, designsApi, { scope: "maker-scope", revision: "initial-queue", items: [] });
     await use(page);
     expect(pageErrors, "uncaught Projects browser errors").toEqual([]);
     expect(unexpected, "requests outside the Projects browser fixture").toEqual([]);

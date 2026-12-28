@@ -18,7 +18,7 @@ from tools.process import ROOT, ToolError, exit_status, output, run, run_test
 APP_SCREENS = {
     "printers": ("fleet",),
     "filament": ("my-spools",),
-    "projects": ("library", "project", "add-to-library", "my-designs"),
+    "projects": ("library", "project", "add-to-library"),
     "cad": ("cad", "cad-design"),
     "settings": ("settings",),
     "help": ("help", "help-article"),

@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
 import { element } from "../library";
 
@@ -103,6 +103,47 @@ test("Library searches title, creator, license and source, and clearing returns 
   expect(document.activeElement).toBe(input);
 });
 
+test("Gallery and List keep the same searched projects, credit, files and destination", async () => {
+  const api = projectsFixture({ [`GET ${path}`]: list({ ...bracket, file_count: 2 }, clip) });
+  api.mount("projects-library", element);
+  const view = await screen.findByRole("group", { name: "Library view" });
+  const gallery = within(view).getByRole("button", { name: "Gallery", pressed: true });
+  const compact = within(view).getByRole("button", { name: "List", pressed: false });
+  const query = screen.getByRole("searchbox");
+  fireEvent.input(query, { target: { value: "desk" } });
+  await waitFor(() => expect(screen.getAllByRole("listitem")).toHaveLength(1));
+  const result = screen.getByRole("link", { name: bracket.title });
+  fireEvent.click(compact);
+  await waitFor(() => expect(compact.getAttribute("aria-pressed")).toBe("true"));
+  expect(gallery.getAttribute("aria-pressed")).toBe("false");
+  expect((query as HTMLInputElement).value).toBe("desk");
+  expect(screen.getByRole("link", { name: bracket.title })).toBe(result);
+  expect(result.getAttribute("href")).toBe("/workspace/library/projects/proj-1");
+  expect(within(result).getByText(/Ada Workshop · CC BY-SA/)).toBeTruthy();
+  expect(within(result).getByText(/^2 files/)).toBeTruthy();
+  expect(api.requests.map(({ path }) => path)).toEqual([path]);
+});
+
+test("fileless projects use Idea and Saved link artwork even if supplied a remote thumbnail", async () => {
+  const idea = { ...clip, kind: null, revision_id: null, file_name: null, file_count: 0 };
+  const bookmark = {
+    ...idea,
+    id: "saved-link",
+    title: "Saved hinge",
+    source_url: bracket.source_url,
+    discovery: { thumbnail_url: "https://imgs.search.brave.com/cover" },
+  };
+  const api = projectsFixture({ [`GET ${path}`]: list(idea, bookmark, bracket) });
+  const view = api.mount("projects-library", element);
+  const link = await screen.findByRole("link", { name: bookmark.title });
+  expect(link.getAttribute("href")).toBe("/workspace/library/projects/saved-link");
+  expect(within(link).getByText("Saved link")).toBeTruthy();
+  expect(within(link).getByText(/^No files/)).toBeTruthy();
+  expect(within(screen.getByRole("link", { name: idea.title })).getByText("Idea")).toBeTruthy();
+  expect(within(screen.getByRole("link", { name: bracket.title })).getByText("No preview")).toBeTruthy();
+  expect(view.querySelector("img")).toBeNull();
+});
+
 test("cover fallback is trusted and uses the runtime's prefixed API for the saved cover", async () => {
   const prefix = "/api/hassio_ingress/fixture";
   const saved = {
@@ -113,14 +154,19 @@ test("cover fallback is trusted and uses the runtime's prefixed API for the save
     },
   };
   const api = projectsFixture({ [`GET ${prefix}${path}`]: list(saved) }, { ingressPath: prefix });
-  api.mount("projects-library", element);
-  const image = await screen.findByRole("img", { name: `Cover for ${bracket.title}` });
+  const view = api.mount("projects-library", element);
+  const image = await waitFor(() => {
+    const img = view.querySelector("img");
+    if (!img) throw new Error("Missing Library cover");
+    return img;
+  });
   expect(image.getAttribute("src")).toBe(`${prefix}${path}/proj-1/cover`);
   expect(image.getAttribute("referrerpolicy")).toBe("no-referrer");
   fireEvent.error(image);
   await waitFor(() => expect(image.getAttribute("src")).toBe(saved.discovery.thumbnail_url));
   fireEvent.error(image);
-  await waitFor(() => expect(screen.queryByRole("img")).toBeNull());
+  await waitFor(() => expect(view.querySelector("img")).toBeNull());
+  expect(screen.getByText("No preview")).toBeTruthy();
 });
 
 test("a missing owner and a signed-out profile make no request", async () => {

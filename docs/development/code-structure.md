@@ -70,7 +70,7 @@ Each restructuring issue under [#564](https://github.com/prism3d-app/prism3d/iss
 - Each release builds one application executable. The service entries above are independently testable libraries, not processes. A module receives the contracts it needs, never another module's database pool.
 - The printer service implements [Machines](../adr/0010-running-services.md#machines-and-capabilities). The app folder and product still use **Printers**. Model equipment identity and availability once, not once per process it can perform.
 - Production runs inside the full bundle. The [read-only queue](production-queue.md) is registered now. [#569](https://github.com/prism3d-app/prism3d/issues/569) tracks the rest of the [module boundary](../adr/0010-running-services.md#the-services).
-- `designs` in `apps/projects/service` is My Designs. It stays with the project service until its ownership is decided ([ADR 0023](../adr/0023-project-app.md#personal-work-is-not-project-membership)). Artifact inspection and the protected-input adapter are also Projects responsibilities: they identify and retain existing inputs, not prepare plates.
+- Artifact inspection and the protected-input adapter are Projects responsibilities: they identify and retain existing inputs, not prepare plates.
 - What a service needs in order to trust the caller the host verified is a contract, so it moves from `crates/identity` to `shared/contracts`.
 
 ### Web ownership
@@ -88,7 +88,7 @@ Each restructuring issue under [#564](https://github.com/prism3d-app/prism3d/iss
 | Release frame, sign-in, access tracking and manifest assembly | `host/web` | `@prism3d/host` |
 | Runtime, element loader, contracts and reusable controls and styles | `shared/web` | `@prism3d/shared` |
 
-My Designs remains in `apps/projects/web` under its existing access rules until its ownership is decided. `host/web` owns all packaged release entries and configuration, not the apps they mount. The entries verify access and place the selected publication inside the Host frame. The root Bun workspace and lockfile cover the Host, apps and shared web code.
+`host/web` owns all packaged release entries and configuration, not the apps they mount. The entries verify access and place the selected publication inside the Host frame. The root Bun workspace and lockfile cover the Host, apps and shared web code.
 
 A change to the navigation or to what a screen shows goes to the Figma thread first ([which designs to use](../design/README.md#which-designs-to-use)).
 

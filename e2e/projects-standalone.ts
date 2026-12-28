@@ -11,7 +11,7 @@ import { installStandIn, standInCad } from "./stand-in-app";
 
 const library = "/workspace/library";
 const discover = "/workspace/discover";
-const workspace = "/workspace/designs";
+const intake = "/workspace/library/import";
 const settings = "/settings?category=projects";
 
 async function openUploadHelp(page: Page) {
@@ -31,7 +31,7 @@ async function openUploadHelp(page: Page) {
 /** A design opened in this release goes on while the person is in its other sections. */
 async function leaveDesignRunning(page: Page) {
   await installStandIn(page, "", "cad");
-  await page.goto(workspace);
+  await page.goto(library);
   const same = samePage(page);
   const { sections } = await keepsRunning(page, "CAD");
   expect(sections).toEqual(["Library", "Discover", "Help", "Settings"]);
@@ -64,7 +64,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const forbidden = await page.request.get("/api/projects/library", { headers: forged });
   expect(forbidden.status()).toBe(401);
 
-  for (const path of ["/library", "/workspace/slicer"]) {
+  for (const path of ["/library", "/workspace/slicer", "/workspace/designs"]) {
     expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
   }
 
@@ -87,19 +87,17 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const same = samePage(page);
   await openUploadHelp(page);
   await (await workspaceLink(nav, "Library")).click();
-  await page.getByRole("main").getByRole("link", { name: "My Designs", exact: true }).click();
-  await expect(page).toHaveURL(workspace);
-  await page.getByRole("button", { name: "Add a design" }).click();
+  await page.getByRole("main").getByRole("link", { name: "Add to Library", exact: true }).click();
+  await expect(page).toHaveURL(intake);
   await page.getByRole("button", { name: "Write an idea" }).click();
-  const title = page.getByRole("textbox", { name: "Title" });
+  const title = page.getByRole("textbox", { name: "Project title" });
   await title.fill("Hinge");
   await (await workspaceLink(nav, "Library")).click();
   await leavePrompt(page).answer("Stay");
   await expect(title).toHaveValue("Hinge");
-  await page.goBack();
+  await (await workspaceLink(nav, "Discover")).click();
   await leavePrompt(page).answer("Leave without saving");
-  await expect(page.getByRole("button", { name: "Add a design" })).toBeVisible();
-  await expect(page).toHaveURL(workspace);
+  await expect(page).toHaveURL(discover);
   await page.getByRole("link", { name: "Help", exact: true }).click();
   await expect(page).toHaveURL("/help/projects/print-uploads");
   same();

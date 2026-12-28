@@ -6,9 +6,7 @@ const WORKSPACE = "/workspace";
 export const LIBRARY = `${WORKSPACE}/library`;
 export const DISCOVER = `${WORKSPACE}/discover`;
 export const IMPORT_PROJECT = `${LIBRARY}/import`;
-export const DESIGNS = `${WORKSPACE}/designs`;
 export const UPLOADS = `${WORKSPACE}/uploads`;
-export const ADD_DESIGN = "add-design";
 
 const PROJECTS = `${LIBRARY}/projects`;
 const projectDetails = new RegExp(`^${PROJECTS}/([^/]+)$`);
@@ -18,7 +16,6 @@ export const isLibraryList = (path: string) => path === WORKSPACE || path === LI
 // Discover keeps the Library chips and their return behavior until they are separated.
 export const inLibrary = (path: string) => isLibraryList(path) || path === DISCOVER || path.startsWith(`${LIBRARY}/`);
 export const inUploads = (path: string) => path === UPLOADS || uploadDetails.test(path);
-export const inPersonalWork = (path: string) => path === DESIGNS || inUploads(path);
 
 function logicalPath(pathname: string, page: Document) {
   const prefix = projectsIngress(page);
@@ -89,6 +86,7 @@ export function navigateProjects(
 
 type LinkOptions = {
   className?: string;
+  label?: string;
   current?: "page" | boolean;
   importContext?: ImportContext | undefined;
   returnKey?: string;
@@ -99,10 +97,10 @@ type LinkOptions = {
 export function projectLink(
   href: string,
   content: unknown,
-  { className, current, importContext, returnKey = href, page = document }: LinkOptions = {},
+  { className, label, current, importContext, returnKey = href, page = document }: LinkOptions = {},
 ) {
   return html`<a class=${className ?? "link-chip"} aria-current=${current ? "page" : nothing}
-    href=${projectsHref(page, href)} data-project-link=${returnKey}
+    href=${projectsHref(page, href)} aria-label=${label ?? nothing} data-project-link=${returnKey}
     @click=${(event: MouseEvent) => follow(event, href, returnKey, importContext)}>${content}</a>`;
 }
 

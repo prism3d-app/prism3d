@@ -5,7 +5,7 @@ import { changes, current } from "../../project-files/snapshot-changes";
 import { type Detail, type Summary, snapshotResource, snapshotsResource } from "../../project-files/snapshots-api";
 import type { Project } from "../../screen/library";
 import { fileCount } from "../../screen/project-presentation";
-import { clearFragment } from "./fragments";
+import { clearFragment, fragmentHref } from "./fragments";
 import { capturedFiles } from "./snapshot-files";
 import { SnapshotActions, SnapshotCapture } from "./snapshot-forms";
 import { banner, detailId, fieldValue, focusId, readData, readFeedback, savedDate } from "./ui";
@@ -200,7 +200,7 @@ export class Snapshots {
     const form = this.forms.get(snapshot.id) ?? new SnapshotActions(this.changed, this.host.ownerDocument);
     if (context.project.can_move) this.forms.set(snapshot.id, form);
     return html`<div class="card projects-project-detail-file">
-      <h4 class="projects-project-detail-subtitle" id=${`snapshot-${snapshot.id}`} tabindex="-1">${snapshot.name}</h4>
+      <h4 class="projects-project-detail-subtitle" id=${`snapshot-${snapshot.id}`} tabindex="-1">${snapshot.name}</h4><a class="link-chip" href=${fragmentHref("snapshot", snapshot.id)}>Link to snapshot</a>
       ${snapshot.description ? html`<p class="projects-project-detail-snapshot-notes">${snapshot.description}</p>` : nothing}
       ${context.project.can_move ? form.render(context.project, snapshot, this.formContext(context)) : nothing}
       ${this.comparison(snapshot, context)}
