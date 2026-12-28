@@ -301,6 +301,16 @@ concurrent changes and restored copies.
 
 ## Ordered recovery
 
+`ReplayReader::as_of` is a point lookup for an independently gated rule.
+It needs a `Recovery` grant and a binding-visible checkpoint. In one verified
+snapshot, check the same journal, coverage, history and replay floor as
+`catch_up`. Return the scoped tail and at most one detector input, in
+descending observation time then commit order, at or before the requested
+instant. The checkpoint verifies continuity; it is **not** a lower bound on
+the selected sample. Reject an expired winner even if the caller's checkpoint
+is still valid. Keep estimates and outages in the ordering. Never use graph
+selection, graph retention or an aggregate to answer this read.
+
 The [current Filament worker](../../apps/filament/service/src/automatic/worker.rs) drains dryer inputs and commits detector state with resulting sessions and spool participation. The [detector](../../apps/filament/service/src/automatic/detector.rs) needs sustained fresh power, interrupts on a missing watt reading, and only uses energy when the optional meter/counter evidence supports it. The [Filament baseline](../../apps/filament/service/migrations/postgres/0001_filament.sql) preserves a power outage and pairs optional energy from the same snapshot window.
 
 `catch_up` reads immutable, unreduced observations for one exact authorized binding. A global position with late filtering would disclose predecessor activity via positions, floors or empty-page progress. Event-time ordering or a raw database sequence can miss a late commit. V1 instead requires a logical, contiguous, binding-visible commit order, with the rows, floor and tail from one owner snapshot. A committed observation may be visible in several authorized scopes without requiring duplicate stored readings. A backend might compute the scoped order from a retained source journal or keep an index that maintains scoped checkpoints; either must preserve earlier positions as late inputs arrive and report expiry honestly. If an adapter cannot establish scoped order and coverage (including for an interval narrowed after pruning), it must refuse or report the gap, never expose a shared-series checkpoint or claim an invented empty origin.

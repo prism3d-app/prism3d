@@ -26,6 +26,7 @@ const projectRoute = required(
 
 const root = "apps/projects/web/src";
 const shared = "shared/web/document.css";
+const pageLayout = [`${root}/elements/page/page.ts`, `${root}/elements/page/page.css`, shared];
 const bracket = {
   id: "bracket",
   title: "Desk bracket",
@@ -69,17 +70,17 @@ test("capture the Library with two saved projects", async ({ page }, info) => {
     `${root}/elements/library/library.css`,
     `${root}/elements/library/filters.ts`,
     `${root}/elements/library/filters.css`,
-    shared,
+    ...pageLayout,
   ];
   const sort = page.getByRole("button", { name: "Sort & filter" });
   // The same scenario also drives older Library publications without the panel.
   if (await sort.count()) await sort.click();
   await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
-  const header = [`${root}/elements/page/page.ts`, `${root}/screen/ui.ts`, `${root}/elements/page/page.css`, shared];
   await capture(page, info, "library", {
+    title: { locator: page.getByRole("heading", { name: "Library", level: 1, exact: true }), sources },
     "current-section": {
       locator: page.getByRole("navigation", { name: "Library" }).getByRole("link", { name: "Projects" }),
-      sources: header,
+      sources: [`${root}/screen/ui.ts`, ...pageLayout],
     },
     add: { locator: page.getByRole("link", { name: "Add to Library" }), sources },
     search: { locator: page.getByRole("searchbox", { name: "Search projects" }), sources },
@@ -152,7 +153,7 @@ test("capture a project with its files, snapshots and working directory", async 
   // open panel from the document origin, not wherever that click landed.
   await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
   const element = `${root}/elements/project-detail`;
-  const header = [`${element}/project-detail.ts`, `${element}/project-detail.css`, shared];
+  const header = [`${element}/project-detail.ts`, `${element}/project-detail.css`, ...pageLayout];
   const organization = [`${element}/organization.ts`, `${element}/organization.css`, ...header];
   // The organization panel precedes Files and About in the same flow.
   const browser = [`${element}/browser.ts`, `${element}/file-browser.css`, "shared/web/chip.css", ...organization];
@@ -194,7 +195,7 @@ test("capture the ways to add files to the Library", async ({ page }, info) => {
     `${root}/intake/device-picker.ts`,
     `${root}/intake/inbox-picker.ts`,
     "shared/web/action.css",
-    shared,
+    ...pageLayout,
   ];
   const panel = (label: string) => page.locator("projects-import-project .card").filter({ hasText: label });
   await capture(page, info, "add-to-library", {

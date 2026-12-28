@@ -166,11 +166,12 @@ graph keys, a provider's channel list or the paired dryer journal.
    Graph-only registrations and detector requirements for a different rule
    do not qualify. Neither enabling nor replay edits capture settings.
 3. In `Access::admin`, bind `Readings::admin` to the current `AdminHold`
-   only for that request. Delegate the reading part of `Admin::input` to
+   only for that request. Delegate the reading parts of `Admin::inputs` to
    it. Check historical reference visibility and destination permissions
    separately. In `Access::execution`, pass the original `RunHold` to
-   `Readings::execution`. Never cache an interactive adapter or a grant
-   issued during a read. Keep the resulting `Input` intact in `Execution`.
+   `Readings::execution` for a reading trigger and `Readings::condition` for
+   an independent test. Never cache an interactive adapter or a grant
+   issued during a read. Keep both leases intact in `Execution::inputs`.
 
 Under the Host hold the adapter tries the domain gate without waiting,
 then verifies the exact current assignment for the caller. It releases
@@ -204,6 +205,43 @@ and repeat with `MACHINES_TEST_ENGINE=postgres`. The
 local Host authorization, Filament assignments, Observations and Automations,
 with fixture edit exclusion, custody, synthetic readings and fake delivery.
 It does not register installed writers or enable a provider.
+
+## One trigger and an independent reading
+
+`Rule::condition` can add one `ReadingCondition` to a job, session or
+reading trigger. Select the exact resource, immutable binding, metric and
+finite `above` value. Printers supply power or energy; a Filament place
+must support the selected climate or meter assignment. A reading trigger
+cannot reuse its own binding as an independent test. Register
+`Rule::required_capture(id)` on **each** selected series. The product must
+include both domains, and the release's `References::visible` must check
+both historical inputs and the destination on each saved revision it returns.
+Live access always requires both owner leases, even for the same domain.
+
+For example, select `DryingCompleted` for a dryer and `HumidityPercent`
+for a shelf with `above: 30.0`. Only a recorded completion can fire the
+rule. T is the session's recorded end, never the time of recording, preview,
+restart or delivery. For other triggers use the original job or sample time.
+After the trigger qualifies, use the [detector lookup](observations-measurements-v1.md#ordered-recovery)
+once at T. Choose by observation time, breaking ties by latest commit.
+The latest input at or before T must be measured, at most 60 seconds old
+at T (inclusive) and strictly above the threshold. An estimate, outage,
+missing or stale value cannot pass. Do not search backwards for a better
+value. A verified sample from before enablement can still answer a **new**
+trigger if the same full-detail registration covers it. A sample from a
+previous registration cannot prove continuity. Retained triggers do not run
+on enablement.
+
+`Evaluation::condition` records the result and normalized sample identity,
+time and measured value when available. `Missing` means no candidate;
+`Unavailable` here means an explicit outage sample, not an owner outage.
+No result means no test was configured or the trigger did not qualify.
+The trigger checkpoint, condition history/window and verified tail, decision,
+evidence and any uncertain action commit together. Preview uses the same
+plan on a disposable copy. A transient owner failure retries from the last
+commit; a broken checkpoint stops the rule for review. Neither later
+arrivals nor corrections reopen a committed decision. A sustained trigger
+tests once per qualifying interval, even when the gate fails.
 
 ## Execution and recovery
 
@@ -251,6 +289,12 @@ failed store, not a replacement database.
   is 64; the last 64 decisions per rule remain visible.
 
 ## Journal limits
+
+Schema 3 fences the new rule, checkpoint and run documents on both engines.
+An older SQLx migrator refuses the unknown version rather than ignoring
+the gate and delivering unconditionally. Absent optional fields in existing
+documents mean no independent test. The upgrade does not rewrite settled
+evidence, timers or unresolved attempts.
 
 Schema 2 pins each uncertain attempt to the revision that created it,
 including markers written before migration. Reclamation runs in the same
@@ -330,6 +374,8 @@ The [job test](../../crates/prism3d/tests/automation_jobs.rs) distinguishes
 a registered offline observer from an incomplete handoff. The
 [combined release tests](../../crates/prism3d/tests/automation_readings/combined.rs)
 run all three inputs through one owner with fake delivery. Run
+the [condition cases](../../crates/prism3d/tests/automation_readings/conditions.rs)
+as part of the same suites:
 `cargo test --locked -p prism3d --test automation_readings --test automation_jobs --test automation_drying --test automation_recovery`
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`.
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host

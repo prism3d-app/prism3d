@@ -3,7 +3,7 @@ import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { html, render } from "lit";
 import { saysMissing } from "../../../../../../../shared/web/__tests__/missing";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
-import { projectLink } from "../../../screen/navigation";
+import { DISCOVER, navigateProjects, projectLink } from "../../../screen/navigation";
 import { element } from "../page";
 
 afterEach(cleanupProjectsFixture);
@@ -122,14 +122,14 @@ test("late placement for an old visit cannot overwrite the current owner screen"
   );
   api.mount("projects-page", element);
   await screen.findByRole("status");
-  fireEvent.click(screen.getByRole("link", { name: "Discover" }));
+  navigateProjects(DISCOVER);
   await screen.findByRole("heading", { name: "projects-discover" });
   library.resolve(fakeModule("projects-library"));
   await waitFor(() => expect(screen.getByRole("heading", { name: "projects-discover" })).toBeDefined());
   expect(screen.queryByRole("heading", { name: "projects-library" })).toBeNull();
 });
 
-test("a publication failure leaves navigation available without probing its API", async () => {
+test("a publication failure identifies the Library without probing its API", async () => {
   const api = projectsFixture(
     {},
     {
@@ -140,7 +140,7 @@ test("a publication failure leaves navigation available without probing its API"
   );
   api.mount("projects-page", element);
   await screen.findByRole("alert");
-  expect(screen.getByRole("link", { name: "Discover" }).getAttribute("href")).toBe("/workspace/discover");
+  expect(screen.getByRole("heading", { name: "Library", level: 1 })).toBeTruthy();
   expect(api.requests).toEqual([]);
 });
 

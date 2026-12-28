@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use automations_service::{
     drying, jobs,
-    ports::{Access, Admin, Custody, Execution, Input},
+    ports::{Access, Admin, Custody, Execution, Inputs},
     readings::{ReadingAdmin, Readings},
 };
 use chrono::{DateTime, Utc};
@@ -232,7 +232,8 @@ impl Access for Release {
 
     fn execution<'a>(&'a self, hold: &'a RunHold) -> Operation<'a, Execution> {
         Box::pin(async move {
-            let input = match hold.status().rule.trigger {
+            let rule = hold.status().rule;
+            let trigger = match rule.trigger {
                 Trigger::Job { .. } => port(&self.feeds.jobs)?.execution(hold).await?,
                 Trigger::DryingCompleted { .. } => {
                     port(&self.feeds.drying)?.execution(hold).await?
@@ -241,11 +242,25 @@ impl Access for Release {
                     self.feeds.readings(resource)?.execution(hold).await?
                 }
             };
+            let condition = match rule.condition {
+                Some(test) => Some(self.feeds.readings(test.resource)?.condition(hold).await?),
+                None => None,
+            };
             Ok(Execution {
-                input,
+                inputs: Inputs { trigger, condition },
                 destination: self.delivery.bind(hold).await?,
             })
         })
+    }
+}
+
+impl Request {
+    // Historical assignments need the domain, not live capture.
+    fn registered(&self, resource: Resource) -> Result<(), Error> {
+        match self.feeds.readings(resource) {
+            Ok(_) | Err(Error::Dependency(Problem::Unavailable)) => Ok(()),
+            Err(error) => Err(error),
+        }
     }
 }
 
@@ -255,27 +270,35 @@ impl Admin for Request {
             match rule.trigger {
                 Trigger::Job { .. } => port(&self.feeds.jobs)?.visible(rule)?,
                 Trigger::DryingCompleted { .. } => port(&self.feeds.drying)?.visible(rule)?,
-                // Historical assignments require the domain but not
-                // live capture. References checks their visibility.
-                Trigger::Reading { resource, .. } => match self.feeds.readings(resource) {
-                    Ok(_) | Err(Error::Dependency(Problem::Unavailable)) => {}
-                    Err(error) => return Err(error),
-                },
+                Trigger::Reading { resource, .. } => self.registered(resource)?,
+            }
+            if let Some(test) = rule.condition {
+                self.registered(test.resource)?;
             }
             self.references.visible(rule).await
         })
     }
 
-    fn input(&self, status: Status) -> Operation<'_, Input> {
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs> {
         Box::pin(async move {
             self.references.enabled(status).await?;
-            match status.rule.trigger {
+            let trigger = match status.rule.trigger {
                 Trigger::Job { .. } => port(&self.feeds.jobs)?.input(status).await,
                 Trigger::DryingCompleted { .. } => port(&self.feeds.drying)?.input(status).await,
                 Trigger::Reading { resource, .. } => {
                     self.feeds.readings(resource)?.input(status).await
                 }
-            }
+            }?;
+            let condition = match status.rule.condition {
+                Some(test) => Some(
+                    self.feeds
+                        .readings(test.resource)?
+                        .condition(status)
+                        .await?,
+                ),
+                None => None,
+            };
+            Ok(Inputs { trigger, condition })
         })
     }
 }

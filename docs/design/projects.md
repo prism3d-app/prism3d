@@ -29,6 +29,8 @@ bookmark grants neither guest access nor authority to print.
 
 The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. CAD has no sidebar link until [#1306](https://github.com/prism3d-app/prism3d/issues/1306). Slicer is installed with Projects. Do not treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
 
+Library and [Discover](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-12116) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-14740)) have separate titles and active links under Workspace. Do not duplicate that navigation as tabs in either page. Library search reads saved project metadata only. Discover searches the selected model sites and keeps its provider controls and recovery on its own page.
+
 Use the [Slicer opening card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=710-138)
 with the system file picker. Show [progress and Cancel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1390-12616)
 without an invented percentage. Use the [refusal variants](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1561-175)

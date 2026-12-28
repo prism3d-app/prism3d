@@ -32,6 +32,8 @@ To add to an existing workspace project, select it under **Project** instead. It
 
 ## Bring in a community download
 
+Discover opens from **Workspace** in the sidebar, or from **Menu → Workspace** on a phone. It's separate from the Library gallery.
+
 1. In **Workspace → Discover**, enter a model name, choose a provider under **Search with** and at least one community under **Search in**, then choose **Search**. If there's no provider, choose **Open Library settings** to [set up search](help:projects.model-communities#set-up-discover) or use a file you already have.
 2. Choose **Import this model**. In the separate tab or window, sign in to the original site if needed and download the files you want. If the site didn't open, use the link in the dialog.
 3. Return to Discover. Drop the completed files or use **Choose files**. If dragging from your browser gives you a link, drag from your file manager instead.

@@ -13,7 +13,7 @@ use std::{future::Future, num::NonZeroU32, path::Path, pin::Pin};
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::dryer_inputs_v1::DryerInputBinding;
 use prism3d_contracts::observations::measurements_v1::{
-    BindingRevision, BindingScope, Cursor, HistoryAccess, HistoryGrant, HistoryReader,
+    AsOf, BindingRevision, BindingScope, Cursor, HistoryAccess, HistoryGrant, HistoryReader,
     HistorySlice, Latest, MeasurementWriter, Observation, ProducerAccess, ProducerGrant, ReadError,
     ReadPurpose, ReplayError, ReplayPage, ReplayReader, Resource, Series, SourceGeneration,
     SourceId, TimeRange, WriteError, WriteOutcome,
@@ -282,6 +282,18 @@ impl HistoryReader for Reader {
 }
 
 impl ReplayReader for Reader {
+    fn as_of<'a>(
+        &'a self,
+        grant: &'a HistoryGrant,
+        checkpoint: Cursor,
+        at: DateTime<Utc>,
+    ) -> Reply<'a, AsOf, ReplayError> {
+        Box::pin(async move {
+            let scope = self.access.authorize(grant, ReadPurpose::Recovery)?;
+            self.store.as_of(scope, checkpoint, at).await
+        })
+    }
+
     fn catch_up<'a>(
         &'a self,
         grant: &'a HistoryGrant,

@@ -26,7 +26,7 @@ use tokio::{
 use uuid::Uuid;
 
 use evaluate::State;
-use ports::{Access, Admin, Admission, Custody, Input, Mount};
+use ports::{Access, Admin, Admission, Custody, Inputs, Mount};
 pub use recovery::ReceiptPage;
 pub use store::StartError;
 use store::{Journal, Row, Store};
@@ -38,7 +38,7 @@ const READ_LIMIT: Duration = Duration::from_secs(5);
 // across the deadline boundary so edits and revocations stay ordered.
 struct Prepared {
     row: Row,
-    _input: Option<Input>,
+    _inputs: Option<Inputs>,
     _admin: Box<dyn Admin>,
     _permission: AdminHold,
     _rule: Option<OwnedMutexGuard<()>>,
@@ -163,7 +163,7 @@ impl Automations {
         };
         let (permission, admin) = self.admin(caller).await?;
         let custody = self.live_custody()?;
-        evaluate::validate(rule.trigger)?;
+        evaluate::validate(rule)?;
         let old = self.store.get(id).await?;
         if old.as_ref().map(|row| row.state.status.revision) != expected {
             return Err(Error::Conflict);
@@ -180,19 +180,16 @@ impl Automations {
             deadline: None,
         };
         let enabled_at = self.access.now();
-        let input = match rule.mode {
+        let inputs = match rule.mode {
             Mode::Disabled => None,
-            Mode::Enabled => Some(admin.input(status).await?),
+            Mode::Enabled => Some(admin.inputs(status).await?),
         };
-        let checkpoint = if let Some(input) = &input {
+        let (checkpoint, condition) = if let Some(inputs) = &inputs {
             self.store.check_attempt_budget(id).await?;
-            let boundary = input.boundary(status)?;
-            // Even an empty registration must verify its recovery grant
-            // and checkpoint against the owner, not just a profile.
-            input.page(status, boundary).await?;
-            Some(boundary)
+            let (trigger, condition) = inputs.enable(status).await?;
+            (Some(trigger), condition)
         } else {
-            None
+            (None, None)
         };
         let row = Row {
             token: old.as_ref().and_then(|row| row.token),
@@ -200,6 +197,7 @@ impl Automations {
                 status,
                 authority: permission.record(id, status.revision),
                 checkpoint,
+                condition,
                 enabled_at,
                 progress: Default::default(),
                 history: old.map(|row| row.state.history).unwrap_or_default(),
@@ -207,7 +205,7 @@ impl Automations {
         };
         Ok(Prepared {
             row,
-            _input: input,
+            _inputs: inputs,
             _admin: admin,
             _permission: permission,
             _rule: guard,
@@ -271,8 +269,8 @@ impl Rules for Automations {
             let mut row = self.load(id).await?;
             let status = row.state.status;
             admin.visible(status.rule).await?;
-            let input = admin.input(status).await?;
-            Ok(self.plan(&mut row, &input).await?.evaluations)
+            let inputs = admin.inputs(status).await?;
+            Ok(self.plan(&mut row, &inputs).await?.evaluations)
         }))
     }
 

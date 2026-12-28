@@ -27,8 +27,22 @@ test("empty Library offers the existing import and does not read destinations or
   const api = projectsFixture({ [`GET ${path}`]: list() });
   api.mount("projects-library", element);
   await screen.findByRole("heading", { name: "No saved projects yet" });
+  expect(screen.getByRole("heading", { name: "Library", level: 1 })).toBeTruthy();
+  expect(screen.queryByRole("navigation", { name: "Library" })).toBeNull();
   expect(screen.getByRole("link", { name: "Add to Library" }).getAttribute("href")).toBe("/workspace/library/import");
   expect(api.requests.map(({ path }) => path)).toEqual([path]);
+});
+
+test("returning to a filtered-out project puts focus on the Library heading", async () => {
+  const api = projectsFixture({ [`GET ${path}`]: list(clip) });
+  const view = api.mount("projects-library", element, {
+    arrived: true,
+    point: { trigger: "/workspace/library/projects/proj-1", top: 120 },
+  });
+  const title = await screen.findByRole("heading", { name: "Library", level: 1 });
+  await screen.findByRole("link", { name: clip.title });
+  await view.updateComplete;
+  expect(document.activeElement).toBe(title);
 });
 
 test("saved metadata remains visible when storage is not configured", async () => {

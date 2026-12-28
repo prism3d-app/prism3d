@@ -20,6 +20,7 @@ import {
   saveMesh,
 } from "./projects-owner-files";
 import { required } from "./required";
+import { workspaceLink } from "./shell-navigation";
 
 function isImportReceipt(response: Response) {
   return response.status() === 200 && new URL(response.url()).pathname.startsWith("/api/projects/library/receipts/");
@@ -49,10 +50,11 @@ async function loseFirstSaveResponse(
 
 test("a lost import response preserves both the rebuilt 3MF and the exact original", async ({ page }) => {
   await page.goto("/workspace/library");
-  await page.getByRole("navigation", { name: "Library" }).getByRole("link", { name: "Discover", exact: true }).click();
-  const legacy = page.getByRole("link", { name: "Import 3MF", exact: true });
-  await expect(legacy).toHaveAttribute("href", "/workspace/library/import?source=listing");
-  await legacy.click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await workspaceLink(nav, "Discover")).click();
+  const manualImport = page.getByRole("main").getByRole("link", { name: "Import 3MF", exact: true });
+  await expect(manualImport).toHaveAttribute("href", "/workspace/library/import?source=listing");
+  await manualImport.click();
   await expect(page).toHaveURL("/workspace/library/import?source=listing");
 
   const clip = clipFile("workshop-clip.3mf");

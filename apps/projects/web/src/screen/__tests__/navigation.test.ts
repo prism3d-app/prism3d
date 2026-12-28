@@ -1,6 +1,14 @@
 import { afterEach, expect, test } from "bun:test";
 import { defaultLibraryView, type LibraryView } from "../library-view";
-import { LIBRARY, navigateProjects, projectId, projectPath, referenceAddress, signInHref } from "../navigation";
+import {
+  DISCOVER,
+  LIBRARY,
+  navigateProjects,
+  projectId,
+  projectPath,
+  referenceAddress,
+  signInHref,
+} from "../navigation";
 import { RouteMemory, type Visit, visit } from "../route-memory";
 import { cleanupProjectsFixture, projectsFixture } from "./fixture";
 
@@ -60,6 +68,23 @@ test("a scope change clears remembered Library choices and links; checking the s
   memory.move(workspace, library, 0);
   expect(library.point).toBeUndefined();
   expect(memory).toMatchObject({ view: defaultLibraryView });
+});
+
+test("Discover does not inherit a Library return point or pass it to a new import", () => {
+  const memory = new RouteMemory();
+  const library = page(LIBRARY, "initial");
+  const discover = page(DISCOVER, "discover");
+  const intake = page(referenceAddress, "intake");
+  const view: LibraryView = { ...defaultLibraryView, query: "Clip", layout: "list" };
+  memory.view = view;
+  memory.move(library, discover, 120, { trigger: "empty-discover", importContext: undefined });
+  expect(discover.point).toBeUndefined();
+  memory.move(discover, intake, 50, { trigger: referenceAddress, importContext: undefined });
+  expect(intake.point).toBeUndefined();
+  memory.move(intake, discover, 0);
+  memory.move(discover, library, 0);
+  expect(library.point).toMatchObject({ trigger: "empty-discover", top: 120 });
+  expect(memory.view).toEqual(view);
 });
 
 test("the sign-in bookmark retains its encoded ID, query and fragment beneath ingress", () => {
