@@ -4,6 +4,8 @@ use tracing_subscriber::{Layer, filter, layer::SubscriberExt, util::SubscriberIn
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod release_storage;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod slicing;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use project_service::Database;
@@ -58,10 +60,10 @@ fn run_release() -> Result<(), String> {
         .enable_all()
         .build()
         .map_err(|error| format!("could not start Projects runtime: {error}"))?;
-    let (config, _storage_lock) = runtime
+    let (config, _storage_lock, slicing) = runtime
         .block_on(release_storage::start(&directory, &database))
         .map_err(|error| error.to_string())?;
-    let result = runtime.block_on(run(config, &database, bind));
+    let result = runtime.block_on(run(config, &database, bind, slicing));
     // Keep exclusive ownership until private staging and in-flight workers stop.
     drop(runtime);
     result
@@ -72,10 +74,12 @@ async fn run(
     config: project_service::Config,
     database: &Database,
     bind: std::net::SocketAddr,
+    slicing: slicing::Setup,
 ) -> Result<(), String> {
     let (listener, router, staging) = project_service::start_database(database, bind, config)
         .await
         .map_err(|error| error.to_string())?;
+    let (router, slicer) = slicing.mount(router, staging.slices(), slicer_service::Engines::new());
     let (stop, stopping) = tokio::sync::oneshot::channel();
     let cleanup = staging.cleanup.clone();
     let cleanup = tokio::spawn(cleanup.run(project_service::Cleanup::START_DELAY, stopping));
@@ -112,6 +116,10 @@ async fn run(
         .map_err(|error| format!("server failed: {error}"))?;
     drop(stop);
     drop(stop_tiering);
+    if let Some(worker) = slicer {
+        worker.abort();
+        let _stopped = worker.await;
+    }
     if let Some(tiering) = tiering {
         tiering
             .await

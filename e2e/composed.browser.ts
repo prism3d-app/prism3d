@@ -5,7 +5,7 @@ import { joinWorkshop } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
 import { expectProductionPlaceholder } from "./production-placeholder";
 import { clipFile, importClip, originalLink } from "./projects-owner-files";
-import { expectDefaultLocalLibrary } from "./projects-release-storage";
+import { expectDefaultLocalLibrary, expectPrivateSlicer } from "./projects-release-storage";
 import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings";
 import { releaseManifest } from "./release-document";
 import { required } from "./required";
@@ -38,6 +38,7 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
   page,
 }) => {
   const bookmark = "/workspace/library/import?source=listing";
+  await expectPrivateSlicer(page);
   await page.goto(bookmark);
   expect(new URL(page.url()).searchParams.get("next")).toBe(bookmark);
   await page.getByRole("link", { name: "Continue with Sandbox" }).click();

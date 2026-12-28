@@ -37,7 +37,8 @@ use uuid::Uuid;
 pub use config::Config;
 pub use database::{Database, Engine, Pool};
 pub use library::{
-    Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, PROJECTS_OWNER, accounting,
+    Cleanup, LooseInput, ManagedStorage, ManagedStorageBindError, PROJECTS_OWNER, SliceLibrary,
+    SliceSave, accounting,
 };
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use library::{ProjectTierOutcome, ProjectTierStatus, ProjectTierStep, ProjectTiering};
@@ -100,6 +101,12 @@ pub struct Staging {
 }
 
 impl Staging {
+    /// Narrow Library port used only by the authenticated Workspace release.
+    #[must_use]
+    pub fn slices(&self) -> SliceLibrary {
+        SliceLibrary::new(self.library.clone())
+    }
+
     /// Private Projects operations. The release supplies an authenticated
     /// profile for each interactive call, never a Storage administration role.
     #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -253,8 +260,16 @@ async fn project_health(_: Profile) -> &'static str {
 
 /// The private listener is reachable through the trusted proxy. It receives
 /// the profile from the session check, never the browser's cookie or header.
+/// Profile asserted by the private Workspace proxy, never a public credential.
 #[derive(Clone, Copy)]
-struct Profile(Uuid);
+pub struct Profile(Uuid);
+
+impl Profile {
+    #[must_use]
+    pub fn id(self) -> Uuid {
+        self.0
+    }
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for Profile {
     type Rejection = Unauthorized;
@@ -273,7 +288,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Profile {
     }
 }
 
-struct Unauthorized;
+pub struct Unauthorized;
 
 impl IntoResponse for Unauthorized {
     fn into_response(self) -> Response {

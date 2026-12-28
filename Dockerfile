@@ -5,6 +5,9 @@ ARG FILAMENT_CATALOG_REFERENCE=
 
 FROM rust:1-bookworm AS rust-source
 WORKDIR /src
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libseccomp-dev \
+    && rm -rf /var/lib/apt/lists/*
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 # Compile dependencies before copying application code. Cargo needs a target for each
 # manifest. Remove both the stand-ins and their build products so even a source tree
@@ -17,7 +20,7 @@ RUN set -eu; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p printer-service -p production-service -p automations-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-observations -p prism3d-contracts -p prism3d-snapshots; \
+    cargo clean --release -p prism3d -p printer-service -p production-service -p automations-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p slicer-service -p prism3d-storage -p prism3d-observations -p prism3d-contracts -p prism3d-snapshots; \
     rm -r crates host apps shared storage observations
 
 # Cargo parses every workspace member even when building only one service.
@@ -52,8 +55,8 @@ RUN cargo build --release --locked -p prism3d -p filament-service --bin filament
 
 # Projects enables another rustls provider. Keep its feature set separate.
 FROM rust-source AS project-rust
-COPY --parents --exclude=apps/projects/service/tests --exclude=crates/contracts/tests --exclude=storage/service/tests --exclude=shared/snapshots/tests \
-    apps/projects/service crates/contracts shared/snapshots storage/service ./
+COPY --parents --exclude=apps/projects/service/tests --exclude=apps/slicer/service/tests --exclude=apps/slicer/service/examples --exclude=crates/contracts/tests --exclude=storage/service/tests --exclude=shared/snapshots/tests \
+    apps/projects/service apps/slicer/service crates/contracts shared/snapshots storage/service ./
 RUN cargo build --release --locked -p project-service
 
 # Cargo examples also build Host's development dependencies, including Storage
@@ -139,9 +142,12 @@ ENTRYPOINT ["filament-service"]
 
 # Bundled and standalone Projects are reached only through their trusted proxy.
 FROM runtime AS projects
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends libseccomp2 \
+    && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --user-group --uid 10001 --no-create-home --shell /usr/sbin/nologin projects \
     && install -d -o projects -g projects -m 0700 \
-        /var/lib/project-storage /var/lib/project-storage/library
+        /var/lib/project-storage /var/lib/project-storage/library /var/lib/project-storage/slices
 COPY --link --from=project-rust /src/target/release/project-service /usr/local/bin/
 COPY --from=web /src/host/web/dist-release/projects /usr/share/projects/web
 COPY --from=web /src/host/web/dist-release/projects-standalone /usr/share/projects/standalone-web

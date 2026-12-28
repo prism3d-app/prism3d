@@ -13,6 +13,7 @@ services:
   projects: !reset null
   projects-postgres: !reset null
   storage-postgres: !reset null
+  slicer-postgres: !reset null
   searxng: !reset null
   prism3d:
     networks:
@@ -38,11 +39,13 @@ networks:
   project_search: !reset null
   projects_database: !reset null
   storage_database: !reset null
+  slicer_database: !reset null
 
 volumes:
   production_data: !reset null
   projects_data: !reset null
   storage_data: !reset null
+  slicer_data: !reset null
   projects_storage: !reset null
   project_staging: !reset null
   project_search_socket: !reset null

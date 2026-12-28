@@ -42,6 +42,7 @@ OWNER_TABLES = {
         "project_tier_moves",
     },
     "production": {"submissions", "plate_requests"},
+    "slicer": {"slice_jobs", "slice_plates", "slice_history", "slice_preferences"},
     "storage": {
         "storage_locations",
         "storage_writes",
@@ -69,6 +70,7 @@ MIGRATION_COUNTS = {
     "filament": 5,
     "projects": 5,
     "production": 1,
+    "slicer": 1,
     "storage": 17,
 }
 HISTORY = "_sqlx_migrations"

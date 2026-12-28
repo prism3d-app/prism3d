@@ -49,6 +49,7 @@ PRODUCTION_POSTGRES = "production-postgres"
 PROJECTS_DATABASE_URL = "postgres://projects-db.example.org/projects"
 PROJECTS_DATABASE = "PRISM3D_PROJECTS_DATABASE_URL"
 STORAGE_DATABASE = "PRISM3D_STORAGE_DATABASE_URL"
+SLICER_DATABASE = "PRISM3D_SLICER_DATABASE_URL"
 STORAGE_DATABASE_URL = "postgres://storage-db.example.org/storage"
 SOCKET_ENV = "PRISM3D_FILAMENT_PROXY_SOCKET"
 SESSION_KEY = "PRISM3D_SESSION_KEY"
@@ -92,7 +93,12 @@ PROJECTS_NETWORK = "projects_database"
 PROJECTS_STORE = (PROJECTS_NETWORK, "projects_data", "projects")
 STORAGE_POSTGRES = "storage-postgres"
 STORAGE_STORE = ("storage_database", "storage_data", "storage")
-PROJECTS_POSTGRES_STORES = {PROJECTS_POSTGRES: PROJECTS_STORE, STORAGE_POSTGRES: STORAGE_STORE}
+SLICER_POSTGRES = "slicer-postgres"
+PROJECTS_POSTGRES_STORES = {
+    PROJECTS_POSTGRES: PROJECTS_STORE,
+    STORAGE_POSTGRES: STORAGE_STORE,
+    SLICER_POSTGRES: ("slicer_database", "slicer_data", "slicer"),
+}
 LOCAL_POSTGRES = SANDBOX_POSTGRES | PROJECTS_POSTGRES_STORES
 SANDBOX_SERVICES = CORE_SERVICES | PROJECTS_SERVICES
 PROJECT = "workshop-check"
@@ -106,7 +112,11 @@ WORKSHOP_CHART_DATABASES = {
     "filament": "PRISM3D_FILAMENT_DATABASE_URL",
     "production": "PRISM3D_PRODUCTION_DATABASE_URL",
 }
-PROJECT_CHART_DATABASES = {"projects": "PRISM3D_PROJECTS_DATABASE_URL", "storage": "PRISM3D_STORAGE_DATABASE_URL"}
+PROJECT_CHART_DATABASES = {
+    "projects": "PRISM3D_PROJECTS_DATABASE_URL",
+    "storage": STORAGE_DATABASE,
+    "slicer": SLICER_DATABASE,
+}
 WORKSHOP_SQLITE_DIR = "/var/lib/prism3d/database"
 WORKSHOP_SQLITE_CLAIM = "workshop-databases"
 PROJECT_STORAGE_DIR = "/var/lib/project-storage"
@@ -341,7 +351,7 @@ def _check_compose_workshop(
         if name != "prism3d":
             forbidden |= PRIVATE_ENV | SQLITE_PATHS.keys()
         if name != "projects":
-            forbidden.add(STORAGE_DATABASE)
+            forbidden.update((STORAGE_DATABASE, SLICER_DATABASE))
         if name not in ("projects", "prism3d"):
             forbidden.add("DATABASE_URL")
         found.expect(Rule.PRIVATE_ENVIRONMENT, not forbidden.intersection(keys(at(service, "environment"))), name)
@@ -442,7 +452,12 @@ def _check_projects_database(
     env = at(projects, "environment")
     found.expect(Rule.APP_DATABASE_URL, at(env, "DATABASE_URL") == url, "projects")
     found.expect(Rule.APP_DATABASE_URL, at(env, STORAGE_DATABASE) == storage_url, "storage")
-    found.expect(Rule.PROJECTS_STARTUP, _waits_for(projects, dict.fromkeys(local, "service_healthy")))
+    if local:
+        expected = "postgres://slicer@slicer-postgres/slicer" if SLICER_POSTGRES in local else None
+        found.expect(Rule.APP_DATABASE_URL, at(env, SLICER_DATABASE) == expected, "slicer")
+    found.expect(
+        Rule.PROJECTS_STARTUP, _waits_for(projects, dict.fromkeys(local - {SLICER_POSTGRES}, "service_healthy"))
+    )
     directory = "/var/lib/project-storage"
     found.expect(Rule.PROJECTS_DATA_DIRECTORY, at(env, "PROJECT_STORAGE_DATA_DIR") == directory)
     _check_database_volume(found, config, "projects_storage", directory, {"projects"})
@@ -894,7 +909,7 @@ def _workshop_database_env(postgres: frozenset[str], workflow: bool) -> dict[str
 def _check_projects_database_env(
     found: Findings, project_env: dict[str, object], postgres: frozenset[str], installed: bool
 ) -> None:
-    project_db_env = {"projects": "DATABASE_URL", "storage": "PRISM3D_STORAGE_DATABASE_URL"}
+    project_db_env = {"projects": "DATABASE_URL", "storage": STORAGE_DATABASE, "slicer": SLICER_DATABASE}
     selected = project_db_env.keys() & postgres if installed else set()
     expected_project = {
         project_db_env[owner]: _auth_secret(PROJECT_CHART_DATABASES[owner], env=project_db_env[owner])
@@ -926,7 +941,7 @@ def _check_chart_database_env(
     private = WORKSHOP_DATABASE_ENV | set(PROJECT_CHART_DATABASES.values())
     consumers = {**index(at(pod, "initContainers")), **apps}
     for name in consumers.keys() - {"prism3d", "workshop-schema"}:
-        unowned = private - {"DATABASE_URL", PROJECT_CHART_DATABASES["storage"]} if name == "projects" else private
+        unowned = private - {"DATABASE_URL", STORAGE_DATABASE, SLICER_DATABASE} if name == "projects" else private
         found.expect(Rule.CHART_DATABASE, unowned.isdisjoint(field(at(consumers, name, "env"), "name")), name)
 
 

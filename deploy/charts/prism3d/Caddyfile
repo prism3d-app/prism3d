@@ -90,7 +90,8 @@
                 import {$PROJECTS_PROFILE:with_projects}_document
         }
 
-        @projectsApi path /api/projects /api/projects/*
+        # Both owners stream bodies through the same private admission boundary.
+        @projectsApi path /api/projects /api/projects/* /api/slicer /api/slicer/*
         handle @projectsApi {
                 route {
                         request_header -X-Prism3D-Profile

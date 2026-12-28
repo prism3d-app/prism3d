@@ -1,10 +1,10 @@
 # Background server slices
 
-[`slicer-service`](../../apps/slicer/service/src/lib.rs) is an in-process
-library. **No release mounts it yet.** There is no packaged production slicer,
-browser upload or printer connection in this change. The controlled engine
-and permission stand-ins live only in the
-[integration tests](../../apps/slicer/service/tests/jobs.rs).
+[`slicer-service`](../../apps/slicer/service/src/lib.rs) runs inside the
+[Projects program](../../apps/projects/service/src/slicing.rs) in both
+Workspace and the bundle. No production slicer ships yet. The controlled
+engines live only in tests. Until the Machines check is wired, a connected
+printer ID is refused rather than treated as a model-only target.
 Run `cargo test --locked -p slicer-service` with Docker available for
 disposable PostgreSQL. The same suite runs against local SQLite files. On Linux
 install `libseccomp-dev` and `pkg-config` before building. The isolation tests
@@ -45,6 +45,17 @@ of text. Mark a thickened detail as a note, a skipped detail as a warning.
 Part, layer and position in microns are optional. No engine has a print port.
 
 ## Release responsibilities
+
+Set `PRISM3D_SLICER=enabled` in the Workspace package. `disabled` or an
+absent setting omits the routes and database. A Home Assistant package must
+select `home_assistant`, which reports `home_assistant_isolation` and does not
+start a worker. No Home Assistant package is published today.
+
+The worker starts independently of Library. If Slicer cannot start or the
+worker returns a storage error, replace its private route handler with an
+unavailable response and reopen after 1, 2, 4, 8, 16, then at most 30 seconds.
+Reopen verifies the same history and file inventory. Shutdown stops the worker
+before releasing the Projects lock. See the [deployment settings](../../deploy/alpha/deployment.md#server-slicing-requirements).
 
 Only a release that selects Slicer opens `Jobs`, installs the private
 [routes](../../apps/slicer/service/src/http.rs) and owns one `Worker::run`
@@ -171,6 +182,18 @@ memory and after both the memory and scratch failures. This checks shared
 resource behavior, not release routing or authorization.
 
 ## Private HTTP contract
+
+`GET /api/slicer` reports `{"state":"empty","installed":[]}` when no adapters
+are installed, `installed` with the registered server IDs otherwise, or HTTP 503
+`{"state":"unavailable","reason":"..."}` during startup or an outage.
+Hide an empty option; show an unavailable reason. A registered adapter still
+needs the per-target availability check.
+
+For a local 257 MiB transfer in each direction with both actual Caddyfiles,
+put Caddy 2 on `PATH` and run `cargo test --locked -p project-service --bin
+project-service -- both_release_proxies --ignored`. This opt-in trial uses
+loopback listeners and a controlled engine and profile endpoint. The standalone
+and composed browser suites separately exercise the real Host sign-in.
 
 Paths below are relative to `/api/slicer`. Responses are private and not
 cacheable. Send JSON except for the multipart submission. Types and enum tags

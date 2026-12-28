@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 import { cadPath, expectNoCadOnPhone, startBlankDesign } from "./cad-page";
 import { leavePrompt } from "./leave-prompt";
 import { enroll } from "./owner-passkey";
-import { expectDefaultLocalLibrary } from "./projects-release-storage";
+import { expectDefaultLocalLibrary, expectPrivateSlicer } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
 import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
@@ -61,6 +61,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const forged = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": "72224391-68ec-417c-9dd4-c94f3e47e646" };
   const forbidden = await page.request.get("/api/projects/library", { headers: forged });
   expect(forbidden.status()).toBe(401);
+  await expectPrivateSlicer(page);
 
   for (const path of ["/library", "/workspace/slicer"]) {
     expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);

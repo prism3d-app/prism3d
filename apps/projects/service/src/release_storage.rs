@@ -22,7 +22,7 @@ const CATALOG: &str = "catalog.sqlite3";
 const DATABASE_URL: &str = "PRISM3D_STORAGE_DATABASE_URL";
 const DATABASE_TIMEOUT: Duration = Duration::from_secs(5);
 
-enum Catalog {
+pub(super) enum Catalog {
     Sqlite,
     Postgres(Box<PgConnectOptions>),
 }
@@ -98,7 +98,7 @@ impl Catalog {
     }
 }
 
-fn postgres_options(url: &str) -> Result<PgConnectOptions, Error> {
+pub(super) fn postgres_options(url: &str) -> Result<PgConnectOptions, Error> {
     let parsed = url::Url::parse(url)?;
     let host = parsed.host().is_some()
         || parsed
@@ -110,7 +110,9 @@ fn postgres_options(url: &str) -> Result<PgConnectOptions, Error> {
     url.parse().map_err(Error::CatalogOptions)
 }
 
-fn postgres_destination(options: &PgConnectOptions) -> (&str, Option<&Path>, u16, Option<&str>) {
+pub(super) fn postgres_destination(
+    options: &PgConnectOptions,
+) -> (&str, Option<&Path>, u16, Option<&str>) {
     (
         options.get_host(),
         options.get_socket().map(PathBuf::as_path),
@@ -119,18 +121,21 @@ fn postgres_destination(options: &PgConnectOptions) -> (&str, Option<&Path>, u16
     )
 }
 
-pub(super) async fn start(path: &Path, projects: &Database) -> Result<(Config, File), Error> {
+pub(super) async fn start(
+    path: &Path,
+    projects: &Database,
+) -> Result<(Config, File, crate::slicing::Setup), Error> {
     let catalog = Catalog::select(std::env::var(DATABASE_URL), projects)?;
     let slots = std::env::var_os("PROJECT_STORAGE_S3_DIR").map(PathBuf::from);
     configured(path, catalog, slots, |name| std::env::var(name).ok()).await
 }
 
-async fn configured(
+pub(super) async fn configured(
     path: &Path,
     catalog: Catalog,
     slots: Option<PathBuf>,
     lookup: impl Fn(&str) -> Option<String>,
-) -> Result<(Config, File), Error> {
+) -> Result<(Config, File, crate::slicing::Setup), Error> {
     let root = path.join(LIBRARY_DIR);
     let config = Config::from_lookup_with_default_root(&lookup, DEFAULT_ROOT, root)
         .map_err(Error::Projects)?;
@@ -148,8 +153,10 @@ async fn configured(
     if let Some(deployment) = deployment {
         registry = registry.with_s3(deployment);
     }
-    let managed = ManagedStorage::from_registry(lineage, Arc::new(registry), initial);
-    Ok((config.with_managed_storage(managed), lock))
+    let registry = Arc::new(registry);
+    let slicing = crate::slicing::Setup::new(path, registry.clone(), initial);
+    let managed = ManagedStorage::from_registry(lineage, registry, initial);
+    Ok((config.with_managed_storage(managed), lock, slicing))
 }
 
 async fn open(

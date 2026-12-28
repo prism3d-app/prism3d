@@ -12,7 +12,8 @@ MACHINES_URL = "PRISM3D_MACHINES_DATABASE_URL"
 FILAMENT_URL = "PRISM3D_FILAMENT_DATABASE_URL"
 PRODUCTION_URL = "PRISM3D_PRODUCTION_DATABASE_URL"
 STORAGE_URL = "PRISM3D_STORAGE_DATABASE_URL"
-URL_KEYS = (HOST_URL, MACHINES_URL, FILAMENT_URL, PRODUCTION_URL, STORAGE_URL)
+SLICER_URL = "PRISM3D_SLICER_DATABASE_URL"
+URL_KEYS = (HOST_URL, MACHINES_URL, FILAMENT_URL, PRODUCTION_URL, STORAGE_URL, SLICER_URL)
 
 
 @dataclass(frozen=True)
@@ -42,10 +43,11 @@ LOCAL = Database("postgres", "filament", "postgres_data", "database", FILAMENT_U
 LOCAL_HOST = Database("host-postgres", "prism3d", "host_data", "host_database", HOST_URL, "host.sqlite3")
 PROJECTS = Database("projects-postgres", "projects", "projects_data", "projects_database", HOST_URL, "projects.sqlite3")
 STORAGE = Database("storage-postgres", "storage", "storage_data", "storage_database", STORAGE_URL, "catalog.sqlite3")
+SLICER = Database("slicer-postgres", "slicer", "slicer_data", "slicer_database", SLICER_URL, "slicer.sqlite3")
 PRODUCTION = Database(
     "production-postgres", "production", "production_data", "production_database", PRODUCTION_URL, "production.sqlite3"
 )
-PROJECT_STORES = (PROJECTS, STORAGE)
+PROJECT_STORES = (PROJECTS, STORAGE, SLICER)
 STORAGE_DIR = PurePosixPath("/var/lib/project-storage")
 STORAGE_VOLUME = "projects_storage"
 SETTINGS_KEY_FILE = "/var/lib/prism3d/settings/key"
@@ -100,7 +102,7 @@ class Package:
 WORKSHOP = Package(
     "workshop",
     ("compose.yaml", "deploy/compose/no-searxng.yaml"),
-    (HOST, MACHINES, MOUNTED, PROJECTS, STORAGE, PRODUCTION),
+    (HOST, MACHINES, MOUNTED, *PROJECT_STORES, PRODUCTION),
     "prism3d",
     8080,
 )
@@ -109,7 +111,7 @@ WITHOUT_WORKFLOW = replace(
     WORKSHOP,
     name="without-workflow",
     files=(*WORKSHOP.files, "deploy/compose/no-workflow.yaml"),
-    databases=(HOST, MACHINES, MOUNTED, PROJECTS, STORAGE),
+    databases=(HOST, MACHINES, MOUNTED, *PROJECT_STORES),
 )
 WITHOUT_PROJECTS = replace(
     WITHOUT_WORKFLOW,

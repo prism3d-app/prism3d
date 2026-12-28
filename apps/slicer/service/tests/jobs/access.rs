@@ -11,7 +11,7 @@ async fn an_accepted_slice_finishes_privately_after_sign_out_but_cannot_be_read_
             f.host.version.store(0, SeqCst);
             f.tool.release.notify_one();
         };
-        let (done, ()) = tokio::join!(f.worker.step(), revoke);
+        let (done, ()) = together(f.worker.step(), revoke).await;
         assert!(done.unwrap());
         assert!(matches!(
             f.jobs.for_file(&f.user, FILE).await,

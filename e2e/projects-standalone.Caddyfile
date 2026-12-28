@@ -41,7 +41,7 @@
                 }
         }
 
-        @projectsApi path /api/projects /api/projects/*
+        @projectsApi path /api/projects /api/projects/* /api/slicer /api/slicer/*
         handle @projectsApi {
                 route {
                         forward_auth identity-host:8080 {

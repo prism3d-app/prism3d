@@ -17,6 +17,7 @@ database:
   production: sqlite  # PRISM3D_PRODUCTION_DATABASE_URL (only with workflow enabled)
   projects: sqlite    # PRISM3D_PROJECTS_DATABASE_URL (only with Projects enabled)
   storage: sqlite     # PRISM3D_STORAGE_DATABASE_URL (only with Projects enabled)
+  slicer: sqlite      # PRISM3D_SLICER_DATABASE_URL (only with Projects and Slicer enabled)
 
 # Workshop database files only. Use a local disk storage class, not a network share.
 sqlite:
@@ -31,6 +32,7 @@ managedClips:
 
 projects:
   enabled: true
+  slicer: true
   image: ""
   # A ceiling, not a request. Includes the memory-backed sandbox.
   memoryLimit: 6Gi
