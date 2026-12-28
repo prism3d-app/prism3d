@@ -1,0 +1,45 @@
+.coming-soon-heading,
+.coming-soon-card {
+  display: grid;
+  gap: var(--space-8);
+}
+
+.coming-soon-heading > p,
+.coming-soon-heading > h1,
+.coming-soon-card > h2,
+.coming-soon-card > p {
+  margin: 0;
+}
+
+.coming-soon-heading > p {
+  color: var(--muted);
+  font: var(--type-label);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.coming-soon-heading > h1 {
+  font: var(--type-page-title);
+}
+
+.coming-soon-card {
+  padding: var(--space-20);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+.coming-soon-card > h2 {
+  font: var(--type-card-title);
+}
+
+.coming-soon-card > p {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+@media (max-width: 680px) {
+  .coming-soon-card {
+    padding: var(--space-16);
+  }
+}

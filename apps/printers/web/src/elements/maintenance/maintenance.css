@@ -1,0 +1,4 @@
+printers-maintenance {
+  display: grid;
+  gap: var(--space-16);
+}
