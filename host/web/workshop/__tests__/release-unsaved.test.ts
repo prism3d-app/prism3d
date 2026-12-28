@@ -4,7 +4,7 @@ import { leaveWithoutAsking } from "../../../../shared/web/src/unsaved";
 import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
 import { TestHistory } from "./test-history";
-import { workspaceLink } from "./workspace-links";
+import { groupLink, workspaceLink } from "./workspace-links";
 
 const permissions = "GET /api/session/permissions";
 const member = { role: "member", profile: "ada", version: 0, printer_ids: null };
@@ -29,7 +29,7 @@ function placed(tag: string) {
   });
 }
 
-/** Help, then Production with an editor that has unsaved changes. */
+/** Help, then Print queue with a fixture editor that has unsaved changes. */
 async function editing() {
   const api = fakeApi({ [permissions]: { body: member } });
   window.history.replaceState(null, "", "/help");
@@ -37,7 +37,7 @@ async function editing() {
   document.body.append(root);
   close = await openRelease(root, "prism3d");
   await placed("help-page");
-  fireEvent.click(destination("Production"));
+  fireEvent.click(await groupLink("Printers", "Print queue"));
   const page = await placed("production-page");
   const field = document.createElement("input");
   field.dataset["unsaved"] = "";
@@ -47,7 +47,6 @@ async function editing() {
   return { api, page, field };
 }
 
-const destination = (name: string) => screen.getByRole("link", { name });
 const prompt = () => screen.findByRole("alertdialog", { name: "Leave without saving?" });
 const asked = () => screen.queryByRole("alertdialog") !== null;
 const answer = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
@@ -59,14 +58,14 @@ test("a link asks first. Stay keeps the editor, and Leave opens the link once", 
   const { page, field } = await editing();
   const library = await workspaceLink("Library");
   expect(asked()).toBe(false);
-  expect(location.pathname).toBe("/production");
+  expect(location.pathname).toBe("/printers/queue");
   fireEvent.click(library);
   await prompt();
   expect(screen.getByRole("button", { name: "Stay" }).hasAttribute("autofocus")).toBe(true);
   answer("Stay");
   expect(asked()).toBe(false);
   expect(page.contains(field)).toBe(true);
-  expect(location.pathname).toBe("/production");
+  expect(location.pathname).toBe("/printers/queue");
 
   fireEvent.click(await workspaceLink("Library"));
   await prompt();
@@ -74,7 +73,7 @@ test("a link asks first. Stay keeps the editor, and Leave opens the link once", 
   await placed("projects-page");
   expect(asked()).toBe(false);
   expect(page.isConnected).toBe(false);
-  expect(history.paths).toEqual(["/help", "/production", "/workspace/library"]);
+  expect(history.paths).toEqual(["/help", "/printers/queue", "/workspace/library"]);
 });
 
 test("Back and Forward ask at the editor's own address, and Leave goes where the person was going", async () => {
@@ -90,12 +89,12 @@ test("Back and Forward ask at the editor's own address, and Leave goes where the
 
   history.go(1);
   await prompt();
-  expect(location.pathname).toBe("/production");
+  expect(location.pathname).toBe("/printers/queue");
   answer("Stay");
   expect(again.isConnected).toBe(true);
   history.go(-1);
   await prompt();
-  expect(location.pathname).toBe("/production");
+  expect(location.pathname).toBe("/printers/queue");
   history.go(1);
   answer("Leave without saving");
   await placed("projects-page");
@@ -117,7 +116,7 @@ test("only a move that leaves the page asks", async () => {
   const ignore = (event: Event) => event.preventDefault();
   window.addEventListener("click", ignore);
   for (const [href, attributes] of [
-    ["/production#queue", {}],
+    ["/printers/queue#queue", {}],
     ["mailto:ada@example.com", {}],
     ["/workspace/library", { target: "_blank" }],
     ["/api/files/one", { download: "" }],
@@ -130,7 +129,7 @@ test("only a move that leaves the page asks", async () => {
     expect([href, asked()]).toEqual([href, false]);
   }
   window.removeEventListener("click", ignore);
-  window.history.pushState(null, "", "/production#queue");
+  window.history.pushState(null, "", "/printers/queue#queue");
   history.go(-1);
   expect(asked()).toBe(false);
   expect(page.isConnected).toBe(true);

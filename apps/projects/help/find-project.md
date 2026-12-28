@@ -33,4 +33,4 @@ connected accounts are not shared with the Library.
 
 ## Using Projects on its own
 
-In **Projects by Prism3D**, sign in through the host that provides Projects. Workspace still contains Library and Discover, alongside Help and Settings in the menu. You can import files and download revisions without Printers, Filament or Production. If you're using a different installation, check which one you saved the project in.
+In **Projects by Prism3D**, sign in through the host that provides Projects. Workspace still contains Library and Discover, alongside Help and Settings in the menu. You can import files and download revisions without Printers, Filament or Print queue. If you're using a different installation, check which one you saved the project in.

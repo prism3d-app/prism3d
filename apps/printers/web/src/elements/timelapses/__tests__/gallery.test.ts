@@ -10,7 +10,7 @@ test("reload recovers a failed read and offers capture setup when there are no r
   await view.click("Reload");
   await screen.findByRole("heading", { name: "No timelapses yet" });
   expect(screen.getByRole("link", { name: "Capture settings" }).getAttribute("href")).toBe(
-    "/supervisor/session/timelapses?view=settings",
+    "/supervisor/session/printers/timelapses?view=settings",
   );
   expect(screen.getByRole("link", { name: "Printers" }).getAttribute("href")).toBe("/supervisor/session/");
   expect(view.sent("GET")).toHaveLength(2);

@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { importClip, originalLink } from "./projects-owner-files";
 import { samePage } from "./same-page";
-import { workspaceLink } from "./shell-navigation";
+import { groupLink, workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 const places = "/api/filament/places";
@@ -16,7 +16,7 @@ async function addShelf(page: Page, name: string) {
 
 const scrollTop = (page: Page) => page.evaluate(() => window.scrollY);
 
-test("Filament opens the same place at the same scroll position, and its start page when chosen again", async ({
+test("Places opens the same place at the same scroll position, and its start page when chosen again", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 320 });
@@ -28,18 +28,63 @@ test("Filament opens the same place at the same scroll position, and its start p
   await page.evaluate(() => window.scrollTo(0, 120));
   await expect.poll(() => scrollTop(page)).toBe(120);
 
-  const sidebar = page.getByRole("complementary");
-  const filament = sidebar.getByRole("link", { name: "Filament", exact: true });
-  await sidebar.getByRole("link", { name: "Production", exact: true }).click();
-  await expect(page).toHaveURL("/production");
-  await expect(filament).toHaveAttribute("href", "/filament");
-  await filament.click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await groupLink(nav, "Printers", "Print queue")).click();
+  await expect(page).toHaveURL("/printers/queue");
+  const placesLink = await groupLink(nav, "Filament", "Places");
+  await expect(placesLink).toHaveAttribute("href", "/filament/places");
+  await placesLink.click();
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { level: 1, name: "Return shelf" })).toBeVisible();
   await expect.poll(() => scrollTop(page)).toBe(120);
-  await filament.click();
-  await expect(page).toHaveURL(inventory);
+  await placesLink.click();
+  await expect(page).toHaveURL("/filament/places");
   expect(await scrollTop(page)).toBe(0);
+  same();
+});
+
+test("My spools returns to its spool and scroll position, and the list keeps its own filters", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 320 });
+  await signIn(page);
+  const added = await page.request.post("/api/filament/spools", {
+    data: {
+      custom: {
+        from: null,
+        values: { brand: "Acme", "filament.name": "Matte", "filament.material": "PLA", "color.name": "Return moss" },
+      },
+      starting_weight_grams: 1000,
+      bought_as: "spool",
+      size: { weight: 1000, diameter: 1.75, refill: false },
+    },
+  });
+  expect(added.status()).toBe(201);
+  const {
+    spools: [{ code }],
+  } = await added.json();
+  await page.goto(inventory);
+  const same = samePage(page);
+  const main = page.getByRole("main");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const search = main.getByRole("searchbox", { name: "Find a spool" });
+  await search.fill(code);
+  await expect(page).toHaveURL(`${inventory}?q=${code}`);
+  const spool = `${inventory}/${code}`;
+  await main.locator(`a[href="${spool}"]`).click();
+  const title = main.getByRole("heading", { name: "Return moss", level: 1 });
+  await expect(title).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(() => scrollTop(page)).toBe(120);
+
+  await (await groupLink(nav, "Filament", "Places")).click();
+  await expect(page).toHaveURL("/filament/places");
+  await (await groupLink(nav, "Filament", "My spools")).click();
+  await expect(page).toHaveURL(spool);
+  await expect(title).toBeVisible();
+  await expect.poll(() => scrollTop(page)).toBe(120);
+  await main.getByRole("link", { name: "← My spools" }).click();
+  await expect(page).toHaveURL(`${inventory}?q=${code}`);
+  await expect(search).toHaveValue(code);
+  await expect(nav.getByRole("link", { name: "My spools", exact: true })).toHaveAttribute("aria-current", "page");
   same();
 });
 
@@ -49,9 +94,12 @@ test("the phone menu returns to a place and to the last article, and Settings op
   await page.goto(path);
   await page.setViewportSize({ width: 390, height: 844 });
   const same = samePage(page);
-  const choose = async (name: string) => {
+  const choose = async (name: "Help" | "Settings" | "Places") => {
     await page.getByRole("button", { name: "Menu", exact: true }).click();
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name, exact: true }).click();
+    const nav = page.getByRole("navigation", { name: "Main" });
+    const link =
+      name === "Places" ? await groupLink(nav, "Filament", name) : nav.getByRole("link", { name, exact: true });
+    await link.click();
   };
   await choose("Help");
   await page.getByRole("main").getByRole("link", { name: "Find your way around Prism3D" }).click();
@@ -60,7 +108,7 @@ test("the phone menu returns to a place and to the last article, and Settings op
   await expect(page).toHaveURL("/settings");
   await page.getByRole("navigation", { name: "Settings categories" }).getByRole("link", { name: "Storage" }).click();
   await expect(page).toHaveURL(/category=storage/);
-  await choose("Filament");
+  await choose("Places");
   await expect(page).toHaveURL(path);
   await expect(page.getByRole("heading", { level: 1, name: "Phone shelf" })).toBeVisible();
   await choose("Help");
@@ -76,21 +124,19 @@ test("a place deleted meanwhile gives way to the start page, and a form is not o
   await page.goto(path);
   const same = samePage(page);
   await expect(page.getByRole("heading", { level: 1, name: "Short-lived shelf" })).toBeVisible();
-  const sidebar = page.getByRole("complementary");
-  const choose = (name: string) => sidebar.getByRole("link", { name, exact: true }).click();
-  await choose("Production");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await groupLink(nav, "Printers", "Print queue")).click();
   expect((await page.request.delete(`${places}/${code}`)).status()).toBe(204);
-  await choose("Filament");
-  await expect(page).toHaveURL(inventory);
+  await (await groupLink(nav, "Filament", "Places")).click();
+  await expect(page).toHaveURL("/filament/places");
   await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
 
-  await page.getByRole("link", { name: "Catalog", exact: true }).click();
+  await (await groupLink(nav, "Filament", "Catalog")).click();
   await expect(page).toHaveURL("/filament/catalog");
-  const nav = sidebar.getByRole("navigation", { name: "Main" });
   await (await workspaceLink(nav, "Library")).click();
   await page.getByRole("main").getByRole("link", { name: "Add to Library" }).first().click();
   await expect(page).toHaveURL("/workspace/library/import");
-  await choose("Filament");
+  await (await groupLink(nav, "Filament", "Catalog")).click();
   await expect(page).toHaveURL("/filament/catalog");
   await (await workspaceLink(nav, "Library")).click();
   await expect(page).toHaveURL("/workspace/library");
@@ -145,7 +191,7 @@ test("Library returns to the exact project and scroll position after visiting Di
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/workspace/discover");
   await expect(nav.getByRole("link", { name: "Discover", exact: true })).toHaveAttribute("aria-current", "page");
-  await nav.getByRole("link", { name: "Printers", exact: true }).click();
+  await (await groupLink(nav, "Printers", "All printers")).click();
   await expect(page).toHaveURL("/");
 
   const library = await workspaceLink(nav, "Library");

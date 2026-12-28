@@ -225,7 +225,7 @@ class PrintersFleet extends LitElement {
     const access = this.session.access;
     const cloudAvailable = this.personal.value?.status === "ready" && this.personal.value.data !== null;
     const loading = !fleet.length && (!answer(this.fleet.value) || this.personal.value?.status === "loading");
-    return html`${fleetHeading(access.role === "admin", printerHref(this.ownerDocument, "/timelapses"), this.add)}
+    return html`${fleetHeading(access.role === "admin", printerHref(this.ownerDocument, "/printers/timelapses"), this.add)}
       ${fleetNotices({
         fleet: this.fleet.value,
         note: this.notice,

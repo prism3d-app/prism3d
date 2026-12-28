@@ -58,7 +58,7 @@ impl WorkshopProfile {
         if matches!(self, Self::WithWorkflow) {
             routes = routes.merge(
                 Router::new()
-                    .route("/production", get(production::page))
+                    .route("/printers/queue", get(production::page))
                     .with_state(host.clone()),
             );
         }

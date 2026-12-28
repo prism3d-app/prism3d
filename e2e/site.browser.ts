@@ -280,9 +280,9 @@ for (const width of [1440, 390]) {
 }
 
 for (const width of [1440, 390]) {
-  test(`at ${width}px Production search leads to the running print guide`, async ({ page }) => {
+  test(`at ${width}px Print queue search leads to the running print guide`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
-    await page.goto("/docs/search/?q=production");
+    await page.goto("/docs/search/?q=print%20queue");
     await page.getByRole("main").locator('a[href^="/docs/production/availability/"]').click();
     const article = page.getByRole("article");
     await expect(article.getByRole("link")).toHaveAttribute("href", "/docs/printers/monitor/");

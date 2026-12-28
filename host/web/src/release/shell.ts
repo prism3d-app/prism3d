@@ -72,6 +72,7 @@ class ReleaseShell {
     this.#unsaved = new UnsavedChanges(this.#main, root, signal);
     document.addEventListener("click", this.#follow, { signal });
     window.addEventListener("popstate", this.#return, { signal });
+    window.addEventListener("filament:navigate", this.#select, { signal });
     window.addEventListener(accessEnding, this.#forget, { signal });
   }
 
@@ -237,7 +238,9 @@ class ReleaseShell {
     if (!this.#verified || !this.#session) return;
     this.#last.remember();
     const path = appPath();
-    this.#current = releaseRoute(this.#manifest, path, this.#session.access)?.label ?? "";
+    const route = releaseRoute(this.#manifest, path, this.#session.access);
+    if (route) document.title = pageTitle(route, this.product);
+    this.#current = route?.label ?? "";
     this.#frame.current = this.#current;
     this.#frame.navigationPath = path;
   };

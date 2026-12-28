@@ -12,7 +12,9 @@ test("future capture settings send only changed modes with their expectations; f
   const { screen } = view;
   const atlas = await screen.findByRole<HTMLSelectElement>("combobox", { name: "Atlas" });
   expect(atlas.value).toBe("off");
-  expect(screen.getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe("/supervisor/session/timelapses");
+  expect(screen.getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe(
+    "/supervisor/session/printers/timelapses",
+  );
   expect(
     within(screen.getByRole("combobox", { name: "Bench" })).queryByRole("option", { name: "Import Bambu video" }),
   ).toBeNull();

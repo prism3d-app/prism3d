@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { leavePrompt } from "./leave-prompt";
 import { samePage } from "./same-page";
-import { workspaceButton, workspaceLink } from "./shell-navigation";
+import { groupLink, workspaceButton, workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 const draftName = "Bench printer";
@@ -11,7 +11,7 @@ async function addingPrinter(page: Page) {
   await signIn(page);
   await page.goto("/help");
   const same = samePage(page);
-  await page.getByRole("complementary").getByRole("link", { name: "Printers", exact: true }).click();
+  await (await groupLink(page.getByRole("complementary"), "Printers", "All printers")).click();
   await page.getByRole("button", { name: "Add printer" }).first().click();
   const name = page.getByLabel("Printer name");
   await name.fill(draftName);

@@ -6,7 +6,7 @@ import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
 import { inComposition } from "./release-document";
 import { releaseFixture } from "./release-fixture";
-import { workspaceLink } from "./workspace-links";
+import { groupLink, workspaceLink } from "./workspace-links";
 
 const path = "/api/session/permissions";
 const permissions = `GET ${path}`;
@@ -38,7 +38,7 @@ function placed(tag: string) {
   });
 }
 
-const destination = (name: string) => screen.getByRole("link", { name });
+const queue = () => groupLink("Printers", "Print queue");
 const current = () => document.querySelector('.sidebar [aria-current="page"]')?.getAttribute("aria-label");
 
 /** Add a link to the page and click it. True when the shell opened it, false when the browser would. */
@@ -69,17 +69,17 @@ test("a sidebar link opens its section in the same page, with its focus, title a
   const help = await placed("help-page");
   const frame = document.querySelector("prism3d-frame");
   expect(document.title).toBe("Help · Prism3D");
-  fireEvent.click(destination("Production"));
+  fireEvent.click(await queue());
   await placed("production-page");
-  expect(location.pathname).toBe("/production");
+  expect(location.pathname).toBe("/printers/queue");
   expect(help.isConnected).toBe(false);
   expect(document.querySelector("prism3d-frame") === frame).toBe(true);
   const main = document.querySelector("main");
   expect(document.activeElement === main).toBe(true);
   main?.blur();
   expect(main?.hasAttribute("tabindex")).toBe(false);
-  expect(document.title).toBe("Production · Prism3D");
-  await waitFor(() => expect(current()).toBe("Production"));
+  expect(document.title).toBe("Print queue · Prism3D");
+  await waitFor(() => expect(current()).toBe("Print queue"));
 });
 
 test("Back opens the section it leaves for, and leaves a section's own history to its page", async () => {
@@ -90,10 +90,10 @@ test("Back opens the section it leaves for, and leaves a section's own history t
   const filament = await placed("filament-inventory");
   goBack("/filament/spools");
   expect(await placed("filament-inventory")).toBe(filament);
-  goBack("/production");
+  goBack("/printers/queue");
   await placed("production-page");
   expect(filament.isConnected).toBe(false);
-  await waitFor(() => expect(current()).toBe("Production"));
+  await waitFor(() => expect(current()).toBe("Print queue"));
 });
 
 test("a page that does not follow the address is opened again for another one", async () => {
@@ -112,17 +112,17 @@ test("the browser keeps every click that is not a plain move to an installed pag
   fakeApi({ [permissions]: { body: member } });
   await open("/help");
   const page = await placed("help-page");
-  expect(click("/production", {}, { ctrlKey: true })).toBe(false);
-  expect(click("/production", {}, { button: 1 })).toBe(false);
-  expect(click("/production", { target: "_blank" })).toBe(false);
-  expect(click("/production", { download: "" })).toBe(false);
+  expect(click("/printers/queue", {}, { ctrlKey: true })).toBe(false);
+  expect(click("/printers/queue", {}, { button: 1 })).toBe(false);
+  expect(click("/printers/queue", { target: "_blank" })).toBe(false);
+  expect(click("/printers/queue", { download: "" })).toBe(false);
   for (const href of [
-    "https://example.com/production",
+    "https://example.com/printers/queue",
     "/overlay",
     "/login?next=%2Fhelp",
     "/api/files/one",
     "/filament/no-such-page",
-    "/timelapses",
+    "/printers/timelapses",
   ]) {
     expect([href, click(href)]).toEqual([href, false]);
   }
@@ -134,7 +134,7 @@ test("an Admin's page opens here for an Admin, and a guest's private address goe
   const api = fakeApi({ [permissions]: { body: admin } });
   await open("/help");
   await placed("help-page");
-  expect(click("/timelapses")).toBe(true);
+  expect(click("/printers/timelapses")).toBe(true);
   await placed("printers-timelapses");
   close?.();
 
@@ -158,7 +158,7 @@ test("moving quickly ends on the last section chosen", async () => {
     using _ = spyOn(runtimeFor(document), "place").mockImplementationOnce(() => slow.promise);
     fireEvent.click(await workspaceLink("Library"));
     await screen.findByText("Loading Library…");
-    fireEvent.click(destination("Production"));
+    fireEvent.click(await queue());
   }
   const production = await placed("production-page");
   slow.resolve(late);
@@ -177,7 +177,7 @@ test("a section that cannot load says so, and the other sections still open", as
     fireEvent.click(await workspaceLink("Library"));
     expect((await screen.findByRole("alert")).dataset["error"]).toBe("publication_unavailable");
   }
-  fireEvent.click(destination("Production"));
+  fireEvent.click(await queue());
   await placed("production-page");
   expect(screen.queryByRole("alert")).toBeNull();
 });
@@ -189,7 +189,7 @@ test("Back during an outage opens its section once access is verified again", as
   api.route(permissions, { status: 503 });
   fireEvent(window, new Event("focus"));
   const retry = await screen.findByRole("button", { name: "Retry" });
-  goBack("/production");
+  goBack("/printers/queue");
   expect(click("/help")).toBe(false);
   expect(filament.isConnected).toBe(false);
   expect(document.querySelector("production-page")).toBeNull();

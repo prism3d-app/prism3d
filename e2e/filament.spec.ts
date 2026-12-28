@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { openCatalogSpoolForm, saveCatalogSpool } from "./filament-inventory";
 import { receiptPhoto } from "./invoice-files";
 import { required } from "./required";
+import { groupLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 // The proxy forwards /api/filament/ only when prism3d lets the caller in (ADR 0015).
@@ -26,9 +27,10 @@ test("the Filament proxy admits a workshop session and refuses a signed-out visi
 
 test("the release shell links to My spools and the installed Filament catalog", async ({ page }) => {
   await signIn(page);
-  await page.getByRole("link", { name: "Filament", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page).toHaveURL("/filament/spools");
-  await page.getByRole("link", { name: "Catalog", exact: true }).click();
+  await (await groupLink(nav, "Filament", "Catalog")).click();
   await expect(page).toHaveURL("/filament/catalog");
   await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
 });

@@ -208,8 +208,10 @@ async fn absent_apps_do_not_serve_their_documents() {
     for path in [
         "/filament",
         "/projects",
-        "/production",
-        "/timelapses",
+        "/printers/queue",
+        "/printers/maintenance",
+        "/printers/parts",
+        "/printers/timelapses",
         "/plate-check/00000000-0000-0000-0000-000000000003",
         "/overlay",
         "/api/printers",
@@ -481,11 +483,11 @@ async fn installed_printer_documents_keep_their_distinct_http_admission() {
         Router::new(),
     ))
     .await;
-    let timelapses = server.get("/timelapses").await;
+    let timelapses = server.get("/printers/timelapses?view=settings").await;
     assert_eq!(timelapses.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         timelapses.headers()[header::LOCATION],
-        "/login?next=/timelapses"
+        "/login?next=%2Fprinters%2Ftimelapses%3Fview%3Dsettings"
     );
     let plate_check = server
         .client
@@ -502,6 +504,48 @@ async fn installed_printer_documents_keep_their_distinct_http_admission() {
     assert_eq!(overlay.status(), StatusCode::OK);
     assert_eq!(overlay.headers()["referrer-policy"], "no-referrer");
     assert_eq!(overlay.headers()["x-robots-tag"], "noindex, nofollow");
+    for retired in ["/production", "/timelapses"] {
+        assert_eq!(server.get(retired).await.status(), StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn printer_section_placeholders_require_a_profile_without_changing_guest_fleet_access() {
+    let database = database().await;
+    member(&database.pool, &[]).await;
+    let host = host(&database.pool).await;
+    let index = host.web_index.as_deref().unwrap().to_owned();
+    let server = Server::start(bundle_routes(
+        host,
+        Path::new("no-web-build"),
+        Some((
+            WorkshopProfile::WithoutWorkflow,
+            get(|| async { "Printer fixture" }),
+        )),
+        Router::new(),
+    ))
+    .await;
+    assert_eq!(server.get("/").await.status(), StatusCode::OK);
+    for (address, target) in [
+        (
+            "/printers/maintenance?from=bookmark",
+            "/login?next=%2Fprinters%2Fmaintenance%3Ffrom%3Dbookmark",
+        ),
+        ("/printers/parts", "/login?next=%2Fprinters%2Fparts"),
+    ] {
+        let guest = server.get(address).await;
+        assert_eq!(guest.status(), StatusCode::SEE_OTHER);
+        assert_eq!(guest.headers()[header::LOCATION], target);
+        let signed_in = server
+            .client
+            .get(format!("{}{address}", server.origin))
+            .headers(session_headers(Way::Passkey(PASSKEY), VERSION))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(signed_in.status(), StatusCode::OK);
+        assert_eq!(signed_in.text().await.unwrap(), index);
+    }
 }
 
 #[tokio::test]
@@ -540,7 +584,7 @@ async fn the_workshop_document_routes_follow_the_selected_profile() {
             assert_eq!(response.status(), StatusCode::NOT_FOUND);
         }
         assert_eq!(
-            server.get("/production").await.status(),
+            server.get("/printers/queue").await.status(),
             StatusCode::NOT_FOUND,
         );
     }
@@ -563,16 +607,16 @@ async fn production_requires_a_current_signed_in_profile_even_in_an_open_worksho
     ))
     .await;
 
-    let signed_out = server.get("/production?from=bookmark").await;
+    let signed_out = server.get("/printers/queue?from=bookmark").await;
     assert_eq!(signed_out.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         signed_out.headers()[header::LOCATION],
-        "/login?next=%2Fproduction%3Ffrom%3Dbookmark"
+        "/login?next=%2Fprinters%2Fqueue%3Ffrom%3Dbookmark"
     );
     let request = |version| {
         server
             .client
-            .get(format!("{}/production", server.origin))
+            .get(format!("{}/printers/queue", server.origin))
             .headers(session_headers(Way::Passkey(PASSKEY), version))
             .send()
     };
@@ -588,7 +632,7 @@ async fn production_requires_a_current_signed_in_profile_even_in_an_open_worksho
     assert_eq!(revoked.status(), StatusCode::SEE_OTHER);
     assert_eq!(
         revoked.headers()[header::LOCATION],
-        "/login?next=%2Fproduction"
+        "/login?next=%2Fprinters%2Fqueue"
     );
 
     support::close(&database.pool).await;

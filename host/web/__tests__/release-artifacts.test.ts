@@ -160,10 +160,10 @@ test("bundled Projects uses the same release manifest as the workshop", async ()
   );
 });
 
-test("only workflow-enabled documents map the same built Production publication", async () => {
+test("only workflow-enabled documents map the Print queue publication", async () => {
   const workshop = await readDocument("workshop", "/", "with-workflow.html");
   const production = readAppBuild("production").manifest;
-  expect(production.routes).toEqual([{ path: "/production", element: "production-page" }]);
+  expect(production.routes).toEqual([{ path: "/printers/queue", element: "production-page" }]);
   expectOwnerAssets(workshop, "production", "/");
   expect(workshop.manifest.apps.map(({ id }) => id)).toEqual([
     "printers",
@@ -243,8 +243,10 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
   );
   expect(printers.routes).toEqual([
     { path: "/", element: "printers-workshop", returnsWithout: ["prusa", "prusa_id"] },
-    { path: "/timelapses", element: "printers-timelapses" },
-    { path: "/plate-check/{id}", element: "printers-plate-check", returns: false },
+    { path: "/printers/maintenance", element: "printers-maintenance" },
+    { path: "/printers/parts", element: "printers-parts" },
+    { path: "/printers/timelapses", element: "printers-timelapses" },
+    { path: "/plate-check/{id}", element: "printers-plate-check", sidebarPath: "/", returns: false },
     { path: "/overlay", element: "printers-overlay" },
   ]);
   expect(Object.keys(importMap.imports)).toEqual([
