@@ -122,7 +122,7 @@ function readings(history: RecordedHistory, result: Result, name: string) {
 }
 
 function tableToggle(history: RecordedHistory) {
-  return html`<button type="button" class="printers-history-toggle" data-action="primary" @click=${history.layout.toggle}>${history.layout.table ? "Chart" : "Table"}</button>`;
+  return html`<button type="button" class="printers-history-toggle" data-focus="table" data-action="primary" @click=${history.layout.toggle}>${history.layout.table ? "Chart" : "Table"}</button>`;
 }
 
 export function recordedDetail(history: RecordedHistory, detail: Detail) {

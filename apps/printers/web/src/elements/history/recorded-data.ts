@@ -50,7 +50,7 @@ const PAGE_SIZE = 25;
 
 export function pageResource(before: string | null) {
   return {
-    ...printVisit,
+    ...liveVisit,
     staleTime: 0,
     key: ["prints", PAGE_SIZE, before],
     async read(context) {

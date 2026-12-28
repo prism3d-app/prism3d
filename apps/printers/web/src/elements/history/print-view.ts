@@ -59,7 +59,7 @@ export function channelButtons(
           print.channels,
           (c) => `${c.capability}:${c.id}`,
           (channel) => html`
-          <button type="button" class="chip" aria-pressed=${channel === current}
+          <button type="button" class="chip" data-focus=${`${channel.capability}:${channel.id}`} aria-pressed=${channel === current}
             @click=${() => choose(channel)}>${channelName(channel, print.channels)}</button>`,
         )}
     </div>`;

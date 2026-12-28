@@ -25,6 +25,11 @@ export class HistoryLayout {
     this.observed = undefined;
   }
 
+  rememberFocus() {
+    const active = this.host.ownerDocument.activeElement;
+    if (active && this.host.contains(active)) this.focus = active.getAttribute("data-focus") ?? "title";
+  }
+
   resetPlot() {
     this.table = false;
     this.page = 0;

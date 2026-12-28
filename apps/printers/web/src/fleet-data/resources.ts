@@ -8,10 +8,10 @@ export const printersOwner: DataOwner = {
     path: "events",
     events: {
       printer: (event) => {
-        // A card change can replace a binding even when no samples are
-        // captured. Recheck the selected run, not the archived bytes.
+        // A run can qualify, close or lose a binding without another sample.
+        // Every page can change, but only this printer's selection needs a check.
         const printer = eventValue(event);
-        return isPrinter(printer) ? [["history", printer.id, "recorded", "selection"]] : [];
+        return isPrinter(printer) ? [["prints"], ["history", printer.id, "recorded", "selection"]] : [];
       },
       removed: (event) => {
         const printer = removed(event);

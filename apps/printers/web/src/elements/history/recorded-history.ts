@@ -42,6 +42,7 @@ export class RecordedHistory {
   private readonly selection: ResourceController<Selection>;
   private readonly reading: ResourceController<Reading>;
   private session: Session | null | undefined;
+  private accessTimer: ReturnType<typeof setInterval> | undefined;
   private readonly cursors: string[] = [];
   private run: PrintRun | undefined;
   private chosen: Channel | undefined;
@@ -58,6 +59,8 @@ export class RecordedHistory {
   }
 
   clear() {
+    clearInterval(this.accessTimer);
+    this.host.ownerDocument.defaultView?.removeEventListener("prism3d:refresh-access", this.recheck);
     this.selection.use(undefined, undefined);
     this.releaseReading();
     this.session = undefined;
@@ -140,11 +143,20 @@ export class RecordedHistory {
     else this.selection.retry();
   };
 
+  private recheck = () => this.selection.retry();
+
+  private watchAccess(session: Session | null) {
+    this.clear();
+    this.session = session;
+    if (!session) return;
+    // A quiet, connected stream need not send any job events when a
+    // viewer loses access. Recheck the page or exact run, not Storage.
+    this.accessTimer = setInterval(this.recheck, 30_000);
+    this.host.ownerDocument.defaultView?.addEventListener("prism3d:refresh-access", this.recheck);
+  }
+
   update(runtime: BrowserRuntime) {
-    if (runtime.session !== this.session) {
-      this.clear();
-      this.session = runtime.session;
-    }
+    if (runtime.session !== this.session) this.watchAccess(runtime.session);
     if (!this.selection.value) {
       const resource = this.run ? recordedResource(this.run) : pageResource(this.cursors.at(-1) ?? null);
       this.selection.use(runtime, resource);
@@ -161,11 +173,20 @@ export class RecordedHistory {
       this.releaseReading();
       return { status: unavailable(read) };
     }
-    // Query Core evicts a one-visit key asynchronously. A fast Back can
-    // otherwise restore the previous page before the new check completes.
+    if (read.refreshing && this.run) return this.checking();
+    // Don't restore a cached page on Back before it is rechecked.
     if (read.refreshing && this.view.status === "loading") return { status: "loading" };
     if ("prints" in read.data) return { status: read.data.prints.length ? "list" : "empty", page: read.data };
     return this.selectChannel(runtime, read.data);
+  }
+
+  private checking(): View {
+    // Drop the rendered detail and cancel an unfinished read. Don't download a
+    // verified archive on every card update: only a successful check of the
+    // same job and channel can expose the runtime's one-visit answer again.
+    if (this.view.status === "detail") this.layout.rememberFocus();
+    if (this.reading.value?.status !== "ready") this.releaseReading();
+    return { status: "loading" };
   }
 
   private selectChannel(runtime: BrowserRuntime, print: RecordedPrint): View {
