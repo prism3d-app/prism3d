@@ -12,6 +12,7 @@ import {
 
 export interface Visit {
   path: string;
+  address: string;
   entry: string;
   arrived: boolean;
   point?: ReturnPoint | undefined;
@@ -21,9 +22,15 @@ export interface Visit {
 type RememberedPoint = ReturnPoint & { view: LibraryView };
 
 export function visit(page: Document, arrived: boolean): Visit {
-  const path = projectPath(page.location.pathname, page);
+  const { pathname, search, hash } = page.location;
+  const path = projectPath(pathname, page);
   const entry = page.defaultView?.history.state?.projectEntry;
-  return { path: path === "" || path === "/index.html" ? LIBRARY : path, entry: entry ?? "initial", arrived };
+  return {
+    path: path === "" || path === "/index.html" ? LIBRARY : path,
+    address: pathname + search + hash,
+    entry: entry ?? "initial",
+    arrived,
+  };
 }
 
 export class RouteMemory {

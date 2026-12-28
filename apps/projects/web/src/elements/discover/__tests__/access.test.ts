@@ -69,3 +69,20 @@ test("a session replacement discards the draft, results and unfinished work", as
   expect(screen.queryByRole("article", { name: first.title })).toBeNull();
   expect(screen.queryByRole("region", { name: "Search results" })).toBeNull();
 });
+
+test("a parked Discover visit cannot show the previous profile’s results", async () => {
+  const view = mount();
+  await submit("private query");
+  await screen.findByRole("article", { name: first.title });
+  const parent = view.tagged.parentElement;
+  if (!parent) throw new Error("Discover is not mounted");
+  const canResume = view.tagged.parkForReference({ trigger: `discover-card:${first.url}`, top: 0 });
+  expect(canResume?.()).toBe(true);
+  view.tagged.remove();
+  view.runtime.setSession({ epoch: 2, access: { role: "admin", profile: "new-reader", version: 1 } });
+  expect(canResume?.()).toBe(false);
+  parent.append(view.tagged);
+  await waitFor(() => expect(screen.getByRole("searchbox")).toHaveProperty("value", ""));
+  expect(screen.queryByRole("article", { name: first.title })).toBeNull();
+  expect(view.searches()).toHaveLength(1);
+});

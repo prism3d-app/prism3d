@@ -14,7 +14,7 @@ import { cleanupProjectsFixture, projectsFixture } from "./fixture";
 
 afterEach(cleanupProjectsFixture);
 
-const page = (path: string, entry: string): Visit => ({ path, entry, arrived: true });
+const page = (path: string, entry: string): Visit => ({ path, address: path, entry, arrived: true });
 
 test.each(["/workspace", "/workspace/library"])(
   "each Library visit from %s retains its view and trigger across a detail and Back",
