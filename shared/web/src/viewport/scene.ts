@@ -4,6 +4,7 @@ import { type Bounds, boundsOf, corners, type Geometry, IDENTITY, place, type Vi
 // don't spend geometry bytes twice, but still cost triangles to draw.
 const MAX_DRAW_BYTES = 96 * 1024 * 1024;
 const MAX_VISIBLE_TRIANGLES = 2_000_000;
+const MAX_VISIBLE_LINES = 20_000;
 const MAX_BODIES = 2_048;
 
 export type SceneResult = "ready" | "invalid" | "too-large";
@@ -14,14 +15,18 @@ export function fitsScene(bodies: readonly Pick<ViewBody, "geometry" | "visible"
   const seen = new Set<Geometry>();
   let bytes = 0;
   let triangles = 0;
+  let segments = 0;
   for (const { geometry, visible } of bodies) {
-    const { points, triangles: indices } = geometry;
+    const { points, triangles: indices, lines } = geometry;
     if (!seen.has(geometry)) {
       seen.add(geometry);
       bytes += points.byteLength + (indices?.byteLength ?? 0);
     }
-    if (visible !== false) triangles += (indices?.length ?? points.length / 3) / 3;
-    if (bytes > MAX_DRAW_BYTES || triangles > MAX_VISIBLE_TRIANGLES) return false;
+    if (visible !== false) {
+      if (lines) segments += points.length / 6;
+      else triangles += (indices?.length ?? points.length / 3) / 3;
+    }
+    if (bytes > MAX_DRAW_BYTES || triangles > MAX_VISIBLE_TRIANGLES || segments > MAX_VISIBLE_LINES) return false;
   }
   return true;
 }

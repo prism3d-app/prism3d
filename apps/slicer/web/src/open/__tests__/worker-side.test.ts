@@ -47,10 +47,29 @@ test("only plate counts cross the worker boundary on opening, including a large 
       { kind: "paint", path, object: 7, attribute: "paint_seam", count: 1 },
       { kind: "feature", path, feature: "unknown" },
     ]);
+    expect(await session.preview(1)).toMatchObject({ result: { status: "too-large" } });
+    expect(await session.items(1, 0)).toHaveLength(100);
   } finally {
     session.close();
   }
 }, 20_000);
+
+test("the plate projection shares repeated geometry and does not clone raw 3MF paint", async () => {
+  const file = new NativeBlob([await (await archive(2)).arrayBuffer()]);
+  const session = new OpenModel("copies.3mf", file);
+  try {
+    expect((await session.opened)?.status).toBe("ready");
+    const preview = await session.preview(1);
+    if (preview?.result.status !== "ready") throw new Error("Missing plate preview");
+    const [first, second] = preview.result.bodies;
+    expect(first?.id).not.toBe(second?.id);
+    expect(first?.geometry).toBe(second?.geometry);
+    expect(Object.keys(first?.geometry ?? {})).toEqual(["points", "triangles"]);
+    expect(await session.preview(2)).toMatchObject({ result: { status: "unavailable" } });
+  } finally {
+    session.close();
+  }
+});
 
 test("part and warning pages are bounded even with long source fields", async () => {
   const replies: FromWorker[] = [];

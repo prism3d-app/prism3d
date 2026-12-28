@@ -59,6 +59,10 @@ test("the module worker opens a device STL without sending its vertices back to 
     if (!shown) throw new Error("Session closed while opening");
     expect(session.shown).toBe(shown);
     expect(await session.items(1, 0)).toEqual([{ index: 0, name: "clip.STL", printable: true }]);
+    const preview = await session.preview(1);
+    if (preview?.result.status !== "ready") throw new Error("Missing STL preview");
+    expect(preview.result.bodies[0]?.geometry.points).toEqual(new Float32Array([1, 2, 3, 4, 2, 3, 1, 8, 3]));
+    expect(await session.preview(2)).toMatchObject({ result: { status: "unavailable" } });
   } finally {
     session.close();
   }
@@ -80,6 +84,12 @@ test("the worker can answer a later page of the object list without including an
     expect(await session.items(1, 1)).toEqual([{ index: 1, name: "Clip", printable: true }]);
     expect(await session.items(2, 0)).toEqual([]);
     expect(await session.warnings(0)).toEqual([]);
+    const preview = await session.preview(1);
+    if (preview?.result.status !== "ready") throw new Error("Missing CAD preview");
+    expect(preview.result.bodies.map(({ id, geometry }) => [String(id), geometry.points[0]])).toEqual([
+      ["cad:s_base/1", 0],
+      ["cad:s_clip/1", 30],
+    ]);
   } finally {
     session.close();
   }

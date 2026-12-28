@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { bodyId } from "@prism3d/shared/viewport";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { FromWorker, Opened, ToWorker } from "../../../open/worker-side";
 import { element } from "../page";
@@ -238,7 +239,9 @@ test("unsupported items stay identifiable as the next page of notices arrives", 
 });
 
 function noticeKinds(role: string) {
-  const rows = screen.getByRole(role).querySelectorAll<HTMLElement>("[data-notice]");
+  const notices = screen.getAllByRole(role).find((element) => element.hasAttribute("data-group"));
+  if (!notices) throw new Error("Missing grouped notices");
+  const rows = notices.querySelectorAll<HTMLElement>("[data-notice]");
   return [...rows].filter((row) => row.textContent?.trim()).map((row) => row.dataset["notice"]);
 }
 
@@ -328,4 +331,47 @@ test("leaving keeps a ready browser copy, but Open… releases it before startin
   await returned.updateComplete;
   expect(worker.ended).toBe(true);
   expect(button("From this device")).toBeDefined();
+});
+
+test("only the newest selected plate is requested while a preview copy is in flight", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    plates: [1, 2, 3].map((number) => ({ number, name: null, items: 0, outside: 0 })),
+  });
+  await page.updateComplete;
+  fireEvent.click(button("Plate 02"));
+  fireEvent.click(button("Plate 03"));
+  const requests = () => worker.requests.filter((request) => request.type === "preview");
+  expect(requests().map(({ plate }) => plate)).toEqual([1]);
+  const first = requests()[0];
+  if (!first) throw new Error("Missing initial plate request");
+  const settings = { printer: null, surface: null, material: null, process: null };
+  worker.reply({
+    type: "preview",
+    id: first.id,
+    settings,
+    result: {
+      status: "ready",
+      bed: [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+      ],
+      area: [
+        [0, 0, 0],
+        [1, 1, 0],
+      ],
+      bodies: [{ id: bodyId("old"), geometry: { points: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) } }],
+    },
+  });
+  await waitFor(() => expect(requests().map(({ plate }) => plate)).toEqual([1, 3]));
+  const current = requests()[1];
+  if (!current) throw new Error("Missing current plate request");
+  worker.reply({ type: "preview", id: current.id, settings, result: { status: "too-large" } });
+  await waitFor(() => expect(screen.getByRole("status").getAttribute("data-preview")).toBe("too-large"));
+  expect(button("Plate 03").getAttribute("aria-pressed")).toBe("true");
 });

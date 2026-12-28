@@ -3,10 +3,13 @@ import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { ModelReader, type OpenModel } from "../../open/open-model";
+import { panelKey } from "./panels";
+import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
 import { refusal } from "./refusal";
 import picture from "./spool-holder.svg?url&no-inline";
 import "./page.css";
+import "./viewport.css";
 
 /** The document runtime keeps a ready model and its worker across visits. */
 export class SlicerPage extends LitElement {
@@ -16,6 +19,8 @@ export class SlicerPage extends LitElement {
   #focusNext = false;
   #shown: OpenModel["shown"] | undefined;
   #plates: ReturnType<typeof platesFor> | undefined;
+  #small: MediaQueryList | undefined;
+  readonly #viewport = new PlateViewport();
   readonly #size = new ScreenSize(this, () => this.toggleAttribute("data-fill", !this.#size.isPhone));
 
   get #runtime() {
@@ -31,6 +36,10 @@ export class SlicerPage extends LitElement {
     const { openWork } = this.#runtime;
     this.#reader = new ModelReader(openWork, this.getAttribute("kernel-base") ?? undefined);
     this.#unsubscribe = openWork.subscribe(this.#changed);
+    this.#small = this.ownerDocument.defaultView?.matchMedia("(width <= 1024px)");
+    this.#small?.addEventListener("change", this.#responsive);
+    this.addEventListener("keydown", this.#panelKey);
+    this.addEventListener("viewport-motion", this.#motion);
     this.#changed();
     this.requestUpdate();
   }
@@ -43,6 +52,11 @@ export class SlicerPage extends LitElement {
     this.#plates = undefined;
     this.#shown = undefined;
     this.#focusNext = false;
+    this.#viewport.disconnect();
+    this.removeAttribute("data-moving");
+    this.#small?.removeEventListener("change", this.#responsive);
+    this.removeEventListener("keydown", this.#panelKey);
+    this.removeEventListener("viewport-motion", this.#motion);
     super.disconnectedCallback();
   }
 
@@ -53,16 +67,54 @@ export class SlicerPage extends LitElement {
     this.#shown = shown;
     if (this.#plates) this.#plates.update = undefined;
     this.#plates = model && shown?.status === "ready" ? platesFor(model, shown) : undefined;
-    if (this.#plates) this.#plates.update = () => this.requestUpdate();
+    if (this.#plates) {
+      this.#plates.update = () => this.requestUpdate();
+      this.#responsive();
+    }
     if (this.contains(this.ownerDocument.activeElement)) this.#focusNext = true;
     this.requestUpdate();
   };
 
   protected override updated() {
+    const workspace = this.querySelector<HTMLElement>(".slicer-page-workspace");
+    if (workspace && this.#plates) {
+      this.#viewport.sync(this.#runtime, workspace, this.#plates.preview, () => this.requestUpdate());
+    } else this.#viewport.disconnect();
     if (!this.#focusNext) return;
     this.#focusNext = false;
     this.querySelector<HTMLElement>("button,a")?.focus();
   }
+
+  #responsive = () => {
+    if (!this.#plates) return;
+    this.#plates.panels.small = this.#small?.matches ?? false;
+    for (const panel of ["plates", "settings"] as const) {
+      const focused = this.ownerDocument.activeElement;
+      const selector = panel === "plates" ? ".slicer-page-panel" : ".slicer-page-settings";
+      if (!this.#plates.panels.shows(panel) && focused?.closest(selector)) this.#focusPanel(panel);
+    }
+    this.requestUpdate();
+  };
+
+  #focusPanel(panel: "plates" | "settings") {
+    this.querySelector<HTMLElement>(`[data-panel="${panel}"]`)?.focus();
+  }
+
+  #panelKey = (event: KeyboardEvent) => {
+    const panel = panelKey(event);
+    if (!panel || !this.#plates || this.#size.isPhone) return;
+    event.preventDefault();
+    this.#plates.toggle(panel);
+    if (panel !== "both") this.#focusPanel(panel);
+    else if (this.ownerDocument.activeElement?.closest(".slicer-page-panel,.slicer-page-settings"))
+      this.#focusPanel("plates");
+  };
+
+  #motion = (event: Event) => {
+    if (!(event instanceof CustomEvent) || typeof event.detail !== "boolean") return;
+    const typing = this.ownerDocument.activeElement?.closest("input,textarea,select,[contenteditable]");
+    this.toggleAttribute("data-moving", event.detail && !typing);
+  };
 
   #choose = () => this.querySelector("input")?.click();
 
@@ -132,7 +184,7 @@ export class SlicerPage extends LitElement {
     const { name, shown } = model;
     if (shown.status === "closed") return this.#source();
     if (shown.status === "opening") return this.#opening(name);
-    if (shown.status === "ready") return this.#plates?.render();
+    if (shown.status === "ready") return this.#plates?.render(this.#viewport.render(this.#plates.preview));
     const message = refusal(shown);
     return html`
       <section class="slicer-page-card" role="alert" data-error=${shown.status}>

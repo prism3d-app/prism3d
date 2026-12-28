@@ -1,7 +1,6 @@
 # Shared 3D viewport
 
-CAD and Slicer use the same rendering and camera contract. The first consumer is CAD; Slicer
-adopts it after its file-open screen is available. Neither app imports the other.
+CAD and Slicer use the same rendering and camera contract. Neither app imports the other.
 
 ## Place and update the view
 
@@ -11,7 +10,8 @@ adopts it after its file-open screen is available. Neither app imports the other
 - Give it `bodies`, a complete ordered draw snapshot using `ViewBody` in `@prism3d/shared/viewport`.
   Each body has a stable, app-owned ID branded by `bodyId`. Use right-handed, Z-up coordinates in
   millimetres, indexed `Float32Array` positions and `Uint32Array` triangles, or non-indexed triangle
-  soup. Reuse immutable geometry objects across bodies or snapshots. Change `visible`,
+  soup. Non-indexed `lines` draws independent pairs of 3D points without lighting. Reuse
+  immutable geometry objects across bodies or snapshots. Change `visible`,
   `highlighted`, transform, or geometry by publishing a new snapshot with the same body ID;
   none of these changes moves the camera.
 - Supply `insets` in canvas CSS pixels to position controls and define usable space for Fit. Changing
@@ -31,12 +31,12 @@ stable IDs only after a result changes, separately from progress and document me
 it keeps the last drawing. The page combines a fresh packet with unchanged geometry in its draw
 store. Selection, measuring, topology and file I/O are outside the viewport.
 
-For Slicer, project only the active plate in the app worker. Keep the 3MF placements, printable
-state, materials and warnings with the file session. Reuse underlying mesh geometry for repeated
-instances and give placements stable IDs. Convert the worker's placements into draw transforms
-without rewriting the mesh. Use the selected plate's world bounds for Fit, and update insets and
-panel motion, collapse and keyboard behavior in Slicer's layout. A file being acceptable to open
-does not mean all of its geometry fits the viewport budget at once.
+Slicer's worker projects and sends only the active plate. It keeps 3MF placements, printable
+state, materials and warnings with the file session, reuses geometry for repeated occurrences,
+and subtracts the known plate origin in each draw transform without changing the source matrix.
+The page draws the plate outline and grid as lines, uses the plate bounds for Fit, and owns panel
+motion, collapse and keyboard behavior. An accepted file can still contain a plate too large
+to draw; its part list and imported settings remain usable.
 
 ## Browser evidence
 

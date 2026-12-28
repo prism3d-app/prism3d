@@ -20,7 +20,7 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
   const owned = { ...latest, base: `/published/owner/${owner}/` };
   const root = resolve(import.meta.dirname, "../..");
   const viewport =
-    owner === "cad"
+    owner === "cad" || owner === "slicer"
       ? {
           script: fsUrl(relative(root, viewportSource)),
           stylesheet: `/${viewportStylesheet}`,
