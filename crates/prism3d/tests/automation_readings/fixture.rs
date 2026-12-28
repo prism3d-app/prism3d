@@ -13,7 +13,7 @@ use std::{
 use automations_service::{
     Automations,
     ports::{
-        Access, Admin, Admission, Custody, Execution, Input, Mount, MountGeneration, Notification,
+        Access, Admin, Admission, Custody, Execution, Inputs, Mount, MountGeneration, Notification,
     },
     readings::{ReadingAdmin, Readings},
 };
@@ -74,6 +74,7 @@ fn mount() -> Mount {
 
 pub fn rule(seconds: u64) -> Rule {
     Rule {
+        condition: None,
         trigger: Trigger::Reading {
             resource: Resource::Location(Place(id(4))),
             binding: Binding(id(5)),
@@ -160,8 +161,13 @@ impl Admin for Interactive {
         })
     }
 
-    fn input(&self, status: Status) -> Operation<'_, Input> {
-        Box::pin(self.0.input(status))
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs> {
+        Box::pin(async move {
+            Ok(Inputs {
+                trigger: self.0.input(status).await?,
+                condition: None,
+            })
+        })
     }
 }
 
@@ -194,7 +200,10 @@ impl Access for Release {
                 return Err(Problem::Missing.into());
             }
             Ok(Execution {
-                input: self.readings.execution(hold).await?,
+                inputs: Inputs {
+                    trigger: self.readings.execution(hold).await?,
+                    condition: None,
+                },
                 destination: Box::new(Bound(self.mail.clone())),
             })
         })
@@ -222,6 +231,20 @@ pub struct Workshop {
     pub inventory: Database,
     pub mail: Arc<Mail>,
     clock: Arc<AtomicI64>,
+}
+
+pub enum SettlementBlock {
+    Sqlite(sqlx::Transaction<'static, sqlx::Sqlite>),
+    Postgres(sqlx::Transaction<'static, sqlx::Postgres>),
+}
+
+impl SettlementBlock {
+    pub async fn release(self) {
+        match self {
+            Self::Sqlite(tx) => tx.rollback().await.unwrap(),
+            Self::Postgres(tx) => tx.rollback().await.unwrap(),
+        }
+    }
 }
 
 async fn sign_in(host: &Postgres) -> (Host, LocalIdentity, Caller, Uuid, Caller, HeaderMap) {
@@ -360,6 +383,25 @@ impl Workshop {
 
     pub fn path(&self) -> std::path::PathBuf {
         self.files.path().join("rules.db")
+    }
+
+    pub async fn block_settlement(&self) -> SettlementBlock {
+        match &self.servers {
+            Some([_, _, db]) => {
+                let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+                let mut tx = pool.begin().await.unwrap();
+                sqlx::query("SELECT singleton FROM automation_owner FOR UPDATE")
+                    .fetch_one(&mut *tx)
+                    .await
+                    .unwrap();
+                SettlementBlock::Postgres(tx)
+            }
+            None => {
+                let options = sqlx::sqlite::SqliteConnectOptions::new().filename(self.path());
+                let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+                SettlementBlock::Sqlite(pool.begin_with("BEGIN IMMEDIATE").await.unwrap())
+            }
+        }
     }
 
     pub fn channels(&self) -> Arc<PlaceChannels> {

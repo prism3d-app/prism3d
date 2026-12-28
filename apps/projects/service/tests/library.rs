@@ -1,4 +1,4 @@
-//! The bundled Library API, backed by a disposable Projects database and RustFS.
+//! The bundled Library API, backed by a disposable Projects database and storage.
 
 #[macro_use]
 #[path = "support/database.rs"]
@@ -35,6 +35,8 @@ mod managed_s3;
 mod mesh;
 #[path = "library/moves.rs"]
 mod moves;
+#[path = "library/notes.rs"]
+mod notes;
 #[path = "library/organization.rs"]
 mod organization;
 #[path = "library/originals.rs"]

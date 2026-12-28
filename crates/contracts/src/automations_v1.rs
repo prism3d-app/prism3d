@@ -8,6 +8,8 @@ use uuid::Uuid;
 
 use crate::host::identity_v1::Caller;
 
+pub mod editor;
+
 /// Version of the in-process API, not the database schema.
 pub const VERSION: u16 = 1;
 
@@ -91,7 +93,16 @@ pub struct Threshold {
     pub sustained: Duration,
 }
 
-/// One exact source, with an optional condition on its evidence.
+/// An independent, instantaneous test at the trigger's recorded time.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct ReadingCondition {
+    pub resource: Resource,
+    pub binding: Binding,
+    pub metric: Metric,
+    pub above: f64,
+}
+
+/// One exact source, with an optional filter on its own evidence.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum Trigger {
     Job {
@@ -120,6 +131,7 @@ pub enum Mode {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Rule {
     pub trigger: Trigger,
+    pub condition: Option<ReadingCondition>,
     pub notify: Destination,
     pub mode: Mode,
 }
@@ -132,13 +144,12 @@ impl Rule {
         id: RuleId,
     ) -> Option<crate::observations::capture_v1::Requirement> {
         use crate::observations::capture_v1::{Required, Requirement};
-        match self.trigger {
-            Trigger::Reading { .. } => Some(Requirement {
+        (self.condition.is_some() || matches!(self.trigger, Trigger::Reading { .. })).then_some(
+            Requirement {
                 rule: id.0.into(),
                 detail: Required::EveryReading,
-            }),
-            Trigger::Job { .. } | Trigger::DryingCompleted { .. } => None,
-        }
+            },
+        )
     }
 }
 
@@ -197,6 +208,8 @@ pub enum Skip {
     Waiting,
     Interrupted,
     AlreadyNotified,
+    /// This sustained interval already tested its gate, even if it failed.
+    AlreadyEvaluated,
     Correction,
 }
 
@@ -222,11 +235,24 @@ pub struct Delivery {
     pub outcome: OutcomeOfDelivery,
 }
 
+/// Result of the independent test. Never disclose targets or provider payloads.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum ConditionResult {
+    Missing,
+    Unavailable(Fact),
+    Estimated(Fact),
+    Stale(Fact),
+    NotAbove(Fact),
+    Passed(Fact),
+}
+
 /// One bounded, redacted explanation, also used for preview.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Evaluation {
     pub fact: Fact,
     pub since: Option<DateTime<Utc>>,
+    /// Absent if there was no independent test or the trigger did not fire.
+    pub condition: Option<ConditionResult>,
     pub decision: Decision,
 }
 
@@ -262,6 +288,16 @@ pub type Operation<'a, T> = Pin<Box<dyn Future<Output = Result<T, Error>> + Send
 
 /// Shared rule operations for a registered Host audience.
 pub trait Rules: Send + Sync {
+    /// Manage rules without exposing execution, receipt or recovery authority.
+    /// # Errors
+    /// Refuses unverified callers, resources, installation state or edits.
+    fn editor<'a>(
+        &'a self,
+        caller: &'a Caller,
+        catalog: &'a dyn editor::Catalog,
+        request: editor::Request,
+    ) -> Operation<'a, editor::Reply>;
+
     /// List current rules after checking administration and resource visibility.
     /// # Errors
     /// Refuses stale authority or unverifiable state.

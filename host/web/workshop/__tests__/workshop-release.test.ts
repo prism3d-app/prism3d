@@ -85,7 +85,8 @@ test("a verified User sees Settings and Sign out without Admin controls", async 
 test("Automations opens for an Admin, and a User's direct link shows the fleet instead", async () => {
   const api = fakeApi({ ...fleet, [permissions]: { body: admin } });
   await open("/automations");
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Automations");
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("Unregistered");
+  expect(api.sent("POST", "/api/automations/editor")).toEqual([]);
   expect(screen.getByRole("link", { name: "Automations" }).getAttribute("aria-current")).toBe("page");
   close?.();
   document.body.replaceChildren();
@@ -194,6 +195,16 @@ test.each([
     expect(api.sent("GET", path)[0]?.headers.get("X-Filament-If-Profile")).toBe("ada");
     expect(api.sent("GET", "/api/projects/storage/settings")).toEqual([]);
   });
+});
+
+test("a Devices bookmark cannot activate unregistered providers or replace existing Home Assistant setup", async () => {
+  const api = fakeApi({ ...settings, [permissions]: { body: admin } });
+  await open("/settings?category=devices");
+  const categories = within(await screen.findByRole("navigation", { name: "Settings categories" }));
+  expect(categories.getByRole("link", { current: "page" }).getAttribute("href")).toBe("/settings");
+  expect(categories.queryByRole("link", { name: "Devices" })).toBeNull();
+  await screen.findByLabelText("Access token");
+  expect(api.sent("GET", "/api/settings/home-assistant/devices")).toEqual([]);
 });
 
 test("a Settings refusal returns to the category only if the Host confirms the session expired", async () => {

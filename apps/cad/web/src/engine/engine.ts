@@ -52,6 +52,26 @@ export interface Profile {
   readonly curves: readonly Curve[];
 }
 
+/** What a face is like. A flat one looks along its normal, away from the body. */
+export type FaceForm =
+  | { readonly kind: "flat"; readonly normal: Point }
+  | { readonly kind: "hole" | "round" | "curved" };
+
+/** How the edges of a body are drawn. The lists are in the order of the topology. */
+export interface EdgeLines {
+  /** x, y and z of both ends of each line. They lie on the triangles. */
+  readonly points: Float32Array;
+  /** Which lines belong to each edge. */
+  readonly edges: readonly { readonly first: number; readonly count: number }[];
+  /** The edges that each one runs on into without a bend. */
+  readonly smooth: readonly (readonly number[])[];
+}
+
+export interface BodyDrawing extends Drawing {
+  readonly lines: EdgeLines;
+  readonly forms: readonly FaceForm[];
+}
+
 export type FailureReason =
   /** The shape cannot be made, such as a rounding that is larger than the part. */
   | "impossible"
@@ -85,7 +105,7 @@ export interface Engine {
    */
   round(step: string, body: Body, edges: readonly { item: string; edge: number }[], radius: number): Body;
   topology(body: Body): Topology;
-  draw(body: Body, tolerance: number): Drawing;
+  draw(body: Body, tolerance: number): BodyDrawing;
   /** In cubic millimetres. */
   volume(body: Body): number;
   centre(body: Body): Point;

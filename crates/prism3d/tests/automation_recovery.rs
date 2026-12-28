@@ -324,7 +324,7 @@ async fn capture(runtime: &Runtime, store: &Store) -> Vec<u8> {
     assert_eq!(report.requirements, []);
     let image = report.image;
     assert_eq!(image.owner_version, OwnerVersion(1));
-    assert_eq!(image.schema_version, SchemaVersion(2));
+    assert_eq!(image.schema_version, SchemaVersion(4));
     assert_eq!(
         image.format,
         match store {

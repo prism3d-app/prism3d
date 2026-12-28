@@ -594,10 +594,15 @@ test("Help bookmarks and the sidebar stay under the Supervisor ingress prefix", 
   await help.click();
   await expect(page).toHaveURL(`${user.prefix}/help`);
   await expect(main.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
-  for (const name of ["General", "Filament", "Settings"]) {
+  const groups = ["General", "Filament", "Automations", "Settings"];
+  for (const name of groups) {
     await expect(main.getByRole("region", { name }).getByRole("listitem").first()).toBeVisible();
   }
-  await expect(main.getByRole("region")).toHaveCount(3);
+  await expect(main.getByRole("region")).toHaveCount(groups.length);
+  await expect(main.getByRole("region", { name: "Automations" }).getByRole("link")).toHaveAttribute(
+    "href",
+    `${user.prefix}/help/automations/automations`,
+  );
   await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page).toHaveURL(`${user.prefix}/filament/spools`);
   await page.goBack();

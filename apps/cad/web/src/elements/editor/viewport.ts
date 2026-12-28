@@ -45,6 +45,8 @@ export class CadViewport implements ReactiveController {
         // The release loader registered the constructor for this exact publication.
         this.#view = placed as ViewportView;
         this.#view.label = "3D model";
+        this.#view.boxSelection = true;
+        this.#view.partContext = true;
         const region = this.host.querySelector(".cad-editor-view");
         this.#observer = new ResizeObserver(() => this.#insets());
         if (region) this.#observer.observe(region);

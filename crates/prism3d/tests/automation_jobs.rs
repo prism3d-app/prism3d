@@ -16,7 +16,7 @@ use std::{
 use automations_service::{
     Automations, jobs,
     ports::{
-        Access, Admin, Admission, Custody, Execution, Input, Mount, MountGeneration, Notification,
+        Access, Admin, Admission, Custody, Execution, Inputs, Mount, MountGeneration, Notification,
     },
 };
 use axum::http::{HeaderMap, header};
@@ -48,6 +48,7 @@ use uuid::Uuid;
 use records::{BINDING, MACHINE};
 const ID: RuleId = RuleId(Uuid::from_u128(3));
 const RULE: Rule = Rule {
+    condition: None,
     mode: Mode::Enabled,
     trigger: Trigger::Job {
         machine: Machine(MACHINE),
@@ -109,10 +110,13 @@ impl Admin for Interactive {
         })
     }
 
-    fn input(&self, status: Status) -> Operation<'_, Input> {
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs> {
         Box::pin(async move {
             destination(status.rule)?;
-            self.0.input(status).await
+            Ok(Inputs {
+                trigger: self.0.input(status).await?,
+                condition: None,
+            })
         })
     }
 }
@@ -141,7 +145,10 @@ impl Access for Release {
         Box::pin(async move {
             destination(hold.status().rule)?;
             Ok(Execution {
-                input: self.jobs.execution(hold).await?,
+                inputs: Inputs {
+                    trigger: self.jobs.execution(hold).await?,
+                    condition: None,
+                },
                 destination: Box::new(self.mail.clone()),
             })
         })

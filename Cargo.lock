@@ -418,9 +418,11 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 name = "automations-service"
 version = "0.1.0"
 dependencies = [
+ "axum 0.8.9",
  "chrono",
  "futures-util",
  "prism3d-contracts",
+ "prism3d-http",
  "prism3d-observations",
  "prism3d-snapshots",
  "sea-query",
@@ -7534,6 +7536,7 @@ dependencies = [
  "nix 0.32.0",
  "prism3d-contracts",
  "prism3d-storage",
+ "roxmltree 0.21.3",
  "sea-query",
  "sea-query-sqlx",
  "serde",
@@ -7549,6 +7552,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "zip",
 ]
 
 [[package]]

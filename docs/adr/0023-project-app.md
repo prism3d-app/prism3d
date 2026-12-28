@@ -369,6 +369,13 @@ status are separate edits, so completing, setting aside, reopening or resuming
 a project preserves the other fields. These edits neither grant printer access
 nor act on a print job.
 
+**Personal notes.** The Projects service takes the author from the verified
+profile and starts every note as personal. Only that author can make the note
+workspace-visible or personal again. Library project access does not confer
+permission to change another profile's note, even when it is shared. Notes
+use a separate read from project summaries, revision history and snapshots;
+sharing a note does not share any other note or a resume point.
+
 **Fresh installation in alpha.** Earlier project records are not adopted. Startup refuses
 to change the access rules of a populated legacy Library. There is no opt-in conversion,
 project membership compatibility mode, or migration of private project history. Use a fresh

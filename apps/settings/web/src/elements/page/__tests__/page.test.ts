@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime, type Session } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
+import { simulatedDevices } from "../../../../../../../shared/web/__tests__/device-fixture";
 import type {
   InstalledSettingsOwner,
   SectionContext,
@@ -226,6 +227,68 @@ test("bundled labels match approved categories and open a Projects bookmark as L
   );
   await screen.findByRole("textbox", { name: "Example owner draft" });
   expect(placed.map(({ tag }) => tag).sort()).toEqual(["projects-connected-account", "projects-settings"]);
+});
+
+test("Devices requires an explicit capability and drops the provider draft on permission loss", async () => {
+  const page = open("/settings?category=devices", [filament], { invoiceAi: false });
+  await screen.findByRole("navigation", { name: "Settings categories" });
+  expect(tabs().queryByRole("link", { name: "Devices" })).toBeNull();
+  const { devices } = simulatedDevices(false);
+  if (!page.settingsContext) throw new Error("Missing session");
+  page.settingsContext = { ...page.settingsContext, devices };
+  fireEvent.click(await screen.findByRole("button", { name: "Add connection" }));
+  fireEvent.click(await screen.findByRole("button", { name: "HomeKit" }));
+  const input = await screen.findByLabelText<HTMLInputElement>("Eight-digit setup code");
+  fireEvent.input(input, { target: { value: "00335566" } });
+  runtime.setSession(user);
+  page.settingsContext = { ...page.settingsContext, session: user };
+  await waitFor(() => expect(input.isConnected).toBe(false));
+  expect(input.value).toBe("");
+  expect(tabs().queryByRole("link", { name: "Devices" })).toBeNull();
+  expect(screen.getByRole("status").dataset["code"]).toBe("devices_denied");
+});
+
+test("Devices hands an exact target to an advertised owner and restores the assignment on Cancel", async () => {
+  const kit = simulatedDevices();
+  const owner = { ...filament, settingsSections: [...filament.settingsSections, "filament-device-links"] };
+  open("/settings?category=devices", [owner], { devices: kit.devices });
+  const contribution = async () => {
+    await screen.findByRole("textbox", { name: "Example owner draft" });
+    const placement = placed.findLast(({ tag, element }) => tag === "filament-device-links" && element.isConnected);
+    const flow = placement?.element.settings?.bindingFlow;
+    if (!flow) throw new Error("Expected installed binding contribution");
+    return flow;
+  };
+  const click = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+  const destination = kit.records[0];
+  if (!destination) throw new Error("Missing dryer");
+  const link = { destination, assignments: destination.assignments };
+  (await contribution()).open("filament", link);
+  await waitFor(() => expect(window.location.search).toBe("?category=filament&view=devices"));
+  (await contribution()).change("filament", link);
+  await click("Cancel");
+  expect((await contribution()).link).toEqual(link);
+  (await contribution()).change("filament", link);
+  await click("Home Assistant");
+  await click("Home Assistant outlet · Power");
+  const review = await contribution();
+  expect(review.link).toEqual(link);
+  expect(review.candidate?.target.revision).toBe("config-core");
+  review.done();
+  await click("Find devices");
+  await click("Bench meter");
+  await click("Bench meter · Power");
+  const selection = await contribution();
+  expect(selection.link).toBeUndefined();
+  selection.open("filament", link);
+  await waitFor(() => expect(window.location.search).toBe("?category=filament&view=devices"));
+  const opened = await contribution();
+  expect(opened.candidate?.target.endpoint.source).toBe("direct");
+  window.history.back();
+  await screen.findByRole("button", { name: "Add connection" });
+  expect((await contribution()).link).toBeUndefined();
+  (await contribution()).deny();
+  expect((await screen.findByRole("alert")).dataset["code"]).toBe("denied");
 });
 
 test("Notifications opens from Help without Printers and clears the editor on permission loss", async () => {

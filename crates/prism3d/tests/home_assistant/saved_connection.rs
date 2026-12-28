@@ -6,6 +6,65 @@ use tokio::time::{advance, pause, resume, sleep, timeout};
 use tracing_subscriber::layer::{Context, Layer, SubscriberExt};
 
 #[tokio::test]
+async fn create_only_cannot_replace_or_recheck_another_admins_connection() {
+    let (_db, app) = common::serve_with_database().await;
+    check_create_only(common::client(), &app.url).await;
+}
+
+pub(super) async fn check_create_only(http: Client, base: &str) {
+    let winner = home_assistant().await;
+    let settings = format!("{base}{SETTINGS}");
+    let create = |url: &str| {
+        http.put(&settings)
+            .json(&json!({"url": url, "token": TOKEN, "create_only": true}))
+            .send()
+    };
+    let first = create(&winner).await.unwrap();
+    assert_eq!(first.status(), StatusCode::OK);
+    let before = first.json::<Value>().await.unwrap();
+    assert!(before.get("token").is_none());
+    let competing = home_assistant().await;
+    assert_connection_changed(create(&competing).await.unwrap()).await;
+    let tokenless = http
+        .put(&settings)
+        .json(&json!({"url": winner, "create_only": true}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(tokenless.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(read_json(&http, &settings).await, before);
+}
+
+#[tokio::test]
+async fn create_only_cannot_displace_the_winner_during_core_validation() {
+    let (_db, app) = common::serve_with_database().await;
+    check_competing_create(common::client(), &app.url).await;
+}
+
+pub(super) async fn check_competing_create(http: Client, base: &str) {
+    let slow = start_home_assistant().await;
+    let winner = home_assistant().await;
+    let settings = format!("{base}{SETTINGS}");
+    let (requested, resume) = slow.auth_pause.arm();
+    let pending = http
+        .put(&settings)
+        .json(&json!({"url": slow.url, "token": TOKEN, "create_only": true}))
+        .send();
+    tokio::pin!(pending);
+    tokio::select! {
+        signal = requested => signal.unwrap(),
+        result = &mut pending => panic!("create completed before authentication: {result:?}"),
+    }
+    save_connection(&http, &settings, &winner, ROTATED_TOKEN).await;
+    let before = read_json(&http, &settings).await;
+    resume.send(AuthReply::Accept).unwrap();
+    assert_connection_changed(pending.await.unwrap()).await;
+    assert_eq!(before["url"], winner);
+    assert!(before.get("token").is_none());
+    assert_eq!(read_json(&http, &settings).await, before);
+}
+
+#[tokio::test]
 async fn stale_removal_cannot_delete_a_connection_rotated_while_waiting_for_the_row() {
     let (db, app) = common::serve_with_database().await;
     let ha = home_assistant().await;

@@ -32,12 +32,16 @@ To add to an existing workspace project, select it under **Project** instead. It
 
 ## Bring in a community download
 
+Discover opens from **Workspace** in the sidebar, or from **Menu → Workspace** on a phone. It's separate from the Library gallery.
+
 1. In **Workspace → Discover**, enter a model name, choose a provider under **Search with** and at least one community under **Search in**, then choose **Search**. If there's no provider, choose **Open Library settings** to [set up search](help:projects.model-communities#set-up-discover) or use a file you already have.
 2. Choose **Import this model**. In the separate tab or window, sign in to the original site if needed and download the files you want. If the site didn't open, use the link in the dialog.
 3. Return to Discover. Drop the completed files or use **Choose files**. If dragging from your browser gives you a link, drag from your file manager instead.
 4. Review the files and save as above. Check the listing on each file, especially if you downloaded a different print profile. Projects can't see which files you chose on the site.
 
 Already have one 3MF and its listing address? Use **Discover → Import 3MF**, select the file, enter the **Original listing URL**, check **Save to** and choose **Save project**. To save a result in the shared Library without importing a file, choose **Save a link only** and review the title, link and storage location.
+
+If you choose **Cancel** on that link form, Discover returns to the same results and puts focus back on the action you opened. It doesn't send another search. Cancelling a file import also returns to the selected result.
 
 ## If the save doesn't finish
 

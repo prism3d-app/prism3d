@@ -7,9 +7,11 @@ publish.workspace = true
 description = "Browser-independent workshop rule evaluation and execution history."
 
 [dependencies]
+axum = "0.8"
 chrono = { version = "0.4", features = ["serde"] }
 futures-util = "0.3"
 prism3d-contracts = { path = "../../../crates/contracts" }
+prism3d-http = { path = "../../../shared/http" }
 prism3d-snapshots.workspace = true
 sea-query = { workspace = true, features = ["with-uuid"] }
 sea-query-sqlx = { workspace = true, features = ["sqlx-postgres", "sqlx-sqlite", "with-uuid"] }

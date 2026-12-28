@@ -17,6 +17,9 @@ use super::{ACTIONS, Failure, Journal, Pool, RECEIPTS, REVISIONS, State, Store, 
 // on an edit. A record feed can redeliver arbitrarily old IDs; admit up to
 // a Host ledger's worth per revision rather than forgetting the oldest.
 const PENDING: i64 = 64;
+// Preserve the original workshop ceiling across deletions. Per-rule
+// admission alone cannot see attempts pinned by retired identities.
+const WORKSHOP_PENDING: u64 = (super::MAX_RULES * PENDING).unsigned_abs();
 const RECORDS: i64 = 32_768;
 
 impl Store {
@@ -96,6 +99,7 @@ impl Store {
 
 pub(super) enum Write {
     Insert(InsertStatement),
+    Reserve(InsertStatement),
     Finish(UpdateStatement),
     Unlink(UpdateStatement),
     Prune(DeleteStatement),
@@ -104,7 +108,7 @@ pub(super) enum Write {
 impl SqlxBinder for Write {
     fn build_sqlx<T: QueryBuilder>(&self, builder: T) -> (String, SqlxValues) {
         match self {
-            Self::Insert(q) => q.build_sqlx(builder),
+            Self::Insert(q) | Self::Reserve(q) => q.build_sqlx(builder),
             Self::Finish(q) | Self::Unlink(q) => q.build_sqlx(builder),
             Self::Prune(q) => q.build_sqlx(builder),
         }
@@ -113,6 +117,9 @@ impl SqlxBinder for Write {
 
 impl Write {
     pub(super) fn check(&self, rows: u64) -> Result<(), Error> {
+        if matches!(self, Self::Reserve(_)) && rows != 1 {
+            return Err(Problem::JournalFull.into());
+        }
         // Never upsert a result over an absent or already settled marker.
         if matches!(self, Self::Finish(_)) && rows != 1 {
             return Err(Error::Store);
@@ -121,14 +128,13 @@ impl Write {
     }
 }
 
-pub(super) fn writes(state: &State, facts: &[Fact], entry: Journal) -> Result<Vec<Write>, Failure> {
-    let mut changes = Vec::new();
-    if let Some(batch) = super::receipts(state.status.revision.0, facts) {
-        changes.push(Write::Insert(batch));
-        if matches!(state.status.rule.trigger, Trigger::Reading { .. }) {
-            changes.push(Write::Prune(old_measurements(state)));
-        }
-    }
+pub(super) fn writes(
+    row: &super::Row,
+    facts: &[Fact],
+    entry: Journal,
+) -> Result<Vec<Write>, Failure> {
+    let state = &row.state;
+    let mut changes = record_inputs(state, facts);
     match entry {
         Journal::Revision(previous) => {
             changes.push(Write::Insert(revision(state, previous)?));
@@ -138,14 +144,28 @@ pub(super) fn writes(state: &State, facts: &[Fact], entry: Journal) -> Result<Ve
                 changes.push(Write::Prune(old_revisions(state)));
             }
         }
-        Journal::Start(run) => changes.push(Write::Insert(start(state, run)?)),
+        Journal::Start(run) => changes.push(Write::Reserve(start(state, run)?)),
         Journal::Finish(run) => changes.push(Write::Finish(finish(state, run)?)),
         Journal::None => {}
     }
     if !facts.is_empty() || matches!(entry, Journal::Finish(_) | Journal::Revision(_)) {
         changes.push(Write::Prune(settled(state)));
     }
+    if row.deleted {
+        retire(&mut changes, state.status.id, entry);
+    }
     Ok(changes)
+}
+
+fn record_inputs(state: &State, facts: &[Fact]) -> Vec<Write> {
+    let Some(batch) = super::receipts(state.status.revision.0, facts) else {
+        return Vec::new();
+    };
+    let mut changes = vec![Write::Insert(batch)];
+    if matches!(state.status.rule.trigger, Trigger::Reading { .. }) {
+        changes.push(Write::Prune(old_measurements(state)));
+    }
+    changes
 }
 
 fn revision(state: &State, previous: Option<Revision>) -> Result<InsertStatement, Failure> {
@@ -154,6 +174,7 @@ fn revision(state: &State, previous: Option<Revision>) -> Result<InsertStatement
         state.authority,
         state.enabled_at,
         state.checkpoint,
+        state.condition,
     ))?;
     Ok(Query::insert()
         .into_table(REVISIONS)
@@ -169,15 +190,27 @@ fn revision(state: &State, previous: Option<Revision>) -> Result<InsertStatement
 
 fn start(state: &State, run: Run) -> Result<InsertStatement, Failure> {
     let action = run.delivery.ok_or(Error::Store)?.action;
+    // This INSERT runs after the lineage writer lock. The last slot can
+    // go to only one rule; a loser rolls back progress and sends nothing.
+    let full = Query::select()
+        .column("action")
+        .from(ACTIONS)
+        .and_where(Expr::col("pending_revision").is_not_null())
+        .offset(WORKSHOP_PENDING - 1)
+        .limit(1)
+        .take();
+    let values = Query::select()
+        .expr(Expr::val(action.0))
+        .expr(Expr::val(state.status.id.0))
+        .expr(Expr::val(run.revision.0))
+        .expr(Expr::val(serde_json::to_string(&run)?))
+        .and_where(Expr::exists(full).not())
+        .take();
     Ok(Query::insert()
         .into_table(ACTIONS)
         .columns(["action", "rule", "pending_revision", "document"])
-        .values_panic([
-            action.0.into(),
-            state.status.id.0.into(),
-            run.revision.0.into(),
-            serde_json::to_string(&run)?.into(),
-        ])
+        .select_from(values)
+        .expect("one value per action column")
         .take())
 }
 
@@ -265,4 +298,48 @@ fn old_revisions(state: &State) -> DeleteStatement {
         .from_table(REVISIONS)
         .and_where(obsolete(state, "revision"))
         .take()
+}
+
+fn retire(changes: &mut Vec<Write>, id: RuleId, entry: Journal) {
+    if matches!(entry, Journal::Revision(_)) {
+        let marker = Query::insert()
+            .into_table(super::RETIRED)
+            .columns(["id"])
+            .values_panic([id.0.into()])
+            .take();
+        changes.push(Write::Insert(marker));
+    }
+    changes.extend(remove(id));
+}
+
+// Deletion has already retired the receipts, settled actions and display
+// window. Keep only the FK parents of unresolved markers, including when
+// the last one is later settled by the private receipt reconciler.
+fn remove(id: RuleId) -> [Write; 3] {
+    let pending = Query::select()
+        .column("pending_revision")
+        .from(ACTIONS)
+        .and_where(Expr::col("rule").eq(id.0))
+        .and_where(Expr::col("pending_revision").is_not_null())
+        .take();
+    let unlink = Query::update()
+        .table(REVISIONS)
+        .value("previous", None::<Uuid>)
+        .and_where(Expr::col("rule").eq(id.0))
+        .take();
+    let prune = Query::delete()
+        .from_table(REVISIONS)
+        .and_where(Expr::col("rule").eq(id.0))
+        .and_where(Expr::col("revision").not_in_subquery(pending.clone()))
+        .take();
+    let remove = Query::delete()
+        .from_table(super::RULES)
+        .and_where(Expr::col("id").eq(id.0))
+        .and_where(Expr::exists(pending).not())
+        .take();
+    [
+        Write::Unlink(unlink),
+        Write::Prune(prune),
+        Write::Prune(remove),
+    ]
 }

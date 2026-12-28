@@ -218,7 +218,7 @@ async fn listing_checks_the_destination_before_decoding_a_corrupt_package() {
     };
     let stale = api.import(profile, invalid(Uuid::new_v4())).await;
     let conflict = response_json(stale, 409).await;
-    assert!(conflict.get("code").is_none());
+    assert_eq!(conflict["code"], "conflict");
     let current = location(&api, profile).await;
     let rejected = response_json(api.import(profile, invalid(current)).await, 422).await;
     assert_eq!(rejected["code"], "invalid_file");
@@ -241,7 +241,7 @@ async fn committed_local_receipts_reject_changed_bytes_even_when_the_package_is_
     let saved = response_json(send(&api, profile, selection(&bytes)).await, 201).await;
     for changed in [&bytes[..8], &bytes[..0]] {
         let conflict = response_json(send(&api, profile, selection(changed)).await, 409).await;
-        assert!(conflict.get("code").is_none());
+        assert_eq!(conflict["code"], "conflict");
     }
     assert_eq!(
         response_json(send(&api, profile, selection(&bytes)).await, 200).await,
@@ -516,7 +516,7 @@ async fn local_imports_require_an_explicit_destination_and_a_valid_design() {
 }
 
 #[tokio::test]
-async fn the_list_can_keep_only_projects_with_a_file_of_one_type() {
+async fn the_list_can_keep_only_projects_with_a_file_of_the_requested_types() {
     let storage = Rustfs::start().await;
     let api = Api::start(storage.config()).await;
     let profile = Uuid::new_v4();
@@ -546,9 +546,35 @@ async fn the_list_can_keep_only_projects_with_a_file_of_one_type() {
     };
     assert_eq!(titles("?extension=cad").await, ["Bracket", "Case"]);
     assert_eq!(titles("?extension=STEP").await, ["Bracket", "Lid"]);
+    assert_eq!(
+        titles("?extension=STEP%2Ccad%2Cstep").await,
+        ["Bracket", "Lid", "Case"]
+    );
     assert!(titles("?extension=stl").await.is_empty());
     assert_eq!(titles("").await.len(), 4);
-    for invalid in ["", "%25", ".cad", "c_d", "aaaaaaaaaaaaaaaaa"] {
+    assert_eq!(
+        case.api.get("?extension=cad,step", None).await.status(),
+        401
+    );
+    let not_a_write = case
+        .api
+        .client
+        .put(format!("{}?extension=cad,step", case.api.endpoint))
+        .header("X-Prism3D-Profile", profile.to_string())
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(not_a_write.status(), 405);
+    for invalid in [
+        "",
+        "%25",
+        ".cad",
+        "c_d",
+        "cad,",
+        ",cad",
+        "cad,,stl",
+        "aaaaaaaaaaaaaaaaa",
+    ] {
         let query = format!("?extension={invalid}");
         response_json(case.api.get(&query, Some(profile)).await, 422).await;
     }
@@ -559,4 +585,6 @@ async fn the_list_can_keep_only_projects_with_a_file_of_one_type() {
         422,
     )
     .await;
+    let excessive = format!("?extension={}", ["cad"; 17].join(","));
+    response_json(case.api.get(&excessive, Some(profile)).await, 422).await;
 }

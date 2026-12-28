@@ -10,7 +10,19 @@ export const retentionOptions = {
 export async function openSettings(
   page: Page,
   role: "user" | "admin" = "user",
-  ...capabilities: ("climate" | "invoice-ai" | "notifications" | "capture" | "standalone-filament")[]
+  ...capabilities: (
+    | "climate"
+    | "invoice-ai"
+    | "notifications"
+    | "capture"
+    | "standalone-filament"
+    | "devices"
+    | "filament=stand-in"
+    | "empty"
+    | "conflict"
+    | "changed"
+    | "denied"
+  )[]
 ) {
   const unexpected: string[] = [];
   await page.context().route("**/api/**", async (route) => {

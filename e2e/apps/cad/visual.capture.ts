@@ -40,7 +40,7 @@ test("capture an open design", async ({ page: visit }, info) => {
     toolbar: { locator: visit.getByRole("toolbar", { name: "Tools" }), sources: editor },
     steps: {
       locator: visit.getByRole("complementary", { name: "Steps" }),
-      sources: [`${elements}/editor/panel.ts`, ...editor],
+      sources: [`${elements}/editor/panel.ts`, `${elements}/editor/bodies.ts`, ...editor],
     },
     view: { locator: view, sources: editor },
     close: { locator: visit.getByRole("button", { name: "Open…" }), sources: editor },

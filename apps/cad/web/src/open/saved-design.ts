@@ -1,17 +1,9 @@
+import { revisionOriginal, type SavedRevision } from "@prism3d/shared/library";
 import type { BrowserRuntime, Resource } from "@prism3d/shared/runtime";
 import type { Refused, Shown } from "./worker-side";
 
 /** One exact revision in Library, as the chooser from Projects gives it. */
-export interface SavedDesign {
-  readonly projectId: string;
-  readonly projectTitle: string;
-  readonly fileId: string;
-  readonly revisionId: string;
-  readonly revision: number;
-  readonly fileName: string;
-  /** The number of the revision it was made from, when that one already had a newer revision. */
-  readonly branchedFrom?: number;
-}
+export type SavedDesign = SavedRevision;
 
 /** What the design is called, which is its file without the ending. */
 export const nameOf = (fileName: string) => fileName.replace(/(?<=.)\.cad$/i, "");
@@ -36,13 +28,10 @@ export interface FileStatus {
 
 const projects = { id: "projects" };
 
-const originalPath = ({ projectId, revisionId }: SavedDesign) =>
-  `library/${encodeURIComponent(projectId)}/revisions/${encodeURIComponent(revisionId)}/original`;
-
 /** Where the browser can download the same bytes. Undefined when Projects is not installed. */
 export function downloadHref(runtime: BrowserRuntime, saved: SavedDesign) {
   const base = runtime.apiBase(projects.id);
-  return base && base + originalPath(saved);
+  return base && base + revisionOriginal(saved);
 }
 
 export function profileOf({ session }: BrowserRuntime) {
@@ -75,7 +64,7 @@ function original(saved: SavedDesign, isAllowed: () => boolean): Resource<Blob> 
     oneVisit: true,
     async read({ request }) {
       if (!isAllowed()) throw new NotGiven("missing");
-      const response = await request(originalPath(saved));
+      const response = await request(revisionOriginal(saved));
       if (response.ok) return response.blob();
       throw new NotGiven(response.status === 403 || response.status === 404 ? "missing" : "unavailable");
     },

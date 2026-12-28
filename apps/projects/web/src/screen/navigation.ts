@@ -14,8 +14,7 @@ const projectDetails = new RegExp(`^${PROJECTS}/([^/]+)$`);
 const uploadDetails = new RegExp(`^${UPLOADS}/([^/]+)$`);
 
 export const isLibraryList = (path: string) => path === WORKSPACE || path === LIBRARY;
-// Discover keeps the Library chips and their return behavior until they are separated.
-export const inLibrary = (path: string) => isLibraryList(path) || path === DISCOVER || path.startsWith(`${LIBRARY}/`);
+export const inLibrary = (path: string) => isLibraryList(path) || path.startsWith(`${LIBRARY}/`);
 export const inUploads = (path: string) => path === UPLOADS || uploadDetails.test(path);
 
 function logicalPath(pathname: string, page: Document) {
@@ -88,7 +87,6 @@ export function navigateProjects(
 type LinkOptions = {
   className?: string;
   label?: string;
-  current?: "page" | boolean;
   importContext?: ImportContext | undefined;
   returnKey?: string;
   page?: Document;
@@ -98,9 +96,9 @@ type LinkOptions = {
 export function projectLink(
   href: string,
   content: unknown,
-  { className, label, current, importContext, returnKey = href, page = document }: LinkOptions = {},
+  { className, label, importContext, returnKey = href, page = document }: LinkOptions = {},
 ) {
-  return html`<a class=${className ?? "link-chip"} aria-current=${current ? "page" : nothing}
+  return html`<a class=${className ?? "link-chip"}
     href=${projectsHref(page, href)} aria-label=${label ?? nothing} data-project-link=${returnKey}
     @click=${(event: MouseEvent) => follow(event, href, returnKey, importContext)}>${content}</a>`;
 }
@@ -119,7 +117,7 @@ export function restoreReturnFocus(root: HTMLElement, point: ReturnPoint | undef
   const links = root.querySelectorAll<HTMLAnchorElement>("a[data-project-link]");
   const link = Array.from(links).find((anchor) => anchor.dataset["projectLink"] === point.trigger);
   if (!link) {
-    (root.closest("projects-page") ?? root).querySelector<HTMLElement>("[aria-current='page']")?.focus();
+    root.querySelector<HTMLElement>("[aria-current='page'], h1[tabindex]")?.focus();
     return;
   }
   root.ownerDocument.defaultView?.scrollTo(0, point.top);

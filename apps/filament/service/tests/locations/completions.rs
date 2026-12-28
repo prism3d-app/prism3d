@@ -28,6 +28,7 @@ pub(super) fn status(place: Uuid) -> Status {
         id: RuleId(Uuid::from_u128(101)),
         revision: Revision(Uuid::from_u128(102)),
         rule: Rule {
+            condition: None,
             trigger: Trigger::DryingCompleted {
                 place: Place(place),
             },

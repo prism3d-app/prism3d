@@ -76,12 +76,29 @@ impl Readings {
     /// # Errors
     /// Refuses lost authority, mismatched inputs or unverifiable coverage.
     pub async fn execution(&self, hold: &RunHold) -> Result<Input, Error> {
-        self.input(Caller::Background(&self.grant, hold), hold.status())
+        let status = hold.status();
+        let key = BindingKey::reading(status.rule.trigger).ok_or(Error::Invalid)?;
+        self.input(Caller::Background(&self.grant, hold), status, key)
+            .await
+            .map(Input::Measurements)
+    }
+
+    /// Fence the independent assignment under the original background grant.
+    /// # Errors
+    /// Refuse absent, unauthorized or interrupted inputs.
+    pub async fn condition(&self, hold: &RunHold) -> Result<Box<Measurements>, Error> {
+        let status = hold.status();
+        let key = BindingKey::condition(status.rule.condition.ok_or(Error::Invalid)?);
+        self.input(Caller::Background(&self.grant, hold), status, key)
             .await
     }
 
-    async fn input(&self, caller: Caller<'_>, status: Status) -> Result<Input, Error> {
-        let key = BindingKey::reading(status.rule.trigger).ok_or(Error::Invalid)?;
+    async fn input(
+        &self,
+        caller: Caller<'_>,
+        status: Status,
+        key: BindingKey,
+    ) -> Result<Box<Measurements>, Error> {
         let access = match caller {
             Caller::Interactive(_) => Access::Interactive,
             Caller::Background(..) => Access::Background,
@@ -117,14 +134,14 @@ impl Readings {
         {
             return Err(Problem::Gap.into());
         }
-        Ok(Input::Measurements(Box::new(Measurements {
+        Ok(Box::new(Measurements {
             binding,
             window: held.window,
             policy: held.policy,
             tail: held.tail,
             reader: held.reader,
             grant: issue()?,
-        })))
+        }))
     }
 }
 
@@ -133,8 +150,20 @@ impl ReadingAdmin {
     /// # Errors
     /// Refuses inaccessible assignments and unavailable detector input.
     pub async fn input(&self, status: Status) -> Result<Input, Error> {
+        let key = BindingKey::reading(status.rule.trigger).ok_or(Error::Invalid)?;
         self.readings
-            .input(Caller::Interactive(&self.authority), status)
+            .input(Caller::Interactive(&self.authority), status, key)
+            .await
+            .map(Input::Measurements)
+    }
+
+    /// Fence the condition under the current administrator's permission.
+    /// # Errors
+    /// Refuse absent, unauthorized or interrupted inputs.
+    pub async fn condition(&self, status: Status) -> Result<Box<Measurements>, Error> {
+        let key = BindingKey::condition(status.rule.condition.ok_or(Error::Invalid)?);
+        self.readings
+            .input(Caller::Interactive(&self.authority), status, key)
             .await
     }
 }

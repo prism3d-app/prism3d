@@ -1,7 +1,8 @@
+import type { ChooseFiles, SavedRevision } from "@prism3d/shared/library";
 import { type BrowserRuntime, type ReadValue, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { filesResource, type ProjectHistory } from "../../project-files/file-api";
-import { newestRevisions, type SavedFile } from "../../project-files/saved-file";
+import { choiceRevisions } from "../../project-files/saved-file";
 import { type Library, LibraryReadError, libraryResource, type Project } from "../../screen/library";
 import { signInHref } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
@@ -11,20 +12,18 @@ const savedDay = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 /**
  * Chooses one saved file of the given type: first its project, then the file. The page that placed it does the rest.
- * `extension` has no dot. `noun` is what that page calls the file, such as “CAD design”.
+ * The consumer supplies `choice`; file extensions have no dot.
  */
 export class ProjectsChooseFile extends LitElement {
   static override properties = {
     runtime: { attribute: false },
-    extension: {},
-    noun: {},
+    choice: { attribute: false },
     project: { state: true },
     filter: { state: true },
   };
 
   declare runtime: BrowserRuntime | undefined;
-  declare extension: string;
-  declare noun: string;
+  declare choice: ChooseFiles | undefined;
   declare project: Project | undefined;
   declare filter: string;
 
@@ -33,7 +32,6 @@ export class ProjectsChooseFile extends LitElement {
 
   constructor() {
     super();
-    this.noun = "file";
     this.filter = "";
   }
 
@@ -43,15 +41,16 @@ export class ProjectsChooseFile extends LitElement {
 
   protected override willUpdate(changed: PropertyValues<this>) {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
-    if (changed.has("extension") || changed.has("runtime")) {
-      this.#library.use(runtime, libraryResource(this.extension));
+    if (changed.has("choice") || changed.has("runtime")) {
+      const extensions = this.choice?.extensions.join(",");
+      this.#library.use(runtime, extensions ? libraryResource(extensions) : undefined);
     }
     if (changed.has("project")) this.#files.use(runtime, this.project && filesResource(this.project.id));
   }
 
   /** What was pressed is gone, so the focus goes to what took its place. */
   protected override updated(changed: PropertyValues<this>) {
-    if (changed.has("project") || changed.has("extension")) {
+    if (changed.has("project") || changed.has("choice")) {
       this.querySelector<HTMLElement>(this.project ? "h3" : "h2")?.focus();
     }
   }
@@ -67,7 +66,7 @@ export class ProjectsChooseFile extends LitElement {
 
   #cancel = () => this.dispatchEvent(new CustomEvent("projects-choose-cancel", { bubbles: true }));
 
-  #chosen(detail: SavedFile) {
+  #chosen(detail: SavedRevision) {
     this.dispatchEvent(new CustomEvent("projects-file-chosen", { bubbles: true, detail }));
   }
 
@@ -82,6 +81,7 @@ export class ProjectsChooseFile extends LitElement {
         }),
       };
     }
+    if (isUnavailableToViewer(value)) return { body: note(`You can no longer open ${what}.`, "alert") };
     return { body: note(`Could not load ${what}.`, "alert"), action: action("Try again", retry) };
   }
 
@@ -89,7 +89,7 @@ export class ProjectsChooseFile extends LitElement {
     const { value } = this.#library;
     if (value?.status !== "ready") return this.#missing(value, "the project list", () => this.#library.retry());
     const { projects } = value.data;
-    if (!projects.length) return { body: note(`No projects in Library contain a ${this.noun} yet.`) };
+    if (!projects.length) return { body: note(`No projects in Library contain a ${this.choice?.noun ?? "file"} yet.`) };
     const wanted = this.filter.trim();
     const found = projects.filter(({ title }) => title.toLowerCase().includes(wanted.toLowerCase()));
     const list = found.length
@@ -111,8 +111,9 @@ export class ProjectsChooseFile extends LitElement {
   #savedFiles(project: Project): Contents {
     const { value } = this.#files;
     if (value?.status !== "ready") return this.#missing(value, "this project’s files", () => this.#files.retry());
-    const files = newestRevisions(project, value.data, this.extension);
-    if (!files.length) return { body: note(`This project no longer contains a ${this.noun}.`) };
+    const choice = this.choice;
+    const files = choice ? choiceRevisions(project, value.data, choice) : [];
+    if (!files.length) return { body: note(`This project no longer contains a ${choice?.noun ?? "file"}.`) };
     const list = files.map(({ savedAt, ...file }) => ({
       name: file.fileName,
       detail: `Revision ${file.revision} · Saved ${savedDay.format(new Date(savedAt))}`,
@@ -128,9 +129,10 @@ export class ProjectsChooseFile extends LitElement {
       <h2 class="projects-choose-file-title" tabindex="-1">Open from Library</h2>
       ${
         project
-          ? html`<div class="projects-choose-file-project">
+          ? html`<div class="projects-choose-file-project" ?data-history=${this.choice?.history}>
             ${action("Back", () => this.#open(undefined))}
             <h3 class="projects-choose-file-name" tabindex="-1">${project.title}</h3>
+            ${this.choice?.history ? html`<span class="projects-choose-file-detail">/　Select a saved file</span>` : nothing}
           </div>`
           : nothing
       }
@@ -173,6 +175,14 @@ function rows(list: readonly Row[]) {
 function isSignedOut(value: ReadValue<unknown>) {
   if (value.status === "signed-out") return true;
   return value.status === "failed" && value.error instanceof LibraryReadError && value.error.status === 401;
+}
+
+function isUnavailableToViewer(value: ReadValue<unknown>) {
+  return (
+    value.status === "failed" &&
+    value.error instanceof LibraryReadError &&
+    (value.error.status === 403 || value.error.status === 404)
+  );
 }
 
 export { ProjectsChooseFile as element };

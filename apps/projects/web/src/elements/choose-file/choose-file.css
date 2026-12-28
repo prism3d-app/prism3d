@@ -21,6 +21,11 @@ projects-choose-file .projects-choose-file-project {
   align-items: center;
 }
 
+projects-choose-file .projects-choose-file-project[data-history] {
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
 projects-choose-file .projects-choose-file-name {
   min-width: 0;
   color: var(--ink);
@@ -53,7 +58,7 @@ projects-choose-file .projects-choose-file-input {
 projects-choose-file .projects-choose-file-list {
   display: grid;
   gap: var(--space-6);
-  max-height: 60vh;
+  max-height: var(--choose-file-list-height, 60vh);
   margin: 0;
   padding: 0;
   overflow-y: auto;
@@ -70,7 +75,7 @@ projects-choose-file .projects-choose-file-row {
   padding: var(--space-12);
   border: 0;
   border-radius: var(--radius-lg);
-  background: var(--bg);
+  background: var(--choose-file-row-background, var(--bg));
   color: var(--ink);
   text-align: start;
   cursor: pointer;

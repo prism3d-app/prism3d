@@ -9,6 +9,7 @@
     "./cad/shape": "./src/cad/shape.ts",
     "./cad/result": "./src/cad/result.ts",
     "./elements": "./src/element-loader.ts",
+    "./library": "./src/library.ts",
     "./runtime": "./src/runtime/index.ts",
     "./stl": "./src/model/stl.ts",
     "./three-mf": "./src/model/three-mf.ts",

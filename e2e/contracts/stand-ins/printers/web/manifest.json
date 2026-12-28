@@ -2,10 +2,16 @@
   "id": "printers",
   "routes": [],
   "sidebar": [],
-  "settingsSections": ["printers-settings", "printers-connected-account", "printers-streaming-overlays"],
+  "settingsSections": [
+    "printers-settings",
+    "printers-connected-account",
+    "printers-streaming-overlays",
+    "printers-device-links"
+  ],
   "elements": [
     { "tag": "printers-card" },
     { "tag": "printers-settings" },
+    { "tag": "printers-device-links" },
     { "tag": "printers-connected-account" },
     { "tag": "printers-streaming-overlays" }
   ],

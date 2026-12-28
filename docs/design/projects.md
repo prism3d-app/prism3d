@@ -29,6 +29,8 @@ bookmark neither bypasses sign-in nor grants authority to print.
 
 The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. CAD has no sidebar link until [#1306](https://github.com/prism3d-app/prism3d/issues/1306). Slicer is installed with Projects. Do not treat the address review screen as a product page.
 
+Library and [Discover](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-12116) ([phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=945-14740)) have separate titles and active links under Workspace. Do not duplicate that navigation as tabs in either page. Library search reads saved project metadata only. Discover searches the selected model sites and keeps its provider controls and recovery on its own page.
+
 Use the [Slicer opening card](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=710-138)
 with the system file picker. Show [progress and Cancel](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1390-12616)
 without an invented percentage. Use the [refusal variants](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1561-175)
@@ -52,6 +54,16 @@ Start ideas and saved links in Library, and attach files to the same project whe
 
 Use the [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7526) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7527) **Sort & filter** panel. Title, creator, license and source search only saved Library metadata. Combine the search with Stage, Priority and Status. Default to **Recently updated** (creation, latest file save or an organization change), or choose **Title A–Z**. The panel previews the count on its apply button; Cancel discards the draft. In [no matches](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1471-26551), show an action that clears the query and filters, not the empty-Library invitation to add a first project. Restore applied choices, position and focus on return from a project.
 
+### Project notes
+
+In [#1302](https://github.com/prism3d-app/prism3d/issues/1302), the Projects service lists
+notes separately from shared project details. Notes start personal whether or not the
+author has shared another note. Sharing and making personal affect only one note, and
+neither action changes project organization, file history, or anyone's resume position.
+Use the current profile's note response for the controls in
+[#1303](https://github.com/prism3d-app/prism3d/issues/1303); discard that response on
+profile changes and access loss instead of keeping it with the shared project.
+
 ### Print uploads
 
 [Print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) lists a person's own sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. The frames also show actions that need features Projects doesn't have yet: **Choose plates & copies**, **View print** and printer names arrive with [#31](https://github.com/prism3d-app/prism3d/issues/31). Don't show them, or tell people to print or attach a file, before they work. The frames for turning automatic removal off don't apply, because the periods are fixed.
@@ -60,7 +72,7 @@ Use the [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=75
 
 For [#33](https://github.com/prism3d-app/prism3d/issues/33), iterate on the [Library intake screens](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2/Prism3D?node-id=783-12228) through the Prism3D Figma thread. Dropping or choosing files starts [review, not upload](../development/library-intake.md#transition-from-immediate-3mf-uploads), in both **Projects → Add to Library** and Discover results.
 
-- A locally authored design can start without a community account, a source URL or a printer. **Write an idea** and **Save a link only** create workspace projects without file revisions. A shared link is a reference, not a download. Keep **Open on site** separate from choosing a completed file.
+- A locally authored design can start without a community account, a source URL or a printer. **Write an idea** and **Save a link only** create workspace projects without file revisions. A shared link is a reference, not a download. Keep **Open on site** separate from choosing a completed file. When a person opens **Save a link only** from Discover, cancelling the separate form returns to the same result, search and invoking control without asking the provider again. Keep that return state in the current visit, not the URL or browser storage.
 - The [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=783-14643) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=783-14692) saved-link frames show the reference and its later file handoff. Follow #1298's shared Library scope, not the older personal-list copy on the reference form. Keep the project ID and supplied credit when files are added; don't apply the reference's credit to the files automatically.
 - Before a transfer, show what leaves the device, where it will be stored and who can access it. Distinguish a device-only action from a server folder. Show file sizes as information, not a cutoff. Distinguish unpacking limits from incomplete downloads, malformed archives and storage errors.
 - Show the proposed project and model grouping, original filenames, file kinds and exact parents. Make separate print profiles distinguishable from updates. Let people correct one decision without losing the rest. Never merge by name or content alone.

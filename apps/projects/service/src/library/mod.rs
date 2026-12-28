@@ -14,6 +14,7 @@ mod managed;
 mod mesh;
 mod models;
 mod moves;
+mod notes;
 mod organization;
 mod original;
 mod policies;
@@ -164,6 +165,7 @@ fn public_routes() -> Router<Library> {
         .route("/api/projects/library", get(list))
         .route("/api/projects/library/{id}", get(detail))
         .route("/api/projects/library/{id}/usage", get(accounting::usage))
+        .merge(notes::routes())
         .merge(organization::routes())
         .route(
             "/api/projects/library/{id}/revisions/{revision}/usage",
@@ -273,18 +275,31 @@ struct List {
 
 #[derive(Deserialize)]
 struct Holding {
-    /// Only projects with a file of this type, such as `cad`.
+    /// Only projects with any of these comma-separated file extensions, such as `cad,step`.
     extension: Option<String>,
 }
 
 impl Holding {
-    fn extension(self) -> Result<Option<String>, ApiError> {
-        self.extension.map(plain_extension).transpose()
+    fn extensions(&self) -> Result<Vec<String>, ApiError> {
+        let Some(value) = self.extension.as_deref() else {
+            return Ok(vec![]);
+        };
+        let mut extensions = value
+            .split(',')
+            .take(17)
+            .map(plain_extension)
+            .collect::<Result<Vec<_>, _>>()?;
+        if extensions.len() > 16 {
+            return Err(ApiError::invalid("Give at most 16 file extensions."));
+        }
+        extensions.sort_unstable();
+        extensions.dedup();
+        Ok(extensions)
     }
 }
 
 /// Letters and digits only, so nothing in it can widen the search.
-fn plain_extension(value: String) -> Result<String, ApiError> {
+fn plain_extension(value: &str) -> Result<String, ApiError> {
     let fits = (1..=16).contains(&value.len());
     if fits && value.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
         return Ok(value.to_ascii_lowercase());
@@ -300,11 +315,11 @@ async fn list(
     holding: Result<Query<Holding>, QueryRejection>,
 ) -> Result<impl IntoResponse, ApiError> {
     let Query(holding) =
-        holding.map_err(|_rejection| ApiError::invalid("Give one file extension."))?;
-    let extension = holding.extension()?;
+        holding.map_err(|_rejection| ApiError::invalid("Give one list of file extensions."))?;
+    let extensions = holding.extensions()?;
     let list = List {
         storage_configured: settings::configured(&state).await?,
-        projects: store::list(&state.pool, extension.as_deref()).await?,
+        projects: store::list(&state.pool, &extensions).await?,
         inboxes: state.inboxes.names(profile),
     };
     Ok(([(intake::SCOPE, profile.0.to_string())], Json(list)))

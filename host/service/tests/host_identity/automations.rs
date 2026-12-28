@@ -31,6 +31,7 @@ fn status() -> Status {
         problem: None,
         deadline: None,
         rule: Rule {
+            condition: None,
             trigger: Trigger::Job {
                 machine: Machine(PRINTER),
                 outcome: None,

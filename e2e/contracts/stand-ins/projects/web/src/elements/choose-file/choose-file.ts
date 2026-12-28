@@ -1,3 +1,4 @@
+import type { ChooseFiles } from "@prism3d/shared/library";
 import { ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import "./choose-file.css";
@@ -23,10 +24,9 @@ function answer<T>(path: string) {
 
 // Test publication: render the observable contract from API data; do not reuse the owner's element or resource.
 class StandInChooseFile extends LitElement {
-  static override properties = { extension: {}, noun: {}, project: { state: true } };
+  static override properties = { choice: { attribute: false }, project: { state: true } };
 
-  declare extension: string;
-  declare noun: string;
+  declare choice: ChooseFiles | undefined;
   declare project: Named | undefined;
   readonly #library = new ResourceController<Listing>(this);
   readonly #files = new ResourceController<History>(this);
@@ -37,7 +37,13 @@ class StandInChooseFile extends LitElement {
 
   protected override willUpdate(changed: ReadonlyMap<PropertyKey, unknown>) {
     const runtime = runtimeFor(this.ownerDocument);
-    if (changed.has("extension")) this.#library.use(runtime, answer(`library?extension=${this.extension}`));
+    if (changed.has("choice")) {
+      const extensions = this.choice?.extensions;
+      this.#library.use(
+        runtime,
+        extensions?.length ? answer(`library?extension=${encodeURIComponent(extensions.join(","))}`) : undefined,
+      );
+    }
     if (changed.has("project")) {
       this.#files.use(runtime, this.project && answer(`library/${encodeURIComponent(this.project.id)}/files`));
     }
@@ -61,7 +67,7 @@ class StandInChooseFile extends LitElement {
     const { value } = this.#library;
     if (value?.status !== "ready") return nothing;
     if (!value.data.projects.length)
-      return html`<p role="status">No projects in Library contain a ${this.noun} yet.</p>`;
+      return html`<p role="status">No projects in Library contain a ${this.choice?.noun ?? "file"} yet.</p>`;
     return value.data.projects.map((project) => {
       const open = () => {
         this.project = project;
@@ -73,12 +79,14 @@ class StandInChooseFile extends LitElement {
   #revisions(project: Named) {
     const { value } = this.#files;
     if (value?.status !== "ready") return nothing;
-    return value.data.files.map(({ id, revisions }) => {
-      const newest = revisions.at(-1);
-      if (!newest) return nothing;
-      const choose = () => this.#choose(project, id, newest, revisions.length);
-      return html`<button type="button" @click=${choose}>${newest.file_name} Revision ${revisions.length}</button>`;
-    });
+    return value.data.files.flatMap(({ id, revisions }) =>
+      revisions.map((entry, index) => {
+        if (!this.choice?.history && index !== revisions.length - 1) return nothing;
+        const revision = index + 1;
+        const choose = () => this.#choose(project, id, entry, revision);
+        return html`<button type="button" @click=${choose}>${entry.file_name} Revision ${revision}</button>`;
+      }),
+    );
   }
 
   protected override render() {

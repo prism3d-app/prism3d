@@ -15,7 +15,7 @@ use std::{
 use automations_service::{
     Automations, StartError,
     ports::{
-        Access, Admin, Admission, Custody, Execution, Feed, FeedId, Generation, Input,
+        Access, Admin, Admission, Custody, Execution, Feed, FeedId, Generation, Input, Inputs,
         Measurements, Mount, MountGeneration, Notification, Position, Records,
     },
 };
@@ -24,8 +24,8 @@ use prism3d_contracts::{
     automations_v1::{
         ActionId, Binding, Decision, Destination, DestinationId, DestinationRevision, Error,
         Evaluation, Evidence, Fact, FactId, Machine, Metric, Mode, Operation, Outcome,
-        OutcomeOfDelivery, Place, Problem, Resource, Rule, RuleId, Rules, Skip, Status, Threshold,
-        Trigger,
+        OutcomeOfDelivery, Place, Problem, ReadingCondition, Resource, Rule, RuleId, Rules, Skip,
+        Status, Threshold, Trigger,
     },
     host::{
         automation_access_v1::{
@@ -44,6 +44,8 @@ use prism3d_observations::Observations;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, RwLock};
 use uuid::Uuid;
 
+#[path = "runtime/editor.rs"]
+mod editor;
 #[path = "runtime/events.rs"]
 mod events;
 #[path = "runtime/images.rs"]
@@ -95,8 +97,20 @@ fn recovered() -> Mount {
 fn rule(trigger: Trigger) -> Rule {
     Rule {
         trigger,
+        condition: None,
         notify: DESTINATION,
         mode: Mode::Enabled,
+    }
+}
+fn gated(trigger: Trigger) -> Rule {
+    Rule {
+        condition: Some(ReadingCondition {
+            resource: Resource::Location(Place(id(6))),
+            binding: Binding(id(11)),
+            metric: Metric::Watts,
+            above: 50.0,
+        }),
+        ..rule(trigger)
     }
 }
 fn event(n: u128, evidence: Evidence) -> Fact {
@@ -207,7 +221,7 @@ impl Access for Host {
             let held = Held(self.clone(), self.0.policy.clone().read_owned().await);
             held.visible(status.rule).await?;
             Ok(Execution {
-                input: held.input(status).await?,
+                inputs: held.inputs(status).await?,
                 destination: Box::new(held),
             })
         })
@@ -229,7 +243,7 @@ impl Admin for Held {
         })
     }
 
-    fn input(&self, status: Status) -> Operation<'_, Input> {
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs> {
         Box::pin(async move {
             if status.rule.notify != self.1.destination {
                 return Err(Problem::Missing.into());
@@ -237,20 +251,33 @@ impl Admin for Held {
             if self.1.outage == Some(status.id) {
                 return Err(Problem::Unavailable.into());
             }
+            let condition = if status.rule.condition.is_some() {
+                Some(self.readings(status.id).await)
+            } else {
+                None
+            };
             let data = &self.0.0;
             let (source, records) = match status.rule.trigger {
                 Trigger::Job { .. } => (id(9), &data.jobs),
                 Trigger::DryingCompleted { .. } => (id(10), &data.sessions),
-                Trigger::Reading { .. } => return Ok(self.readings(status.id).await),
+                Trigger::Reading { .. } => {
+                    return Ok(Inputs {
+                        trigger: Input::Measurements(self.readings(status.id).await),
+                        condition,
+                    });
+                }
             };
             let facts = records.lock().unwrap().clone();
-            Ok(Input::Records {
-                feed: Feed {
-                    source: FeedId(source),
-                    timeline: self.1.generation,
+            Ok(Inputs {
+                condition,
+                trigger: Input::Records {
+                    feed: Feed {
+                        source: FeedId(source),
+                        timeline: self.1.generation,
+                    },
+                    tail: Position(facts.len().try_into().unwrap()),
+                    port: Box::new(Journal(facts)),
                 },
-                tail: Position(facts.len().try_into().unwrap()),
-                port: Box::new(Journal(facts)),
             })
         })
     }
@@ -311,7 +338,7 @@ fn binding() -> m::BindingScope {
 }
 
 impl Held {
-    async fn readings(&self, rule: RuleId) -> Input {
+    async fn readings(&self, rule: RuleId) -> Box<Measurements> {
         let scope = binding();
         let (issuer, access) = m::bind_reader(m::ResourceOwner::Filament);
         let reader = self.0.0.observations.reader(access);
@@ -324,7 +351,7 @@ impl Held {
             eligibility: self.1.capture,
             interrupted: self.1.interrupted,
         };
-        Input::Measurements(Box::new(Measurements {
+        Box::new(Measurements {
             binding: Arc::new(RwLock::new(())).read_owned().await,
             window: prism3d_contracts::observations::capture_v1::recovery::Window(id(30)),
             tail: m::Cursor {
@@ -337,7 +364,7 @@ impl Held {
             reader: Arc::new(reader),
             grant: issuer.issue(scope, self.1.purpose).unwrap(),
             policy,
-        }))
+        })
     }
 }
 

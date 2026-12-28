@@ -25,7 +25,7 @@ Choose **Set aside** to pause work or **Complete** when you're done. **Resume** 
 
 ## Where did I save it?
 
-- **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. **Workspace → Discover** searches model sites, not your saved projects.
+- **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. To search model sites instead, open **Discover** from the **Workspace** menu. A Library search never sends your query to a model site.
 - [Print uploads](help:projects.print-uploads) are private and separate from Library, even if an uploaded file has the same name as a Library file.
 - A server slice isn't a Library save. Only you can open your temporary results. They expire 24 hours after the job ends. Saving a result to Library makes that copy shared.
 
@@ -40,6 +40,8 @@ A different nozzle size doesn't prevent slicing. Check the nozzle before printin
 **Clear search** removes just the search text. If there are no matches, **Show all projects** clears both the search and the applied filters. If the Library failed to load or refresh, choose **Try again** before importing a second copy.
 
 Anyone signed into this installation can open and edit a Library project, including its files, earlier saves and snapshots. Bookmark an open project to return to it after signing in. Use the address under `/workspace/library/projects/`; old Library addresses no longer open the project. A bookmark does not share a project outside the workshop.
+
+Shared project access doesn't make your personal notes or where you left off visible to other people. A workspace note is visible to others signed into this installation, but it doesn't share your other notes. Library search doesn't search notes.
 
 If you see **Project not found**, check that the link points to the installation where the project was saved. Signing in to a different installation won't make that Library available.
 

@@ -522,11 +522,99 @@ async fn replay(db: &Fixture) {
         reader.catch_up(&grant, None, NonZeroU32::MIN).await,
         Err(ReplayError::Expired)
     );
+    let retained = reader
+        .catch_up(&grant, Some(first.next()), NonZeroU32::MAX)
+        .await
+        .unwrap();
+    assert_eq!((second.floor(), retained.floor()), (0, 2));
     assert_eq!(
-        reader
-            .catch_up(&grant, Some(first.next()), NonZeroU32::MAX)
-            .await,
-        Ok(second)
+        (retained.inputs(), retained.next(), retained.more()),
+        (second.inputs(), second.next(), second.more())
+    );
+}
+
+async fn detector_point(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let [_, zero, _, unavailable, late, estimated] = trace();
+    let cursor = reader
+        .catch_up(&grant, None, NonZeroU32::MIN)
+        .await
+        .unwrap()
+        .next();
+    for (time, latest) in [
+        (9, None),
+        (10, Some(zero)),
+        (19, Some(late)),
+        (20, Some(unavailable)),
+        (29, Some(estimated)),
+    ] {
+        let point = reader.as_of(&grant, cursor, at(time)).await.unwrap();
+        assert_eq!(point.tail.position, 4);
+        assert_eq!(point.latest, latest);
+    }
+}
+
+async fn detector_denies_graph_grant(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let cursor = reader
+        .catch_up(&grant, None, NonZeroU32::MIN)
+        .await
+        .unwrap()
+        .next();
+    let graph = issuer.issue(place(), ReadPurpose::History).unwrap();
+    assert_eq!(
+        reader.as_of(&graph, cursor, at(20)).await,
+        Err(ReplayError::Read(ReadError::Forbidden))
+    );
+}
+
+async fn detector_tie(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let cursor = reader
+        .catch_up(&grant, None, NonZeroU32::MAX)
+        .await
+        .unwrap()
+        .next();
+    let [_, _, _, unavailable, _, estimated] = trace();
+    let (producer, access) = bind_producer(series());
+    let last = Observation {
+        id: id(80),
+        observed_at: estimated.observed_at,
+        ..unavailable
+    };
+    owner.writer(access).submit(&producer, last).await.unwrap();
+    let tied = reader.as_of(&grant, cursor, at(22)).await.unwrap();
+    assert_eq!(tied.latest, Some(last));
+}
+
+async fn expired_detector_point(db: &Fixture) {
+    ingest(db).await;
+    let owner = db.open(history()).await.unwrap();
+    let (issuer, access) = bind_reader(ResourceOwner::Filament);
+    let reader = owner.reader(access);
+    let grant = issuer.issue(place(), ReadPurpose::Recovery).unwrap();
+    let tail = reader
+        .catch_up(&grant, None, NonZeroU32::MAX)
+        .await
+        .unwrap()
+        .next();
+    db.change("update observation_series set replay_floor=4 where tail=6")
+        .await;
+    assert_eq!(
+        reader.as_of(&grant, tail, at(20)).await,
+        Err(ReplayError::Expired)
     );
 }
 
@@ -550,6 +638,10 @@ async fn missing_receipt(db: &Fixture) {
             .is_empty()
     );
     db.change("delete from observations where position=5").await;
+    assert_eq!(
+        reader.as_of(&grant, cursor, at(22)).await,
+        Err(ReplayError::Gap)
+    );
     assert_eq!(
         reader.catch_up(&grant, Some(cursor), NonZeroU32::MIN).await,
         Err(ReplayError::Gap)
@@ -1051,6 +1143,26 @@ both!(
     replay,
     sqlite_recovers_scoped_order,
     postgres_recovers_scoped_order
+);
+both!(
+    detector_point,
+    sqlite_replays_scoped_detector_at_event_time,
+    postgres_replays_scoped_detector_at_event_time
+);
+both!(
+    detector_denies_graph_grant,
+    sqlite_no_graph_authority_for_points,
+    postgres_no_graph_authority_for_points
+);
+both!(
+    detector_tie,
+    sqlite_latest_commit_breaks_detector_ties,
+    postgres_latest_commit_breaks_detector_ties
+);
+both!(
+    expired_detector_point,
+    sqlite_expired_winner_refuses_point,
+    postgres_expired_winner_refuses_point
 );
 both!(missing_receipt, sqlite_refuses_gaps, postgres_refuses_gaps);
 both!(

@@ -98,7 +98,7 @@ class Schema(unittest.TestCase):
         checksum = "a" * 96
         baseline = f"1|t|{checksum}\n"
         applied = f"2|t|{checksum}\n"
-        for owner, latest in (("filament", 6), ("projects", 9)):
+        for owner, latest in (("filament", 6), ("projects", 10)):
             history = baseline + applied
             for version in range(3, latest + 1):
                 self.assertEqual(check_history(owner, history), [Problem(Rule.HISTORY, owner)])
@@ -107,6 +107,18 @@ class Schema(unittest.TestCase):
             for actual in (baseline, applied, applied + baseline, baseline + f"2|f|{checksum}\n"):
                 with self.subTest(owner=owner, actual=actual):
                     self.assertEqual(check_history(owner, actual), [Problem(Rule.HISTORY, owner)])
+
+    def test_project_notes_are_required_only_in_the_projects_database(self) -> None:
+        projects = (OWNER_TABLES["projects"] | {HISTORY}) - {"project_notes"}
+        self.assertEqual(
+            check_schema("projects", "\n".join(projects)),
+            [Problem(Rule.SCHEMA, "projects: missing ['project_notes'], unexpected []")],
+        )
+        host = OWNER_TABLES["prism3d"] | {HISTORY, "project_notes"}
+        self.assertEqual(
+            check_schema("prism3d", "\n".join(host)),
+            [Problem(Rule.SCHEMA, "prism3d: missing [], unexpected ['project_notes']")],
+        )
 
     def test_storage_requires_its_own_complete_history(self) -> None:
         checksum = "a" * 96

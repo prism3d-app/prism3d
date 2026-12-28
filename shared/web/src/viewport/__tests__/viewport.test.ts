@@ -67,7 +67,7 @@ test("camera changes and presentation reuse GPU geometry; replacing one body rel
     view.dispose();
     dispose();
   }
-  expect(gl.deleteProgram).toHaveBeenCalledTimes(1);
+  expect(gl.deleteProgram).toHaveBeenCalledTimes(2);
 });
 
 test("context loss leaves the camera and model alone, and restoration uploads exactly once", () => {
@@ -171,6 +171,90 @@ test("line geometry renders unlit in the same scene, and odd point counts are re
     expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, 2);
     expect(gl.uniform1i.mock.calls.map(([, unlit]) => unlit)).toEqual([0, 1]);
     expect(view.setBodies([{ ...line, geometry: { ...line.geometry, points: body.geometry.points } }])).toBe("invalid");
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});
+
+const red = [1, 0, 0] as const;
+
+test("lines and tints are drawn over the bodies, and only what is new is uploaded", () => {
+  const { canvas, gl, paint, dispose } = display();
+  const view = new Viewport(canvas);
+  try {
+    view.setBodies([body]);
+    const outline = { points: new Float32Array([0, 0, 0, 3, 4, 0, 3, 4, 0, 3, 4, 5]), color: red, width: 3 };
+    const tint = { geometry: body.geometry, first: 0, count: 1, color: red, opacity: 0.25 };
+    view.setMarks({ strokes: [outline], tints: [tint] });
+    paint();
+    expect(gl.bufferData).toHaveBeenCalledTimes(3);
+    // Each line has both its ends and how far along the whole it starts.
+    expect(gl.bufferData.mock.calls.map(([, data]) => [...data])).toContainEqual([
+      ...[0, 0, 0, 3, 4, 0, 0],
+      ...[3, 4, 0, 3, 4, 5, 5],
+    ]);
+    expect(gl.drawArraysInstanced).toHaveBeenLastCalledWith(gl.TRIANGLE_STRIP, 0, 4, 2);
+    expect(gl.drawElements).toHaveBeenCalledTimes(2);
+    expect(gl.uniform1f.mock.calls).toContainEqual(["opacity", 0.25]);
+    expect(gl.uniform1f.mock.calls).toContainEqual(["dash", 0]);
+
+    view.setMarks({ strokes: [{ ...outline, dash: 6 }], tints: [{ ...tint, geometry: { ...body.geometry } }] });
+    paint();
+    expect(gl.bufferData).toHaveBeenCalledTimes(3);
+    expect(gl.uniform1f.mock.calls).toContainEqual(["dash", 6]);
+    // A tint over a body that is not in view shows nothing.
+    expect(gl.drawElements).toHaveBeenCalledTimes(3);
+    expect(gl.deleteBuffer).not.toHaveBeenCalled();
+    view.setMarks({ strokes: [], tints: [] });
+    paint();
+    expect(gl.deleteBuffer).toHaveBeenCalledTimes(1);
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});
+
+test("no room for the lines is reported like no room for a body", () => {
+  const { canvas, gl, status, paint, dispose } = display();
+  const view = new Viewport(canvas, { status });
+  try {
+    gl.createBuffer.mockReturnValueOnce(null);
+    view.setMarks({ strokes: [{ points: new Float32Array(6), color: red, width: 3 }], tints: [] });
+    paint();
+    expect(status.mock.calls).toEqual([["ready"], ["unavailable"]]);
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});
+
+test("half a renderer is no renderer", () => {
+  const { canvas, gl, status, dispose } = display();
+  gl.getProgramParameter.mockReturnValueOnce(true).mockReturnValueOnce(false);
+  const view = new Viewport(canvas, { status });
+  expect(status.mock.calls).toEqual([["unavailable"]]);
+  expect(gl.deleteProgram).toHaveBeenCalledTimes(2);
+  view.dispose();
+  dispose();
+});
+
+test("a place on the canvas and a point of the model lead to each other", () => {
+  const { canvas, dispose } = display();
+  const view = new Viewport(canvas);
+  try {
+    view.setInsets({ left: 200, bottom: 40 });
+    view.setBodies([body]);
+    view.reset();
+    view.setView("top");
+    const { sight } = view;
+    const [x, y, depth] = sight.place([30, 0, 1]);
+    // The middle of the body is in the middle of the room beside the panel.
+    expect(x).toBeCloseTo(550 + 15 * sight.scale, 6);
+    expect(y).toBeCloseTo(280 + 10 * sight.scale, 6);
+    expect(depth).toBeCloseTo(0.5, 6);
+    const under = sight.under(x, y);
+    for (const [axis, value] of [30, 0, 0.5].entries()) expect(under[axis]).toBeCloseTo(value, 6);
   } finally {
     view.dispose();
     dispose();

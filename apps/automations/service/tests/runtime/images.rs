@@ -136,7 +136,7 @@ pub(super) async fn image(site: &Workshop, owner: &Automations, n: u128) -> Vec<
     assert_eq!(report.owner.module, Module::Automations);
     assert_eq!(report.owner.namespace, id(30).into());
     assert_eq!(report.image.owner_version, OwnerVersion(1));
-    assert_eq!(report.image.schema_version, SchemaVersion(2));
+    assert_eq!(report.image.schema_version, SchemaVersion(4));
     assert_eq!(
         report.image.format,
         match site.db {
@@ -221,6 +221,7 @@ pub(super) async fn copy(site: &Workshop, bytes: Vec<u8>) -> Db {
     load!("automation_revisions");
     load!("automation_receipts");
     load!("automation_actions");
+    load!("automation_retired");
     assert!(tables.is_empty());
     tx.commit().await.unwrap();
     Db::Postgres(db)

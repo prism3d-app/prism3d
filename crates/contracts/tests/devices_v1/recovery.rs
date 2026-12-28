@@ -129,6 +129,7 @@ fn a_background_grant_cannot_choose_another_assignment_even_for_the_same_profile
         problem: None,
         deadline: None,
         rule: Rule {
+            condition: None,
             trigger: Trigger::Reading {
                 resource: Target::Printer(Machine(id(6))),
                 binding: Binding(id(7)),

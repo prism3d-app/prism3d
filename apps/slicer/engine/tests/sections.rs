@@ -2,6 +2,7 @@ mod fixtures;
 mod infill;
 mod skirt;
 mod solids;
+mod support;
 mod walls;
 
 use std::ops::ControlFlow;

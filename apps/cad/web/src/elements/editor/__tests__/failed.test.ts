@@ -20,7 +20,6 @@ import { firstFailed } from "../failed";
 
 customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
-const view = { number: 1, bodies: [] };
 const round = rounded("s_round", [leftEdge]);
 
 test.each<[Step, Failure, string]>([
@@ -33,8 +32,8 @@ test.each<[Step, Failure, string]>([
   [round, { reason: "source", step: "s_up" }, "A step it needs failed."],
 ])("it says why in plain words: %#", (step, failure, reason) => {
   const shown = { ...opening({ ...slotted, steps: [step] }), failures: new Map([[step.id, failure]]) };
-  expect(firstFailed(shown)).toEqual({ name: step.name, reason });
-  expect(firstFailed({ ...shown, view })?.reason).toBe(`${reason} The last good model is shown.`);
+  expect(firstFailed(shown, false)).toEqual({ name: step.name, reason });
+  expect(firstFailed(shown, true)?.reason).toBe(`${reason} The last good model is shown.`);
 });
 
 test("it names the first of several, which can be why the others failed", () => {
@@ -43,8 +42,8 @@ test("it names the first of several, which can be why the others failed", () => 
     ["s_round", { reason: "source", step: "s_up" }],
     ["s_up", { reason: "impossible", items: [] }],
   ]);
-  expect(firstFailed({ ...opening({ ...slotted, steps }), failures })?.name).toBe("s_up");
-  expect(firstFailed(opening(slotted))).toBeUndefined();
+  expect(firstFailed({ ...opening({ ...slotted, steps }), failures }, true)?.name).toBe("s_up");
+  expect(firstFailed(opening(slotted), true)).toBeUndefined();
 });
 
 test("the editor marks the step, explains it and keeps the last good model", async () => {

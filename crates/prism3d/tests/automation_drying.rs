@@ -13,7 +13,7 @@ use std::{
 use automations_service::{
     Automations, drying,
     ports::{
-        Access, Admin, Admission, Custody, Execution, Input, Mount, MountGeneration, Notification,
+        Access, Admin, Admission, Custody, Execution, Inputs, Mount, MountGeneration, Notification,
     },
 };
 use axum::http::{HeaderMap, header::COOKIE};
@@ -60,6 +60,7 @@ fn mount() -> Mount {
 
 fn rule(place: Uuid) -> Rule {
     Rule {
+        condition: None,
         mode: Mode::Enabled,
         trigger: Trigger::DryingCompleted {
             place: Place(place),
@@ -116,10 +117,13 @@ impl Admin for Request {
         })
     }
 
-    fn input(&self, status: Status) -> Operation<'_, Input> {
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs> {
         Box::pin(async move {
             self.visible(status.rule).await?;
-            self.0.input(status).await
+            Ok(Inputs {
+                trigger: self.0.input(status).await?,
+                condition: None,
+            })
         })
     }
 }
@@ -151,7 +155,10 @@ impl Access for Release {
                 return Err(Error::Forbidden);
             }
             Ok(Execution {
-                input: self.drying.execution(hold).await?,
+                inputs: Inputs {
+                    trigger: self.drying.execution(hold).await?,
+                    condition: None,
+                },
                 destination: Box::new(Delivery(status.id, self.mail.clone())),
             })
         })

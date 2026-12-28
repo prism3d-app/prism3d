@@ -32,6 +32,34 @@ export interface ViewBody {
   readonly color?: Vector;
 }
 
+/** A line or a dot over the bodies. It is hidden only by what is in front of it. */
+export interface Stroke {
+  /** Consecutive pairs of points in mm, each the ends of a line. A pair at one place is a dot. */
+  readonly points: Float32Array;
+  readonly color: Vector;
+  /** CSS pixels. */
+  readonly width: number;
+  /** The length of each dash and gap, in CSS pixels. */
+  readonly dash?: number;
+}
+
+/** A see-through color over some triangles of a visible body that has no transform. */
+export interface Tint {
+  readonly geometry: Geometry;
+  readonly first: number;
+  readonly count: number;
+  readonly color: Vector;
+  readonly opacity: number;
+}
+
+/** Drawn over the bodies. It is not part of the model, so Fit and the camera ignore it. */
+export interface Marks {
+  readonly strokes: readonly Stroke[];
+  readonly tints: readonly Tint[];
+}
+
+export const NO_MARKS: Marks = { strokes: [], tints: [] };
+
 export const IDENTITY: Transform = [
   [1, 0, 0],
   [0, 1, 0],

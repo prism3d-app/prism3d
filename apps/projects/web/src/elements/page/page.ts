@@ -1,5 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
+import { discoverScreen } from "../../discover/reference-return";
 import type { LibraryView } from "../../screen/library-view";
 import {
   DISCOVER,
@@ -14,19 +15,26 @@ import {
   projectPath,
 } from "../../screen/navigation";
 import { RouteMemory, type Visit, visit } from "../../screen/route-memory";
-import { banner, librarySections } from "../../screen/ui";
+import { banner } from "../../screen/ui";
 import "./page.css";
 
 type Placement = { tag: string; inputs: Record<string, unknown> };
+type ParkedDiscover = {
+  readonly form: string;
+  readonly address: string;
+  readonly screen: HTMLElement;
+  readonly canResume: () => boolean;
+};
 
 function placement(
   { path, point, importContext: context, arrived }: Visit,
   memory: RouteMemory,
+  referenceReturn?: string,
 ): Placement | undefined {
   if (inUploads(path)) return { tag: "projects-print-uploads", inputs: { path, point, arrived } };
   if (path === DISCOVER) return { tag: "projects-discover", inputs: { arrived } };
   if (isLibraryList(path)) return { tag: "projects-library", inputs: { view: memory.view, arrived, point } };
-  if (path === IMPORT_PROJECT) return { tag: "projects-import-project", inputs: { arrived, context } };
+  if (path === IMPORT_PROJECT) return { tag: "projects-import-project", inputs: { arrived, context, referenceReturn } };
   const id = projectId(path);
   return id ? { tag: "projects-project-detail", inputs: { arrived, projectId: id } } : undefined;
 }
@@ -34,7 +42,9 @@ function placement(
 /** Only standalone Projects also opens at its root. In the full app that is Printers. */
 function ownsAddress(page: Document, standalone: boolean) {
   const path = projectPath(page.location.pathname, page);
-  return inLibrary(path) || inUploads(path) || (standalone && (path === "" || path === "/index.html"));
+  return (
+    path === DISCOVER || inLibrary(path) || inUploads(path) || (standalone && (path === "" || path === "/index.html"))
+  );
 }
 
 /** The page owns only the visit and which owner element is placed for it. */
@@ -52,6 +62,7 @@ class ProjectsPage extends LitElement {
   #tag: string | undefined;
   #placementFailed = false;
   #loading: symbol | undefined;
+  #reference: ParkedDiscover | undefined;
 
   protected override createRenderRoot() {
     return this;
@@ -72,6 +83,7 @@ class ProjectsPage extends LitElement {
     this.ownerDocument.removeEventListener("projects-navigate", this.#navigate);
     this.ownerDocument.defaultView?.removeEventListener("popstate", this.#navigate);
     this.#loading = undefined;
+    this.#reference = undefined;
     super.disconnectedCallback();
   }
 
@@ -88,25 +100,45 @@ class ProjectsPage extends LitElement {
     const next = visit(this.ownerDocument, true);
     if (!previous || previous.path === next.path) return;
     const navigation = event instanceof CustomEvent ? (event.detail as ProjectNavigation) : undefined;
-    this.#memory.move(previous, next, this.ownerDocument.defaultView?.scrollY ?? 0, navigation);
+    const top = this.ownerDocument.defaultView?.scrollY ?? 0;
+    const resumed = this.#takeReference(previous, next);
+    this.#parkDiscover(previous, next, top, navigation);
+    this.#memory.move(previous, next, top, navigation);
     this.#visit = next;
-    this.#show(next);
+    this.#show(next, resumed);
   };
 
-  #show(current: Visit) {
-    const target = placement(current, this.#memory);
+  #takeReference(from: Visit, to: Visit) {
+    const reference = this.#reference;
+    this.#reference = undefined;
+    if (reference?.form === from.entry && to.address === reference.address && reference.canResume())
+      return reference.screen;
+    return undefined;
+  }
+
+  #parkDiscover(from: Visit, to: Visit, top: number, navigation?: ProjectNavigation) {
+    if (from.path !== DISCOVER || to.path !== IMPORT_PROJECT || !navigation?.importContext?.bookmark) return;
+    const screen = this.#screen;
+    if (!discoverScreen(screen)) return;
+    const canResume = screen.parkForReference({ trigger: navigation.trigger, top });
+    // Keep just this detached visit until the reference form returns or leaves.
+    if (canResume) this.#reference = { form: to.entry, address: from.address, screen, canResume };
+  }
+
+  #show(current: Visit, resumed?: HTMLElement) {
+    const target = placement(current, this.#memory, this.#reference?.address);
     if (target?.tag === "projects-print-uploads" && this.#tag === target.tag && this.#screen) {
       Object.assign(this.#screen, target.inputs);
       this.#announce();
       return;
     }
-    this.#screen = undefined;
+    this.#screen = resumed;
     this.#placementFailed = false;
     this.#tag = target?.tag;
-    this.#loading = target ? Symbol(target.tag) : undefined;
+    this.#loading = target && !resumed ? Symbol(target.tag) : undefined;
     this.#announce();
     this.requestUpdate();
-    if (target) void this.#load(target, this.#loading);
+    if (target && this.#loading) void this.#load(target, this.#loading);
   }
 
   async #load(target: Placement, loading: symbol | undefined) {
@@ -133,6 +165,7 @@ class ProjectsPage extends LitElement {
 
   #scope = (event: CustomEvent<string>) => {
     if (!this.#visit || !this.#memory.scope(this.#visit, event.detail)) return;
+    this.#reference = undefined;
     if (this.#tag === "projects-library" && this.#screen) {
       Object.assign(this.#screen, { view: this.#memory.view, point: undefined });
     }
@@ -144,11 +177,8 @@ class ProjectsPage extends LitElement {
 
   protected override render() {
     const path = this.#visit?.path ?? LIBRARY;
-    return html`${
-      inUploads(path) || path === DISCOVER
-        ? nothing
-        : html`<h1 class="projects-page-title">Library</h1>${librarySections(false, "projects-page-chip")}`
-    }
+    const needsLibraryTitle = inLibrary(path) && (!isLibraryList(path) || !this.#screen);
+    return html`${needsLibraryTitle ? html`<h1 class="projects-page-title">Library</h1>` : nothing}
       <div class="projects-outlet" @projects-scope=${this.#scope} @projects-library-view=${this.#libraryView}>
         ${this.#content()}
       </div>`;

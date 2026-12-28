@@ -36,6 +36,89 @@ bottom and top, islands of material with any holes, and the endpoints of any gap
   at the least XY point without repeating it at the end. Holes and islands are sorted
   by their vertices, not input face order.
 
+## Detecting overhang demand
+
+The bed-only regular-support work in [#1168](https://github.com/prism3d-app/prism3d/issues/1168)
+starts with `support_demand`. It compares the original section masks, not the
+wall interiors or completed toolpaths. The first (bed) layer does not request
+support. On each subsequent layer, subtract the area covered by the lower
+section after growing it by the configured `OverhangSlope`: 0–200 µm horizontally
+per 100 µm vertically, measured between the actual sampling midpoints. Round
+the final distance down to the micron grid; use a bevel at convex corners to
+avoid treating long mitres as supportable. Zero uses the lower mask directly.
+The result is a list of nonempty demands with one-based layer numbers.
+
+An overhang mask is a request, not proof of coverage or printability. This
+step does not exempt bridges, decide what the bed can reach, or lay any lines.
+
+Validate and yield on each layer, again between offset and subtraction, and
+at completion. Allow up to 10,000 layers, 65,536 points in a mask or overlay
+input, the section sweep's 262,144 potential edge pairs per operation, 32
+million points and edge pairs of accumulated work, and one million retained
+demand points. Bad input, exhausted limits and cancellation never return
+a partial list. The [support-demand tests](../../apps/slicer/engine/tests/support/mod.rs)
+check exact ledge and roof masks, unchanged straight layers, and bounded
+failure and retry.
+
+## Bed-only regular supports
+
+`bed_supports` computes demand, then finds the highest existing support layer
+whose top is at or below the overhang's layer bottom minus the resolved Z gap.
+Do not move the model, round the gap down or invent an extra layer.
+`section_xy_gap` is 0–40 mm from the original model section masks; the Z gap
+is nonnegative and at most the engine's Z extent.
+An XY column must be clear from the bed through that layer, and no model
+material may block it in the remaining Z gap. On occupied layers expand the
+model keep-out by the XY gap with a limited mitre. For a positive gap add
+3 µm plus the gap divided by 1,024 and rounded up, for integer rounding and
+near-straight bevels. A zero XY gap removes the unexpanded model mask.
+
+Each contact names the original one-based model layer and keeps its demand,
+reachable area, and unreachable area separate. No eligible layer means
+none of the demand can be reached. A hole remains empty unless it lies
+beneath reachable demand. Accumulate the expanded keep-out once from the
+bed up; then union the reachable columns from the top down to obtain one
+mask per layer. Adjacent layers can share the same retained mask. Do not
+reroute blocked columns or place support on the part.
+
+`support_paths` turns those masks into X-directed `Support` paths. Set a
+bead width of 0.1–4 mm and a pitch between one bead width and 40 mm. All
+layers use the same rows at integer multiples of the pitch in Y, including
+negative coordinates. Inset the centre domain by half a bead rounded out
+plus 5 µm for end caps, joins and hatch rounding. Above the bed clip each
+stroke to strokes actually planned below it on the same row. This leaves
+unprintable or off-lattice strips empty rather than widening them into a
+clearance gap. Paths use ordinary width × layer-height flow at the original
+layer's top Z.
+
+Report the reachable area still unbacked by the planned beads on its
+original model layer. Measure conservative strips between stroke endpoints,
+rounding half-width down to the grid and not crediting the end caps. The
+shortfall includes intentional gaps in sparse rows; it is not the same as
+unreachable geometry, and neither mask is a simulation or a printability
+verdict. Speed, material, interfaces, painting, tree supports, and rafts
+remain separate.
+
+**Integration precondition:** This planner does not see the model's actual
+extrusions. A widened thin wall can extend outside its section and into a
+column that the planner reports as reachable. Before exposing the result for
+printing, the caller must verify the requested clearance between swept support
+beads and actual model bead footprints, including any model plastic outside
+the section, and check the build area. If that check is unavailable, do not
+offer the result as printable. Do not inflate the demand sections to stand
+in for model bead keep-outs: that would also change which overhangs request
+support.
+
+The reachability and hatch stages each bound mask and overlay input at
+65,536 points and use the section sweep's pair bound. They allow 32 million
+mask work units and one million additional retained points per stage.
+Hatching also has the shared row and crossing budgets and a cap of 16,384
+strokes per support layer. Yield between layers and expensive overlays, and
+during hatch scanning. Invalid settings, cancellation and exhausted limits
+return no partial plans. The [bed-only tests](../../apps/slicer/engine/tests/support/bed.rs)
+and [path tests](../../apps/slicer/engine/tests/support/paths.rs) check blocked
+columns, actual Z and XY gaps, empty holes, and bead geometry and residuals.
+
 ## Sections to walls
 
 Pass the sections, `WallSettings` and a checkpoint to `walls`. The returned `WallPlan`

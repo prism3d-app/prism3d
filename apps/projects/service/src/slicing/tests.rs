@@ -13,6 +13,8 @@ use std::os::unix::fs::PermissionsExt;
 use tokio::sync::Notify;
 
 mod machines;
+#[cfg(target_os = "linux")]
+mod orca;
 mod proxy;
 mod release;
 

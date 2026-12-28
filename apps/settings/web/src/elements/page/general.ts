@@ -3,6 +3,7 @@ import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { type Category, categories, categoryHref } from "./address";
 import "../../sections/ai-providers/section";
 import "../../sections/capture/section";
+import "../../sections/devices/section";
 import "../../sections/home-assistant/section";
 import "../../sections/network/network";
 import "../../sections/network/network.css";
@@ -14,9 +15,10 @@ import "../../sections/release-updates/release-updates.css";
 import "../../sections/sign-in/sign-in";
 import "../../sections/sign-in/sign-in.css";
 
-export function sharedCategories(context: Pick<SectionContext, "session" | "capture" | "notifications">) {
+export function sharedCategories(context: Pick<SectionContext, "session" | "capture" | "notifications" | "devices">) {
   const shared: Category[] = ["general", "storage"];
   if (context.session.access.role === "admin") {
+    if (context.devices) shared.push("devices");
     if (context.notifications) shared.push("notifications");
     if (context.capture) shared.push("capture");
   }
@@ -25,6 +27,16 @@ export function sharedCategories(context: Pick<SectionContext, "session" | "capt
 
 export function capture(context: SectionContext) {
   return html`<settings-capture ?hidden=${!context.visible} .settings=${context}></settings-capture>`;
+}
+
+export function devices(context: SectionContext, requested: boolean, linking: boolean) {
+  if (!context.devices) return nothing;
+  if (context.session.access.role !== "admin") {
+    return requested
+      ? html`<p role="status" data-code="devices_denied">Only an Admin can manage connections and links.</p>`
+      : nothing;
+  }
+  return html`<settings-devices ?hidden=${!context.visible} .settings=${context} .linking=${linking}></settings-devices>`;
 }
 
 export function notifications(context: SectionContext, requested: boolean) {

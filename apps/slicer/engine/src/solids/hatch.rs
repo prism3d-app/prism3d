@@ -169,6 +169,29 @@ impl<C: AsyncFnMut(Progress) -> ControlFlow<()>> Hatch<'_, C> {
         self.scan(region, axis, rows, role, emit).await
     }
 
+    // Unlike periodic infill, every layer shares the same phase. The caller
+    // can match a support row to physically planned rows in the layer below.
+    pub(crate) async fn aligned(
+        &mut self,
+        region: &Region,
+        pitch: Pitch,
+        role: Role,
+        emit: impl FnMut(Extrusion),
+    ) -> Result<(), SolidError> {
+        let axis = Axis::X;
+        let (low, high) = axis.span(region);
+        let first = low + (-low).rem_euclid(pitch.step);
+        if first >= high {
+            return Ok(());
+        }
+        let count = (high - 1 - first) / pitch.step + 1;
+        reserve_rows(count, self.budget)?;
+        let rows = (0..count)
+            .map(|i| Row::new(first + i * pitch.step, pitch.width))
+            .collect();
+        self.scan(region, axis, rows, role, emit).await
+    }
+
     async fn scan(
         &mut self,
         region: &Region,

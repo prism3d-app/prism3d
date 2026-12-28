@@ -3,11 +3,12 @@
 
 use crate::{
     Error, Jobs,
-    model::{Checksum, Job, OUTPUT_BYTES, PlateStatus, Request, Upload},
+    model::{Checksum, Job, JobId, OUTPUT_BYTES, PlateStatus, Request, RevisionId, State, Upload},
+    ports::{Hold, Save},
 };
 use prism3d_contracts::{
     host::identity_v1::Caller,
-    slicer_v2::{Failure, Output, Read, Stream, Summary},
+    slicer_v2::{Failure, Output, PlateId, Read, Stream, Summary},
     storage::{
         objects_v1::{
             ByteStream, Content, ObjectId, ObjectRef, Operation, OwnerGrant, StorageError,
@@ -173,5 +174,61 @@ impl Jobs {
             summary: output.summary,
             file,
         })
+    }
+
+    async fn output(
+        &self,
+        caller: &Caller,
+        id: JobId,
+        plate: PlateId,
+    ) -> Result<(Hold, Job, Download), Error> {
+        let (hold, request) = self.owner(caller, id, false).await?;
+        let _gate = self.gate.lock().await;
+        let mut record = self.current(id).await?;
+        if record.owner != hold.owner || record.job.request != request {
+            return Err(Error::Missing);
+        }
+        let State::Sliced(file) = &record.job.plate(plate)?.state else {
+            return Err(Error::Missing);
+        };
+        let object = self.store.object(id, plate, "output_id").await?;
+        drop(_gate);
+        let stream = self
+            .files
+            .open(reference(object, file.size, file.checksum))
+            .await?;
+        let output = Download {
+            summary: file.summary.clone(),
+            checksum: file.checksum,
+            size: file.size,
+            stream,
+        };
+        Ok((hold, record.job, output))
+    }
+
+    /// Download only this submitter's complete, verified result.
+    /// # Errors
+    /// Refuses missing access, expired jobs or damaged bytes.
+    pub async fn download(
+        &self,
+        caller: &Caller,
+        id: JobId,
+        plate: PlateId,
+    ) -> Result<Download, Error> {
+        Ok(self.output(caller, id, plate).await?.2)
+    }
+
+    /// Explicitly save through Projects, independently of the temporary copy.
+    /// # Errors
+    /// Requires both exact result access and current destination write access.
+    pub async fn save(
+        &self,
+        caller: &Caller,
+        id: JobId,
+        plate: PlateId,
+        save: Save,
+    ) -> Result<RevisionId, Error> {
+        let (hold, job, output) = self.output(caller, id, plate).await?;
+        self.access.save(&hold, &job, plate, output, save).await
     }
 }

@@ -1,6 +1,8 @@
 import { type Camera, projection } from "./camera";
-import type { Geometry, Vector } from "./geometry";
+import type { Geometry, Marks, Tint, Vector } from "./geometry";
+import { pipeline } from "./gpu";
 import type { DrawBody, Scene } from "./scene";
+import { type Strokes, startStrokes } from "./strokes";
 
 const VERTEX = `#version 300 es
 layout(location = 0) in vec3 point;
@@ -17,6 +19,7 @@ const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec3 color;
 uniform bool unlit;
+uniform float opacity;
 in vec3 position;
 out vec4 pixel;
 void main() {
@@ -26,37 +29,12 @@ void main() {
     vec3 normal = normalize(cross(dFdx(position), dFdy(position)));
     light = 0.64 + 0.36 * max(0.0, dot(normal, normalize(vec3(0.3, -0.6, 1.0))));
   }
-  pixel = vec4(color * light, 1.0);
+  pixel = vec4(color * light, opacity);
 }`;
 
 const BODY: Vector = [1, 0.58, 0.26];
 const HIGHLIGHT: Vector = [0.37, 0.83, 1];
-
-function compile(gl: WebGL2RenderingContext, type: number, source: string) {
-  const shader = gl.createShader(type);
-  if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  return shader;
-}
-
-function pipeline(gl: WebGL2RenderingContext) {
-  const vertex = compile(gl, gl.VERTEX_SHADER, VERTEX);
-  const fragment = compile(gl, gl.FRAGMENT_SHADER, FRAGMENT);
-  const program = vertex && fragment && gl.createProgram();
-  if (program) {
-    gl.attachShader(program, vertex);
-    gl.attachShader(program, fragment);
-    gl.linkProgram(program);
-  }
-  gl.deleteShader(vertex);
-  gl.deleteShader(fragment);
-  if (!program || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    if (program) gl.deleteProgram(program);
-    return null;
-  }
-  return program;
-}
+const PLAIN = new Float32Array([1, 0, 0, 0, 1, 0, 0, 0, 1]);
 
 interface DrawBuffer {
   readonly array: WebGLVertexArrayObject;
@@ -90,8 +68,10 @@ function upload(gl: WebGL2RenderingContext, { points, triangles }: Geometry): Dr
 export function startRenderer(canvas: HTMLCanvasElement) {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: true });
   if (!gl) return null;
-  const program = pipeline(gl);
-  return program && new Renderer(gl, program);
+  const program = pipeline(gl, VERTEX, FRAGMENT);
+  const strokes = program && startStrokes(gl);
+  if (program && !strokes) gl.deleteProgram(program);
+  return strokes && new Renderer(gl, program, strokes);
 }
 
 export class Renderer {
@@ -101,18 +81,24 @@ export class Renderer {
   readonly #origin;
   readonly #color;
   readonly #unlit;
+  readonly #opacity;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
     private readonly program: WebGLProgram,
+    private readonly strokes: Strokes,
   ) {
-    gl.useProgram(program);
     gl.enable(gl.DEPTH_TEST);
+    // A tint lies exactly where the triangles it covers are.
+    gl.depthFunc(gl.LEQUAL);
+    // The canvas stays as solid as the body under the tint.
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
     this.#clip = gl.getUniformLocation(program, "clip");
     this.#model = gl.getUniformLocation(program, "model");
     this.#origin = gl.getUniformLocation(program, "origin");
     this.#color = gl.getUniformLocation(program, "color");
     this.#unlit = gl.getUniformLocation(program, "unlit");
+    this.#opacity = gl.getUniformLocation(program, "opacity");
   }
 
   #release({ array, points, indices }: DrawBuffer) {
@@ -136,13 +122,34 @@ export class Renderer {
     else gl.drawArrays(body.geometry.lines ? gl.LINES : gl.TRIANGLES, 0, buffer.count);
   }
 
-  update(scene: Scene) {
+  #tint({ geometry, first, count, color: [r, g, b], opacity }: Tint, [x, y, z]: Vector) {
+    const { gl } = this;
+    const buffer = this.#buffers.get(geometry);
+    if (!buffer?.indices) return;
+    gl.uniformMatrix3fv(this.#model, false, PLAIN);
+    gl.uniform3f(this.#origin, -x, -y, -z);
+    gl.uniform3f(this.#color, r, g, b);
+    gl.uniform1i(this.#unlit, 1);
+    gl.uniform1f(this.#opacity, opacity);
+    gl.bindVertexArray(buffer.array);
+    gl.drawElements(gl.TRIANGLES, count * 3, gl.UNSIGNED_INT, first * 3 * Uint32Array.BYTES_PER_ELEMENT);
+  }
+
+  #tints(tints: readonly Tint[], target: Vector) {
+    if (!tints.length) return;
+    this.gl.enable(this.gl.BLEND);
+    for (const tint of tints) this.#tint(tint, target);
+    this.gl.disable(this.gl.BLEND);
+  }
+
+  update(scene: Scene, marks: Marks) {
     for (const [geometry, buffer] of this.#buffers) {
       if (scene.retained.has(geometry)) continue;
       this.#release(buffer);
       this.#buffers.delete(geometry);
     }
-    let uploaded = false;
+    let uploaded = this.strokes.update(marks.strokes);
+    if (uploaded === null) return false;
     for (const { geometry } of scene.visible) {
       if (this.#buffers.has(geometry)) continue;
       const buffer = upload(this.gl, geometry);
@@ -154,18 +161,26 @@ export class Renderer {
     return !uploaded || this.gl.getError() === this.gl.NO_ERROR;
   }
 
-  draw(scene: Scene, camera: Camera, width: number, height: number, canvas: HTMLCanvasElement) {
+  draw(scene: Scene, marks: Marks, camera: Camera, width: number, height: number) {
     const { gl } = this;
+    const { canvas } = gl;
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
-    gl.uniformMatrix4fv(this.#clip, false, projection(camera, [width, height], scene.bounds));
-    for (const body of scene.visible) this.#draw(body, camera.target);
+    const { target, scale } = camera;
+    const clip = projection(camera, [width, height], scene.bounds);
+    gl.useProgram(this.program);
+    gl.uniformMatrix4fv(this.#clip, false, clip);
+    gl.uniform1f(this.#opacity, 1);
+    for (const body of scene.visible) this.#draw(body, target);
+    this.#tints(marks.tints, target);
+    this.strokes.draw(marks.strokes, { clip, target, width, height, scale });
     gl.bindVertexArray(null);
   }
 
   dispose() {
     for (const buffer of this.#buffers.values()) this.#release(buffer);
     this.#buffers.clear();
+    this.strokes.dispose();
     this.gl.deleteProgram(this.program);
   }
 

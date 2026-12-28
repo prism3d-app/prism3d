@@ -1,5 +1,7 @@
 import { publishedElement, type ReleaseManifest } from "../../host/web/src/release-manifest";
+import { simulatedDevices } from "../../shared/web/__tests__/device-fixture";
 import { elementLoader } from "../../shared/web/src/element-loader";
+import type { ChooseFiles } from "../../shared/web/src/library";
 import type * as Runtime from "../../shared/web/src/runtime";
 import type { SettingsContext, SettingsRoute } from "../../shared/web/src/settings";
 
@@ -9,7 +11,7 @@ declare global {
       mountSpool(code: string, view?: "weight"): Promise<void>;
       mountCard(printerId: string): Promise<void>;
       /** Reports what the person did in it, in order. */
-      mountFileChooser(extension: string, noun: string): Promise<unknown[]>;
+      mountFileChooser(choice: ChooseFiles): Promise<unknown[]>;
     };
   }
 }
@@ -47,6 +49,9 @@ export async function prepareDocument(
       ingressPath: apiPrefix,
       standaloneFilament: false,
       climate: false,
+      ...(new URLSearchParams(location.search).get("category") === "devices" && {
+        devices: simulatedDevices().devices,
+      }),
       invoiceAi: false,
     };
     const page = await runtime.place("settings", "settings-page");
@@ -65,14 +70,14 @@ export async function prepareDocument(
       card.setAttribute("printer-id", printerId);
       main.append(card);
     },
-    async mountFileChooser(extension, noun) {
+    async mountFileChooser(choice) {
       const chooser = await runtime.place("projects", "projects-choose-file");
       const events: unknown[] = [];
       chooser.addEventListener("projects-file-chosen", (event) => {
         if (event instanceof CustomEvent) events.push(event.detail);
       });
       chooser.addEventListener("projects-choose-cancel", () => events.push("cancel"));
-      main.append(Object.assign(chooser, { extension, noun }));
+      main.append(Object.assign(chooser, { choice }));
       return events;
     },
   };

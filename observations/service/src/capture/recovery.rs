@@ -3,14 +3,15 @@
 
 use std::{num::NonZeroU32, sync::Arc};
 
+use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{
         Requirement, RuleInput,
         recovery::{Access, Detector, Error, Recovery, Window},
     },
     measurements_v1::{
-        BindingScope, Cursor, HistoryAccess, HistoryGrant, ReadError, ReadPurpose, ReplayError,
-        ReplayPage, ReplayReader,
+        AsOf, BindingScope, Cursor, HistoryAccess, HistoryGrant, ReadError, ReadPurpose,
+        ReplayError, ReplayPage, ReplayReader,
     },
 };
 use tokio::sync::Mutex;
@@ -36,6 +37,7 @@ struct Registered {
 
 struct Held {
     scope: BindingScope,
+    registered_at: DateTime<Utc>,
     _window: Arc<Window>,
     store: Store,
     access: Arc<HistoryAccess>,
@@ -55,13 +57,13 @@ impl Recovery for Registered {
                 .map_err(ReplayError::from)?;
             // Neither caller queues under Host and binding fences behind
             // a producer or a Settings recheck. Pin just this registration.
-            let (policy, window, store) = {
+            let (policy, window, registered_at, store) = {
                 let recorder = self
                     .recorder
                     .try_lock()
                     .map_err(|_busy| ReplayError::Read(ReadError::Unavailable))?;
-                let (policy, window) = recorder.detector(scope, requirement).await?;
-                (policy, window, recorder.store.clone())
+                let (policy, window, start) = recorder.detector(scope, requirement).await?;
+                (policy, window, start, recorder.store.clone())
             };
             let tail = store.detector_tail(scope).await?;
             Ok(Detector {
@@ -70,6 +72,7 @@ impl Recovery for Registered {
                 tail,
                 reader: Arc::new(Held {
                     scope,
+                    registered_at,
                     _window: window,
                     store,
                     access: self.access.clone(),
@@ -84,7 +87,7 @@ impl Recorder {
         &self,
         scope: BindingScope,
         requirement: Requirement,
-    ) -> Result<(RuleInput, Arc<Window>), Error> {
+    ) -> Result<(RuleInput, Arc<Window>, DateTime<Utc>), Error> {
         if self.pending.is_some() {
             return Err(ReplayError::Read(ReadError::Unavailable).into());
         }
@@ -112,11 +115,35 @@ impl Recorder {
             return Err(ReplayError::Read(ReadError::Absent).into());
         }
         policy.every_reading(scope, requirement)?;
-        Ok((*policy, stream.window.clone()))
+        Ok((*policy, stream.window.clone(), stream.registered_at))
+    }
+}
+
+impl Held {
+    fn authorize(&self, grant: &HistoryGrant) -> Result<BindingScope, ReplayError> {
+        let scope = self.access.authorize(grant, ReadPurpose::Recovery)?;
+        if scope != self.scope {
+            return Err(ReplayError::WrongScope);
+        }
+        Ok(scope)
     }
 }
 
 impl ReplayReader for Held {
+    fn as_of<'a>(
+        &'a self,
+        grant: &'a HistoryGrant,
+        checkpoint: Cursor,
+        at: DateTime<Utc>,
+    ) -> Reply<'a, AsOf, ReplayError> {
+        Box::pin(async move {
+            let scope = self.authorize(grant)?;
+            let mut point = self.store.as_of(scope, checkpoint, at).await?;
+            point.covered_from = point.covered_from.max(self.registered_at);
+            Ok(point)
+        })
+    }
+
     fn catch_up<'a>(
         &'a self,
         grant: &'a HistoryGrant,
@@ -124,10 +151,7 @@ impl ReplayReader for Held {
         limit: NonZeroU32,
     ) -> Reply<'a, ReplayPage, ReplayError> {
         Box::pin(async move {
-            let scope = self.access.authorize(grant, ReadPurpose::Recovery)?;
-            if scope != self.scope {
-                return Err(ReplayError::WrongScope);
-            }
+            let scope = self.authorize(grant)?;
             self.store.replay(scope, after, limit.min(MAX_ROWS)).await
         })
     }

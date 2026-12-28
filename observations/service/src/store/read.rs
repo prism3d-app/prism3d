@@ -10,11 +10,33 @@ use sqlx::{FromRow, postgres::PgRow, sqlite::SqliteRow};
 use uuid::Uuid;
 
 use super::{
-    Failure, Journal, Mode, SAMPLES, SOURCES, Store, coverage, policy,
+    Failure, Journal, Mode, SAMPLES, SOURCES, Store, Transaction, coverage, policy,
     record::{EVIDENCE, Record},
     retention, series_row,
 };
 use crate::{GraphPolicy, MAX_ROWS, TieredHistory, capture::retention::configured, tiers::Ages};
+
+mod point;
+
+struct Snapshot {
+    tx: Transaction,
+    tail: i64,
+    floor: i64,
+    series_floor: i64,
+}
+
+fn detector(scope: BindingScope) -> SelectStatement {
+    scoped(scope)
+        .and_where(Expr::col("detector").eq(true))
+        .take()
+}
+
+fn replay_error(error: Failure) -> ReplayError {
+    match error {
+        Failure::Diverged => ReplayError::DifferentHistory,
+        Failure::Database(_) => unavailable(error).into(),
+    }
+}
 
 // Fit a week at one reading per minute (10,080) with room for changes
 // and outages. Bound the indexed read independently of the display budget.
@@ -231,6 +253,36 @@ impl Store {
 
     // The immutable journal retains receipts even after replay expiry. Verify
     // the internal sequence before projecting positions visible to this grant.
+    async fn replay_snapshot(
+        &self,
+        totals: SelectStatement,
+        scoped: &SelectStatement,
+        detector: Option<BindingScope>,
+    ) -> Result<Option<Snapshot>, Failure> {
+        let mut tx = self.begin(Mode::Read).await?;
+        if let Some(scope) = detector
+            && coverage::detector_gap(&mut tx, scope).await?
+        {
+            return Ok(None);
+        }
+        let counts: Journal = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, totals, fetch_one)
+        });
+        if !counts.complete_through(counts.tail) {
+            return Ok(None);
+        }
+        let visible = visible_counts(scoped.clone(), counts.floor);
+        let (tail, floor) = with_backend!(&mut tx, |conn, builder| {
+            fetch!(*conn, builder, visible, fetch_one)
+        });
+        Ok(Some(Snapshot {
+            tx,
+            tail,
+            floor,
+            series_floor: counts.floor,
+        }))
+    }
+
     pub(super) async fn page<T>(
         &self,
         totals: SelectStatement,
@@ -242,19 +294,13 @@ impl Store {
     where
         T: Send + Unpin + for<'r> FromRow<'r, PgRow> + for<'r> FromRow<'r, SqliteRow>,
     {
-        let mut tx = self.begin(Mode::Read).await?;
-        if let Some(scope) = detector
-            && coverage::detector_gap(&mut tx, scope).await?
-        {
+        let Some(Snapshot {
+            tx, tail, floor, ..
+        }) = self.replay_snapshot(totals, &scoped, detector).await?
+        else {
             return Ok(None);
-        }
+        };
         with_backend!(tx, |mut tx, builder| {
-            let counts: Journal = fetch!(tx, builder, totals, fetch_one);
-            if !counts.complete_through(counts.tail) {
-                return Ok(None);
-            }
-            let visible = visible_counts(scoped.clone(), counts.floor);
-            let (tail, floor) = fetch!(tx, builder, visible, fetch_one);
             let page = scoped
                 .columns(evidence.iter().copied())
                 .order_by("position", Order::Asc)
@@ -276,18 +322,13 @@ impl Store {
         let (tail, floor, rows) = self
             .page::<Record>(
                 super::totals(scope.series),
-                scoped(scope)
-                    .and_where(Expr::col("detector").eq(true))
-                    .take(),
+                detector(scope),
                 &EVIDENCE,
                 (offset, limit),
                 Some(scope),
             )
             .await
-            .map_err(|error| match error {
-                Failure::Diverged => ReplayError::DifferentHistory,
-                Failure::Database(_) => unavailable(error).into(),
-            })?
+            .map_err(replay_error)?
             .ok_or(ReplayError::Gap)?;
         let mut window = self.window(scope);
         window.tail = tail.unsigned_abs();

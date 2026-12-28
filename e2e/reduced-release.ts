@@ -13,8 +13,14 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
   const sandbox = reducedSandbox(info.project.name);
   expect(baseURL).toBe(sandbox.baseURL);
   const projects = sandbox.profile === "without-workflow";
-  const withHelp = ["printers", "filament", ...(projects ? ["projects", "cad", "slicer"] : []), "help", "settings"];
-  const expectedApps = withHelp.toSpliced(-2, 0, "automations");
+  const expectedApps = [
+    "printers",
+    "filament",
+    ...(projects ? ["projects", "cad", "slicer"] : []),
+    "automations",
+    "help",
+    "settings",
+  ];
   const omittedRequests: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
@@ -40,8 +46,12 @@ test("the reduced Workshop omits Print queue and keeps the destinations it insta
   await expectSelection();
   await page.getByRole("link", { name: "Help", exact: true }).click();
   const help = page.getByRole("main");
-  await expect(help.getByRole("region")).toHaveCount(withHelp.length);
-  await expect(help.getByRole("list")).toHaveCount(withHelp.length);
+  await expect(help.getByRole("region")).toHaveCount(expectedApps.length);
+  await expect(help.getByRole("list")).toHaveCount(expectedApps.length);
+  await expect(help.getByRole("region", { name: "Automations" }).getByRole("link")).toHaveAttribute(
+    "href",
+    "/help/automations/automations",
+  );
   await expect(help.getByRole("region", { name: "Print queue" })).toHaveCount(0);
   await expect(help.getByRole("region", { name: "Library" })).toHaveCount(projects ? 1 : 0);
   await (await groupLink(nav, "Filament", "My spools")).click();

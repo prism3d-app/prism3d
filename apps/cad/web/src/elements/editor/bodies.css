@@ -1,0 +1,104 @@
+cad-editor .cad-editor-body[data-hidden],
+cad-editor .cad-editor-part:disabled {
+  color: var(--muted);
+}
+
+cad-editor .cad-editor-tree-row,
+cad-editor .cad-editor-part,
+cad-editor .cad-editor-body-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-6);
+}
+
+cad-editor .cad-editor-part,
+cad-editor .cad-editor-body-name {
+  flex: 1;
+  width: 100%;
+  min-height: 2rem;
+  padding: var(--space-4) var(--space-6);
+  text-align: start;
+  font: var(--type-body);
+}
+
+cad-editor .cad-editor-part,
+cad-editor .cad-editor-disclose,
+cad-editor .cad-editor-eye {
+  border: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+}
+
+cad-editor .cad-editor-part:disabled {
+  cursor: default;
+}
+
+cad-editor .cad-editor-part[aria-pressed="true"],
+cad-editor .cad-editor-tree-row:has(> .cad-editor-part[aria-pressed="true"]),
+cad-editor .cad-editor-part:enabled:hover,
+cad-editor .cad-editor-disclose:hover {
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+
+cad-editor .cad-editor-part[aria-pressed="true"] {
+  font: var(--type-body-strong);
+}
+
+cad-editor .cad-editor-parts {
+  margin: 0;
+  padding-inline-start: var(--space-16);
+  list-style: none;
+}
+
+cad-editor .cad-editor-disclose {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 1.75rem;
+  min-height: 2rem;
+  padding: 0;
+}
+
+cad-editor .cad-editor-disclose[aria-expanded="true"] {
+  --cad-disclosure-turn: 90deg;
+}
+
+cad-editor .cad-editor-disclosure-icon {
+  transform: rotate(var(--cad-disclosure-turn, 0deg));
+}
+
+cad-editor .cad-editor-glyph {
+  flex: none;
+  width: 1.125rem;
+  height: 1.125rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.5;
+}
+
+cad-editor .cad-editor-hidden {
+  font: var(--type-secondary);
+}
+
+cad-editor .cad-editor-eye {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  padding: 0;
+}
+
+cad-editor .cad-editor-eye:hover {
+  background: var(--sunken);
+}
+
+cad-editor .cad-editor-eye:focus-visible,
+cad-editor .cad-editor-part:focus-visible,
+cad-editor .cad-editor-disclose:focus-visible {
+  outline: 2px solid var(--accent);
+}

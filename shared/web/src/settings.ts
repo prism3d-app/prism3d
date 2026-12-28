@@ -1,3 +1,4 @@
+import type { BindingFlow, DeviceSettings } from "./devices/contracts";
 import type { Session } from "./runtime/session";
 
 export interface InstalledSettingsOwner {
@@ -12,6 +13,8 @@ export interface SettingsContext {
   readonly installed: readonly InstalledSettingsOwner[];
   readonly ingressPath: string;
   readonly standaloneFilament: boolean;
+  /** Only supplied with registered Host and domain capability ports. */
+  readonly devices?: DeviceSettings;
   /** Only when Host mounts the private destination API. */
   readonly notifications?: boolean;
   /** Supplied only when the release mounts Host's capture administration routes. */
@@ -33,6 +36,7 @@ export type SettingsSession = Session;
 
 /** Input for installed Settings contributions, assigned before they connect. */
 export interface SectionContext extends Omit<SettingsContext, "session"> {
+  readonly bindingFlow?: BindingFlow;
   readonly session: SettingsSession;
   readonly visible: boolean;
   readonly returnUrl: URL;

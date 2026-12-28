@@ -45,7 +45,12 @@
     { "path": "/printers/parts", "label": "Parts & supplies", "group": "printers", "order": 3, "access": "user" },
     { "path": "/printers/timelapses", "label": "Timelapses", "group": "printers", "order": 4, "access": "admin" }
   ],
-  "settingsSections": ["printers-settings", "printers-connected-account", "printers-streaming-overlays"],
+  "settingsSections": [
+    "printers-settings",
+    "printers-connected-account",
+    "printers-streaming-overlays",
+    "printers-device-links"
+  ],
   "elements": [
     { "tag": "printers-workshop" },
     { "tag": "printers-fleet" },
@@ -64,6 +69,7 @@
     { "tag": "printers-parts" },
     { "tag": "printers-timelapses" },
     { "tag": "printers-settings" },
+    { "tag": "printers-device-links" },
     { "tag": "printers-connected-account" },
     { "tag": "printers-streaming-overlays" }
   ],

@@ -68,7 +68,7 @@ class ProjectsLibrary extends LitElement {
 
   protected override updated(changed: PropertyValues) {
     this.#filters.updated();
-    if (changed.has("arrived") && this.arrived && !this.point) this.querySelector<HTMLElement>("h2")?.focus();
+    if (changed.has("arrived") && this.arrived && !this.point) this.querySelector<HTMLElement>("h1")?.focus();
     if (this.#returnFocused || !this.point || this.#library.value?.status !== "ready") return;
     this.#returnFocused = true;
     restoreReturnFocus(this, this.point);
@@ -121,18 +121,22 @@ class ProjectsLibrary extends LitElement {
   protected override render() {
     const view = this.#library.value;
     const status = readFailure(view);
-    if (view?.status === "signed-out" || status === 401) return this.#signIn();
+    if (view?.status === "signed-out" || status === 401) return html`${this.#heading(false)}${this.#signIn()}`;
     const data = view && "data" in view && status !== 403 ? view.data : undefined;
     return this.#libraryView(data, view?.status);
   }
 
   #libraryView(data: Library | undefined, status: string | undefined) {
-    return html`<header class="projects-library-heading"><div>
-        <h2 class="projects-library-title" tabindex="-1">Projects</h2>
-        <p class="projects-library-heading-note">Browse the projects you’ve saved.</p>
-      </div>${data?.storage_configured ? importLink(undefined, "projects-library-open") : nothing}</header>
+    return html`${this.#heading(Boolean(data?.storage_configured))}
       ${this.#feedback(status, Boolean(data))}
       ${data ? this.#contents(data) : nothing}`;
+  }
+
+  #heading(canImport: boolean) {
+    return html`<header class="projects-library-heading">
+      <h1 class="projects-library-title" tabindex="-1">Library</h1>
+      ${canImport ? importLink(undefined, "projects-library-open") : nothing}
+    </header>`;
   }
 
   #feedback(status: string | undefined, stale: boolean) {

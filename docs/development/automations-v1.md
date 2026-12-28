@@ -166,11 +166,12 @@ graph keys, a provider's channel list or the paired dryer journal.
    Graph-only registrations and detector requirements for a different rule
    do not qualify. Neither enabling nor replay edits capture settings.
 3. In `Access::admin`, bind `Readings::admin` to the current `AdminHold`
-   only for that request. Delegate the reading part of `Admin::input` to
+   only for that request. Delegate the reading parts of `Admin::inputs` to
    it. Check historical reference visibility and destination permissions
    separately. In `Access::execution`, pass the original `RunHold` to
-   `Readings::execution`. Never cache an interactive adapter or a grant
-   issued during a read. Keep the resulting `Input` intact in `Execution`.
+   `Readings::execution` for a reading trigger and `Readings::condition` for
+   an independent test. Never cache an interactive adapter or a grant
+   issued during a read. Keep both leases intact in `Execution::inputs`.
 
 Under the Host hold the adapter tries the domain gate without waiting,
 then verifies the exact current assignment for the caller. It releases
@@ -204,6 +205,55 @@ and repeat with `MACHINES_TEST_ENGINE=postgres`. The
 local Host authorization, Filament assignments, Observations and Automations,
 with fixture edit exclusion, custody, synthetic readings and fake delivery.
 It does not register installed writers or enable a provider.
+
+## One trigger and an independent reading
+
+`Rule::condition` can add one `ReadingCondition` to a job, session or
+reading trigger. Select the exact resource, immutable binding, metric and
+finite `above` value. Printers supply power or energy; a Filament place
+must support the selected climate or meter assignment. A reading trigger
+cannot reuse its own binding as an independent test. Register
+`Rule::required_capture(id)` on **each** selected series. The product must
+include both domains, and the release's `References::visible` must check
+both historical inputs and the destination on each saved revision it returns.
+Live access always requires both owner leases, even for the same domain.
+
+For example, select `DryingCompleted` for a dryer and `HumidityPercent`
+for a shelf with `above: 30.0`. Only a recorded completion can fire the
+rule. T is the session's recorded end, never the time of recording, preview,
+restart or delivery. For other triggers use the original job or sample time.
+After the trigger qualifies, use the [detector lookup](observations-measurements-v1.md#ordered-recovery)
+once at T. Choose by observation time, breaking ties by latest commit.
+The latest input at or before T must be measured, at most 60 seconds old
+at T (inclusive) and strictly above the threshold. An estimate, outage,
+missing or stale value cannot pass. Do not search backwards for a better
+value. A verified sample from before enablement can still answer a **new**
+trigger if the same full-detail registration covers it. A sample from a
+previous registration cannot prove continuity. If the current registration
+covers the whole minute but has no candidate, record `Missing` and continue;
+an older registration's predecessor cannot block that decision. Retained
+triggers do not run on enablement.
+
+`Evaluation::condition` records the result and normalized sample identity,
+time and measured value when available. `Missing` means no candidate;
+`Unavailable` here means an explicit outage sample, not an owner outage.
+No result means no test was configured or the trigger did not qualify.
+The trigger checkpoint, condition history/window and verified tail, decision,
+evidence and any uncertain action commit together. Preview uses the same
+plan on a disposable copy. A transient owner failure retries from the last
+commit; a broken checkpoint stops the rule for review. Neither later
+arrivals nor corrections reopen a committed decision. A sustained trigger
+tests once per qualifying interval, even when the gate fails.
+
+An Automations restart can resume a pending trigger while the original
+Recorder registration survives. Rebuilding the Recorder, even for an
+identical binding, loses its in-memory proof of uninterrupted full capture.
+A different window stops the revision with `Problem::Gap` before advancing
+the trigger. The stop survives subsequent restarts. An Admin can inspect
+the rule, problem and previously committed history, **not** a run for the
+unprocessed event. Review the source owner's records before re-enabling:
+explicit re-enable starts at the then-current trigger tail and does not
+recover those unprocessed events. No replacement sample authorizes a resend.
 
 ## Execution and recovery
 
@@ -252,12 +302,22 @@ failed store, not a replacement database.
 
 ## Journal limits
 
+Schema 3 fences the new rule, checkpoint and run documents on both engines.
+An older SQLx migrator refuses the unknown version rather than ignoring
+the gate and delivering unconditionally. Absent optional fields in existing
+documents mean no independent test. The upgrade does not rewrite settled
+evidence, timers or unresolved attempts.
+
 Schema 2 pins each uncertain attempt to the revision that created it,
 including markers written before migration. Reclamation runs in the same
 transaction as the relevant change, under the same progress token.
 
-- Keep up to 64 unresolved attempts **per rule**, across edits. An attempt
-  needs a free slot before it can send. Keep settled actions while their
+- Keep up to 64 unresolved attempts **per rule**, across edits. The workshop
+  also has 4,096 slots (the original 64 rules × 64 attempts), including
+  private markers for deleted automations. Reserve under the journal's
+  writer lock before sending. If two rules compete for the last slot,
+  the loser rolls back its progress and stops with `JournalFull`. Never
+  evict an uncertain attempt to free space. Keep settled actions while their
   runs remain visible. Saving a revision also removes settled actions
   outside this window from older databases, even on disable. Retain the
   new revision and those needed by visible runs or unresolved attempts.
@@ -330,10 +390,76 @@ The [job test](../../crates/prism3d/tests/automation_jobs.rs) distinguishes
 a registered offline observer from an incomplete handoff. The
 [combined release tests](../../crates/prism3d/tests/automation_readings/combined.rs)
 run all three inputs through one owner with fake delivery. Run
+the [condition cases](../../crates/prism3d/tests/automation_readings/conditions.rs)
+as part of the same suites:
 `cargo test --locked -p prism3d --test automation_readings --test automation_jobs --test automation_drying --test automation_recovery`
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`.
 [#602](https://github.com/prism3d-app/prism3d/issues/602) connects Host
-delivery and the corresponding receipt adapter. The editor, deletion flow and any draft
-simulation beyond saved-rule preview need [#603](https://github.com/prism3d-app/prism3d/issues/603).
+delivery and the corresponding receipt adapter.
 Installed combinations, coordinated registration and external recovery still need
 [#478](https://github.com/prism3d-app/prism3d/issues/478).
+
+## Editor boundary
+
+The [Automations publication](../../apps/automations/web/manifest.json) owns
+`/automations`. Only set `editor` on `automations-page` when the release has
+registered the editor. Without it the page reports unavailability and makes
+no API request. Publication, activation and Admin admission are separate.
+The isolated browser document sets the attribute for the contract fixture
+only. No installed release mounts this adapter yet.
+
+For a registered release, admit a bounded same-origin JSON POST at
+`/api/automations/editor` through Host. Supply the request-local verified
+`Caller`, `Runtime::rules()` and a trusted `Catalog` to
+[`respond`](../../apps/automations/service/src/editor.rs). Use the
+[editor messages](../../crates/contracts/src/automations_v1/editor.rs);
+the browser [checks replies](../../apps/automations/web/src/contract.ts).
+Never accept an actor, evidence or a notification address from the client.
+The catalog supplies only the current Admin's installed capabilities,
+including exact binding and destination revisions and safe display names.
+An omitted domain is absent, not an offline device. Mark unavailable
+choices explicitly. Retain resource edit exclusion in `Admin::visible`
+through commit and disclosure. A catalog entry is never proof of access.
+
+- `List` returns editable entries and choices. A denied reference hides
+  that automation, not the rest of the workshop. Host admission, catalog
+  failure and outages are not per-resource filters. `History` independently
+  rechecks both current and historical references and returns at most 64
+  recent explanations across the workshop. A restricted explanation
+  carries no name, time, result or payload. A denied Admin sees no list.
+- `Validate`, `Preview` and `Save` repeat the same checks on a disabled
+  draft. Keep its ID stable across these operations. `Validate` and
+  `Preview` can inspect an admitted recovery mount without authorizing a
+  write or starting the worker. Validation does not
+  imply live capture. Preview uses the backend evaluator on the latest
+  committed event or up to one page of registered observations, without
+  changing any stored checkpoint, deadline, receipt or decision. Only the
+  disposable cursor starts no earlier than the verified retention floor;
+  an expired worker cursor still fails. Preview cannot infer continuity
+  before the page. A reading-dependent draft with valid
+  references but missing live input returns `PreviewUnavailable`, not
+  a predicted skip. An absent sample at the trigger time after successful
+  admission is a separate, evaluated result.
+- Saving never registers a detector. The release must arrange explicit
+  producer registration for the saved ID before enablement. `SetMode`
+  uses only the stored revision. Enablement checks live inputs, destination
+  and capture again and begins at the current tail. Disabling preserves
+  history. All edits check the expected revision, not the display name.
+- `Delete` uses the same edit and worker fence. Schema 4 removes the
+  automation and its history, including timers and settled actions, in one
+  token-checked commit. Only unresolved private actions can pin a disabled
+  parent and their original revisions. That parent has no name or history,
+  does not occupy an active slot and cannot be edited, inspected or run.
+  Settling the final receipt reclaims it without sending. A separate
+  UUID-only retirement ledger survives snapshot recovery. It keeps no name,
+  configuration, history or evidence. Reject the retired ID on preview and
+  creation, including a direct `Rules::save`, even if a producer still has
+  a detector registration for that ID.
+
+Run `bun run --cwd apps/automations/web build`, then
+`(cd e2e && PRISM3D_BROWSER_APP=automations bunx playwright test -c apps.config.ts)`
+for the [isolated app](../../e2e/apps/automations/editor.browser.ts).
+The [service tests](../../apps/automations/service/tests/runtime/editor.rs)
+exercise the adapter and journals. The [registration test](../../crates/prism3d/tests/automation_readings/editor.rs)
+uses the real recorder, Host and binding, not a browser-supplied eligibility
+verdict. Run it with both engines as part of `automation_readings`.

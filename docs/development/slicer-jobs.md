@@ -168,6 +168,9 @@ least 768 MiB for the child. The resident cutoff is three quarters of its
 address-space allowance, up to 3 GiB. Use `Sandbox::minimum_free_mib` for
 the minimum to **start**, not a prediction of model complexity. Report
 “Not enough memory on the server for this plate” on `memory`.
+If Linux drops the child’s resident field at exit, keep the headroom check
+and wait at most one sample interval for the actual exit. A live child
+without a sample, or one with a measured overrun, is stopped.
 
 The worker runs one plate at a time. Launch on a long-lived runtime thread:
 the Linux parent-death signal follows the thread that started the child,
@@ -189,7 +192,8 @@ On ARM64 the [large OrcaSlicer trial](https://github.com/prism3d-app/prism3d/iss
 needed about 2 GiB resident for one plate, 128 MiB G-code and 29 MiB sliced
 3MF. The [finer run](https://github.com/prism3d-app/prism3d/issues/1161#issuecomment-8136887179)
 exceeded both 4 GiB virtual and 3 GiB resident. These are sizing data, not
-profile conformance. Verify native x86_64 before accepting an x86-only tool.
+profile conformance. The [OrcaSlicer increment](orca-server-slicer.md) defines
+the separate adapter, packaging and support checks.
 
 ### Resource smoke check
 

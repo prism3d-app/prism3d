@@ -16,6 +16,7 @@ listening and fail if a migration fails.
 | `0007` Bind explicit slice saves to the original job and plate | [SQL](postgres/0007_slice_receipts.sql) | [SQL](sqlite/0007_slice_receipts.sql) |
 | `0008` Shared Library project organization | [SQL](postgres/0008_project_organization.sql) | [SQL](sqlite/0008_project_organization.sql) |
 | `0009` Track changes to Library project organization | [SQL](postgres/0009_project_recency.sql) | [SQL](sqlite/0009_project_recency.sql) |
+| `0010` Project notes | [SQL](postgres/0010_project_notes.sql) | [SQL](sqlite/0010_project_notes.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty
@@ -55,6 +56,11 @@ to Stage, Priority or Status stamps it. The migration does not backfill it or
 alter any creation or revision times. Existing projects sort by their creation
 and saved revisions until their organization changes.
 
+`0010` adds an empty `project_notes` table without changing existing projects
+or converting private design notes or Resume data. Notes default to `personal`
+visibility, use an opaque author profile ID, and are deleted with their project.
+The application supplies `created_at`; there is no database timestamp default.
+
 SQLite connections must enable foreign keys and register the `projects_fold`
 collation used by the case-insensitive location, model and snapshot name
 indexes. SQLite UUIDs are 16-byte BLOBs, booleans are `0` or `1`, and JSON
@@ -65,13 +71,13 @@ SQLite checks design slot uniqueness immediately: reorder through disjoint
 temporary positions within the same write transaction.
 
 Profile and workflow IDs are opaque to Projects. All foreign keys resolve within
-the Projects database. The database stores project organization, immutable
-revision and artifact metadata, import receipts, snapshots, storage bindings
-and retention references. File bytes and working directories stay at their
-storage destinations. Back up the database, its matching Storage catalog, and
-the files, including working directories that can contain unsaved edits. Use a
-consistent SQLite backup that includes committed WAL changes. Keep deployment
-and encryption keys separate from database backups.
+the Projects database. The database stores project organization and notes,
+immutable revision and artifact metadata, import receipts, snapshots, storage
+bindings and retention references. File bytes and working directories stay at
+their storage destinations. Back up the database, its matching Storage catalog,
+and the files, including working directories that can contain unsaved edits.
+Use a consistent SQLite backup that includes committed WAL changes. Keep
+deployment and encryption keys separate from database backups.
 
 Add a numbered migration to both histories instead of editing an applied file.
 When adding or removing a relation, update the snapshot table list and the

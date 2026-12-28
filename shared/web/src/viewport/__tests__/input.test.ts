@@ -17,6 +17,10 @@ function input() {
     reset: mock(),
     openViews: mock(() => true),
     moving: mock(),
+    point: mock(),
+    click: mock(),
+    box: mock(),
+    context: mock(() => false),
   };
   const navigation = new ViewportInput(canvas, actions);
   const press = (key: string, modifiers: KeyboardEventInit = {}) => {
@@ -32,7 +36,8 @@ function input() {
     Object.defineProperty(event, "ctrlKey", { value: options.ctrlKey });
     return canvas.dispatchEvent(event);
   };
-  return { canvas, actions, navigation, press, pointer, wheel };
+  const click = (options: MouseEventInit = {}) => canvas.dispatchEvent(new MouseEvent("click", options));
+  return { canvas, actions, navigation, press, pointer, wheel, click };
 }
 
 test("navigation is scoped to the canvas and leaves browser and editing shortcuts alone", () => {
@@ -106,4 +111,60 @@ test("continuous two-finger deltas pan, discrete wheel deltas and pinch zoom", (
   } finally {
     navigation.dispose();
   }
+});
+
+test("a press that stays in place is a click, with where it was and how many times", () => {
+  const { canvas, actions, navigation, pointer, click } = input();
+  canvas.getBoundingClientRect = () => new DOMRect(100, 50, 900, 600);
+  pointer("pointerdown", { clientX: 130, clientY: 90 });
+  pointer("pointermove", { clientX: 132, clientY: 90 });
+  pointer("pointerup");
+  click({ clientX: 132, clientY: 90, shiftKey: true, detail: 2 });
+  expect(actions.click.mock.calls).toEqual([[{ x: 32, y: 40, pointer: "mouse", isShift: true, count: 2 }]]);
+  expect(actions.orbit).not.toHaveBeenCalled();
+  expect(actions.moving).not.toHaveBeenCalled();
+  navigation.dispose();
+});
+
+test.each([
+  ["mouse", 3],
+  ["pen", 8],
+  ["touch", 8],
+])("a drag with a %s starts at %d pixels, keeps all of its way and is not a click", (pointerType, still) => {
+  const { actions, navigation, pointer, click } = input();
+  pointer("pointerdown", { pointerType });
+  pointer("pointermove", { pointerType, clientX: still - 1 });
+  expect(actions.orbit).not.toHaveBeenCalled();
+  pointer("pointermove", { pointerType, clientX: still });
+  pointer("pointermove", { pointerType, clientX: still + 1 });
+  expect(actions.orbit.mock.calls).toEqual([
+    [still, 0],
+    [1, 0],
+  ]);
+  expect(actions.point.mock.calls).toEqual([[undefined]]);
+  pointer("pointerup");
+  click({ detail: 1 });
+  expect(actions.click).not.toHaveBeenCalled();
+  navigation.dispose();
+});
+
+test("only the primary button clicks", () => {
+  const { actions, navigation, pointer, click } = input();
+  for (const button of [1, 2]) {
+    pointer("pointerdown", { button });
+    pointer("pointerup");
+    click({ button, detail: 1 });
+    click({ detail: 1 });
+  }
+  expect(actions.click).not.toHaveBeenCalled();
+  navigation.dispose();
+});
+
+test("a pointer that is not pressed says where it is until it leaves", () => {
+  const { canvas, actions, navigation, pointer } = input();
+  canvas.getBoundingClientRect = () => new DOMRect(100, 50, 900, 600);
+  pointer("pointermove", { pointerType: "pen", clientX: 110, clientY: 70 });
+  pointer("pointerleave");
+  expect(actions.point.mock.calls).toEqual([[{ x: 10, y: 20, pointer: "pen" }], [undefined]]);
+  navigation.dispose();
 });

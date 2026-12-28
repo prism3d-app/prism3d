@@ -2,7 +2,7 @@ import { runtimeFor } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { helpHref } from "../../../../../shared/web/src/help/addresses";
 import { settingsHelp } from "../../manifest.json";
-import { DISCOVER, IMPORT_PROJECT, type ImportContext, LIBRARY, projectLink } from "./navigation";
+import { IMPORT_PROJECT, type ImportContext, projectLink } from "./navigation";
 import { projectsOwner } from "./owner";
 
 export const banner = (content: unknown, code?: string, ownedClass = "project-banner") =>
@@ -15,13 +15,6 @@ export function storageSetup(page: Document) {
 
 export const pageHeader = (title: string, action: unknown = nothing) =>
   html`<header class="heading project-page-heading"><h1>${title}</h1>${action}</header>`;
-
-export function librarySections(discover = false, className = "project-chip") {
-  return html`<nav class="project-chips" aria-label="Library">
-    ${projectLink(LIBRARY, "Projects", { className, current: !discover })}
-    ${projectLink(DISCOVER, "Discover", { className, current: discover })}
-  </nav>`;
-}
 
 export function importLink(importContext?: ImportContext, className = "project-open") {
   return projectLink(
