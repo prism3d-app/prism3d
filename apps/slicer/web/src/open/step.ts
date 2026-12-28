@@ -149,21 +149,25 @@ class Assembly {
   }
 
   #draw(solid: ShapeHandle, matrix: number[], name: string | null) {
-    const { kernel } = this;
     const invalid = new InvalidSolid(name, this.bodies.length + 1);
     try {
-      const placed = kernel.transform(solid, matrix);
-      if (!kernel.isValid(placed) || !(kernel.getVolume(placed) > 0)) throw invalid;
-      const { mesh, faces } = drawShape(kernel, placed, TOLERANCE_MM);
-      this.#left.triangles -= mesh.triangles.length / 3;
-      this.#left.points -= mesh.points.length / 3;
-      if (this.#left.triangles < 0 || this.#left.points < 0) throw new RangeError();
-      if (faces.length !== kernel.subShapeCount(placed, "face") || !closed(mesh)) throw invalid;
-      this.bodies.push({ name, mesh });
+      const placed = this.kernel.transform(solid, matrix);
+      this.bodies.push({ name, mesh: this.#mesh(placed, invalid) });
     } catch (error) {
       if (error instanceof OcctError && error.code !== OcctErrorCode.OutOfMemory) throw invalid;
       throw error;
     }
+  }
+
+  #mesh(placed: ShapeHandle, invalid: InvalidSolid) {
+    const { kernel } = this;
+    if (!kernel.isValid(placed) || !(kernel.getVolume(placed) > 0)) throw invalid;
+    const { mesh, faces } = drawShape(kernel, placed, TOLERANCE_MM);
+    this.#left.triangles -= mesh.triangles.length / 3;
+    this.#left.points -= mesh.points.length / 3;
+    if (this.#left.triangles < 0 || this.#left.points < 0) throw new RangeError();
+    if (faces.length !== kernel.subShapeCount(placed, "face") || !closed(mesh)) throw invalid;
+    return mesh;
   }
 }
 
@@ -191,12 +195,27 @@ function failure(error: unknown): Step {
   throw error;
 }
 
+// A REFERENCE section can point outside this exchange file. The same word in an authored
+// part name or a comment isn't a section. STEP escapes a quote by doubling it.
+function hasReferences(text: string) {
+  const token = /'|\/\*|\bREFERENCE\b/gi;
+  for (let found = token.exec(text); found; found = token.exec(text)) {
+    const delimiter = found[0];
+    if (delimiter.length > 2) return true;
+    const end = delimiter === "'" ? "'" : "*/";
+    const at = text.indexOf(end, token.lastIndex);
+    if (at < 0) return true;
+    token.lastIndex = at + end.length;
+  }
+  return false;
+}
+
 export async function readStep(file: Blob, load = start, limits: Partial<typeof LIMITS> = {}): Promise<Step> {
   if (file.size > (limits.bytes ?? LIMITS.bytes)) return { status: "capacity" };
   try {
     const text = (await file.text()).trim();
     if (!text.startsWith("ISO-10303-21;") || !text.endsWith("END-ISO-10303-21;")) return { status: "damaged" };
-    if (text.includes("\0") || /\bREFERENCE\s*;/i.test(text)) return { status: "unsafe" };
+    if (text.includes("\0") || hasReferences(text)) return { status: "unsafe" };
     using kernel = await load();
     return readAssembly(kernel, text, limits);
   } catch (error) {

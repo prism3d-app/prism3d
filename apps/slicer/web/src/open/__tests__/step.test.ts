@@ -48,12 +48,12 @@ test("an assembled case and lid arrive as named solids, with the lid still on to
 
 test("a STEP exported in inches is tessellated in millimetres", async () => {
   const file = await exported((kernel, doc) => {
-    doc.addShape(kernel.makeBox(25.4, 50.8, 76.2), { name: "Inches" });
+    doc.addShape(kernel.makeBox(25.4, 50.8, 76.2), { name: "REFERENCE; Inches" });
   }, "inch");
   const model = await ready(file);
   const [body] = model.bodies;
   if (!body) throw new Error("Missing box");
-  expect(body.name).toBe("Inches");
+  expect(body.name).toBe("REFERENCE; Inches");
   const [, , , x, y, z] = bounds(body.mesh.points);
   expect(x).toBeCloseTo(25.4, 4);
   expect(y).toBeCloseTo(50.8, 4);
