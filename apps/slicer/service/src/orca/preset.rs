@@ -1,15 +1,15 @@
-use std::{collections::BTreeMap, path::Path};
+use std::{collections::BTreeMap, ffi::OsString, path::Path};
 
 use prism3d_contracts::slicer_v2::{Failure, Profiles, Settings, Target, Unavailable};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
-use super::VERSION;
+use super::{VERSION, stock};
 
 const MACHINE_FILE: &str = "machine.json";
 const PROCESS_FILE: &str = "process.json";
-pub(super) const SETTINGS_FILES: &str = "machine.json;process.json";
-pub(super) const FILAMENT_FILE: &str = "filament.json";
+const SETTINGS_FILES: &str = "machine.json;process.json";
+const FILAMENT_FILE: &str = "filament.json";
 const PRESET_BYTES: usize = 128 * 1024;
 const UNSUPPORTED: Failure = Failure::Unavailable(Unavailable::UnsupportedSettings);
 
@@ -57,10 +57,27 @@ pub(super) struct Catalog {
 pub(super) struct Entry {
     target: Target,
     profiles: Profiles,
-    files: [&'static [u8]; 3],
+    source: Source,
+}
+
+enum Source {
+    HookFree([&'static [u8]; 3]),
+    StockU1(stock::Installation),
 }
 
 impl Catalog {
+    pub(super) fn stock_u1(installation: stock::Installation) -> Self {
+        let version = format!("{VERSION}+{}", installation.identity());
+        Self {
+            entries: vec![Entry {
+                target: stock::target(),
+                profiles: stock::profiles(),
+                source: Source::StockU1(installation),
+            }],
+            version,
+        }
+    }
+
     pub(super) fn new(presets: Vec<Preset>) -> Result<Self, Failure> {
         if presets.is_empty() {
             return Err(Failure::Unavailable(Unavailable::UnsupportedPrinter));
@@ -68,6 +85,7 @@ impl Catalog {
         let mut entries: Vec<Entry> = Vec::with_capacity(presets.len());
         let mut digest = Sha256::new();
         for preset in presets {
+            let files = [preset.machine, preset.process, preset.filament];
             let entry = Entry::check(preset)?;
             if entries
                 .iter()
@@ -77,7 +95,7 @@ impl Catalog {
             }
             let target = serde_json::to_vec(&entry.target).or(Err(UNSUPPORTED))?;
             digest.update(Sha256::digest(target));
-            for bytes in entry.files {
+            for bytes in files {
                 digest.update(Sha256::digest(bytes));
             }
             entries.push(entry);
@@ -105,6 +123,10 @@ impl Catalog {
 
 impl Entry {
     fn check(preset: Preset) -> Result<Self, Failure> {
+        // A hook-free stand-in is not a stock U1 profile.
+        if preset.target.model == stock::MODEL {
+            return Err(UNSUPPORTED);
+        }
         let machine = config(preset.machine, "machine")?;
         let process = config(preset.process, "process")?;
         let filament = config(preset.filament, "filament")?;
@@ -117,14 +139,31 @@ impl Entry {
                 filaments: vec![name(&filament)?],
                 overrides: BTreeMap::new(),
             },
-            files: [preset.machine, preset.process, preset.filament],
+            source: Source::HookFree([preset.machine, preset.process, preset.filament]),
         })
     }
 
+    pub(super) fn arguments(&self) -> Vec<OsString> {
+        match &self.source {
+            Source::HookFree(_) => [
+                "--load-settings",
+                SETTINGS_FILES,
+                "--load-filaments",
+                FILAMENT_FILE,
+            ]
+            .map(OsString::from)
+            .into(),
+            Source::StockU1(installation) => installation.arguments(),
+        }
+    }
+
     pub(super) async fn stage(&self, scratch: &Path) -> Result<(), Failure> {
+        let Source::HookFree(files) = &self.source else {
+            return Ok(());
+        };
         for (name, bytes) in [MACHINE_FILE, PROCESS_FILE, FILAMENT_FILE]
             .into_iter()
-            .zip(self.files)
+            .zip(files)
         {
             tokio::fs::write(scratch.join(name), bytes)
                 .await
@@ -204,8 +243,21 @@ fn name(value: &Value) -> Result<String, Failure> {
 
 #[cfg(test)]
 mod tests {
+    mod u1;
+
     use super::*;
     use prism3d_contracts::slicer_v2::Maker;
+
+    #[test]
+    fn a_hook_free_stand_in_cannot_claim_stock_u1() {
+        let fake = Preset {
+            target: stock::target(),
+            machine: br#"{"type":"machine","from":"system","name":"Replacement",
+                "printer_model":"Snapmaker U1","nozzle_diameter":["0.4"],"machine_start_gcode":"","machine_end_gcode":""}"#,
+            ..preset()
+        };
+        assert!(matches!(Catalog::new(vec![fake]), Err(UNSUPPORTED)));
+    }
 
     const MACHINE: &[u8] = br#"{"type":"machine","from":"system","name":"Fixture 0.4",
         "printer_model":"Fixture","nozzle_diameter":["0.40"],"machine_start_gcode":"","machine_end_gcode":""}"#;

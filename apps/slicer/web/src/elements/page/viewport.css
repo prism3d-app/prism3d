@@ -121,3 +121,24 @@ slicer-page .slicer-page-preview-note {
   border-radius: var(--radius-lg);
   background: var(--surface);
 }
+
+slicer-page .slicer-page-measure-toggle[aria-pressed="true"] {
+  background: var(--sunken);
+  color: var(--ink);
+}
+
+slicer-page .slicer-page-measuring {
+  cursor: crosshair;
+}
+
+slicer-page .slicer-page-measure-panel {
+  position: relative;
+}
+
+slicer-page .slicer-page-measure-actions {
+  position: absolute;
+  inset-block-start: var(--space-8);
+  inset-inline-end: var(--space-8);
+  display: flex;
+  gap: var(--space-4);
+}

@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
+from tools.ci import orca_u1_inputs
 from tools.ci.rust_fixtures import owned_container
 from tools.process import ROOT, ToolError, output, run
 
@@ -86,10 +87,14 @@ def prove(launcher: Path, direct: Path, projects: Path, directory: Path, *, libr
     architecture(platform.machine(), output(["docker", "info", "--format", "{{.Architecture}}"]).strip())
     with owned_container("orca-proof") as nonce, TemporaryDirectory() as folder:
         context = Path(folder)
+        shutil.copyfile(DOCKERFILE.with_suffix(".sources"), context / "orca-proof.sources")
+        profiles = context / "profiles"
+        profiles.mkdir()
         for binary, name in [(launcher, "slicer-launch"), (direct, "orca_sandbox"), (projects, "projects-tests")]:
             shutil.copyfile(binary, context / name)
         if library:
             shutil.copyfile(library, context / "slicer-service-tests")
+            orca_u1_inputs.stage(profiles)
         image = f"prism3d-orca-proof-{nonce}"
         try:
             build_image(image, launcher, context)
@@ -107,7 +112,11 @@ def prove(launcher: Path, direct: Path, projects: Path, directory: Path, *, libr
             ).strip()
             run(["docker", "start", container])
             if library:
-                execute(container, "library", ["/usr/local/bin/slicer-service-tests"])
+                execute(
+                    container,
+                    "library",
+                    ["/usr/local/bin/slicer-service-tests", "--include-ignored", "--test-threads=1"],
+                )
             # The Actions shard runs the whole direct harness here. The unsharded
             # owner command has already run its regular tests through Cargo.
             mode = "--include-ignored" if library else "--ignored"

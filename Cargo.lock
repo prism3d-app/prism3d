@@ -8174,6 +8174,7 @@ dependencies = [
  "tempfile",
  "testcontainers",
  "tokio",
+ "zip",
 ]
 
 [[package]]

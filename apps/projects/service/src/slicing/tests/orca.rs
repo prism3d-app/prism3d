@@ -6,7 +6,7 @@ use slicer_service::{
     model::{Job, State},
     orca::{Orca, Preset},
 };
-use test_support::slicer::{Toolpath, box_stl};
+use test_support::slicer::{Prepared3mf, Toolpath, box_3mf, box_stl};
 
 const MODEL: &str = "Prism3D offline fixture";
 const SECOND_MODEL: &str = "Prism3D alternate fixture";
@@ -204,7 +204,7 @@ async fn check_cancellation(api: &Router) {
         api,
         plan(job, source.clone()),
         Encoding::ThreeMf,
-        &[(FIRST, &prepared_3mf(160, false))],
+        &[(FIRST, &box_3mf(160, Prepared3mf::GeometryOnly).unwrap())],
     )
     .await;
     // Observe the real executable, not the queued state or the launcher.
@@ -261,8 +261,8 @@ async fn check_prepared_3mf(api: &Router) {
         selected,
         Encoding::ThreeMf,
         &[
-            (FIRST, &prepared_3mf(3, true)),
-            (SECOND, &prepared_3mf(3, false)),
+            (FIRST, &box_3mf(3, Prepared3mf::VendorSettings).unwrap()),
+            (SECOND, &box_3mf(3, Prepared3mf::GeometryOnly).unwrap()),
         ],
     )
     .await;
@@ -317,57 +317,4 @@ fn check_toolpath(gcode: &str, printer: &str, process: &str) {
         observed = true;
     }
     assert!(observed);
-}
-
-fn prepared_3mf(height: u8, vendor_settings: bool) -> Vec<u8> {
-    use std::{fmt::Write as _, io::Write as _};
-    use zip::{ZipWriter, write::SimpleFileOptions};
-
-    let mut model = String::from(
-        r#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter"><resources><object id="1" type="model"><mesh><vertices>"#,
-    );
-    for z in [0, height] {
-        for (x, y) in [(0, 0), (10, 0), (10, 8), (0, 8)] {
-            write!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#).unwrap();
-        }
-    }
-    model.push_str("</vertices><triangles>");
-    for [a, b, c, d] in [
-        [0, 3, 2, 1],
-        [4, 5, 6, 7],
-        [0, 1, 5, 4],
-        [1, 2, 6, 5],
-        [2, 3, 7, 6],
-        [3, 0, 4, 7],
-    ] {
-        write!(
-            model,
-            r#"<triangle v1="{a}" v2="{b}" v3="{c}"/><triangle v1="{a}" v2="{c}" v3="{d}"/>"#
-        )
-        .unwrap();
-    }
-    model.push_str(
-        r#"</triangles></mesh></object></resources><build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 33 27 0"/></build></model>"#,
-    );
-    let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
-    for (name, bytes) in [
-        ("[Content_Types].xml", br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#.as_slice()),
-        ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="start" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>"#.as_slice()),
-        ("3D/3dmodel.model", model.as_bytes()),
-    ] {
-        zip.start_file(name, SimpleFileOptions::default()).unwrap();
-        zip.write_all(bytes).unwrap();
-    }
-    if vendor_settings {
-        zip.start_file(
-            "Metadata/project_settings.config",
-            SimpleFileOptions::default(),
-        )
-        .unwrap();
-        zip.write_all(
-            br#"{"printer_model":"Not selected","machine_start_gcode":"; fixture-note"}"#,
-        )
-        .unwrap();
-    }
-    zip.finish().unwrap().into_inner()
 }
