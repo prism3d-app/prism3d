@@ -96,7 +96,8 @@ test("an open workshop offers read-only monitoring and not private routes", asyn
 test("Automations opens for an Admin, and a member's direct link shows the fleet instead", async () => {
   const api = fakeApi({ ...fleet, [permissions]: { body: admin } });
   await open("/automations");
-  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Automations");
+  expect((await screen.findByRole("alert")).dataset["error"]).toBe("Unregistered");
+  expect(api.sent("POST", "/api/automations/editor")).toEqual([]);
   expect(screen.getByRole("link", { name: "Automations" }).getAttribute("aria-current")).toBe("page");
   close?.();
   document.body.replaceChildren();

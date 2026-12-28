@@ -5,6 +5,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 APP_PATHS = {
+    "automations": ("apps/automations/web/", "apps/automations/help/"),
     "cad": ("apps/cad/",),
     "filament": (
         "apps/filament/",

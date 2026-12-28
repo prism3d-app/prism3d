@@ -1,4 +1,5 @@
 export const appPorts = {
+  automations: 4188,
   filament: 4181,
   printers: 4182,
   projects: 4183,
@@ -18,6 +19,7 @@ export function appPort(app: keyof typeof appPorts) {
 
 export function browserApp(value: string | undefined): keyof typeof appPorts {
   switch (value) {
+    case "automations":
     case "cad":
     case "filament":
     case "help":

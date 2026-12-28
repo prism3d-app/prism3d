@@ -233,6 +233,20 @@ pub struct Workshop {
     clock: Arc<AtomicI64>,
 }
 
+pub enum SettlementBlock {
+    Sqlite(sqlx::Transaction<'static, sqlx::Sqlite>),
+    Postgres(sqlx::Transaction<'static, sqlx::Postgres>),
+}
+
+impl SettlementBlock {
+    pub async fn release(self) {
+        match self {
+            Self::Sqlite(tx) => tx.rollback().await.unwrap(),
+            Self::Postgres(tx) => tx.rollback().await.unwrap(),
+        }
+    }
+}
+
 async fn sign_in(host: &Postgres) -> (Host, LocalIdentity, Caller, Uuid, Caller, HeaderMap) {
     let provider = common::test_provider();
     let provider_id = provider.id;
@@ -368,6 +382,25 @@ impl Workshop {
 
     pub fn path(&self) -> std::path::PathBuf {
         self.files.path().join("rules.db")
+    }
+
+    pub async fn block_settlement(&self) -> SettlementBlock {
+        match &self.servers {
+            Some([_, _, db]) => {
+                let pool = sqlx::PgPool::connect(&db.url).await.unwrap();
+                let mut tx = pool.begin().await.unwrap();
+                sqlx::query("SELECT singleton FROM automation_owner FOR UPDATE")
+                    .fetch_one(&mut *tx)
+                    .await
+                    .unwrap();
+                SettlementBlock::Postgres(tx)
+            }
+            None => {
+                let options = sqlx::sqlite::SqliteConnectOptions::new().filename(self.path());
+                let pool = sqlx::SqlitePool::connect_with(options).await.unwrap();
+                SettlementBlock::Sqlite(pool.begin_with("BEGIN IMMEDIATE").await.unwrap())
+            }
+        }
     }
 
     pub fn channels(&self) -> Arc<PlaceChannels> {

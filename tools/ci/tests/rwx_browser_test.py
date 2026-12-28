@@ -161,6 +161,7 @@ class BrowserTasksTest(unittest.TestCase):
         contracts = ["e2e", "", "bunx", "playwright", "test", "-c", "contracts.config.ts", "--workers=2"]
         host = ["bun", "run", "--filter", "@prism3d/host", "build"]
         expected = {
+            "automations": [standalone],
             "cad": [standalone],
             "filament": [
                 standalone,

@@ -67,6 +67,7 @@ await window.isolatedVisit.open();
 
 function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
   const query = new URLSearchParams(location.search);
+  if (screen.localName === "automations-page" && query.has("editor")) screen.setAttribute("editor", "");
   if (screen.localName === "printers-settings") {
     if (!session || session.access.role === "guest") throw new Error("Missing Settings session");
     const settings: SectionContext = {

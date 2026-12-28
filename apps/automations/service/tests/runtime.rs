@@ -44,6 +44,8 @@ use prism3d_observations::Observations;
 use tokio::sync::{Notify, OwnedRwLockReadGuard, RwLock};
 use uuid::Uuid;
 
+#[path = "runtime/editor.rs"]
+mod editor;
 #[path = "runtime/events.rs"]
 mod events;
 #[path = "runtime/images.rs"]

@@ -42,8 +42,7 @@ DOCUMENTATION = (
 GENERATED_DOCUMENTS = ("docs/design/tokens.md",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
-# Automations has a coming-soon page, and no browser suite of its own yet.
-WEB = APPS | {"automations", "host", "shared"}
+WEB = APPS | {"host", "shared"}
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 
 # Exercise all checks when the selector or the commands it dispatches change.
@@ -212,7 +211,7 @@ def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
 def workspace_change(path: str) -> Selection | None:
     """Check non-app inputs; None requests the visible full-plan fallback."""
     if matches(path, (COMPONENT_SPEC, "e2e/apps/figma/*", "e2e/run-components.sh", "tools/e2e/components.py")):
-        return Selection(browser=APPS - {"production"})
+        return Selection(browser=APPS - {"production", "automations"})
     if path.startswith("storage/service/"):
         return service_change(path, "storage")
     if path == ".rwx/benchmark.yml":
@@ -262,8 +261,6 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=SERVICES, composed=COMPOSED_BACKENDS)
     if path.startswith(("observations/service/", "apps/automations/service/")):
         return service_change(path, "shared")
-    if path.startswith("apps/automations/web/"):
-        return Selection(web=frozenset({"automations"}), composed=COMPOSED_BACKENDS)
     if path.startswith("crates/observations-bench/"):
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):

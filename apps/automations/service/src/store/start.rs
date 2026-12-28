@@ -24,6 +24,7 @@ const TABLES: &[&str] = &[
     super::REVISIONS,
     RECEIPTS,
     ACTIONS,
+    super::RETIRED,
 ];
 static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
@@ -62,7 +63,10 @@ fn fresh(objects: Vec<(String,)>) -> Result<bool, StartError> {
     if objects.is_empty() {
         return Ok(true);
     }
-    if objects.len() != TABLES.len()
+    // The UUID-only retirement ledger is added by migration 4. Do not
+    // mistake its absence on an earlier dedicated owner for a foreign DB.
+    let before_editor = !objects.iter().any(|(name,)| name == super::RETIRED);
+    if objects.len() + usize::from(before_editor) != TABLES.len()
         || objects
             .iter()
             .any(|(name,)| !TABLES.contains(&name.as_str()))

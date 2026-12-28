@@ -1,6 +1,7 @@
 //! One owner for shared automation rules, timers and decisions.
 
 pub mod drying;
+pub mod editor;
 mod evaluate;
 mod input;
 pub mod jobs;
@@ -15,6 +16,7 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 use prism3d_contracts::{
     automations_v1::{
         Error, Evaluation, Mode, Operation, Problem, Revision, Rule, RuleId, Rules, Run, Status,
+        editor::{Catalog, Reply, Request},
     },
     host::{automation_access_v1::AdminHold, identity_v1::Caller},
 };
@@ -33,6 +35,12 @@ use store::{Journal, Row, Store};
 
 // Bound the whole authorization/read phase, not each individual check.
 const READ_LIMIT: Duration = Duration::from_secs(5);
+
+#[derive(Clone, Copy)]
+enum Purpose {
+    Inspect,
+    Edit,
+}
 
 // Preparation can time out; a dispatched commit cannot. Carry its leases
 // across the deadline boundary so edits and revocations stay ordered.
@@ -126,12 +134,20 @@ impl Automations {
     // Allocate only for a persisted id. Edits and the final check/send are
     // ordered per rule, without holding a database writer during external I/O.
     async fn fence(&self, id: RuleId) -> OwnedMutexGuard<()> {
-        let fence = self.fences.lock().await.entry(id.0).or_default().clone();
+        let mut fences = self.fences.lock().await;
+        // Deleted rules must not grow the registry. Keep every holder and waiter.
+        fences.retain(|_, lock| Arc::strong_count(lock) > 1);
+        let fence = fences.entry(id.0).or_default().clone();
+        drop(fences);
         fence.lock_owned().await
     }
 
     async fn load(&self, id: RuleId) -> Result<Row, Error> {
-        self.store.get(id).await?.ok_or(Error::Conflict)
+        self.store
+            .get(id)
+            .await?
+            .filter(|row| !row.deleted)
+            .ok_or(Error::Conflict)
     }
 
     async fn admin(&self, caller: &Caller) -> Result<(AdminHold, Box<dyn Admin>), Error> {
@@ -141,35 +157,56 @@ impl Automations {
         Ok((permission, admin))
     }
 
+    fn permit(&self, purpose: Purpose) -> Result<Custody, Error> {
+        match purpose {
+            Purpose::Inspect => self.custody(),
+            Purpose::Edit => self.live_custody(),
+        }
+    }
+
+    async fn edit_fence(
+        &self,
+        caller: &Caller,
+        id: RuleId,
+        purpose: Purpose,
+    ) -> Result<OwnedMutexGuard<()>, Error> {
+        // Admit before looking up the rule. Never wait for the per-rule
+        // fence while retaining a peer permission lock; worker order is
+        // rule first, then Host and the resource owner.
+        drop(self.admin(caller).await?);
+        {
+            let _custody = self.permit(purpose)?;
+            self.load(id).await?;
+        }
+        Ok(self.fence(id).await)
+    }
+
     async fn prepare(
         &self,
         caller: &Caller,
         id: RuleId,
         expected: Option<Revision>,
         rule: Rule,
+        purpose: Purpose,
     ) -> Result<Prepared, Error> {
-        // Admit before looking up the rule. Never wait for the per-rule
-        // fence while retaining a peer permission lock; worker order is
-        // rule first, then Host and the resource owner.
-        let guard = if expected.is_some() {
-            drop(self.admin(caller).await?);
-            {
-                let _custody = self.live_custody()?;
-                self.load(id).await?;
-            }
-            Some(self.fence(id).await)
-        } else {
-            None
+        let guard = match expected {
+            Some(_) => Some(self.edit_fence(caller, id, purpose).await?),
+            None => None,
         };
         let (permission, admin) = self.admin(caller).await?;
-        let custody = self.live_custody()?;
+        let custody = self.permit(purpose)?;
         evaluate::validate(rule)?;
         let old = self.store.get(id).await?;
         if old.as_ref().map(|row| row.state.status.revision) != expected {
             return Err(Error::Conflict);
         }
         if let Some(row) = &old {
+            if row.deleted {
+                return Err(Error::Conflict);
+            }
             admin.visible(row.state.status.rule).await?;
+        } else {
+            self.store.check_new(id).await?;
         }
         admin.visible(rule).await?;
         let status = Status {
@@ -192,8 +229,13 @@ impl Automations {
             (None, None)
         };
         let row = Row {
+            deleted: false,
             token: old.as_ref().and_then(|row| row.token),
             state: State {
+                name: old
+                    .as_ref()
+                    .map(|row| row.state.name.clone())
+                    .unwrap_or_default(),
                 status,
                 authority: permission.record(id, status.revision),
                 checkpoint,
@@ -227,6 +269,15 @@ async fn bounded<T>(operation: impl Future<Output = Result<T, Error>>) -> Result
 }
 
 impl Rules for Automations {
+    fn editor<'a>(
+        &'a self,
+        caller: &'a Caller,
+        catalog: &'a dyn Catalog,
+        request: Request,
+    ) -> Operation<'a, Reply> {
+        Box::pin(self.edit(caller, catalog, request))
+    }
+
     fn list<'a>(&'a self, caller: &'a Caller) -> Operation<'a, Vec<Status>> {
         Box::pin(bounded(async move {
             let (_permission, admin) = self.admin(caller).await?;
@@ -254,7 +305,7 @@ impl Rules for Automations {
         rule: Rule,
     ) -> Operation<'a, Status> {
         Box::pin(async move {
-            let mut edit = bounded(self.prepare(caller, id, expected, rule)).await?;
+            let mut edit = bounded(self.prepare(caller, id, expected, rule, Purpose::Edit)).await?;
             self.store
                 .commit(&mut edit.row, &[], Journal::Revision(expected))
                 .await?;
