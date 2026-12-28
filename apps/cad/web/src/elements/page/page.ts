@@ -182,9 +182,13 @@ export class CadPage extends LitElement {
     await this.updateComplete;
     if (hadFocus) await this.#focusHeading();
     this.#resumeSaving();
-    const changes = screen && !this.#design && (await interrupted(this.#runtime));
-    if (changes && this.#screen === screen) this.#offer(changes);
+    if (screen && !this.#design) await this.#offerInterrupted(screen);
   };
+
+  async #offerInterrupted(start: HTMLElement) {
+    const changes = await interrupted(this.#runtime);
+    if (changes && this.#screen === start) this.#offer(changes);
+  }
 
   /** What the screen needs. */
   #given() {
