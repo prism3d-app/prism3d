@@ -182,7 +182,10 @@ def annotation(tag: str) -> dict[str, Any]:
 def approved(version: str, sha: str, *, announcing: bool = False) -> Plan:
     """Recompute before each mutation, including a delayed retry on a fresh runner."""
     tag = f"v{version}"
-    return verify_review(annotation(tag), sha, pushed=tag, announcing=announcing)
+    review = annotation(tag)
+    if review.get("tag") != tag:
+        raise EvidenceError("The plan does not name the pushed tag")
+    return verify_review(review, sha, pushed=tag, announcing=announcing)
 
 
 def verify_review(review: dict[str, Any], sha: str, *, pushed: str | None = None, announcing: bool = False) -> Plan:
@@ -194,7 +197,7 @@ def verify_review(review: dict[str, Any], sha: str, *, pushed: str | None = None
     if request.channel != "alpha":
         raise EvidenceError("Only alpha publication is enabled")
     result = candidate(request, sha, pushed=pushed, announcing=announcing)
-    if encoded(review) != encoded(result.review) or (pushed is not None and result.review["tag"] != pushed):
+    if encoded(review) != encoded(result.review):
         raise EvidenceError("Stale plan: review the commit, version, inputs and published baseline again")
     if not result.units or (review["unclassified"] and not request.review_unknown.strip()):
         raise EvidenceError("Cannot publish a no-op or unreviewed inputs")

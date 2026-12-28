@@ -50,8 +50,7 @@ def check_site_wiring() -> None:
         raise ToolError("Check the named Pages secret handoff from publish.yml to site-production")
 
 
-def check_pages() -> None:
-    check_site_wiring()
+def check_site_protection() -> None:
     environment = metadata(SITE)
     if (environment.get("deployment_branch_policy") or {}).get("custom_branch_policies") is not True:
         raise ToolError("site-production needs a release tag policy")
@@ -62,6 +61,11 @@ def check_pages() -> None:
     policies = metadata(f"{SITE}/deployment-branch-policies?per_page=100")
     if policies["total_count"] != 1 or [(p["type"], p["name"]) for p in policies["branch_policies"]] != [("tag", "v*")]:
         raise ToolError("Restrict site-production to v* tags")
+
+
+def check_pages() -> None:
+    check_site_wiring()
+    check_site_protection()
     config = variables(SITE)
     if config.get("PAGES_PROJECT") != "prism3d-live" or not re.fullmatch(
         "[0-9a-f]{32}", config.get("CLOUDFLARE_ACCOUNT_ID", "")
