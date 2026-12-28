@@ -1,12 +1,12 @@
 use super::*;
+use filament_service::place_climate::{DrainError, PlaceMonitor};
 use prism3d_contracts::observations::measurements_v1::{
     MeasurementWriter, Observation, ProducerAccess, ProducerGrant, WriteError, WriteOutcome,
 };
-use prism3d_host::power::{PowerMonitor, ShutdownError};
 
 #[derive(Default)]
-struct History {
-    inputs: Mutex<Vec<Observation>>,
+pub(super) struct History {
+    pub(super) inputs: Mutex<Vec<Observation>>,
     pause: races::Pause,
     interrupt: Mutex<bool>,
 }
@@ -31,7 +31,7 @@ impl MeasurementWriter for Graph {
     }
 }
 
-fn combined(rig: &Rig, history: Arc<History>, journal: Arc<Journal>) -> PowerRefresh {
+pub(super) fn combined(rig: &Rig, history: Arc<History>, journal: Arc<Journal>) -> PowerRefresh {
     let mut refresh = rig.instrumented(journal);
     let endpoint = rig.target(Capability::Power).endpoint;
     refresh
@@ -89,12 +89,85 @@ async fn a_discovery_outage_precedes_graph_recovery_but_lacks_paired_provenance(
     rig.peer.assert_no_commands();
 }
 
-async fn interrupted(monitor: PowerMonitor) -> PowerRefresh {
-    let Err(ShutdownError::Publication { cause, owner }) = monitor.shutdown().await else {
-        panic!("an interrupted child must return its drained owner");
+fn coordinated(rig: &Rig, refresh: PowerRefresh, journal: Arc<Journal>) -> PlaceMonitor {
+    rig.server
+        .sources
+        .monitor(refresh, release::registration(), |access| Writer {
+            owner: rig.observations.dryer_writer(access),
+            journal,
+        })
+        .unwrap()
+}
+
+async fn second_dryer(rig: &Rig) {
+    owner_sql!(
+        &rig.db.pool,
+        sqlx::query("insert into places(id,code,kind,name) values ($1,'PWR','dryer','Metered')")
+            .bind(id::<Uuid>(42)),
+        execute
+    )
+    .unwrap();
+    let edit = BindingEdit {
+        resource: Resource::Place(id(42)),
+        capability: Capability::Power,
+        expected: None,
+        selection: Some(rig.target(Capability::Power)),
     };
-    assert!(cause.is_panic());
-    *owner
+    rig.owner
+        .edit(&rig.devices, &rig.grant, &rig.caller.issue(true), edit)
+        .await
+        .unwrap();
+    let url = rig.server.url.replace("/DRY", "/PWR");
+    expect(workshop_client("admin").put(&url).json(&config()), 204).await;
+    rig.backdate_setup().await;
+}
+
+#[tokio::test]
+async fn a_failed_pair_does_not_blind_a_separate_timer_on_the_same_source() {
+    let rig = Rig::new(false).await;
+    let sensor = rig.bind(Capability::Temperature).await;
+    second_dryer(&rig).await;
+    let session = rig.manual_plan(-60).await;
+    let journal = Arc::new(Journal::default());
+    *journal.conflict.lock().unwrap() = true;
+    rig.report(-80, 80., 12.);
+    let mut monitor = coordinated(&rig, rig.refresh(), journal.clone());
+    let running = monitor.running().unwrap();
+    let mut reports = running.reports();
+    let gap = DryerError::Writer(DryerWriteError::Conflict);
+    assert_eq!(next(&mut reports).await.dryers, Some(DryerStatus::Gap(gap)));
+    rig.wait(0, true).await;
+    rig.only_plan(session, "active", None).await;
+    rig.report(-40, 0., 13.);
+    running.changed();
+    assert_eq!(next(&mut reports).await.dryers, Some(DryerStatus::Gap(gap)));
+    assert_eq!(monitor.retire().await, Err(DrainError::Gap));
+    let plan = rig.only_plan(session, "active", Some(20.)).await;
+    rig.finish_plan(&plan, rig.at(-20)).await;
+    rig.only_plan(session, "recorded", Some(20.)).await;
+    let witnesses = rig.witnesses().await;
+    assert_eq!(witnesses.len(), 1);
+    assert_eq!(witnesses[0].0, Uuid::from(sensor.revision));
+    assert_eq!(witnesses[0].2, rig.at(-40).timestamp());
+    let attempts = journal.attempts.lock().unwrap().clone();
+    assert_eq!(attempts.len(), 1);
+    assert_eq!(
+        monitor
+            .unresolved()
+            .unwrap()
+            .unresolved_dryers()
+            .collect::<Vec<_>>(),
+        attempts
+    );
+    let evidence = monitor.retire_after_review().await.unwrap();
+    assert_eq!(evidence.source, release::registration());
+    assert_eq!(evidence.cause, gap);
+    assert_eq!(evidence.pairs, attempts);
+    assert!(evidence.temperatures.is_empty() && evidence.history.is_empty());
+    assert_eq!(monitor.retire().await, Err(DrainError::Gap));
+    let mut replacement = rig.monitor();
+    replacement.retire().await.unwrap();
+    rig.peer.assert_no_commands();
 }
 
 #[tokio::test]
@@ -105,29 +178,41 @@ async fn an_interrupted_pair_restarts_with_its_exact_id_before_the_backlog() {
     *journal.interrupt.lock().unwrap() = true;
     let barrier = journal.pause.arm();
     rig.report(-80, 80., 12.);
-    let monitor = rig.instrumented(journal.clone()).start();
-    let mut reports = monitor.reports();
+    let mut monitor = coordinated(&rig, rig.refresh(), journal.clone());
+    let running = monitor.running().unwrap();
+    let mut reports = running.reports();
     timeout(Duration::from_secs(10), barrier.ready.notified())
         .await
         .unwrap();
     reports.borrow_and_update();
     rig.report(-70, 60., 13.);
-    monitor.changed();
+    running.changed();
     timeout(Duration::from_secs(10), reports.changed())
         .await
         .unwrap()
         .unwrap();
+    {
+        let stop = monitor.retire();
+        tokio::pin!(stop);
+        assert!(futures_util::poll!(stop.as_mut()).is_pending());
+    }
+    assert!(!monitor.retry());
     barrier.resume.notify_one();
-    let refresh = interrupted(monitor).await;
+    assert_eq!(monitor.retire().await, Err(DrainError::Unsettled));
+    assert_eq!(
+        monitor.retire_after_review().await.err(),
+        Some(DrainError::Unsettled)
+    );
+    let refresh = monitor.unresolved().unwrap();
     assert_eq!(refresh.dryer_status(), REFUSED);
     let pending = refresh.unresolved_dryers().collect::<Vec<_>>();
     assert_eq!(pending.len(), 2);
     assert_eq!(pending[0].observed_at(), rig.at(-80));
     assert_eq!(pending[1].observed_at(), rig.at(-70));
-    let monitor = refresh.start();
-    accepted(&mut monitor.reports()).await;
-    let owner = monitor.shutdown().await.unwrap();
-    assert_eq!(owner.unresolved_dryers().count(), 0);
+    assert!(monitor.retry());
+    accepted(&mut monitor.running().unwrap().reports()).await;
+    monitor.retire().await.unwrap();
+    assert!(monitor.unresolved().is_none());
     assert_eq!(
         *journal.attempts.lock().unwrap(),
         [pending[0], pending[0], pending[1]]
@@ -153,8 +238,14 @@ async fn an_interrupted_graph_writer_drains_the_pair_and_never_resubmits_its_rec
     let graph = history.pause.arm();
     let pair = journal.pause.arm();
     rig.report(-80, 80., 12.);
-    let monitor = combined(&rig, history.clone(), journal.clone()).start();
-    let mut reports = monitor.reports();
+    let mut refresh = rig.refresh();
+    refresh
+        .capture(rig.target(Capability::Power).endpoint, |access| {
+            Graph(access, history.clone())
+        })
+        .unwrap();
+    let mut monitor = coordinated(&rig, refresh, journal.clone());
+    let mut reports = monitor.running().unwrap().reports();
     timeout(Duration::from_secs(10), async {
         graph.ready.notified().await;
         pair.ready.notified().await;
@@ -165,19 +256,20 @@ async fn an_interrupted_graph_writer_drains_the_pair_and_never_resubmits_its_rec
     .await
     .unwrap();
     pair.resume.notify_one();
-    let refresh = interrupted(monitor).await;
+    assert_eq!(monitor.retire().await, Err(DrainError::Unsettled));
+    let refresh = monitor.unresolved().unwrap();
     assert_eq!(refresh.dryer_status(), Some(DryerStatus::Idle));
     assert_eq!(refresh.unresolved_dryers().count(), 0);
     let pending = refresh.unresolved().collect::<Vec<_>>();
     assert_eq!(pending.len(), 1);
-    let monitor = refresh.start();
-    let report = settled(&mut monitor.reports()).await;
+    assert!(monitor.retry());
+    let report = settled(&mut monitor.running().unwrap().reports()).await;
     assert_eq!(
         report.writes[&rig.target(Capability::Power).endpoint],
         Ok(WriteOutcome::Committed)
     );
-    let owner = monitor.shutdown().await.unwrap();
-    assert_eq!(owner.unresolved().count(), 0);
+    monitor.retire().await.unwrap();
+    assert!(monitor.unresolved().is_none());
     assert_eq!(journal.attempts.lock().unwrap().len(), 1);
     let graph = history.inputs.lock().unwrap();
     assert_eq!(graph.len(), 1);

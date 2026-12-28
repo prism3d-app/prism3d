@@ -100,8 +100,14 @@ pub async fn mount(
     ports: BundlePorts,
 ) -> Result<(Router, crate::Changes), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
-    let mut state =
-        start_workers(settings, pool.into(), catalog, Some(ports.identity.clone())).await?;
+    let mut state = start_workers(
+        settings,
+        pool.into(),
+        catalog,
+        Some(ports.identity.clone()),
+        &ports.sources,
+    )
+    .await?;
     state.subscribe(ports.machines, ports.material_wakes);
     tokio::spawn(automatic::watch(state.pool.clone(), ports.sources.clone()));
     let changes = state.changes.clone();
@@ -157,15 +163,11 @@ pub async fn start(settings: &Settings) -> Result<(TcpListener, Router), StartEr
         }
         Mode::Bundled => {}
     }
-    let (listener, state) = prepare(settings).await?;
+    let sources = Sources::disconnected();
+    let (listener, state) = prepare(settings, &sources).await?;
     Ok((
         listener,
-        app(
-            state,
-            &settings.web_root,
-            Admission::Fixture,
-            Sources::disconnected(),
-        ),
+        app(state, &settings.web_root, Admission::Fixture, sources),
     ))
 }
 
@@ -177,7 +179,7 @@ pub async fn start_fixture_with_machines(
     sources: Sources,
     material_wakes: watch::Receiver<()>,
 ) -> Result<(TcpListener, Router), StartError> {
-    let (listener, mut state) = prepare(settings).await?;
+    let (listener, mut state) = prepare(settings, &sources).await?;
     state.subscribe(machines, material_wakes);
     tokio::spawn(automatic::watch(state.pool.clone(), sources.clone()));
     Ok((
@@ -240,8 +242,9 @@ async fn start_local(
     {
         return Err(StartError::NotLocalHost);
     }
-    let (listener, state) = prepare(settings).await?;
-    let (sources, sensors, bindings) = sensor_ports(&host_pool, &state.pool);
+    let sources = legacy_sources(&host_pool);
+    let (listener, state) = prepare(settings, &sources).await?;
+    let (sensors, bindings) = sensor_bindings(&state.pool);
     let monitor = HomeAssistantMonitor::start_with_filament(&host_pool, sensors, bindings)
         .await
         .map_err(crate::start_error::unread(
@@ -260,39 +263,40 @@ async fn start_local(
     ))
 }
 
-pub(super) fn sensor_ports(
-    host: &HostPool,
-    inventory: &Pool,
-) -> (Sources, Arc<Sensors>, SourceBindingsGrant) {
+pub(super) fn legacy_sources(host: &HostPool) -> Sources {
     let (grant, access) = bind_source_configuration();
-    let sources = Sources::from_release(
+    Sources::from_release(
         Arc::new(HostSourceConfiguration::new(host.clone(), access)),
         grant,
-    );
-    let (bindings, access) = bind_source_bindings();
-    (
-        sources,
-        Arc::new(Sensors::new(inventory.clone(), access)),
-        bindings,
     )
 }
 
-pub(super) async fn prepare(settings: &Settings) -> Result<(TcpListener, AppState), StartError> {
+pub(super) fn sensor_bindings(inventory: &Pool) -> (Arc<Sensors>, SourceBindingsGrant) {
+    let (bindings, access) = bind_source_bindings();
+    (Arc::new(Sensors::new(inventory.clone(), access)), bindings)
+}
+
+pub(super) async fn prepare(
+    settings: &Settings,
+    sources: &Sources,
+) -> Result<(TcpListener, AppState), StartError> {
     let catalog = catalog::load(&settings.catalog)?;
     let pool = settings.database.open().await?;
     let listener = TcpListener::bind(settings.bind)
         .await
         .map_err(StartError::Bind)?;
-    let state = start_workers(settings, pool, catalog, None).await?;
+    let state = start_workers(settings, pool, catalog, None, sources).await?;
     Ok((listener, state))
 }
 
-async fn start_workers(
+pub(super) async fn start_workers(
     settings: &Settings,
     pool: Pool,
     catalog: filament::catalog::Catalog,
     identity: Option<Arc<LocalIdentity>>,
+    sources: &Sources,
 ) -> Result<AppState, StartError> {
+    sources.check_inventory(&pool).await?;
     let refreshed = details::refresh(&pool, &catalog).await?;
     tracing::info!(refreshed, "spool details refreshed from the catalog");
     let tailscale = tailscale::api::Api::new(&settings.tailscale_api);

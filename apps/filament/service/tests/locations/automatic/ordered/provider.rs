@@ -39,6 +39,7 @@ struct Frame {
     point: Point,
     counter: Option<DateTime<Utc>>,
     failed: bool,
+    interrupt: bool,
 }
 
 impl From<Point> for Frame {
@@ -47,6 +48,7 @@ impl From<Point> for Frame {
             point,
             counter: Some(point.at),
             failed: false,
+            interrupt: false,
         }
     }
 }
@@ -90,9 +92,13 @@ impl Drop for Peer {
 
 impl Peer {
     pub fn direct(point: Point) -> Self {
+        Self::direct_source(point, 1)
+    }
+
+    pub fn direct_source(point: Point, source: u128) -> Self {
         let feed = Feed::new(point);
         Self {
-            provider: Arc::new(Direct(feed.clone())),
+            provider: Arc::new(Direct(feed.clone(), source)),
             feed,
             core: None,
         }
@@ -146,6 +152,10 @@ impl Peer {
 
     pub fn report(&self, point: Point) {
         *self.feed.frame.lock().unwrap() = point.into();
+    }
+
+    pub fn interrupt_monitor(&self) {
+        self.feed.frame.lock().unwrap().interrupt = true;
     }
 
     pub fn counter(&self, at: Option<DateTime<Utc>>) {
@@ -236,7 +246,7 @@ fn states(frame: Frame) -> Value {
     })).collect())
 }
 
-struct Direct(Feed);
+struct Direct(Feed, u128);
 
 impl PowerProvider for Direct {
     fn cadence(&self) -> Duration {
@@ -246,6 +256,7 @@ impl PowerProvider for Direct {
     fn poll_power(&self) -> Operation<'_, Option<Batch>> {
         Box::pin(async move {
             let frame = self.0.snapshot().await;
+            assert!(!frame.interrupt, "fixture interrupted the poll loop");
             Ok(Some(Batch {
                 status: if frame.failed {
                     Err(DeviceError::Unavailable)
@@ -255,7 +266,7 @@ impl PowerProvider for Direct {
                 captured_at: frame.now(),
                 prior_outages: Vec::new(),
                 outages_lost: false,
-                samples: catalog()
+                samples: catalog(self.1)
                     .targets()
                     .filter_map(|target| frame.sample(target))
                     .collect(),
@@ -264,7 +275,7 @@ impl PowerProvider for Direct {
     }
 }
 
-fn catalog() -> Catalog {
+fn catalog(source: u128) -> Catalog {
     let channels = [
         Capability::Power,
         Capability::Energy,
@@ -280,7 +291,7 @@ fn catalog() -> Catalog {
     });
     Catalog::new(
         SourceVersion {
-            source: id(1),
+            source: id(source),
             revision: id(2),
         },
         id(3),
@@ -291,7 +302,7 @@ fn catalog() -> Catalog {
 
 impl Provider for Direct {
     fn discover(&self) -> Operation<'_, Option<Catalog>> {
-        Box::pin(async { Ok(Some(catalog())) })
+        Box::pin(async { Ok(Some(catalog(self.1))) })
     }
 
     fn hold(&self, endpoint: Endpoint) -> Operation<'_, Box<dyn SourceHold>> {
@@ -301,10 +312,12 @@ impl Provider for Direct {
                 endpoint,
                 revision: id(2),
             };
-            Ok(
-                Box::new(Held(catalog(), frame, target, self.0.commands.clone()))
-                    as Box<dyn SourceHold>,
-            )
+            Ok(Box::new(Held(
+                catalog(self.1),
+                frame,
+                target,
+                self.0.commands.clone(),
+            )) as Box<dyn SourceHold>)
         })
     }
 }
