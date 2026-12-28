@@ -145,6 +145,23 @@ test("losing touch with Library does not say that they have finished", async () 
   expect(editing.readOnly).toEqual({ holder: jordan });
 });
 
+test("it does not say what is newest before Library does", async () => {
+  library.jordanEdits();
+  const { editing } = await edit();
+  library.holder = undefined;
+  library.hasNoFiles = true;
+  look();
+  await waitFor(() => expect(library.calls.at(-1)).toBe("GET /api/projects/library/p1/files"));
+  await Bun.sleep(0);
+  expect(editing.readOnly).toEqual({ holder: jordan });
+  library.hasNoFiles = false;
+  look();
+  await waitFor(() => expect(editing.readOnly?.finished).toEqual({ newer: undefined }));
+  library.isDown = true;
+  await editing.start();
+  expect(editing.readOnly).toBeUndefined();
+});
+
 test("another tab of the same person is another session, and says so", async () => {
   const first = await edit();
   const second = await edit();

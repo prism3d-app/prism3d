@@ -1,5 +1,5 @@
 import type { BrowserRuntime } from "@prism3d/shared/runtime";
-import { leaveLock, readLock, readName, readNewer, takeLock } from "./library-lock";
+import { leaveLock, type Newer, readLock, readName, readNewer, takeLock } from "./library-lock";
 import { LockSession } from "./lock-session";
 import { profileOf, type SavedDesign } from "./saved-design";
 
@@ -20,7 +20,7 @@ export interface Holder {
 export interface ReadOnly {
   readonly holder: Holder;
   /** They have finished, and this is the newest revision when it is another one. */
-  readonly finished?: { readonly newer: SavedDesign | undefined };
+  readonly finished?: Newer;
 }
 
 /**
@@ -69,9 +69,12 @@ export class Editing {
     if (!this.#readOnly && Date.now() - this.#renewed > RENEW) void this.#take();
   }
 
-  /** Once the other has finished. It stays as it is when someone was faster. */
-  start() {
-    return this.#take();
+  /** Once the other has finished. It stays read-only when someone was faster. */
+  async start() {
+    const before = this.#readOnly;
+    await this.#take();
+    // Library did not answer, as when a design is opened without it.
+    if (before?.finished && this.#readOnly === before) this.#show(undefined);
   }
 
   end() {
@@ -139,7 +142,8 @@ export class Editing {
 
   async #finish(saved: SavedDesign, shown: ReadOnly) {
     if (shown.finished) return;
-    const newer = await readNewer(this.runtime, saved);
-    if (this.#readOnly === shown) this.#show({ holder: shown.holder, finished: { newer } });
+    const finished = await readNewer(this.runtime, saved);
+    // Without an answer it looks again.
+    if (finished && this.#readOnly === shown) this.#show({ holder: shown.holder, finished });
   }
 }

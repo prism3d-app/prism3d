@@ -65,6 +65,11 @@ export function readName(runtime: BrowserRuntime, profile: string) {
   );
 }
 
+/** What was saved since. */
+export interface Newer {
+  readonly newer: SavedDesign | undefined;
+}
+
 interface History {
   readonly files: readonly { readonly id: string; readonly revisions: readonly Revision[] }[];
 }
@@ -73,16 +78,16 @@ interface Revision {
   readonly file_name: string;
 }
 
-/** The newest revision of the file, when that is not this one. */
+/** The newest revision of the file when that is another one, or undefined when Library does not say. */
 export function readNewer(runtime: BrowserRuntime, saved: SavedDesign) {
   const path = `library/${encodeURIComponent(saved.projectId)}/files`;
-  return ask(runtime, ["projects", path], async (response): Promise<SavedDesign | undefined> => {
+  return ask(runtime, ["projects", path], async (response): Promise<Newer | undefined> => {
     if (!response.ok) return undefined;
     const { files }: History = await response.json();
     const revisions = files.find(({ id }) => id === saved.fileId)?.revisions ?? [];
     const newest = revisions.at(-1);
-    if (!newest || newest.id === saved.revisionId) return undefined;
+    if (!newest || newest.id === saved.revisionId) return { newer: undefined };
     const { branchedFrom: _, ...same } = saved;
-    return { ...same, revisionId: newest.id, revision: revisions.length, fileName: newest.file_name };
+    return { newer: { ...same, revisionId: newest.id, revision: revisions.length, fileName: newest.file_name } };
   });
 }

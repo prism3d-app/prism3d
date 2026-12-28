@@ -15,6 +15,8 @@ export class FakeLibrary {
   holder: { session: string; by: string } | undefined;
   revisions = ["r1", "r2", "r3"];
   isDown = false;
+  /** It cannot say what the project has in it. */
+  hasNoFiles = false;
   readonly names: Record<string, string> = { jordan: "Jordan Lee", sam: "Sam" };
   readonly calls: string[] = [];
 
@@ -32,10 +34,17 @@ export class FakeLibrary {
   #answer(url: string, method: string, me: string) {
     const name = /people\/(.+)\/name$/.exec(url)?.[1];
     if (name) return this.names[name] ? Response.json({ name: this.names[name] }) : new Response(null, { status: 404 });
-    if (url.endsWith("/files")) {
-      const revisions = this.revisions.map((id) => ({ id, file_name: "Sensor case.cad" }));
-      return Response.json({ files: [{ id: "f1", revisions }] });
-    }
+    if (url.endsWith("/files")) return this.#files();
+    return this.#lock(url, method, me);
+  }
+
+  #files() {
+    if (this.hasNoFiles) return new Response(null, { status: 503 });
+    const revisions = this.revisions.map((id) => ({ id, file_name: "Sensor case.cad" }));
+    return Response.json({ files: [{ id: "f1", revisions }] });
+  }
+
+  #lock(url: string, method: string, me: string) {
     if (url.endsWith("/lock")) return Response.json({ holder: this.holder ? { held_by: this.holder.by } : null });
     const session = url.split("/").at(-1) ?? "";
     if (method === "DELETE") {
