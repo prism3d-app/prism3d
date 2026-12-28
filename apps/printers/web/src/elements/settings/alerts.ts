@@ -87,6 +87,10 @@ export class AlertEditor implements ReactiveController {
     }
     this.visible = !!settings?.visible;
     if (!session || !this.available) return;
+    this.observeRecipients();
+  }
+
+  private observeRecipients() {
     const policy = this.policy.value;
     if (policy?.status === "ready" && !this.list.value) this.list.use(this.runtime, recipients);
     for (const value of [policy, this.list.value]) {
@@ -159,15 +163,18 @@ export class AlertEditor implements ReactiveController {
     this.host.requestUpdate();
   }
 
+  private feedback() {
+    if (this.state === "saved") return html`<p role="status" data-state="saved">Printer alerts saved.</p>`;
+    if (this.state === "saving") return html`<p role="status">Saving alerts…</p>`;
+    if (this.state === "invalid") return banner(errors.invalid, this.state);
+    return nothing;
+  }
+
   private actions(draft: JobAlerts, busy: boolean, dirty: boolean) {
     if (this.panel !== "overview") return nothing;
-    const state = this.state;
-    return html`
-      ${state === "saved" ? html`<p role="status" data-state="saved">Printer alerts saved.</p>` : nothing}
-      ${state === "saving" ? html`<p role="status">Saving alerts…</p>` : nothing}
-      ${state === "invalid" ? banner(errors.invalid, state) : nothing}
+    return html`${this.feedback()}
       <div class="printers-settings-alert-actions">
-        <button type="button" data-action="primary" ?disabled=${busy || !dirty || state === "invalid"}
+        <button type="button" data-action="primary" ?disabled=${busy || !dirty || this.state === "invalid"}
           @click=${() => this.save(draft)}>Save alerts</button>
         <button type="button" data-action="secondary" ?disabled=${this.state === "saving"}
           @click=${this.reload}>${dirty ? "Discard and reload" : "Reload"}</button>
@@ -179,28 +186,30 @@ export class AlertEditor implements ReactiveController {
     if (!this.available) return nothing;
     const policy = this.policy.value;
     const list = this.list.value;
-    const state = this.state;
     if (policy?.status === "failed" || list?.status === "failed") {
       return this.recovery("Could not read alerts or destinations. Try again before editing.", "read_failed");
     }
     if (policy?.status !== "ready" || !policy.data || list?.status !== "ready") {
       return this.card(html`${heading("Printer alerts", this.id)}<p role="status">Loading printer alerts…</p>`);
     }
-    if (state === "conflict" || state === "unconfirmed") return this.recovery(errors[state], state);
-    const draft = this.draft ?? policy.data;
-    if (draft.revision !== policy.data.revision && state !== "saving")
-      return this.recovery(errors.conflict, "conflict");
-    const busy = !!policy.refreshing || !!list.refreshing || state === "saving";
-    return this.cards(policy.data, draft, list.data, busy);
+    return this.cards(policy.data, list.data, Boolean(policy.refreshing || list.refreshing));
   }
 
-  private cards(saved: JobAlerts, draft: JobAlerts, list: readonly Recipient[], busy: boolean) {
+  private cards(saved: JobAlerts, list: readonly Recipient[], refreshing: boolean) {
+    const state = this.state;
+    if (state === "conflict" || state === "unconfirmed") return this.recovery(errors[state], state);
+    const draft = this.draft ?? saved;
+    if (draft.revision !== saved.revision && state !== "saving") return this.recovery(errors.conflict, "conflict");
+    const busy = refreshing || state === "saving";
     const blocked = busy || unavailable(draft, list).length > 0;
     const editor = { draft, busy, id: this.id, panel: this.panel, edit: this.edit, open: this.open };
-    const manage = this.runtime.installed.find(({ id }) => id === "settings")?.help?.settingsHelp?.["notifications"];
-    const link = manage ? settingsHref(this.host.settings?.ingressPath ?? "", "/settings#notifications") : undefined;
     const main = this.card(html`${alertPanel(editor)}${this.actions(draft, blocked, changed(saved, draft))}`);
-    return html`${main}${companion(editor, list, link)}`;
+    return html`${main}${companion(editor, list, this.manageLink())}`;
+  }
+
+  private manageLink() {
+    const manage = this.runtime.installed.find(({ id }) => id === "settings")?.help?.settingsHelp?.["notifications"];
+    return manage ? settingsHref(this.host.settings?.ingressPath ?? "", "/settings#notifications") : undefined;
   }
 
   private recovery(message: string, code: string) {

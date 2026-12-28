@@ -141,14 +141,10 @@ function availability(row: Recipient) {
   return row.enabled ? "Enabled" : "Disabled";
 }
 
-function choice(editor: Editor, row: Recipient, list: readonly Recipient[]) {
+function choice(editor: Editor, row: Recipient, name: string) {
   const { draft, edit, busy, id } = editor;
-  const selected = draft.destinations.some((item) => exact(row, item));
-  const blocked = draft.destinations.some((item) => item.id === row.id && !exact(item, row));
-  const full = draft.destinations.length >= MAX_RECIPIENTS;
+  const { selected, blocked } = choiceState(draft, row);
   const hint = `${id}-${row.id}`;
-  const duplicate = list.some((item) => item.id !== row.id && item.name === row.name);
-  const name = duplicate ? `${row.name} (${row.id})` : row.name;
   function toggle() {
     const destinations = selected
       ? draft.destinations.filter((item) => !exact(item, row))
@@ -157,16 +153,28 @@ function choice(editor: Editor, row: Recipient, list: readonly Recipient[]) {
   }
   return html`<label class="checkbox printers-settings-alert-row">
     <input type="checkbox" aria-label=${name} aria-describedby=${hint}
-      ?disabled=${busy || !selectable(row) || blocked || (full && !selected)}
-      .checked=${selected && selectable(row)} @change=${toggle}>
+      ?disabled=${busy || blocked} .checked=${selected} @change=${toggle}>
     <span>${name}<span class="printers-settings-note" id=${hint}>
       ${row.provider === "ntfy" ? "ntfy" : "Home Assistant"} · ${availability(row)}
     </span></span>
   </label>`;
 }
 
-function remove(editor: Editor, item: Selection, list: readonly Recipient[]) {
-  const name = list.find((row) => row.id === item.id)?.name ?? item.id;
+function choiceState(draft: JobAlerts, row: Recipient) {
+  const previous = draft.destinations.find((item) => item.id === row.id);
+  const selected = !!previous && exact(previous, row) && selectable(row);
+  const full = draft.destinations.length >= MAX_RECIPIENTS;
+  return { selected, blocked: !selected && (!!previous || full || !selectable(row)) };
+}
+
+// Host allows duplicate labels. Disambiguate both the choices and stale selections.
+function names(list: readonly Recipient[]) {
+  const counts = new Map<string, number>();
+  for (const { name } of list) counts.set(name, (counts.get(name) ?? 0) + 1);
+  return new Map(list.map(({ name, id }) => [id, counts.get(name) === 1 ? name : `${name} (${id})`]));
+}
+
+function remove(editor: Editor, item: Selection, name: string) {
   return html`<button type="button" data-action="secondary" ?disabled=${editor.busy}
     @click=${() =>
       editor.edit({
@@ -184,16 +192,17 @@ export function companion(editor: Editor, list: readonly Recipient[], manage: st
     </section>`;
   }
   const stale = unavailable(draft, list);
+  const labels = names(list);
   return html`<section class="settings-page-card" aria-labelledby=${`${id}-destinations`}>
     ${settingsHeading("Destinations", undefined, `${id}-destinations`)}
     <p class="quiet">${draft.destinations.length} of ${MAX_RECIPIENTS} selected.
       ${list.some(selectable) ? "Select a destination to receive alerts." : "No enabled destinations are available."}</p>
     ${stale.length ? banner("Some selections changed or are no longer available. Deselect them before saving. Choose any replacements yourself.", "unavailable_recipient") : nothing}
-    ${stale.map((item) => remove(editor, item, list))}
+    ${stale.map((item) => remove(editor, item, labels.get(item.id) ?? item.id))}
     ${repeat(
       list,
       (row) => row.id,
-      (row) => choice(editor, row, list),
+      (row) => choice(editor, row, labels.get(row.id) ?? row.name),
     )}
     ${manage ? html`<div><a class="link-chip" href=${manage}>Manage destinations</a></div>` : nothing}
   </section>`;

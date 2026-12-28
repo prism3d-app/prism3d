@@ -222,6 +222,28 @@ test("the sixteenth exact selection blocks only further opt-ins", async () => {
   expect(view.sent(save)).toEqual([]);
 });
 
+test("duplicate labels cannot transfer a selection to another destination", async () => {
+  const view = mount({
+    [read]: () => Response.json(selected),
+    [list]: () =>
+      overview([
+        { ...bench, id: revision },
+        { ...bench, enabled: false },
+      ]),
+  });
+  const replacement = await view.screen.findByRole<HTMLInputElement>("checkbox", {
+    name: `${bench.name} (${revision})`,
+  });
+  expect(replacement.checked).toBe(false);
+  fireEvent.click(view.screen.getByRole("button", { name: `Deselect ${bench.name} (${bench.id})` }));
+  await view.element.updateComplete;
+  expect(replacement.checked).toBe(false);
+  fireEvent.click(replacement);
+  await view.element.updateComplete;
+  fireEvent.click(view.screen.getByRole("button", { name: "Save alerts" }));
+  await waitFor(() => expect(view.sent(save)).toEqual([{ ...selected, destinations: [{ ...target, id: revision }] }]));
+});
+
 test("only valid UTF-8 templates enable saving, and disabling one event leaves the others alone", async () => {
   const view = mount({ [read]: () => Response.json({ ...selected, failed: "Failed", finished: "Done" }) });
   const { screen } = view;
@@ -265,7 +287,7 @@ test.each([
   async (endpoint, fail) => {
     const view = mount({ [endpoint]: fail });
     expect((await view.screen.findByRole("alert")).dataset["error"]).toBe("read_failed");
-    expect(view.element.textContent).not.toContain("private");
+    expect(view.element.textContent).not.toContain("private"); // allow-text-assert: untrusted response data is absent
     expect(view.screen.queryByRole("button", { name: "Save alerts" })).toBeNull();
     view.route(read, () => Response.json(selected));
     view.route(list, () => overview([bench]));
@@ -315,7 +337,7 @@ test.each([
   await view.element.updateComplete;
   fireEvent.click(view.screen.getByRole("button", { name: "Save alerts" }));
   expect((await view.screen.findByRole("alert")).dataset["error"]).toBe(error);
-  expect(view.element.textContent).not.toContain("private");
+  expect(view.element.textContent).not.toContain("private"); // allow-text-assert: private refusal details are absent
   view.route(read, () => Response.json({ ...empty, revision: next, failed: "Failed" }));
   fireEvent.click(view.screen.getByRole("button", { name: code === 422 ? "Discard and reload" : "Reload alerts" }));
   const box = await view.screen.findByRole<HTMLInputElement>("checkbox", { name: bench.name });
