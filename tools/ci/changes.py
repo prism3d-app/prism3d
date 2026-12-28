@@ -42,7 +42,9 @@ DOCUMENTATION = (
 GENERATED_DOCUMENTS = ("docs/design/tokens.md",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
-WEB = APPS | {"host", "shared"}
+# The Slicer readers have no page to open or render until #1353.
+SLICER_WEB = "apps/slicer/web/"
+WEB = APPS | {"host", "shared", "slicer"}
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 
 # Exercise all checks when the selector or the commands it dispatches change.
@@ -179,6 +181,8 @@ def app_change(path: str, owner: str) -> Selection | None:
 
 def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
     """Select the narrowest checks that can verify a changed boundary."""
+    if path.startswith(SLICER_WEB):
+        return Selection(web=frozenset({"slicer"}))
     if path.startswith("apps/slicer/engine/"):
         return Selection(service=frozenset({"shared"}))
     published = frozenset(publication_owners(path, consumers))
@@ -385,7 +389,7 @@ def path_selection(path: str, consumers: Mapping[str, set[str]]) -> Selection:
 
 def visual_change(path: str) -> bool:
     """A full-plan fallback or a contract consumer isn't evidence of a web edit."""
-    if matches(path, (COMPONENT_SPEC, *WEB_TESTS, *DOCUMENTATION)):
+    if path.startswith(SLICER_WEB) or matches(path, (COMPONENT_SPEC, *WEB_TESTS, *DOCUMENTATION)):
         return False
     # fnmatch's * spans slashes; don't mistake a service's nested web/ directory for an app.
     match path.split("/", 3):

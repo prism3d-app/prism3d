@@ -3,6 +3,8 @@ import { ArchiveError } from "../archive";
 import { FACE_VALUE_LENGTH } from "./attributes";
 import { LimitError } from "./limit";
 
+export type { QualifiedTag } from "sax";
+
 interface Reader {
   readonly faceTags?: boolean;
   open(tag: QualifiedTag, depth: number): void;

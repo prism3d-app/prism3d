@@ -76,6 +76,9 @@ class ImpactTest(unittest.TestCase):
     def test_no_product_bundles_cad_yet(self) -> None:
         self.assert_impact(set(), "apps/cad/web/src/design/apply.ts")
 
+    def test_no_product_bundles_the_slicer_readers_yet(self) -> None:
+        self.assert_impact(set(), "apps/slicer/web/src/import/plates.ts")
+
     def test_bundled_help_and_its_images_follow_the_owning_app(self) -> None:
         self.assert_impact(
             {"workshop", "filament"},

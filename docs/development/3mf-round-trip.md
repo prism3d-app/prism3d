@@ -17,8 +17,11 @@ with G-code and no build items has no editable geometry.
   and images, as they're checked. Keep the original spelling of each path
   and up to 16 MiB total of XML, JSON, text and config sidecars.
 - Refuse external relationships anywhere in the package, path traversal,
-  ambiguous names, symlinks, encryption, and DTDs in package tables. This
-  subset accepts literal internal paths, not percent escapes or fragments.
+  ambiguous names, symlinks, encryption, and DTDs in package tables.
+  ZIP names can contain spaces, literal percent signs and `#`. Decode URI
+  escapes in references once, never in the ZIP name. Refuse encoded separators,
+  double encoding, ZIP names containing `%` followed by two hex digits, and
+  unescaped query or fragment delimiters in references.
   Return `unsafe`, `damaged` or `too-large` and the affected path when known.
 - Follow the root model relationship and the Production extension's `path`
   references, never the order of the files. Each build item retains its
@@ -58,6 +61,43 @@ embedded toolpaths. It checks the returned placements and the retained
 sidecars. A separate test reads a million painted faces and places forty
 copies of the shared mesh. Neither test imposes a time threshold or proves
 GPU performance. These readers do not yet ship a Slicer screen.
+
+## Reading plates
+
+The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
+application string, the original transforms, and the file's own bed outline.
+It reads Bambu Studio and OrcaSlicer project JSON and PrusaSlicer INI into
+inert source settings. A profile is not active merely because it was in a file.
+Malformed settings and unsupported values give notices. The reader neither
+runs scripts nor opens paths named in settings.
+
+- A plain model or an ordinary one-bed project opens as a single plate.
+  Opening never changes the stored coordinates. G-code alongside a build
+  does not make the editable geometry disappear.
+- Bambu Studio and OrcaSlicer use `Metadata/model_settings.config`. Match
+  each `object_id` **and** zero-based `instance_id` to the build in file
+  order. Keep the plate name, number and settings. Keep unlisted objects
+  together on a further plate with an unresolved position. Invalid or
+  duplicate assignments mean the table cannot be trusted; retain all items
+  together and report the table.
+- For rectangular beds, check the [shared grid](https://chestnutlabs.github.io/gcode-preview/documents/Studio_look_and_build_plate.html)
+  against the actual bounds. Test the nearest whole number of columns to the
+  square root of the plate count and the next whole number up, using 120%
+  of bed width between columns and 120% of height down the rows. Prefer
+  the grid that fits more whole plates. On a tie keep only agreed offsets.
+  A [row spacing mismatch](https://github.com/OrcaSlicer/OrcaSlicer/issues/3852)
+  must not reassign a part or shift one part relative to another. Missing
+  dimensions or a nonrectangular bed cannot establish a later plate's origin.
+- [PrusaSlicer 2.9](https://help.prusa3d.com/article/multiple-build-plates-on-prusaslicer_823894)
+  derives beds from placements. The reader has no verified spacing rule
+  for that version, so it never applies the Bambu grid to it. With no plate
+  list, keep the exact positions together. If the bounds extend outside
+  the saved bed, flag those items and report the unresolved layout once.
+  These are bounding-box checks, not a test of physical printability.
+
+Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
+for generated projects. These tests check reading, not the behavior of a
+desktop slicer or a printer.
 
 ## Check Library storage
 
