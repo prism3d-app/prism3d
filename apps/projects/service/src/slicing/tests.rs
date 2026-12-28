@@ -82,10 +82,20 @@ async fn with_projects(
     engines: Engines,
     postgres: Option<&test_support::Postgres>,
 ) -> Fixture {
+    prepared(selection, engines, postgres, |_| ()).await
+}
+
+async fn prepared(
+    selection: Selection,
+    engines: Engines,
+    postgres: Option<&test_support::Postgres>,
+    prepare: impl FnOnce(&Path),
+) -> Fixture {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
     std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::create_dir(root.join("library")).unwrap();
+    prepare(&root);
     let (config, lock, mut setup) = configured(&root, Catalog::Sqlite, None, |_| None)
         .await
         .unwrap();
@@ -453,6 +463,16 @@ fn omitted_and_unavailable_are_different_from_an_empty_registry() {
     );
     assert!(matches!(
         select("enabled", Some("")),
+        Selection::Unavailable("database_configuration")
+    ));
+    let unreadable = std::os::unix::ffi::OsStrExt::from_bytes(b"postgres://db/\xff");
+    assert!(matches!(
+        Selection::select(
+            root,
+            Some("enabled".as_ref()),
+            Some(unreadable),
+            [None, None]
+        ),
         Selection::Unavailable("database_configuration")
     ));
     for url in [

@@ -219,6 +219,19 @@ async fn unusable_database_is_not_an_empty_registry_and_never_takes_library_down
     wait_for_reason(&unreachable.api, "database").await;
 }
 
+#[tokio::test]
+async fn a_linked_temporary_directory_makes_only_slicing_unavailable() {
+    let selection = Selection::Sqlite("slicer.sqlite3".into());
+    let f = prepared(selection, Engines::new(), None, |root| {
+        std::fs::create_dir(root.join("other")).unwrap();
+        std::os::unix::fs::symlink(root.join("other"), root.join("slices")).unwrap();
+    })
+    .await;
+    wait_for_reason(&f.api, "temporary_storage").await;
+    create_project(&f.api).await;
+    assert_eq!(std::fs::read_dir(f.root.join("other")).unwrap().count(), 0);
+}
+
 async fn wait_for_reason(api: &Router, reason: &str) -> Value {
     tokio::time::timeout(Duration::from_secs(10), async {
         loop {
