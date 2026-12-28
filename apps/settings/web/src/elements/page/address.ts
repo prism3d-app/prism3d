@@ -11,6 +11,7 @@ export const ownerCategories = [
 export const categories = [
   { id: "general", label: "General" },
   ...ownerCategories,
+  { id: "notifications", label: "Notifications" },
   { id: "capture", label: "Capture" },
   { id: "storage", label: "Storage" },
 ] as const;
@@ -44,7 +45,7 @@ export function readSettingsAddress(url: URL, installed: readonly InstalledApp[]
     if (card) return card;
   }
   const requested = target
-    ? target === "storage" || target === "capture"
+    ? target === "storage" || target === "capture" || target === "notifications"
       ? target
       : "general"
     : url.searchParams.get("category");

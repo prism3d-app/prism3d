@@ -98,6 +98,7 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
       ingressPath,
       standaloneFilament: query.has("standalone-filament"),
       climate: query.has("climate"),
+      notifications: query.has("notifications"),
       capture: query.has("capture"),
       invoiceAi: query.has("invoice-ai"),
     };

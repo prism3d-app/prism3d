@@ -6,6 +6,7 @@ import "../../sections/capture/section";
 import "../../sections/home-assistant/section";
 import "../../sections/network/network";
 import "../../sections/network/network.css";
+import "../../sections/notifications/section";
 import "../../sections/people/people";
 import "../../sections/people/people.css";
 import "../../sections/release-updates/section";
@@ -15,6 +16,16 @@ import "../../sections/sign-in/sign-in.css";
 
 export function capture(context: SectionContext) {
   return html`<settings-capture ?hidden=${!context.visible} .settings=${context}></settings-capture>`;
+}
+
+export function notifications(context: SectionContext, requested: boolean) {
+  if (!context.notifications) return nothing;
+  if (context.session.access.role !== "admin") {
+    return requested
+      ? html`<p role="status" data-code="notifications_denied">Only a workshop Admin can manage notification destinations.</p>`
+      : nothing;
+  }
+  return html`<settings-notifications ?hidden=${!context.visible} .settings=${context}></settings-notifications>`;
 }
 
 export function general(context: SectionContext, privateAccounts: HTMLElement | undefined) {

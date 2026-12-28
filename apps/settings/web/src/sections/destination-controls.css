@@ -1,0 +1,34 @@
+settings-page .settings-page-destination-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--space-6) var(--space-12);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  text-align: start;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+settings-page .settings-page-destination-row:not(:disabled):hover {
+  background: var(--bg);
+}
+
+settings-page .settings-page-destination-row:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+settings-page .settings-page-destination-detail {
+  grid-column: 1;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+settings-page .settings-page-destination-arrow {
+  grid-column: 2;
+  grid-row: 1 / span 2;
+}
