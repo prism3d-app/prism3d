@@ -16,7 +16,7 @@ impl Bounds {
     pub(super) fn expanded(self, r: f64) -> Self {
         Self(self.0 - V(r, r), self.1 + V(r, r))
     }
-    fn overlaps(self, b: Self) -> bool {
+    pub(super) fn overlaps(self, b: Self) -> bool {
         self.0.0 <= b.1.0 && b.0.0 <= self.1.0 && self.0.1 <= b.1.1 && b.0.1 <= self.1.1
     }
     fn union(self, b: Self) -> Self {

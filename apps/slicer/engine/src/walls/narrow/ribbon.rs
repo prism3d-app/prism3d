@@ -1,0 +1,136 @@
+//! Constant-width bands use concentric offsets. This retains mitres and
+//! joins opposite passes around the free end of a rib without a seam.
+
+use super::super::packing::Pack;
+use super::{
+    Budget, Candidate, Microns, Path, Point, Region, Role, WallError, WallSettings, polygon, trace,
+};
+use num_traits::ToPrimitive;
+
+pub(super) fn perimeter(ring: &[Point]) -> f64 {
+    ring.iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| (f64::from(a.x.0 - b.x.0).powi(2) + f64::from(a.y.0 - b.y.0).powi(2)).sqrt())
+        .sum()
+}
+
+fn line(
+    island: usize,
+    at: Point,
+    path: Path,
+    width: Microns,
+    settings: WallSettings,
+    outer: bool,
+) -> Candidate {
+    let mut candidate = Candidate::line(island, at, path, width, settings);
+    if !outer && let Some(line) = &mut candidate.stroke {
+        line.role = Role::InnerWall;
+    }
+    candidate
+}
+
+// A uniform tube's area is thickness times mean perimeter. Verify the
+// estimate by growing the opening back out: the mean alone would hide
+// a local thick section or an additional branch.
+pub(super) fn tube(
+    feature: &Region,
+    island: usize,
+    settings: WallSettings,
+    budget: &mut Budget,
+    out: &mut Vec<Candidate>,
+) -> Result<bool, WallError> {
+    let [hole] = feature.holes.as_slice() else {
+        return Ok(false);
+    };
+    let p = perimeter(hole) + perimeter(&feature.boundary);
+    let area = trace::area(feature);
+    let thickness = Microns((2. * area / p).round().to_i32().ok_or(WallError::Limit)?);
+    if thickness < settings.minimum_line {
+        return Ok(false);
+    }
+    let void = Region {
+        boundary: hole.iter().rev().copied().collect(),
+        holes: vec![],
+    };
+    let shell = Region {
+        boundary: feature.boundary.clone(),
+        holes: vec![],
+    };
+    let grown = polygon::offset(&[void], thickness);
+    budget.work(&grown)?;
+    let excess = polygon::difference(&grown, std::slice::from_ref(&shell));
+    let missing = polygon::difference(std::slice::from_ref(&shell), &grown);
+    let error = excess.iter().chain(&missing).map(trace::area).sum::<f64>();
+    if error > p {
+        return Ok(false);
+    }
+    let pack = Pack::new(thickness, settings.lines(thickness), settings);
+    let mut paths = vec![];
+    for i in 0..pack.count {
+        let (width, offset) = pack.line(i);
+        let mut contour = polygon::offset(
+            std::slice::from_ref(&shell),
+            Microns(-(thickness.0 + offset + 1) / 2),
+        );
+        budget.work(&contour)?;
+        if contour.len() != 1 {
+            return Ok(false);
+        }
+        let mut points = contour.swap_remove(0).boundary;
+        if 2 * i >= pack.count {
+            points[1..].reverse();
+        }
+        paths.push(line(
+            island,
+            shell.boundary[0],
+            Path::Closed(points),
+            width,
+            settings,
+            i == 0 || i + 1 == pack.count,
+        ));
+    }
+    out.extend(paths);
+    Ok(true)
+}
+
+pub(super) fn passes(
+    feature: &Region,
+    (thickness, centre): (Microns, Option<Vec<Point>>),
+    island: usize,
+    settings: WallSettings,
+    budget: &mut Budget,
+    out: &mut Vec<Candidate>,
+) -> Result<bool, WallError> {
+    let pack = Pack::new(thickness, settings.lines(thickness), settings);
+    if pack.count % 2 == 1 && centre.is_none() {
+        return Ok(false);
+    }
+    let at = feature.boundary[0];
+    for i in 0..pack.count / 2 {
+        let (width, offset) = pack.line(i);
+        let contours = polygon::offset(
+            std::slice::from_ref(feature),
+            Microns(-(thickness.0 + offset + 1) / 2),
+        );
+        budget.work(&contours)?;
+        let rings = contours
+            .into_iter()
+            .flat_map(|r| std::iter::once(r.boundary).chain(r.holes));
+        out.extend(
+            rings.map(|points| line(island, at, Path::Closed(points), width, settings, i == 0)),
+        );
+    }
+    if let Some(points) = centre
+        && pack.count % 2 == 1
+    {
+        out.push(line(
+            island,
+            at,
+            Path::Open(points),
+            pack.line(pack.count / 2).0,
+            settings,
+            false,
+        ));
+    }
+    Ok(true)
+}

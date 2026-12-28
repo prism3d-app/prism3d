@@ -7,6 +7,7 @@ use super::{
 use crate::polygon;
 use num_traits::ToPrimitive;
 use std::collections::BTreeMap;
+mod tracks;
 
 pub(super) fn area(region: &Region) -> f64 {
     region
@@ -47,12 +48,23 @@ pub(super) fn network(
     out: &mut Vec<Candidate>,
 ) -> Result<(), WallError> {
     let spans = axis::spans(feature, wide, settings, budget)?;
+    // With rounded input a uniform strip can lose most of its last inset.
+    // One constant-width ridge still allows paired passes around both ends.
+    if let [span] = spans.as_slice()
+        && wide.is_empty()
+        && span.count >= 2
+        && span.opposing
+    {
+        let band = (span.width, Some(vec![span.from, span.to]));
+        super::ribbon::passes(feature, band, island, settings, budget, out)?;
+        return Ok(());
+    }
     if spans.is_empty() && wide.is_empty() {
         fallback(feature, island, settings, budget, out)?;
         return Ok(());
     }
     let first = out.len();
-    walk(&spans, island, settings, out)?;
+    walk(&spans, island, settings, out, feature, budget)?;
     let printed = out[first..]
         .iter()
         .filter_map(|part| part.stroke.as_ref())
@@ -61,7 +73,19 @@ pub(super) fn network(
         .sum::<f64>();
     // Allow for round ends and intersections counted by both lines.
     let needed = area(feature) - wide.iter().map(area).sum::<f64>();
-    if printed < 0.90 * needed && !out[first..].iter().any(|part| part.stroke.is_none()) {
+    // The opening can differ from its source by a few microns along a
+    // long edge. Charge that rounding only for mixed wide/narrow regions.
+    let rounding = if wide.is_empty() {
+        0.
+    } else {
+        feature
+            .rings()
+            .map(|r| super::ribbon::perimeter(r))
+            .sum::<f64>()
+            * 2.
+    };
+    if printed + rounding < 0.90 * needed && !out[first..].iter().any(|part| part.stroke.is_none())
+    {
         out.push(Candidate::omit(
             island,
             feature.boundary[0],
@@ -76,6 +100,8 @@ fn walk(
     island: usize,
     settings: WallSettings,
     out: &mut Vec<Candidate>,
+    feature: &Region,
+    budget: &mut Budget,
 ) -> Result<(), WallError> {
     let mut links = BTreeMap::<Point, Vec<usize>>::new();
     for (i, span) in spans.iter().enumerate() {
@@ -83,6 +109,7 @@ fn walk(
         links.entry(span.to).or_default().push(i);
     }
     let mut visited = vec![false; spans.len()];
+    tracks::prune(spans, &mut links, &mut visited);
     // Start at every terminal and junction. Remaining degree-two components
     // are cycles around holes, not duplicates of the outside.
     for (&start, edges) in links
@@ -94,8 +121,12 @@ fn walk(
             if visited[edge] {
                 continue;
             }
-            let chain = follow(start, edge, spans, &links, &mut visited);
-            place(&chain, island, settings, out)?;
+            let mut chain = follow(start, edge, spans, &links, &mut visited);
+            let end = chain.last().expect("unvisited first edge").to;
+            tracks::stabilize(&mut chain, links[&start].len(), links[&end].len(), settings);
+            let run = tracks::trim(&mut chain, spans, &links[&start], &links[&end])?;
+            let caps = tracks::caps(run, feature, links[&start].len(), links[&end].len(), budget)?;
+            place(run, island, settings, out, caps)?;
         }
     }
     Ok(())
@@ -164,13 +195,14 @@ fn place(
     island: usize,
     settings: WallSettings,
     out: &mut Vec<Candidate>,
+    caps: [Option<tracks::Cap>; 2],
 ) -> Result<(), WallError> {
     // Only a change in line count or a clearance check should split a run.
     let class = |s: axis::Span| {
         (
             s.width < settings.minimum_feature,
             s.width < settings.minimum_line,
-            s.pair,
+            s.count,
         )
     };
     let mut start = 0;
@@ -184,8 +216,12 @@ fn place(
         let mut points = Vec::with_capacity(end - start + 1);
         points.push(chain[start].from);
         points.extend(run.iter().map(|s| s.to));
-        if chain[start].pair {
-            pair(&points, island, run, settings, out)?;
+        if chain[start].count > 1 {
+            let ends = [
+                caps[0].filter(|_| start == 0),
+                caps[1].filter(|_| end == chain.len()),
+            ];
+            tracks::place(&points, island, run, settings, out, ends)?;
         } else {
             let at = points[0];
             let mut candidate = if width < settings.minimum_line {
@@ -204,7 +240,7 @@ fn place(
                     continues: false,
                 }
             };
-            candidate.continues = start > 0 && !chain[start - 1].pair;
+            candidate.continues = start > 0 && chain[start - 1].count == 1;
             out.push(candidate);
         }
         start = end;
@@ -246,60 +282,4 @@ pub(super) fn emit(candidates: Vec<Candidate>, accepted: Vec<bool>, walls: &mut 
         }
         connected = true;
     }
-}
-
-fn pair(
-    points: &[Point],
-    island: usize,
-    run: &[axis::Span],
-    settings: WallSettings,
-    out: &mut Vec<Candidate>,
-) -> Result<(), WallError> {
-    let widths: Vec<_> = run
-        .iter()
-        .map(|s| Microns(((s.width.0 + 1) / 2).min(settings.width.0)))
-        .collect();
-    let closed = points.first() == points.last();
-    let offset = |index: usize, sign: f64| -> Result<Point, WallError> {
-        let last = widths.len();
-        let before = if closed && index == 0 {
-            last - 1
-        } else {
-            index.saturating_sub(1)
-        };
-        let after = if closed && index == last {
-            1
-        } else {
-            (index + 1).min(last)
-        };
-        let a = points[before];
-        let b = points[after];
-        let width = (widths[before].0 + widths[after - 1].0 + 1) / 2;
-        let dx = f64::from(b.x.0 - a.x.0);
-        let dy = f64::from(b.y.0 - a.y.0);
-        let scale = sign * f64::from(width) / (2.0 * (dx * dx + dy * dy).sqrt().max(1.0));
-        let p = points[index];
-        Ok(Point {
-            x: Microns(p.x.0 - (scale * dy).round().to_i32().ok_or(WallError::Limit)?),
-            y: Microns(p.y.0 + (scale * dx).round().to_i32().ok_or(WallError::Limit)?),
-        })
-    };
-    for sign in [-1.0, 1.0] {
-        let line = (0..points.len())
-            .map(|i| offset(i, sign))
-            .collect::<Result<Vec<_>, _>>()?;
-        out.push(Candidate {
-            island,
-            at: points[0],
-            feature: points[0],
-            change: None,
-            continues: false,
-            stroke: Some(Extrusion {
-                role: Role::OuterWall,
-                widths: widths.clone(),
-                path: path(line),
-            }),
-        });
-    }
-    Ok(())
 }

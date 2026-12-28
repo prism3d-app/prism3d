@@ -2,6 +2,7 @@
 
 mod axis;
 mod clearance;
+mod ribbon;
 mod trace;
 
 use std::collections::BTreeMap;
@@ -63,22 +64,24 @@ pub(super) fn candidates(
     out: &mut Vec<Candidate>,
 ) -> Result<(), WallError> {
     let at = feature.boundary[0];
-    let (thickness, spine) = inset(&feature, settings.width, budget)?;
+    if ribbon::tube(&feature, island, settings, budget, out)? {
+        return Ok(());
+    }
+    let (thickness, spine) = inset(&feature, settings.opening(), budget)?;
     if thickness < settings.minimum_feature {
         out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
         return Ok(());
     }
     if thickness.0 >= 2 * settings.minimum_line.0 && uniform(&feature, &spine, thickness) {
-        let width = Microns((thickness.0 + 1) / 2);
-        let contours = polygon::offset(std::slice::from_ref(&feature), Microns((width.0 + 1) / -2));
-        budget.work(&contours)?;
-        let paths = contours
-            .into_iter()
-            .flat_map(|r| std::iter::once(r.boundary).chain(r.holes));
-        out.extend(
-            paths.map(|path| Candidate::line(island, at, Path::Closed(path), width, settings)),
-        );
-        return Ok(());
+        let centre = match spine.as_slice() {
+            [ridge] if feature.holes.is_empty() && feature.boundary.len() <= 6 => {
+                Some(centre_line(ridge.boundary.clone()))
+            }
+            _ => None,
+        };
+        if ribbon::passes(&feature, (thickness, centre), island, settings, budget, out)? {
+            return Ok(());
+        }
     }
     if let Some(path) = simple(&feature, &spine, thickness, settings) {
         out.push(Candidate::line(island, at, path, thickness, settings));

@@ -54,9 +54,21 @@ impl Region {
 }
 
 pub(super) fn offset(input: &[Region], by: Microns) -> Vec<Region> {
-    let shapes = input.iter().map(Region::shape).collect::<Vec<_>>();
     // Preserve square corners, but clip mitres sharper than 45 degrees.
-    let style = IntOutlineStyle::new(by.0).line_join(IntLineJoin::Miter(Angle::from_bits(1 << 29)));
+    offset_with_join(input, by, Angle::from_bits(1 << 29))
+}
+
+// Opening a taper can produce a nearly zero-angle tip. End its parallel
+// passes one radius beyond that tip, not cot(22.5°) radii away, or every
+// pair of passes leaves a gap where the printable fill starts.
+pub(super) fn wall_offset(input: &[Region], by: Microns) -> Vec<Region> {
+    let angle = if by.0 > 0 { 1 << 30 } else { 1 << 29 };
+    offset_with_join(input, by, Angle::from_bits(angle))
+}
+
+fn offset_with_join(input: &[Region], by: Microns, angle: Angle) -> Vec<Region> {
+    let shapes = input.iter().map(Region::shape).collect::<Vec<_>>();
+    let style = IntOutlineStyle::new(by.0).line_join(IntLineJoin::Miter(angle));
     regions(Overlay::new(0).outline(&shapes, &style))
 }
 

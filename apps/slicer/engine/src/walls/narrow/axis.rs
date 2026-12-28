@@ -4,6 +4,7 @@
 mod curve;
 mod index;
 mod mask;
+mod opening;
 mod simplify;
 mod snap;
 #[cfg(test)]
@@ -158,7 +159,40 @@ impl Diagram {
     }
 }
 
-fn bisectors(a: Edge, b: Edge, first: bool, limit: f64) -> impl Iterator<Item = Arc> {
+// Shrink the search radius on densely sampled contours. If an empty
+// disc touches a at q with inward unit normal n, every vertex p satisfies
+// 2r (p-q)·n ≤ |p-q|². The left projection is constant along the edge;
+// the right is maximal at an endpoint. At a reflex vertex use the lesser
+// projection on the two limiting normals of the vertex's angular sector.
+fn reach(a: Edge, edges: &[Edge], near: &[usize], limit: f64) -> (f64, f64) {
+    if near.len() <= DIRECT {
+        return (limit, limit);
+    }
+    let mut line = limit;
+    let mut point = limit;
+    let prev = a.prev.left() * (1. / a.prev.norm2().sqrt());
+    for &i in near {
+        let p = edges[i].a;
+        let v = p - a.a;
+        let h = v.dot(a.dir.left());
+        if h <= 0. {
+            continue;
+        }
+        line = line.min(v.norm2().max((p - a.b).norm2()) / (2. * h));
+        let min = h.min(v.dot(prev));
+        if min > 0. {
+            point = point.min(v.norm2() / (2. * min));
+        }
+    }
+    (line.ceil().min(limit), point.ceil().min(limit))
+}
+
+fn bisectors(
+    a: Edge,
+    b: Edge,
+    first: bool,
+    (limit, corner): (f64, f64),
+) -> impl Iterator<Item = Arc> {
     [
         if first { Arc::lines(a, b, limit) } else { None },
         if b.reflex {
@@ -167,7 +201,7 @@ fn bisectors(a: Edge, b: Edge, first: bool, limit: f64) -> impl Iterator<Item = 
             None
         },
         if first && a.reflex && b.reflex {
-            Arc::points(a, b, limit)
+            Arc::points(a, b, corner)
         } else {
             None
         },
@@ -195,8 +229,13 @@ pub(super) fn diagram(
         // diameter of its contact on this edge, including endpoint sites.
         index.near(a.bounds.expanded(2. * limit), &edges, &mut near);
         work += near.len();
+        let radius = reach(a, &edges, &near, limit);
+        let search = a
+            .bounds
+            .expanded(2. * radius.0.max(if a.reflex { radius.1 } else { 0. }));
+        near.retain(|&j| search.overlaps(edges[j].bounds));
         for &j in near.iter().filter(|&&j| j != i) {
-            for arc in bisectors(a, edges[j], j > i, limit) {
+            for arc in bisectors(a, edges[j], j > i, radius) {
                 diagram.trace(arc, &index, &edges, &near, &mut work);
             }
             if work > MAX_WORK || diagram.spans.len() > MAX_CHORDS {

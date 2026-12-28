@@ -11,7 +11,8 @@ pub(in crate::walls::narrow) struct Span {
     pub from: Point,
     pub to: Point,
     pub width: Microns,
-    pub pair: bool,
+    pub opposing: bool,
+    pub count: u8,
 }
 
 #[derive(Default)]
@@ -48,7 +49,11 @@ pub(in crate::walls::narrow) fn spans(
 ) -> Result<Vec<Span>, WallError> {
     let mut nodes = Nodes::default();
     let mut out = Vec::new();
-    let chords = diagram(region, f64::from(settings.width.0 * 2), budget)?;
+    let chords = diagram(
+        region,
+        f64::from(settings.opening().0 + settings.width.0),
+        budget,
+    )?;
     for chord in super::mask::unfilled(chords, wide, budget)? {
         let a = nodes.node(chord.a)?;
         let b = nodes.node(chord.b)?;
@@ -61,6 +66,15 @@ pub(in crate::walls::narrow) fn spans(
     }
     out.sort_unstable_by_key(|s| (s.from, s.to, s.width));
     out.dedup_by_key(|s| (s.from, s.to));
+    if let [hole] = region.holes.as_slice()
+        && wide.is_empty()
+        && out.iter().any(|s| s.width < settings.minimum_line)
+        && out
+            .iter()
+            .all(|s| s.width >= settings.minimum_feature && s.count == 1)
+    {
+        super::opening::protect(&mut out, hole, settings, budget)?;
+    }
     Ok(out)
 }
 
@@ -74,11 +88,17 @@ fn cuts(
     if delta == 0. {
         return Ok(cuts);
     }
-    for threshold in [
-        settings.minimum_feature.0,
-        settings.minimum_line.0,
-        2 * settings.minimum_line.0,
-    ] {
+    for threshold in
+        [
+            settings.minimum_feature.0,
+            settings.minimum_line.0,
+            2 * settings.minimum_line.0,
+        ]
+        .into_iter()
+        .chain((3..=i32::from(settings.count) * 2).map(|n| {
+            (n * settings.minimum_line.0).max(n * settings.width.0 - settings.width.0 / 2)
+        }))
+    {
         let t = (f64::from(threshold) - start) / delta;
         cuts.extend((t > 0. && t < 1.).then_some(t));
     }
@@ -129,7 +149,8 @@ impl Chord {
                 from: p.min(q),
                 to: p.max(q),
                 width: Microns(width),
-                pair: self.opposing_lines && width >= 2 * settings.minimum_line.0,
+                opposing: self.opposing_lines,
+                count: settings.lines(Microns(width)),
             });
             p = q;
         }

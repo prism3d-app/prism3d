@@ -1,6 +1,7 @@
 //! Plan closed wall loops and resolve narrow material before infill.
 
 mod narrow;
+mod packing;
 mod settings;
 
 use std::ops::ControlFlow;
@@ -187,14 +188,15 @@ async fn place(
     let mut narrow = Vec::new();
     for (island, region) in regions.iter().enumerate() {
         budget.checkpoint(progress, checkpoint).await?;
-        let split = separate(region, settings.width, budget)?;
+        let split = separate(region, settings, budget)?;
         if split.remainder.is_empty() {
-            layer.loops(std::slice::from_ref(region), 0, settings, budget)?;
+            layer.loops(std::slice::from_ref(region), false, settings, budget)?;
         } else if !split.wide.is_empty() {
             narrow::branches(region, &split.wide, island, settings, budget, &mut narrow)?;
-            // Offset directly from the opening's core. Re-insetting the
-            // expansion amplifies micron-length bevels into extra loops.
-            layer.loops(&split.core, settings.width.0 - 1, settings, budget)?;
+            // Inset every pass from the same face that clips the tracks.
+            // Re-expanding an acute core independently for each pass can
+            // place the cap of a taper more than a line width away.
+            layer.loops(&split.wide, true, settings, budget)?;
         } else {
             for feature in split.remainder {
                 budget.checkpoint(progress, checkpoint).await?;
@@ -206,19 +208,24 @@ async fn place(
 }
 
 struct Opening {
-    core: Vec<Region>,
     wide: Vec<Region>,
     remainder: Vec<Region>,
 }
 
-fn separate(region: &Region, width: Microns, budget: &mut Budget) -> Result<Opening, WallError> {
+fn separate(
+    region: &Region,
+    settings: WallSettings,
+    budget: &mut Budget,
+) -> Result<Opening, WallError> {
     let input = std::slice::from_ref(region);
-    // Opening by one width leaves areas that fit a pair of lines.
-    // One grid step keeps a band exactly two lines wide from collapsing.
-    let radius = width.0 - 1;
-    let core = polygon::offset(input, Microns(-radius));
+    // Only open the parts that can hold both shells and printable fill.
+    let radius = settings.opening().0;
+    let mut core = polygon::offset(input, Microns(-radius));
     budget.work(&core)?;
-    let wide = polygon::offset(&core, Microns(radius));
+    if core.len() > 1 {
+        packing::stabilize_fill(&mut core, settings, budget)?;
+    }
+    let wide = polygon::wall_offset(&core, Microns(radius));
     budget.work(&wide)?;
     let mut remainder = polygon::difference(input, &wide);
     budget.work(&remainder)?;
@@ -231,15 +238,10 @@ fn separate(region: &Region, width: Microns, budget: &mut Budget) -> Result<Open
                 && !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
         });
     }
-    Ok(Opening {
-        core,
-        wide,
-        remainder,
-    })
+    Ok(Opening { wide, remainder })
 }
 
-// A mitre clipped below 45 degrees is not a new feature. At a convex
-// corner the angle is under 45 degrees exactly when 0 < cross < dot.
+// A corner clipped by the 90° opening join is not a new feature.
 fn corners(ring: &[Point]) -> std::collections::BTreeMap<Point, bool> {
     let mut corners = std::collections::BTreeMap::new();
     let n = ring.len();
@@ -248,7 +250,7 @@ fn corners(ring: &[Point]) -> std::collections::BTreeMap<Point, bool> {
         let (x, y) = (i64::from(c.x.0 - b.x.0), i64::from(c.y.0 - b.y.0));
         let (u, v) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
         let cross = x * v - y * u;
-        corners.insert(b, cross > 0 && cross < x * u + y * v);
+        corners.insert(b, cross > 0 && x * u + y * v > 0);
     }
     corners
 }
@@ -264,18 +266,15 @@ impl Placement {
     fn loops(
         &mut self,
         wide: &[Region],
-        opening: i32,
+        opened: bool,
         settings: WallSettings,
         budget: &mut Budget,
     ) -> Result<(), WallError> {
-        if wide.is_empty() {
-            return Ok(());
-        }
-        let mut inset = -opening;
+        let mut inset = 0;
         for pass in 0..settings.count {
             let distance = inset + (settings.width.0 + 1) / 2;
             let mut paths = polygon::offset(wide, Microns(-distance));
-            if opening > 0 {
+            if opened {
                 polygon::retain_printable_loops(&mut paths, settings.minimum_line);
             }
             if paths.is_empty() {

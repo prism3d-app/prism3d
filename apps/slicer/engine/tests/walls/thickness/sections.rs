@@ -1,0 +1,67 @@
+//! Sweep perpendicular to the test ribbons every 50 microns. A good
+//! whole-part area cannot compensate for one missing or doubled pass.
+
+use super::{IntPoint, WallLayer, footprint, shape};
+
+fn cross(x: f64, a: IntPoint<i32>, b: IntPoint<i32>) -> Option<f64> {
+    if (f64::from(a.x) > x * 2.) == (f64::from(b.x) > x * 2.) {
+        return None;
+    }
+    let t = (2. * x - f64::from(a.x)) / f64::from(b.x - a.x);
+    Some((f64::from(a.y) + t * f64::from(b.y - a.y)) / 2.)
+}
+
+fn intervals(swept: &[i_overlay::i_shape::int::shape::IntShape<i32>], x: f64) -> Vec<(f64, f64)> {
+    let mut out = Vec::new();
+    for fill in swept {
+        let mut ends = Vec::new();
+        for ring in fill {
+            ends.extend(
+                ring.iter()
+                    .zip(ring.iter().cycle().skip(1))
+                    .filter_map(|(&a, &b)| cross(x, a, b)),
+            );
+        }
+        ends.sort_unstable_by(f64::total_cmp);
+        let (pairs, left) = ends.as_chunks::<2>();
+        assert!(left.is_empty());
+        out.extend(pairs.iter().map(|p| (p[0], p[1])));
+    }
+    out.sort_unstable_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+pub(super) fn check(
+    layer: &WallLayer,
+    range: std::ops::Range<i32>,
+    limits: impl Fn(f64) -> (f64, f64),
+) {
+    let mut swept = layer.interior.iter().map(shape).collect::<Vec<_>>();
+    for w in layer.walls.iter() {
+        footprint(w, &mut swept);
+    }
+    let mut worst = (0., 0.);
+    for sample in range.step_by(50) {
+        let x = f64::from(sample) + 0.25;
+        let (mut edge, end) = limits(x);
+        let slices = intervals(&swept, x);
+        let mut gap = 0.;
+        for &(low, high) in &slices {
+            gap += (low - edge).max(0.);
+            edge = edge.max(high);
+        }
+        gap += (end - edge).max(0.);
+        if gap > worst.0 {
+            worst = (gap, x);
+        }
+    }
+    eprintln!(
+        "worst cross section: {:.1} µm at {:.1} µm",
+        worst.0, worst.1
+    );
+    assert!(
+        worst.0 <= 50.,
+        "{worst:?}: {:?}",
+        intervals(&swept, worst.1)
+    );
+}
