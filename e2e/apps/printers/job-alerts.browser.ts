@@ -11,6 +11,7 @@ const initial = {
   finished: null,
   destinations: [],
   photos: [],
+  plate_check_enabled: false,
   progress: {
     milestones: [25, 50, 75],
     near_end: 95,
@@ -105,11 +106,22 @@ for (const width of [1356, 390]) {
     await photos.press("Space");
 
     await button("Print events").press("Enter");
-    for (const event of ["Progress milestones", "Approaching completion", "Bambu error"]) {
+    for (const event of [
+      "Progress milestones",
+      "Approaching completion",
+      "Bambu error",
+      "Possible plate obstruction",
+    ]) {
       const box = page.getByRole("checkbox", { name: event });
       await expect(box).not.toBeChecked();
       await box.press("Space");
     }
+    const plate = page.getByRole("checkbox", { name: "Possible plate obstruction" });
+    const disclosure = page.locator("[data-plate-check-disclosure]");
+    await expect(disclosure).toBeVisible();
+    const descriptionId = await disclosure.getAttribute("id");
+    if (!descriptionId) throw new Error("The plate check disclosure needs an ID");
+    await expect(plate).toHaveAttribute("aria-describedby", descriptionId);
     await button("Back").press("Enter");
     await button("Progress and photos").press("Enter");
     const milestones = page.getByRole("textbox", { name: "Progress milestones (%)" });
@@ -132,6 +144,7 @@ for (const width of [1356, 390]) {
         ...initial,
         destinations: [recipient],
         photos: [recipient],
+        plate_check_enabled: true,
         progress: {
           milestones: [40, 80],
           near_end: 93,
@@ -143,6 +156,9 @@ for (const width of [1356, 390]) {
     ]);
     await page.reload();
     await expect(photos).toBeChecked();
+    await button("Print events").press("Enter");
+    await expect(plate).toBeChecked();
+    await button("Back").press("Enter");
     await button("Progress and photos").press("Enter");
     await expect(milestones).toHaveValue("40, 80");
     await expect(nearEnd).toHaveValue("93");

@@ -277,6 +277,7 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "terminal jobs",
             "power alerts",
             "job photo alerts",
+            "plate check alerts",
         ]
     );
     let tables: Vec<String> = match &db.pool {

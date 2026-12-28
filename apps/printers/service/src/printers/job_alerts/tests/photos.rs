@@ -86,13 +86,17 @@ async fn opted_in_live_recipients_get_the_native_snapshot_without_delaying_text_
         photos: &photos,
         cameras: &camera.cameras,
     };
-    let rows = store::next_batch(pool, Some(true)).await.unwrap();
+    let rows = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     let mut sending = std::pin::pin!(worker::dispatch(pool, &sender, &rows, Some(&capture)));
     let reply = tokio::select! {
         reply = camera.requested.recv() => reply.unwrap(),
         result = &mut sending => panic!("did not wait for the fixture image: {result:?}"),
     };
-    let text = store::next_batch(pool, Some(false)).await.unwrap();
+    let text = store::next_batch(pool, Some(store::Lane::JobText))
+        .await
+        .unwrap();
     assert!(worker::dispatch(pool, &sender, &text, None).await.unwrap());
     let action = rows[0].event_id.into();
     assert_eq!(
@@ -127,7 +131,9 @@ async fn a_camera_replaced_during_capture_never_attaches_its_frame_or_loses_text
         photos: &photos,
         cameras: &camera.cameras,
     };
-    let rows = store::next_batch(pool, Some(true)).await.unwrap();
+    let rows = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     let mut send = std::pin::pin!(worker::dispatch(pool, &sender, &rows, Some(&capture)));
     let request = tokio::select! {
         request = camera.requested.recv() => request.unwrap(),
@@ -170,7 +176,9 @@ async fn finish_uses_only_the_run_bound_candidate_never_capturing_after_completi
     let done = report("one", "complete");
     let at = Utc::now();
     jobs.observe(pool, &done).await.unwrap();
-    let rows = store::next_batch(pool, Some(true)).await.unwrap();
+    let rows = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     let revision = rows[0].still_revision.unwrap();
     let mut candidate = Candidate {
         revision,
@@ -211,7 +219,9 @@ async fn restarted_or_unidentified_runs_do_not_turn_pending_intent_into_photo_au
         photos: &photos,
         cameras: &cameras,
     };
-    let pending = store::next_batch(pool, Some(true)).await.unwrap();
+    let pending = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     assert!(
         worker::dispatch(pool, &sender, &pending, Some(&capture))
             .await
@@ -246,7 +256,9 @@ async fn an_uncertain_photo_send_reconciles_without_sending_text_after_restart()
     let at = Utc::now();
     jobs.observe(pool, &done).await.unwrap();
     let job = jobs.alert_photo_job(&done).unwrap();
-    let pending = store::next_batch(pool, Some(true)).await.unwrap();
+    let pending = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     let candidate = Candidate {
         revision: pending[0].still_revision.unwrap(),
         image: Image::photo(Bytes::from(jpeg())).unwrap(),
@@ -265,7 +277,9 @@ async fn an_uncertain_photo_send_reconciles_without_sending_text_after_restart()
             .await
             .unwrap()
     );
-    let interrupted = store::next_batch(pool, Some(true)).await.unwrap();
+    let interrupted = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     assert!(interrupted[0].claimed);
     let restarted = photo::Photos::default();
     let capture = worker::Capture {
@@ -311,7 +325,9 @@ async fn a_same_name_replacement_cannot_inherit_the_previous_runs_finish_frame()
     let done = report("first", "complete");
     let at = Utc::now();
     jobs.observe(pool, &done).await.unwrap();
-    let queued = store::next_batch(pool, Some(true)).await.unwrap();
+    let queued = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     let candidate = Candidate {
         revision: queued[0].still_revision.unwrap(),
         image: Image::photo(Bytes::from(jpeg())).unwrap(),
@@ -364,7 +380,9 @@ async fn a_saved_finish_frame_is_not_photo_authority_if_the_owner_cannot_verify_
     let at = Utc::now();
     jobs.observe(pool, &done).await.unwrap();
     let job = jobs.alert_photo_job(&done).unwrap();
-    let pending = store::next_batch(pool, Some(true)).await.unwrap();
+    let pending = store::next_batch(pool, Some(store::Lane::JobPhoto))
+        .await
+        .unwrap();
     let candidate = Candidate {
         revision: pending[0].still_revision.unwrap(),
         image: Image::photo(Bytes::from(jpeg())).unwrap(),

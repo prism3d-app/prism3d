@@ -17,14 +17,8 @@ import {
   validTemplate,
 } from "../../settings/job-alerts";
 import { banner, settingsHeading } from "../../settings/view";
-import {
-  cameraAccess,
-  type ProgressPanel,
-  photoChoices,
-  progressEditor,
-  progressPanel,
-  progressToggles,
-} from "./alert-progress";
+import { fixedEventToggles } from "./alert-events";
+import { cameraAccess, type ProgressPanel, photoChoices, progressEditor, progressPanel } from "./alert-progress";
 
 interface Template {
   readonly kind: "template";
@@ -120,7 +114,8 @@ function template(editor: Editor, panel: Template) {
 
 export function alertPanel(editor: Editor) {
   const { draft, panel, id } = editor;
-  const enabled = events.filter((event) => draft[event] !== null);
+  const enabled: string[] = events.filter((event) => draft[event] !== null);
+  if (draft.plate_check_enabled) enabled.push("possible plate obstruction");
   if (typeof panel !== "string") {
     if (panel.kind === "template") return template(editor, panel);
     return progressPanel(panel, {
@@ -156,7 +151,7 @@ export function alertPanel(editor: Editor) {
           )
     }
     ${events.map((event) => eventRow(editor, event, panel))}
-    ${panel === "events" ? progressToggles(editor) : nothing}
+    ${panel === "events" ? fixedEventToggles(editor) : nothing}
     <div><button type="button" data-action="secondary" @click=${() => editor.open("overview", panel)}>Back</button></div>`;
 }
 

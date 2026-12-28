@@ -20,6 +20,7 @@ use crate::test_database::Database;
 
 mod events;
 mod photos;
+mod plate;
 mod session;
 
 fn target(id: u128) -> Destination {

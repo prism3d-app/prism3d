@@ -25,7 +25,10 @@ const EVENT_WINDOW: Duration = Duration::from_secs(10);
 const CAPTURE_WAIT: Duration = Duration::from_secs(4);
 
 #[derive(Clone, Default)]
-pub(in crate::printers) struct Photos(Arc<Mutex<HashMap<Uuid, Seen>>>);
+pub(in crate::printers) struct Photos {
+    seen: Arc<Mutex<HashMap<Uuid, Seen>>>,
+    pub(in crate::printers) plate_checks: super::plate::Checks,
+}
 
 #[derive(Clone)]
 struct Seen {
@@ -37,7 +40,7 @@ struct Seen {
 
 impl Photos {
     pub(in crate::printers) fn forget(&self, printer: Uuid) {
-        self.0
+        self.seen
             .lock()
             .expect("printer alert photo observations")
             .remove(&printer);
@@ -50,7 +53,7 @@ impl Photos {
         at: DateTime<Utc>,
         candidate: Option<&Candidate>,
     ) {
-        let mut saved = self.0.lock().expect("printer alert photo observations");
+        let mut saved = self.seen.lock().expect("printer alert photo observations");
         let seen = saved.entry(printer).or_insert_with(|| Seen::new(job, at));
         if seen.job != job {
             *seen = Seen::new(job, at);
@@ -64,14 +67,22 @@ impl Photos {
     }
 
     fn witness(&self, printer: Uuid, pending: &Pending) -> Option<Seen> {
-        let saved = self.0.lock().expect("printer alert photo observations");
+        let saved = self.seen.lock().expect("printer alert photo observations");
         let seen = saved.get(&printer)?;
         let age = (Utc::now() - pending.queued_at).to_std().ok()?;
-        (seen.job == pending.job_id
+        (Some(seen.job) == pending.job_id
             && seen.since <= pending.queued_at
             && seen.last.elapsed() <= EVENT_WINDOW
             && age <= EVENT_WINDOW)
             .then(|| seen.clone())
+    }
+
+    pub(super) fn live_job(&self, printer: Uuid, job: Uuid) -> bool {
+        self.seen
+            .lock()
+            .expect("printer alert photo observations")
+            .get(&printer)
+            .is_some_and(|seen| seen.job == job && seen.last.elapsed() <= EVENT_WINDOW)
     }
 
     async fn current(&self, pool: &Pool, pending: &Pending, revision: Uuid) -> Option<Uuid> {

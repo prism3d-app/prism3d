@@ -70,9 +70,8 @@ impl Session {
                 return None;
             }
             let stamps = self.record_materials(update, observed_at).await;
-            if self.track(jobs, update, &stamps).await
-                && let Some(job) = jobs.alert_photo_job(update)
-            {
+            let tracked = self.track(jobs, update, &stamps).await;
+            if tracked && let Some(job) = jobs.alert_photo_job(update) {
                 self.alert_photos.observe(
                     self.id,
                     job,
@@ -82,6 +81,9 @@ impl Session {
             } else {
                 self.alert_photos.forget(self.id);
             }
+            if tracked {
+                self.prepare_plate(jobs);
+            }
             if let Some((job, candidate)) = finished
                 && store::still_current(&self.pool, self.id, candidate.revision).await
             {
@@ -89,6 +91,22 @@ impl Session {
             }
         }
         self.fetch_plate_image(update, inbox).await
+    }
+
+    /// Only start the camera task after publishing the current job witness.
+    fn prepare_plate(&self, jobs: &mut Jobs) {
+        if let Some((job, calibration)) = jobs.take_preparation()
+            && let Some(cameras) = &self.cameras
+        {
+            drop(crate::printers::plate_check::observe(
+                &self.pool,
+                cameras,
+                &self.alert_photos.plate_checks,
+                &self.printer,
+                job,
+                calibration,
+            ));
+        }
     }
 
     async fn track(
@@ -113,17 +131,6 @@ impl Session {
             let layer = update.readings.as_ref().and_then(|r| r.details.layer);
             jobs.recorder
                 .observe(&self.pool, cameras, &self.printer, job, layer);
-        }
-        if let Some((job, calibration)) = jobs.take_preparation()
-            && let Some(cameras) = &self.cameras
-        {
-            crate::printers::plate_check::observe(
-                &self.pool,
-                cameras,
-                &self.printer,
-                job,
-                calibration,
-            );
         }
         true
     }

@@ -20,8 +20,11 @@ concurrency:
 
 jobs:
   semgrep:
-    # A skipped fork job must not report the required check as successful.
-    name: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'Semgrep fork handoff' || 'semgrep/ci' }}
+    # Only the trusted workflow can satisfy the required check for forks and Dependabot.
+    name: >-
+      ${{ github.event_name == 'pull_request' &&
+      (github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]') &&
+      'Semgrep trusted handoff' || 'semgrep/ci' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

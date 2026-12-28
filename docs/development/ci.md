@@ -115,7 +115,12 @@ bytes behind the same tag, version or URL.
 
 [Dependabot](../../.github/dependabot.yml) checks the root Bun workspace, `e2e/` and
 `e2e/server/` daily. Each has its own lockfile. Routine minor and patch updates are
-grouped with a seven-day cooldown. Don't rely on version updates to catch every
+grouped with a seven-day cooldown. Biome and Playwright get separate PRs: run
+the new formatter with Biome updates and match the browser image tag and digest
+in `e2e/screenshots.yaml` to `@playwright/test`. Upgrade TypeScript majors with
+the site and E2E tooling, and `@types/node` majors with the CI Node runtime,
+instead of taking automatic major version updates for either.
+Don't rely on version updates to catch every
 transitive dependency: run `bun audit` from the directory containing the affected
 lockfile and verify the fix there with `bun install --frozen-lockfile`.
 
@@ -170,7 +175,7 @@ and jobs required by **CI passed**. The preview does not install tools or start 
 - `Build` and `Assemble`: build [sandbox payloads](#e2e-build-cache) in parallel with owner checks, then assemble each selected image as soon as its own binary and the web bundle are ready.
 - `<suite>-<engine>`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after its image dependencies succeed. The [wider release suites](#temporary-local-only-e2e) remain local
 - `screenshots`: capture [documentation screenshots](#documentation-screenshots) in a fresh SQLite Workshop and report stale images.
-- `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The same-repository job skips Dependabot pull requests, which GitHub counts as a pass. The [fork workflow](#fork-pull-requests) publishes the required check separately.
+- `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The [trusted workflow](#fork-pull-requests) scans forks and Dependabot updates and publishes the required check separately.
 
 Every push to `main` (including merges), the daily schedule and manual runs on `main` share one Semgrep queue. The active scan finishes and publishes its issues. A new run replaces any pending run, so intermediate commits may not get a full scan. Pull request scans and manual runs on other refs run independently and never publish issues.
 
@@ -694,17 +699,18 @@ Forks use the same Actions selection, tests and coverage gate as same-repository
 leave the default token read-only. Review the exact candidate, including workflow, build and
 dependency changes, before approving it.
 
-The [fork Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch.
+The [trusted Semgrep workflow](../../.github/workflows/semgrep-fork.yml) runs from the default branch
+for forks and requests triggered by `dependabot[bot]`, including same-repository updates.
 It matches the request to an open PR using the source repository, branch and exact head. It fetches
 the upstream's public merge ref without credentials. The pinned scanner then gets the AppSec
 Platform token and reads the verified merge tree and lockfiles against the merge's first parent.
-The scan rejects symlinks and does not install dependencies or run scripts from the fork. A
+The scan rejects symlinks and does not install dependencies or run scripts from the PR. A
 separate job publishes `semgrep/ci` on the tested merge only if GitHub still reports that merge
 for the same open PR and head. Once that merge is identified, scan policy rejections are reported
 as failures on it. A checkout that cannot be verified does not get a check, and a failed or
 skipped scan cannot pass the gate.
-The existing `semgrep.yml` job is named `Semgrep fork handoff` on forks so its skip cannot
-satisfy `semgrep/ci`.
+The direct `semgrep.yml` job skips these requests under a different name so its skip cannot
+satisfy `semgrep/ci`. To request a fresh trusted scan, rerun **Visual review request** for the current head.
 
 Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check attribution,
 **CI passed**, `semgrep/ci` and **Visual review published** on the current PR. If GitHub changes
@@ -1125,6 +1131,8 @@ Before relying on Projects' 3MF part storage, [check round-trips with real Maker
 Run `cargo test --locked -p prism3d --lib --test camera --test sign_in -- plate_check printer_photo_pages` for simulated JPEGs, reference storage, camera changes during capture, access checks and isolation from human clearance. From the root, run `bun run test:elements apps/printers/web/src/elements/plate-check` for the screen. The [local Printers owner sandbox](#temporary-local-only-e2e) runs `e2e/printers-plate-check.owner.browser.ts` for keyboard and pointer calibration, saving, comparison and deletion. Its moving test pattern exercises the actual relay, not real-world detection accuracy.
 
 For automatic checks, run `cargo test --locked -p prism3d --lib --test camera --test production --test bambu -- plate_check pre_print a_late_preparation` on Linux or macOS. The tests use a loopback JPEG server, a simulated Bambu MQTT printer and a staged U1 transfer. The plate-check browser scenarios cover the Admin opt-in, reset after removing the last reference and preparation warnings at desktop and phone widths.
+
+For notification eligibility and the exact inspected frame, run `cargo test --locked -p printer-service --lib job_alerts::tests::plate` on both [Machines database engines](#rust-owner-checks). These tests use the manual camera route and Bambu job observations, generated JPEGs, fake destination receipts and disposable owner stores. The isolated Print events browser cases cover the separate event opt-in, linked disclosure, keyboard editing and saved policy at desktop and phone widths.
 
 ## Timelapse checks
 
