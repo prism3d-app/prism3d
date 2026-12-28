@@ -333,6 +333,7 @@ test("a Discover result starts a shared Library project without visiting or fetc
 
 for (const surface of ["result card", "Model details"]) {
   test(`cancelling Save a link only from ${surface} restores Discover and focus`, async ({ page }) => {
+    if (surface === "Model details") await page.setViewportSize({ width: 390, height: 844 });
     const address = "/workspace/discover?from=bookmark";
     const other = result("Globe stand", 456);
     const model = result("Globe fixture", 123);

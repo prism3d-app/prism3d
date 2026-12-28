@@ -129,16 +129,20 @@ test("late placement for an old visit cannot overwrite the current owner screen"
   expect(screen.queryByRole("heading", { name: "projects-library" })).toBeNull();
 });
 
-test("cancelling a Discover reference reattaches its original visit at the same address", async () => {
+test.each([
+  ["the original visit if the session is unchanged", true],
+  ["a fresh visit if the session changed", false],
+])("cancelling a Discover reference opens %s", async (_, sameSession) => {
   const address = `${DISCOVER}?from=bookmark`;
   const bookmark = { title: "Rail clip", url: "https://models.example/clip" };
   const trigger = `discover-card:${bookmark.url}`;
-  const screenElement = document.createElement("projects-discover");
+  const screenElement = document.createElement("div");
   const parked: { trigger: string; top: number }[] = [];
+  let first = true;
   Object.assign(screenElement, {
     parkForReference(point: { trigger: string; top: number }) {
       parked.push(point);
-      return () => true;
+      return () => sameSession;
     },
   });
   render(
@@ -150,7 +154,11 @@ test("cancelling a Discover reference reattaches its original visit at the same 
     {},
     {
       path: address,
-      placeElement: async (_, tag) => (tag === "projects-discover" ? screenElement : fakeModule(tag)),
+      placeElement: async (_, tag) => {
+        if (tag !== "projects-discover" || !first) return fakeModule(tag);
+        first = false;
+        return screenElement;
+      },
     },
   );
   api.mount("projects-page", element);
@@ -160,8 +168,8 @@ test("cancelling a Discover reference reattaches its original visit at the same 
   expect(screenElement.isConnected).toBe(false);
   expect(parked).toEqual([{ trigger, top: 0 }]);
   navigateProjects(address, true);
-  await screen.findByRole("heading", { name: "Discover fixture" });
-  expect(screenElement.isConnected).toBe(true);
+  await screen.findByRole("heading", { name: sameSession ? "Discover fixture" : "projects-discover" });
+  expect(screenElement.isConnected).toBe(sameSession);
   expect(window.location.pathname + window.location.search).toBe(address);
 });
 

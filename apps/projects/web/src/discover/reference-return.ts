@@ -7,11 +7,7 @@ interface DiscoverScreen extends HTMLElement {
 
 // The page places Discover by its publication; it doesn't import the element.
 export function discoverScreen(screen: HTMLElement | undefined): screen is DiscoverScreen {
-  return (
-    screen?.localName === "projects-discover" &&
-    "parkForReference" in screen &&
-    typeof screen.parkForReference === "function"
-  );
+  return Boolean(screen && "parkForReference" in screen && typeof screen.parkForReference === "function");
 }
 
 /** Restore only when the invoking link is back and its dialog, if any, is open. */
