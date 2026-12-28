@@ -4,7 +4,9 @@ use axum::extract::{
 };
 use axum::{Extension, Json, Router, routing::get};
 use prism3d_contracts::host::{
-    notifications_v1::Receipt, source_bindings_v1::bind_source_bindings,
+    notification_attachments_v1::{Attachments, Photo},
+    notifications_v1::Receipt,
+    source_bindings_v1::bind_source_bindings,
 };
 use prism3d_host::supervisor_settings_routes;
 use prism3d_identity::ingress::{Ingress, SUPERVISOR};
@@ -140,8 +142,16 @@ fn add(revision: Uuid, service: Option<&str>) -> Value {
     }})
 }
 
+fn fixture_jpeg() -> Vec<u8> {
+    let mut jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut jpeg, 80)
+        .encode(&[90; 16 * 16], 16, 16, jpeg_encoder::ColorType::Luma)
+        .unwrap();
+    jpeg
+}
+
 #[tokio::test]
-async fn manual_source_supports_only_the_saved_notification_and_reconciles_a_lost_reply() {
+async fn every_home_assistant_service_stays_text_only_even_with_opted_in_jpeg() {
     let db = database().await;
     let server = settings(&db.pool, None).await;
     promote(&db.pool).await;
@@ -156,6 +166,7 @@ async fn manual_source_supports_only_the_saved_notification_and_reconciles_a_los
     .await;
     let (grant, access) = bind(Caller::Machines);
     let port = Delivery::new(db.pool.clone(), access, None, None);
+    let jpeg = fixture_jpeg();
     for (service, domain, expected, receipt) in [
         (
             None,
@@ -182,8 +193,14 @@ async fn manual_source_supports_only_the_saved_notification_and_reconciles_a_los
         let destination = target(row);
         let action = Uuid::new_v4().into();
         assert_eq!(
-            port.deliver(&grant, action, destination, Content::Printer("Finished"))
-                .await,
+            port.deliver_with_photo(
+                &grant,
+                action,
+                destination,
+                "Finished",
+                Photo::OptedInJpeg(&jpeg),
+            )
+            .await,
             Ok(receipt)
         );
         assert_eq!(
@@ -264,15 +281,17 @@ async fn source_rotation_during_authentication_blocks_the_send_and_requires_reli
         edit(&server, add(revision, None)).await,
         StatusCode::NO_CONTENT
     );
-    let (grant, access) = bind(Caller::Storage);
+    let (grant, access) = bind(Caller::Machines);
     let port = Delivery::new(db.pool.clone(), access, None, None);
     let destination = port.destinations(&grant).await.unwrap()[0];
+    let jpeg = fixture_jpeg();
     let next = || {
-        port.deliver(
+        port.deliver_with_photo(
             &grant,
             Uuid::new_v4().into(),
             destination,
-            Content::LowSpace,
+            "Finished",
+            Photo::OptedInJpeg(&jpeg),
         )
     };
     let (result, ()) = tokio::join!(next(), async {
