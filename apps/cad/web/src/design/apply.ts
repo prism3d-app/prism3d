@@ -1,9 +1,9 @@
+import { isList, isRecord, oneOf } from "@prism3d/shared/cad/shape";
 import { type Change, type Context, changed, command, type Run } from "./change";
 import { badFormula } from "./checks";
 import type { Design, Json, QuantityKind, Units } from "./design";
 import { parameterCommands } from "./parameter-commands";
 import { accept, invalid, type Outcome, refuse } from "./refusal";
-import { isList, isRecord, oneOf } from "./shape";
 import { stepCommands } from "./step-commands";
 
 /**

@@ -1,4 +1,4 @@
-import type { Check } from "./shape";
+import type { Check } from "@prism3d/shared/cad/shape";
 
 /**
  * Where a face came from: the step that made it, its part in that step, and the item that part belongs to when there is

@@ -1,12 +1,26 @@
+import {
+  bodyShape,
+  type Check,
+  FORMAT,
+  isFlag,
+  isLabel,
+  isList,
+  isNote,
+  isRecord,
+  isText,
+  isVersion,
+  MAX_BODY_NAMES,
+  oneOf,
+  readShape,
+  VERSION,
+} from "@prism3d/shared/cad/shape";
 import { badFormula } from "./checks";
 import {
   type BodyName,
   bodyStep,
   type Design,
-  isBodyId,
   isParameterId,
   isStepId,
-  MAX_BODY_NAMES,
   MAX_PARAMETERS,
   MAX_STEPS,
   type Parameter,
@@ -14,11 +28,7 @@ import {
 } from "./design";
 import { type Input, readInput } from "./fields";
 import { isParameterName } from "./formula/parameters";
-import { type Check, isFlag, isLabel, isList, isNote, isRecord, isText, isVersion, oneOf, readShape } from "./shape";
 import type { StepTypes } from "./step-types";
-
-const FORMAT = "prism3d.design";
-const VERSION = 1;
 
 /** What `design.json` turned out to be. */
 export type ReadDesign =
@@ -65,8 +75,6 @@ const stepShape = {
   madeBy: oneOf("person", "agent"),
   input: isInput,
 };
-
-const bodyShape = { id: isBodyId, name: isLabel };
 
 function readItems<T>(
   list: string,

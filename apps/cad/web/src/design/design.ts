@@ -44,18 +44,15 @@ export const EMPTY_DESIGN: Design = { units: "mm", parameters: [], steps: [], bo
 /** Far above any real design. They bound the work a hostile file or a runaway agent can cause. */
 export const MAX_PARAMETERS = 500;
 export const MAX_STEPS = 2_000;
-export const MAX_BODY_NAMES = 10_000;
 
 type Prefix = "p" | "s";
 export type NewId = (prefix: Prefix) => string;
 
 const parameterId = /^p_[a-z0-9]{4,32}$/;
 const stepId = /^s_[a-z0-9]{4,32}$/;
-const bodyId = /^(s_[a-z0-9]{4,32})\/[1-9]\d{0,3}$/;
 
 export const isParameterId = (value: unknown): value is string => typeof value === "string" && parameterId.test(value);
 export const isStepId = (value: unknown): value is string => typeof value === "string" && stepId.test(value);
-export const isBodyId = (value: unknown): value is string => typeof value === "string" && bodyId.test(value);
 
 /** The step a body comes from. */
 export const bodyStep = (body: string) => body.slice(0, body.indexOf("/"));

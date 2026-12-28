@@ -6,9 +6,14 @@ type Read<S extends Shape> =
   | { readonly ok: true; readonly value: Values<S> }
   | { readonly ok: false; readonly field: string };
 
-export const MAX_NAME_LENGTH = 100;
+export const FORMAT = "prism3d.design";
+export const VERSION = 1;
+export const MAX_BODY_NAMES = 10_000;
+const MAX_NAME_LENGTH = 100;
 const MAX_NOTE_LENGTH = 1_000;
 const controls = /\p{Cc}/u;
+const bodyId = /^(s_[a-z0-9]{4,32})\/[1-9]\d{0,3}$/;
+export const isBodyId = (value: unknown): value is string => typeof value === "string" && bodyId.test(value);
 
 export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -28,6 +33,8 @@ export const isLabel = (value: unknown): value is string =>
   value.length <= MAX_NAME_LENGTH &&
   value.trim() === value &&
   !controls.test(value);
+
+export const bodyShape = { id: isBodyId, name: isLabel };
 
 export function oneOf<T extends string>(...choices: readonly T[]): Check<T> {
   return (value): value is T => choices.some((choice) => choice === value);
