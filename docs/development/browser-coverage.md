@@ -41,7 +41,14 @@ The [recorded-print scenarios](../../e2e/apps/printers/recorded-prints.browser.t
 use the built Printers publication with a guest and disposable HTTP fixtures.
 They distinguish two attempts with the same name, open a verified partial archive
 after graph expiry, switch to another channel and use the table and return
-controls on desktop and phone. The [history tests](../../apps/printers/web/src/elements/history/__tests__/)
+controls on desktop and phone. A Member under a simulated Supervisor prefix
+retries an unavailable archive, then loses the original binding. The test checks
+the prefixed requests, focused alert and removal of readings. This exercises
+the runtime's ingress path, not a Home Assistant installation.
+
+The [Workshop composition test](../../host/web/workshop/__tests__/printers-fleet.test.ts)
+replaces the viewer during an archive read. The old request must be cancelled,
+not replayed for the new viewer. The [history tests](../../apps/printers/web/src/elements/history/__tests__/)
 cover retry, pagination, replaced sources, expired recordings and access loss.
 This proves browser behavior, not installed activation or storage moves. See
 [Machines archive reads](machines-print-archives.md#software-proof) for service evidence.
