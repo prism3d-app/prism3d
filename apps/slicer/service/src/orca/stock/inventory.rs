@@ -85,31 +85,53 @@ async fn scan(
             let metadata = entry.metadata().await.or(Err(NOT_INSTALLED))?;
             protected(&metadata, owner)?;
             if metadata.is_dir() {
-                if relative != Path::new("bin")
-                    && !profiles.keys().any(|path| path.starts_with(&relative))
-                {
-                    return Err(UNSUPPORTED);
-                }
+                check_directory(&relative, &profiles)?;
                 dirs.push(relative);
-            } else if !metadata.is_file() {
-                return Err(NOT_INSTALLED);
-            } else if relative.starts_with("resources") {
-                let expected = profiles.remove(&relative).ok_or(UNSUPPORTED)?;
-                if digest(&entry.path(), PROFILE_BYTES, UNSUPPORTED).await? != expected {
-                    return Err(UNSUPPORTED);
-                }
-            } else {
-                native.insert(
-                    relative,
-                    digest(&entry.path(), NATIVE_BYTES, NOT_INSTALLED).await?,
-                );
+                continue;
             }
+            record_file(
+                &mut profiles,
+                &mut native,
+                relative,
+                &entry.path(),
+                &metadata,
+            )
+            .await?;
         }
     }
     if !profiles.is_empty() {
         return Err(UNSUPPORTED);
     }
     Ok(native)
+}
+
+fn check_directory(path: &Path, profiles: &BTreeMap<PathBuf, &str>) -> Result<(), Failure> {
+    if path == Path::new("bin") || profiles.keys().any(|profile| profile.starts_with(path)) {
+        Ok(())
+    } else {
+        Err(UNSUPPORTED)
+    }
+}
+
+async fn record_file(
+    profiles: &mut BTreeMap<PathBuf, &str>,
+    native: &mut BTreeMap<PathBuf, String>,
+    relative: PathBuf,
+    file: &Path,
+    metadata: &Metadata,
+) -> Result<(), Failure> {
+    if !metadata.is_file() {
+        return Err(NOT_INSTALLED);
+    }
+    if relative.starts_with("resources") {
+        let expected = profiles.remove(&relative).ok_or(UNSUPPORTED)?;
+        if digest(file, PROFILE_BYTES, UNSUPPORTED).await? != expected {
+            return Err(UNSUPPORTED);
+        }
+    } else {
+        native.insert(relative, digest(file, NATIVE_BYTES, NOT_INSTALLED).await?);
+    }
+    Ok(())
 }
 
 async fn digest(path: &Path, limit: u64, failure: Failure) -> Result<String, Failure> {
