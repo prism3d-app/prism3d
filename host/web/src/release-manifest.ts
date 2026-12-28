@@ -3,6 +3,7 @@ import type { Destination, PageRoute } from "../../../shared/web/src/manifest.ts
 import type { InstalledApp } from "../../../shared/web/src/runtime";
 
 export interface ReleaseApp extends InstalledApp {
+  readonly label?: string;
   readonly routes: readonly PageRoute[];
   readonly sidebar: readonly Destination[];
   readonly elements: readonly ElementPublication[];
@@ -12,6 +13,9 @@ export interface ReleaseApp extends InstalledApp {
 export interface ReleaseManifest {
   readonly apps: readonly ReleaseApp[];
 }
+
+/** Apps for signed-in people only, even in a workshop that lets guests look around. */
+export const privateApps: ReadonlySet<string> = new Set(["settings", "production", "projects", "cad"]);
 
 export const releaseManifestId = "prism3d-release";
 
@@ -26,9 +30,7 @@ export function publishedElement({ apps }: ReleaseManifest, owner: string, tag: 
 }
 
 export function releaseNavigation({ apps }: ReleaseManifest, guest: boolean) {
-  const primary = apps.filter(
-    ({ id }) => id !== "help" && id !== "settings" && !(guest && (id === "projects" || id === "production")),
-  );
+  const primary = apps.filter(({ id }) => id !== "help" && id !== "settings" && !(guest && privateApps.has(id)));
   return {
     primary: primary.flatMap(({ sidebar }) => sidebar),
     help: apps.find(({ id }) => id === "help")?.sidebar[0],

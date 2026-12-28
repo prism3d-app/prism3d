@@ -953,6 +953,8 @@ motion and disabled animations. The fixtures have no cameras or updating event s
 | `project` | Projects: one project with two files, an open snapshot list and a working directory |
 | `add-to-library` | Projects: the device, Inbox and saved revision choices |
 | `my-designs` | Projects: two active designs and a completed one |
+| `cad` | [CAD](../../e2e/apps/cad/visual.capture.ts): the start screen, or the request for a wider screen on a phone |
+| `cad-design` | CAD: a saved design with two sizes, opened from this device |
 | `settings` | [Settings](../../e2e/apps/settings/visual.capture.ts): every General card an Admin sees, with a person, a sensor, an AI provider and a trusted proxy |
 | `help` | [Help](../../e2e/apps/help/visual.capture.ts): search, contents and the General group, with fixed page titles |
 | `help-article` | Help: an article with fixed text and each kind of block |

@@ -11,7 +11,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
   const sandbox = reducedSandbox(info.project.name);
   expect(baseURL).toBe(sandbox.baseURL);
   const projects = sandbox.profile === "without-workflow";
-  const expectedApps = ["printers", "filament", ...(projects ? ["projects"] : []), "help", "settings"];
+  const expectedApps = ["printers", "filament", ...(projects ? ["projects", "cad"] : []), "help", "settings"];
   const omittedRequests: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
@@ -30,7 +30,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     await expect(nav.getByRole("link", { name: "Production", exact: true })).toHaveCount(0);
     expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(expectedApps);
     const map = JSON.parse((await page.locator('script[type="importmap"]').textContent()) ?? "{}");
-    const omitted = projects ? ["production"] : ["production", "projects"];
+    const omitted = projects ? ["production"] : ["production", "projects", "cad"];
     expect(Object.keys(map.imports).filter((key) => omitted.includes(key.split("/")[1] ?? ""))).toEqual([]);
   }
   await expectSelection();
@@ -58,6 +58,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     await expect(page.getByRole("button", { name: "Check all" })).toBeEnabled();
     await expect(page.getByRole("button", { name: "New projects" })).toHaveCount(0);
     expect((await page.request.get("/workspace/library", { maxRedirects: 0 })).status()).toBe(404);
+    expect((await page.request.get("/workspace/cad", { maxRedirects: 0 })).status()).toBe(404);
     expect((await page.request.get("/api/projects/health", { maxRedirects: 0 })).status()).toBe(404);
   }
   expect(omittedRequests).toEqual([]);

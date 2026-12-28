@@ -1,3 +1,4 @@
+import cad from "../../../../apps/cad/web/manifest.json";
 import filament from "../../../../apps/filament/web/manifest.json";
 import help from "../../../../apps/help/web/manifest.json";
 import printers from "../../../../apps/printers/web/manifest.json";
@@ -12,10 +13,11 @@ export const helpIndex = "/filament/assets/apps/filament/help/index.json";
 export const helpArticles = filament.help.map((id) => ({ id, title: id, text: id }));
 
 export function releaseFixture(selection?: readonly string[]) {
-  const apps = [printers, filament, projects, production, help, settings]
+  const apps = [printers, filament, projects, cad, production, help, settings]
     .filter(({ id }) => !selection || selection.includes(id))
-    .map(({ id, routes, sidebar, settingsSections, elements }) => ({
+    .map(({ id, routes, sidebar, settingsSections, elements, ...app }) => ({
       id,
+      ...("label" in app && { label: app.label }),
       routes,
       sidebar,
       settingsSections,

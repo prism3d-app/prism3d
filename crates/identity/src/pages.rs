@@ -9,6 +9,7 @@ enum Reason {
     Filament,
     Workspace,
     Library,
+    Cad,
     Workshop,
 }
 
@@ -25,6 +26,7 @@ impl Reason {
             | "/workspace/discover"
             | "/workspace/library/import" => Self::Library,
             "/workspace/designs" | "/workspace/uploads" => Self::Workspace,
+            "/workspace/cad" => Self::Cad,
             _ if detail(path, "/workspace/library/projects/") => Self::Library,
             _ if detail(path, "/workspace/uploads/") => Self::Workspace,
             _ => Self::Workshop,
@@ -41,6 +43,7 @@ impl Reason {
             Self::Library => {
                 "Library requires sign-in, even when the rest of the workshop is open."
             }
+            Self::Cad => "CAD requires sign-in, even when the rest of the workshop is open.",
             Self::Workshop => "Sign in to the workshop.",
         }
     }
@@ -202,12 +205,20 @@ mod tests {
     }
 
     #[test]
+    fn names_cad() {
+        assert_eq!(
+            Reason::of("/workspace/cad?from=bookmark", Product::Prism3D),
+            Reason::Cad
+        );
+    }
+
+    #[test]
     fn unserved_paths_do_not_claim_to_be_protected_destinations() {
         for next in [
             "/projects",
             "/projects/workspace",
             "/library",
-            "/workspace/cad",
+            "/workspace/cad/more",
             "/workspace/slicer",
             "/workspace/library/projects/",
             "/workspace/uploads/one/more",

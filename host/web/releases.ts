@@ -4,6 +4,8 @@ const applications = {
   printers: { surface: "/assets/" },
   filament: { surface: "/filament/assets/" },
   projects: { surface: "/projects/assets/" },
+  // The Projects service serves it, because every release with Projects has it.
+  cad: { surface: "/projects/assets/" },
   production: { surface: "/assets/" },
   help: { surface: null },
   settings: { surface: null },
@@ -15,11 +17,11 @@ export type AssetSurface = NonNullable<(typeof applications)[App]["surface"]>;
 // Order is the approved sidebar order. These are release selections, not health checks.
 const common = ["help", "settings"] as const;
 export const releases = {
-  workshop: ["printers", "filament", "projects", ...common],
-  withWorkflow: ["printers", "filament", "projects", "production", ...common],
+  workshop: ["printers", "filament", "projects", "cad", ...common],
+  withWorkflow: ["printers", "filament", "projects", "cad", "production", ...common],
   withoutProjects: ["printers", "filament", ...common],
   filament: ["filament", ...common],
-  projects: ["projects", ...common],
+  projects: ["projects", "cad", ...common],
   printersOnly: ["printers", ...common],
 } as const satisfies Record<string, readonly App[]>;
 

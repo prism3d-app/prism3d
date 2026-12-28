@@ -31,6 +31,7 @@ test.each([
   ["/workspace/library/projects/part%201?from=bookmark#revision-one", "Library"],
   ["/workspace/designs?add=clip", "Workspace"],
   ["/workspace/uploads/first-fit", "Workspace"],
+  ["/workspace/cad", "CAD"],
 ])("a protected destination at %s names its section and preserves the exact return", async (next, section) => {
   const { element } = open(`?next=${encodeURIComponent(next)}`, { providers: [provider, other] });
   const fallback = await screen.findByRole("link", { name: "Back to workshop" });

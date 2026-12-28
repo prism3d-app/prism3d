@@ -215,6 +215,10 @@ prism3d-frame > .sidebar {
   padding: var(--space-40) var(--space-40) var(--space-48);
 }
 
+prism3d-frame > main:has(> [data-fill]) {
+  padding: 0;
+}
+
 @media (width < 900px) {
   prism3d-frame {
     --shell-bar-height: 3.75rem;

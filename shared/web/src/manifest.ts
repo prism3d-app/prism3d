@@ -25,6 +25,8 @@ export interface PublishedElement {
 
 export interface AppManifest {
   readonly id: string;
+  /** What people call an app that has no sidebar entry to name it. */
+  readonly label?: string;
   readonly routes: readonly Route[];
   readonly sidebar: readonly Destination[];
   readonly settingsSections: readonly string[];
@@ -116,9 +118,10 @@ function helpDeclarations({ help = [], settingsHelp = {} }: Record<string, unkno
 
 function manifestShape(value: unknown): value is AppManifest {
   if (!object(value)) return false;
-  const { id, routes, sidebar, settingsSections, elements, uses } = value;
+  const { id, label, routes, sidebar, settingsSections, elements, uses } = value;
   return (
     text(id) &&
+    (label === undefined || text(label)) &&
     list(routes, route) &&
     list(sidebar, destination) &&
     list(settingsSections, text) &&
@@ -127,6 +130,10 @@ function manifestShape(value: unknown): value is AppManifest {
     helpDeclarations(value)
   );
 }
+
+/** The name people know an app by: its first sidebar entry, or the label of an app without one. */
+export const appLabel = ({ id, label = id, sidebar }: Pick<AppManifest, "id" | "label" | "sidebar">) =>
+  sidebar[0]?.label ?? label;
 
 export function elementJob(id: string, tag: string) {
   const job = tag.slice(id.length + 1);

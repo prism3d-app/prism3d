@@ -82,6 +82,21 @@ test.each([
   });
 });
 
+test.each([
+  ["prism3d", undefined, "CAD · Prism3D"],
+  ["projects", ["projects", "cad", "help", "settings"], "CAD · Projects"],
+] as const)("%s opens CAD, which has no sidebar entry", async (product, installed, title) => {
+  fakeApi({ [permissions]: { body: member } });
+  await inComposition(releaseFixture(installed), async () => {
+    await open("/workspace/cad", product);
+    await placed("cad-page");
+    expect(document.title).toBe(title);
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Library" })).toBeTruthy();
+    expect(within(nav).queryByRole("link", { current: "page" })).toBeNull();
+  });
+});
+
 test("standalone Projects names itself and marks its page standalone", async () => {
   fakeApi({ [permissions]: { body: member } });
   await inComposition(releaseFixture(["projects", "help", "settings"]), async () => {

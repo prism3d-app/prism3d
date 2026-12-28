@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { cadPath, expectNoCadOnPhone, startBlankDesign } from "./cad-page";
 import { expectProductionPlaceholder } from "./production-placeholder";
 import { publishedUrl } from "./release-document";
 import { signIn } from "./sign-in";
@@ -42,12 +43,25 @@ test("the Projects gate admits canonical Workspace documents without exposing it
 
 test("retired Projects pages and uninstalled Workspace editors return 404", async ({ page, request }) => {
   await signIn(page);
-  const paths = ["/library", "/projects/discover", "/workspace/cad", "/workspace/slicer"];
+  const paths = ["/library", "/projects/discover", "/workspace/slicer"];
   for (const session of [request, page.request]) {
     for (const path of paths) {
       expect((await session.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
     }
   }
+});
+
+test("CAD opens at its own address for a signed-in profile and fills the space beside the navigation", async ({
+  page,
+  request,
+}) => {
+  const signedOut = await request.get(cadPath, { maxRedirects: 0 });
+  expect([signedOut.status(), signedOut.headers()["location"]]).toEqual([302, `/login/return${cadPath}`]);
+  await signIn(page);
+  await page.goto(cadPath);
+  await expect(page).toHaveTitle("CAD · Prism3D");
+  await startBlankDesign(page);
+  await expectNoCadOnPhone(page, "/workspace/library");
 });
 
 test("the frame, Settings and owner sections load the same Lit runtime", async ({ page }) => {

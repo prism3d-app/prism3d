@@ -1,5 +1,7 @@
 {
   "id": "cad",
+  "label": "CAD",
+  "help": ["cad.start-design"],
   "routes": [{ "path": "/workspace/cad", "element": "cad-page" }],
   "sidebar": [],
   "settingsSections": [],

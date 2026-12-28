@@ -103,6 +103,7 @@ class Changes(unittest.TestCase):
             ("e2e/invoice-files.ts", {"filament"}),
             ("e2e/projects-postgres.yaml", {"projects"}),
             ("e2e/projects-standalone.Caddyfile", {"projects"}),
+            ("apps/cad/web/src/open/open-design.ts", {"projects"}),
             ("e2e/projects-owner-files.ts", {"projects"}),
             ("crates/test-support/src/lib.rs", {"projects"}),
             ("e2e/fixtures/inbox/hook.3mf", {"projects"}),

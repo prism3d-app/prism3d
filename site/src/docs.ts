@@ -4,7 +4,7 @@ import { type DefaultTreeAdapterTypes, parseFragment } from "parse5";
 import { releases } from "../../host/web/releases.ts";
 import { docsPath, sitePath } from "../../shared/web/src/help/addresses.ts";
 import { readAppHelp } from "../../shared/web/src/help/repository.ts";
-import { readAppManifest } from "../../shared/web/src/manifest.ts";
+import { appLabel, readAppManifest } from "../../shared/web/src/manifest.ts";
 
 function* anchors(node: DefaultTreeAdapterTypes.Node): Generator<DefaultTreeAdapterTypes.Element> {
   if ("tagName" in node && node.tagName === "a") yield node;
@@ -40,7 +40,7 @@ function group(folder: string, app: string) {
     html: resolveLinks(page.html),
     folder: dirname(path),
   }));
-  return { app, label: app === "help" ? "General" : (manifest.sidebar[0]?.label ?? app), pages };
+  return { app, label: app === "help" ? "General" : appLabel(manifest), pages };
 }
 
 export function readDocs(root: string) {

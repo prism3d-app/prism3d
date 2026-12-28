@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import { type Document, Window } from "happy-dom";
 import { isHelpIndex } from "../../../shared/web/src/help/publication.ts";
@@ -74,7 +74,14 @@ test("Workshop and Filament use the owning publications; each document can load 
   const workshop = await readDocument("workshop");
   const filament = await readDocument("filament", "/filament/");
   const projects = await readDocument("projects", "/projects/");
-  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "projects", "help", "settings"]);
+  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual([
+    "printers",
+    "filament",
+    "projects",
+    "cad",
+    "help",
+    "settings",
+  ]);
   expect(readAppBuild("help").manifest.routes).toEqual([
     { path: "/help", element: "help-page" },
     { path: "/help/{app}/{page}", element: "help-page" },
@@ -96,6 +103,7 @@ test("Workshop and Filament use the owning publications; each document can load 
     ["settings", workshop, "/"],
     ["filament", filament, "/filament/"],
     ["projects", projects, "/projects/"],
+    ["cad", projects, "/projects/"],
   ] as const) {
     expectOwnerAssets(document, app, mount);
   }
@@ -161,6 +169,7 @@ test("only workflow-enabled documents map the same built Production publication"
     "printers",
     "filament",
     "projects",
+    "cad",
     "production",
     "help",
     "settings",
@@ -191,7 +200,7 @@ test("the reduced Workshop and its Filament pages list only apps in the deployme
 test("standalone Projects retains its Library and Workspace destinations without other workshop apps", async () => {
   const standalone = await readDocument("projects-standalone", "/projects/");
   const { manifest, importMap } = standalone;
-  expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "help", "settings"]);
+  expect(manifest.apps.map(({ id }) => id)).toEqual(["projects", "cad", "help", "settings"]);
   expect(manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/workspace/library",
     "/workspace/designs",
@@ -211,11 +220,15 @@ test("standalone Projects retains its Library and Workspace destinations without
     "@prism3d/projects/choose-file",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
+    "@prism3d/cad/page",
+    "@prism3d/cad/start",
+    "@prism3d/cad/editor",
     "@prism3d/help/page",
     "@prism3d/help/panel",
     "@prism3d/settings/page",
   ]);
   expectOwnerAssets(standalone, "projects", "/projects/");
+  expectOwnerAssets(standalone, "cad", "/projects/");
   expectOwnerAssets(standalone, "help", "/projects/");
   expectOwnerAssets(standalone, "settings", "/projects/");
 });
@@ -246,4 +259,18 @@ test("the alternate Workshop artifact has no Filament registration or assets", a
   expectOwnerAssets(workshop, "help", "/");
   expectOwnerAssets(workshop, "settings", "/");
   expect(existsSync(resolve(root, "assets/apps/filament"))).toBe(false);
+});
+
+test("the CAD engine ships once in each release with Projects, with its license, and in no other", () => {
+  const ships = (output: string) => {
+    const files = readdirSync(resolve(import.meta.dirname, "../dist-release", output), { recursive: true }).map(String);
+    const license = "assets/apps/cad/licenses/occt-wasm/LICENSE_LGPL_21.txt";
+    return { engines: files.filter((file) => file.endsWith(".wasm")).length, license: files.includes(license) };
+  };
+  for (const output of ["projects", "projects-standalone"]) {
+    expect([output, ships(output)]).toEqual([output, { engines: 1, license: true }]);
+  }
+  for (const output of ["workshop", "filament", "printers-only"]) {
+    expect([output, ships(output)]).toEqual([output, { engines: 0, license: false }]);
+  }
 });
