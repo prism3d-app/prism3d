@@ -42,6 +42,11 @@ test("a title alone starts an idea with no files after cancelling an earlier dra
   await save(page).click();
   await expect(page.getByRole("heading", { name: "A foot for the bench", exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Add files", exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Placement", exact: true }).click();
+  await expect(page.locator('[data-placement-eligibility="no_saves"]')).toBeVisible();
+  await expect(page.getByRole("button", { name: "Choose policy" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Back to project", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Move project", exact: true })).toBeVisible();
   const response = await page.request.get(api);
   expect(response.ok()).toBe(true);
   const { projects } = await response.json();
