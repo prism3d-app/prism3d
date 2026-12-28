@@ -98,6 +98,14 @@ async fn unclaimed_work_waits_for_startup_evidence_but_never_follows_a_rebind() 
     f.save(Some(f.config(&[1]))).await;
     f.report(270.0).await;
     f.meter.unreadable.store(true, Ordering::SeqCst);
+    f.report(0.0).await; // Source verification failure isn't recovery.
+    assert!(
+        store::policy(&f.inputs.pool, f.printer)
+            .await
+            .unwrap()
+            .unwrap()
+            .active
+    );
     assert!(worker::drain(&f.inputs, &f.sender).await.is_err());
     assert!(f.delivery.sent().is_empty());
     f.meter.unreadable.store(false, Ordering::SeqCst);
@@ -149,6 +157,30 @@ async fn an_edit_during_meter_verification_withdraws_inflight_intent() {
     .await
     .unwrap();
     assert!(!f.drain().await);
+    f.report(275.0).await;
+    assert!(f.drain().await);
+    assert_eq!(f.delivery.sent()[0].1, recipient(2).destination());
+}
+
+#[tokio::test]
+async fn a_binding_change_during_observation_cannot_start_an_episode() {
+    let mut f = Fixture::new().await;
+    f.save(Some(f.config(&[1]))).await;
+    let high = f.meter.sample(f.target, reading(275.0, Quality::Measured));
+    f.meter.wait.store(true, Ordering::SeqCst);
+    let inputs = f.inputs.clone();
+    let rebind = async {
+        f.meter.entered.notified().await;
+        f.rebind().await;
+        f.meter.resume.notify_one();
+    };
+    tokio::time::timeout(Duration::from_secs(3), async {
+        tokio::join!(rebind, inputs.observe(vec![high]));
+    })
+    .await
+    .unwrap();
+    assert!(!f.drain().await);
+    f.save(Some(f.config(&[2]))).await;
     f.report(275.0).await;
     assert!(f.drain().await);
     assert_eq!(f.delivery.sent()[0].1, recipient(2).destination());
@@ -249,6 +281,16 @@ async fn admin_api_validates_exact_review_and_turns_off_without_meter_access() {
     assert_eq!(list[0]["meter"]["binding"], json!(f.binding));
     assert_eq!(list[0]["meter"]["fresh"], false);
     assert!(list[0]["policy"].is_null());
+    f.report(0.0).await;
+    let list: Value = client
+        .get(&base)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list[0]["meter"]["fresh"], true);
     edit["configuration"]["threshold"] = json!(-1);
     assert_eq!(put(&edit).await.unwrap().status(), 422);
     edit["configuration"]["threshold"] = json!(250.5);
@@ -269,6 +311,16 @@ async fn admin_api_validates_exact_review_and_turns_off_without_meter_access() {
     assert_eq!(saved["threshold"], 250.5);
     assert_eq!(put(&edit).await.unwrap().status(), 409);
     f.meter.unreadable.store(true, Ordering::SeqCst);
+    let list: Value = client
+        .get(&base)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(list[0]["meter"]["fresh"], false);
+    assert!(list[0]["meter"]["source_revision"].is_null());
     let off = json!({ "revision": saved["revision"], "configuration": null });
     assert_eq!(put(&off).await.unwrap().status(), 200);
     let policy = store::policy(&f.inputs.pool, f.printer)
@@ -305,6 +357,42 @@ async fn revocation_during_destination_validation_cannot_enable_an_alert() {
             .await
             .unwrap();
     assert_eq!(response.unwrap().status(), 403);
+    assert!(
+        store::policy(&f.inputs.pool, f.printer)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(f.meter.commands.load(Ordering::SeqCst), 0);
+    server.abort();
+}
+
+#[tokio::test]
+async fn replacing_the_binding_during_reviewed_save_refuses_the_old_meter() {
+    let mut f = Fixture::new().await;
+    let (base, identity, server) = f.api().await;
+    identity.admin.store(true, Ordering::SeqCst);
+    identity.verified_session.store(true, Ordering::SeqCst);
+    f.meter.wait.store(true, Ordering::SeqCst);
+    f.meter.tick();
+    let client = reqwest::Client::new();
+    let save = client.put(format!("{base}/{}", f.printer)).json(&json!({
+        "revision": null, "configuration": {
+            "binding": f.binding, "source_revision": Uuid::from(f.target.revision), "threshold": 250,
+            "message": "{printer}: {watts} W", "destinations": [recipient(1)]
+        }
+    })).send();
+    let replace = async {
+        f.meter.entered.notified().await;
+        f.rebind().await;
+        f.meter.resume.notify_one();
+    };
+    let (response, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(save, replace)
+    })
+    .await
+    .unwrap();
+    assert_eq!(response.unwrap().status(), 409);
     assert!(
         store::policy(&f.inputs.pool, f.printer)
             .await
