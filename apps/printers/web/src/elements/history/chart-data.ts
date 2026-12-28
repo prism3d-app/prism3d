@@ -128,6 +128,8 @@ type DisplayPoint = PrintPoint & { readonly isolated?: boolean };
 export interface PrintDisplay extends Pick<PrintGraph, "from" | "to" | "unit"> {
   readonly points: readonly DisplayPoint[];
   readonly gaps: readonly DisplayGap[];
+  // Gaps from earlier archive pages affect coverage, not this page's table rows.
+  readonly continuingGaps?: readonly SessionGap[];
 }
 
 /** Sort a copy before paging or converting to plot coordinates. Tied samples
@@ -144,11 +146,23 @@ export function timeline(graph: PrintDisplay) {
   const origin = Math.floor(Date.parse(graph.from) / 1000);
   const zero = BigInt(origin) * 1_000_000_000n;
   const offset = (at: bigint) => Number(at - zero) / 1e9;
+  const from = offset(instant(graph.from));
+  const to = offset(instant(graph.to));
+  const bands: [number, number][] = [];
+  function shade(gap: DisplayGap, start: number, end: number) {
+    if (uncertainLimit(gap)) return;
+    const left = Math.max(from, start);
+    const right = Math.min(to, end);
+    if (left < right) bands.push([left, right]);
+  }
+  for (const gap of graph.continuingGaps ?? []) shade(gap, offset(instant(gap.from)), offset(instant(gap.to)));
   const rows = chronological([...graph.gaps, ...graph.points]).map(({ item, at }) => {
-    const from = offset(at);
-    return { item, from, to: "at" in item ? from : offset(instant(item.to)) };
+    const start = offset(at);
+    const end = "at" in item ? start : offset(instant(item.to));
+    if ("reason" in item) shade(item, start, end);
+    return { item, from: start, to: end };
   });
-  return { origin, from: offset(instant(graph.from)), to: offset(instant(graph.to)), rows };
+  return { origin, from, to, rows, bands };
 }
 
 interface SampleMarker extends ReadingPoint {
@@ -170,8 +184,7 @@ function startsRun(run: readonly SampleMarker[], item: DisplayPoint) {
 
 /** Means describe intervals, not samples at either boundary. Neither the mean
  * nor its last target extends an exact reading or setting into the interval. */
-export function printSeries({ rows, from, to, origin }: ReturnType<typeof timeline>) {
-  const bands: [number, number][] = [];
+export function printSeries({ rows, from, to, origin, bands }: ReturnType<typeof timeline>) {
   const means: { from: number; to: number; value: number; item: Extract<PrintPoint, { from: string }> }[] = [];
   const readings: SampleMarker[][] = [];
   let run: SampleMarker[] = [];
@@ -187,7 +200,6 @@ export function printSeries({ rows, from, to, origin }: ReturnType<typeof timeli
       continue;
     }
     run = [];
-    if ("reason" in item && !uncertainLimit(item)) bands.push([row.from, Math.min(row.to, to)]);
     if ("stats" in item) means.push({ from: row.from, to: row.to, value: item.stats.mean, item });
   }
   return { origin, from, to, bands, means, readings };

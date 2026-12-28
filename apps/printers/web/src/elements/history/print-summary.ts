@@ -63,7 +63,7 @@ function latestReading(graph: Readings) {
 }
 
 function interruptions(graph: Readings) {
-  const { gaps } = graph;
+  const gaps = "continuingGaps" in graph ? [...graph.continuingGaps, ...graph.gaps] : graph.gaps;
   // Archives have outage observations, not the channel outage intervals of a graph.
   const unavailable =
     "as_of" in graph ? [] : graph.points.filter((point) => "quality" in point && point.quality === "unavailable");

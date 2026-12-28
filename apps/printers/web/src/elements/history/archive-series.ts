@@ -5,6 +5,7 @@ import type { Archive, SessionGap } from "./recorded-data";
 
 type Verified = Extract<Archive, { state: "verified" | "verified_partial" }>;
 type Entry = Sample | SessionGap;
+type Row = ReturnType<typeof chronological<Entry>>[number];
 
 // Bound both SVG markers and accessible rows, even for a recording of hundreds of thousands of polls.
 const PAGE_ROWS = 500;
@@ -36,11 +37,11 @@ function start(item: Entry) {
   return "at" in item ? item.at : item.from;
 }
 
-function bounds(archive: Verified, entries: readonly Entry[], offset: number) {
-  const first = entries[offset];
-  const next = entries[offset + PAGE_ROWS];
-  const from = offset && first ? start(first) : archive.from;
-  const to = next ? start(next) : archive.to;
+function bounds(archive: Verified, rows: readonly Row[], offset: number) {
+  const first = rows[offset];
+  const next = rows[offset + PAGE_ROWS];
+  const from = offset && first ? start(first.item) : archive.from;
+  const to = next ? start(next.item) : archive.to;
   // Ties can fill an entire page. Keep the real job bounds rather than inventing an end.
   return instant(from) < instant(to) ? { from, to } : { from: archive.from, to: archive.to };
 }
@@ -51,35 +52,52 @@ export interface ArchivePage extends PrintDisplay, Pick<PrintGraph, "latest" | "
   readonly offset: number;
 }
 
+// All earlier gaps still open at a page boundary overlap there. The furthest
+// end per reason covers their union on this page without repeating table rows.
+type OpenGaps = Map<SessionGap["reason"], { readonly gap: SessionGap; readonly end: bigint }>;
+
+function insideGap(open: OpenGaps, at: bigint) {
+  for (const { end } of open.values()) {
+    if (at < end) return true;
+  }
+  return false;
+}
+
+function pageRows(rows: readonly Row[], open: OpenGaps) {
+  const points: PrintDisplay["points"][number][] = [];
+  const gaps: SessionGap[] = [];
+  const first = rows[0];
+  const continuingGaps = [...open.values()].filter(({ end }) => first && first.at < end).map(({ gap }) => gap);
+  for (const { item, at } of rows) {
+    if ("at" in item) {
+      points.push(insideGap(open, at) ? { ...item, isolated: true } : item);
+      continue;
+    }
+    gaps.push(item);
+    const end = instant(item.to);
+    const previous = open.get(item.reason);
+    if (!previous || previous.end < end) open.set(item.reason, { gap: item, end });
+  }
+  return { points, gaps, continuingGaps };
+}
+
 function project(archive: Verified) {
   const rows = chronological([...archive.session_gaps, ...archive.observations]);
-  let latest: Sample | null = null;
-  let limitedUntil = instant(archive.from);
-  const entries = rows.map(({ item, at }) => {
-    if ("reason" in item) {
-      const end = instant(item.to);
-      if (end > limitedUntil) limitedUntil = end;
-      return item;
-    }
-    latest = item;
-    // Session limitations can overlap observations and one another. Keep the
-    // readings but don't imply continuity, including on the next page.
-    return at < limitedUntil ? { ...item, isolated: true } : item;
-  });
+  const last = rows.findLast(({ item }) => "at" in item)?.item;
+  const latest = last && "at" in last ? last : null;
   const stats = measuredStats(archive);
   const pages: ArchivePage[] = [];
-  for (let offset = 0; offset < entries.length; offset += PAGE_ROWS) {
-    const page = entries.slice(offset, offset + PAGE_ROWS);
+  const open: OpenGaps = new Map();
+  for (let offset = 0; offset < rows.length; offset += PAGE_ROWS) {
     pages.push({
-      ...bounds(archive, entries, offset),
+      ...bounds(archive, rows, offset),
+      ...pageRows(rows.slice(offset, offset + PAGE_ROWS), open),
       unit: archive.unit,
-      points: page.filter((item) => "at" in item),
-      gaps: page.filter((item) => "reason" in item),
       partial: archive.state === "verified_partial",
       latest,
       stats,
       offset,
-      total: entries.length,
+      total: rows.length,
     });
   }
   return pages;

@@ -169,16 +169,49 @@ test("large archives bound chart and table together, including ties; summaries s
   expect(mount(data, true, 3).queryByRole("table")).toBeNull();
 });
 
-test("a session gap crossing a page boundary still breaks both traces on the following page", () => {
+test("capture off shades each affected page without repeating the original gap row", () => {
+  const before = Array.from({ length: 499 }, () => measured(2, 55));
+  const middle = Array.from({ length: 500 }, () => measured(8, 56));
   const data = archive(
-    [...Array.from({ length: 499 }, () => measured(2, 55)), measured(12, 56), measured(13, 57), measured(16, 58)],
-    [{ from: at(4), to: at(15), reason: "capacity" }],
+    [...before, ...middle, measured(12, 57), measured(16, 58)],
+    [{ from: at(4), to: at(15), reason: "disabled" }],
+  );
+  expect(archivePages(data)).toBe(3);
+  for (const [index, from, to, band] of [
+    [0, 0, 8, [4, 8]],
+    [1, 8, 12, [0, 4]],
+    [2, 12, 20, [0, 3]],
+  ] as const) {
+    const page = archivePage(data, index);
+    if (!page) throw new Error("Missing verified page");
+    expect([page.from, page.to, page.offset, page.total]).toEqual([at(from), at(to), index * 500, 1002]);
+    expect(printSeries(timeline(page)).bands).toEqual([[...band]]);
+    const screen = mount(data, false, index);
+    const note = screen.getByRole("listitem");
+    expect(note.dataset["gap"]).toBe("disabled");
+    expect(times(note)).toEqual([at(4), at(15)]);
+    expect(screen.getAllByRole("rowheader")).toHaveLength(index === 2 ? 2 : 500);
+  }
+});
+
+test("uncertain coverage crossing a page boundary still explains both broken traces without shading", () => {
+  const data = archive(
+    [measured(12, 56), measured(13, 57), measured(16, 58)],
+    [
+      { from: at(4), to: at(15), reason: "capacity" },
+      ...Array.from({ length: 498 }, (): SessionGap => ({ from: at(5), to: at(14), reason: "capacity" })),
+      { from: at(6), to: at(12), reason: "disabled" },
+    ],
   );
   expect(archivePages(data)).toBe(2);
   const page = archivePage(data, 1);
-  expect(page?.from).toBe(at(12));
-  expect(page?.stats).toBeNull();
+  if (!page) throw new Error("Missing verified page");
+  expect(page.from).toBe(at(12));
+  expect(page.stats).toBeNull();
+  expect(printSeries(timeline(page)).bands).toEqual([]);
   const screen = mount(data, false, 1);
+  expect(screen.queryAllByRole("listitem").map(times)).toEqual([[at(4), at(15)]]);
+  expect(screen.getByRole("listitem").dataset["gap"]).toBe("capacity");
   expect(screen.getAllByRole("rowheader").map(times)).toEqual([[at(12)], [at(13)], [at(16)]]);
   expect(screen.getByRole("img").getElementsByTagName("path")).toHaveLength(0);
 });
