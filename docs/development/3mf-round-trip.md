@@ -97,6 +97,53 @@ intact.
   coordinates together. Report omitted facets and binary
   attributes. No reader centers, scales to fit or uploads a file.
 
+### STEP exchange files
+
+The [STEP reader](../../apps/slicer/web/src/open/step.ts) loads the
+[shared CAD kernel](cad-design-v1.md#the-engine) only inside the model
+worker, on demand for `.step` and `.stp`. OpenCascade's XCAF reader
+converts lengths to millimetres. Follow the assembly tree, composing each
+occurrence's rotation and translation. One solid gives one part. All the
+parts stay in one file group on one plate, even when a part starts above
+the plate. Use the occurrence name or the referenced part's name if
+available. No recentering or arrangement happens here.
+
+- Accept leading block comments, whitespace before the header semicolon
+  and trailing NUL padding. Decode UTF-8 first, falling back to
+  Windows-1252 for older files. Refuse embedded NULs and external
+  `REFERENCE` sections. Never load an external part.
+- Report loose faces, curves and points by kind, count and available name.
+  A file with no solids gives `no-solids`. Do not stitch surfaces or
+  discard a solid because the kernel's validity check fails. If a solid
+  has no usable mesh, refuse the whole file with `invalid-solid`, its
+  name and one-based number rather than opening an incomplete assembly.
+- Start with 0.02 mm linear deflection. For the edge check only, compare
+  positions rounded to a millionth of a millimetre. Count all uses of an
+  edge in both directions, ignoring collapsed facets. A shared edge with
+  two uses each way balances. Reverse the winding of an inside-out mesh
+  after applying its placement.
+- For missing faces or unbalanced edges, try 0.05 and then 0.1 mm. Mesh
+  a fresh copy every time to avoid cached triangulation. A coarser mesh
+  can replace the original only when it covers every face, balances every
+  edge and agrees with the CAD volume to within 1%. Otherwise keep the
+  original mesh. No hole filling is attempted.
+- Estimate volume relative to the centre of the part's own bounds, since
+  measuring an open surface from the world origin makes the result depend
+  on its location. Report `step-shape` for a discrepancy above 5%, even
+  with balanced edges. Otherwise report `step-gaps` for missing faces or
+  unbalanced edges. Both notices identify the part. The estimate is for
+  distinguishing warnings, not for display or deciding printability.
+- Allow 64 MiB of STEP text, 32 levels below the root, 10,000 occurrences,
+  1,000 solids, 100,000 faces, 500,000 edges and 500,000 vertices. Budget
+  three million mesh points and two million triangles across the whole file.
+  These checks apply before reading bytes, after kernel import and after
+  drawing each solid respectively. They do not limit OpenCascade's internal
+  allocations. Report exceeded limits or kernel memory exhaustion as
+  `capacity`. Some small STEP files can keep the importer busy indefinitely,
+  including stepcode's AP209 analysis file `ATS1-out.stp`. Cancel terminates
+  the worker without waiting for the kernel to return. Verified in Chromium
+  while `importXCAFFromSTEP` was running.
+
 ## Reading plates
 
 The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
