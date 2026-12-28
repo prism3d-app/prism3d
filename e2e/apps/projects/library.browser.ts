@@ -16,6 +16,7 @@ const record: Project = {
   location_name: "Workshop Library",
   location_revision: "one",
   can_move: false,
+  organization: { stage: null, priority: "normal", status: "active" },
 };
 const detail = `${libraryApi}/bench-clamp`;
 

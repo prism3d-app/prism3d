@@ -3,7 +3,22 @@ use sea_query::{Asterisk, Expr, ExprTrait, Func, JoinType, Order, Query, SelectS
 use uuid::Uuid;
 
 use super::Project;
+use super::organization::COLUMNS as ORGANIZATION_COLUMNS;
 use crate::database::{Engine, Pool, Read, expressions, query_pool, query_read};
+
+fn license_url(engine: Engine) -> Expr {
+    let credit = Expr::col(("credit", "attribution"));
+    match engine {
+        Engine::Postgres => Func::cust("jsonb_extract_path_text")
+            .args([credit, Expr::val("user"), Expr::val("license_url")])
+            .into(),
+        Engine::Sqlite => expressions::json_text(
+            engine,
+            expressions::json_text(engine, credit, "user"),
+            "license_url",
+        ),
+    }
+}
 
 fn library_selection(engine: Engine) -> SelectStatement {
     let restored = Query::select()
@@ -16,20 +31,6 @@ fn library_selection(engine: Engine) -> SelectStatement {
         .from("project_files")
         .and_where(Expr::col("project_id").equals(("library", "id")))
         .take();
-    let license_url = match engine {
-        Engine::Postgres => Func::cust("jsonb_extract_path_text")
-            .args([
-                Expr::col(("credit", "attribution")),
-                Expr::val("user"),
-                Expr::val("license_url"),
-            ])
-            .into(),
-        Engine::Sqlite => expressions::json_text(
-            engine,
-            expressions::json_text(engine, Expr::col(("credit", "attribution")), "user"),
-            "license_url",
-        ),
-    };
     let listed_file = Expr::case(
         Expr::col(("revision", "origin")).is_in(["own_design", "attributed_import", "revision"]),
         Expr::col(("revision", "file_id")),
@@ -53,11 +54,18 @@ fn library_selection(engine: Engine) -> SelectStatement {
             ("library", "can_move"),
             ("revision", "original"),
         ])
-        .expr_as(license_url, "license_url")
+        .columns(ORGANIZATION_COLUMNS.map(|column| ("project", column)))
+        .expr_as(license_url(engine), "license_url")
         .expr_as(listed_file, "file_id")
         .expr_as(Expr::exists(restored), "restored")
         .expr_as(file_count, "file_count")
         .from_as("project_library", "library")
+        .join_as(
+            JoinType::InnerJoin,
+            "projects",
+            "project",
+            Expr::col(("project", "id")).equals(("library", "id")),
+        )
         .join_as(
             JoinType::LeftJoin,
             "project_revision_presentations",

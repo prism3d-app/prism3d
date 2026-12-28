@@ -20,6 +20,7 @@ const project = (id: string, title: string) => ({
   location_revision: "l1",
   location_name: "Workshop Library",
   can_move: false,
+  organization: { stage: null, priority: "normal", status: "active" },
 });
 const list = (...projects: object[]) => ({ body: { storage_configured: true, projects } });
 const revision = (id: string, parent: string | null, day: number, file_name = "Sensor case.cad") => ({

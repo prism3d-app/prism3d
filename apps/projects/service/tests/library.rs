@@ -35,6 +35,8 @@ mod managed_s3;
 mod mesh;
 #[path = "library/moves.rs"]
 mod moves;
+#[path = "library/organization.rs"]
+mod organization;
 #[path = "library/originals.rs"]
 mod originals;
 #[path = "library/presentation.rs"]
@@ -334,6 +336,7 @@ async fn an_import_is_shared_and_rebuilds_verified_parts_from_rustfs() {
             "id": id, "revision_id": revision, "title": "Desk bracket", "source_url": SOURCE,
             "location_id": project["location_id"], "location_name":"Workshop Library","can_move":true,
             "location_revision": project["location_revision"],
+            "organization": {"stage": null, "priority": "normal", "status": "active"},
             "creator": "  Maker & Co.  ", "license": "Custom license – see listing",
             "file_name": FILE_NAME, "file_count": 1,
             "original": originals::metadata(&fixture()),

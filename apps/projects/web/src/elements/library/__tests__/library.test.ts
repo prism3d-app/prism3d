@@ -18,6 +18,7 @@ const bracket = {
   location_revision: "r1",
   location_name: "Workshop Library",
   can_move: false,
+  organization: { stage: "ready", priority: "high", status: "completed" },
 };
 const clip = { ...bracket, id: "proj-2", title: "Cable clip", creator: null, license: null, source_url: null };
 const list = (...projects: object[]) => ({ body: { storage_configured: true, projects } });
@@ -121,6 +122,9 @@ test("Gallery and List keep the same searched projects, credit, files and destin
   expect(result.getAttribute("href")).toBe("/workspace/library/projects/proj-1");
   expect(within(result).getByText(/Ada Workshop · CC BY-SA/)).toBeTruthy();
   expect(within(result).getByText(/^2 files/)).toBeTruthy();
+  expect(within(result).getByText("Ready", { exact: true })).toBeTruthy();
+  expect(within(result).getByText("High", { exact: true })).toBeTruthy();
+  expect(within(result).getByText("Complete", { exact: true })).toBeTruthy();
   expect(api.requests.map(({ path }) => path)).toEqual([path]);
 });
 
@@ -137,10 +141,11 @@ test("fileless projects use Idea and Saved link artwork even if supplied a remot
   const view = api.mount("projects-library", element);
   const link = await screen.findByRole("link", { name: bookmark.title });
   expect(link.getAttribute("href")).toBe("/workspace/library/projects/saved-link");
-  expect(within(link).getByText("Saved link")).toBeTruthy();
+  const artwork = { selector: ".projects-library-placeholder-label" };
+  expect(within(link).getByText("Saved link", artwork)).toBeTruthy();
   expect(within(link).getByText(/^No files/)).toBeTruthy();
-  expect(within(screen.getByRole("link", { name: idea.title })).getByText("Idea")).toBeTruthy();
-  expect(within(screen.getByRole("link", { name: bracket.title })).getByText("No preview")).toBeTruthy();
+  expect(within(screen.getByRole("link", { name: idea.title })).getByText("Idea", artwork)).toBeTruthy();
+  expect(within(screen.getByRole("link", { name: bracket.title })).getByText("No preview", artwork)).toBeTruthy();
   expect(view.querySelector("img")).toBeNull();
 });
 

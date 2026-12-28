@@ -1,5 +1,6 @@
 import type { RequestContext, Resource } from "@prism3d/shared/runtime";
 import { LibraryReadError, projectsOwner, readProjectJson } from "./owner";
+import { isOrganization, type ProjectOrganization } from "./project-organization";
 import { presentProject } from "./project-presentation";
 import { importScopeHeader } from "./upload";
 
@@ -8,6 +9,7 @@ export { LibraryReadError } from "./owner";
 export type Project = {
   id: string;
   title: string;
+  organization: ProjectOrganization;
   source_url: string | null;
   kind?: "source" | "mesh" | "exchange" | "print" | null | undefined;
   creator: string | null;
@@ -120,6 +122,7 @@ export function isProject(reply: Partial<Project> | null): reply is Project {
     validAnchor(reply) &&
     required.every(isNonEmptyString) &&
     validAttribution(reply) &&
+    isOrganization(reply.organization) &&
     typeof reply.can_move === "boolean"
   );
 }

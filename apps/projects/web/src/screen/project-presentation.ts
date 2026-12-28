@@ -1,4 +1,5 @@
 import type { Project } from "./library";
+import { isOrganization } from "./project-organization";
 import { storedWebUrl } from "./web-url";
 
 const siteNames = new Map([
@@ -15,6 +16,7 @@ export function isPrintProject({ kind = "print" }: Project) {
 }
 
 export function presentProject(project: Project): Project {
+  if (!isOrganization(project.organization)) throw new Error("Invalid project organization");
   if (!isPrintProject(project)) return { ...project, details: null, details_pending: false, discovery: null };
   return project.source_url === null ? { ...project, discovery: null } : project;
 }

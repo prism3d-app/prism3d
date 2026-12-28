@@ -88,6 +88,7 @@ export const project: Project = {
   location_revision: "binding",
   location_name: archive.name,
   can_move: true,
+  organization: { stage: null, priority: "normal", status: "active" },
   source_url: null,
   creator: null,
   license: null,

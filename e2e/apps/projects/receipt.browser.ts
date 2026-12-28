@@ -21,6 +21,7 @@ const project: Project = {
   location_name: "Workshop Library",
   location_revision: "one",
   can_move: false,
+  organization: { stage: null, priority: "normal", status: "active" },
 };
 
 function sentIds(form: FormData) {
