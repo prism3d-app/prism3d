@@ -12,16 +12,20 @@ import {
   projectLink,
   projectPath,
 } from "../../screen/navigation";
-import { RouteMemory, type Visit, visit } from "../../screen/route-memory";
+import { type LibraryLayout, RouteMemory, type Visit, visit } from "../../screen/route-memory";
 import { banner, librarySections } from "../../screen/ui";
 import "./page.css";
 
 type Placement = { tag: string; inputs: Record<string, unknown> };
 
-function placement({ path, point, importContext: context, arrived }: Visit, filter: string): Placement | undefined {
+function placement(
+  { path, point, importContext: context, arrived }: Visit,
+  memory: RouteMemory,
+): Placement | undefined {
   if (inUploads(path)) return { tag: "projects-print-uploads", inputs: { path, point, arrived } };
   if (path === DISCOVER) return { tag: "projects-discover", inputs: { arrived } };
-  if (isLibraryList(path)) return { tag: "projects-library", inputs: { filter, arrived, point } };
+  if (isLibraryList(path))
+    return { tag: "projects-library", inputs: { filter: memory.filter, layout: memory.layout, arrived, point } };
   if (path === IMPORT_PROJECT) return { tag: "projects-import-project", inputs: { arrived, context } };
   const id = projectId(path);
   return id ? { tag: "projects-project-detail", inputs: { arrived, projectId: id } } : undefined;
@@ -90,7 +94,7 @@ class ProjectsPage extends LitElement {
   };
 
   #show(current: Visit) {
-    const target = placement(current, this.#memory.filter);
+    const target = placement(current, this.#memory);
     if (target?.tag === "projects-print-uploads" && this.#tag === target.tag && this.#screen) {
       Object.assign(this.#screen, target.inputs);
       this.#announce();
@@ -135,6 +139,10 @@ class ProjectsPage extends LitElement {
     this.#memory.filter = event.detail;
   };
 
+  #layout = (event: CustomEvent<LibraryLayout>) => {
+    this.#memory.layout = event.detail;
+  };
+
   protected override render() {
     const path = this.#visit?.path ?? LIBRARY;
     return html`${
@@ -142,7 +150,8 @@ class ProjectsPage extends LitElement {
         ? nothing
         : html`<h1 class="projects-page-title">Library</h1>${librarySections(false, "projects-page-chip")}`
     }
-      <div class="projects-outlet" @projects-scope=${this.#scope} @projects-filter=${this.#filter}>
+      <div class="projects-outlet" @projects-scope=${this.#scope} @projects-filter=${this.#filter}
+        @projects-layout=${this.#layout}>
         ${this.#content()}
       </div>`;
   }

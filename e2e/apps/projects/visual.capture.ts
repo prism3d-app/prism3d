@@ -62,6 +62,8 @@ test("capture the Library with two saved projects", async ({ page }, info) => {
   const sources = [
     `${root}/elements/library/library.ts`,
     `${root}/elements/library/rows.ts`,
+    `${root}/elements/library/results.ts`,
+    `${root}/elements/library/cover.ts`,
     `${root}/elements/library/library.css`,
     shared,
   ];

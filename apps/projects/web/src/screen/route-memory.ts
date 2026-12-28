@@ -17,6 +17,8 @@ export interface Visit {
   importContext?: ImportContext | undefined;
 }
 
+export type LibraryLayout = "gallery" | "list";
+
 export function visit(page: Document, arrived: boolean): Visit {
   const path = projectPath(page.location.pathname, page);
   const entry = page.defaultView?.history.state?.projectEntry;
@@ -27,6 +29,7 @@ export class RouteMemory {
   #positions = new Map<string, ReturnPoint>();
   #scope: string | undefined;
   filter = "";
+  layout: LibraryLayout = "gallery";
 
   move(from: Visit, to: Visit, top: number, navigation?: ProjectNavigation) {
     if (navigation) {
@@ -42,6 +45,7 @@ export class RouteMemory {
     if (this.#scope && this.#scope !== scope) {
       this.#positions.clear();
       this.filter = "";
+      this.layout = "gallery";
       visit.importContext = undefined;
       visit.point = undefined;
     }

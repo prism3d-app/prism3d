@@ -19,6 +19,74 @@ const record: Project = {
 };
 const detail = `${libraryApi}/bench-clamp`;
 
+for (const [width, columns] of [
+  [1356, 3],
+  [920, 2],
+  [390, 1],
+] as const) {
+  test(`Library switches between ${columns}-column Gallery and List and restores the project link at ${width}px`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 900 });
+    const idea: Project = {
+      ...record,
+      id: "new-idea",
+      title: "Desk organizer idea",
+      kind: null,
+      revision_id: null,
+      file_name: null,
+      file_count: 0,
+    };
+    const bookmark: Project = {
+      ...idea,
+      id: "saved-link",
+      title: "Spool holder reference",
+      source_url: "https://example.test/model",
+      discovery: { thumbnail_url: "https://imgs.search.brave.com/remote" },
+    };
+    await answerRead(page, libraryApi, { storage_configured: true, projects: [record, idea, bookmark] });
+    await answerRead(page, detail, record);
+    await page.route(`**${detail}/working-directory`, (route) => route.fulfill({ status: 404 }));
+    await page.goto("/workspace/library");
+
+    const results = page.getByRole("region", { name: "Saved projects" });
+    const items = results.getByRole("list");
+    const view = results.getByRole("group", { name: "Library view" });
+    const gallery = view.getByRole("button", { name: "Gallery" });
+    const compact = view.getByRole("button", { name: "List" });
+    const project = results.getByRole("link", { name: record.title });
+    await expect(gallery).toHaveAttribute("aria-pressed", "true");
+    await expect(items.getByRole("listitem")).toHaveCount(3);
+    await expect
+      .poll(() => items.evaluate((list) => getComputedStyle(list).gridTemplateColumns.split(" ").length))
+      .toBe(columns);
+    await expect(results.getByRole("link", { name: bookmark.title })).toHaveAttribute(
+      "href",
+      "/workspace/library/projects/saved-link",
+    );
+    await expect(project).toContainText("Open project");
+    await project.focus();
+    await project.press("Enter");
+    await expect(page).toHaveURL("/workspace/library/projects/bench-clamp");
+    await page.goBack();
+    await expect(project).toBeFocused();
+
+    const search = results.getByRole("searchbox");
+    await search.fill("bench");
+    await compact.press("Space");
+    await expect(compact).toHaveAttribute("aria-pressed", "true");
+    await expect(items.getByRole("listitem")).toHaveCount(1);
+    await expect(search).toHaveValue("bench");
+    await expect(items).toHaveCSS("grid-template-columns", /^\d+(\.\d+)?px$/);
+    await project.focus();
+    await project.press("Enter");
+    await page.getByRole("link", { name: "Back to Library" }).click();
+    await expect(project).toBeFocused();
+    await expect(compact).toHaveAttribute("aria-pressed", "true");
+    await expect(search).toHaveValue("bench");
+  });
+}
+
 test("Library offers the exact original revision of a local STEP rather than a rebuilt 3MF", async ({ page }) => {
   await answerRead(page, libraryApi, { storage_configured: true, projects: [record] });
   await answerRead(page, detail, record);

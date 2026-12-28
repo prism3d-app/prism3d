@@ -86,6 +86,7 @@ export function navigateProjects(
 
 type LinkOptions = {
   className?: string;
+  label?: string;
   current?: "page" | boolean;
   importContext?: ImportContext | undefined;
   returnKey?: string;
@@ -96,10 +97,10 @@ type LinkOptions = {
 export function projectLink(
   href: string,
   content: unknown,
-  { className, current, importContext, returnKey = href, page = document }: LinkOptions = {},
+  { className, label, current, importContext, returnKey = href, page = document }: LinkOptions = {},
 ) {
   return html`<a class=${className ?? "link-chip"} aria-current=${current ? "page" : nothing}
-    href=${projectsHref(page, href)} data-project-link=${returnKey}
+    href=${projectsHref(page, href)} aria-label=${label ?? nothing} data-project-link=${returnKey}
     @click=${(event: MouseEvent) => follow(event, href, returnKey, importContext)}>${content}</a>`;
 }
 
