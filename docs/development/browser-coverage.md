@@ -35,6 +35,17 @@ exercise late answers, recovery, coverage and access loss with the shared runtim
 The [Machines tests](../../crates/prism3d/tests/history/observations/selections.rs)
 verify the mounted capability and preferred channel with disposable owners.
 
+## Recorded print readings
+
+The [recorded-print scenarios](../../e2e/apps/printers/recorded-prints.browser.ts)
+use the built Printers publication with a guest and disposable HTTP fixtures.
+They distinguish two attempts with the same name, open a verified partial archive
+after graph expiry, switch to another channel and use the table and return
+controls on desktop and phone. The [history tests](../../apps/printers/web/src/elements/history/__tests__/)
+cover retry, pagination, replaced sources, expired recordings and access loss.
+This proves browser behavior, not installed activation or storage moves. See
+[Machines archive reads](machines-print-archives.md#software-proof) for service evidence.
+
 ## Capture in Settings
 
 The [Settings browser suite](../../e2e/apps/settings/capture-workflow.browser.ts) and

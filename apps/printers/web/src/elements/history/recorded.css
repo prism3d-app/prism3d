@@ -1,0 +1,99 @@
+printers-history .printers-history-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  margin-block-end: var(--space-16);
+}
+
+printers-history .printers-history-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+  gap: var(--space-16);
+  align-items: start;
+}
+
+printers-history .printers-history-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: var(--space-16);
+  padding: var(--space-16);
+  border-radius: var(--radius-xl);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+printers-history .printers-history-plot-column {
+  width: 100%;
+}
+
+printers-history .printers-history-toggle {
+  justify-self: start;
+}
+
+printers-history .printers-history-title {
+  margin: 0;
+  font: var(--type-headline);
+}
+
+printers-history .printers-history-title:focus-visible {
+  outline-offset: var(--space-4);
+  border-radius: var(--radius-sm);
+}
+
+printers-history .printers-history-copy {
+  margin: 0;
+  font: var(--type-body);
+  color: var(--muted);
+}
+
+printers-history .printers-history-list {
+  display: grid;
+  width: 100%;
+  gap: var(--space-12);
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+printers-history .printers-history-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: 100%;
+  text-align: start;
+  gap: var(--space-4) var(--space-12);
+  padding: var(--space-12) var(--space-16);
+  border-radius: var(--radius-lg);
+  border: 1px solid transparent;
+  background: var(--sunken);
+  color: var(--ink);
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+
+printers-history .printers-history-row:hover {
+  border-color: var(--field);
+}
+
+printers-history .printers-history-row:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
+
+printers-history .printers-history-row-detail {
+  grid-column: 1;
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+printers-history .printers-history-chevron {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  color: var(--muted);
+  font: var(--type-card-title);
+}
