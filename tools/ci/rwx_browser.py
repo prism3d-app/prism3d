@@ -23,17 +23,22 @@ def _playwright(app: str, config: str, *options: str, captain: bool = True) -> s
     return shlex.join(("python3", "-B", "-m", "tools.ci.rwx_results", "Playwright", suite, *command))
 
 
-def app_commands(app: str, *, captain: bool, engine: str | None = None) -> list[str]:
+def browser_setup(app: str, engine: str | None) -> list[str]:
+    """Actions installs the selected engine; RWX supplies Chromium for every app."""
     if app not in APPS:
         raise ToolError(f"unknown browser app: {app}")
     if engine is not None and engine not in (CAD_BROWSERS if app == "cad" else ("chromium",)):
         raise ToolError(f"Unsupported browser for {app}: {engine}")
-
     commands = ['bun run --cwd "apps/$PRISM3D_BROWSER_APP/web" build']
     if app == "cad" and engine is None:
         commands.insert(0, OTHER_BROWSERS)
     if app == "production":
         commands.append("PRISM3D_BARE_APP=production bun run --filter @prism3d/host build")
+    return commands
+
+
+def app_commands(app: str, *, captain: bool, engine: str | None = None) -> list[str]:
+    commands = browser_setup(app, engine)
     options = [f"--project={engine}"] if app == "cad" and engine else []
     commands.append(_playwright(app, "apps.config.ts", *options, captain=captain))
     if app == "filament":

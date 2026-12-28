@@ -57,10 +57,8 @@ def cells(lanes: Iterable[str]) -> dict[str, str]:
     return result
 
 
-def partition(scope: str, cell: str, targets: Sequence[rust.Target]) -> tuple[list[str], list[rust.Target]]:
-    """Produce the Cargo target flags and the independent inventory to check after compilation."""
-    if scope not in GROUPS:
-        return ["--tests"], list(targets)
+def integration_groups(scope: str, targets: Sequence[rust.Target]) -> dict[str, set[str]]:
+    """Assign new integration targets to the remainder and reject overlapping or stale groups."""
     groups = GROUPS[scope]
     found = {name for _, kind, name in targets if kind == ("test",)}
     assigned: set[str] = set()
@@ -70,8 +68,15 @@ def partition(scope: str, cell: str, targets: Sequence[rust.Target]) -> tuple[li
         assigned.update(group)
     if missing := assigned - found:
         raise rust.PlanError(f"Update the {scope} shard for missing integration targets: {sorted(missing)}")
+    return {**groups, REMAINDER.get(scope, scope): found - assigned}
+
+
+def partition(scope: str, cell: str, targets: Sequence[rust.Target]) -> tuple[list[str], list[rust.Target]]:
+    """Produce the Cargo target flags and the independent inventory to check after compilation."""
+    if scope not in GROUPS:
+        return ["--tests"], list(targets)
     remainder = cell == REMAINDER.get(scope, scope)
-    names = found - assigned if remainder else groups[cell]
+    names = integration_groups(scope, targets)[cell]
     selected = [target for target in targets if (target[2] in names if target[1] == ("test",) else remainder)]
     if not selected:
         raise rust.PlanError(f"Empty Rust shard for {cell}")

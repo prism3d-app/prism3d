@@ -14,6 +14,9 @@ class Step:
     directory: str = "."
     plain: str = ""
 
+    def for_runner(self, *, captain: bool) -> "Step":
+        return replace(self, command=self.plain) if self.plain and not captain else self
+
 
 def reported(name: str, framework: str, arguments: str, *, before: str = "", after: str = "") -> Step:
     """Keep Captain's suite identifiers stable across changes to the runner."""
@@ -146,4 +149,4 @@ def selected_steps(job: str, checks: set[str], web: bool, *, captain: bool = Tru
         steps.insert(1 if "workflows" in checks else 0, BIOME)
     if not steps:
         raise ToolError(f"No checks for selected CI job {job}")
-    return steps if captain else [replace(step, command=step.plain) if step.plain else step for step in steps]
+    return [step.for_runner(captain=captain) for step in steps]

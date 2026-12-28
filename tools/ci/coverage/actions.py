@@ -21,32 +21,42 @@ from tools.process import ToolError, exit_status
 MAX_REPORT_BYTES = pr_publish.MAX_REPORT_BYTES
 
 
-def unpack(artifact: github.Document, root: Path, owners: list[Owner]) -> None:
+def unpack(artifact: github.Document, root: Path, owners: list[Owner] | None = None) -> list[Owner]:
+    """Main requires every owner; a successful PR can provide a subset of trusted owner names."""
     with TemporaryDirectory() as scratch:
         archive = Path(scratch) / "lcov.zip"
         artifacts.download(artifact, archive, MAX_REPORT_BYTES)
+        if owners is None:
+            configured = read_owners()
+            with ZipFile(archive) as bundle:
+                owners = [configured[name.removesuffix(".lcov")] for name in bundle.namelist()]
         names = {f"{owner.flag}.lcov" for owner in owners}
+        root.mkdir()
         for name, data in artifacts.members(archive, names, MAX_REPORT_BYTES).items():
-            root.mkdir(exist_ok=True)
             (root / name).write_bytes(data)
     try:
         validated(root, owners)
     except ToolError as error:
         raise ToolError("Invalid owner LCOV in the verified Actions artifact") from error
+    return owners
+
+
+def main_runs(sha: str) -> list[github.Document]:
+    runs = artifacts.runs(artifacts.MAIN_WORKFLOW, "push", sha, branch="main")
+    if not runs or all(run["status"] == "completed" for run in runs):
+        # A maintainer can refresh an expired baseline on main without a new commit.
+        runs.extend(artifacts.runs(artifacts.MAIN_WORKFLOW, "workflow_dispatch", sha, branch="main"))
+    return [
+        run
+        for run in runs
+        if run["head_branch"] == "main" and (run["head_repository"] or {}).get("full_name") == REPOSITORY
+    ]
 
 
 def main_artifact(sha: str) -> github.Document:
     name = f"main-coverage-{sha}"
     for attempt in range(100):
-        runs = artifacts.runs(artifacts.MAIN_WORKFLOW, "push", sha, branch="main")
-        if not runs or all(run["status"] == "completed" for run in runs):
-            # A maintainer can refresh an expired baseline on main without a new commit.
-            runs.extend(artifacts.runs(artifacts.MAIN_WORKFLOW, "workflow_dispatch", sha, branch="main"))
-        main = [
-            run
-            for run in runs
-            if run["head_branch"] == "main" and (run["head_repository"] or {}).get("full_name") == REPOSITORY
-        ]
+        main = main_runs(sha)
         for run in sorted(main, key=lambda run: int(run["id"]), reverse=True):
             if report := artifacts.find(int(run["id"]), name):
                 return report  # The validated artifact can be ready before Codecov publication.
@@ -75,42 +85,40 @@ def selected(run_id: int) -> bool:
     return bool(job["conclusion"] == "success")
 
 
-def collect() -> None:
+def current_measurement() -> tuple[github.MergeHead, github.Document] | None:
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
     result = artifacts.requested(os.environ["GITHUB_EVENT_NAME"], event)
     if not result:
-        return
+        return None
     head, requested = result
     merge = github.current_merge(head, settle=True)
     run = requested or artifacts.latest(head)
     if not merge or not run or not artifacts.current(merge, run["id"], run["run_attempt"], success=True):
-        return
+        return None
     if not selected(run["id"]):
+        return None
+    return merge, run
+
+
+def tested_base(merge: github.MergeHead) -> str:
+    commit = github.request(f"git/commits/{merge.merge}")
+    base, second_parent = [parent["sha"] for parent in commit["parents"]]
+    if commit["sha"] != merge.merge or second_parent != merge.head or not artifacts.SHA.fullmatch(base):
+        raise ValueError("Unexpected tested merge parents")
+    return str(base)
+
+
+def collect() -> None:
+    if not (measurement := current_measurement()):
         return
+    merge, run = measurement
     report = artifacts.find(run["id"], f"pr-coverage-{merge.merge}")
     if not report:
         print("No coverage artifact for the current tested merge; rerun Repository on this PR.")
         return
-    commit = github.request(f"git/commits/{merge.merge}")
-    base, second_parent = [parent["sha"] for parent in commit["parents"]]
-    if commit["sha"] != merge.merge or second_parent != head.head or not artifacts.SHA.fullmatch(base):
-        raise ValueError("Unexpected tested merge parents")
+    base = tested_base(merge)
     configured = read_owners()
-    # The PR job validated the exact selected set; the privileged publisher accepts only configured LCOV names.
-    with TemporaryDirectory() as scratch:
-        archive = Path(scratch) / "coverage.zip"
-        artifacts.download(report, archive, MAX_REPORT_BYTES)
-        with ZipFile(archive) as bundle:
-            owners = [configured[name.removesuffix(".lcov")] for name in bundle.namelist()]
-        root = Path(os.environ["RUNNER_TEMP"]) / "pr-coverage"
-        names = {f"{owner.flag}.lcov" for owner in owners}
-        root.mkdir()
-        for name, data in artifacts.members(archive, names, MAX_REPORT_BYTES).items():
-            (root / name).write_bytes(data)
-        try:
-            validated(root, owners)
-        except ToolError as error:
-            raise ToolError("Invalid Actions PR coverage LCOV") from error
+    owners = unpack(report, Path(os.environ["RUNNER_TEMP"]) / "pr-coverage")
     if len(owners) < len(configured):
         codecov.wait_for_baseline(
             codecov.commits_endpoint(REPOSITORY), base, REPOSITORY, list(configured), codecov.http_get
@@ -119,10 +127,10 @@ def collect() -> None:
     if artifacts.current(merge, receipt["id"], receipt["attempt"], success=True):
         emit(
             {
-                "number": str(head.number),
+                "number": str(merge.number),
                 "owners": json.dumps([owner.flag for owner in owners]),
                 "target": json.dumps(
-                    {"head": head.head, "number": head.number, "merge": merge.merge, "base": base, "actions": receipt}
+                    {"head": merge.head, "number": merge.number, "merge": merge.merge, "base": base, "actions": receipt}
                 ),
             }
         )
