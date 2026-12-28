@@ -7,6 +7,13 @@ use super::{
 };
 use num_traits::ToPrimitive;
 
+// The tube check already ruled out a uniform shell. Once any part
+// holds two lines it cannot use the one-line annular shortcut either.
+// Avoid a binary search of full-contour offsets on a noisy scan.
+pub(super) fn needs_local_widths(feature: &Region, settings: WallSettings) -> bool {
+    feature.holes.len() == 1 && feature.fits(Microns(2 * settings.minimum_line.0))
+}
+
 // With rounded input a uniform strip can lose most of its last inset.
 // One constant-width ridge still allows paired passes around both ends.
 pub(super) fn straight(spans: &[super::axis::Span]) -> Option<(Microns, Option<Vec<Point>>)> {

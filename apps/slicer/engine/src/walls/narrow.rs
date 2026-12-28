@@ -71,10 +71,7 @@ pub(super) fn candidates(
     if ribbon::tube(&feature, island, settings, budget, out)? {
         return Ok(());
     }
-    // The tube check already ruled out a uniform shell. Once any part
-    // holds two lines it cannot use the one-line annular shortcut either.
-    // Avoid a binary search of full-contour offsets on a noisy scan.
-    if feature.holes.len() == 1 && feature.fits(Microns(2 * settings.minimum_line.0)) {
+    if ribbon::needs_local_widths(&feature, settings) {
         return branches(&feature, &[], island, settings, budget, out);
     }
     let (thickness, spine) = inset(&feature, settings.opening(), budget)?;
