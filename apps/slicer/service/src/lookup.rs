@@ -1,7 +1,7 @@
 //! File identity survives a save. A plate needs an exact edited input and
 //! effective native settings match, even within the same revision.
 
-use prism3d_contracts::slicer_v1::PlateId;
+use prism3d_contracts::slicer_v2::PlateId;
 use serde::{Deserialize, Serialize};
 
 use crate::model::{Checksum, Job, Printer, Server, Source, State};

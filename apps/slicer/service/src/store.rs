@@ -2,16 +2,19 @@
 //! orders already-dispatched commits against the next read after cancellation.
 
 use chrono::{DateTime, Utc};
-use prism3d_contracts::slicer_v1::PlateId;
+use prism3d_contracts::slicer_v2::PlateId;
+use prism3d_contracts::storage::objects_v1::ObjectId;
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
+use uuid::Uuid;
 
 use crate::{
     Error,
-    model::{JobId, Printer, Record, Server, Source, Upload},
+    model::{JobId, Printer, Record, Server, Source},
     ports::Owner,
 };
 
 const JOBS: &str = "slice_jobs";
+const HISTORY: &str = "slice_history";
 const PLATES: &str = "slice_plates";
 const PREFERENCES: &str = "slice_preferences";
 
@@ -57,6 +60,7 @@ macro_rules! execute {
 }
 
 mod capacity;
+mod history;
 mod start;
 pub use start::StartError;
 
@@ -105,7 +109,11 @@ impl Store {
         Ok(())
     }
 
-    pub async fn insert(&self, record: &Record, uploads: Vec<Upload>) -> Result<(), Error> {
+    pub async fn insert(
+        &self,
+        record: &Record,
+        uploads: Vec<crate::files::Staged>,
+    ) -> Result<(), Error> {
         let job = &record.job;
         let id = job.request.id.0;
         let document = serde_json::to_string(record)?;
@@ -127,9 +135,15 @@ impl Store {
             ])
             .take();
         let mut inputs = Query::insert();
-        inputs.into_table(PLATES).columns(["job", "plate", "input"]);
+        inputs
+            .into_table(PLATES)
+            .columns(["job", "plate", "input_id"]);
         for upload in uploads {
-            inputs.values_panic([id.into(), upload.plate.0.into(), upload.bytes.into()]);
+            inputs.values_panic([
+                id.into(),
+                upload.plate.id.0.into(),
+                Uuid::from(upload.file.publish().object).into(),
+            ]);
         }
         backend!(self, |db, builder| {
             let mut tx = db.begin().await?;
@@ -143,7 +157,7 @@ impl Store {
     pub async fn update(
         &self,
         record: &Record,
-        output: Option<(PlateId, Vec<u8>)>,
+        output: Option<(PlateId, ObjectId)>,
     ) -> Result<(), Error> {
         let job = &record.job;
         let id = job.request.id.0;
@@ -158,13 +172,13 @@ impl Store {
             if execute!(&mut *tx, builder, update) != 1 {
                 return Err(Error::Missing);
             }
-            if let Some((plate, bytes)) = output {
+            if let Some((plate, object)) = output {
                 let write = Query::update()
                     .table(PLATES)
-                    .value("output", bytes)
+                    .value("output_id", Uuid::from(object))
                     .and_where(Expr::col("job").eq(id))
                     .and_where(Expr::col("plate").eq(plate.0))
-                    .and_where(Expr::col("output").is_null())
+                    .and_where(Expr::col("output_id").is_null())
                     .take();
                 if execute!(&mut *tx, builder, write) != 1 {
                     return Err(Error::Conflict);
@@ -184,22 +198,22 @@ impl Store {
         Ok(())
     }
 
-    pub async fn bytes(
+    pub async fn object(
         &self,
         job: JobId,
         plate: PlateId,
         column: &'static str,
-    ) -> Result<Vec<u8>, Error> {
+    ) -> Result<ObjectId, Error> {
         let query = Query::select()
             .column(column)
             .from(PLATES)
             .and_where(Expr::col("job").eq(job.0))
             .and_where(Expr::col("plate").eq(plate.0))
             .take();
-        let (bytes,): (Vec<u8>,) = backend!(self, |db, builder| {
+        let (object,): (Uuid,) = backend!(self, |db, builder| {
             fetch!(db, builder, query, fetch_one)
         });
-        Ok(bytes)
+        Ok(object.into())
     }
 
     pub async fn preferred(&self, printer: &Printer) -> Result<Server, Error> {

@@ -7527,10 +7527,12 @@ version = "0.1.0"
 dependencies = [
  "axum 0.8.9",
  "chrono",
+ "futures-util",
  "landlock",
  "libseccomp",
  "nix 0.32.0",
  "prism3d-contracts",
+ "prism3d-storage",
  "sea-query",
  "sea-query-sqlx",
  "serde",

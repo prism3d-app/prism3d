@@ -74,6 +74,22 @@ pub(in crate::registry) struct Usage {
 }
 
 impl Store {
+    /// A disposable file preallocates its own blocks. Invalidate older free
+    /// space samples only once those blocks count against the filesystem.
+    pub(in crate::registry) async fn allocated_temporary(
+        &self,
+        revision: i64,
+    ) -> Result<bool, StorageError> {
+        let update = advance(revision)?;
+        with_pool!(self, update, |pool, sql, args| {
+            let result = sqlx::query_with(sql, args)
+                .execute(pool)
+                .await
+                .map_err(uncertain)?;
+            Ok(result.rows_affected() == 1)
+        })
+    }
+
     pub(in crate::registry) async fn save_limits(
         &self,
         id: LocationId,

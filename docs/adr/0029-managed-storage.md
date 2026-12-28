@@ -41,8 +41,40 @@ Modules use a versioned contract to reserve space, write and verify content, rea
 | Projects | Membership, revisions, provenance, manifests, pins and production holds | Store and verify content-addressed bytes at the project's bound location |
 | Machines | Which job a timelapse belongs to and who can view or discard it | Store the media and support authorized transfers |
 | Observations | Which sessions to capture, archive format, completeness and expiry | Store the [compressed archives](0013-sampled-readings.md#optional-session-archives) separately from the time-series database |
+| Slicer | Which pending or retryable inputs and unsaved results are still live | Verify and stream temporary files on private local disk, separately from retained objects |
 
 For example, a printer can write a session archive to a NAS while Projects keeps its files locally. Clearing a graph does not release the archive. Deleting an archive does not delete the print record.
+
+### Disposable files
+
+An owner may request a separate temporary area for reproducible work. Bind it
+to one owner history, a dedicated marked directory on the same local disk as
+the default Library, and a byte ceiling. It is not a Library location or
+tiering source. Do not copy temporary work to a bucket. Reserve the complete
+length before streaming, respect outstanding local reservations and leave
+space for Library and database writes. A full temporary budget refuses that
+work, not a Library save.
+
+The owner commits opaque references, lengths and checksums, never payloads or
+paths. Storage verifies the complete stream before publication. Keep the
+private file and its name stable while leased, including during cancellation
+and shutdown. On startup verify the owner database and directory marker
+before reconciling interrupted writes and unreferenced files. If either
+cannot be verified, delete nothing and disable only that owner. These rules
+do not enable reclamation of retained objects.
+
+Exclude temporary files from backups. After verifying the owner history and
+the local Library, automatically recreate a missing or completely empty
+temporary area on that same device. Check the device and permissions before
+writing its marker. Never adopt a nonempty unmarked directory or replace an
+incorrect marker. No restore flag is required.
+
+On startup and while running, a verified directory can be missing some or
+all temporary files. Delete no files in that pass. Atomically clear the
+affected references and mark only the plates that need the missing files
+“slice again”. Keep a completed output downloadable even if its input has
+gone. Do not retry with different bytes. Explicit Save publishes through
+Projects with the ordinary backup and retention guarantees of a Library revision.
 
 ### Automatic storage tiering
 
