@@ -79,12 +79,14 @@ class StandInChooseFile extends LitElement {
   #revisions(project: Named) {
     const { value } = this.#files;
     if (value?.status !== "ready") return nothing;
-    return value.data.files.map(({ id, revisions }) => {
-      const newest = revisions.at(-1);
-      if (!newest) return nothing;
-      const choose = () => this.#choose(project, id, newest, revisions.length);
-      return html`<button type="button" @click=${choose}>${newest.file_name} Revision ${revisions.length}</button>`;
-    });
+    return value.data.files.flatMap(({ id, revisions }) =>
+      revisions.map((entry, index) => {
+        if (!this.choice?.history && index !== revisions.length - 1) return nothing;
+        const revision = index + 1;
+        const choose = () => this.#choose(project, id, entry, revision);
+        return html`<button type="button" @click=${choose}>${entry.file_name} Revision ${revision}</button>`;
+      }),
+    );
   }
 
   protected override render() {

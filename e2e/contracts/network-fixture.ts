@@ -56,7 +56,7 @@ function readLibrary(path: string, extension: string | null) {
   const files = path === "/api/projects/library/station/files";
   if (files) return Response.json({ models: [], files: [design] });
   if (path !== "/api/projects/library") return undefined;
-  return Response.json({ storage_configured: true, projects: extension === "cad" ? [station] : [] });
+  return Response.json({ storage_configured: true, projects: extension?.split(",").includes("cad") ? [station] : [] });
 }
 
 type Spool = {

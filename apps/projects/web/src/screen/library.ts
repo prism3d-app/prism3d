@@ -65,9 +65,8 @@ export function projectDownload(
   return `${projectApi(id)}/revisions/${encodeURIComponent(revision_id)}/${endpoint}`;
 }
 
-/** With extensions, only projects containing a matching file. */
-export function libraryResource(extensions?: readonly string[]): Resource<Library> {
-  const extension = extensions?.join(",");
+/** Optional comma-separated extension filter from the Projects listing API. */
+export function libraryResource(extension?: string): Resource<Library> {
   const path = extension === undefined ? "library" : `library?extension=${encodeURIComponent(extension)}`;
   return {
     owner: projectsOwner,

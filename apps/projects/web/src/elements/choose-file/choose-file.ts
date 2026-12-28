@@ -41,7 +41,8 @@ export class ProjectsChooseFile extends LitElement {
   protected override willUpdate(changed: PropertyValues<this>) {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
     if (changed.has("choice") || changed.has("runtime")) {
-      this.#library.use(runtime, this.choice?.extensions.length ? libraryResource(this.choice.extensions) : undefined);
+      const extensions = this.choice?.extensions.join(",");
+      this.#library.use(runtime, extensions ? libraryResource(extensions) : undefined);
     }
     if (changed.has("project")) this.#files.use(runtime, this.project && filesResource(this.project.id));
   }
