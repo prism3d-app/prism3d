@@ -13,10 +13,17 @@ Create one [Automations installation](../../crates/prism3d/src/automations.rs)
 per release. `Installation::open` takes a lazy registration. Projects skips
 it entirely. Printers registers Machines inputs, Filament registers Filament
 inputs, and Workshop registers both against a single owner database and
-snapshot participant. An omitted domain returns `Missing`; a selected
-domain that cannot supply its registration returns `Unavailable`. Never
-change products or substitute another domain when one is down. Reopen
-the runtime to replace a registration, not to retry an ordinary read.
+snapshot participant. A product that omits a domain excludes its rules
+from the list and refuses direct access with `Missing`. This is not a
+permission fallback: a failed authorization check still fails the request.
+
+When a selected domain cannot supply its live feed, keep its registered
+reference checks. A current Admin who passes the owner and destination
+checks can still list, inspect saved history and disable a rule. The
+reference grant supplies neither new evidence nor an empty checkpoint:
+preview, enablement and execution return `Unavailable`. Other feeds
+continue normally. Reopen the runtime to replace a registration, not to
+retry an ordinary read.
 
 Supply the same local Host audience as the caller, independently verified
 Host and owner histories, and the registered owners' actual gates and

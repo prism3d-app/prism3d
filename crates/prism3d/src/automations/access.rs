@@ -82,25 +82,36 @@ pub(super) struct Release {
 }
 
 impl Machines<'_> {
-    fn jobs(&self, hints: &mut Hints) -> Result<jobs::Jobs, Error> {
+    fn jobs(source: Option<&Self>, hints: &mut Hints) -> Result<jobs::Jobs, Error> {
         let (access, verify) = terminal::bind();
-        let owner = AutomationJobs::new(
-            self.database.clone(),
-            self.sessions,
-            verify,
-            self.verified,
-            self.minimum,
-        );
-        hints.jobs = Some(owner.subscribe(&access).or(Err(Error::Forbidden))?);
+        let owner = if let Some(source) = source {
+            let owner = AutomationJobs::new(
+                source.database.clone(),
+                source.sessions,
+                verify,
+                source.verified,
+                source.minimum,
+            );
+            hints.jobs = Some(owner.subscribe(&access).or(Err(Error::Forbidden))?);
+            owner
+        } else {
+            AutomationJobs::references_only(verify)
+        };
         Ok(jobs::Jobs::new(Arc::new(owner), access))
     }
 }
 
 impl Filament<'_> {
-    fn drying(&self, hints: &mut Hints) -> drying::Drying {
+    fn drying(source: Option<&Self>, hints: &mut Hints) -> drying::Drying {
+        use filament_service::completions::Feed;
+
         let (access, verify) = completions_v1::bind();
-        let owner = filament_service::completions::Feed::new(self.database.clone(), verify);
-        hints.drying = Some(self.changes.completion_wakeups());
+        let owner = if let Some(source) = source {
+            hints.drying = Some(source.changes.completion_wakeups());
+            Feed::new(source.database.clone(), verify)
+        } else {
+            Feed::references_only(verify)
+        };
         drying::Drying::new(Arc::new(owner), access)
     }
 }
@@ -133,33 +144,31 @@ impl Release {
             verifier,
             config.host_history,
         )?;
+        // Only product selection can omit an owner. An outage removes
+        // live reads and wake-ups, never the owner's reference policy.
         let machines = match product {
-            Product::Printers | Product::Workshop => {
-                config.machines.as_ref().ok_or(Problem::Unavailable.into())
-            }
+            Product::Printers | Product::Workshop => Ok(config.machines.as_ref()),
             Product::Filament | Product::Projects => Err(Problem::Missing.into()),
         };
         let filament = match product {
-            Product::Filament | Product::Workshop => {
-                config.filament.as_ref().ok_or(Problem::Unavailable.into())
-            }
+            Product::Filament | Product::Workshop => Ok(config.filament.as_ref()),
             Product::Printers | Product::Projects => Err(Problem::Missing.into()),
         };
         let mut hints = Hints::default();
-        let jobs = machines.and_then(|source| source.jobs(&mut hints));
-        let drying = filament.map(|source| source.drying(&mut hints));
+        let jobs = machines.and_then(|source| Machines::jobs(source, &mut hints));
+        let drying = filament.map(|source| Filament::drying(source, &mut hints));
         let capture = config.capture.as_ref();
         let printers = machines.and_then(|source| {
             readings(
                 ResourceOwner::Machines,
-                source.assignments.as_ref(),
+                source.and_then(|machines| machines.assignments.as_ref()),
                 capture,
             )
         });
         let places = filament.and_then(|source| {
             readings(
                 ResourceOwner::Filament,
-                source.assignments.as_ref(),
+                source.and_then(|filament| filament.assignments.as_ref()),
                 capture,
             )
         });
@@ -243,14 +252,17 @@ impl Access for Release {
 impl Admin for Request {
     fn visible(&self, rule: Rule) -> Operation<'_, ()> {
         Box::pin(async move {
-            self.references.visible(rule).await?;
             match rule.trigger {
-                Trigger::Job { .. } => port(&self.feeds.jobs)?.visible(rule),
-                Trigger::DryingCompleted { .. } => port(&self.feeds.drying)?.visible(rule),
-                // The reference check covers historical assignments. A
-                // live binding is required for input, not disclosure.
-                Trigger::Reading { .. } => Ok(()),
+                Trigger::Job { .. } => port(&self.feeds.jobs)?.visible(rule)?,
+                Trigger::DryingCompleted { .. } => port(&self.feeds.drying)?.visible(rule)?,
+                // Historical assignments require the domain but not
+                // live capture. References checks their visibility.
+                Trigger::Reading { resource, .. } => match self.feeds.readings(resource) {
+                    Ok(_) | Err(Error::Dependency(Problem::Unavailable)) => {}
+                    Err(error) => return Err(error),
+                },
             }
+            self.references.visible(rule).await
         })
     }
 

@@ -16,6 +16,8 @@ use prism3d_contracts::{
 use std::{future::pending, num::NonZeroU64};
 use tokio::sync::OwnedRwLockReadGuard;
 
+#[path = "outages.rs"]
+mod outages;
 #[path = "../automation_jobs/records.rs"]
 mod records;
 
@@ -171,44 +173,56 @@ impl Site {
     }
 
     async fn open(&self, release: &Installation) -> Runtime {
+        self.open_with(release, |_| {}).await
+    }
+
+    async fn open_with(
+        &self,
+        release: &Installation,
+        configure: impl FnOnce(&mut Registration<'_>),
+    ) -> Runtime {
         let w = &self.workshop;
         let file = w.path();
         release
-            .open(|| Registration {
-                deployment: Arc::new(Clock(w.clock.clone())),
-                identity: w.identity.clone(),
-                host_history: mount().history,
-                mount: mount(),
-                database: match &w.servers {
-                    None => RulesDatabase::Sqlite(&file),
-                    Some([_, _, db]) => RulesDatabase::Postgres(&db.url),
-                },
-                snapshot: prism3d_snapshots::Config {
-                    namespace: id(43).into(),
-                    directory: w.files.path().canonicalize().unwrap(),
-                    requirements: vec![],
-                },
-                delivery: self.delivery.clone(),
-                machines: Some(Machines {
-                    database: &self.machines.pool,
-                    sessions: &self.sessions,
-                    verified: self.history,
-                    minimum: RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap(),
-                    assignments: None,
-                }),
-                filament: Some(Filament {
-                    database: &w.inventory,
-                    changes: &self.changes,
-                    assignments: Some(Assignments {
-                        owner: w.channels(),
-                        edits: w.edits.clone(),
+            .open(|| {
+                let mut registration = Registration {
+                    deployment: Arc::new(Clock(w.clock.clone())),
+                    identity: w.identity.clone(),
+                    host_history: mount().history,
+                    mount: mount(),
+                    database: match &w.servers {
+                        None => RulesDatabase::Sqlite(&file),
+                        Some([_, _, db]) => RulesDatabase::Postgres(&db.url),
+                    },
+                    snapshot: prism3d_snapshots::Config {
+                        namespace: id(43).into(),
+                        directory: w.files.path().canonicalize().unwrap(),
+                        requirements: vec![],
+                    },
+                    delivery: self.delivery.clone(),
+                    machines: Some(Machines {
+                        database: &self.machines.pool,
+                        sessions: &self.sessions,
+                        verified: self.history,
+                        minimum: RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap(),
+                        assignments: None,
                     }),
-                }),
-                capture: Some(Capture {
-                    observations: &w.observations,
-                    recorder: w.recorder.clone(),
-                    history: mount().history,
-                }),
+                    filament: Some(Filament {
+                        database: &w.inventory,
+                        changes: &self.changes,
+                        assignments: Some(Assignments {
+                            owner: w.channels(),
+                            edits: w.edits.clone(),
+                        }),
+                    }),
+                    capture: Some(Capture {
+                        observations: &w.observations,
+                        recorder: w.recorder.clone(),
+                        history: mount().history,
+                    }),
+                };
+                configure(&mut registration);
+                registration
             })
             .await
             .unwrap()

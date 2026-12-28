@@ -176,6 +176,29 @@ async fn real_job_commits_wake_once_and_report_outcomes_even_below_the_print_thr
 }
 
 #[tokio::test]
+async fn reference_only_registration_checks_the_grant_and_cannot_open_a_feed() {
+    let (grant, verifier) = bind();
+    let jobs = AutomationJobs::references_only(verifier);
+    let (foreign, _) = bind();
+    let hold = admin();
+    assert_eq!(
+        jobs.administer(&foreign, &hold).err(),
+        Some(ReadError::Forbidden)
+    );
+    let admitted = jobs.administer(&grant, &hold).unwrap();
+    assert_eq!(admitted.visible(status().rule), Ok(()));
+    assert_eq!(jobs.subscribe(&grant).err(), Some(ReadError::Unavailable));
+    assert_eq!(
+        admitted.input(status()).await.err(),
+        Some(ReadError::Unavailable)
+    );
+    assert_eq!(
+        jobs.execution(&grant, &run(status())).await.err(),
+        Some(ReadError::Unavailable)
+    );
+}
+
+#[tokio::test]
 async fn only_the_registered_hold_and_exact_enablement_can_read_the_binding() {
     let f = Fixture::new().await;
     let (foreign, _) = bind();

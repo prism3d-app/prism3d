@@ -256,6 +256,10 @@ the grant before opening rules. Keep that coalescing, payload-free signal in
 the trusted release; it authorizes no read. Transfer the grant and owner to
 [`jobs::Jobs`](../../apps/automations/service/src/jobs.rs). Do not pass
 job capabilities to a browser or reuse them outside a single Host hold.
+If Machines is included but the journal cannot be mounted, give the
+verifier to `AutomationJobs::references_only` instead. It applies the same
+grant, profile and shared-reference checks without a subscription or a
+live input. An omitted Machines domain has no such registration.
 
 - Use `admin` with the current [Host Admin hold](#host-automation-access-v1).
   `visible` permits review of shared references, even after removal. `input`

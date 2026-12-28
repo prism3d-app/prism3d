@@ -44,6 +44,8 @@ pub trait References: Send + Sync {
     /// # Errors
     /// Refuse hidden historical resources or destinations, independently
     /// of whether the current binding or destination can still be used.
+    /// Return `Forbidden` for denial and `Unavailable` for an unverifiable
+    /// check. Only the release can classify a domain as omitted.
     fn visible(&self, rule: Rule) -> Operation<'_, ()>;
 
     /// # Errors
