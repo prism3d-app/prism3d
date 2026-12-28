@@ -36,6 +36,7 @@ MANIFESTS = [
     "host/service/Cargo.toml",
     "observations/service/Cargo.toml",
     "apps/*/service/Cargo.toml",
+    "apps/slicer/engine/Cargo.toml",
     "storage/service/Cargo.toml",
 ]
 

@@ -25,6 +25,7 @@ RUST_INPUTS = [
     "rust-toolchain.toml",
     ".cargo",
     "apps/*/service",
+    "apps/slicer/engine",
     "crates",
     "host/service",
     "observations/service",
@@ -95,8 +96,35 @@ def rust_lint(plan: Selection) -> Task:
     }
 
 
+# RWX installs standalone Rust without rustup. Use just its matching standard
+# library as a target-only sysroot; host proc macros still use the native one.
+WASM_BUILD = """set -eo pipefail
+archive=rust-std-1.101.0-wasm32-unknown-unknown
+curl -fsSL "https://static.rust-lang.org/dist/$archive.tar.xz" -o wasm.tar.xz
+echo '1ab16d107993f17138ce172dcb414fa9d382b05e937e6467847008dff3bf801a  wasm.tar.xz' | sha256sum -c -
+tar -xf wasm.tar.xz
+export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--sysroot=$PWD/$archive/rust-std-wasm32-unknown-unknown"
+cargo build --locked -p slicer-engine --tests --target wasm32-unknown-unknown"""
+
+
+def rust_checks(plan: Selection) -> list[Task]:
+    """Lint and cross-compilation are PR checks, not Main coverage producers."""
+    tasks = [rust_lint(plan)] if plan.rust_lanes else []
+    if "shared" in plan.rust_lanes:
+        tasks.append(
+            {
+                "key": "slicer-wasm",
+                "use": ["selection", "rust-tools"],
+                "filter": RUST_INPUTS,
+                "outputs": {"filesystem": False},
+                "run": WASM_BUILD,
+            }
+        )
+    return tasks
+
+
 def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
-    tasks = [rust_lint(plan)] if plan.rust_lanes and not main else []
+    tasks = [] if main else rust_checks(plan)
     prefix = "main-" if main else ""
     report = "" if main else " --captain"
     for lane in sorted(plan.rust_lanes):
