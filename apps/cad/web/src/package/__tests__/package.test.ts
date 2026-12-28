@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { Archive } from "@prism3d/shared/archive";
+import { PACKAGE_LIMITS } from "@prism3d/shared/cad";
+import { digestOf, pathOfMesh, writeResult } from "@prism3d/shared/cad/result";
 import { plate, types } from "../../design/__tests__/fixtures";
 import { apply } from "../../design/apply";
 import { randomId } from "../../design/design";
 import { writeDesign } from "../../design/document";
 import { StepTypes } from "../../design/step-types";
-import { digestOf } from "../digest";
-import { PACKAGE_LIMITS, readPackage, writePackage } from "../package";
-import { pathOfMesh, writeResult } from "../result";
+import { readPackage, writePackage } from "../package";
 import { content, font, forged, pyramid, result, saved, tampered } from "./fixtures";
 
 const design = writeDesign(plate);

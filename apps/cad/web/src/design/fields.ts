@@ -1,7 +1,7 @@
+import { isRecord } from "@prism3d/shared/cad/shape";
 import type { Json, QuantityKind } from "./design";
 import { MAX_FORMULA_LENGTH } from "./formula/tokens";
 import { type Reference, readReference } from "./references";
-import { isRecord } from "./shape";
 
 /** What a step's input may hold. A step type describes its input with these, so that every type is checked alike. */
 export type Field = { readonly optional?: true } & (

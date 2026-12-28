@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readSavedBodies } from "@prism3d/shared/cad";
 import { leftEdge, OtherEngine, renumbered, rounded, slotted, types } from "../../build/__tests__/steps";
 import type { Design, Json } from "../../design/design";
 import { writeDesign } from "../../design/document";
@@ -6,6 +7,7 @@ import type { PartReference } from "../../design/references";
 import { engine as real, rectangle } from "../../engine/__tests__/model";
 import { type Engine, EngineFailure } from "../../engine/engine";
 import { referenceTo } from "../../engine/find";
+import { digestOfDesign, saved as savedPackage } from "../../package/__tests__/fixtures";
 import { DesignSession } from "../session";
 
 function open({ design = slotted, start }: { design?: Design; start?: () => Promise<Engine> } = {}) {
@@ -142,6 +144,24 @@ describe("an open design", () => {
     await Promise.resolve();
     expect(faults).toEqual([]);
   });
+});
+
+test("a saved design after a failed step cannot supply the earlier shape for slicing", async () => {
+  const { session, send } = open();
+  const good = await settled(session);
+  send(rounding([leftEdge], "80 mm"));
+  const failed = await settled(session);
+  expect([...failed.failures.keys()]).toEqual(["s_new1"]);
+  if (!failed.view) throw new Error("Missing last successful shape");
+  const file = await savedPackage({
+    design: failed.state.design,
+    result: {
+      design: digestOfDesign(good.state.design),
+      bodies: failed.view.bodies.map(({ id, drawing }) => ({ id, mesh: drawing.mesh })),
+    },
+  });
+  expect(await readSavedBodies(file)).toEqual({ status: "out-of-date" });
+  session.close();
 });
 
 test("the saved design is the same whichever engine shows it", async () => {
