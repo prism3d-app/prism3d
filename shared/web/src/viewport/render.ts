@@ -16,12 +16,16 @@ void main() {
 const FRAGMENT = `#version 300 es
 precision highp float;
 uniform vec3 color;
+uniform bool unlit;
 in vec3 position;
 out vec4 pixel;
 void main() {
   // The supplied draw data needs no normals or app-specific tessellation metadata.
-  vec3 normal = normalize(cross(dFdx(position), dFdy(position)));
-  float light = 0.64 + 0.36 * max(0.0, dot(normal, normalize(vec3(0.3, -0.6, 1.0))));
+  float light = 1.0;
+  if (!unlit) {
+    vec3 normal = normalize(cross(dFdx(position), dFdy(position)));
+    light = 0.64 + 0.36 * max(0.0, dot(normal, normalize(vec3(0.3, -0.6, 1.0))));
+  }
   pixel = vec4(color * light, 1.0);
 }`;
 
@@ -96,6 +100,7 @@ export class Renderer {
   readonly #model;
   readonly #origin;
   readonly #color;
+  readonly #unlit;
 
   constructor(
     private readonly gl: WebGL2RenderingContext,
@@ -107,6 +112,7 @@ export class Renderer {
     this.#model = gl.getUniformLocation(program, "model");
     this.#origin = gl.getUniformLocation(program, "origin");
     this.#color = gl.getUniformLocation(program, "color");
+    this.#unlit = gl.getUniformLocation(program, "unlit");
   }
 
   #release({ array, points, indices }: DrawBuffer) {
@@ -124,9 +130,10 @@ export class Renderer {
     gl.uniformMatrix3fv(this.#model, false, body.matrix);
     gl.uniform3f(this.#origin, origin[0] - target[0], origin[1] - target[1], origin[2] - target[2]);
     gl.uniform3f(this.#color, r, g, b);
+    gl.uniform1i(this.#unlit, body.geometry.lines ? 1 : 0);
     gl.bindVertexArray(buffer.array);
     if (buffer.indices) gl.drawElements(gl.TRIANGLES, buffer.count, gl.UNSIGNED_INT, 0);
-    else gl.drawArrays(gl.TRIANGLES, 0, buffer.count);
+    else gl.drawArrays(body.geometry.lines ? gl.LINES : gl.TRIANGLES, 0, buffer.count);
   }
 
   update(scene: Scene) {

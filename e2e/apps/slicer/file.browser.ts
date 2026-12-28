@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import { strToU8, zipSync } from "fflate";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { openStep } from "../../slicer-page";
 import { leavePage, openPage, watchVisits } from "../visits";
 
@@ -89,6 +90,25 @@ test("a two-plate 3MF lists unsupported paint and marks only the affected plate'
   await expect(page.getByRole("listitem").getByText("Collar")).toBeVisible();
   await expect(mark).toBeVisible();
   await expect(alert).toHaveCount(0);
+  const view = page.locator("viewport-view");
+  await expect(view.locator("canvas")).toBeVisible();
+  await expect
+    .poll(() =>
+      view.evaluate((element: ViewportView) => element.bodies.find(({ id }) => id === "3mf:1:0")?.transform?.[3]),
+    )
+    .toEqual([2, 2, 0]);
+  expect(await view.evaluate((element: ViewportView) => element.fitBounds)).toEqual([
+    [0, 0, 0],
+    [200, 100, 0],
+  ]);
+  await page.getByRole("button", { name: "Plate 01" }).click();
+  await expect
+    .poll(() =>
+      view.evaluate((element: ViewportView) =>
+        element.bodies.filter(({ geometry }) => !geometry.lines).map(({ id }) => id),
+      ),
+    )
+    .toEqual(["3mf:0:0"]);
 });
 
 for (const extension of ["gcode", "bgcode"]) {

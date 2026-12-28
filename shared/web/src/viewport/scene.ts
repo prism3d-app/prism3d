@@ -4,9 +4,22 @@ import { type Bounds, boundsOf, corners, type Geometry, IDENTITY, place, type Vi
 // don't spend geometry bytes twice, but still cost triangles to draw.
 const MAX_DRAW_BYTES = 96 * 1024 * 1024;
 const MAX_VISIBLE_TRIANGLES = 2_000_000;
+const MAX_VISIBLE_LINES = 20_000;
 const MAX_BODIES = 2_048;
 
 export type SceneResult = "ready" | "invalid" | "too-large";
+
+function meshBytes({ points, triangles }: Geometry) {
+  return points.byteLength + (triangles?.byteLength ?? 0);
+}
+
+function meshTriangles({ points, triangles }: Geometry) {
+  return (triangles?.length ?? points.length / 3) / 3;
+}
+
+function withinBudget(bytes: number, triangles: number, segments: number) {
+  return bytes <= MAX_DRAW_BYTES && triangles <= MAX_VISIBLE_TRIANGLES && segments <= MAX_VISIBLE_LINES;
+}
 
 /** Owners can check a draw snapshot before copying buffers across a worker boundary. */
 export function fitsScene(bodies: readonly Pick<ViewBody, "geometry" | "visible">[]) {
@@ -14,14 +27,17 @@ export function fitsScene(bodies: readonly Pick<ViewBody, "geometry" | "visible"
   const seen = new Set<Geometry>();
   let bytes = 0;
   let triangles = 0;
+  let segments = 0;
   for (const { geometry, visible } of bodies) {
-    const { points, triangles: indices } = geometry;
     if (!seen.has(geometry)) {
       seen.add(geometry);
-      bytes += points.byteLength + (indices?.byteLength ?? 0);
+      bytes += meshBytes(geometry);
     }
-    if (visible !== false) triangles += (indices?.length ?? points.length / 3) / 3;
-    if (bytes > MAX_DRAW_BYTES || triangles > MAX_VISIBLE_TRIANGLES) return false;
+    if (visible !== false) {
+      if (geometry.lines) segments += geometry.points.length / 6;
+      else triangles += meshTriangles(geometry);
+    }
+    if (!withinBudget(bytes, triangles, segments)) return false;
   }
   return true;
 }

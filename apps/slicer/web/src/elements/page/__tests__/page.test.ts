@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
+import { bodyId } from "@prism3d/shared/viewport";
+import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { FromWorker, Opened, ToWorker } from "../../../open/worker-side";
 import { element } from "../page";
 
 customElements.define("slicer-page", element);
+if (!customElements.get("viewport-view")) customElements.define("viewport-view", ViewportView);
 
 const { Worker } = globalThis;
 let runtime: BrowserRuntime;
@@ -238,7 +241,9 @@ test("unsupported items stay identifiable as the next page of notices arrives", 
 });
 
 function noticeKinds(role: string) {
-  const rows = screen.getByRole(role).querySelectorAll<HTMLElement>("[data-notice]");
+  const notices = screen.getAllByRole(role).find((element) => element.hasAttribute("data-group"));
+  if (!notices) throw new Error("Missing grouped notices");
+  const rows = notices.querySelectorAll<HTMLElement>("[data-notice]");
   return [...rows].filter((row) => row.textContent?.trim()).map((row) => row.dataset["notice"]);
 }
 
@@ -328,4 +333,119 @@ test("leaving keeps a ready browser copy, but Open… releases it before startin
   await returned.updateComplete;
   expect(worker.ended).toBe(true);
   expect(button("From this device")).toBeDefined();
+});
+
+test("only the newest selected plate is requested while a preview copy is in flight", async () => {
+  const page = await visit();
+  select(new File([], "Kit.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    plates: [1, 2, 3].map((number) => ({ number, name: null, items: 0, outside: 0 })),
+  });
+  await page.updateComplete;
+  fireEvent.click(button("Plate 02"));
+  fireEvent.click(button("Plate 03"));
+  const requests = () => worker.requests.filter((request) => request.type === "preview");
+  expect(requests().map(({ plate }) => plate)).toEqual([1]);
+  const first = requests()[0];
+  if (!first) throw new Error("Missing initial plate request");
+  const settings = { printer: null, surface: null, material: null, process: null };
+  worker.reply({
+    type: "preview",
+    id: first.id,
+    settings,
+    result: {
+      status: "ready",
+      bed: [
+        [0, 0],
+        [1, 0],
+        [0, 1],
+      ],
+      area: [
+        [0, 0, 0],
+        [1, 1, 0],
+      ],
+      bodies: [{ id: bodyId("old"), geometry: { points: new Float32Array([0, 0, 0, 1, 0, 0, 0, 1, 0]) } }],
+    },
+  });
+  await waitFor(() => expect(requests().map(({ plate }) => plate)).toEqual([1, 3]));
+  const current = requests()[1];
+  if (!current) throw new Error("Missing current plate request");
+  worker.reply({ type: "preview", id: current.id, settings, result: { status: "too-large" } });
+  await waitFor(() => expect(screen.getByRole("status").getAttribute("data-preview")).toBe("too-large"));
+  expect(button("Plate 03").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("the placed view receives only the selected drawing and panels do not replace it", async () => {
+  const view = new ViewportView();
+  const fit = mock();
+  view.fit = fit;
+  runtime = new BrowserRuntime({
+    installed: [{ id: "host", apiBase: "/api/" }],
+    placeElement: async () => view,
+  });
+  const page = await visit();
+  select(new File([], "Bracket.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    plates: [1, 2].map((number) => ({ number, name: null, items: 1, outside: 0 })),
+  });
+  const request = worker.requests.find(({ type }) => type === "preview");
+  if (request?.type !== "preview") throw new Error("Missing preview request");
+  const geom = { points: new Float32Array([0, 0, 12, 20, 0, 0, 0, 20, 0]) };
+  worker.reply({
+    type: "preview",
+    id: request.id,
+    settings: { printer: "Fixture", surface: "Smooth", material: "PLA", process: "0.2 mm" },
+    result: {
+      status: "ready",
+      area: [
+        [0, 0, 0],
+        [80, 80, 12],
+      ],
+      bed: [
+        [0, 0],
+        [80, 0],
+        [80, 80],
+        [0, 80],
+      ],
+      bodies: [{ id: bodyId("frame"), geometry: geom }],
+    },
+  });
+  await waitFor(() => expect(view.bodies[0]?.geometry).toBe(geom));
+  await waitFor(() => expect(fit).toHaveBeenCalledTimes(1));
+  expect(view.label).toBe("3D plate");
+  const original = view.bodies;
+
+  const show = screen.queryByRole("button", { name: "Show settings" });
+  if (show) fireEvent.click(show);
+  await page.updateComplete;
+  const settingsPanel = screen.getByRole("region", { name: "Settings" });
+  expect(within(settingsPanel).getByText("Fixture")).toBeDefined();
+  fireEvent.keyDown(view, { key: "H", shiftKey: true });
+  await page.updateComplete;
+  expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
+  fireEvent.keyDown(view, { key: "[" });
+  await page.updateComplete;
+  expect(screen.getByRole("region", { name: "Plates and parts" })).toBeDefined();
+  expect(document.activeElement).toBe(button("Hide plates"));
+  expect(view.bodies).toBe(original);
+
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: true }));
+  expect(page.hasAttribute("data-moving")).toBe(true);
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: false }));
+  expect(page.hasAttribute("data-moving")).toBe(false);
+  expect(fit).toHaveBeenCalledTimes(1);
+  fireEvent.click(button("Plate 02"));
+  await waitFor(() => expect(view.bodies).toHaveLength(0));
+  expect(view.fitBounds).toBeUndefined();
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: true }));
+  fireEvent.click(button("Open…"));
+  await page.updateComplete;
+  expect(page.hasAttribute("data-moving")).toBe(false);
 });
