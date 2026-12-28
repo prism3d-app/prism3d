@@ -59,7 +59,8 @@ function entriesOf(bytes: Uint8Array, format: "json" | "ini") {
     const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     const entries = format === "json" ? jsonEntries(text) : iniEntries(text);
     return entries && entries.length <= MAX_KEYS ? entries : null;
-  } catch {
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
     return null;
   }
 }
