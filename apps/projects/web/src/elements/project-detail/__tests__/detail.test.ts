@@ -6,6 +6,20 @@ import { detail, fixture, project } from "./fixture";
 
 afterEach(cleanupProjectsFixture);
 
+test("a saved link has reference credit and reviewed attachment, not an initial download", async () => {
+  const { ui, sent } = fixture({
+    record: { ...project, file_name: null, revision_id: null, kind: null, file_count: 0 },
+    files: { generation: 1, models: [], files: [] },
+  });
+  const attach = await ui.findByRole("link", { name: "Add files" });
+  expect(attach.getAttribute("href")).toBe("/workspace/library/import?project=bracket");
+  expect(ui.getByRole("link", { name: "View on models.example" }).getAttribute("href")).toBe(project.source_url);
+  expect(ui.queryByRole("link", { name: "Download original" })).toBeNull();
+  expect(ui.queryByRole("link", { name: "Download 3MF" })).toBeNull();
+  expect(ui.queryByRole("img")).toBeNull();
+  expect(sent("GET", `${detail}/cover`)).toHaveLength(0);
+});
+
 test("a legacy project's ingress links keep the original, rebuild, and private design handoff distinct", async () => {
   const { file_count: _, ...legacy } = project;
   const { ui, sent } = fixture({

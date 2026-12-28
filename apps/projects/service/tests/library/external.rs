@@ -50,7 +50,7 @@ impl Library {
     }
 
     // Even unchanged, freshly published copies may be pending for two seconds.
-    async fn settled_scan(&self) -> Value {
+    pub(super) async fn settled_scan(&self) -> Value {
         self.settled_scan_as(self.writer).await
     }
 
@@ -73,7 +73,7 @@ impl Library {
         }
     }
 
-    async fn apply(&self, approval: &Value) -> Value {
+    pub(super) async fn apply(&self, approval: &Value) -> Value {
         response_json(self.external(self.writer, APPLY, approval).await, 200).await
     }
 
@@ -85,7 +85,7 @@ impl Library {
     }
 }
 
-fn approval(scan: &Value, kind: &str, path: &str) -> Value {
+pub(super) fn approval(scan: &Value, kind: &str, path: &str) -> Value {
     let change = scan["changes"]
         .as_array()
         .unwrap()

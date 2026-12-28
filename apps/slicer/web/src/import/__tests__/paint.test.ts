@@ -214,14 +214,35 @@ test("unknown extensions, unknown paint versions and impossible support states a
   ]);
 });
 
-test("a prefix rebound within the same mesh cannot reinterpret another vendor's markings as supports", async () => {
+test("rebinding a prefix within a mesh keeps the valid supports separate from another vendor's markings", async () => {
   const project = await paint([
     'p:custom_supports="4"',
     'xmlns:p="urn:other" p:custom_supports="8"',
     'xmlns:p="urn:other" p:custom_supports="4"',
   ]);
-  expect(project.paint.size).toBe(0);
+  const states: number[][] = [];
+  for (const layers of project.paint.values()) {
+    for (const layer of layers)
+      layer.visit({
+        split() {
+          throw new Error("Unexpected split");
+        },
+        leaf(face, state) {
+          states.push([face, state]);
+        },
+      });
+  }
+  expect(states).toEqual([[0, 1]]);
   expect(project.warnings).toEqual([{ kind: "feature", path, feature: "triangle:p:custom_supports" }]);
+});
+
+test("a version metadata name uses the namespace bound at that element, not the prefix spelling", async () => {
+  const project = await paint(
+    ['p:mmu_segmentation="21EC"'],
+    `<metadata xmlns:alternate="${prusa}" name="alternate:MmPaintingVersion">2</metadata>`,
+  );
+  expect(project.warnings).toEqual([]);
+  expect([...project.paint.values()][0]?.[0]?.count).toBe(1);
 });
 
 test("deeply nested paint is read without recursion or a retained tree for each face", async () => {

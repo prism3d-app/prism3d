@@ -1,3 +1,4 @@
+import { expandedName } from "@prism3d/shared/model-xml";
 import type { PlacedPart } from "@prism3d/shared/three-mf";
 import type { Model, Warning } from "./settings";
 
@@ -28,30 +29,22 @@ interface Layer {
 
 export type Painting = ReadonlyMap<Mesh, readonly Layer[]>;
 const PRUSA = "http://schemas.slic3r.org/3mf/2017/06";
-const bambu = new Map<string, Channel>([
+const channels = new Map<string, Channel>([
   ["paint_color", "filament"],
   ["paint_seam", "seam"],
   ["paint_supports", "supports"],
   ["paint_fuzzy_skin", "fuzzy-skin"],
-]);
-const prusa = new Map<string, Channel>([
-  ["mmu_segmentation", "filament"],
-  ["custom_seam", "seam"],
-  ["custom_supports", "supports"],
-  ["fuzzy_skin", "fuzzy-skin"],
+  [expandedName(PRUSA, "mmu_segmentation"), "filament"],
+  [expandedName(PRUSA, "custom_seam"), "seam"],
+  [expandedName(PRUSA, "custom_supports"), "supports"],
+  [expandedName(PRUSA, "fuzzy_skin"), "fuzzy-skin"],
 ]);
 const versionKeys = new Map<Channel, string>([
-  ["filament", "slic3rpe:MmPaintingVersion"],
-  ["supports", "slic3rpe:FdmSupportsPaintingVersion"],
-  ["seam", "slic3rpe:SeamPaintingVersion"],
-  ["fuzzy-skin", "slic3rpe:FuzzySkinPaintingVersion"],
+  ["filament", expandedName(PRUSA, "MmPaintingVersion")],
+  ["supports", expandedName(PRUSA, "FdmSupportsPaintingVersion")],
+  ["seam", expandedName(PRUSA, "SeamPaintingVersion")],
+  ["fuzzy-skin", expandedName(PRUSA, "FuzzySkinPaintingVersion")],
 ]);
-
-function channel(attribute: string, namespace: string | null) {
-  if (namespace === "") return bambu.get(attribute);
-  if (namespace === PRUSA) return prusa.get(attribute.slice(attribute.indexOf(":") + 1));
-  return undefined;
-}
 
 function splitEdge(token: number) {
   const edge = token >> 2;
@@ -132,8 +125,9 @@ function layer(kind: Channel, attribute: string, column: Column, encoding: Encod
 
 function readMesh(mesh: Mesh, object: number, { path, versions, warnings, unknown }: DocumentPaint) {
   const layers: Layer[] = [];
-  for (const [attribute, column] of mesh.attributes) {
-    const kind = channel(attribute, column.namespace);
+  for (const [key, column] of mesh.attributes) {
+    const attribute = column.name;
+    const kind = channels.get(key);
     if (!kind) {
       unknown.add(attribute);
       continue;

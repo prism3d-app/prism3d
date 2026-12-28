@@ -464,6 +464,63 @@ async fn a_nondefault_location_with_a_project_cannot_be_removed() {
 }
 
 #[tokio::test]
+async fn an_unavailable_managed_location_does_not_consume_the_start_id() {
+    let f = FreshLibrary::fresh().await;
+    let idea = crate::start::idea(f.local);
+    let parking = tempfile::tempdir().unwrap();
+    let offline = parking.path().join("offline");
+    tokio::fs::rename(f._root.path(), &offline).await.unwrap();
+    crate::start::start(&f.api, f.admin, &idea, 503).await;
+    let projects = response_json(f.api.get("", Some(f.admin)).await, 200).await;
+    assert_eq!(projects["projects"], json!([]));
+
+    tokio::fs::rename(offline, f._root.path()).await.unwrap();
+    let receipt = crate::start::start(&f.api, f.admin, &idea, 201).await;
+    let project = format!("/{}", revisions::uuid(&receipt["project_id"]));
+    let saved = response_json(f.api.get(&project, Some(f.admin)).await, 200).await;
+    assert_eq!(saved["location_id"], json!(f.local));
+}
+
+#[tokio::test]
+async fn a_stalled_starter_probe_keeps_its_location_pinned_without_blocking_another_start() {
+    let storage = Rustfs::start().await;
+    let armed = Arc::new(AtomicBool::new(false));
+    let gate = armed.clone();
+    let (endpoint, relay, checking, resume) =
+        settings::gated_relay(storage.server.endpoint.clone(), move |request| {
+            gate.load(Ordering::SeqCst) && request.method() == reqwest::Method::GET
+        })
+        .await;
+    let f = FreshLibrary::start(storage, Some(endpoint)).await;
+    let (current, remote) = f.enroll().await;
+    let idea = crate::start::idea(remote);
+    armed.store(true, Ordering::SeqCst);
+
+    let (replayed, saved) = tokio::join!(crate::start::start(&f.api, f.admin, &idea, 200), async {
+        tokio::time::timeout(Duration::from_secs(5), checking.notified())
+            .await
+            .expect("start reached the bucket binding check");
+        // No project or Storage object exists yet to prevent removal.
+        f.save(edit("remove", remote, &current), 409).await;
+        let saved = tokio::time::timeout(
+            Duration::from_secs(4),
+            crate::start::start(&f.api, f.admin, &idea, 201),
+        )
+        .await
+        .expect("a second start committed while the first probe was stalled");
+        resume.notify_one();
+        saved
+    });
+    assert_eq!(replayed, saved);
+    let projects = response_json(f.api.get("", Some(f.admin)).await, 200).await;
+    let project = &projects["projects"][0];
+    assert_eq!(projects["projects"].as_array().unwrap().len(), 1);
+    assert_eq!(project["id"], saved["project_id"]);
+    assert_eq!(project["location_id"], remote.to_string());
+    relay.abort();
+}
+
+#[tokio::test]
 async fn removal_conflicts_during_an_upload_before_the_location_has_a_saved_project() {
     let storage = Rustfs::start().await;
     let armed = Arc::new(AtomicBool::new(false));

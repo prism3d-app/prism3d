@@ -46,7 +46,7 @@ export class MoveForm {
     const valid = choices.find((location) => location.id === this.selected && location.available);
     return html`
       <div class="projects-project-detail-move-summary">${cover}<div><strong>${project.title}</strong>
-        <p>${projectSource(project.source_url).name} · ${project.file_name}</p></div></div>
+        ${project.file_name ? html`<p>${projectSource(project.source_url).name} · ${project.file_name}</p>` : nothing}</div></div>
       <div class="project-destination">From <strong>${project.location_name}</strong></div>
       ${this.destination(choices)}
       <p>All revisions move together. The original stays available until every file is verified.</p>

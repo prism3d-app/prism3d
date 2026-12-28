@@ -47,6 +47,12 @@ test("only a whole Project response can replace a detail; download addresses pre
   expect(errorMessage(null, "fallback")).toBe("fallback");
 });
 
+test("a project without an initial file has a coherent null anchor", () => {
+  const idea = { ...project, file_name: null, revision_id: null, kind: null, file_count: 0 };
+  expect(decodeProject(idea)).toMatchObject(idea);
+  expect(decodeProject({ ...idea, file_name: "ghost.step" })).toBeUndefined();
+});
+
 test("a project detail uses the owning API and a refusal has no cached project", async () => {
   const api = projectsFixture({ "GET /api/projects/library/part%201": { status: 403 } });
   const failed = Promise.withResolvers<ReadValue<Project>>();
