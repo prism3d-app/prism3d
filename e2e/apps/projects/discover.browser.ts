@@ -301,6 +301,7 @@ test("a Discover result starts a shared Library project without visiting or fetc
     location_name: "Workshop Library",
     can_move: false,
   });
+  await page.route(`**${libraryApi}/${id}/working-directory`, (route) => route.fulfill({ status: 404 }));
   await page.route(`**${libraryApi}/start`, (route) => {
     const request = route.request();
     expect(request.method()).toBe("POST");
