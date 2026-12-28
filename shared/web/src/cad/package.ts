@@ -58,15 +58,8 @@ export async function verifiedFile(archive: Archive, path: string) {
   return bytes;
 }
 
-/** Read no design commands or step inputs. The result contains the actual placed bodies; names are optional. */
-function labels(bytes: Uint8Array) {
-  const file = json(bytes, DESIGN);
-  if (!isRecord(file) || file["format"] !== FORMAT || !isVersion(file["version"])) {
-    throw new ArchiveError("damaged", DESIGN);
-  }
+function bodyNames(entries: unknown) {
   const names = new Map<string, string>();
-  if (file["version"] > VERSION) return { names, newer: true };
-  const entries = file["bodies"];
   if (!isList(entries)) throw new ArchiveError("damaged", DESIGN);
   if (entries.length > MAX_BODY_NAMES) throw new ArchiveError("too-large", DESIGN);
   for (const entry of entries) {
@@ -74,7 +67,17 @@ function labels(bytes: Uint8Array) {
     if (!body.ok || names.has(body.value.id)) throw new ArchiveError("damaged", DESIGN);
     names.set(body.value.id, body.value.name);
   }
-  return { names, newer: false };
+  return names;
+}
+
+/** Read no design commands or step inputs. The result contains the actual placed bodies; names are optional. */
+function labels(bytes: Uint8Array) {
+  const file = json(bytes, DESIGN);
+  if (!isRecord(file) || file["format"] !== FORMAT || !isVersion(file["version"])) {
+    throw new ArchiveError("damaged", DESIGN);
+  }
+  const newer = file["version"] > VERSION;
+  return { newer, names: newer ? new Map<string, string>() : bodyNames(file["bodies"]) };
 }
 
 type SavedBodies =
