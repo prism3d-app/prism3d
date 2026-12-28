@@ -18,6 +18,8 @@ export type PlatePreview =
   | { readonly status: "too-large" | "unavailable" };
 
 const MAX_DRAW_COPY_BYTES = 96 * 1024 * 1024;
+// Far above import's coordinate limits, but small enough for grid arithmetic to advance.
+const MAX_PREVIEW_COORDINATE_MM = 1e12;
 
 /** Structured clone copies backing buffers, including unused capacity of a typed-array view. */
 function fitsCopy(bodies: readonly ViewBody[]) {
@@ -46,7 +48,13 @@ export interface SourceSettings {
 }
 
 function coordinates(value: unknown, length: number) {
-  return Array.isArray(value) && value.length === length && value.every(Number.isFinite);
+  return (
+    Array.isArray(value) &&
+    value.length === length &&
+    value.every(
+      (coordinate: unknown) => typeof coordinate === "number" && Math.abs(coordinate) <= MAX_PREVIEW_COORDINATE_MM,
+    )
+  );
 }
 
 function geometry(value: unknown) {

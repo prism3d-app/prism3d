@@ -392,7 +392,7 @@ test("the placed view receives only the selected drawing and panels do not repla
     status: "ready",
     format: "3mf",
     warnings: 0,
-    plates: [{ number: 1, name: null, items: 1, outside: 0 }],
+    plates: [1, 2].map((number) => ({ number, name: null, items: 1, outside: 0 })),
   });
   const request = worker.requests.find(({ type }) => type === "preview");
   if (request?.type !== "preview") throw new Error("Missing preview request");
@@ -440,4 +440,7 @@ test("the placed view receives only the selected drawing and panels do not repla
   view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: false }));
   expect(page.hasAttribute("data-moving")).toBe(false);
   expect(fit).toHaveBeenCalledTimes(1);
+  fireEvent.click(button("Plate 02"));
+  await waitFor(() => expect(view.bodies).toHaveLength(0));
+  expect(view.fitBounds).toBeUndefined();
 });

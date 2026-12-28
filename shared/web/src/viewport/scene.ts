@@ -17,6 +17,10 @@ function meshTriangles({ points, triangles }: Geometry) {
   return (triangles?.length ?? points.length / 3) / 3;
 }
 
+function withinBudget(bytes: number, triangles: number, segments: number) {
+  return bytes <= MAX_DRAW_BYTES && triangles <= MAX_VISIBLE_TRIANGLES && segments <= MAX_VISIBLE_LINES;
+}
+
 /** Owners can check a draw snapshot before copying buffers across a worker boundary. */
 export function fitsScene(bodies: readonly Pick<ViewBody, "geometry" | "visible">[]) {
   if (bodies.length > MAX_BODIES) return false;
@@ -33,7 +37,7 @@ export function fitsScene(bodies: readonly Pick<ViewBody, "geometry" | "visible"
       if (geometry.lines) segments += geometry.points.length / 6;
       else triangles += meshTriangles(geometry);
     }
-    if (bytes > MAX_DRAW_BYTES || triangles > MAX_VISIBLE_TRIANGLES || segments > MAX_VISIBLE_LINES) return false;
+    if (!withinBudget(bytes, triangles, segments)) return false;
   }
   return true;
 }
