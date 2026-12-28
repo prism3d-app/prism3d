@@ -9,7 +9,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-from tools.ci.changes import SERVICES, Selection
+from tools.ci import actions
+from tools.ci.changes import SERVICES, WEB, Selection
 from tools.ci.changes import main as select_suites
 from tools.ci.coverage.codecov import Upload, check
 from tools.ci.coverage.file_floors import FileFailure, FileFloorsError, Totals
@@ -94,6 +95,55 @@ class PullRequestMerge(unittest.TestCase):
             ).outputs(),
         )
 
+    def test_actions_selects_app_contract_and_shared_inputs_from_the_tested_merge(self) -> None:
+        checkouts: list[tuple[Path, dict[str, str], set[str], set[str]]] = [
+            (self.checkout, self.env, {"settings"}, set())
+        ]
+        for branch, path, web, rust in (
+            (
+                "contract",
+                "crates/contracts/src/machines/materials_v1.rs",
+                {"filament", "printers"},
+                {"filament", "printers", "shared", "prism3d"},
+            ),
+            ("shared-web", "shared/web/src/common.ts", set(WEB), set()),
+        ):
+            self.git("switch", "-qc", branch, self.base)
+            self.write_source(path)
+            checkout, env = self.merge_checkout(branch, self.commit(branch))
+            checkouts.append((checkout, env, web, rust))
+
+        for checkout, env, web, rust in checkouts:
+            with (
+                self.subTest(checkout=checkout.name),
+                chdir(checkout),
+                patch.dict(os.environ, env | {"GITHUB_EVENT_NAME": "pull_request"}),
+            ):
+                Path(env["GITHUB_OUTPUT"]).unlink(missing_ok=True)
+                actions.selection()
+                plan = self.read_outputs()
+                self.assertEqual(plan["base"], self.base)
+                self.assertEqual(json.loads(plan["web-owners"]), sorted(web))
+                self.assertEqual(json.loads(plan["rust-lanes"]), sorted(rust))
+                self.assertEqual(
+                    json.loads(plan["rust-cells"]),
+                    [
+                        "filament-inventory",
+                        "filament-core",
+                        "printers",
+                        "prism3d-printers",
+                        "prism3d-devices",
+                        "prism3d-workshop",
+                        "shared",
+                        "slicer-engine",
+                        "slicer-orca",
+                        "slicer-service",
+                    ]
+                    if rust
+                    else [],
+                )
+                self.assertIn("workshop", json.loads(plan["image-groups"]))
+
     def test_rwx_collects_only_printers_and_its_peers_without_contacting_codecov(self) -> None:
         path = "apps/printers/service/src/printers/history.rs"
         self.git("switch", "-qc", "printers", self.base)
@@ -157,47 +207,12 @@ class PullRequestMerge(unittest.TestCase):
             "HEAD_SHA": head,
         }
 
-    def test_rwx_checks_the_requested_merge_and_exports_only_selected_lanes(self) -> None:
-        workflow = load(".rwx/benchmark.yml")
-        self.assertEqual(set(workflow["on"]), {"cli", "github"})
-        self.assertEqual(set(workflow["on"]["github"]), {"pull_request", "push"})
-        tasks = {task["key"]: task for task in workflow["tasks"]}
-        self.assertIs(tasks["selection"]["cache"], False)
-        self.git("switch", "-qc", "pilot", self.base)
-        self.write_source(".rwx/benchmark.yml", "# Edit only the RWX workflow\n")
-        _, env = self.merge_checkout("pilot", self.commit("Update pilot"))
-        self.git("update-ref", "refs/pull/1/merge", env["GITHUB_SHA"])
-        checkout = self.root / "rwx"
-        checkout.mkdir()
-        artifacts = self.root / "artifacts"
-        values = self.root / "values"
-        dynamic = self.root / "dynamic"
-        artifacts.mkdir()
-        values.mkdir()
-        dynamic.mkdir()
-        # Exercise the real checkout and selector against a local remote, with no network access.
-        settings = {
-            **os.environ,
-            **env,
-            "PYTHONPATH": str(ROOT),
-            "MERGE_REF": "refs/pull/1/merge",
-            "RWX_ARTIFACTS": str(artifacts),
-            "RWX_VALUES": str(values),
-            "RWX_DYNAMIC_TASKS": str(dynamic),
-            "GIT_ALLOW_PROTOCOL": "file",
-            "GIT_CONFIG_COUNT": "1",
-            "GIT_CONFIG_KEY_0": f"url.{self.source.as_uri()}.insteadOf",
-            "GIT_CONFIG_VALUE_0": "https://github.com/prism3d-app/prism3d.git",
-        }
-        script = ["bash", "-e", "-c", tasks["selection"]["run"]]
-        run(script, cwd=checkout, env=settings, capture=True)
-        self.assertEqual((artifacts / "merge").read_text().split(), [env["GITHUB_SHA"], self.base, env["HEAD_SHA"]])
-        self.assertEqual((values / "web").read_text(), "no")
-        self.assertEqual((values / "instrument").read_text(), "no")
-        self.assertEqual([task["key"] for task in json.loads((dynamic / "checks.yml").read_text())], ["scripts"])
-        self.assertIn('checks=["python"]', (artifacts / "selection").read_text().splitlines())
-        wrong_head = run(script, cwd=checkout, env={**settings, "HEAD_SHA": self.base}, capture=True, check=False)
-        self.assertNotEqual(wrong_head.returncode, 0)
+    def test_only_actions_schedules_pr_and_main_checks(self) -> None:
+        self.assertEqual(load(".github/workflows/ci.yml")["on"]["pull_request"]["branches"], ["main"])
+        self.assertEqual(load(".github/workflows/main-coverage.yml")["on"]["push"]["branches"], ["main"])
+        for path in (ROOT / ".rwx").rglob("*.y*ml"):
+            with self.subTest(path=path.name):
+                self.assertNotIn("github", load(str(path.relative_to(ROOT))).get("on", {}))
 
     def test_pr_and_main_use_identical_baseline_jobs_on_the_real_first_parent(self) -> None:
         settings = {**self.env, "RWX_VALUES": str(self.root), "RWX_DYNAMIC_TASKS": str(self.root)}

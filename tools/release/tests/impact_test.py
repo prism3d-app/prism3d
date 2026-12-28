@@ -61,6 +61,7 @@ class ImpactTest(unittest.TestCase):
             "Cargo.lock",
             "bun.lock",
             "Dockerfile",
+            "deploy/container/build-dependencies.sh",
             "tools/release/products.py",
             "tools/release/package_alpha.py",
         )

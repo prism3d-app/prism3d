@@ -1,0 +1,379 @@
+name: CI
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, reopened, synchronize]
+
+concurrency:
+  group: ci-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+
+jobs:
+  changes:
+    if: github.repository == 'prism3d-app/prism3d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.plan.outputs.base }}
+      checks: ${{ steps.plan.outputs.checks }}
+      tool-jobs: ${{ steps.plan.outputs.tool-jobs }}
+      lint-bun: ${{ steps.plan.outputs.lint-bun }}
+      rust-checks: ${{ steps.plan.outputs.rust-checks }}
+      rust-lint: ${{ steps.plan.outputs.rust-lint }}
+      rust-lanes: ${{ steps.plan.outputs.rust-lanes }}
+      rust-cells: ${{ steps.plan.outputs.rust-cells }}
+      web-owners: ${{ steps.plan.outputs.web-owners }}
+      coverage-owners: ${{ steps.plan.outputs.coverage-owners }}
+      browser-cells: ${{ steps.plan.outputs.browser-cells }}
+      e2e-suites: ${{ steps.plan.outputs.e2e-suites }}
+      image-groups: ${{ steps.plan.outputs.image-groups }}
+      sandbox-suites: ${{ steps.plan.outputs.sandbox-suites }}
+      visual: ${{ steps.plan.outputs.visual }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - id: plan
+        run: python3 -B -m tools.ci.actions select
+      - run: python3 -B -m tools.ci.actions receipt tested-merge
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-merge-${{ github.sha }}
+          path: ${{ runner.temp }}/tested-merge
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  tooling:
+    needs: changes
+    if: needs.changes.outputs.tool-jobs != '[]'
+    name: Tooling (${{ matrix.job }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(needs.changes.outputs.tool-jobs) }}
+    env:
+      JOB: ${{ matrix.job }}
+      CHECKS: ${{ needs.changes.outputs.checks }}
+      WEB_OWNERS: ${{ needs.changes.outputs.web-owners }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/ci-rust
+        if: matrix.job == 'scripts' && contains(fromJSON(env.CHECKS), 'python')
+      - uses: ./.github/actions/ci-bun
+        if: matrix.job == 'lint' && needs.changes.outputs.lint-bun == 'true'
+      - run: bun install --frozen-lockfile
+        if: matrix.job == 'lint' && needs.changes.outputs.lint-bun == 'true'
+      - run: python3 -B -m tools.ci.rwx_checks "$JOB" --no-captain
+
+  rust-checks:
+    needs: changes
+    if: needs.changes.outputs.rust-checks == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUST_LINT: ${{ needs.changes.outputs.rust-lint }}
+      CARGO_INCREMENTAL: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-rust
+        with:
+          build: "true"
+      - run: rustup component add rustfmt clippy
+      - run: python3 -B -m tools.ci.actions rust-checks
+
+  measured:
+    needs: changes
+    if: needs.changes.outputs.coverage-owners != '[]'
+    uses: ./.github/workflows/measure-coverage.yml
+    with:
+      rust-lanes: ${{ needs.changes.outputs.rust-lanes }}
+      rust-cells: ${{ needs.changes.outputs.rust-cells }}
+      web-owners: ${{ needs.changes.outputs.web-owners }}
+      owners: ${{ needs.changes.outputs.coverage-owners }}
+      artifact: pr-coverage-${{ github.sha }}
+
+  coverage:
+    needs: [changes, measured]
+    if: needs.changes.outputs.coverage-owners != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      actions: read
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pr-coverage-${{ github.sha }}
+          path: ${{ runner.temp }}/owner-coverage
+          digest-mismatch: error
+      - env:
+          GITHUB_TOKEN: ${{ github.token }}
+          COVERAGE_OWNERS: ${{ needs.changes.outputs.coverage-owners }}
+          REPORTS_DIR: ${{ runner.temp }}/owner-coverage
+        run: python3 -B -m tools.ci.coverage.actions gate
+
+  codecov:
+    name: Upload to Codecov
+    needs: [changes, coverage]
+    if: >-
+      needs.coverage.result == 'success' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    steps:
+      # Execute only the publisher from the trusted base, never the PR checkout.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+      # Until the migration lands, the old default-branch status publisher owns this upload.
+      - name: Verify this run's LCOV and index the tested merge
+        if: hashFiles('tools/ci/coverage/actions.py') != ''
+        id: reports
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          COVERAGE_OWNERS: ${{ needs.changes.outputs.coverage-owners }}
+        run: python3 -B -m tools.ci.coverage.actions direct
+      - name: Publish the verified PR coverage
+        if: steps.reports.outputs.target != ''
+        uses: ./.github/actions/publish-coverage
+        with:
+          owners: ${{ steps.reports.outputs.owners }}
+          reports-dir: ${{ runner.temp }}/pr-coverage
+          target: ${{ steps.reports.outputs.target }}
+
+  app-browser:
+    needs: changes
+    if: needs.changes.outputs.browser-cells != '[]'
+    name: Browser (${{ matrix.name }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.changes.outputs.browser-cells) }}
+    env:
+      PRISM3D_BROWSER_APP: ${{ matrix.app }}
+      CI_BROWSER_ENGINE: ${{ matrix.engine }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/ci-bun
+      - run: bun install --frozen-lockfile
+      - name: Install ${{ matrix.engine }}
+        working-directory: e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps "$CI_BROWSER_ENGINE"
+      - run: python3 -B -m tools.ci.actions browser
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-result-browser-${{ matrix.name }}
+          path: ${{ runner.temp }}/browser-${{ matrix.name }}
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  # A matrix would make every consumer wait for its slowest unrelated producer.
+  build-web:
+    needs: changes
+    if: needs.changes.outputs.image-groups != '[]'
+    uses: ./.github/workflows/sandbox-build.yml
+    with:
+      component: web
+
+  build-workshop:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.image-groups), 'workshop')
+    uses: ./.github/workflows/sandbox-build.yml
+    with:
+      component: workshop
+
+  build-filament:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.image-groups), 'filament')
+    uses: ./.github/workflows/sandbox-build.yml
+    with:
+      component: filament
+
+  build-projects:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.image-groups), 'projects')
+    uses: ./.github/workflows/sandbox-build.yml
+    with:
+      component: projects
+
+  build-identity:
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.image-groups), 'identity')
+    uses: ./.github/workflows/sandbox-build.yml
+    with:
+      component: identity
+
+  image-workshop:
+    needs: [changes, build-web, build-workshop]
+    uses: ./.github/workflows/sandbox-image.yml
+    with:
+      group: workshop
+      suites: ${{ needs.changes.outputs.e2e-suites }}
+      binary: ${{ needs.build-workshop.outputs.artifact }}
+      web: ${{ needs.build-web.outputs.artifact }}
+
+  image-filament:
+    needs: [changes, build-web, build-filament]
+    uses: ./.github/workflows/sandbox-image.yml
+    with:
+      group: filament
+      suites: ${{ needs.changes.outputs.e2e-suites }}
+      binary: ${{ needs.build-filament.outputs.artifact }}
+      web: ${{ needs.build-web.outputs.artifact }}
+
+  image-projects:
+    needs: [changes, build-web, build-projects]
+    uses: ./.github/workflows/sandbox-image.yml
+    with:
+      group: projects
+      suites: ${{ needs.changes.outputs.e2e-suites }}
+      binary: ${{ needs.build-projects.outputs.artifact }}
+      web: ${{ needs.build-web.outputs.artifact }}
+
+  image-identity:
+    needs: [changes, build-web, build-identity]
+    uses: ./.github/workflows/sandbox-image.yml
+    with:
+      group: identity
+      suites: ${{ needs.changes.outputs.e2e-suites }}
+      binary: ${{ needs.build-identity.outputs.artifact }}
+      web: ${{ needs.build-web.outputs.artifact }}
+
+  e2e-printers:
+    needs: [changes, image-workshop]
+    if: toJSON(fromJSON(needs.changes.outputs.sandbox-suites).printers) != '[]'
+    uses: ./.github/workflows/sandbox-test.yml
+    with:
+      suites: ${{ toJSON(fromJSON(needs.changes.outputs.sandbox-suites).printers) }}
+      producers: ${{ toJSON(needs) }}
+
+  e2e-filament:
+    needs: [changes, image-filament]
+    if: toJSON(fromJSON(needs.changes.outputs.sandbox-suites).filament) != '[]'
+    uses: ./.github/workflows/sandbox-test.yml
+    with:
+      suites: ${{ toJSON(fromJSON(needs.changes.outputs.sandbox-suites).filament) }}
+      producers: ${{ toJSON(needs) }}
+
+  e2e-projects:
+    needs: [changes, image-projects, image-identity]
+    if: toJSON(fromJSON(needs.changes.outputs.sandbox-suites).projects) != '[]'
+    uses: ./.github/workflows/sandbox-test.yml
+    with:
+      suites: ${{ toJSON(fromJSON(needs.changes.outputs.sandbox-suites).projects) }}
+      producers: ${{ toJSON(needs) }}
+
+  e2e-composed:
+    needs: [changes, image-workshop, image-projects]
+    if: toJSON(fromJSON(needs.changes.outputs.sandbox-suites).composed) != '[]'
+    uses: ./.github/workflows/sandbox-test.yml
+    with:
+      suites: ${{ toJSON(fromJSON(needs.changes.outputs.sandbox-suites).composed) }}
+      producers: ${{ toJSON(needs) }}
+
+  visual-report:
+    needs: changes
+    if: needs.changes.outputs.visual == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      MAIN_SHA: ${{ needs.changes.outputs.base }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: ./.github/actions/ci-bun
+      - run: bun install --frozen-lockfile
+      - name: Install Chromium
+        working-directory: e2e
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Render the tested merge and its exact first parent
+        run: |
+          sh e2e/run-visual.sh export
+          sh e2e/run-visual.sh base
+          sh e2e/run-visual.sh report
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: visual-report-${{ github.sha }}
+          path: target/visual/report
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  gate:
+    name: CI passed
+    needs:
+      - changes
+      - tooling
+      - rust-checks
+      - measured
+      - coverage
+      - app-browser
+      - build-web
+      - build-workshop
+      - build-filament
+      - build-projects
+      - build-identity
+      - image-workshop
+      - image-filament
+      - image-projects
+      - image-identity
+      - e2e-printers
+      - e2e-filament
+      - e2e-projects
+      - e2e-composed
+      - visual-report
+    if: always() && github.repository == 'prism3d-app/prism3d'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.app-browser.result == 'success' || needs.changes.outputs.e2e-suites != '[]'
+        with:
+          pattern: ci-result-*
+          path: ${{ runner.temp }}/receipts
+          merge-multiple: true
+          digest-mismatch: error
+      - env:
+          JOBS: ${{ toJSON(needs) }}
+        run: python3 -B -m tools.ci.actions gate

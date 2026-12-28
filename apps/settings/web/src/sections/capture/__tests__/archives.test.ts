@@ -126,7 +126,7 @@ test("workshop defaults cannot create profile rules; a new profile needs a valid
 
 test("drying limits exclude failed prints and foreign channels and preserve an unrelated printer", async () => {
   const drying = { ...rule, target: place, channels: [meter], outcomes: ["interrupted"], retention_days: null };
-  const { api, saves } = open({
+  const { api, element, saves } = open({
     ...configured,
     archive_options: {
       ...options,
@@ -154,7 +154,8 @@ test("drying limits exclude failed prints and foreign channels and preserve an u
   fireEvent.click(screen.getByRole("checkbox"));
   await select("Keep readings", "Storage policy", choice.name);
   fireEvent.click(box("No automatic expiry"));
-  await waitFor(() => expect(screen.queryByLabelText("Keep archives (days)")).toBeNull());
+  await element.updateComplete;
+  expect(screen.queryByLabelText("Keep archives (days)")).toBeNull();
   enter("Maximum readings per session", "42");
   await click("Review limits");
   const list = await screen.findByRole("group", { name: "Archive assignments" });

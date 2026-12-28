@@ -9,7 +9,7 @@ from tools.ci.web_lint import PATHS
 Task = dict[str, object]
 RUNNER = {"cpus": 4, "memory": "16gb"}
 PYTHON = ["tools/__init__.py", "tools/process.py", "tools/ci/__init__.py"]
-OWNER_INPUTS = [*PYTHON, ".rwx/benchmark.yml", "tools/ci/rwx_evidence.py"]
+OWNER_INPUTS = [*PYTHON, "tools/ci/rwx_evidence.py"]
 
 # The Rust runner validates Cargo metadata for all packages, including peer tests.
 # Projects also compiles the shared inbox fixture into its test binary.
@@ -153,17 +153,21 @@ def rust_test_command(lane: str, *, main: bool, orca_proof: bool) -> str:
     return f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs"{report}{proof}'
 
 
-def release_commands(plan: Selection, *, main: bool) -> list[str]:
+def release_commands(
+    plan: Selection, *, main: bool, captain: bool = True, root: str = "$RWX_ARTIFACTS/web-inputs"
+) -> list[str]:
     """Main only needs the release test LCOV. Builds and publication checks belong to the PR."""
-    release = 'python3 -B -m tools.ci.web_owners release "$RWX_ARTIFACTS/web-inputs/release"'
+    release = f'python3 -B -m tools.ci.web_owners release "{root}/release"'
     if main:
         return [release]
     commands = [
-        f"{release} --captain",
+        f"{release} --captain" if captain else release,
         "bun run build",
         "bun run --filter @prism3d/host build:printers-only",
         "bun run --filter @prism3d/host build",
-        "python3 -B -m tools.ci.rwx_results Bun web-release-artifacts bun run test:release-artifacts",
+        "python3 -B -m tools.ci.rwx_results Bun web-release-artifacts bun run test:release-artifacts"
+        if captain
+        else "bun run test:release-artifacts",
     ]
     if plan.composed or "filament" in plan.web:
         commands.append("python3 -B -m tools.ci.lit_build")

@@ -30,9 +30,13 @@ def member(bundle: tarfile.TarFile, entry: tarfile.TarInfo) -> bytes:
         return source.read()
 
 
-def archive(path: Path) -> dict[str, bytes]:
+def expected_files() -> set[str]:
     expected = {f"{side}/{s}/{p}.{ext}" for s, p in CAPTURES for side, ext in product(SIDES, ("png", "json"))}
-    expected.add("report.json")
+    return expected | {"report.json"}
+
+
+def archive(path: Path) -> dict[str, bytes]:
+    expected = expected_files()
     files = {}
     with tarfile.open(path, "r:") as bundle:
         for entry in bundle:
@@ -97,7 +101,12 @@ def read_report(path: Path, base: str) -> Report:
     """Cross-check even an empty report against every pair. Never trust descriptions."""
     if path.stat().st_size > MAX_ARCHIVE:
         raise ValueError
-    files = archive(path)
+    return from_files(archive(path), base)
+
+
+def from_files(files: dict[str, bytes], base: str) -> Report:
+    if any(len(data) > MAX_JSON for name, data in files.items() if name.endswith(".json")):
+        raise ValueError("Oversized visual capture JSON")
     report = json.loads(files["report.json"])
     changes = verified(files, report, base)
     return Report(changes, {name: data for name, data in files.items() if name.endswith(".png")})

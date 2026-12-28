@@ -155,7 +155,7 @@ runs:
       env:
         GITHUB_TOKEN: ${{ github.token }}
         PR_TARGET: ${{ inputs.target }}
-      run: python3 -B -m tools.ci.coverage.pr_publish notification-target
+      run: python3 -B -m tools.ci.coverage.actions notify
     - name: Request Codecov evaluation
       if: ${{ !fromJSON(inputs.target).merge || steps.notification.outputs.commit }}
       uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1

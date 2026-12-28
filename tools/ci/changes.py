@@ -47,6 +47,10 @@ INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 
 # Exercise all checks when the selector or the commands it dispatches change.
 WORKFLOW_CANARY = (
+    ".github/workflows/ci.yml",
+    ".github/workflows/measure-coverage.yml",
+    ".github/actions/ci-rust/*",
+    "tools/ci/actions.py",
     "tools/ci/changes.py",
     "tools/ci/check_inputs.py",
     "tools/ci/check_steps.py",
@@ -220,7 +224,12 @@ def workspace_change(path: str) -> Selection | None:
         return FULL
     if path.startswith(("tools/ci/coverage/tests/", "tools/e2e/tests/")):
         return Selection()
-    if path in {"tools/ci/rust_owners.py", "tools/ci/rust_postgres.py", "tools/ci/rust_fixtures.py"}:
+    if path in {
+        "tools/ci/rust_owners.py",
+        "tools/ci/rust_shards.py",
+        "tools/ci/rust_postgres.py",
+        "tools/ci/rust_fixtures.py",
+    }:
         return Selection(service=SERVICES)
     if path in {"tools/ci/orca_proof.py", "docker/orca-proof.Dockerfile"}:
         return Selection(service=frozenset({"shared"}))
@@ -267,7 +276,16 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
     if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts", *CAPTURE_ONLY)):
         return Selection()
-    if path in ("Dockerfile", ".dockerignore"):
+    if matches(
+        path,
+        (
+            "Dockerfile",
+            ".dockerignore",
+            "deploy/container/build-dependencies.sh",
+            ".github/workflows/sandbox-*.yml",
+            ".github/workflows/e2e-cache.yml",
+        ),
+    ):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
     if path.startswith(("deploy/", "docker/", "scripts/", "e2e/", "compose.")):
         return sandbox_change(path)
@@ -443,12 +461,17 @@ def select(changed: Sequence[str], consumers: Mapping[str, set[str]]) -> Selecti
     )
 
 
-def write_selection(env: Mapping[str, str]) -> Selection:
-    """Compare the tested merge with its base parent and write the selected suites."""
+def merge_selection(env: Mapping[str, str]) -> Selection:
+    """Compare the tested merge with its base parent, including both sides of renames."""
     merge = tested_merge(env)
     command = ["git", "diff", "--no-renames", "--name-only", "-z", merge.base_sha, merge.merge_sha, "--"]
     changed = list(filter(None, output(command).split("\0")))
-    selection = select(changed, published_uses(Path.cwd()))
+    return select(changed, published_uses(Path.cwd()))
+
+
+def write_selection(env: Mapping[str, str]) -> Selection:
+    """Write the suites selected for the tested merge."""
+    selection = merge_selection(env)
     with Path(env["GITHUB_OUTPUT"]).open("a") as outputs:
         for key, value in selection.outputs().items():
             outputs.write(f"{key}={value}\n")
