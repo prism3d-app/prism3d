@@ -14,7 +14,7 @@ enum Event {
     End,
 }
 
-pub(super) fn bound_crossings(segments: &[Segment]) -> Result<(), Limit> {
+pub(crate) fn bound_crossings(segments: &[Segment]) -> Result<(), Limit> {
     let mut ys = Vec::with_capacity(2 * segments.len());
     let mut events = Vec::with_capacity(2 * segments.len());
     for &Segment { from, to } in segments {

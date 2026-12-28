@@ -145,9 +145,9 @@ export class ProjectsSaveFile extends LitElement {
     }
     const file = (outcome.isEarlier && this.#unconfirmed) || given;
     this.#unconfirmed = undefined;
-    const { project: projectId, revision: revisionId } = outcome;
+    const { project: projectId, fileId, revision: revisionId } = outcome;
     const { fileName } = this;
-    const detail = { projectId, projectTitle: destination.title, revisionId, revision: 1, fileName, file };
+    const detail = { projectId, projectTitle: destination.title, fileId, revisionId, revision: 1, fileName, file };
     this.dispatchEvent(new CustomEvent<NewlySaved>("projects-file-saved", { bubbles: true, detail }));
   };
 

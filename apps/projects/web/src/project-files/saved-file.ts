@@ -6,6 +6,7 @@ import type { FileRevision, ProjectHistory } from "./file-api";
 export interface SavedFile {
   readonly projectId: string;
   readonly projectTitle: string;
+  readonly fileId: string;
   readonly revisionId: string;
   /** Counts from 1 in the order the file's revisions were saved, as its history does. */
   readonly revision: number;
@@ -38,6 +39,7 @@ export function newestRevisions(
       tips(file).map((revision) => ({
         projectId: id,
         projectTitle: title,
+        fileId: file.id,
         revisionId: revision.id,
         ...placeInHistory(file.revisions, revision),
         fileName: revision.file_name,

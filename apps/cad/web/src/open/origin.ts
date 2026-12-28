@@ -1,5 +1,7 @@
-import type { Design } from "../design/design";
+import { type Design, randomToken } from "../design/design";
 import type { Draft } from "../drafts/drafts";
+import type { Editing } from "./editing";
+import type { Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
 import type { Shown } from "./worker-side";
 
@@ -11,6 +13,8 @@ export interface Origin {
   readonly profile?: string | undefined;
   /** The unsaved design it goes on with. */
   readonly draft?: Pick<Draft, "id" | "stamp" | "isFromDevice"> | undefined;
+  /** Holds its file in Library. Without it nobody is kept from editing the same one. */
+  readonly editing?: Editing | undefined;
 }
 
 /** What to show until the worker has something. */
@@ -21,3 +25,10 @@ export const opening = (design: Design): Shown => ({
   isBuilding: true,
   failures: new Map(),
 });
+
+/** Where to keep its changes in this browser. */
+export function placeOf(name: string, { profile, draft, saved }: Origin, isFromDevice: boolean): Place | undefined {
+  if (!profile) return undefined;
+  const id = draft?.id ?? randomToken();
+  return { id, profile, name, isFromDevice, saved, writer: randomToken(), seen: draft?.stamp };
+}

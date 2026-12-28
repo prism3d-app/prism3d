@@ -24,6 +24,8 @@ export interface NewRevision {
   readonly next: Try;
   /** An earlier try whose answer never came, so it may have been saved. */
   readonly earlier: Try | undefined;
+  /** The session that holds the file while it is edited. */
+  readonly lockSession: string | undefined;
   /** The person knows that `from` has a newer revision. */
   readonly mayBranch: boolean;
 }
@@ -48,18 +50,20 @@ const read = (context: RequestContext, project: string) => filesResource(project
 const fileWith = ({ files }: ProjectHistory, revision: string) =>
   files.find(({ revisions }) => revisions.some(({ id }) => id === revision));
 
-function form({ id, file }: Try, parent: string) {
+function form({ id, file }: Try, parent: string, lockSession: string | undefined) {
   const body = new FormData();
   body.set("save_id", id);
   body.set("parent_revision_id", parent);
+  if (lockSession) body.set("lock_session_id", lockSession);
   body.set("file", file);
   return body;
 }
 
 /** The ID of the new revision, why there is none, or undefined when nobody knows. */
-async function send(context: RequestContext, sent: Try, { projectId, revisionId }: SavedFile) {
+async function send(context: RequestContext, sent: Try, { from, lockSession }: NewRevision) {
+  const { projectId, revisionId } = from;
   const path = `${projectApi(projectId)}/files`;
-  const response = await upload(context, path, form(sent, revisionId), "").catch(() => null);
+  const response = await upload(context, path, form(sent, revisionId, lockSession), "").catch(() => null);
   const reply: unknown = await response?.json().catch(() => null);
   if (!response || response.status >= 500) return undefined;
   const values = object(reply) ? reply : {};
@@ -78,13 +82,21 @@ async function place(context: RequestContext, before: ProjectFile, { from, id }:
   return placeInHistory([...before.revisions, next], next);
 }
 
-async function transfer(context: RequestContext, sent: Try, from: SavedFile, before: ProjectFile) {
-  const answer = await send(context, sent, from);
+async function transfer(context: RequestContext, sent: Try, wanted: NewRevision, before: ProjectFile) {
+  const { from } = wanted;
+  const answer = await send(context, sent, wanted);
   if (!answer) return { status: "failed", unanswered: sent } as const;
   if (answer.id === undefined) return { status: "failed", message: answer.refused } as const;
   const { projectId, projectTitle } = from;
   const number = await place(context, before, { from, id: answer.id });
-  const saved = { projectId, projectTitle, revisionId: answer.id, fileName: sent.file.name, ...number };
+  const saved = {
+    projectId,
+    projectTitle,
+    fileId: before.id,
+    revisionId: answer.id,
+    fileName: sent.file.name,
+    ...number,
+  };
   return { status: "saved", saved, file: sent.file } as const;
 }
 
@@ -94,9 +106,9 @@ async function save(context: RequestContext, wanted: NewRevision): Promise<Revis
   if (!file) return { status: "failed", message: gone };
   const newer = file.revisions.filter((revision) => revision.parent_revision_id === from.revisionId);
   // Sending the same bytes under the same ID again asks whether that one is the earlier try, and saves nothing.
-  if (earlier && newer.some(({ size }) => size === earlier.file.size)) return transfer(context, earlier, from, file);
+  if (earlier && newer.some(({ size }) => size === earlier.file.size)) return transfer(context, earlier, wanted, file);
   if (newer.length && !mayBranch) return { status: "newer" };
-  return transfer(context, next, from, file);
+  return transfer(context, next, wanted, file);
 }
 
 /** The runtime remembers what a write was given. The file is taken out of it when the write is over. */

@@ -23,7 +23,13 @@ class StandInSaveFile extends LitElement {
   #save = async () => {
     const file = await this.give();
     if (!file?.size) throw new Error("The page gave no file");
-    const saved = { projectId: "station", projectTitle: "Weather station", revisionId: "r1", revision: 1 };
+    const saved = {
+      projectId: "station",
+      projectTitle: "Weather station",
+      fileId: "f1",
+      revisionId: "r1",
+      revision: 1,
+    };
     const detail = { ...saved, fileName: `${this.name}.${this.extension}`, file };
     this.dispatchEvent(new CustomEvent("projects-file-saved", { bubbles: true, detail }));
   };

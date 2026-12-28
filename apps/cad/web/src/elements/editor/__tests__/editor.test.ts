@@ -11,7 +11,7 @@ import { forged } from "../../../package/__tests__/fixtures";
 import { writePackage } from "../../../package/package";
 import { element } from "../editor";
 
-customElements.define("cad-editor", element);
+customElements.get("cad-editor") ?? customElements.define("cad-editor", element);
 
 const withEngine: Given = { types, start: async () => new OtherEngine() };
 
@@ -142,6 +142,7 @@ test("a design from Library shows its project and revision, and is not saved onc
   const saved = {
     projectId: "p1",
     projectTitle: "Weather station",
+    fileId: "f1",
     revisionId: "r3",
     revision: 3,
     fileName: "Bracket.cad",
@@ -155,7 +156,13 @@ test("a design from Library shows its project and revision, and is not saved onc
 
 test("Save revision waits for a change, and a branch says where it is from", async () => {
   freshStorage();
-  const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r3", fileName: "Bracket.cad" };
+  const saved = {
+    projectId: "p1",
+    projectTitle: "Weather station",
+    fileId: "f1",
+    revisionId: "r3",
+    fileName: "Bracket.cad",
+  };
   const { opened, editor, view } = await edit(slotted, withEngine, { ...saved, revision: 3 }, "maker");
   editor.canSave = true;
   await editor.updateComplete;
@@ -182,7 +189,7 @@ test("Save is there for a design that is not in Library, when there is a Library
   });
   fireEvent.click(view.getByRole("button", { name: "Save" }));
   expect(asked).toBe(1);
-  const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r1", revision: 1 };
+  const saved = { projectId: "p1", projectTitle: "Weather station", fileId: "f1", revisionId: "r1", revision: 1 };
   opened.setSaved({ ...saved, fileName: "Case.cad" }, (await opened.pack()) ?? new Blob());
   await waitFor(() => expect(view.getByText("Weather station / Revision 1")).toBeTruthy());
   expect([save(), view.getByRole("status").textContent]).toEqual([null, "Saved to Library"]);

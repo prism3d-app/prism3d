@@ -7,6 +7,58 @@ use super::{
 };
 use num_traits::ToPrimitive;
 
+// A band between walls, or around a sloped shell, can be too narrow
+// to hatch across. Reuse the bead fitting, not a synthetic wall layer.
+// A wider or irregular area still needs ordinary solid fill.
+pub(crate) fn strip(
+    region: &Region,
+    role: Role,
+    mut settings: WallSettings,
+    layer: usize,
+) -> Result<(Vec<super::Extrusion>, usize), WallError> {
+    let mut budget = Budget {
+        layer,
+        ..Budget::default()
+    };
+    let mut paths = Vec::new();
+    if let Some(band) = solid_band(region) {
+        // Try up to 16 parallel passes for a ring left by a slope.
+        settings.count = 8;
+        tube(&band, 0, settings, &mut budget, &mut paths)?;
+    }
+    if paths.is_empty()
+        && !region.fits(Microns(2 * settings.width.0))
+        && region.fits(settings.minimum_line)
+    {
+        settings.count = 1;
+        super::candidates(region.clone(), 0, settings, &mut budget, &mut paths)?;
+    }
+    if paths.iter().any(|p| p.change.is_some()) {
+        return Ok((vec![], budget.work));
+    }
+    let mut lines = Vec::new();
+    let accepted = vec![true; paths.len()];
+    trace::emit(paths, accepted, &mut lines);
+    for line in &mut lines {
+        line.role = role;
+    }
+    Ok((lines, budget.work))
+}
+
+// Intersecting successive interiors can leave tiny bevels. Growing
+// these back to the shell can magnify them into spurious mitres.
+fn solid_band(region: &Region) -> Option<Region> {
+    let [opening] = region.holes.as_slice() else {
+        return None;
+    };
+    let mut hole = opening.clone();
+    hole.dedup_by(|a, b| a.x.0.abs_diff(b.x.0) <= 2 && a.y.0.abs_diff(b.y.0) <= 2);
+    (hole.len() >= 3).then(|| Region {
+        boundary: region.boundary.clone(),
+        holes: vec![hole],
+    })
+}
+
 // With rounded input a uniform strip can lose most of its last inset.
 // One constant-width ridge still allows paired passes around both ends.
 pub(super) fn straight(spans: &[super::axis::Span]) -> Option<(Microns, Option<Vec<Point>>)> {

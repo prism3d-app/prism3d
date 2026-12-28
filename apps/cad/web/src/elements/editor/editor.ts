@@ -1,8 +1,10 @@
+import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
-import { bodyCount } from "../../open/saved-design";
+import { bodyCount, downloadHref } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
 import { panel } from "./panel";
+import { readOnlyCard } from "./read-only";
 import "./editor.css";
 
 const typing = "input, textarea, select, [contenteditable]";
@@ -44,11 +46,14 @@ function status({ saved, isSaved }: OpenDesign) {
 /** The open design, with its panel beside it. */
 export class CadEditor extends LitElement {
   static override properties = {
+    runtime: { attribute: false },
     design: { attribute: false },
     canSave: { attribute: false },
     hasPanel: { state: true },
   };
 
+  /** Defaults to the runtime installed by the release host. */
+  declare runtime: BrowserRuntime | undefined;
   declare design: OpenDesign | undefined;
   /** There is a Library that this person can save to. */
   declare canSave: boolean;
@@ -59,6 +64,8 @@ export class CadEditor extends LitElement {
     super();
     this.canSave = false;
     this.hasPanel = true;
+    for (const event of ["pointerdown", "keydown", "wheel"])
+      this.addEventListener(event, this.#touch, { passive: true });
   }
 
   protected override createRenderRoot() {
@@ -99,10 +106,19 @@ export class CadEditor extends LitElement {
 
   #save = () => this.dispatchEvent(new CustomEvent("cad-save", { bubbles: true }));
 
+  #edit = () => {
+    const detail = this.design?.editing?.readOnly?.finished?.newer;
+    this.dispatchEvent(new CustomEvent("cad-edit", { bubbles: true, detail }));
+  };
+
+  /** Looking around counts as activity too. */
+  #touch = () => this.design?.editing?.touch();
+
   #close = () => this.dispatchEvent(new CustomEvent("cad-close", { bubbles: true }));
 
   #changes(design: OpenDesign, { canUndo, canRedo, unavailable }: Shown) {
     if (unavailable) return html`<p class="cad-editor-note">View only</p>`;
+    if (design.editing?.readOnly) return html`<p class="cad-editor-note">Read only</p>`;
     return html`
       <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
       <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
@@ -116,6 +132,14 @@ export class CadEditor extends LitElement {
       </button>`;
   }
 
+  #last(design: OpenDesign, { unavailable }: Shown) {
+    const { saved, editing } = design;
+    if (unavailable) return nothing;
+    if (!editing?.readOnly || !saved) return this.canSave ? this.#saveButton(design) : nothing;
+    const href = downloadHref(this.runtime ?? runtimeFor(this.ownerDocument), saved);
+    return href ? html`<a class="cad-editor-download" href=${href} download=${saved.fileName}>Download</a>` : nothing;
+  }
+
   #header(design: OpenDesign, shown: Shown) {
     return html`
       <header class="cad-editor-bar">
@@ -126,7 +150,7 @@ export class CadEditor extends LitElement {
         </div>
         ${this.#changes(design, shown)}
         <button type="button" data-action="secondary" @click=${this.#close}>Open…</button>
-        ${this.canSave && !shown.unavailable ? this.#saveButton(design) : nothing}
+        ${this.#last(design, shown)}
       </header>`;
   }
 
@@ -169,7 +193,7 @@ export class CadEditor extends LitElement {
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         ${hasPanel ? panel(shown) : nothing} ${this.#viewOnly(shown)} ${this.#stopped(design, shown.stopped)}
-        ${this.#notKept(design)}
+        ${this.#notKept(design)} ${readOnlyCard(design, design.editing?.readOnly, this.#edit)}
       </section>
       <footer class="cad-editor-status">
         <p class="cad-editor-selection">No selection</p>

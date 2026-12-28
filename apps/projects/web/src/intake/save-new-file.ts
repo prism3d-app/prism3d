@@ -27,12 +27,19 @@ export interface NewFile {
 
 export type SaveOutcome =
   /** `isEarlier` when Library may have the file of an earlier try and not this one. */
-  | { readonly status: "saved"; readonly project: string; readonly revision: string; readonly isEarlier: boolean }
+  | {
+      readonly status: "saved";
+      readonly project: string;
+      readonly fileId: string;
+      readonly revision: string;
+      readonly isEarlier: boolean;
+    }
   /** Without a message, Library could not be reached. */
   | { readonly status: "failed"; readonly isUnconfirmed: boolean; readonly message?: string | undefined };
 
 interface Saved {
   readonly project: string;
+  readonly fileId: string;
   readonly revision: string;
 }
 type Found = Saved | "none" | "unknown";
@@ -62,8 +69,10 @@ function savedFile(reply: unknown, entry: string) {
   const project = groupProjectId(reply, { destination: { type: "new" }, entries: [{ id: entry }] });
   const entries = object(reply) ? reply["entries"] : undefined;
   const [first]: unknown[] = Array.isArray(entries) ? entries : [];
-  const revision = object(first) ? first["revision_id"] : undefined;
-  return project && typeof revision === "string" ? { project, revision } : undefined;
+  const { file_id: fileId, revision_id: revision } = object(first) ? first : {};
+  return project && typeof fileId === "string" && typeof revision === "string"
+    ? { project, fileId, revision }
+    : undefined;
 }
 
 /** What Library says of every try so far. */
