@@ -30,6 +30,7 @@ test("the exact revision is read once", async () => {
 });
 
 test.each([
+  [401, "missing"],
   [404, "missing"],
   [403, "missing"],
   [503, "unavailable"],

@@ -1,4 +1,5 @@
 import type { LitElement } from "lit";
+import { editorLinkId, returnEditor } from "./editor-links";
 import { projectFragment } from "./fragments";
 import { focusId } from "./ui";
 
@@ -6,6 +7,7 @@ import { focusId } from "./ui";
 export class FragmentFocus {
   pending: string | undefined;
   private restored = false;
+  private trigger: string | undefined;
 
   constructor(private readonly host: LitElement) {}
 
@@ -14,6 +16,8 @@ export class FragmentFocus {
     const fragment = projectFragment(this.host.ownerDocument);
     this.pending = undefined;
     this.restored = !arrived && !!fragment;
+    const editor = this.restored ? returnEditor(this.host.ownerDocument) : undefined;
+    this.trigger = editor && fragment?.kind === "revision" ? editorLinkId(editor, fragment.anchor) : undefined;
     return fragment;
   }
 
@@ -21,10 +25,13 @@ export class FragmentFocus {
   release() {
     this.pending = undefined;
     this.restored = false;
+    this.trigger = undefined;
   }
 
   updated() {
-    if (this.pending) this.first(this.pending);
+    if (!this.pending) return;
+    if (this.trigger && focusId(this.host, this.trigger, { preventScroll: true })) this.release();
+    else this.first(this.pending);
   }
 
   /** Focus the first record that is shown, without scrolling away from a restored position. */

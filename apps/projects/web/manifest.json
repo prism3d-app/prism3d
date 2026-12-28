@@ -53,6 +53,7 @@
     { "tag": "projects-project-detail" },
     { "tag": "projects-print-uploads" },
     { "tag": "projects-choose-file" },
+    { "tag": "projects-open-revision" },
     { "tag": "projects-save-file" },
     { "tag": "projects-save-revision" },
     { "tag": "projects-settings" },

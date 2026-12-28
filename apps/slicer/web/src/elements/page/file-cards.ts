@@ -1,4 +1,6 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { appHref } from "../../../../../../shared/web/src/app-path";
 import { libraryDownload } from "../../open/library";
 import type { OpenModel, OpenResult } from "../../open/open-model";
 import type { ToolpathResult } from "../../toolpath/format";
@@ -6,6 +8,27 @@ import { refusal } from "./refusal";
 import picture from "./spool-holder.svg?url&no-inline";
 
 const cancel = (back: () => void) => html`<button type="button" data-action="secondary" @click=${back}>Cancel</button>`;
+
+export function tooNarrow(runtime: BrowserRuntime, page: Document) {
+  return html`<div class="slicer-page-phone" data-screen="phone">
+    <p class="slicer-page-label">Workspace　/　Slicer</p>
+    <h1>The slicer needs a larger screen</h1>
+    ${
+      runtime.apiBase("projects")
+        ? html`<a class="link-chip" href=${appHref("/workspace/library", page)}>← Library</a>`
+        : nothing
+    }
+    <section class="card slicer-page-narrow">
+      <h2 class="slicer-page-subtitle">Open this on a computer</h2>
+      <p class="slicer-page-note">Plates can’t be prepared on a phone. Open this link on a computer.</p>
+    </section>
+    ${
+      runtime.apiBase("help")
+        ? html`<a class="link-chip" href=${appHref("/help/slicer/open-model", page)}>Slicer guide</a>`
+        : nothing
+    }
+  </div>`;
+}
 
 export function sources(device: () => void, library: (() => void) | undefined) {
   return html`

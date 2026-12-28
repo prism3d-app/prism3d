@@ -40,6 +40,32 @@ export function panelKey(event: KeyboardEvent): Panel | "both" | undefined {
   return takesKeys(event) ? undefined : shortcut(event);
 }
 
+type PanelView = { panels: Panels; toggle(panel: Panel | "both"): void };
+
+const panelTargets = { plates: ".slicer-page-panel", settings: ".slicer-page-settings" };
+
+function focusPanel(page: HTMLElement, panel: Panel) {
+  page.querySelector<HTMLElement>(`[data-panel="${panel}"]`)?.focus();
+}
+
+export function fitPanels(page: HTMLElement, view: PanelView, small: boolean) {
+  view.panels.small = small;
+  const focused = page.ownerDocument.activeElement;
+  for (const panel of BOTH) {
+    if (!view.panels.shows(panel) && focused?.closest(panelTargets[panel])) focusPanel(page, panel);
+  }
+}
+
+export function usePanelKey(page: HTMLElement, view: PanelView, event: KeyboardEvent) {
+  const panel = panelKey(event);
+  if (!panel) return;
+  event.preventDefault();
+  view.toggle(panel);
+  const focused = page.ownerDocument.activeElement;
+  if (panel !== "both") focusPanel(page, panel);
+  else if (focused?.closest(`${panelTargets.plates},${panelTargets.settings}`)) focusPanel(page, "plates");
+}
+
 function shortcut(event: KeyboardEvent): Panel | "both" | undefined {
   if (event.shiftKey && event.key.toLowerCase() === "h") return "both";
   if (event.key === "[") return "plates";

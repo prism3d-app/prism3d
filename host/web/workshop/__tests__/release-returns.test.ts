@@ -153,6 +153,22 @@ test("the open section's own link leads to its start page", async () => {
   expect(await choose("Help")).toBe("/help");
 });
 
+test.each(["CAD", "Slicer"])("%s does not replay a Library revision from its sidebar", async (editor) => {
+  helpApi({ [permissions]: { body: admin } });
+  const name = editor.toLowerCase();
+  const start = `/workspace/${name}`;
+  const selected = `${start}?project=P1&file=F1&revision=earlier`;
+  await open("/workspace/library");
+  await placed(tags.Library);
+  follow(selected);
+  await placed(`${name}-page`);
+  expect(address()).toBe(selected);
+  expect(await choose("Library")).toBe("/workspace/library");
+  fireEvent.click(await groupLink("Workspace", editor));
+  await placed(`${name}-page`);
+  expect(address()).toBe(start);
+});
+
 test("Library and Discover have separate returns, even though they share one disclosure", async () => {
   helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");
