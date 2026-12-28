@@ -159,6 +159,21 @@ impl Running {
             .expect("initial setup code")
     }
 
+    async fn workshop_address(&mut self) -> Vec<(String, String)> {
+        while let Some(line) = self.log.next_line().await.unwrap() {
+            let fields: Vec<_> = line
+                .split_ascii_whitespace()
+                .filter_map(|field| field.split_once('='))
+                .filter(|(key, _)| matches!(*key, "workshop_origin" | "on_host_only"))
+                .map(|(key, value)| (key.into(), value.into()))
+                .collect();
+            if !fields.is_empty() {
+                return fields;
+            }
+        }
+        panic!("Filament stopped before announcing its sign-in address");
+    }
+
     async fn read_setup_code(&mut self) -> String {
         // The operator gets the one-time enrollment code from the release's log.
         while let Some(line) = self.log.next_line().await.unwrap() {
@@ -233,8 +248,11 @@ async fn sqlite_release_announces_its_on_host_address_and_preserves_sign_in_and_
     let client = browser();
     let mut first = Running::start(directory, &bind, &base, &client).await;
     assert_eq!(
-        test_support::read_workshop_address(&mut first.log).await,
-        (base.clone(), true)
+        timeout(REQUEST, first.workshop_address()).await.unwrap(),
+        [
+            ("workshop_origin".into(), base.clone()),
+            ("on_host_only".into(), "true".into())
+        ]
     );
     for path in [
         "catalog",

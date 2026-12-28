@@ -329,11 +329,7 @@ async fn a_release_without_filament_keeps_the_workshop_but_refuses_a_filament_pr
         .unwrap();
     let client = Client::builder().no_proxy().build().unwrap();
     wait_ready(&client, &mut child, &format!("http://{addr}/health")).await;
-    let mut log = BufReader::new(child.stdout.take().unwrap()).lines();
-    assert_eq!(
-        test_support::read_workshop_address(&mut log).await,
-        ("https://workshop.example:2443".into(), false)
-    );
+    assert_configured_https_address(child.stdout.as_mut().unwrap()).await;
     let status = client
         .get(format!("http://{addr}/api/filament/health"))
         .send()
@@ -373,6 +369,38 @@ async fn assert_filament_api_uninstalled(client: &Client, addr: std::net::Socket
         assert_eq!(problem["type"], "urn:prism3d:problem:not-found");
         assert_eq!(problem["status"], 404);
     }
+}
+
+async fn assert_configured_https_address(stdout: &mut ChildStdout) {
+    let fields = tokio::time::timeout(Duration::from_secs(5), workshop_address(stdout))
+        .await
+        .expect("the workshop announces its configured HTTPS origin");
+    assert_eq!(
+        fields,
+        [
+            (
+                "workshop_origin".into(),
+                "https://workshop.example:2443".into()
+            ),
+            ("on_host_only".into(), "false".into())
+        ]
+    );
+}
+
+async fn workshop_address(stdout: &mut ChildStdout) -> Vec<(String, String)> {
+    let mut log = BufReader::new(stdout).lines();
+    while let Some(line) = log.next_line().await.unwrap() {
+        let fields: Vec<_> = line
+            .split_ascii_whitespace()
+            .filter_map(|field| field.split_once('='))
+            .filter(|(key, _)| matches!(*key, "workshop_origin" | "on_host_only"))
+            .map(|(key, value)| (key.into(), value.into()))
+            .collect();
+        if !fields.is_empty() {
+            return fields;
+        }
+    }
+    panic!("Prism3D stopped before announcing its sign-in address");
 }
 
 #[tokio::test]

@@ -106,11 +106,14 @@ async fn run() -> Result<(), RunError> {
         .map_err(|error| format!("checking the Machines settings key failed: {error}"))?;
     // The first person to sign in enters this code to make the first profile (ADR 0004). It is
     // printed for whoever runs the deployment, and works only while no profile exists.
-    let setup_code = config
+    if let Some(code) = config
         .identity
         .prepare(&host_pool)
         .await
-        .map_err(host_diagnostic)?;
+        .map_err(host_diagnostic)?
+    {
+        tracing::warn!("No one has signed in yet. Setup code: {code}");
+    }
     let web_root = prism3d::web_root();
     let host = config
         .identity
@@ -151,10 +154,6 @@ async fn run() -> Result<(), RunError> {
     let listener = tokio::net::TcpListener::bind(config.bind)
         .await
         .map_err(|error| format!("bind failed: {error}"))?;
-    prism3d_host::announce_local_address(&host.public_url);
-    if let Some(code) = setup_code {
-        tracing::warn!("No one has signed in yet. Setup code: {code}");
-    }
     let tier_pool = state.pool.clone();
     let production = production.map_or_else(axum::Router::new, |app| app.routes(host.clone()));
     let router = prism3d::router(host, &web_root, settings, state, workshop, production)
