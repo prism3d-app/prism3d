@@ -137,10 +137,6 @@ function isCameraChoices(value: unknown) {
   return optional(revision, text) && text(source) && nullable(automatic, text) && listOf(cameras, isCameraChoice);
 }
 
-function isSlotPlace(value: unknown) {
-  return record(value) && number(value["unit"]) && number(value["index"]);
-}
-
 function isError(value: unknown) {
   if (!record(value)) return false;
   const { message, category, level, place, title, detail, code, link, link_label, said, slot, unit, heater } = value;
@@ -149,7 +145,7 @@ function isError(value: unknown) {
     oneOf(level, ["info", "check", "act", "stop"]) &&
     oneOf(place, ["job", "slot", "unit", "heater", "camera", "door", "printer"]) &&
     [code, link, link_label, said, heater].every((item) => optional(item, text)) &&
-    optional(slot, isSlotPlace) &&
+    optional(slot, (place) => record(place) && fields(place, ["unit", "index"], number)) &&
     optional(unit, number)
   );
 }
@@ -160,7 +156,8 @@ function hasReadings(value: Record<string, unknown>) {
     fields(value, ["status", "job_state", "job_name"], (item) => nullable(item, text)) &&
     fields(value, numeric, (item) => nullable(item, number)) &&
     nullable(value["light_on"], boolean) &&
-    optional(value["plate_cleared"], boolean) &&
+    fields(value, ["plate_cleared", "print_readings"], (item) => optional(item, boolean)) &&
+    optional(value["job_started_at"], (item) => nullable(item, number)) &&
     optional(value["details"], isDetails) &&
     optional(value["errors"], (item) => listOf(item, isError)) &&
     optional(value["settable"], (item) => listOf(item, text))

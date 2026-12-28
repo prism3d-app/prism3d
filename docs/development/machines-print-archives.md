@@ -41,6 +41,19 @@ when changing channels or ranges, and recheck the original binding, interval
 and access for each graph or archive read. No request selects by filename,
 native job number, Storage object or current panel label.
 
+## Opening the live view
+
+Machines advertises `print_readings: true` on list and stream cards only
+when the print routes are mounted. Without it, keep the device panel
+and never probe a print endpoint. Installed activation belongs to #478.
+
+`GET /api/printers/{id}/prints/current?series=bed` accepts the opening
+tile's browser key as a preference. `preferred` is the eligible
+`{id, capability}` pair or null. The complete directory remains available;
+do not match a display label or substitute a different sensor. A card's
+start time can invalidate an open view but cannot select a job. Only the
+current selection supplies the job ID for the [print graph](observations-measurements-v1.md#a-selected-prints-graph).
+
 ## Capture
 
 1. For each configured printer key, call `active(machine, key)`. Keep the
