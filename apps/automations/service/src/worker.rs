@@ -104,7 +104,7 @@ impl Automations {
         let _guard = self.fence(id).await;
         let _custody = self.live_custody()?;
         // An administrator may have deleted a rule since the sweep began.
-        let Some(mut row) = self.store.get(id).await? else {
+        let Some(row) = self.store.get(id).await? else {
             return Ok(None);
         };
         let status = row.state.status;
@@ -114,6 +114,12 @@ impl Automations {
         {
             return Ok(None);
         }
+        self.advance(row).await
+    }
+
+    // Called only while check owns the rule fence and live custody.
+    async fn advance(&self, mut row: Row) -> Result<Option<DateTime<Utc>>, Error> {
+        let status = row.state.status;
         let result = bounded(async {
             let (host, grant) = self.access.permissions();
             let permission = host.background(grant, status, row.state.authority).await?;
@@ -140,7 +146,7 @@ impl Automations {
             Err(Error::Store) => return Err(Error::Store),
         };
         // Discard provisional progress, including a last-slot race at commit.
-        row = self.load(id).await?;
+        row = self.load(status.id).await?;
         if status.problem != Some(failure) {
             row.state.stop(failure);
             self.store.commit(&mut row, &[], Journal::None).await?;
