@@ -104,7 +104,7 @@ test("attachment review cannot be redirected to a new project; cancel returns to
   choose("Choose files", file("clip.step"));
   const save = await screen.findByRole<HTMLButtonElement>("button", { name: "Save to Library" });
   await waitFor(() => expect(save.disabled).toBe(false));
-  expect(screen.queryByRole("combobox", { name: "Project", exact: true })).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Project" })).toBeNull();
   expect(api.sent("POST", grouped)).toHaveLength(0);
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(window.location.pathname).toBe("/workspace/library/projects/bracket");
