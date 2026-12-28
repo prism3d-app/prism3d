@@ -72,28 +72,38 @@ Malformed settings and unsupported values give notices. The reader neither
 runs scripts nor opens paths named in settings.
 
 - A plain model or an ordinary one-bed project opens as a single plate.
-  Opening never changes the stored coordinates. G-code alongside a build
-  does not make the editable geometry disappear.
+  `isSlicerProject` distinguishes a file with project or model settings
+  from geometry alone. An application name by itself is not a project.
+  A plain model can be far from the origin without a layout warning. Center
+  its parts **as a group** when opening into the editor, not while reading
+  the file. The reader never changes stored coordinates. G-code alongside a
+  build does not make the editable geometry disappear.
 - Bambu Studio and OrcaSlicer use `Metadata/model_settings.config`. Match
   each `object_id` **and** zero-based `instance_id` to the build in file
   order. Keep the plate name, number and settings. Keep unlisted objects
   together on a further plate with an unresolved position. Invalid or
   duplicate assignments mean the table cannot be trusted; retain all items
   together and report the table.
-- For rectangular beds, check the [shared grid](https://chestnutlabs.github.io/gcode-preview/documents/Studio_look_and_build_plate.html)
-  against the actual bounds. Test the nearest whole number of columns to the
-  square root of the plate count and the next whole number up, using 120%
-  of bed width between columns and 120% of height down the rows. Prefer
-  the grid that fits more whole plates. On a tie keep only agreed offsets.
-  A [row spacing mismatch](https://github.com/OrcaSlicer/OrcaSlicer/issues/3852)
-  must not reassign a part or shift one part relative to another. Missing
-  dimensions or a nonrectangular bed cannot establish a later plate's origin.
+- For explicit plates use the [Bambu Studio](https://github.com/bambulab/BambuStudio/blob/master/src/slic3r/GUI/PartPlate.hpp)
+  and [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer/blob/v2.5.5/src/slic3r/GUI/PartPlate.hpp)
+  grid: round the square root of the total plate count **up** to get the
+  number of columns. Step right by 120% of bed width and down by 120% of
+  depth. Use the outline's bounding box even for round or notched beds.
+  The first origin is always zero. Later origins need bed dimensions.
+  An empty plate still has a position. Flag each overhang as outside;
+  only report a [grid mismatch](https://github.com/OrcaSlicer/OrcaSlicer/issues/3852)
+  if **none** of a later plate's parts overlap its expected bed at all.
+  Keep their membership and relative positions even then.
 - [PrusaSlicer 2.9](https://help.prusa3d.com/article/multiple-build-plates-on-prusaslicer_823894)
-  derives beds from placements. The reader has no verified spacing rule
-  for that version, so it never applies the Bambu grid to it. With no plate
-  list, keep the exact positions together. If the bounds extend outside
-  the saved bed, flag those items and report the unresolved layout once.
-  These are bounding-box checks, not a test of physical printability.
+  infers up to nine beds from positions. Its [grid](https://github.com/prusa3d/PrusaSlicer/blob/version_2.9.2/src/libslic3r/MultipleBeds.cpp)
+  grows toward positive X and Y, adding a right column then a top row.
+  Both gaps are 30% of the bed diagonal, capped at 100 mm. Before 2.9,
+  the beds formed one row with a gap of 20% of the bed width. Use the
+  application version when known. Otherwise accept a multi-bed layout
+  only if just one grid fits. Every item must fit completely on exactly
+  one bed. Otherwise keep all positions together, flag outside items and
+  report one unresolved layout. The bounding-box checks approximate the
+  outline and transformed surfaces; they do not establish printability.
 
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
 for generated projects. These tests check reading, not the behavior of a

@@ -77,33 +77,85 @@ test.each(["BambuStudio-02.06.00.51", "OrcaSlicer-2.3.1"])(
   },
 );
 
-test("the same two beds can be stacked instead of side by side", async () => {
+test.each([
+  {
+    count: 2,
+    origins: [
+      [0, 0],
+      [240, 0],
+    ],
+  },
+  {
+    count: 3,
+    origins: [
+      [0, 0],
+      [240, 0],
+      [0, -120],
+    ],
+  },
+  {
+    count: 5,
+    origins: [
+      [0, 0],
+      [240, 0],
+      [480, 0],
+      [0, -120],
+      [240, -120],
+    ],
+  },
+])("$count plates retain the authored grid even when only the first is occupied", async ({ count, origins }) => {
+  const list = Array.from({ length: count }, (_, i) => plate(i + 1, i ? "" : instance(1, 0))).join("");
+  const project = await opened(item(1, 1, 5), {
+    [modelSettings]: `<config>${list}</config>`,
+    [projectSettings]: profile,
+  });
+  expect(project.plates.map((p) => p.origin)).toEqual([...origins]);
+  expect(project.warnings).toEqual([]);
+  expect(project.isSlicerProject).toBe(true);
+});
+
+test("a round bed still supplies the grid stride through its bounding box", async () => {
   const list = plate(1, instance(1, 0)) + plate(2, instance(1, 1));
-  const project = await opened(item(1, 1, 5) + item(1, 10, -100), {
+  const circle = ["0x100", "60x80", "100x0", "60x-80", "0x-100", "-60x-80", "-100x0", "-60x80"];
+  const project = await opened(item(1, 1, 5) + item(1, 230, 20), {
+    [modelSettings]: `<config>${list}</config>`,
+    [projectSettings]: JSON.stringify({ printable_area: circle }),
+  });
+  expect(project.plates.map((p) => p.origin)).toEqual([
+    [0, 0],
+    [240, 0],
+  ]);
+  expect(project.warnings).toEqual([]);
+});
+
+test("overhangs are outside, not evidence that the explicit plate layout is wrong", async () => {
+  const list = plate(1, instance(1, 0)) + plate(2, instance(1, 1) + instance(2, 0));
+  const project = await opened(item(1, 198, 0) + item(1, 248, 10) + item(2, 455, 10), {
     [modelSettings]: `<config>${list}</config>`,
     [projectSettings]: profile,
   });
   expect(project.plates.map((p) => p.origin)).toEqual([
     [0, 0],
-    [0, -120],
+    [240, 0],
   ]);
+  expect(project.plates.map((p) => p.outside)).toEqual([[0], [2]]);
   expect(project.warnings).toEqual([]);
 });
 
 test("a row-spacing mismatch keeps the whole plate together and flags the object outside its bed", async () => {
   const list = [1, 2, 3, 4].map((n) => plate(n, instance(1, n - 1) + (n === 3 ? instance(2, 0) : ""))).join("");
   const project = await opened(
-    item(1, 2, 1) + item(1, 250, 6) + item(1, 15, -125) + item(1, 250, -115) + item(2, 20, -100),
+    item(1, 2, 1) + item(1, 250, 6) + item(1, 15, -145) + item(1, 250, -115) + item(2, 20, -135),
     { [modelSettings]: `<config>${list}</config>`, [projectSettings]: profile },
     "OrcaSlicer-1.9.0",
   );
   expect(project.plates.map((p) => p.origin)).toEqual([[0, 0], [240, 0], null, [240, -120]]);
   const third = project.plates[2];
   expect(third?.items.map((i) => i.matrix.slice(9))).toEqual([
-    [15, -125, 0],
-    [20, -100, 0],
+    [15, -145, 0],
+    [20, -135, 0],
   ]);
-  expect(third?.outside).toEqual([2]);
+  expect(third?.outside).toEqual([2, 4]);
   expect(project.warnings).toEqual([{ kind: "layout", plates: [3] }]);
 });
 
@@ -117,12 +169,78 @@ test("without reliable grid dimensions explicit membership still wins; unused co
 });
 
 test("a plain model keeps its coordinates on one ordinary plate without a guessed printer", async () => {
-  const project = await opened(item(1, -20, 11), {}, "");
+  const project = await opened(item(1, -720, 811) + item(2, -687, 855), {}, "");
   expect(project.application).toBeNull();
+  expect(project.isSlicerProject).toBe(false);
   expect(project.bed).toBeNull();
   expect(project.settings.size).toBe(0);
   expect(project.plates).toHaveLength(1);
-  expect(project.plates[0]?.items[0]?.matrix.slice(9)).toEqual([-20, 11, 0]);
+  expect(project.plates[0]?.items.map((i) => i.matrix.slice(9))).toEqual([
+    [-720, 811, 0],
+    [-687, 855, 0],
+  ]);
+  expect(project.warnings).toEqual([]);
+});
+
+test("PrusaSlicer 2.9 infers four beds in a growing square independently of build order", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,120x0,120x160,0x160" };
+  // 200 mm diagonal: the 60 mm gap is the same in both directions.
+  const project = await opened(
+    item(1, 190, 221) + item(2, 15, 240) + item(2, 10, 10) + item(1, 181, 40),
+    file,
+    "PrusaSlicer-2.9.2",
+  );
+  expect(project.isSlicerProject).toBe(true);
+  expect(project.plates.map((p) => p.origin)).toEqual([
+    [0, 0],
+    [180, 0],
+    [0, 220],
+    [180, 220],
+  ]);
+  expect(project.plates.map((p) => p.items.map((i) => i.index))).toEqual([[2], [3], [1], [0]]);
+  expect(project.warnings).toEqual([]);
+});
+
+test("the Prusa gap stops at 100 mm and later beds keep their numbers when earlier beds are empty", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,300x0,300x400,0x400" };
+  const project = await opened(item(1, 802, 508) + item(2, 408, 1002), file, "PrusaSlicer 2.9.1");
+  expect(project.plates.map((p) => p.number)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+  expect(project.plates[5]?.origin).toEqual([800, 500]);
+  expect(project.plates[7]?.origin).toEqual([400, 1000]);
+  expect(project.plates[5]?.items[0]?.id).toBe(1);
+  expect(project.plates[7]?.items[0]?.id).toBe(2);
+  expect(project.warnings).toEqual([]);
+});
+
+test("pre-2.9 Prusa projects use a single row with a fifth of the width between beds", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,200x0,200x100,0x100" };
+  const project = await opened(item(1, 10, 10) + item(1, 250, 10) + item(1, 490, 10), file, "PrusaSlicer-2.8.1");
+  expect(project.plates.map((p) => p.origin)).toEqual([
+    [0, 0],
+    [240, 0],
+    [480, 0],
+  ]);
+  expect(project.warnings).toEqual([]);
+});
+
+test("a Prusa project with no version and two plausible grids stays unresolved", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,200x0,200x100,0x100" };
+  const project = await opened(item(1, 1, 0) + item(1, 300, 10), file, "");
+  expect(project.isSlicerProject).toBe(true);
+  expect(project.plates).toHaveLength(1);
+  expect(project.plates[0]?.outside).toEqual([1]);
+  expect(project.warnings).toEqual([{ kind: "layout", plates: [1] }]);
+});
+
+test("Prusa files without a version can still have an unambiguous second row", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,120x0,120x160,0x160" };
+  const project = await opened(item(1, 0, 0) + item(2, 20, 230), file, "");
+  expect(project.plates.map((p) => p.origin)).toEqual([
+    [0, 0],
+    [180, 0],
+    [0, 220],
+  ]);
+  expect(project.plates[2]?.items[0]?.id).toBe(2);
   expect(project.warnings).toEqual([]);
 });
 
@@ -140,9 +258,9 @@ test("PrusaSlicer INI retains the authored bed and values, not guessed placement
   ]);
   expect(one.settings.get("start_gcode")).toBe(";a=b");
   expect(one.warnings).toEqual([]);
-  const other = await opened(item(1, 5, 2) + item(2, 510, 25), file, "PrusaSlicer-2.9.0");
+  const other = await opened(item(1, 5, 2) + item(2, 510, 25) + item(1, 247, 25), file, "PrusaSlicer-2.9.0");
   expect(other.plates).toHaveLength(1);
-  expect(other.plates[0]?.outside).toEqual([1]);
+  expect(other.plates[0]?.outside).toEqual([1, 2]);
   expect(other.warnings).toEqual([{ kind: "layout", plates: [1] }]);
 });
 

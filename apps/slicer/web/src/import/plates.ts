@@ -1,13 +1,14 @@
 import { ArchiveError } from "@prism3d/shared/archive";
 import { type ReadThreeMf, readThreeMf } from "@prism3d/shared/three-mf";
 import { assignments } from "./assignments";
-import { locatePlates, type Plate, singlePlate } from "./layout";
+import { locatePlates, type Plate, prusaPlates, singlePlate } from "./layout";
 import { type Bed, bedShape, type Model, type Settings, settings, type Warning } from "./settings";
 
 export interface Project {
   readonly status: "ready";
   readonly source: Model;
   readonly application: string | null;
+  readonly isSlicerProject: boolean;
   readonly bed: Bed | null;
   readonly settings: Settings;
   readonly plates: readonly Plate[];
@@ -16,9 +17,25 @@ export interface Project {
 
 type Opened = Project | { readonly status: "sliced" } | Exclude<ReadThreeMf, { status: "ready" }>;
 
-function layout(model: Model, bed: Bed | null, warnings: Warning[]) {
+function isProject(model: Model) {
+  return [
+    "project_settings.config",
+    "model_settings.config",
+    "slic3r_pe.config",
+    "slic3r_pe_model.config",
+    "prusaslicer3_project.json",
+  ].some((file) => model.metadata.has(`metadata/${file}`));
+}
+
+function layout(model: Model, bed: Bed | null, application: string | null, warnings: Warning[]) {
   const listed = assignments(model, warnings);
-  if (!listed) return [singlePlate(model.items, bed)];
+  if (!listed) {
+    const first = singlePlate(model.items, bed);
+    if (bed && first.outside.length && model.metadata.has("metadata/slic3r_pe.config")) {
+      return prusaPlates(model.items, bed, application) ?? [first];
+    }
+    return [first];
+  }
   const plates = locatePlates(listed.plates, bed);
   if (listed.missing.length) {
     const next = Math.max(...plates.map(({ number }) => number)) + 1;
@@ -38,13 +55,22 @@ function project(source: Model): Project {
     warnings.push({ kind: "settings", path: "Metadata/Slic3r_PE.config", key: "bed_shape" });
   }
   const application = source.documents.get(source.model)?.metadata.get("Application") ?? null;
-  const plates = layout(source, bed, warnings);
+  const plates = layout(source, bed, application, warnings);
   const unknown = plates.filter(({ origin }) => !origin).map(({ number }) => number);
   if (unknown.length) warnings.push({ kind: "layout", plates: unknown });
   for (const document of source.documents.values()) {
     for (const feature of document.unsupported) warnings.push({ kind: "feature", path: document.path, feature });
   }
-  return { status: "ready", source, application, bed, settings: values, plates, warnings };
+  return {
+    status: "ready",
+    source,
+    application,
+    isSlicerProject: isProject(source),
+    bed,
+    settings: values,
+    plates,
+    warnings,
+  };
 }
 
 /** Local worker entry. G-code alongside editable geometry is not a reason to discard the build. */
