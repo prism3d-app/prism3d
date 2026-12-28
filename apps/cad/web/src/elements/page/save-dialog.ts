@@ -19,7 +19,7 @@ const savings = new WeakMap<OpenDesign, Saving>();
 /** What each form is told every time it opens. */
 const forms = {
   "projects-save-file": ({ shown }: OpenDesign) => ({ summary: bodyCount(shown) }),
-  "projects-save-revision": ({ saved }: OpenDesign) => ({ from: saved }),
+  "projects-save-revision": ({ saved, editing }: OpenDesign) => ({ from: saved, lockSession: editing?.session }),
 };
 
 /** The first save has a form of its own. */

@@ -11,7 +11,7 @@ customElements.get("cad-page") ?? customElements.define("cad-page", element);
 
 const { Worker } = globalThis;
 const maker = { role: "member", profile: "maker", version: 1, printer_ids: null } as const;
-const revision = { projectId: "p1", projectTitle: "Weather station", revisionId: "r1", revision: 1 };
+const revision = { projectId: "p1", projectTitle: "Weather station", fileId: "f1", revisionId: "r1", revision: 1 };
 let runtime: BrowserRuntime;
 let form: () => Promise<HTMLElement>;
 let editor: HTMLElement;

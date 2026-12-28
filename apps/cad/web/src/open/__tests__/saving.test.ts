@@ -16,6 +16,7 @@ const slot = (value: string) => ({ type: "parameter.change", parameter: "p_slot"
 const revision = {
   projectId: "p1",
   projectTitle: "Weather station",
+  fileId: "f1",
   revisionId: "r1",
   revision: 1,
   fileName: "Sensor case.cad",

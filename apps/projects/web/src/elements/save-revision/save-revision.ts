@@ -17,6 +17,7 @@ export class ProjectsSaveRevision extends LitElement {
     runtime: { attribute: false },
     give: { attribute: false },
     from: { attribute: false },
+    lockSession: { attribute: false },
     noun: {},
     step: { state: true },
   };
@@ -25,6 +26,8 @@ export class ProjectsSaveRevision extends LitElement {
   /** The file as the page has it now, or undefined when the page cannot make one. */
   declare give: (() => Promise<Blob | undefined>) | undefined;
   declare from: SavedFile | undefined;
+  /** The session that holds the file while the page edits it. */
+  declare lockSession: string | undefined;
   declare noun: string;
   declare step: Step;
   #isSaving = false;
@@ -80,7 +83,7 @@ export class ProjectsSaveRevision extends LitElement {
   async #send(given: Blob, from: SavedFile, mayBranch: boolean) {
     const next: Try = { id: newId(), file: new File([given], from.fileName) };
     const earlier = this.#unanswered;
-    const outcome = await this.#mutate({ from, next, earlier, mayBranch });
+    const outcome = await this.#mutate({ from, next, earlier, mayBranch, lockSession: this.lockSession });
     const isEarlier = (file: File) => file === earlier?.file;
     if (outcome.status === "saved") {
       this.#unanswered = undefined;
