@@ -1,13 +1,13 @@
-import { digestOf, type Result } from "@prism3d/shared/cad/result";
+import type { Result } from "@prism3d/shared/cad/result";
 import type { BuildStep } from "../build/build-step";
 import { type Design, EMPTY_DESIGN, randomId } from "../design/design";
-import { writeDesign } from "../design/document";
 import type { Outcome } from "../design/refusal";
 import type { StepTypes } from "../design/step-types";
 import type { keepDraft } from "../drafts/drafts";
 import type { Engine } from "../engine/engine";
-import { type Files, readPackage } from "../package/package";
-import { DesignSession, type Snapshot, type View } from "../session/session";
+import { type Files, type ReadPackage, readPackage } from "../package/package";
+import { DesignSession, type Snapshot } from "../session/session";
+import { followChanges } from "./changes";
 import { Keeper, type Kept, type Place } from "./keeper";
 
 /** A step or a change of size, made from the state numbered `seen`. `id` pairs it with its answer. */
@@ -21,7 +21,7 @@ export interface Change {
 /** Where to keep its changes in this browser. `isChanged` when it has some already. */
 interface Keeping {
   readonly place?: Place | undefined;
-  readonly isChanged?: boolean;
+  readonly isChanged?: boolean | undefined;
 }
 
 export type ToWorker =
@@ -75,12 +75,10 @@ interface Given extends Keeping {
   readonly files?: Files;
 }
 
-const digestOfDesign = (design: Design) => digestOf(new TextEncoder().encode(writeDesign(design)));
+type Ready = Extract<ReadPackage, { status: "ready" }>;
 
-const resultOf = (view: View, design: Design): Result => ({
-  design: digestOfDesign(design),
-  bodies: view.bodies.map(({ id, drawing }) => ({ id, mesh: drawing.mesh })),
-});
+const viewOf = ({ result, isCurrent }: Pick<Ready, "result" | "isCurrent">): Shown["view"] =>
+  result && { number: isCurrent ? 1 : 0, bodies: result.bodies.map(({ id }) => id) };
 
 function shown({ view, ...rest }: Snapshot, saved: Saved): Shown {
   return { ...rest, ...saved, ...(view && { view: { number: view.number, bodies: view.bodies.map(({ id }) => id) } }) };
@@ -110,27 +108,32 @@ export class WorkerSide {
     this.options.send({ type: "closed" });
   }
 
-  async #read({ file, design: changed, ...keeping }: Extract<ToWorker, { type: "read" }>) {
+  async #read(message: Extract<ToWorker, { type: "read" }>) {
     const { types, send, onFault } = this.options;
     try {
-      const read = await readPackage(file, types);
-      if (read.status !== "ready" && read.status !== "newer") return send({ type: "refused", reason: read.status });
-      const bodies = read.result?.bodies.map(({ id }) => id);
-      const view = bodies && { number: read.isCurrent && !changed ? 1 : 0, bodies };
-      if (read.status === "ready") {
-        const { design, unavailable, result, files } = read;
-        const saved = { view, unavailable: unavailable.length ? unavailable : undefined };
-        return this.#open(changed ?? design, { ...keeping, saved, result, files });
-      }
-      const nothing = { canUndo: false, canRedo: false, isBuilding: false, failures: new Map() };
-      send({
-        type: "shown",
-        shown: { ...nothing, state: { number: 1, design: EMPTY_DESIGN }, view, unavailable: [] },
-      });
+      const read = await readPackage(message.file, types);
+      if (read.status === "ready") this.#openRead(read, message);
+      else if (read.status === "newer") this.#showNewer(viewOf(read));
+      else send({ type: "refused", reason: read.status });
     } catch (error) {
       onFault(error);
       send({ type: "refused", reason: "failed" });
     }
+  }
+
+  #openRead(read: Ready, { design: changed, place, isChanged }: Extract<ToWorker, { type: "read" }>) {
+    const { design, unavailable, result, files } = read;
+    const view = viewOf({ result, isCurrent: read.isCurrent && !changed });
+    const saved = { view, unavailable: unavailable.length ? unavailable : undefined };
+    this.#open(changed ?? design, { place, isChanged, saved, result, files });
+  }
+
+  #showNewer(view: Shown["view"]) {
+    const nothing = { canUndo: false, canRedo: false, isBuilding: false, failures: new Map() };
+    this.options.send({
+      type: "shown",
+      shown: { ...nothing, state: { number: 1, design: EMPTY_DESIGN }, view, unavailable: [] },
+    });
   }
 
   #open(design: Design, { saved = {}, ...given }: Given) {
@@ -146,28 +149,9 @@ export class WorkerSide {
         tell();
       };
       this.#keeper = new Keeper({ place, keep, onFault, tell: update });
-      this.#keepChanges(session, this.#keeper, given);
+      followChanges(session, this.#keeper, given);
     }
     session.subscribe(tell);
     tell();
-  }
-
-  /** The design is kept as soon as it changes, and again with its shapes when they are built. */
-  #keepChanges(session: DesignSession, keeper: Keeper, { isChanged = false, result, files }: Given) {
-    let last = result;
-    let { view, state } = session.snapshot;
-    let wasBuilding = isChanged;
-    const look = () => {
-      const now = session.snapshot;
-      // A view is published only while the design it was built from is the newest.
-      if (now.view && now.view !== view) last = resultOf(now.view, now.state.design);
-      const isNew = now.state !== state || now.isBuilding !== wasBuilding;
-      ({ view, state } = now);
-      wasBuilding = now.isBuilding;
-      if (!isNew || (now.state.number === 1 && !isChanged)) return;
-      keeper.keep({ design: now.state.design, result: now.isBuilding ? undefined : last, ...(files && { files }) });
-    };
-    session.subscribe(look);
-    if (isChanged) keeper.keep({ design: state.design, ...(files && { files }) });
   }
 }

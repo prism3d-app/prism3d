@@ -78,3 +78,11 @@ test("a write that fails leaves what was there and says so", async () => {
   }
   expect([await names(), await textOf("a")]).toEqual([["Cable guide"], "one"]);
 });
+
+test("a browser that refuses its storage says so", async () => {
+  await listDrafts("maker");
+  const newer = indexedDB.open("prism3d-cad", 2);
+  await new Promise((resolve) => newer.addEventListener("success", resolve));
+  newer.result.close();
+  await expect(listDrafts("maker")).rejects.toThrow();
+});
