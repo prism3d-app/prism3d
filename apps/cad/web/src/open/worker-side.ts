@@ -8,6 +8,7 @@ import type { Engine } from "../engine/engine";
 import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
 import { DesignSession, type Snapshot } from "../session/session";
 import { followChanges } from "./changes";
+import { type Drawn, DrawPublication } from "./drawing";
 import { Keeper, type Kept, type Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
 
@@ -65,6 +66,7 @@ export type Refused = "damaged" | "not-a-design" | "too-large" | "failed";
 
 export type FromWorker =
   | { readonly type: "shown"; readonly shown: Shown }
+  | Drawn
   /** Only this is different: the step that is being built, or that the design is no longer kept in this browser. */
   | { readonly type: "changed"; readonly change: Pick<Shown, "step"> | Pick<Shown, "kept"> }
   | { readonly type: "refused"; readonly reason: Refused }
@@ -121,6 +123,7 @@ export class WorkerSide {
   #content: (() => PackageContent) | undefined;
   #keeping: Pick<Shown, "kept" | "draft"> = {};
   #step: string | undefined;
+  readonly #drawing = new DrawPublication();
 
   constructor(private readonly options: WorkerSideOptions) {}
 
@@ -178,7 +181,7 @@ export class WorkerSide {
     try {
       const read = await readPackage(message.file, types);
       if (read.status === "ready") this.#openRead(read, message);
-      else if (read.status === "newer") this.#showNewer(viewOf(read));
+      else if (read.status === "newer") this.#showNewer(read);
       else send({ type: "refused", reason: read.status });
     } catch (error) {
       onFault(error);
@@ -193,16 +196,18 @@ export class WorkerSide {
     this.#open(changed ?? design, { place, isChanged, saved, result, files });
   }
 
-  #showNewer(view: Shown["view"]) {
+  #showNewer(read: Extract<ReadPackage, { status: "newer" }>) {
+    if (read.result) this.#draw(read.result.bodies);
     const nothing = { canUndo: false, canRedo: false, isBuilding: false, isPaused: false, failures: new Map() };
     this.options.send({
       type: "shown",
-      shown: { ...nothing, state: { number: 1, design: EMPTY_DESIGN }, view, unavailable: [] },
+      shown: { ...nothing, state: { number: 1, design: EMPTY_DESIGN }, view: viewOf(read), unavailable: [] },
     });
   }
 
   #open(design: Design, { saved = {}, ...given }: Given) {
     const { send, keep, discard, onFault, ...options } = this.options;
+    if (given.result) this.#draw(given.result.bodies);
     const session = new DesignSession({
       ...options,
       onFault,
@@ -214,7 +219,13 @@ export class WorkerSide {
       },
     });
     this.#session = session;
+    let prior = session.snapshot.view;
     const tell = () => {
+      const { view } = session.snapshot;
+      if (view && view !== prior) {
+        prior = view;
+        this.#draw(view.bodies.map(({ id, drawing }) => ({ id, mesh: drawing.mesh })));
+      }
       if (!session.snapshot.isBuilding) this.#step = undefined;
       send({ type: "shown", shown: { ...shown(session.snapshot, saved), step: this.#step, ...this.#keeping } });
     };
@@ -229,5 +240,11 @@ export class WorkerSide {
     }
     session.subscribe(tell);
     tell();
+  }
+
+  #draw(bodies: Result["bodies"]) {
+    const message = this.#drawing.next(bodies);
+    // The buffers also back draft persistence and saving. postMessage clones rather than detaches them.
+    if (message) this.options.send(message);
   }
 }

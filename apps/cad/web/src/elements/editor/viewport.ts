@@ -1,0 +1,95 @@
+import type { BrowserRuntime } from "@prism3d/shared/runtime";
+import type { ViewportView } from "@prism3d/shared/viewport-view";
+import { html, nothing, type ReactiveController } from "lit";
+import type { OpenDesign } from "../../open/open-design";
+import type { CadEditor } from "./editor";
+import "./viewport.css";
+
+/** Keeps editor placement and the open design's draw snapshots out of the shared viewer. */
+export class CadViewport implements ReactiveController {
+  #view: ViewportView | undefined;
+  #design: OpenDesign | undefined;
+  #loading: Promise<void> | undefined;
+  #observer: ResizeObserver | undefined;
+  #failed = false;
+  #hasFit = false;
+
+  constructor(private readonly host: CadEditor) {
+    host.addController(this);
+  }
+
+  hostUpdated() {
+    const { design, runtime } = this.host;
+    if (this.#design !== design) {
+      this.#design = design;
+      this.#hasFit = false;
+    }
+    if (!design) return;
+    if (this.#view) this.#update(this.#view, design);
+    else if (runtime && !this.#loading && !this.#failed) this.#load(runtime);
+  }
+
+  hostDisconnected() {
+    this.#observer?.disconnect();
+    this.#observer = undefined;
+    this.#loading = undefined;
+    this.#view = undefined;
+    this.#failed = false;
+    this.#hasFit = false;
+  }
+
+  #load(runtime: BrowserRuntime) {
+    const loading = runtime.place("host", "viewport-view").then(
+      (placed) => {
+        if (this.#loading !== loading) return;
+        // The release loader registered the constructor for this exact publication.
+        this.#view = placed as ViewportView;
+        this.#view.label = "3D model";
+        const region = this.host.querySelector(".cad-editor-view");
+        this.#observer = new ResizeObserver(() => this.#insets());
+        if (region) this.#observer.observe(region);
+        this.host.requestUpdate();
+      },
+      () => {
+        if (this.#loading !== loading) return;
+        this.#failed = true;
+        this.host.requestUpdate();
+      },
+    );
+    this.#loading = loading;
+  }
+
+  #insets() {
+    if (!this.#view) return;
+    const panel = this.host.querySelector<HTMLElement>(".cad-editor-panel");
+    const left = panel ? panel.offsetLeft + panel.offsetWidth : 0;
+    if (this.#view.insets.left !== left) this.#view.insets = { left };
+  }
+
+  #update(view: ViewportView, design: OpenDesign) {
+    this.#insets();
+    view.bodies = design.drawing.bodies;
+    if (this.#hasFit || !view.bodies.length) return;
+    this.#hasFit = true;
+    // Fit once for a newly opened design, not again on a rebuild, undo, or progress update.
+    void view.updateComplete.then(
+      () => {
+        if (view === this.#view && design === this.#design) view.fit();
+      },
+      () => undefined,
+    );
+  }
+
+  render() {
+    const status = this.#design?.drawing.status;
+    const notice = this.#failed
+      ? "3D preview is unavailable."
+      : status === "too-large"
+        ? "This model is too large to show here."
+        : status === "invalid"
+          ? "This geometry can’t be shown."
+          : "";
+    return html`${this.#view ?? nothing}
+      ${notice ? html`<p class="cad-editor-viewport-note" role="status">${notice}</p>` : nothing}`;
+  }
+}

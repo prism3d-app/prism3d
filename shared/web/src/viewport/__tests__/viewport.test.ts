@@ -1,0 +1,141 @@
+import { expect, mock, spyOn, test } from "bun:test";
+import { axes } from "../camera";
+import { bodyId, type ViewBody, Viewport } from "../index";
+import { graphics } from "./gl";
+
+const body: ViewBody = {
+  id: bodyId("part"),
+  geometry: { points: new Float32Array([0, 0, 0, 30, 0, 1, 0, 20, 0]), triangles: new Uint32Array([0, 1, 2]) },
+};
+
+function display() {
+  const canvas = document.createElement("canvas");
+  Object.defineProperties(canvas, { clientWidth: { value: 900, configurable: true }, clientHeight: { value: 600 } });
+  const frames: FrameRequestCallback[] = [];
+  const request = spyOn(globalThis, "requestAnimationFrame").mockImplementation((done) => frames.push(done));
+  const cancel = spyOn(globalThis, "cancelAnimationFrame").mockImplementation(() => undefined);
+  const paint = () => {
+    for (const done of frames.splice(0)) done(0);
+  };
+  const { gl, context } = graphics(canvas);
+  const status = mock();
+  const camera = mock();
+  const dispose = () => {
+    request.mockRestore();
+    cancel.mockRestore();
+    context.mockRestore();
+  };
+  return { canvas, paint, gl, status, camera, cancel, dispose };
+}
+
+test("camera changes and presentation reuse GPU geometry; replacing one body releases only its buffers", () => {
+  const { canvas, gl, status, camera, paint, dispose } = display();
+  const view = new Viewport(canvas, { status, camera });
+  try {
+    view.setInsets({ left: 200, bottom: 40 });
+    const copy = { ...body, id: bodyId("copy") };
+    expect(view.setBodies([body, copy])).toBe("ready");
+    view.reset();
+    paint();
+    expect(status.mock.calls).toEqual([["ready"]]);
+    expect(view.camera.offset).toEqual([100, 20]);
+    expect(gl.bufferData).toHaveBeenCalledTimes(2);
+    expect(gl.drawElements).toHaveBeenCalledTimes(2);
+
+    view.setDragMode("pan");
+    view.setView("left");
+    view.zoom(2);
+    view.zoom(-1);
+    paint();
+    const chosen = view.camera;
+    expect(axes(chosen.angles)[2][0]).toBeCloseTo(-1);
+    expect(camera).toHaveBeenLastCalledWith(chosen);
+    expect(gl.bufferData).toHaveBeenCalledTimes(2);
+
+    const unindexed = { ...copy, geometry: { points: body.geometry.points }, color: [1, 1, 1] as const };
+    expect(view.setBodies([{ ...body, highlighted: true }, unindexed])).toBe("ready");
+    paint();
+    expect(view.camera).toBe(chosen);
+    expect(gl.bufferData).toHaveBeenCalledTimes(3);
+    expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.TRIANGLES, 0, 3);
+    expect(view.setBodies([{ ...unindexed, visible: false }])).toBe("ready");
+    paint();
+    expect(gl.deleteBuffer).toHaveBeenCalledTimes(2);
+    expect(view.setBodies([{ ...body, geometry: { points: new Float32Array() } }])).toBe("invalid");
+    expect(view.camera).toBe(chosen);
+  } finally {
+    view.dispose();
+    dispose();
+  }
+  expect(gl.deleteProgram).toHaveBeenCalledTimes(1);
+});
+
+test("context loss leaves the camera and model alone, and restoration uploads exactly once", () => {
+  const { canvas, gl, status, paint, dispose } = display();
+  const view = new Viewport(canvas, { status });
+  try {
+    view.setBodies([body]);
+    view.reset();
+    paint();
+    const last = view.camera;
+    const loss = new Event("webglcontextlost", { cancelable: true });
+    canvas.dispatchEvent(loss);
+    expect(loss.defaultPrevented).toBe(true);
+    paint();
+    expect(gl.bufferData).toHaveBeenCalledTimes(2);
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    paint();
+    expect(gl.bufferData).toHaveBeenCalledTimes(4);
+    expect(view.camera).toBe(last);
+    expect(status.mock.calls).toEqual([["ready"], ["unavailable"], ["ready"]]);
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});
+
+test("unavailable GL and GPU allocation failures are reported without retrying every frame", () => {
+  const { canvas, gl, status, paint, cancel, dispose } = display();
+  gl.getProgramParameter.mockReturnValueOnce(false);
+  const view = new Viewport(canvas, { status });
+  try {
+    paint();
+    expect(status.mock.calls).toEqual([["unavailable"]]);
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+    view.setBodies([body]);
+    gl.getError.mockReturnValueOnce(1);
+    paint();
+    expect(status.mock.calls).toEqual([["unavailable"], ["ready"], ["unavailable"]]);
+    view.setView("bottom");
+    paint();
+    expect(gl.bufferData).toHaveBeenCalledTimes(2);
+    canvas.dispatchEvent(new Event("webglcontextrestored"));
+  } finally {
+    view.dispose();
+    expect(cancel).toHaveBeenCalledTimes(1);
+    dispose();
+  }
+});
+
+test("an initial Fit can wait for a nonzero layout and honor explicit area bounds", () => {
+  const { canvas, paint, dispose } = display();
+  const view = new Viewport(canvas, {
+    fitBounds: () => [
+      [10, 0, 0],
+      [30, 20, 0],
+    ],
+  });
+  try {
+    Object.defineProperty(canvas, "clientWidth", { value: 0 });
+    view.fit();
+    paint();
+    expect(view.camera.target).toEqual([0, 0, 0]);
+    Object.defineProperty(canvas, "clientWidth", { value: 640 });
+    view.setView("top");
+    paint();
+    expect(view.camera.target).toEqual([20, 10, 0]);
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});

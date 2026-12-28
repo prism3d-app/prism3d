@@ -37,7 +37,7 @@ test("Fit frames only visible bounds, including mirrored and translated instance
     ]),
   ).toBe("ready");
   expect(scene.retained.size).toBe(1);
-  expect(scene.visible.map(({ id }) => id)).toEqual(["part", "second"]);
+  expect(scene.visible.map(({ id }) => id)).toEqual([body.id, bodyId("second")]);
   expect(scene.bounds).toEqual([
     [0, 0, 0],
     [80, 25, 4],

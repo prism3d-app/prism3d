@@ -6,6 +6,7 @@ import type { Shown } from "../../open/worker-side";
 import { messages } from "./messages";
 import { panel } from "./panel";
 import { SlowBuild } from "./slow-build";
+import { CadViewport } from "./viewport";
 import "./editor.css";
 
 const typing = "input, textarea, select, [contenteditable]";
@@ -53,6 +54,7 @@ export class CadEditor extends LitElement {
   declare hasPanel: boolean;
   #unwatch: (() => void) | undefined;
   readonly #slow = new SlowBuild(this);
+  readonly #viewport = new CadViewport(this);
   #hadFocus = false;
 
   constructor() {
@@ -171,6 +173,7 @@ export class CadEditor extends LitElement {
         <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
+        ${this.#viewport.render()}
         ${hasPanel ? panel(shown) : nothing} ${messages(design, isSlow, this.#edit)}
       </section>
       <footer class="cad-editor-status">

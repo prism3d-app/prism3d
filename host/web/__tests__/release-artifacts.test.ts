@@ -215,6 +215,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
+    "@prism3d/shared/viewport-view",
     "@prism3d/projects/page",
     "@prism3d/projects/library",
     "@prism3d/projects/discover",

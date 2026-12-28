@@ -11,7 +11,18 @@ Add `/workspace/cad` to the address you use for this installation. For example, 
 2. Choose **From Library** to continue a design you've saved. Choose its project, then the design. CAD opens the latest revision of that file.
 3. Choose **From this device** to open a `.cad` file from your computer.
 
-CAD is new. It can open a design, list its sizes, steps and bodies, and save it to Library. It can't draw or change one yet.
+CAD is new. It can open a design, show its saved model, list its sizes, steps and bodies, and save it to Library. Modeling tools are not available yet.
+
+## Look around a model
+
+Moving the camera never changes a body or the design.
+
+- With a mouse, drag to orbit, middle-drag to pan, and scroll to zoom. On a trackpad, drag to orbit, slide two fingers to pan, and pinch to zoom. You can also choose **Pan** and then drag with the primary button.
+- With the view focused, use the arrow keys to orbit, hold Shift to pan, and use + or − to zoom.
+- **Views** (V) lets you choose a standard view. Keys 1–6 jump to Top, Front, Right, Back, Left and Bottom.
+- **Fit** (Z) frames the visible bodies at the current angle, away from the open panel. **Reset** (0) returns to the default 3D angle and fits the model.
+
+If **3D preview is unavailable** appears, the browser could not start its 3D renderer. You can still read the design's steps and use the available file actions. Try reloading the page with WebGL enabled.
 
 ## Save a new design
 

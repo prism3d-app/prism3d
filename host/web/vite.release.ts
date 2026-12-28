@@ -5,7 +5,14 @@ import { publicationType } from "./app-build.ts";
 import { releaseDocument } from "./release-document.ts";
 import { type AssetSurface, releaseApps, releases } from "./releases.ts";
 import { releaseManifestId } from "./src/release-manifest.ts";
-import { serveViewportStyles, viewportCss, viewportSource, viewportStylesheet } from "./viewport-publication.ts";
+import {
+  serveViewportStyles,
+  viewportAssets,
+  viewportCss,
+  viewportScript,
+  viewportSource,
+  viewportStylesheet,
+} from "./viewport-publication.ts";
 
 const sharedEntries = {
   lit: resolve(import.meta.dirname, "lit.ts"),
@@ -128,12 +135,11 @@ function variantDocuments(
 export function releaseElements(surface: AssetSurface, selection: keyof typeof releases): Plugin[] {
   let apps: ReturnType<typeof releaseApps> = [];
   let standaloneFilament: ReturnType<typeof releaseApps> | undefined;
-  let entries: { lit: string; runtime: string; viewport?: string } | undefined;
+  let entries: { lit: string; runtime: string } | undefined;
   let primary: Bootstrap | undefined;
   const variants = new Map<string, Bootstrap>();
   const hostSurface = selection === "projects" ? "/projects/assets/" : "/assets/";
   const hasViewport = selection === "workshop" || selection === "projects";
-  const stylesheet = posix.join(surface, "..", viewportStylesheet);
   const composition: Plugin = {
     name: "prism3d-release-elements",
     config: (_, { command }) =>
@@ -151,12 +157,12 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
       const apps = releaseApps(releases[selection], hostSurface);
       serveAppBuilds(server, apps);
       const fsUrl = (path: string) => encodeURI(posix.join(server.config.base, "/@fs/", path.split(sep).join("/")));
-      if (hasViewport) serveViewportStyles(server, stylesheet);
+      if (hasViewport) serveViewportStyles(server, viewportAssets.stylesheet);
       primary = bootstrap(
         releaseDocument(apps, {
           lit: fsUrl(sharedEntries.lit),
           runtime: fsUrl(sharedEntries.runtime),
-          ...(hasViewport && { viewport: { script: fsUrl(viewportSource), stylesheet } }),
+          ...(hasViewport && { viewport: { ...viewportAssets, script: fsUrl(viewportSource) } }),
         }),
       );
     },
@@ -172,15 +178,11 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
           name: "prism3d-runtime",
           preserveSignature: "strict",
         }),
-        ...(hasViewport && {
-          viewport: this.emitFile({
-            type: "chunk",
-            id: viewportSource,
-            name: "viewport-view",
-            preserveSignature: "strict",
-          }),
-        }),
       };
+      if (surface === "/projects/assets/" && hasViewport) {
+        this.emitFile({ type: "chunk", id: viewportSource, fileName: viewportScript, preserveSignature: "strict" });
+        this.emitFile({ type: "asset", fileName: viewportStylesheet, source: viewportCss() });
+      }
     },
     generateBundle: {
       // Vite's HTML output needs the final names of the shared entries.
@@ -190,13 +192,10 @@ export function releaseElements(surface: AssetSurface, selection: keyof typeof r
         for (const { fileName, path } of localPublications(surface, standaloneFilament ?? apps)) {
           this.emitFile({ type: "asset", fileName, source: readFileSync(path) });
         }
-        if (entries.viewport) this.emitFile({ type: "asset", fileName: viewportStylesheet, source: viewportCss() });
         const shared = {
           lit: posix.join(surface, "..", this.getFileName(entries.lit)),
           runtime: posix.join(surface, "..", this.getFileName(entries.runtime)),
-          ...(entries.viewport && {
-            viewport: { script: posix.join(surface, "..", this.getFileName(entries.viewport)), stylesheet },
-          }),
+          ...(hasViewport && { viewport: viewportAssets }),
         };
         const select = (installed: readonly string[]) =>
           bootstrap(

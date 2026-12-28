@@ -1,6 +1,7 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
 import { type Design, EMPTY_DESIGN } from "../design/design";
 import type { Outcome } from "../design/refusal";
+import { DrawStore } from "./drawing";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
 import { type Origin, opening, placeOf, reopening } from "./origin";
@@ -21,6 +22,7 @@ export class OpenDesign implements OpenSession {
   readonly address = CAD_ADDRESS;
   /** Only the agent works on or stops. A design that is building is still just open. */
   readonly state = "open";
+  readonly drawing = new DrawStore();
   readonly #listeners = new Set<() => void>();
   readonly #changes = new Requests<Answer>();
   readonly #files = new Requests<Blob>();
@@ -162,6 +164,7 @@ export class OpenDesign implements OpenSession {
   close() {
     if (this.#isClosed) return;
     this.#isClosed = true;
+    this.drawing.clear();
     this.editing?.end();
     this.#listeners.clear();
     globalThis.removeEventListener("beforeunload", this.#warn);
@@ -193,6 +196,8 @@ export class OpenDesign implements OpenSession {
   #receive(message: FromWorker) {
     if (message.type === "closed") return this.#end();
     if (this.#isClosed) return;
+    // The accompanying `shown` is sent immediately after this packet.
+    if (message.type === "drawn") return this.drawing.receive(message);
     if (message.type === "shown") {
       this.#show(this.#afterFailure(message.shown));
       this.#follow();

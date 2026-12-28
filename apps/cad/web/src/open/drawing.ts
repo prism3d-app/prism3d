@@ -65,6 +65,11 @@ export class DrawStore {
     return this.#status;
   }
 
+  clear() {
+    this.#bodies = [];
+    this.#status = "ready";
+  }
+
   receive(value: unknown) {
     this.#status = this.#apply(value);
   }
