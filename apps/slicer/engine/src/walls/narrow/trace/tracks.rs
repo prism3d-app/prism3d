@@ -6,7 +6,6 @@ use super::{
     distance, path,
 };
 use crate::walls::packing::Pack;
-use std::collections::BTreeMap;
 
 #[derive(Clone, Copy)]
 pub(super) struct Cap {
@@ -80,50 +79,6 @@ pub(super) fn caps(
     Ok(ends)
 }
 
-// A short medial spur caused by a change of nearest site is not another
-// wall when the existing junction disc already covers it. Inspect only
-// chains terminating in a single tip, never a bridge between junctions.
-pub(super) fn prune(spans: &[Span], links: &mut BTreeMap<Point, Vec<usize>>, visited: &mut [bool]) {
-    let tips = links
-        .iter()
-        .filter_map(|(&p, adjacent)| (adjacent.len() == 1).then_some(p))
-        .collect::<Vec<_>>();
-    for tip in tips {
-        let mut edges = vec![];
-        let mut node = tip;
-        let mut index = links[&tip][0];
-        while !visited[index] {
-            let s = spans[index];
-            node = if node == s.from { s.to } else { s.from };
-            edges.push(index);
-            let &[a, b] = links[&node].as_slice() else {
-                break;
-            };
-            index = if index == a { b } else { a };
-        }
-        if links[&node].len() < 3 || edges.is_empty() {
-            continue;
-        }
-        let r = f64::from(spans[index].width.0) / 2.;
-        if !within_disc(node, r, &edges, spans) {
-            continue;
-        }
-        for edge in edges {
-            visited[edge] = true;
-        }
-        links
-            .get_mut(&node)
-            .expect("terminal junction")
-            .retain(|&e| e != index);
-    }
-}
-
-fn within_disc(node: Point, r: f64, edges: &[usize], spans: &[Span]) -> bool {
-    edges
-        .iter()
-        .all(|&e| distance(spans[e].from, node) <= r && distance(spans[e].to, node) <= r)
-}
-
 fn retreat(p: Point, q: Point, width: Microns, edges: &[usize], spans: &[Span]) -> f64 {
     if edges.len() < 4 {
         return 0.;
@@ -189,7 +144,7 @@ pub(super) fn trim<'a>(
     let b = run[run.len() - 1];
     let start = retreat(a.from, a.to, a.width, first, spans);
     let end = retreat(b.to, b.from, b.width, last, spans);
-    if start + end >= distance(a.from, b.to) {
+    if start + end + 2. >= distance(a.from, b.to) {
         return Ok(run);
     }
     let run = shorten(run, start, true)?;
@@ -261,11 +216,11 @@ fn bends(chain: &mut [Span], settings: WallSettings) {
             i += 1;
             continue;
         }
-        let mut j = i + 1;
-        while j < chain.len() && !chain[j].opposing {
-            j += 1;
-        }
-        if i > 0 && j < chain.len() && between_straights(chain[i - 1], chain[j], settings) {
+        let Some(offset) = chain[i..].iter().position(|span| span.opposing) else {
+            break;
+        };
+        let j = i + offset;
+        if i > 0 && between_straights(chain[i - 1], chain[j], settings) {
             let width = chain[i - 1].width.max(chain[j].width);
             for s in &mut chain[i..j] {
                 s.width = s.width.min(width);

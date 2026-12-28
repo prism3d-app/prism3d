@@ -112,7 +112,7 @@ fn walk(
         links.entry(span.to).or_default().push(i);
     }
     let mut visited = vec![false; spans.len()];
-    tracks::prune(spans, &mut links, &mut visited);
+    prune(spans, &mut links, &mut visited);
     // Start at every terminal and junction. Remaining degree-two components
     // are cycles around holes, not duplicates of the outside.
     for (&start, edges) in links
@@ -124,7 +124,11 @@ fn walk(
             if visited[edge] {
                 continue;
             }
-            let mut chain = follow(start, edge, spans, &links, &mut visited);
+            let mut chain = Vec::new();
+            follow(start, edge, spans, &links, |i, span| {
+                visited[i] = true;
+                chain.push(span);
+            });
             let end = chain.last().expect("unvisited first edge").to;
             tracks::stabilize(&mut chain, links[&start].len(), links[&end].len(), settings);
             let run = tracks::trim(&mut chain, spans, &links[&start], &links[&end])?;
@@ -168,29 +172,65 @@ fn fallback(
     Ok(())
 }
 
+// A short medial spur caused by a change of nearest site is not another
+// wall when the existing junction disc already covers it. Inspect only
+// chains terminating in a single tip, never a bridge between junctions.
+fn prune(spans: &[axis::Span], links: &mut BTreeMap<Point, Vec<usize>>, visited: &mut [bool]) {
+    let tips = links
+        .iter()
+        .filter_map(|(&p, adjacent)| (adjacent.len() == 1).then_some(p))
+        .collect::<Vec<_>>();
+    for tip in tips {
+        let mut edges = vec![];
+        let node = follow(tip, links[&tip][0], spans, links, |i, _| edges.push(i));
+        if links[&node].len() < 3 {
+            continue;
+        }
+        let index = *edges.last().expect("a tip has an outgoing edge");
+        let r = f64::from(spans[index].width.0) / 2.;
+        if !within_disc(node, r, &edges, spans) {
+            continue;
+        }
+        for edge in edges {
+            visited[edge] = true;
+        }
+        links
+            .get_mut(&node)
+            .expect("terminal junction")
+            .retain(|&e| e != index);
+    }
+}
+
+fn within_disc(node: Point, r: f64, edges: &[usize], spans: &[axis::Span]) -> bool {
+    edges
+        .iter()
+        .all(|&e| distance(spans[e].from, node) <= r && distance(spans[e].to, node) <= r)
+}
+
 fn follow(
     start: Point,
     mut edge: usize,
     spans: &[axis::Span],
     links: &BTreeMap<Point, Vec<usize>>,
-    visited: &mut [bool],
-) -> Vec<axis::Span> {
-    let mut chain = Vec::new();
+    mut visit: impl FnMut(usize, axis::Span),
+) -> Point {
     let mut current = start;
-    while !visited[edge] {
-        visited[edge] = true;
+    loop {
         let mut span = spans[edge];
         if current == span.to {
             std::mem::swap(&mut span.from, &mut span.to);
         }
         current = span.to;
-        chain.push(span);
+        visit(edge, span);
+        if current == start {
+            break;
+        }
         let &[a, b] = links[&current].as_slice() else {
             break;
         };
         edge = if edge == a { b } else { a };
     }
-    chain
+    current
 }
 
 fn place(
