@@ -109,15 +109,17 @@ actual tool and deployment.
 Check `ProbeError::MemoryAccounting` separately from plate errors. It means
 “Server slicing needs readable cgroup v2 memory accounting for Workspace.”
 Require the private cgroup root (`0::/`), `memory.max`, `memory.current` and
-`inactive_file` in `memory.stat`. A `max` ceiling means unbounded, not missing.
-Never substitute host-wide counters when the container's own group is hidden.
+both `inactive_file` and `active_file` in `memory.stat`. A `max` ceiling means
+unbounded, not missing. Never substitute host-wide counters when the
+container's own group is hidden.
 
 The supervisor samples process peak resident memory and node and cgroup
-headroom every 100 ms. At admission and while running, use the group's working
-set: `memory.current` minus `inactive_file`, floored at zero. This discounts
-reclaimable file cache, not the scratch tmpfs. At admission reserve the full
-tmpfs and another 1 GiB
-for Workspace out of the lesser of node available and container remaining
+headroom every 100 ms. At admission and while running, estimate the group's
+working set as `memory.current` minus the sum of `inactive_file` and
+`active_file`, floored at zero. Depending on the kernel, either list can hold
+reclaimable file cache. The scratch tmpfs is charged on the anonymous lists,
+so it is not subtracted. At admission reserve the full tmpfs and another
+1 GiB for Workspace out of the lesser of node available and container remaining
 memory. The hard address-space cap is the remainder, up to 8 GiB. Require at
 least 768 MiB for the child. The resident cutoff is three quarters of its
 address-space allowance, up to 3 GiB. Use `Sandbox::minimum_free_mib` for

@@ -207,7 +207,8 @@ impl Sandbox {
             .kill_on_drop(true);
         // PR_SET_PDEATHSIG tracks the spawning *thread*. Schedule on the
         // long-lived Workspace runtime even if a caller used Handle::block_on
-        // from a temporary thread. Never spawn inside the blocking I/O pool.
+        // from a temporary thread. Never spawn inside the blocking I/O pool
+        // or use block_in_place on workers: the replacement thread can retire.
         tokio::spawn(async move { command.spawn() })
             .await
             .or(Err(Failure::Stopped))?

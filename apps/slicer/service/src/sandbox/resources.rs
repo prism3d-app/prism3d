@@ -145,14 +145,17 @@ impl Memory {
             .parse::<u64>()
             .or(Err(ACCOUNTING))?;
         let stats = accounting(path.join("memory.stat")).await?;
-        // Inactive file cache is reclaimable; tmpfs/shmem is not. Counters
-        // are separate samples, so inactive_file can briefly exceed current.
-        let inactive = stats
-            .lines()
-            .find_map(|line| line.strip_prefix("inactive_file "))
-            .and_then(|bytes| bytes.parse().ok())
-            .ok_or(ACCOUNTING)?;
-        let used = current.saturating_sub(inactive);
+        // Either list can hold reclaimable cache. Neither counts tmpfs/shmem.
+        // The counters and memory.current are not an atomic snapshot.
+        let counter = |field: &str| {
+            stats
+                .lines()
+                .find_map(|line| line.strip_prefix(field))
+                .and_then(|bytes| bytes.parse::<u64>().ok())
+                .ok_or(ACCOUNTING)
+        };
+        let cached = counter("inactive_file ")?.saturating_add(counter("active_file ")?);
+        let used = current.saturating_sub(cached);
         Ok(Self { free, total, used })
     }
 
@@ -214,6 +217,12 @@ mod tests {
         tokio::fs::write(&stats, "inactive_file 110\n")
             .await
             .unwrap();
+        assert_eq!(probe().await, unavailable);
+        tokio::fs::write(&stats, "active_file 50\n").await.unwrap();
+        assert_eq!(probe().await, unavailable);
+        tokio::fs::write(&stats, "active_file 90\ninactive_file 20\n")
+            .await
+            .unwrap();
         assert_eq!(probe().await, Ok(()));
         assert_eq!(
             Memory::probe_at("0::/system.slice/service", root).await,
@@ -226,7 +235,7 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(probe().await, unavailable);
-        tokio::fs::write(&stats, "inactive_file 50\n")
+        tokio::fs::write(&stats, "inactive_file 50\nactive_file 0\n")
             .await
             .unwrap();
         tokio::fs::write(root.join("memory.current"), "max")
@@ -247,13 +256,19 @@ mod tests {
             .unwrap();
         tokio::fs::write(
             root.join("memory.stat"),
-            "file 4194304000\nshmem 104857600\ninactive_file 3670016000\n",
+            "file 4194304000\nshmem 524288000\ninactive_file 524288000\nactive_file 3145728000\n",
         )
         .await
         .unwrap();
         let memory = Memory::read_at(root).await.unwrap();
         assert_eq!(memory.used, 500 * MIB);
         assert_eq!(memory.total - memory.used, 3596 * MIB);
+        let memory = Memory {
+            free: 4096 * MIB,
+            ..memory
+        };
+        let limits = memory.reserve(Limits::new(1024).unwrap()).unwrap();
+        assert_eq!(limits.address_space, 1548 * MIB);
     }
 
     #[test]
