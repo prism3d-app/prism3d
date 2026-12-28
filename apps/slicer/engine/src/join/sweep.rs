@@ -1,5 +1,8 @@
 //! Count potentially intersecting boxes in O(n log n), even if all X spans overlap.
 
+#[cfg(test)]
+mod tests;
+
 use crate::Limit;
 use crate::cut::Segment;
 
@@ -14,7 +17,12 @@ enum Event {
     End,
 }
 
-pub(crate) fn bound_crossings(segments: &[Segment]) -> Result<usize, Limit> {
+pub(crate) fn bound_crossings(segments: &[Segment]) -> Result<(), Limit> {
+    count_crossings(segments).map(|_| ())
+}
+
+/// Return the number of overlapping boxes, including contacts, within the split limit.
+pub(crate) fn count_crossings(segments: &[Segment]) -> Result<usize, Limit> {
     let mut ys = Vec::with_capacity(2 * segments.len());
     let mut events = Vec::with_capacity(2 * segments.len());
     for &Segment { from, to } in segments {

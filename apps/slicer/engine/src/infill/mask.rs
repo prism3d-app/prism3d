@@ -39,7 +39,7 @@ pub(super) async fn inset(
         .flat_map(|ring| ring.iter().zip(ring.iter().cycle().skip(1)))
         .map(|(a, b)| expanded_box(*a, *b, pad))
         .collect::<Vec<_>>();
-    hatch.budget.charge(crate::join::bound_crossings(&boxes)?)?;
+    hatch.budget.charge(crate::join::count_crossings(&boxes)?)?;
     let inner = polygon::offset(input, Microns(-distance));
     hatch.budget.work(&inner)?;
     Ok(inner)
