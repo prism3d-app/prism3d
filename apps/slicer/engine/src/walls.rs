@@ -145,22 +145,14 @@ pub async fn walls(
             });
             continue;
         }
-        let mut layer = Placement::default();
-        let mut narrow = Vec::new();
-        for (island, region) in section.regions.iter().enumerate() {
-            budget.checkpoint(progress, &mut checkpoint).await?;
-            let (wide, remainder) = separate(region, settings.width, &mut budget)?;
-            let input = if remainder.is_empty() {
-                std::slice::from_ref(region)
-            } else {
-                &wide
-            };
-            for feature in remainder {
-                budget.checkpoint(progress, &mut checkpoint).await?;
-                narrow::candidates(feature, island, settings, &mut budget, &mut narrow)?;
-            }
-            layer.loops(input, settings, &mut budget)?;
-        }
+        let (mut layer, narrow) = place(
+            &section.regions,
+            settings,
+            progress,
+            &mut checkpoint,
+            &mut budget,
+        )
+        .await?;
         details.resolve(
             done + 1,
             narrow,
@@ -182,6 +174,32 @@ pub async fn walls(
         layers,
         details: details.finish(),
     })
+}
+
+async fn place(
+    regions: &[Region],
+    settings: WallSettings,
+    progress: Progress,
+    checkpoint: &mut impl AsyncFnMut(Progress) -> ControlFlow<()>,
+    budget: &mut Budget,
+) -> Result<(Placement, Vec<narrow::Candidate>), WallError> {
+    let mut layer = Placement::default();
+    let mut narrow = Vec::new();
+    for (island, region) in regions.iter().enumerate() {
+        budget.checkpoint(progress, checkpoint).await?;
+        let (wide, remainder) = separate(region, settings.width, budget)?;
+        let input = if remainder.is_empty() {
+            std::slice::from_ref(region)
+        } else {
+            &wide
+        };
+        for feature in remainder {
+            budget.checkpoint(progress, checkpoint).await?;
+            narrow::candidates(feature, island, settings, budget, &mut narrow)?;
+        }
+        layer.loops(input, settings, budget)?;
+    }
+    Ok((layer, narrow))
 }
 
 fn separate(

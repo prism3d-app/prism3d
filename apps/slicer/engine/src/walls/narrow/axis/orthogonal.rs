@@ -82,6 +82,10 @@ pub(super) fn collapse(region: &Region, width: Microns) -> Option<Vec<Span>> {
             }
         }
     }
+    match_sides(lines, width)
+}
+
+fn match_sides(lines: BTreeMap<Line, BTreeMap<i32, Ends>>, width: Microns) -> Option<Vec<Span>> {
     let mut spans = Vec::new();
     for (line, cuts) in lines {
         let (mut prev, mut forward, mut reverse) = (0, 0, 0);
