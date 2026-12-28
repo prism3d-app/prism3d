@@ -3,12 +3,17 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./archive": "./src/archive.ts",
     "./elements": "./src/element-loader.ts",
     "./runtime": "./src/runtime/index.ts",
+    "./stl": "./src/model/stl.ts",
+    "./three-mf": "./src/model/three-mf.ts",
     "./tokens.css": "./tokens.css"
   },
   "dependencies": {
-    "@tanstack/query-core": "5.108.7"
+    "@tanstack/query-core": "5.108.7",
+    "@zip.js/zip.js": "2.27.0",
+    "sax": "2.0.1"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "21.0.4",
