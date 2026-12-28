@@ -1,9 +1,13 @@
 import { parser, type QualifiedTag } from "sax";
 import { ArchiveError } from "../archive";
-import { FACE_VALUE_LENGTH } from "./attributes";
-import { LimitError } from "./limit";
+import { FACE_VALUE_LENGTH, LimitError } from "./limit";
 
 export type { QualifiedTag } from "sax";
+
+/** Namespace prefixes can change on any element. Keep unqualified names as written. */
+export function expandedName(namespace: string, local: string) {
+  return namespace ? `{${namespace}}${local}` : local;
+}
 
 interface Reader {
   readonly faceTags?: boolean;
