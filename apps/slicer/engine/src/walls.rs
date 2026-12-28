@@ -150,10 +150,8 @@ pub async fn walls(
     let mut details = narrow::Details::new(settings.minimum_feature);
     let mut budget = Budget::default();
     for (done, section) in sections.iter().enumerate() {
-        if checkpoint(Progress::Layers { done, total })
-            .await
-            .is_break()
-        {
+        let progress = Progress::Layers { done, total };
+        if checkpoint(progress).await.is_break() {
             return Err(WallError::Cancelled);
         }
         budget.validate(section, done + 1)?;
@@ -165,7 +163,18 @@ pub async fn walls(
         };
         let mut narrow = Vec::new();
         for (island, region) in section.regions.iter().enumerate() {
-            layer.place(region, island, settings, &mut narrow, &mut budget)?;
+            budget.checkpoint(progress, &mut checkpoint).await?;
+            let (wide, remainder) = separate(region, settings.width, &mut budget)?;
+            let input = if remainder.is_empty() {
+                std::slice::from_ref(region)
+            } else {
+                &wide
+            };
+            for feature in remainder {
+                budget.checkpoint(progress, &mut checkpoint).await?;
+                narrow.push(narrow::candidate(feature, island, settings, &mut budget)?);
+            }
+            layer.loops(input, settings, &mut budget)?;
         }
         details.resolve(
             done + 1,
@@ -185,45 +194,32 @@ pub async fn walls(
     })
 }
 
-impl WallLayer {
-    fn place(
-        &mut self,
-        region: &Region,
-        island: usize,
-        settings: WallSettings,
-        narrow: &mut Vec<narrow::Candidate>,
-        budget: &mut Budget,
-    ) -> Result<(), WallError> {
-        let input = std::slice::from_ref(region);
-        let width = settings.width.0;
-        // Opening by one width leaves areas that fit a pair of lines.
-        // One grid step keeps a band exactly two lines wide from collapsing.
-        let radius = width - 1;
-        let core = polygon::offset(input, Microns(-radius));
-        budget.work(&core)?;
-        let wide = polygon::offset(&core, Microns(radius));
-        budget.work(&wide)?;
-        let remainder = polygon::difference(input, &wide);
-        budget.work(&remainder)?;
-        let before = narrow.len();
-        for feature in remainder {
-            // A pair of rounded offsets can leave a sliver a few grid
-            // steps thick on curves. Only discard these along a wide core;
-            // a detached tiny island must still receive a warning.
-            if !wide.is_empty()
-                && polygon::offset(std::slice::from_ref(&feature), ROUNDING_INSET).is_empty()
-            {
-                continue;
-            }
-            narrow.push(narrow::candidate(feature, island, settings, budget)?);
-        }
-        self.loops(
-            if narrow.len() == before { input } else { &wide },
-            settings,
-            budget,
-        )
+fn separate(
+    region: &Region,
+    width: Microns,
+    budget: &mut Budget,
+) -> Result<(Vec<Region>, Vec<Region>), WallError> {
+    let input = std::slice::from_ref(region);
+    // Opening by one width leaves areas that fit a pair of lines.
+    // One grid step keeps a band exactly two lines wide from collapsing.
+    let radius = width.0 - 1;
+    let core = polygon::offset(input, Microns(-radius));
+    budget.work(&core)?;
+    let wide = polygon::offset(&core, Microns(radius));
+    budget.work(&wide)?;
+    let mut remainder = polygon::difference(input, &wide);
+    budget.work(&remainder)?;
+    // A pair of rounded offsets can leave a sliver a few grid steps
+    // thick on curves. Never discard a detached tiny island this way.
+    if !wide.is_empty() {
+        remainder.retain(|feature| {
+            !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
+        });
     }
+    Ok((wide, remainder))
+}
 
+impl WallLayer {
     fn loops(
         &mut self,
         wide: &[Region],
@@ -268,6 +264,7 @@ struct Budget {
     work: usize,
     points: usize,
     paths: usize,
+    last_yield: usize,
 }
 
 // Erosion and expansion each round to the grid, once in each dimension.
@@ -276,11 +273,28 @@ const ROUNDING_INSET: Microns = Microns(-2);
 // repeated offsets and segment comparisons independently of output size.
 const MAX_PLANE_POINTS: usize = 65_536;
 const MAX_WORK: usize = 128_000_000;
+// A crowded plate can take much longer than an ordinary layer. Offer
+// checkpoints between islands and details too, not just at each new Z.
+const CHUNK: usize = 1024;
 // 192 MB of XY data plus at most 1M path headers and their allocation overhead.
 const MAX_POINTS: usize = 24_000_000;
 const MAX_PATHS: usize = 1_000_000;
 
 impl Budget {
+    async fn checkpoint(
+        &mut self,
+        progress: Progress,
+        checkpoint: &mut impl AsyncFnMut(Progress) -> ControlFlow<()>,
+    ) -> Result<(), WallError> {
+        if self.work - self.last_yield >= CHUNK {
+            self.last_yield = self.work;
+            if checkpoint(progress).await.is_break() {
+                return Err(WallError::Cancelled);
+            }
+        }
+        Ok(())
+    }
+
     fn validate(&mut self, section: &Section, layer: usize) -> Result<(), WallError> {
         self.work(&section.regions)?;
         for ring in section.regions.iter().flat_map(Region::rings) {

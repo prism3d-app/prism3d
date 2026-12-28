@@ -104,7 +104,8 @@ At the limits the input mesh occupies 162 MB, face records 36 MB before spare
 capacity, one plane of segments about 1 MB and output coordinates 96 MB, plus
 ring, warning and temporary working storage.
 
-Wall planning checks for cancellation before each layer. It limits one polygon input
+Wall planning checks for cancellation before each layer and between islands or details
+after 1,024 units of geometry work. It limits one polygon input
 to 65,536 points and charges up to 128 million points and clearance comparisons across
 the plan. It retains at most 24 million output points, one million paths and interior rings,
 and 300,000 grouped detail changes. A failure returns no partial plan.

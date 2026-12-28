@@ -444,3 +444,18 @@ fn one_layer_of_the_dial_plate_still_has_a_wall_for_every_part() {
     assert_eq!(outer, 100);
     assert_eq!(result.layers[0].interior.len(), 100);
 }
+
+#[test]
+fn a_single_crowded_layer_can_be_cancelled_before_it_finishes() {
+    let regions = (0..100).map(|i| rib(i * 6000, 0, 150)).collect();
+    let mut started = false;
+    let result = run(walls(&[layer(regions)], settings(), async |progress| {
+        assert_eq!(progress, Progress::Layers { done: 0, total: 1 });
+        if std::mem::replace(&mut started, true) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }));
+    assert_eq!(result, Err(WallError::Cancelled));
+}
