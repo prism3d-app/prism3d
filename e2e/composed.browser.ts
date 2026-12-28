@@ -11,6 +11,7 @@ import { releaseManifest } from "./release-document";
 import { required } from "./required";
 import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
+import { checkSliceTarget } from "./slice-target";
 import { remainingWeight } from "./spool-reading";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
 
@@ -114,6 +115,10 @@ admitted("one failed Help publication leaves the other installed groups readable
   await filament.getByRole("button", { name: "Try again" }).click();
   await expect(filament.getByRole("listitem").first()).toBeVisible();
   await expect(main.getByRole("alert")).toHaveCount(0);
+});
+
+admitted("a visible Machines target is usable for slicing without printer control", async ({ page, visitor }) => {
+  await checkSliceTarget(page, visitor);
 });
 
 admitted(

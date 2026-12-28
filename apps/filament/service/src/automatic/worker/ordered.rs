@@ -92,6 +92,9 @@ async fn replay(
     scope: DryerInputScope,
     checkpoint: Option<&Checkpoint>,
 ) -> Result<DryerInputPage, DryerReplayError> {
+    // Check even a quiet stream. An off/on edit during silence is a gap,
+    // not evidence that a stalled run ended in standby.
+    let _capture = inputs.capture.hold(scope)?;
     let after = checkpoint.map(|saved| saved.resume(scope)).transpose()?;
     let grant = inputs.issuer.issue(scope);
     tokio::time::timeout(READ_WAIT, inputs.reader.catch_up(&grant, after, PAGE))

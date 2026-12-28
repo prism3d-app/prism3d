@@ -158,7 +158,8 @@ async fn run() -> Result<(), RunError> {
     let production = production.map_or_else(axum::Router::new, |app| app.routes(host.clone()));
     let router = prism3d::router(host, &web_root, settings, state, workshop, production)
         .merge(filament_routes);
-    let serving = server::serve(listener, proxy, power.notify_changes(router));
+    let targets = printer_service::slice_target_routes(tier_pool.clone());
+    let serving = server::serve(listener, proxy, power.notify_changes(router), targets);
     clip_storage::supervise(clips, tier_pool, power.supervise(serving))
         .await
         .map_err(RunError::Other)

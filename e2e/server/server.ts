@@ -27,6 +27,7 @@ const printers: Record<string, { job: string; light: boolean; file?: string; fan
   [printerToken]: { job: "printing", light: false },
   "controls-fixture": { job: "printing", light: false },
   "idle-token": { job: "standby", light: false },
+  "slice-fixture": { job: "standby", light: false },
   "layer-fixture": { job: "standby", light: false, file: "Vase.gcode" },
   "long-job-token": {
     job: "printing",
@@ -144,7 +145,11 @@ const handlers = [
           status: {
             extruder: { temperature: 25, target: 0 },
             extruder1: { temperature: 26, target: 0 },
-            extruder2: { temperature: 27, target: 0 },
+            extruder2: {
+              temperature: 27,
+              target: 0,
+              nozzle_diameter: printer === printers["slice-fixture"] ? 0.4 : undefined,
+            },
             extruder3: { temperature: 28, target: 0 },
             toolhead: { extruder: "extruder2" },
             heater_bed: { temperature: 24 },

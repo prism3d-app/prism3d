@@ -4,7 +4,7 @@
 pub mod adapter;
 #[path = "../../../../../crates/contracts/tests/devices_v1/conformance.rs"]
 pub mod conformance;
-mod fixture;
+pub(crate) mod fixture;
 #[path = "../../../../../crates/home-assistant/src/provider/tests/peer.rs"]
 mod peer;
 mod races;

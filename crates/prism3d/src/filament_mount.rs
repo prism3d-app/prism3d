@@ -124,6 +124,11 @@ async fn mount(
         )),
         configuration,
     );
+    // The Workshop starts the monitor before Filament mounts its worker.
+    sources
+        .check_inventory(&pool)
+        .await
+        .map_err(|error| format!("Filament could not mount: {error}"))?;
     let (bindings, bindings_access) = bind_source_bindings();
     let monitor = HomeAssistantMonitor::start_with_filament(
         &host.pool,

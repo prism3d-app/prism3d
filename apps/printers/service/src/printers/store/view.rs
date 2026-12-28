@@ -96,6 +96,26 @@ impl Card {
     }
 }
 
+// All admitted viewers see the shared fleet. A retained row without a
+// workshop connection is history, not a selectable printer.
+fn shared() -> Expr {
+    Expr::col("address").is_not_null()
+}
+
+/// Read only the catalog key, never connection details or live readiness.
+pub(in crate::printers) async fn shared_model(
+    pool: &Pool,
+    machine: prism3d_contracts::machines::MachineId,
+) -> sqlx::Result<Option<String>> {
+    let model = Query::select()
+        .column("model")
+        .from(PRINTERS)
+        .and_where(shared())
+        .and_where(Expr::col("id").eq(Uuid::from(machine)))
+        .take();
+    query_pool!(pool, model, query_scalar_with, fetch_optional).map(Option::flatten)
+}
+
 /// The same card fields and time expressions for a single printer and the fleet.
 fn cards(engine: Engine) -> SelectStatement {
     let bambu = Expr::col("protocol").eq("bambu");
@@ -164,7 +184,7 @@ fn cards(engine: Engine) -> SelectStatement {
         )
         .expr_as(job, "job_started_at")
         .from(PRINTERS)
-        .and_where(Expr::col("address").is_not_null());
+        .and_where(shared());
     card_times(&mut cards, engine);
     cards
 }

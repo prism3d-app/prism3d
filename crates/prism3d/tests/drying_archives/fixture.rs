@@ -17,6 +17,22 @@ use uuid::Uuid;
 
 use super::common;
 
+// This fixture changes archive selection only. The independent detector
+// consumes every paired observation, even with graph capture disabled.
+pub fn detector() -> filament_service::place_climate::DetectorCapture {
+    use filament_service::place_climate::{DetectorCapture, DetectorWindow};
+    use prism3d_contracts::observations::capture_v1::Sampling;
+    DetectorCapture::new(
+        |_| DetectorWindow {
+            power: Sampling::Full,
+            energy: Some(Sampling::Full),
+            interrupted: false,
+            guard: Box::new(()),
+        },
+        |_| panic!("unexpected detector gap"),
+    )
+}
+
 pub fn id<T: From<Uuid>>(n: u128) -> T {
     Uuid::from_u128(n).into()
 }
@@ -168,9 +184,15 @@ impl Workshop {
     pub async fn drain(&self, owners: &Owners) -> [SessionId; 2] {
         let (issuer, access) = bind_dryer_reader(id(3));
         let reader = owners.observations.dryer_reader(access);
-        let sources = Sources::ordered(&owners.inventory, issuer, Arc::new(reader), || at(100))
-            .await
-            .unwrap();
+        let sources = Sources::ordered(
+            &owners.inventory,
+            issuer,
+            Arc::new(reader),
+            detector(),
+            || at(100),
+        )
+        .await
+        .unwrap();
         let settings = Settings {
             mode: filament_service::Mode::Bundled,
             database: self.config(),

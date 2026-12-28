@@ -7,6 +7,7 @@ import { releaseManifest } from "./release-document";
 import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
 import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
+import { checkStandaloneTarget } from "./slice-target";
 import { openStep } from "./slicer-page";
 import { installStandIn, standInCad } from "./stand-in-app";
 
@@ -74,6 +75,7 @@ async function enterWorkspace(page: Page) {
   await expect(page).toHaveURL(`${library}?from=saved-link`);
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
   await expectDefaultLocalLibrary(page);
+  await checkStandaloneTarget(page);
 
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Library", exact: true })).toBeVisible();

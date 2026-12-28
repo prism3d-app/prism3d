@@ -88,7 +88,7 @@ impl Rig {
         serde_json::from_value(answer["id"].clone()).unwrap()
     }
 
-    async fn manual_plan(&self, second: i64) -> Uuid {
+    pub(super) async fn manual_plan(&self, second: i64) -> Uuid {
         let session = self.start_plan(None).await;
         // Shift the database-created timer and participant into the trace.
         owner_sql!(
@@ -108,7 +108,7 @@ impl Rig {
         session
     }
 
-    async fn only_plan(&self, session: Uuid, status: &str, peak: Option<f64>) -> Value {
+    pub(super) async fn only_plan(&self, session: Uuid, status: &str, peak: Option<f64>) -> Value {
         let sessions = self.sessions().await;
         assert_eq!(sessions.as_array().unwrap().len(), 1);
         let plan = &sessions[0];
@@ -120,7 +120,7 @@ impl Rig {
         plan.clone()
     }
 
-    async fn finish_plan(&self, active: &Value, end: DateTime<Utc>) {
+    pub(super) async fn finish_plan(&self, active: &Value, end: DateTime<Utc>) {
         let url = self.path(&format!(
             "assisted-drying/DRY/{}/finish",
             active["id"].as_str().unwrap()
@@ -132,7 +132,7 @@ impl Rig {
         assert_eq!(stale["code"], "dryer_session_changed");
     }
 
-    async fn witnesses(&self) -> Vec<(Uuid, Uuid, i64, i32, f64)> {
+    pub(super) async fn witnesses(&self) -> Vec<(Uuid, Uuid, i64, i32, f64)> {
         owner_sql!(
             &self.db.pool,
             sqlx::query_as(
@@ -184,7 +184,11 @@ async fn a_late_in_window_reading_beats_a_hotter_one_after_the_manual_finish() {
         id: id(1),
         generation: id(3),
     });
-    rig.bindings = Arc::new(PublisherBindings::new(rig.db.pool.clone(), access));
+    rig.bindings = Arc::new(PublisherBindings::new(
+        rig.db.pool.clone(),
+        access,
+        rig.server.capture.port(),
+    ));
     rig.source = Arc::new(grant);
     let active = rig.only_plan(session, "active", Some(85.)).await;
     assert_eq!(active["ended_at"], Value::Null);
@@ -281,18 +285,82 @@ async fn attaching_to_a_detected_run_uses_its_exact_opening_not_the_truncated_in
     rig.only_plan(session, "recorded", Some(49.)).await;
 }
 
+// This plug also reports its own enclosure temperature. It must not
+// supply the reading for the separately assigned dryer thermometer.
+async fn separate_meter(rig: &Rig) -> Uuid {
+    let point = |second, watts| Point {
+        at: rig.at(second),
+        watts,
+        kwh: 10.,
+    };
+    let meter = Peer::direct_source(point(-65, Some(53.)), 8);
+    let (caller, audience) = bind_caller_audience();
+    let refresh = prism3d_host::power::PowerRefresh::independent(
+        meter.provider.clone(),
+        Arc::new(Access(audience)),
+    );
+    let devices = filament_service::place_climate::PlaceDevices::local(
+        rig.db.pool.clone(),
+        Mode::Standalone,
+        |owner| refresh.filament(owner),
+    )
+    .unwrap();
+    let admin = caller.issue(true);
+    let power = devices
+        .discover(&admin)
+        .await
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .find(|t| t.endpoint.channel.capability == Capability::Power)
+        .unwrap();
+    devices
+        .edit(
+            &admin,
+            BindingEdit {
+                resource: Resource::Place(id(4)),
+                capability: Capability::Power,
+                expected: None,
+                selection: Some(power),
+            },
+        )
+        .await
+        .unwrap();
+    rig.configure().await;
+    let session = rig.manual_plan(-4000).await;
+    let source = SensorSource {
+        id: id(8),
+        generation: id(3),
+    };
+    rig.observations
+        .activate(source.id, None, source.generation)
+        .await
+        .unwrap();
+    let mut monitor = rig
+        .server
+        .sources
+        .monitor(refresh, source, |access| {
+            rig.observations.dryer_writer(access)
+        })
+        .unwrap();
+    let running = monitor.running().unwrap();
+    let mut reports = running.reports();
+    publication::accepted(&mut reports).await;
+    for next in [point(-55, Some(49.)), point(-45, None)] {
+        meter.report(next);
+        running.changed();
+        publication::accepted(&mut reports).await;
+    }
+    monitor.retire().await.unwrap();
+    meter.assert_no_commands();
+    session
+}
+
 #[tokio::test]
 async fn an_outage_or_estimate_does_not_supply_temperature_or_stop_an_overdue_plan() {
     let rig = Rig::new(false).await;
     rig.sensor(-500).await;
-    rig.enable().await;
-    let session = rig.manual_plan(-4000).await;
-    rig.submit(&[
-        (-65, Some(53.), 10.),
-        (-55, Some(49.), 10.),
-        (-45, None, 10.),
-    ])
-    .await;
+    let session = separate_meter(&rig).await;
     *rig.server.fault.lock().unwrap() = None;
     rig.wait(3, false).await;
     rig.measure(1, rig.at(-60), Reading::Unavailable).await;
@@ -314,4 +382,17 @@ async fn an_outage_or_estimate_does_not_supply_temperature_or_stop_an_overdue_pl
     assert_eq!(saved["detected_end"], Value::Null);
     assert_eq!(saved["peak_watts"], 53.);
     assert!(rig.witnesses().await.is_empty());
+}
+
+#[tokio::test]
+async fn a_thermometer_without_a_detector_records_only_its_own_plan() {
+    let rig = Rig::new(true).await;
+    let revision = rig.sensor(-500).await;
+    let session = rig.manual_plan(-100).await;
+    rig.submit(&[(-60, Some(90.), 10.)]).await;
+    let active = rig.only_plan(session, "active", Some(20.)).await;
+    assert_eq!(active["detected_start"], Value::Null);
+    assert_eq!(rig.witnesses().await[0].0, Uuid::from(revision));
+    rig.finish_plan(&active, rig.at(-20)).await;
+    rig.only_plan(session, "recorded", Some(20.)).await;
 }

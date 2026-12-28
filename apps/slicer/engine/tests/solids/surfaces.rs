@@ -63,7 +63,7 @@ fn opposed_ledges_get_separate_backing_and_keep_the_core_open() {
             Role::Top => m.from.x.0 > 15000,
             Role::InternalSolid =>
                 (5000..5840).contains(&m.from.x.0) || (14160..15000).contains(&m.from.x.0),
-            Role::OuterWall | Role::InnerWall => false,
+            Role::OuterWall | Role::InnerWall | Role::SparseInfill | Role::Ironing => false,
         });
     }
 }

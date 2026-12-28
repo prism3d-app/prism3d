@@ -294,11 +294,15 @@ Its own handles and numbers never leave the worker, and never enter the design, 
 
 ## The session
 
-The session holds one open design. It applies commands, keeps the undo history, and builds the newest state. It publishes a snapshot when something changes: the design and its number, the last good result, the steps that failed, and whether it is building.
+The session holds one open design. It applies commands, keeps the undo history, and builds the newest state. It publishes a snapshot when something changes: the design and its number, the last good result, the steps that failed, and whether it is building or was stopped.
 
 It keeps what each step left. The next design is built from the first step that differs, by its place in the list, its type, or its input once the formulas are worked out. A new name, or a formula that comes to the same size, builds nothing.
 
 A newer design replaces the one being built. The session looks for one between steps, about every 20 ms, and uses the steps already built that are the same in both. One engine call cannot be interrupted. A result for an older design is never shown.
+
+When the design is again what the view shows, as after an undo, nothing is built.
+
+The person can stop a rebuild. The session then keeps the view, takes changes and builds nothing until it is told to go on, or until the design is what the view shows again. It says which step it is at before it builds it. The editor shows that once a rebuild has taken a second. A stop, a change or an undo that comes during an engine call is dealt with when that call is done. The editor shows a stop at once.
 
 A step fails with one of these. It leaves what was there before it, and later steps that do not need it still run.
 
@@ -308,7 +312,7 @@ A step fails with one of these. It leaves what was there before it, and later st
 | `missing`, `ambiguous` | What a field points at is gone, or could be several things. It names the field |
 | `impossible` | The engine cannot make the shape. It lists the items at fault, when the engine can tell |
 
-While any step fails, the last good result stays in view.
+While any step fails, the last good result stays in view. The list marks every step that failed. The message names the first one, because later ones can fail because of it.
 
 Running out of memory, or a fault in the engine or a step type, is not a failed step. The session stops building, says so and keeps the design. The next change, or a retry, starts a new engine.
 

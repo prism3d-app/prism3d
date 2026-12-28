@@ -23,8 +23,15 @@ export const opening = (design: Design): Shown => ({
   canUndo: false,
   canRedo: false,
   isBuilding: true,
+  isPaused: false,
   failures: new Map(),
 });
+
+/** What to show while another worker opens the design as it was. It counts from 1 again and has nothing to undo. */
+export function reopening(shown: Shown): Shown {
+  const state = { ...shown.state, number: 1 };
+  return { ...shown, state, canUndo: false, canRedo: false, isBuilding: true, isPaused: false, stopped: undefined };
+}
 
 /** Where to keep its changes in this browser. */
 export function placeOf(name: string, { profile, draft, saved }: Origin, isFromDevice: boolean): Place | undefined {

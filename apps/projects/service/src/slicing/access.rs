@@ -1,6 +1,12 @@
 //! Admission is issued once per request, after the private proxy's Host
 //! subrequest. Worker tasks get no profile, session or authority to save.
 
+use std::{
+    os::unix::fs::{FileTypeExt, PermissionsExt},
+    path::PathBuf,
+    time::Duration,
+};
+
 use axum::http::StatusCode;
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
@@ -11,7 +17,7 @@ use prism3d_contracts::{
 use project_service::{SliceLibrary, SliceSave};
 use slicer_service::{
     Download, Error,
-    model::{Job, RevisionId, Source},
+    model::{Job, Printer, RevisionId, Source},
     ports::{Access, Hold, Operation, Owner, Save, Scope},
 };
 
@@ -24,6 +30,7 @@ pub(super) struct Admission {
 pub(super) struct Workspace {
     pub audience: CallerAudience,
     pub library: SliceLibrary,
+    pub machines: Option<PathBuf>,
 }
 
 pub(super) fn refusal(status: StatusCode) -> Error {
@@ -42,6 +49,50 @@ pub(super) fn refusal(status: StatusCode) -> Error {
 }
 
 impl Workspace {
+    async fn target(&self, printer: &Printer) -> Result<(), Error> {
+        let Some(id) = printer.connected else {
+            return Ok(());
+        };
+        // Only the Workshop mounts this Machines-owned directory read-only.
+        // Never reuse a previous grant or a connection to a replaced listener.
+        let directory = self.machines.as_ref().ok_or(Error::Dependency)?;
+        let socket = directory.join("targets.sock");
+        let metadata = tokio::fs::symlink_metadata(directory)
+            .await
+            .or(Err(Error::Dependency))?;
+        if !metadata.is_dir()
+            || metadata.permissions().mode() & 0o077 != 0
+            || !tokio::fs::symlink_metadata(&socket)
+                .await
+                .is_ok_and(|s| s.file_type().is_socket())
+        {
+            return Err(Error::Dependency);
+        }
+        // Leave most of Slicer's five-second admission window for Library.
+        const TIMEOUT: Duration = Duration::from_secs(2);
+        let client = reqwest::Client::builder()
+            .unix_socket(socket)
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(TIMEOUT)
+            .build()
+            .or(Err(Error::Dependency))?;
+        let response = client
+            .post(format!("http://localhost/v1/slice-target/{}", id.0))
+            .json(
+                &serde_json::json!({"maker": printer.target.maker, "model": printer.target.model}),
+            )
+            .send()
+            .await
+            .or(Err(Error::Dependency))?;
+        match response.status() {
+            StatusCode::NO_CONTENT => Ok(()),
+            StatusCode::NOT_FOUND => Err(Error::Missing),
+            StatusCode::UNPROCESSABLE_ENTITY => Err(Error::Invalid),
+            _ => Err(Error::Dependency),
+        }
+    }
+
     async fn check(&self, sources: &[Source]) -> Result<(), Error> {
         let exact: Vec<_> = sources
             .iter()
@@ -72,17 +123,12 @@ impl Access for Workspace {
                 .audience
                 .evidence::<Admission>(caller)
                 .or(Err(Error::Unauthorized))?;
-            let printer = match scope {
+            match scope {
                 Scope::Configure(_) if !admission.admin => return Err(Error::Forbidden),
                 Scope::Preferences(target) | Scope::Configure(target) | Scope::Slice(_, target) => {
-                    Some(target)
+                    self.target(target).await?;
                 }
-                Scope::File(_) | Scope::History(_) => None,
-            };
-            // Without Machines verification, an asserted connected ID is
-            // neither a model-only selection nor proof of printer access.
-            if printer.is_some_and(|p| p.connected.is_some()) {
-                return Err(Error::Dependency);
+                Scope::File(_) | Scope::History(_) => (),
             }
             match scope {
                 Scope::File(source) | Scope::Slice(source, _) => self.check(&[source]).await?,

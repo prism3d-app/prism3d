@@ -42,7 +42,7 @@ export function readOnlyCard(design: Viewed, readOnly: ReadOnly | undefined, edi
   if (!readOnly) return nothing;
   const { title, detail } = readOnly.finished ? finished(readOnly) : editing(design, readOnly);
   return html`
-    <div class="cad-editor-limit" role="status" aria-label="Editing">
+    <div class="cad-editor-message" role="status" aria-label="Editing">
       <h2 class="cad-editor-section-title">${title}</h2>
       <p class="cad-editor-reason">${detail}</p>
       ${
