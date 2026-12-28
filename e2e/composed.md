@@ -68,11 +68,13 @@ The composed suite does not replace those checks.
 
 ## Hosted build and run
 
-On GitHub Actions, the [image jobs](../docs/development/ci.md#e2e-build-cache) resolve Compose
-and run Bake before the sandbox starts. Both combined jobs download the same Workshop and Projects
+On GitHub Actions, the [image jobs](../docs/development/ci.md#e2e-build-cache) assemble the
+Compose targets from the run's binary and shared web artifacts. Both combined jobs download
+the same Workshop and Projects
 archives by ID from that run. Workshop includes the schema and mocks. The Projects image is
 shared with standalone Projects when selected, but its standalone identity fixture is not
-needed here. A combined-only run does not build standalone Filament.
+needed here. A combined-only run does not build standalone Filament. Even in a full run the
+combined jobs do not wait for Filament or the identity fixture.
 
 The consumer verifies the downloads and resolves the tested checkout's Compose targets again.
 It sets `PRISM3D_E2E_COMPOSED_IMAGE_PROJECT` for the restored tags and runs
@@ -82,10 +84,7 @@ and removes its own containers, tags and volumes on exit. Leave that variable un
 local commands above. When comparing timings, include archive upload, download and load,
 not just Bake and Playwright.
 
-The required [RWX image builds](../docs/development/ci.md#rwx-image-builds) provide local BuildKit
-caches rather than the Actions cache. Both providers run the same sandbox against fresh state.
-
 The two jobs run in parallel with separate projects and databases. `composed-sqlite` maps to
-the local `composed` sandbox. RWX's `workshop-receipts` task requires a result for each
-engine on the tested merge. Actions verifies the two `ci-result-*` artifacts independently.
+the local `composed` sandbox. CI verifies each engine's `ci-result-*` artifact on the
+tested merge independently.
 Neither a mixed run nor a previous commit's receipt can replace a missing engine.

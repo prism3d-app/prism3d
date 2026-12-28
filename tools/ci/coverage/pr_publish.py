@@ -184,7 +184,7 @@ def report_commit(pr: MergeHead, base: str, trees: tuple[str, str]) -> str:
     return pr.merge
 
 
-def prepare(pr: MergeHead, receipt: github.Document, env: Mapping[str, str]) -> str:
+def publication_target(pr: MergeHead, env: Mapping[str, str]) -> str:
     base = env["PR_BASE"]
     if not SHA.fullmatch(base):
         raise ValueError
@@ -199,9 +199,12 @@ def prepare(pr: MergeHead, receipt: github.Document, env: Mapping[str, str]) -> 
             "number": str(pr.number),
             "branch": f"pr{pr.number}:main",
             "network": str(network),
-            "rwx": receipt,
         }
     )
+
+
+def prepare(pr: MergeHead, receipt: github.Document, env: Mapping[str, str]) -> str:
+    return json.dumps(json.loads(publication_target(pr, env)) | {"rwx": receipt})
 
 
 def pull_head(number: str, head: str) -> PullHead:

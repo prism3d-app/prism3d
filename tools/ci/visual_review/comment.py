@@ -5,7 +5,7 @@ from collections import Counter
 from functools import lru_cache
 from http.client import HTTPException
 
-from tools.ci.coverage.from_rwx import RWX_URL
+from tools.ci.coverage.from_rwx import REPOSITORY, RWX_URL
 from tools.ci.visual_review import github
 from tools.ci.visual_review.github import Document, Target
 from tools.ci.visual_review.rules import Finding, Reason, Review, Verdict
@@ -96,6 +96,9 @@ def overview(captures: dict[str, list[Finding]]) -> str:
 
 
 def artifacts(pr: Target) -> str:
+    if pr.run_id.isascii() and pr.run_id.isdecimal():
+        url = f"https://github.com/{REPOSITORY}/actions/runs/{pr.run_id}"
+        return f"Download `visual-report-{pr.merge}` from the [Actions run]({url}) while it's retained.\n\n"
     return (
         f"Download `visual-report` from the [RWX run]({RWX_URL}{pr.run_id}) while it's retained.\n\n"
         "<details>\n<summary>Download with the RWX CLI</summary>\n\n"

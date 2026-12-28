@@ -13,7 +13,7 @@ from tools.process import ROOT, ToolError, output, run
 
 DOCKERFILE = ROOT / "docker/orca-proof.Dockerfile"
 PROJECTS = "slicing::tests::orca::projects_slices_verified_plates_with_real_orca_without_offering_u1"
-PROFILE = re.compile(r"orca-proof-(?:direct|projects)-[0-9]+-[0-9]+(?:_[0-9]+)?\.profraw")
+PROFILE = re.compile(r"orca-proof-(?:direct|projects|library)-[0-9]+-[0-9]+(?:_[0-9]+)?\.profraw")
 
 
 def architecture(machine: str, daemon: str) -> None:
@@ -53,11 +53,11 @@ def container_options() -> list[str]:
     ]
 
 
-def collect(container: str, directory: Path) -> None:
+def collect(container: str, directory: Path, *, library: bool = False) -> None:
     names = output(["docker", "exec", container, "ls", "-1", "/coverage"]).splitlines()
     if not names or any(PROFILE.fullmatch(name) is None for name in names):
         raise ToolError("The offline Orca proof produced invalid coverage filenames")
-    for suite in ("direct", "projects"):
+    for suite in ("direct", "projects", "library") if library else ("direct", "projects"):
         if not any(name.startswith(f"orca-proof-{suite}-") for name in names):
             raise ToolError(f"The offline Orca {suite} proof produced no coverage")
     for name in names:
@@ -68,13 +68,15 @@ def collect(container: str, directory: Path) -> None:
             raise ToolError(f"Empty offline Orca coverage profile: {name}")
 
 
-def prove(launcher: Path, direct: Path, projects: Path, directory: Path) -> None:
+def prove(launcher: Path, direct: Path, projects: Path, directory: Path, *, library: Path | None = None) -> None:
     """Use the actual Cargo test binaries, never a wrapper or mocked slicer."""
     architecture(platform.machine(), output(["docker", "info", "--format", "{{.Architecture}}"]).strip())
     with owned_container("orca-proof") as nonce, TemporaryDirectory() as folder:
         context = Path(folder)
         for binary, name in [(launcher, "slicer-launch"), (direct, "orca_sandbox"), (projects, "projects-tests")]:
             shutil.copyfile(binary, context / name)
+        if library:
+            shutil.copyfile(library, context / "slicer-service-tests")
         image = f"prism3d-orca-proof-{nonce}"
         try:
             run(["docker", "build", "-f", DOCKERFILE, "--build-arg", f"LAUNCHER={launcher}", "-t", image, context])
@@ -91,9 +93,14 @@ def prove(launcher: Path, direct: Path, projects: Path, directory: Path) -> None
                 ],
             ).strip()
             run(["docker", "start", container])
-            execute(container, "direct", ["/usr/local/bin/orca_sandbox", "--ignored"])
+            if library:
+                execute(container, "library", ["/usr/local/bin/slicer-service-tests"])
+            # The Actions shard runs the whole direct harness here. The unsharded
+            # owner command has already run its regular tests through Cargo.
+            mode = "--include-ignored" if library else "--ignored"
+            execute(container, "direct", ["/usr/local/bin/orca_sandbox", mode])
             execute(container, "projects", ["/usr/local/bin/projects-tests", "--ignored", "--exact", PROJECTS])
-            collect(container, directory)
+            collect(container, directory, library=library is not None)
         finally:
             # The labeled holder is removed by owned_container if a command
             # fails before Docker reports its ID. Do not touch another image.

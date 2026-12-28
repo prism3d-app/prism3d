@@ -2,7 +2,7 @@ name: Visual review
 
 on:
   workflow_run:
-    workflows: [Visual review request]
+    workflows: [CI]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -21,11 +21,15 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     outputs:
       number: ${{ steps.lookup.outputs.number }}
       head: ${{ steps.lookup.outputs.head }}
+      merge: ${{ steps.lookup.outputs.merge }}
+      run: ${{ steps.lookup.outputs.run }}
+      attempt: ${{ steps.lookup.outputs.attempt }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,20 +38,20 @@ jobs:
       - id: lookup
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: python3 -B -m tools.ci.visual_review discover
+        run: python3 -B -m tools.ci.visual_review.actions discover
 
   publish:
     needs: discover
     if: needs.discover.outputs.number != ''
     runs-on: ubuntu-24.04
-    timeout-minutes: 52
+    timeout-minutes: 15
     environment: main-coverage
     concurrency:
       group: visual-review-${{ needs.discover.outputs.number }}
       cancel-in-progress: false
     permissions:
+      actions: read
       contents: read
-      statuses: read
       issues: read
       pull-requests: write
       checks: write
@@ -57,21 +61,17 @@ jobs:
         with:
           ref: refs/heads/main
           persist-credentials: false
-      - name: Install RWX CLI 3.39.0
-        working-directory: ${{ runner.temp }}
-        run: |
-          curl -fsSL https://github.com/rwx-cloud/rwx/releases/download/v3.39.0/rwx-linux-x86_64 -o rwx
-          echo '2fac8e7137415b0a9ca504cba2014f17b4f395bb1b530f911fae7688b5773441  rwx' | sha256sum -c -
-          sudo install -m 0755 rwx /usr/local/bin/rwx
       - name: Review the current head
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.discover.outputs.number }}
           PR_HEAD: ${{ needs.discover.outputs.head }}
-          RWX_ACCESS_TOKEN: ${{ secrets.RWX_ACCESS_TOKEN }}
+          PR_MERGE: ${{ needs.discover.outputs.merge }}
+          PR_RUN: ${{ needs.discover.outputs.run }}
+          PR_ATTEMPT: ${{ needs.discover.outputs.attempt }}
           VISUAL_REVIEW_PROVIDER: ${{ vars.VISUAL_REVIEW_PROVIDER }}
           VISUAL_REVIEW_MODEL: ${{ vars.VISUAL_REVIEW_MODEL }}
           VISUAL_REVIEW_FEDERATION_RULE: ${{ vars.VISUAL_REVIEW_FEDERATION_RULE }}
           VISUAL_REVIEW_ORGANIZATION: ${{ vars.VISUAL_REVIEW_ORGANIZATION }}
           VISUAL_REVIEW_WORKSPACE: ${{ vars.VISUAL_REVIEW_WORKSPACE }}
-        run: python3 -B -m tools.ci.visual_review publish
+        run: python3 -B -m tools.ci.visual_review.actions publish

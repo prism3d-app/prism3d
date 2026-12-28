@@ -36,5 +36,5 @@ RUN apt-get update && apt-get install -y --no-install-recommends libseccomp2 \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=extract /opt/orca-proof /opt/orca-proof
 COPY --chmod=0555 slicer-launch ${LAUNCHER}
-COPY --chmod=0555 slicer-launch orca_sandbox projects-tests /usr/local/bin/
+COPY --chmod=0555 slicer-* orca_sandbox projects-tests /usr/local/bin/
 USER 10001:10001
