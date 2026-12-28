@@ -99,9 +99,7 @@ function destination(value: unknown): value is Destination {
 }
 
 function element(value: unknown): value is { readonly tag: string } {
-  if (!object(value)) return false;
-  const { tag } = value;
-  return text(tag);
+  return object(value) && text(value["tag"]);
 }
 
 function list<T>(value: unknown, item: (value: unknown) => value is T): value is T[] {
