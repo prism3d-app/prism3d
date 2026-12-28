@@ -138,13 +138,17 @@ fn invocation_args(input: &'static str) -> Vec<OsString> {
 }
 
 fn native() -> Result<(&'static str, &'static str), Failure> {
-    if std::env::consts::ARCH != "aarch64" {
-        return Err(Failure::Unavailable(Unavailable::Architecture));
+    match std::env::consts::ARCH {
+        "x86_64" => Ok((
+            "/lib64/ld-linux-x86-64.so.2",
+            "5f27be4dc9acec221933c8b96061164b14c60a9b440fcc8bbe9083db90bd82c4",
+        )),
+        "aarch64" => Ok((
+            "/lib/ld-linux-aarch64.so.1",
+            "f75199256a7be00bd3c318b6fac80d44294090ea818058b5378b1f46c183a74d",
+        )),
+        _ => Err(Failure::Unavailable(Unavailable::Architecture)),
     }
-    Ok((
-        "/lib/ld-linux-aarch64.so.1",
-        "f75199256a7be00bd3c318b6fac80d44294090ea818058b5378b1f46c183a74d",
-    ))
 }
 
 async fn verify_binary(path: &Path, expected: &str) -> Result<(), Failure> {
