@@ -30,7 +30,7 @@ test("a section that cannot load leaves the session running", async ({ page }) =
 test("a session keeps running through every installed section", async ({ page }) => {
   const same = samePage(page);
   const all = await keepsRunning(page);
-  expect(all.sections).toEqual(["Printers", "Filament", "Library", "Workspace", "Production", "Help", "Settings"]);
+  expect(all.sections).toEqual(["Printers", "Filament", "Library", "Discover", "Production", "Help", "Settings"]);
   same();
 });
 

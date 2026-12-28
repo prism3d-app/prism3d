@@ -14,6 +14,12 @@ export interface PageHost {
 
 type Configure = (page: HTMLElement, host: PageHost, address: URL) => void;
 
+type PausablePage = HTMLElement & { active: boolean };
+
+export function pausable(page: HTMLElement | undefined): page is PausablePage {
+  return page !== undefined && "active" in page;
+}
+
 function configureSettings(page: HTMLElement, { product, runtime, apps }: PageHost) {
   // The manifest-selected settings-page publication supplies this property.
   (page as SettingsRoute).settingsContext = {

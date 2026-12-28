@@ -3,7 +3,7 @@ id: projects.find-project
 title: Find a saved project
 ---
 
-Open **Library → Projects**. On a phone, open **Menu** first. Each project has one entry, even if it contains several files or many revisions.
+Open **Workspace → Library**. On a phone, open **Menu** first. Each project has one entry, even if it contains several files or many revisions.
 
 1. Enter part of the title, creator, source address or initial file license in **Search projects**. If the license is shown as an address, you can search for part of it.
 2. Select the project title. To search by filename instead, use **Find files** inside the project.
@@ -11,9 +11,9 @@ Open **Library → Projects**. On a phone, open **Menu** first. Each project has
 
 ## Where did I save it?
 
-- **Library → Projects** keeps the files you [import into Library](help:projects.import) and their history. **Discover** searches model sites, not your saved files.
-- **Workspace → My Designs** keeps [private notes and links](help:projects.my-designs). Saving a project does not add it here. If the list is empty, choose **Browse Library**.
-- **Workspace → Print uploads** keeps [print files you uploaded without a project](help:projects.print-uploads). Look here even if the file has the same name as one in Library.
+- **Library** keeps the files you [import into Library](help:projects.import) and their history. **Workspace → Discover** searches model sites, not your saved files.
+- Open **My Designs** from Library for your [private notes and links](help:projects.my-designs). Saving a project does not add it here.
+- Open **Print uploads** from My Designs for [print files you uploaded without a project](help:projects.print-uploads). Look here even if the file has the same name as one in Library.
 
 ## If a project is missing
 
@@ -33,4 +33,4 @@ connected accounts are not shared with the Library.
 
 ## Using Projects on its own
 
-In **Projects by Prism3D**, sign in through the host that provides Projects. You still have Library, Workspace, Help and Settings. You can import files and download revisions without Printers, Filament or Production. If you're using a different installation, check which one you saved the project in.
+In **Projects by Prism3D**, sign in through the host that provides Projects. Workspace still contains Library and Discover, alongside Help and Settings in the menu. You can import files and download revisions without Printers, Filament or Production. If you're using a different installation, check which one you saved the project in.

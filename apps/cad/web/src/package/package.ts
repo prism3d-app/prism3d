@@ -1,7 +1,7 @@
+import { Archive, ArchiveError, writeArchive } from "@prism3d/shared/archive";
 import { type Design, MAX_BODY_NAMES } from "../design/design";
 import { type ReadDesign, readDesign, writeDesign } from "../design/document";
 import type { StepTypes } from "../design/step-types";
-import { Archive, ArchiveError, writeArchive } from "./archive";
 import { digestOf, isDigest } from "./digest";
 import { type Result, readResult, writeResult } from "./result";
 

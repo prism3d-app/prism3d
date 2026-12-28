@@ -86,7 +86,7 @@ Members cannot move ahead of other people's work by changing printers, modify so
 
 Use the normal Printers and Filament pages. Guests can search, sort, filter, switch layouts, expand details and follow a spool or location link. These interactions stay local. Omit controls that change data or equipment, including automatic actions such as turning on a light when a camera opens. Viewing a spool must never move it.
 
-On desktop and mobile, hide Library, Workspace and Settings from guest navigation. A bookmark to a [published `/workspace` page](../design/projects.md#saved-links-and-return-paths) or `/settings` must offer sign-in, not show protected data. After sign-in return to the requested page if authorized; never replay a mutation. Keep health probes, static assets, sign-in choices, setup, login, logout and code redemption reachable in either mode.
+On desktop and mobile, hide Workspace and Settings from guest navigation. A bookmark to a [published `/workspace` page](../design/projects.md#saved-links-and-return-paths) or `/settings` must offer sign-in, not show protected data. After sign-in return to the requested page if authorized; never replay a mutation. Keep health probes, static assets, sign-in choices, setup, login, logout and code redemption reachable in either mode.
 
 Make the visibility of workshop cameras and stock clear before an Admin opens the workshop. Read-only access does not include connection details, credentials, personal cloud services, private file links or queue records. Apply the same boundary to APIs, images and event streams. Stop guest streams and clear protected data when sign-in becomes required.
 

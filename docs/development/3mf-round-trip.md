@@ -1,5 +1,39 @@
 # Check a 3MF round-trip
 
+## Browser readers
+
+The [3MF package reader](../../shared/web/src/model/three-mf.ts) is for local model
+workers, not a replacement for Library's lossless store. It reads a `Blob` without
+fetching anything. `ready` means the package is readable, **not** that the
+geometry, settings or toolpaths inside it are valid. Use the returned root
+model, not the first `.model` file. Parts are indexed by ASCII-lowercase path
+and retain their original names and bytes.
+
+- The [ZIP reader](../../shared/web/src/archive.ts) also serves CAD. Each caller
+  has its own limits. For 3MF, allow 256 MiB each for the file and expanded
+  contents, 2,048 entries including folders, 1,024 UTF-8 bytes per path and
+  1 MiB per relationship or content type table. Check every part's CRC,
+  including parts the editor won't use.
+- Refuse external relationships anywhere in the package, path traversal,
+  ambiguous names, symlinks, encryption, and DTDs in package tables. This
+  subset accepts literal internal paths, not percent escapes or fragments.
+  Return `unsafe`, `damaged` or `too-large` and the affected path when known.
+- The [STL reader](../../shared/web/src/model/stl.ts) is shared with Library's
+  preview. Bound the file before reading its bytes, and pass the maximum
+  triangle count. Both ASCII and binary return XYZ triples in facet order;
+  STL has no unit. A nonzero binary attribute word is reported, not interpreted
+  as a particular producer's color. Join ASCII solids into one part and
+  ignore stored normals and bytes after the declared binary facets. Reject
+  incomplete facets and non-finite or out-of-range coordinates. Skip and count
+  triangles that collapse at float32 precision. They still count against the
+  input limit. A file with no usable triangles is damaged.
+
+Run `bun test --preload ./shared/web/__tests__/setup.ts ./shared/web/src/model`
+for invented packages and meshes, including refusal cases. These readers do
+not yet ship a Slicer screen.
+
+## Check Library storage
+
 Before relying on part-level storage for Projects ([ADR 0023](../adr/0023-project-app.md), [#15](https://github.com/prism3d-app/prism3d/issues/15)), use one 3MF downloaded normally from MakerWorld and one from Printables. Use models you have permission to test. Keep the packages and any private listing details out of Git.
 
 For each sample:

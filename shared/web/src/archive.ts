@@ -1,6 +1,7 @@
 import {
   BlobReader,
   type Entry,
+  ERR_UNSAFE_FILENAME,
   type FileEntry,
   Uint8ArrayReader,
   Uint8ArrayWriter,
@@ -12,11 +13,13 @@ export interface Limits {
   readonly entries: number;
   /** For the file, and for everything in it once expanded. */
   readonly bytes: number;
+  /** Some 3MF writers include explicit empty folders; CAD packages never do. */
+  readonly allowFolders?: boolean;
 }
 
 export class ArchiveError extends Error {
   constructor(
-    readonly reason: "too-large" | "damaged",
+    readonly reason: "too-large" | "damaged" | "unsafe",
     /** The path of the entry at fault, or empty for the file as a whole. */
     readonly path = "",
   ) {
@@ -29,7 +32,9 @@ async function orDamaged<T>(path: string, work: () => Promise<T>) {
   try {
     return await work();
   } catch (error) {
-    throw error instanceof ArchiveError ? error : new ArchiveError("damaged", path);
+    if (error instanceof ArchiveError) throw error;
+    const unsafe = error instanceof Error && error.message === ERR_UNSAFE_FILENAME;
+    throw new ArchiveError(unsafe ? "unsafe" : "damaged", path);
   }
 }
 
@@ -65,10 +70,15 @@ export class Archive {
     if (file.size > limits.bytes) throw new ArchiveError("too-large");
     const entries = new Map<string, FileEntry>();
     let left = limits.bytes;
+    let count = 0;
     const add = (entry: Entry) => {
-      if (entry.directory) throw new ArchiveError("damaged", entry.filename);
       left -= entry.uncompressedSize;
-      if (left < 0 || entries.size >= limits.entries) throw new ArchiveError("too-large");
+      if (left < 0 || ++count > limits.entries) throw new ArchiveError("too-large");
+      if (entry.symlink || entry.encrypted) throw new ArchiveError("unsafe", entry.filename);
+      if (entry.directory) {
+        if (limits.allowFolders && entry.uncompressedSize === 0) return;
+        throw new ArchiveError("damaged", entry.filename);
+      }
       entries.set(entry.filename, entry);
     };
     await orDamaged("", async () => {
