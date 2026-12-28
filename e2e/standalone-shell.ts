@@ -29,7 +29,12 @@ export function watchAbsentServices(page: Page) {
 
 export async function guestNavigation(page: Page) {
   await expect(page).toHaveTitle("Filament by Prism3D");
-  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual([
+    "filament",
+    "automations",
+    "help",
+    "settings",
+  ]);
   await expect(page.getByRole("link", { name: "Help", exact: true })).toHaveAttribute("href", "/help");
   const deepLink = "/settings?category=filament";
   const settings = await page.request.get(deepLink, { maxRedirects: 0 });
@@ -126,7 +131,7 @@ export async function adminSettings(page: Page) {
   await expect(page.getByRole("link", { name: "Add a custom spool" })).toBeVisible();
   await phoneImport(page);
   await vendorInvoice(page);
-  await page.getByRole("main").getByRole("link", { name: "Places", exact: true }).click();
+  await (await groupLink(page.getByRole("navigation", { name: "Main" }), "Filament", "Places")).click();
   await expect(page.getByRole("region", { name: "Holding" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Printers" })).toHaveCount(0);
   const same = samePage(page);
@@ -134,10 +139,16 @@ export async function adminSettings(page: Page) {
   await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
   await (await groupLink(page.getByRole("navigation", { name: "Main" }), "Filament", "Places")).click();
   await expect(page).toHaveURL("/filament/places");
+  await page.getByRole("link", { name: "Automations", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
+  await (await groupLink(page.getByRole("navigation", { name: "Main" }), "Filament", "Places")).click();
   await expect(page.getByRole("region", { name: "Holding" })).toBeVisible();
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
   same();
+  await page.goto("/automations");
+  await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
+  await page.goto("/settings");
   await checkSettingsGuides(page);
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^(Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);

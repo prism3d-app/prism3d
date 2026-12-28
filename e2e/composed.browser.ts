@@ -52,6 +52,7 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
     "cad",
     "slicer",
     "production",
+    "automations",
     "help",
     "settings",
   ]);
@@ -65,12 +66,13 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
 
   for (const [label, path, heading, group] of [
     ["All printers", "/", "Printers", "Printers"],
-    ["My spools", "/filament/spools", "Filament", "Filament"],
+    ["My spools", "/filament/spools", "My spools", "Filament"],
     ["Library", "/workspace/library", "Library", "Workspace"],
     ["Discover", "/workspace/discover", "Library", "Workspace"],
     ["Slicer", "/workspace/slicer", "Slicer", "Workspace"],
     ["Print queue", "/printers/queue", "Print queue", "Printers"],
     ["Help", "/help", "Help", null],
+    ["Automations", "/automations", "Automations", null],
     ["Settings", "/settings", "Settings", null],
   ] as const) {
     if (group) await expandGroup(nav, group);

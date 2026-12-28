@@ -9,7 +9,7 @@ use axum::routing::get;
 use axum::{Extension, Router};
 use prism3d_host::{
     HomeAssistantMonitor, Host, HostDatabaseConfig, HostPool, LocalConfig, StartupError, admission,
-    help_documents, prepare_local, settings_routes, sign_in_routes,
+    automations_document, help_documents, prepare_local, settings_routes, sign_in_routes,
 };
 use prism3d_identity::sign_in::Target;
 use prism3d_identity::{Product, bootstrap};
@@ -111,6 +111,7 @@ pub fn routes(
         "/settings",
         admission::admitted_document(host.clone(), Target::Profile),
     )
+    .merge(automations_document(host.clone()))
     .route("/", get(|| async { Redirect::to("/filament") }))
     // Host settings authenticate even in open mode. The inventory gate
     // would strip the cookie or admit a read-only Guest.

@@ -208,6 +208,29 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   expect(writes).toEqual([]);
 });
 
+test("moving between groups keeps their rows still, and leaving them closes every hover preview", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const [printers, filament, workspace] = [
+    groupButton(nav, "Printers"),
+    groupButton(nav, "Filament"),
+    workspaceButton(nav),
+  ];
+  await expect(printers).toHaveAttribute("aria-expanded", "true");
+  await filament.hover();
+  await expect(nav.getByRole("link", { name: "My spools", exact: true })).toBeVisible();
+  const top = (await bounds(workspace)).y;
+  await workspace.hover();
+  await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
+  await expect(filament).toHaveAttribute("aria-expanded", "true");
+  expect((await bounds(workspace)).y).toBe(top);
+  await page.getByRole("main").getByRole("heading", { name: "Printers", exact: true }).hover();
+  await expect(filament).toHaveAttribute("aria-expanded", "false");
+  await expect(workspace).toHaveAttribute("aria-expanded", "false");
+  await expect(printers).toHaveAttribute("aria-expanded", "true");
+});
+
 test("a short window can reach every rail link, and the rail survives reload and app navigation", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 210 });
   await page.emulateMedia({ colorScheme: "dark" });
@@ -261,7 +284,7 @@ test("a short window can reach every rail link, and the rail survives reload and
   expect((await bounds(logo)).y).toBe(logoTop);
   await page.keyboard.press("Shift+Tab");
   await expect(workspace).toBeFocused();
-  await expect(page.getByRole("link", { name: "Settings" })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Automations|Settings)$/ })).toHaveCount(0);
   await workspace.press("Enter");
   await expect(workspace).toHaveAttribute("aria-expanded", "true");
   for (const link of [library, discover]) {
@@ -313,7 +336,8 @@ test("desktop Help and About use the inactive sidebar color until selected or op
 });
 
 test("desktop Help sits between About and Settings and expanding the rail restores the selection", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
+  // Tall enough for the open Printers group and everything under it without scrolling the panel.
+  await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page);
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
@@ -371,6 +395,7 @@ test("About stays reachable in a short window without trapping focus", async ({ 
   const help = page.getByRole("link", { name: "Help", exact: true });
   const close = page.getByRole("button", { name: "Close", exact: true });
   const github = page.getByRole("link", { name: "Prism3D on GitHub" });
+  const automations = page.getByRole("link", { name: "Automations", exact: true });
   const settings = page.getByRole("link", { name: "Settings" });
   const collapse = page.getByRole("button", { name: "Collapse sidebar" });
   const toggleTop = (await bounds(collapse)).y;
@@ -384,7 +409,7 @@ test("About stays reachable in a short window without trapping focus", async ({ 
   await expect(page.getByRole("link", { name: /^Release notes/ })).toBeHidden();
 
   const signOut = page.getByRole("button", { name: "Sign out" });
-  for (const control of [report, license, close, github, help, settings, signOut]) {
+  for (const control of [report, license, close, github, help, automations, settings, signOut]) {
     await page.keyboard.press("Tab");
     await expect(control).toBeFocused();
     await expect(control).toBeInViewport({ ratio: 1 });
@@ -428,9 +453,9 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await expect(nav).toBeHidden();
   await menu.press("Enter");
   await expect(close).toBeFocused();
-  await expect.poll(() => destinations(nav)).toEqual(["/settings", "/help"]);
+  await expect.poll(() => destinations(nav)).toEqual(["/automations", "/settings", "/help"]);
   // The open menu spells each destination and group out, not only its icon.
-  for (const name of ["Settings", "Help"]) {
+  for (const name of ["Automations", "Settings", "Help"]) {
     await expect(nav.getByRole("link", { name, exact: true }).getByText(name, { exact: true })).toBeVisible();
   }
   for (const name of ["Printers", "Filament"] as const) {
@@ -465,13 +490,11 @@ test("the phone menu remains reachable while scrolling and dismisses without shi
   await page.keyboard.press("Tab");
   await expect(nav).toBeHidden();
   const main = page.getByRole("main");
-  await expect(main.getByRole("link", { name: "Timelapses" })).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(main.getByRole("button", { name: "Add printer" })).toBeFocused();
 
   await menu.click();
   await (await groupLink(nav, "Filament", "My spools")).click();
-  await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My spools", exact: true })).toBeVisible();
   await expect(menu).toHaveAttribute("aria-expanded", "false");
 });
 

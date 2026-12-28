@@ -15,7 +15,7 @@ import {
   viewCounts,
 } from "../../data/spool-filters";
 import type { Shelf } from "../../data/spools";
-import { attribution, sections, stockChange } from "../../frame";
+import { attribution, stockChange } from "../../frame";
 import { access, capabilities } from "../../host";
 import { infoTip } from "../../info-tip";
 import { link } from "../../link";
@@ -112,7 +112,6 @@ class FilamentMySpools extends LitElement {
     const onboarding = this.onboarding;
     return html`
       ${inventoryHeader(guestView, narrow)}
-      ${sections("My spools")}
       ${error ? banner(shelf ? `${error} The list shown may be out of date.` : error, "spools_unread") : nothing}
       ${onboarding === "start" ? firstRun(`${this.sectionId}-start`) : onboarding === "loading" ? nothing : this.inventory(shelf, guestView)}
       ${!shelf && !error ? loadingSpools() : nothing}

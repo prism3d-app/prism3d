@@ -135,7 +135,7 @@ test("a place deleted meanwhile gives way to the start page, and a form is not o
   expect((await page.request.delete(`${places}/${code}`)).status()).toBe(204);
   await (await groupLink(nav, "Filament", "Places")).click();
   await expect(page).toHaveURL("/filament/places");
-  await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Places" })).toBeVisible();
 
   await (await groupLink(nav, "Filament", "Catalog")).click();
   await expect(page).toHaveURL("/filament/catalog");

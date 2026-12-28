@@ -387,8 +387,11 @@ test("the App opens inventory, catalog and Admin settings without a local accoun
   await page.goto(`${admin.prefix}/`);
   await expect(page).toHaveURL(`${admin.prefix}/filament/spools`);
   await expect(page.getByRole("link", { name: "Add a spool", exact: true })).toBeVisible();
-  await page.getByRole("main").getByRole("link", { name: "Catalog", exact: true }).press("Enter");
+  await page.getByRole("complementary").getByRole("link", { name: "Automations", exact: true }).click();
+  await expect(page).toHaveURL(`${admin.prefix}/automations`);
+  await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
   const inventoryNav = page.getByRole("navigation", { name: "Main" });
+  await (await groupLink(inventoryNav, "Filament", "Catalog")).press("Enter");
   await expect(inventoryNav.getByRole("link", { name: "Catalog", exact: true })).toHaveAttribute(
     "aria-current",
     "page",
@@ -528,7 +531,12 @@ test("an ingress spool deep link loads the standalone publication and frame unde
   const response = await spoolScript;
   expect(new URL(response.url()).pathname).toBe(path);
   expect(response.status()).toBe(200);
-  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual([
+    "filament",
+    "automations",
+    "help",
+    "settings",
+  ]);
   const nav = page.getByRole("navigation", { name: "Main" });
   const inventory = nav.getByRole("link", { name: "My spools", exact: true });
   await expect(inventory).toHaveAttribute("href", `${member.prefix}/filament/spools`);

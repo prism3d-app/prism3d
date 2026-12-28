@@ -47,6 +47,7 @@ export default async function globalSetup(config: FullConfig) {
       "Maintenance",
       "Parts & supplies",
       "Timelapses",
+      "Automations",
       "Settings",
     ]) {
       await expect(guest.getByRole("link", { name, exact: true, includeHidden: true })).toHaveCount(0);

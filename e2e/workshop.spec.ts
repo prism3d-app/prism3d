@@ -102,7 +102,7 @@ test("the sidebar theme follows the system and the keyboard, then navigation and
   await expect(page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
   await expect(body).toHaveCSS("background-color", dark);
   await (await groupLink(navigation, "Filament", "My spools")).click();
-  await expect(page.getByRole("heading", { name: "Filament", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "My spools", exact: true })).toBeVisible();
   await expect(body).toHaveCSS("background-color", dark);
   await page.reload();
   await expect(darkChoice).toBeChecked();
@@ -155,6 +155,7 @@ test("a printer card remains usable when Filament cannot load and shows the spoo
     "cad",
     "slicer",
     "production",
+    "automations",
     "help",
     "settings",
   ]);

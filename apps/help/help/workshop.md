@@ -23,8 +23,10 @@ return to the design. Signing out ends the session.
 
 ## Find a missing destination
 
-If the sidebar shows only icons, choose **Expand sidebar** at the bottom to see **Help** and **Settings**.
+If the sidebar shows only icons, choose **Expand sidebar** at the bottom to see **Help** and **Settings**. Admins also see **Automations** there.
 If you see **Sign in** instead of **Settings**, sign in to your profile first.
+
+**Timelapses** and **Automations** are for Admins. Print queue, Maintenance and Parts & supplies need you to sign in. All of these except Timelapses are coming soon, and their pages have no controls yet.
 
 The apps you see depend on what was installed. For example, Filament by Prism3D has its own inventory and settings but no Printers screen.
 

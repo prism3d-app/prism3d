@@ -45,8 +45,34 @@ test("Workshop opens the owner fleet with the correct navigation selected", asyn
   const nav = within(screen.getByRole("navigation", { name: "Main" }));
   expect(nav.getByRole("link", { name: "All printers" }).getAttribute("aria-current")).toBe("page");
   expect(screen.getByRole("link", { name: "Settings" }).getAttribute("aria-current")).toBeNull();
-  expect(within(screen.getByRole("main")).getByRole("link", { name: "Timelapses" }).getAttribute("href")).toBe(
-    "/printers/timelapses",
+  const names = screen.getAllByRole("link").map((link) => link.getAttribute("aria-label"));
+  expect(names.filter((name) => name === "Automations" || name === "Settings")).toEqual(["Automations", "Settings"]);
+  expect(within(screen.getByRole("main")).queryByRole("link", { name: "Timelapses" })).toBeNull();
+});
+
+test("every sidebar group and destination has its own icon, not a stand-in shared by unrelated groups", async () => {
+  fakeApi({ ...fleet, [permissions]: { body: admin } });
+  await open();
+  await screen.findByRole("heading", { name: "No printers yet" });
+  const sidebar = screen.getByRole("complementary");
+  const icon = (name: string) =>
+    within(sidebar).getByRole("button", { name }).querySelector("svg path")?.getAttribute("d") ?? "";
+  for (const name of ["Printers", "Filament", "Workspace"]) {
+    const group = within(sidebar).getByRole("button", { name });
+    if (group.getAttribute("aria-expanded") === "false") fireEvent.click(group);
+    await waitFor(() => expect(group.getAttribute("aria-expanded")).toBe("true"));
+  }
+  const link = (name: string) =>
+    within(sidebar).getByRole("link", { name }).querySelector("svg path")?.getAttribute("d");
+  expect(link("All printers")).toBe(icon("Printers"));
+  expect(link("My spools")).toBe(icon("Filament"));
+  expect(new Set(["Printers", "Filament", "Workspace"].map(icon)).size).toBe(3);
+  const destinations = within(sidebar)
+    .getAllByRole("link")
+    .filter((anchor) => anchor.hasAttribute("data-destination"));
+  expect(destinations.length).toBeGreaterThan(10);
+  expect(destinations.filter((anchor) => !anchor.querySelector("svg path")).map((anchor) => anchor.ariaLabel)).toEqual(
+    [],
   );
 });
 
@@ -55,8 +81,29 @@ test("an open workshop offers read-only monitoring and not private routes", asyn
   await open();
   await screen.findByRole("link", { name: "Sign in" });
   for (const name of ["Printers", "Filament"]) expect(screen.getAllByRole("button", { name })).toHaveLength(1);
-  for (const name of ["Settings", "Library", "Print queue", "Maintenance", "Parts & supplies", "Timelapses"])
+  for (const name of [
+    "Settings",
+    "Library",
+    "Print queue",
+    "Maintenance",
+    "Parts & supplies",
+    "Timelapses",
+    "Automations",
+  ])
     expect(screen.queryByRole("link", { name })).toBeNull();
+});
+
+test("Automations opens for an Admin, and a member's direct link shows the fleet instead", async () => {
+  const api = fakeApi({ ...fleet, [permissions]: { body: admin } });
+  await open("/automations");
+  expect((await screen.findByRole("heading", { level: 1 })).textContent).toBe("Automations");
+  expect(screen.getByRole("link", { name: "Automations" }).getAttribute("aria-current")).toBe("page");
+  close?.();
+  document.body.replaceChildren();
+  api.route(permissions, { body: member });
+  await open("/automations");
+  await screen.findByRole("heading", { name: "No printers yet" });
+  expect(screen.queryByRole("link", { name: "Automations" })).toBeNull();
 });
 
 test("a verified admin can open a single printer's calibration", async () => {
@@ -194,16 +241,25 @@ test.each([null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member
   },
 );
 
-test.each(["/settings", "/printers/queue", "/workspace/cad", "/workspace/slicer"])(
-  "a guest never mounts a profile-required %s document",
-  async (path) => {
-    const api = fakeApi({ [permissions]: { body: guest } });
-    await open(path);
-    await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(path)}`]));
-    expect(screen.queryByRole("navigation")).toBeNull();
-    expect(document.querySelector("settings-page,production-page,cad-page,slicer-page")).toBeNull();
-  },
-);
+test.each([
+  "/settings",
+  "/printers/queue",
+  "/printers/maintenance",
+  "/printers/timelapses",
+  "/automations",
+  "/workspace/cad",
+  "/workspace/slicer",
+])("a guest never mounts a profile-required %s document", async (path) => {
+  const api = fakeApi({ [permissions]: { body: guest } });
+  await open(path);
+  await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(path)}`]));
+  expect(screen.queryByRole("navigation")).toBeNull();
+  expect(
+    document.querySelector(
+      "settings-page,production-page,cad-page,slicer-page,automations-page,printers-maintenance,printers-timelapses",
+    ),
+  ).toBeNull();
+});
 
 test("a temporary verification outage hides Settings until access is confirmed again", async () => {
   const api = fakeApi({ ...settings, [permissions]: { body: admin } });

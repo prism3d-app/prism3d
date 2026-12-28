@@ -212,6 +212,7 @@ async fn absent_apps_do_not_serve_their_documents() {
         "/printers/maintenance",
         "/printers/parts",
         "/printers/timelapses",
+        "/automations",
         "/plate-check/00000000-0000-0000-0000-000000000003",
         "/overlay",
         "/api/printers",

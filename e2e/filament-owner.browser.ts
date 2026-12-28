@@ -446,6 +446,4 @@ test("receiving one of two ordered spools puts only that spool in Holding", asyn
   await expect(list.getByRole("link", { name: `Receive ${second}` })).toBeVisible();
   expect(await read(page, `${spools}/${first}`)).toMatchObject({ on_order: false, place: null });
   expect(await read(page, `${spools}/${second}`)).toMatchObject({ on_order: true, place: null });
-  await page.getByRole("navigation", { name: "Filament" }).getByRole("link", { name: "Catalog" }).click();
-  await expect(page).toHaveURL("/filament/catalog");
 });

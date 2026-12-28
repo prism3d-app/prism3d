@@ -146,17 +146,21 @@ export class Prism3dFrame extends LitElement {
       </button>`;
   }
 
-  #navigation(id: string, { primary, help, settings }: Navigation, guest: boolean) {
+  #navigation(id: string, navigation: Navigation, guest: boolean) {
     const page = this.ownerDocument;
     return html`
       <nav id=${id} aria-label="Main" class="sidebar-links">
-        ${this.#groups.primary(id, primary, this.collapsed, this.#link)}
+        ${this.#groups.primary(id, navigation.primary, this.collapsed, this.#link)}
         ${this.openWork.links(this.collapsed)}
         ${guest && !isIngress(page) ? this.#signIn(page) : nothing}
-        ${this.#menu.open && settings ? this.#link(settings, { phoneOnly: true }) : nothing}
-        ${this.#menu.open && help ? this.#link(help, { phoneOnly: true }) : nothing}
-        ${this.#menu.open ? this.#session(guest, "menu") : nothing}
+        ${this.#menu.open ? this.#menuEnd(navigation, guest) : nothing}
       </nav>`;
+  }
+
+  /** What the wide sidebar keeps in its footer. */
+  #menuEnd({ automations, settings, help }: Navigation, guest: boolean) {
+    const links = [automations, settings, help].filter((item) => item !== undefined);
+    return html`${links.map((item) => this.#link(item, { phoneOnly: true }))}${this.#session(guest, "menu")}`;
   }
 
   /** Sign out, for a signed-in profile outside ingress, then this browser's theme. */
@@ -200,6 +204,7 @@ export class Prism3dFrame extends LitElement {
           </a>
           ${navigation?.help ? this.#link(navigation.help) : nothing}
         </div>
+        ${navigation?.automations ? this.#link(navigation.automations) : nothing}
         ${navigation?.settings ? this.#link(navigation.settings) : nothing}
         ${this.#session(guest, "footer")}
       </div>`;

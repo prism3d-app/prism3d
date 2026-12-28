@@ -291,6 +291,8 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
         .get(format!("{url}/settings"))
         .header("x-ingress-path", BASE);
     assert_eq!(expect(missing, 401).await.text().await.unwrap(), DOCUMENT);
+    let automations = format!("{url}/automations");
+    expect(member.get(&automations), 403).await;
     let access = body(member.get(format!("{url}{PERMISSIONS}")), 200).await;
     assert_eq!(access["role"], "member");
     assert_eq!(access["profile"], "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa");
@@ -299,6 +301,8 @@ async fn only_the_ingress_peer_and_current_identity_can_open_inventory_or_settin
         .await
         .unwrap();
     assert_eq!(identities, [uuid::Uuid::parse_str(MEMBER).unwrap()]);
+    let page = expect(browser(ADMIN).get(&automations), 200).await;
+    assert_eq!(page.text().await.unwrap(), DOCUMENT);
     assert!(!relation_exists(&app.db.pool, "profiles").await);
     assert!(!relation_exists(&app.db.pool, "home_assistant_connection").await);
     let spools = format!("{url}/api/filament/spools");

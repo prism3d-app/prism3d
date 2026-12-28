@@ -393,20 +393,13 @@ test("a remembered place that no longer has spools is visible and clearable", as
   expect(shown()).toHaveLength(16);
 });
 
-test("the My spools section and the filament app's own address return to the filters", async () => {
+test("the filament app's own address returns to the filters", async () => {
   await stock("?in=drying");
   navigate("/filament/catalog");
   await screen.findByRole("searchbox", { name: "Search the catalog" });
-  expect(screen.getByRole("link", { name: "My spools" }).getAttribute("href")).toBe(`${path}?in=drying`);
   navigate("/filament");
   await screen.findByRole("link", { name: "Grey" });
   expect(window.location.pathname + window.location.search).toBe(`${path}?in=drying`);
-});
-
-test("My spools' own section chip keeps what it shows now, not what it showed before", async () => {
-  const { user } = await stock("?brand=Bambu+Lab");
-  await user.click(button("All brands"));
-  expect(screen.getByRole("link", { name: "My spools" }).getAttribute("href")).toBe(path);
 });
 
 test("Cancel on Import returns to the filters too", async () => {
@@ -420,7 +413,9 @@ test("showing every spool again is remembered as well", async () => {
   await user.click(button("Spools 16"));
   navigate("/filament/catalog");
   await screen.findByRole("searchbox", { name: "Search the catalog" });
-  expect(screen.getByRole("link", { name: "My spools" }).getAttribute("href")).toBe(path);
+  navigate("/filament");
+  await screen.findByRole("link", { name: "Grey" });
+  expect(window.location.pathname + window.location.search).toBe(path);
 });
 
 test("standalone ignores the printer filter without losing the inventory search", async () => {
@@ -429,5 +424,7 @@ test("standalone ignores the printer filter without losing the inventory search"
   expect(screen.queryByRole("button", { name: "In printers 2" })).toBeNull();
   navigate("/filament/catalog");
   await screen.findByRole("searchbox", { name: "Search the catalog" });
-  expect(screen.getByRole("link", { name: "My spools" }).getAttribute("href")).toBe(`${path}?q=ivory`);
+  navigate("/filament");
+  await screen.findByRole("link", { name: "Ivory" });
+  expect(window.location.pathname + window.location.search).toBe(`${path}?q=ivory`);
 });
