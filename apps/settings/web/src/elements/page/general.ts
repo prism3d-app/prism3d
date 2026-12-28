@@ -14,6 +14,15 @@ import "../../sections/release-updates/release-updates.css";
 import "../../sections/sign-in/sign-in";
 import "../../sections/sign-in/sign-in.css";
 
+export function sharedCategories(context: Pick<SectionContext, "session" | "capture" | "notifications">) {
+  const shared: Category[] = ["general", "storage"];
+  if (context.session.access.role === "admin") {
+    if (context.notifications) shared.push("notifications");
+    if (context.capture) shared.push("capture");
+  }
+  return shared;
+}
+
 export function capture(context: SectionContext) {
   return html`<settings-capture ?hidden=${!context.visible} .settings=${context}></settings-capture>`;
 }

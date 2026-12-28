@@ -1,10 +1,11 @@
 import { ResourceController } from "@prism3d/shared/runtime";
-import { html, nothing } from "lit";
+import { html, nothing, type PropertyValues } from "lit";
+import { contributes } from "../../elements/page/placement";
 import { clearKeys } from "../destination-controls";
 import { type Saved, type Status, settingsResource, statusResource } from "../home-assistant/connection-api";
 import { RequestFailure } from "../home-assistant/requests";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
-import { type Edit, type Overview, overview, save } from "./api";
+import { type Edit, type Outcome, type Overview, overview, save } from "./api";
 import { addition } from "./draft";
 import { feedback, type Notice, showError } from "./feedback";
 import { type Screen, screen } from "./view";
@@ -61,7 +62,7 @@ export class SettingsNotifications extends LocalSettingsSection {
     this.focusKey = undefined;
   }
 
-  protected override willUpdate(changes: ReadonlyMap<PropertyKey, unknown>) {
+  protected override willUpdate(changes: PropertyValues<this>) {
     const current = this.lease();
     if (current?.session !== this.binding?.session) {
       this.reset();
@@ -70,13 +71,8 @@ export class SettingsNotifications extends LocalSettingsSection {
       this.reader.use(current.runtime, overview(current.session));
       if (this.settings.ingressPath) this.managed.use(current.runtime, statusResource);
       else if (this.settings.climate) this.manual.use(current.runtime, settingsResource);
-    } else if (this.returned(changes)) this.refresh();
+    } else if (this.settings?.visible && changes.get("settings")?.visible === false) this.refresh();
     this.review();
-  }
-
-  private returned(changes: ReadonlyMap<PropertyKey, unknown>) {
-    const before = changes.get("settings");
-    return this.settings?.visible && before && typeof before === "object" && "visible" in before && !before.visible;
   }
 
   private review() {
@@ -174,12 +170,16 @@ export class SettingsNotifications extends LocalSettingsSection {
     const result = await save(binding.runtime, edit, pending.signal);
     if (pending.signal.aborted || binding !== this.binding) return;
     this.pending = undefined;
+    this.finish(result);
+    this.requestUpdate();
+  }
+
+  private finish(result: Outcome) {
     if (result === "denied") this.deny();
     else if (result === "invalid" || result === "key") {
       this.notice = result;
       this.focusKey = "feedback";
     } else this.home(result);
-    this.requestUpdate();
   }
 
   protected override updated() {
@@ -219,8 +219,6 @@ export class SettingsNotifications extends LocalSettingsSection {
         ? html`<button type="button" data-action="primary" @click=${this.reload}>Try again</button>`
         : nothing;
     if ((value.status !== "ready" && value.status !== "failed") || !value.data) return retry;
-    const apps = this.binding?.runtime.installed;
-    const printers = apps?.find(({ id }) => id === "printers");
     return html`${retry}<div class="settings-page-columns">${screen(
       {
         data: value.data,
@@ -229,11 +227,7 @@ export class SettingsNotifications extends LocalSettingsSection {
         ingress: settings.ingressPath,
         climate: settings.climate,
         unavailable: this.unavailable,
-        printers:
-          !!printers?.help?.settingsHelp?.["printer-alerts"] &&
-          settings.installed.some(
-            ({ id, settingsSections }) => id === "printers" && settingsSections.includes("printers-settings"),
-          ),
+        printers: this.hasPrinterAlerts(),
         automations: settings.installed.some(({ id }) => id === "automations"),
         open: this.open,
         back: this.back,
@@ -243,6 +237,12 @@ export class SettingsNotifications extends LocalSettingsSection {
       },
       this.page,
     )}</div>`;
+  }
+
+  private hasPrinterAlerts() {
+    if (!this.settings || !contributes(this.settings, "printers", "printers-settings")) return false;
+    const app = this.binding?.runtime.installed.find(({ id }) => id === "printers");
+    return !!app?.help?.settingsHelp?.["printer-alerts"];
   }
 }
 

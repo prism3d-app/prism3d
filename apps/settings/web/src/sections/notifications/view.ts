@@ -159,7 +159,8 @@ function setup(view: View, page: Setup) {
         ? card(
             "What gets saved",
             html`<p class="quiet">The workshop protects the server, topic and optional token.
-      Saved credentials are never displayed. Leave Server blank to use ${DEFAULT_SERVER}.</p>`,
+      Saved credentials are never displayed. Leave Server blank to use ${DEFAULT_SERVER}.
+      Changing the server or topic clears the token. Re-enter it if needed.</p>`,
             false,
           )
         : connection(view)

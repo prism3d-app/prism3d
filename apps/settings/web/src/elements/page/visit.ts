@@ -16,7 +16,7 @@ import {
   revealBookmark,
 } from "./address";
 import { observeColumns } from "./columns";
-import { capture, categoryUnavailable, general, notifications, settingsHeader } from "./general";
+import { capture, categoryUnavailable, general, notifications, settingsHeader, sharedCategories } from "./general";
 import { VisitHelp } from "./help";
 import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
 import "../../sections/storage/section";
@@ -75,12 +75,9 @@ export class SettingsVisit extends LitElement {
 
   protected override render() {
     const enabled = new Set<Category>([
-      "general",
-      "storage",
+      ...sharedCategories(this.context),
       ...ownerCategories.filter((item) => this.offered(item)).map(({ id }) => id),
     ]);
-    if (this.context.capture && this.context.session.access.role === "admin") enabled.add("capture");
-    if (this.context.notifications && this.context.session.access.role === "admin") enabled.add("notifications");
     const active = enabled.has(this.address.category) ? this.address.category : "general";
     const overlay = active === "printers" && this.overlaysAllowed && this.address.overlays;
     this.openedSettings ||= !overlay;

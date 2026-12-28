@@ -32,6 +32,10 @@ function identifier(value: unknown): value is string {
   return text(value) && value.trim().length > 0;
 }
 
+function providerName(value: unknown): value is Destination["provider"] {
+  return value === "ntfy" || value === "home_assistant";
+}
+
 function summary(value: unknown): Destination {
   if (!record(value)) throw new SettingsReadError(502);
   const { id, revision, name, provider, enabled, needs_relink } = value;
@@ -39,7 +43,7 @@ function summary(value: unknown): Destination {
     !identifier(id) ||
     !identifier(revision) ||
     !identifier(name) ||
-    (provider !== "ntfy" && provider !== "home_assistant") ||
+    !providerName(provider) ||
     typeof enabled !== "boolean" ||
     typeof needs_relink !== "boolean"
   )
@@ -49,6 +53,17 @@ function summary(value: unknown): Destination {
 
 function denied(response: Response) {
   return [401, 403].includes(response.status) || response.headers.get("X-Filament-Access") === "denied";
+}
+
+function decode(data: unknown): Overview {
+  if (!record(data)) throw new SettingsReadError(502);
+  const { source_revision, destinations } = data;
+  if (!(source_revision === null || identifier(source_revision)) || !Array.isArray(destinations)) {
+    throw new SettingsReadError(502);
+  }
+  const rows = destinations.map(summary);
+  if (new Set(rows.map(({ id }) => id)).size !== rows.length) throw new SettingsReadError(502);
+  return { source_revision, destinations: rows };
 }
 
 export function overview(expected: Session): Resource<Overview> {
@@ -65,15 +80,8 @@ export function overview(expected: Session): Resource<Overview> {
         headers: { "X-Filament-If-Profile": session.access.profile },
       });
       if (denied(response)) throw new SettingsReadError(403);
-      const data = response.ok ? await json(response) : null;
-      if (!record(data)) throw new SettingsReadError(response.status);
-      const { source_revision, destinations } = data;
-      if (!(source_revision === null || identifier(source_revision)) || !Array.isArray(destinations)) {
-        throw new SettingsReadError(502);
-      }
-      const rows = destinations.map(summary);
-      if (new Set(rows.map(({ id }) => id)).size !== rows.length) throw new SettingsReadError(502);
-      return { source_revision, destinations: rows };
+      if (!response.ok) throw new SettingsReadError(response.status);
+      return decode(await json(response));
     },
   };
 }
