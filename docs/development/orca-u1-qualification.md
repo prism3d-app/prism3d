@@ -1,8 +1,8 @@
 # Snapmaker U1 offline Orca qualification
 
-The stock U1 tuple is **not qualified** for [#1161]. The current catalog
-refuses its G-code templates and requires a one-element nozzle array;
-the upstream machine has four 0.4 mm tools. The
+The stock U1 tuple is **not qualified for production** in [#1161].
+The current catalog refuses its G-code templates and requires a one-element
+nozzle array; the upstream machine has four 0.4 mm tools. The
 [merged adapter proof](orca-server-slicer.md) and native Linux packaging
 proof of `f4576213b10d512f705cb8c31ad7e9f7a23e0da7` are not printer profile
 proofs. The separate source and notice audit at
@@ -91,23 +91,97 @@ The data-only test passed on native Linux arm64 (Apple Silicon/OrbStack,
 Linux `7.3.7-orbstack`, cgroup v2, Debian 13, Rust 1.101.0). The other
 15 Orca adapter unit tests passed in the same offline container. With just
 the template check removed in a disposable Rust test build, the U1 test
-failed at the machine template assertion as intended. No stock toolpath
-was generated on arm64 or amd64.
+failed at the machine template assertion as intended.
 
-## Positive proof after review
+## Pinned native reference
 
-Review **one** release-selected, immutable tuple before writing a positive
-trial. Pin the binary, complete source chains, exact flattened native
-bytes and template fields by digest. Require independent review of any
-revision. Compare the flattened settings against the pinned Orca resolver
-in a separate offline reference trial with just the reviewed source scope:
-check default bed, effective process and filament settings, and all four
-same-diameter tools. Verify that it binds the selected filament to the
-selected tool without substituting the inherited desktop material. Do not
-promote a JSON overlay to a production resolver. If canonical resolution
-needs more data, identify and pin that read-only closure or report the missing
-dependency; do not load a desktop profile tree or give the child more
-filesystem rights.
+The [Rust native reference][native-test] uses the official direct ELF,
+`Sandbox::probe` and `Sandbox::run`, not a registration in the adapter.
+Put the twelve unmodified presets and unmodified U1 model metadata in the
+ELF's existing read-only `resources/profiles` subtree. The two *test*
+indexes are projections of the same commit's vendor indexes. Pin their
+bytes as well; the test rejects any additional files, including `.opc`
+caches. No default material, prototype machine or external asset
+is added to the closure.
+
+| Upstream index | Full upstream SHA-256 |
+| --- | --- |
+| `Snapmaker.json` | `e9d6d36d1e1094387c553e5fb9825fb125d508579304181537795fef1171aa92` |
+| `OrcaFilamentLibrary.json` | `25a037cfaf27f5796a55cd2117c7e9cf87faef9727c67d11349708b41e46ecdf` |
+
+For each index, keep its top-level metadata unchanged. For every `*_list`,
+keep just the entries whose `<vendor>/<sub_path>` is in the [source
+manifest][checksums], plus `Snapmaker/machine/Snapmaker U1.json` in the
+machine model list. Preserve list order and serialize with `jq -S` (sorted
+object keys, standard indentation and final newline). The three additional
+digests in the test cover these projections and the model JSON.
+
+Build with `cargo test --locked -p slicer-service --test orca_u1 --no-run`.
+Put the test binary at an executable path in the offline container, the
+launcher at its compile-time executable path and the direct binary and
+library closure at `/opt/orca-proof`. Use the [same native sandbox
+envelope](orca-server-slicer.md#proof-before-enablement): non-root UID
+10001, default container seccomp, no new privileges, no network or host
+mounts, a read-only root filesystem, private cgroup v2, two CPUs, 4 GiB
+memory and the separate 256 MiB private `/run/slicer` tmpfs. Use a
+separate private `/tmp` for the input. Run the test with
+`--ignored --exact upstream_u1_slices_in_the_mandatory_sandbox --nocapture`.
+The trial uses the original [`box_stl(3)` fixture][fixture] and a malformed
+STL control. No Desktop 3MF, Projects, queue or printer is involved.
+
+Two native distinctions matter:
+
+- The source resolver preserves `default_bed_type=Textured PEI Plate`, but
+  without a plate selection this bare CLI invocation exports
+  `curr_bed_type=Cool Plate`. The [CLI bed-default path][bed-default] is
+  separate from source inheritance. For the reference slice only, select
+  `Textured PEI Plate` as a fixed CLI constant, checked against the
+  resolved vendor default. This avoids using Generic PLA's 35 °C Cool Plate
+  setting instead of its 55 °C textured-plate setting. It isn't a browser
+  override or a change to a profile byte. Do not advertise stock U1 with
+  the implicit CLI fallback.
+- The settings export has one Generic PLA filament, four 0.4 mm nozzles,
+  two 220 °C temperature entries for that filament's variants, relative E,
+  and `enable_prime_tower=1`. During the single-filament slice,
+  [Orca's native normalization][tower-normalize] turns the *effective*
+  tower off, and the G-code reports `0`. The reference never
+  passes a tower override. A profile input with `0` would fail the settings
+  assertion, even if it produced a similar toolpath for this box.
+
+The native arm64 reference passed on Apple Silicon/OrbStack, Linux
+`7.3.7-orbstack`, cgroup v2, Debian 13 and Rust 1.101.0. After the malformed
+STL stopped, the valid box produced a bounded Orca 2.5.5 toolpath: U1
+start/end expanded, only tool 0 was selected, relative E was in effect,
+and each of 15 layers reset E. The first layer was 0.25 mm and later
+layers were 0.20 mm. The output had positive outer-wall extrusion at the
+original box location, 55 °C bed heat, a bounded 4 × 4 mesh, and no tower
+paths. Each attempt left scratch empty when its result handle was dropped.
+Adding one newline to the pinned machine JSON made the test fail at the
+digest check before the sandbox was probed.
+The resolved-settings SHA-256 was
+`58c34c7bc67d32819dd3e2f138b445f6a337145efd3caae0ea646afb29bb93bf`;
+the toolpath SHA-256 for that run was
+`32531ac10905b91ab947cc79c8804e556e187dbcd66f5fda45a629c27f985fe0`.
+Compare parsed settings and moves, not the whole toolpath digest across
+runs. No native amd64 U1 reference, prepared 3MF, or multi-tool transition
+was run.
+
+### Template bindings in this fixture
+
+The proof trusts only the exact machine and inherited filament template
+bytes in the pinned sources. The CLI export must preserve all six stock
+machine template fields. The values below are bounded by the immutable
+tuple, the single fixed mesh and slicer state, not by request strings:
+
+| Fields | Bindings |
+| --- | --- |
+| `machine_start_gcode` | `initial_extruder` selects tool 0; `nozzle_temperature`, `nozzle_temperature_initial_layer`, `bed_temperature_initial_layer_single`, and `min_vitrification_temperature` come from Generic PLA and the selected bed. `curr_bed_type` selects one of two literal mesh branches. `adaptive_bed_mesh_min`, `adaptive_bed_mesh_max`, `bed_mesh_probe_count`, and `bed_mesh_algo` come from the fixture hull clamped to the machine's 3–267 mm mesh range. `total_layer_count` is computed by Orca. |
+| `before_layer_change_gcode`, `layer_change_gcode` | `layer_z`, `layer_num` and `total_layer_count` come from the fixed box's layer plan. They are emitted as numbers, not commands. |
+| `machine_end_gcode` | `layer_num`, `max_layer_z`, `print_sequence`, `max_print_height` and `z_offset` come from the plan and machine. The `move_z` park calculation is guarded by by-object mode, which this by-layer process does not take. `size(filament_type)` guards additional indices; for this fixture only `nozzle_volume_type[filament_map[0]-1]` applies and emits the literal `standard`. |
+| `change_filament_gcode` | `previous_extruder`, `next_extruder`, `initial_tool` and `initial_extruder` refer to slicer tool state. `layer_num`, `max_layer_z`, `max_print_height`, `position[2]`, `z_offset`, `print_sequence` and `travel_speed` come from the bounded plan and writer state. `first_layer_temperature`, `temperature` and `filament_type` are pinned filament arrays. The template can update internal Z and emit a tool-change sequence; this single-tool proof does not qualify transitions to other tools. |
+| Pause and inherited filament start/end | Pause is a literal, and the filament start/end fields are comments with no placeholders. |
+
+### Product boundary after the reference
 
 The threat is not just a host shell. An injected template could evaluate
 config or environment data and leak it in the output, or emit unsafe
@@ -122,31 +196,16 @@ proof of trust. Never invoke host-side post-processing. Audit the
 generated commands, macros and parameters as data; this is not proof of
 firmware behavior or authority to transfer or start the output.
 
-1. Extend the Rust Slicer offline proof only. Reuse the existing
-   [`box_stl(3)` fixture][fixture] at its original placement and, once STL
-   passes, the original translated [prepared 3MF geometry][prepared] from
-   the adapter proof, without starting Projects or a job queue. Use fixed
-   adapter arguments with no arrange, orient, overrides or external profile
-   lookup. The direct pinned ELF must run through
-   `Sandbox::probe` and the `Sandbox::run_prepared` path with the ordinary
-   seccomp/Landlock policy. Use the existing non-root offline Linux
-   envelope: no host mounts, credentials, network or helpers; two CPUs,
-   private cgroup v2, 4 GiB memory, 256 MiB private `/run/slicer` tmpfs.
-2. Parse the bounded settings/output and check exact tuple and version,
-   selected tool and material, preserved position and positive deposition,
-   first and nominal layers, relative extrusion and per-layer reset, plus
-   the expected emitted start/end commands and conditional tower behavior.
-   Check that no template failed or left unresolved placeholders. Record
-   the per-run digest; compare parsed semantics, not volatile G-code header
-   bytes across runs. A single-material fixture is not evidence of multi-tool
-   transitions; any tool-change/multi-material proof stays separate.
-3. Prove refusal of changed preset bytes, unknown tuples/overrides, and
-   untrusted 3MF settings or embedded hooks. Try malformed geometry and
-   then the valid fixture; assert typed failures, no partial results and
-   scratch cleanup. Repeat the positive and negative trials on native
-   Linux amd64 and native Linux arm64 (Apple Silicon is acceptable);
-   record kernel, runtime and artifact digests. Do not use emulation or a Pi
-   as qualification evidence.
+Before production review, pin the exact flattened machine, process and
+filament bytes and compare them with the reference. Qualify an explicit
+stock bed binding and the four-tool shape for this tuple only. Reuse the
+original translated [prepared 3MF geometry][prepared] to prove placement
+and refusal of embedded settings or hooks through the adapter's existing
+verified input path. Keep all current restrictions on unknown tuples,
+arbitrary overrides and caller-supplied config. Repeat the positive and
+negative trials on native Linux amd64 and native Linux arm64 (Apple
+Silicon is acceptable), recording the runtime, kernel and artifact
+digests. Do not use emulation or a Pi as qualification evidence.
 
 If the vendor-template and exact U1 tool shape review isn't approved, keep
 the U1 unsupported. A different real printer can be a separately reviewed
@@ -158,6 +217,7 @@ authorized by this checkpoint.
 [source]: https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles
 [checksums]: ../../apps/slicer/service/src/orca/preset/tests/u1.sha256
 [test]: ../../apps/slicer/service/src/orca/preset/tests/u1.rs
+[native-test]: ../../apps/slicer/service/tests/orca_u1.rs
 [fixture]: ../../crates/test-support/src/slicer.rs
 [prepared]: ../../apps/projects/service/src/slicing/tests/orca.rs
 [resolve]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PresetBundle.cpp#L762-L890
@@ -167,5 +227,7 @@ authorized by this checkpoint.
 [relative]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PrintConfig.cpp#L8657-L8666
 [tower-check]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/Print.cpp#L2578-L2585
 [tower-conditions]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/Print.cpp#L5273-L5292
+[tower-normalize]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PrintConfig.cpp#L10514-L10543
+[bed-default]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/OrcaSlicer.cpp#L3374-L3393
 [reset]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/Print.cpp#L2786-L2839
 [environment]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PlaceholderParser.cpp#L197-L207
