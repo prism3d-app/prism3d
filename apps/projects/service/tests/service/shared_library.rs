@@ -232,7 +232,19 @@ async fn upgrading_a_shared_library_adds_organization_without_rewriting_prior_mi
     let db = database_at_version(7).await;
     let location = location(&db.pool).await;
     let project = project(&db.pool, location).await;
-    let saved = revision(&db.pool, project, Uuid::new_v4()).await;
+    let profile = Uuid::new_v4();
+    let saved = revision(&db.pool, project, profile).await;
+    owner_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into project_imports (profile_id, import_id, revision_id) values ($1, $2, $3)"
+        )
+        .bind(profile)
+        .bind(Uuid::new_v4())
+        .bind(saved),
+        execute
+    )
+    .unwrap();
     let (job, plate) = (Uuid::new_v4(), Uuid::new_v4());
     owner_sql!(
         &db.pool,
