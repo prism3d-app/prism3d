@@ -63,7 +63,7 @@ Run `cargo test -p prism3d --test jobs recording::` with disposable PostgreSQL a
 
 ### Printer job alerts
 
-The Workshop registers Machines with [Host text delivery](module-contracts.md#host-notification-delivery-v1).
+The Workshop registers Machines with [Host delivery and the Machines-only attachment operation](module-contracts.md#host-notification-attachments-v1).
 Admins can `GET /api/printers/job-alerts` and `PUT` the replacement workshop policy
 with the returned `revision`. The default is no destinations and all three
 templates `null` (off). For example, using the policy revision and an enabled
@@ -78,7 +78,15 @@ destination from `GET /api/settings/notifications`:
   }],
   "started": "Started on {printer}",
   "failed": "Print failed on {printer}",
-  "finished": null
+  "finished": null,
+  "progress": {
+    "milestones": [25, 50, 75],
+    "near_end": 95,
+    "milestones_enabled": false,
+    "near_end_enabled": false,
+    "bambu_error_enabled": false
+  },
+  "photos": []
 }
 ```
 
@@ -87,17 +95,27 @@ policy or destination list, not retry the edit. Templates are nonblank
 single-line text up to 512 UTF-8 bytes, without control characters. The
 only substitution is one optional `{printer}` for the printer label saved at
 job opening (up to 128 characters). No filenames, printer errors, images,
-credentials or service names are interpolated.
+credentials or service names are interpolated. The response also includes the
+read-only `photo_destinations` list of eligible exact revisions. `photos` must be
+a subset of both the chosen destinations and that list. They are separate from
+the event opt-ins.
 
-The job journal queues each selected start, failure and successful finish in
-the observation transaction, regardless of the history threshold. No backfill,
+The job journal queues each selected start, failure, normalized Bambu fault and
+successful finish in the observation transaction, regardless of the history threshold.
+Progress uses the per-job durable high-water mark and only the highest newly crossed
+enabled threshold. Establish a baseline on the first verified printing sample; no
+ETA, warm-up sample or regression can advance it. No backfill,
 pause, cancellation or inferred end. Saving a replacement withdraws unclaimed
 alerts, never retargets them. A worker uses the event UUID as the action ID
 and checks Host receipts before claiming each destination. The claim commits
 before delivery; neither owner holds a writer across provider I/O. A crash
 between claim and dispatch can lose an alert: after a claim, even a missing
 receipt is uncertain, not permission to resend. Host retains receipts after
-Machines retires pending rows. Do not replay a restored outbox against a
+Machines retires pending rows. Camera I/O runs separately from the text lane.
+The outbox contains exact job and still-revision keys, never JPEG bytes; delivery
+also needs an uninterrupted in-process witness for the native run and a current
+assignment. Restart or late/missing evidence means text. Successful finish uses
+the existing run-bound finish candidate without recapturing. Do not replay a restored outbox against a
 rolled-back Host ledger; v1 has no external restore reconciliation.
 
 Run `cargo test --locked -p printer-service -p prism3d --lib --test home_assistant -- job_alerts`

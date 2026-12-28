@@ -44,6 +44,72 @@ viewport-view .viewport-view-tools {
   pointer-events: auto;
 }
 
+viewport-view .viewport-view-chooser-area[data-tool-panel] {
+  display: grid;
+  grid-template-columns: max-content max-content minmax(0, 1fr);
+  align-content: start;
+}
+
+viewport-view .viewport-view-tool-panel {
+  grid-column: 1 / -1;
+  width: min(17rem, 100%);
+  pointer-events: auto;
+}
+
+viewport-view .viewport-view-measure {
+  display: grid;
+  gap: var(--space-8);
+  padding: var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+  color: var(--ink);
+}
+
+viewport-view .viewport-view-measure-title {
+  font: var(--type-reading-small);
+}
+
+viewport-view .viewport-view-measure-part,
+viewport-view .viewport-view-measure-value,
+viewport-view .viewport-view-measure-copy {
+  font: var(--type-body);
+}
+
+viewport-view .viewport-view-measure-note,
+viewport-view .viewport-view-measure-label {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+viewport-view .viewport-view-measure-values,
+viewport-view .viewport-view-measure-value,
+viewport-view .viewport-view-measure-title,
+viewport-view .viewport-view-measure-part,
+viewport-view .viewport-view-measure-note {
+  margin: 0;
+}
+
+viewport-view .viewport-view-measure-row {
+  display: grid;
+  grid-template-columns: minmax(0, auto) 1fr auto;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+viewport-view .viewport-view-measure-copy {
+  padding: var(--space-8) 0;
+  border: 0;
+  background: transparent;
+  color: var(--status-printing);
+  cursor: pointer;
+}
+
+viewport-view .viewport-view-measure-copy:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 viewport-view .viewport-view-views-button {
   background: var(--surface);
 }

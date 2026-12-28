@@ -54,6 +54,16 @@ pub(super) async fn enabled(pool: &Pool) -> sqlx::Result<Vec<(Uuid, Uuid)>> {
     query_pool!(pool, select, query_as_with, fetch_all)
 }
 
+pub(super) async fn enabled_ntfy(pool: &Pool) -> sqlx::Result<Vec<(Uuid, Uuid, Vec<u8>)>> {
+    let select = Query::select()
+        .columns(["id", "revision", "sealed_ntfy"])
+        .from(DESTINATIONS)
+        .and_where(Expr::col("enabled"))
+        .and_where(Expr::col("sealed_ntfy").is_not_null())
+        .take();
+    query_pool!(pool, select, query_as_with, fetch_all)
+}
+
 pub(super) async fn add(
     tx: &mut Transaction<'_>,
     id: Uuid,

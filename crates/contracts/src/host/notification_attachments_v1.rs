@@ -33,6 +33,10 @@ impl<'a> Photo<'a> {
 /// Only expose this extension to Machines. It shares the text port's grant,
 /// action identity, destination revisions and receipt lookup.
 pub trait Attachments: Notifications {
+    /// Exact enabled hosted-ntfy destinations eligible for new photo consent.
+    /// This is a configuration read, not a provider probe or delivery grant.
+    fn photo_destinations<'a>(&'a self, grant: &'a Grant) -> Operation<'a, Vec<Destination>>;
+
     /// Attempt a notification with an optional photo. Before opting in, Machines
     /// must disclose that anyone with the ntfy file link can fetch the photo
     /// until ntfy expires it, regardless of topic access.

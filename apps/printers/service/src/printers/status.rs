@@ -28,6 +28,8 @@ pub struct PrinterStatus {
     /// PrusaLink's job id, or Bambu's subtask id. It tells a reprint of the same file apart.
     pub job_id: Option<String>,
     pub job_progress: Option<f64>,
+    /// The protocol supplied evidence of printing, not just a display state or file progress.
+    pub verified_printing: bool,
     /// Positive extrusion reported for this job, never inferred from time,
     /// heater state, file progress or planned material.
     pub filament_flowed: bool,
@@ -51,6 +53,7 @@ impl PrinterStatus {
             job_name: None,
             job_id: None,
             job_progress: None,
+            verified_printing: false,
             filament_flowed: false,
             print_duration: None,
             remaining_seconds: None,

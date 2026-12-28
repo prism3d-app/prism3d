@@ -4,6 +4,10 @@ use sqlx::migrate::{MigrateError, Migrator};
 
 use super::Pool;
 
+#[cfg(test)]
+#[path = "migrations/job_alerts_tests.rs"]
+mod job_alerts_tests;
+
 pub(super) static POSTGRES: Migrator = sqlx::migrate!("./migrations/postgres");
 pub(super) static SQLITE: Migrator = sqlx::migrate!("./migrations/sqlite");
 

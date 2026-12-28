@@ -1,5 +1,6 @@
 import type { Mutation, RequestContext, Resource } from "@prism3d/shared/runtime";
 import { record, text } from "../fleet-data/wire";
+import { type JobProgress, progress, progressChanged } from "./job-progress";
 import { SettingUnavailable } from "./preferences";
 import { host, printers } from "./view";
 
@@ -28,6 +29,9 @@ export interface Recipient extends Selection {
 export interface JobAlerts extends Readonly<Record<PrintEvent, string | null>> {
   readonly revision: string;
   readonly destinations: readonly Selection[];
+  readonly photos: readonly Selection[];
+  readonly photo_destinations: readonly Selection[];
+  readonly progress: JobProgress;
 }
 
 export function validTemplate(value: string, additional?: string) {
@@ -60,7 +64,12 @@ function recipient(value: unknown): Recipient {
 
 function destinations<T extends Selection>(data: unknown, decode: (value: unknown) => T) {
   if (!record(data) || !Array.isArray(data["destinations"])) throw new Error("Missing destinations");
-  const list = data["destinations"].map(decode);
+  return destinationList(data["destinations"], decode);
+}
+
+function destinationList<T extends Selection>(data: unknown, decode: (value: unknown) => T) {
+  if (!Array.isArray(data)) throw new Error("Missing destinations");
+  const list = data.map(decode);
   if (new Set(list.map(({ id }) => id)).size !== list.length) throw new Error("Duplicate destination");
   return list;
 }
@@ -80,6 +89,9 @@ async function policy(response: Response): Promise<JobAlerts> {
     started: template(data["started"]),
     failed: template(data["failed"]),
     finished: template(data["finished"]),
+    photos: destinationList(data["photos"], selection),
+    photo_destinations: destinationList(data["photo_destinations"], selection),
+    progress: progress(data["progress"]),
   };
 }
 
@@ -122,6 +134,14 @@ export function exact(row: Selection, other: Selection) {
   return row.id === other.id && row.revision === other.revision;
 }
 
+export function selectDestinations(draft: JobAlerts, destinations: readonly Selection[]): JobAlerts {
+  return {
+    ...draft,
+    destinations,
+    photos: draft.photos.filter((photo) => destinations.some((target) => exact(target, photo))),
+  };
+}
+
 export function unavailable(draft: Pick<JobAlerts, "destinations">, list: readonly Recipient[]) {
   return draft.destinations.filter((item) => !list.some((row) => exact(row, item) && selectable(row)));
 }
@@ -129,9 +149,14 @@ export function unavailable(draft: Pick<JobAlerts, "destinations">, list: readon
 export function changed(before: JobAlerts, after: JobAlerts) {
   return (
     events.some((event) => before[event] !== after[event]) ||
-    before.destinations.length !== after.destinations.length ||
-    before.destinations.some((row) => !after.destinations.some((item) => exact(row, item)))
+    selectionChanged(before.destinations, after.destinations) ||
+    selectionChanged(before.photos, after.photos) ||
+    progressChanged(before.progress, after.progress)
   );
+}
+
+function selectionChanged(before: readonly Selection[], after: readonly Selection[]) {
+  return before.length !== after.length || before.some((row) => !after.some((item) => exact(row, item)));
 }
 
 type SaveResult = { status: "saved"; data: JobAlerts } | { status: "conflict" | "invalid" | "unconfirmed" };
@@ -140,10 +165,11 @@ export const saveJobAlerts: Mutation<JobAlerts, SaveResult> = {
   owner: printers,
   record: () => jobAlerts.key,
   async write(input, context) {
+    const { photo_destinations: _eligible, ...policyEdit } = input;
     const response = await context.request(POLICY, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
+      body: JSON.stringify(policyEdit),
     });
     if (response.status === 401 || response.status === 403) throw new SettingUnavailable(response.status);
     if (response.status === 409) return { status: "conflict" };

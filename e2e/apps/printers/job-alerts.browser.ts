@@ -4,23 +4,37 @@ import { scope, workshopApi } from "./workshop-fixture";
 const recipient = { id: "44444444-4444-4444-8444-444444444444", revision: "22222222-2222-4222-8222-222222222222" };
 const name = "Bench alerts";
 const destination = { ...recipient, name, provider: "home_assistant", enabled: true, needs_relink: false };
-const initial = { revision: scope, started: null, failed: null, finished: null, destinations: [] };
+const initial = {
+  revision: scope,
+  started: null,
+  failed: null,
+  finished: null,
+  destinations: [],
+  photos: [],
+  progress: {
+    milestones: [25, 50, 75],
+    near_end: 95,
+    milestones_enabled: false,
+    near_end_enabled: false,
+    bambu_error_enabled: false,
+  },
+};
 const path = "/?element=printers-settings";
 const summaries = "**/api/settings/notifications";
 const policy = "**/api/printers/job-alerts";
 
-async function open(page: Page) {
+async function open(page: Page, hosted = false) {
   await workshopApi(page, () => []);
-  await page.route(summaries, (route) =>
-    route.fulfill({ json: { source_revision: scope, destinations: [destination] } }),
-  );
+  const photo_destinations = hosted ? [recipient] : [];
+  const row = hosted ? { ...destination, provider: "ntfy" } : destination;
+  await page.route(summaries, (route) => route.fulfill({ json: { source_revision: scope, destinations: [row] } }));
   const writes: unknown[] = [];
-  let saved: unknown = initial;
+  let saved: unknown = { ...initial, photo_destinations };
   await page.route(policy, (route) => {
     if (route.request().method() === "PUT") {
       const body = route.request().postDataJSON();
       writes.push(body);
-      saved = { ...body, revision: "33333333-3333-4333-8333-333333333333" };
+      saved = { ...body, photo_destinations, revision: "33333333-3333-4333-8333-333333333333" };
     }
     return route.fulfill({ json: saved });
   });
@@ -77,6 +91,61 @@ for (const width of [1356, 390]) {
     await expect(started).toBeChecked();
     await button("Print started").click();
     await expect(message).toHaveValue("S/{printer}");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+  });
+
+  test(`review and opt in to printer photos and milestones by keyboard at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const writes = await open(page, true);
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    await page.getByRole("checkbox", { name, exact: true }).press("Space");
+    const photos = page.getByRole("checkbox", { name: `Include photos for ${name}` });
+    await expect(photos).not.toBeChecked();
+    await expect(page.locator(`[data-photo-disclosure="${recipient.id}"]`)).toBeVisible();
+    await photos.press("Space");
+
+    await button("Print events").press("Enter");
+    for (const event of ["Progress milestones", "Approaching completion", "Bambu error"]) {
+      const box = page.getByRole("checkbox", { name: event });
+      await expect(box).not.toBeChecked();
+      await box.press("Space");
+    }
+    await button("Back").press("Enter");
+    await button("Progress and photos").press("Enter");
+    const milestones = page.getByRole("textbox", { name: "Progress milestones (%)" });
+    const nearEnd = page.getByRole("textbox", { name: "Near the end (%)" });
+    await expect(milestones).toHaveValue("25, 50, 75");
+    await expect(nearEnd).toHaveValue("95");
+    await milestones.fill("40, 25");
+    await expect(button("Review changes")).toBeDisabled();
+    await milestones.fill("40, 80");
+    await nearEnd.fill("93");
+    await button("Review changes").press("Enter");
+    await expect(page.getByRole("region", { name: "Review milestones" })).toBeVisible();
+    await button("Apply to draft").press("Enter");
+    await expect(button("Progress and photos")).toBeFocused();
+    expect(writes).toEqual([]);
+    await button("Save alerts").press("Enter");
+    await expect(page.getByRole("status")).toHaveAttribute("data-state", "saved");
+    expect(writes).toEqual([
+      {
+        ...initial,
+        destinations: [recipient],
+        photos: [recipient],
+        progress: {
+          milestones: [40, 80],
+          near_end: 93,
+          milestones_enabled: true,
+          near_end_enabled: true,
+          bambu_error_enabled: true,
+        },
+      },
+    ]);
+    await page.reload();
+    await expect(photos).toBeChecked();
+    await button("Progress and photos").press("Enter");
+    await expect(milestones).toHaveValue("40, 80");
+    await expect(nearEnd).toHaveValue("93");
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
   });
 }

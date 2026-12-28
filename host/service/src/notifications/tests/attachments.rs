@@ -68,6 +68,38 @@ fn assert_upload(call: &Request, text: &str) -> usize {
 }
 
 #[tokio::test]
+async fn photo_choices_reveal_only_exact_enabled_hosted_destinations_to_machines() {
+    let fixture = Fixture::start().await;
+    let hosted = fixture.target_at("https://ntfy.sh", None).await;
+    let _custom = fixture.target_at("https://notifier.invalid", None).await;
+    let (host, grant) = fixture.register(Caller::Machines);
+    assert_eq!(host.photo_destinations(&grant).await, Ok(vec![hosted]));
+    let (_, foreign) = fixture.register(Caller::Machines);
+    assert_eq!(
+        host.photo_destinations(&foreign).await,
+        Err(Error::Forbidden)
+    );
+    let (storage, storage_grant) = fixture.register(Caller::Storage);
+    assert_eq!(
+        storage.photo_destinations(&storage_grant).await,
+        Err(Error::Forbidden)
+    );
+    let mut tx = fixture.db.pool.begin_fence().await.unwrap();
+    assert!(
+        store::change(
+            &mut tx,
+            hosted.id.into(),
+            hosted.revision.into(),
+            Some(false)
+        )
+        .await
+        .unwrap()
+    );
+    tx.commit().await.unwrap();
+    assert_eq!(host.photo_destinations(&grant).await, Ok(Vec::new()));
+}
+
+#[tokio::test]
 async fn native_upload_delivers_unicode_text_once_and_reconciles_as_v1_text() {
     let mut fixture = Fixture::start().await;
     let destination = fixture.target(Some("fixture-token")).await;

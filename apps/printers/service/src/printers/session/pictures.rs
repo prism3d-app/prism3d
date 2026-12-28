@@ -12,10 +12,14 @@ use crate::printers::status::PrinterStatus;
 impl Session {
     /// Settles the finish photos for this poll, and in a print's last stretch, starts a photo on
     /// a task of its own. Gives back a finished job's photo, kept once the poll is saved.
-    pub(super) fn settle_photos(&mut self, update: &PrinterStatus) -> Option<(String, Candidate)> {
+    pub(super) fn settle_photos(
+        &mut self,
+        update: &PrinterStatus,
+        alert_job: Option<uuid::Uuid>,
+    ) -> Option<(String, Candidate)> {
         let camera = self.cameras.as_ref().map(|cameras| (&self.pool, cameras));
         self.finish
-            .after_poll(&self.finish_photos, self.id, update, camera)
+            .after_poll(&self.finish_photos, self.id, update, camera, alert_job)
     }
 
     /// Fetches the plate image for the saved job. A control sent meanwhile wins:
