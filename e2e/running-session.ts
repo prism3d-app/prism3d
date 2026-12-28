@@ -1,6 +1,7 @@
 import { expect, type Page, type Worker } from "@playwright/test";
 import type { DesignSession } from "./fixtures/stand-in/web/src/elements/design/session";
 import { expandWorkspace, workspaceLink } from "./shell-navigation";
+import { standInCad } from "./stand-in-app";
 
 const permissions = "**/api/session/permissions";
 
@@ -72,13 +73,13 @@ export function standIn(page: Page, label: "Stand-in" | "CAD" = "Stand-in") {
 export const heldDesign = { name: "Spool holder", address: "/stand-in", state: "working" };
 
 /** Leave a working design, go through every installed section and find it still running. */
-export async function keepsRunning(page: Page) {
-  const app = standIn(page);
+export async function keepsRunning(page: Page, label: "Stand-in" | "CAD" = "Stand-in") {
+  const app = standIn(page, label);
   const before = await app.start();
   const sections = await app.sections();
   for (const section of sections) await app.visit(section);
-  expect(await app.held()).toEqual([heldDesign]);
-  await app.link.click();
+  expect(await app.held()).toEqual([label === "CAD" ? { ...heldDesign, address: standInCad } : heldDesign]);
+  await app.sidebar.getByRole("link", { name: `Return to ${heldDesign.name} · Agent working`, exact: true }).click();
   await app.expectSame(before);
   return { app, before, sections };
 }
