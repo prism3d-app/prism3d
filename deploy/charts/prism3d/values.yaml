@@ -33,6 +33,7 @@ managedClips:
 projects:
   enabled: true
   slicer: true
+  slicerOrca: true
   image: ""
   # A ceiling, not a request. Includes the memory-backed sandbox.
   memoryLimit: 6Gi

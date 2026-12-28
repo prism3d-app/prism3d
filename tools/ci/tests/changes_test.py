@@ -238,6 +238,17 @@ class Changes(unittest.TestCase):
         self.assertEqual(tests.rust_lanes, {"shared"})
         self.assertEqual(tests.sandboxes, [])
 
+    def test_projects_slicer_wiring_and_its_tests_select_the_native_orca_proof(self) -> None:
+        for path, integrations in (
+            ("slicing.rs", {"prism3d"}),
+            ("slicing/engines.rs", {"prism3d"}),
+            ("slicing/tests/orca/stock.rs", set()),
+        ):
+            with self.subTest(path=path):
+                result = self.plan(f"apps/projects/service/src/{path}")
+                self.assertEqual(result.rust_lanes, {"projects", "shared"} | integrations)
+                self.assertEqual(result.coverage, ["projects-service", "shared-service"])
+
     def test_published_manifest_follows_actual_uses_and_does_not_select_rust(self) -> None:
         result = self.plan("apps/filament/web/manifest.json")
         self.assertEqual(result.web, {"filament", "printers", "settings"})

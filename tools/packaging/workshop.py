@@ -50,6 +50,7 @@ PROJECTS_DATABASE_URL = "postgres://projects-db.example.org/projects"
 PROJECTS_DATABASE = "PRISM3D_PROJECTS_DATABASE_URL"
 STORAGE_DATABASE = "PRISM3D_STORAGE_DATABASE_URL"
 SLICER_DATABASE = "PRISM3D_SLICER_DATABASE_URL"
+SLICER_ORCA = "PRISM3D_SLICER_ORCA"
 STORAGE_DATABASE_URL = "postgres://storage-db.example.org/storage"
 SOCKET_ENV = "PRISM3D_FILAMENT_PROXY_SOCKET"
 SESSION_KEY = "PRISM3D_SESSION_KEY"
@@ -178,6 +179,7 @@ class Rule(Enum):
     APP_DATABASE_URL = "the app must use the external database URL"
     PROJECTS_STARTUP = "Projects must start independently of the workshop migration gate"
     PROJECTS_DATA_DIRECTORY = "Projects and Storage must keep their local databases in the persistent data directory"
+    ORCA_SETTING = "Projects must receive the default or explicitly disabled Orca setting"
     INGRESS_POLICY = "the chart must ship the checked-in Caddyfile"
     HEALTH_POLICY = "the chart must ship the checked-in health.yaml"
     ONE_REPLICA = "the workshop must run one replica"
@@ -1266,8 +1268,26 @@ def _check_chart_packages(telemetry: str) -> None:
         require(f"{product} database chart", check_database_chart(helm_template("local", CHARTS / "postgres", values)))
 
 
+def _check_orca_packages() -> None:
+    for setting in ("enabled", "disabled"):
+        disabled = setting == "disabled"
+        files = ["-p", PROJECT, "-f", "compose.yaml"]
+        env = environment({"PRISM3D_PUBLIC_URL": PUBLIC_URL, SLICER_ORCA: setting if disabled else None})
+        config = compose_config(files, env)
+        values = f"{FULL},projects.slicerOrca=false" if disabled else FULL
+        chart = helm_template("workshop", CHART, values, kube_version=KUBE_VERSION)
+        pod = at(by_kind(chart), "StatefulSet", "spec", "template", "spec")
+        projects = index(at(index(at(pod, "containers")), "projects", "env"))
+        for package, actual in (
+            ("Compose", at(config, "services", "projects", "environment", SLICER_ORCA)),
+            ("Helm", at(projects, SLICER_ORCA, "value")),
+        ):
+            require(f"Orca {setting} in {package}", [] if actual == setting else [Problem(Rule.ORCA_SETTING)])
+
+
 def check() -> None:
     _check_chart_packages(_check_compose_packages())
+    _check_orca_packages()
     _check_caddy()
 
 

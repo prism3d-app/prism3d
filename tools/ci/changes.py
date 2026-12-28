@@ -184,6 +184,9 @@ def app_change(path: str, owner: str) -> Selection | None:
 
 def slicer_change(path: str) -> Selection | None:
     """The Workspace release links the server module, not the browser engine."""
+    if path == "apps/projects/service/src/slicing.rs" or path.startswith("apps/projects/service/src/slicing/"):
+        plan = service_change(path, "projects")
+        return replace(plan, service=plan.service | {"shared"})
     if path.startswith("apps/slicer/service/") and not tests_only(path):
         return Selection(
             service=frozenset({"shared", "projects"}), composed=COMPOSED_BACKENDS, standalone=frozenset({"projects"})

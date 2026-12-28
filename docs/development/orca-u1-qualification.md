@@ -1,7 +1,8 @@
 # Snapmaker U1 offline Orca qualification
 
-The adapter admits one stock U1 tuple for [#1161]. It is **not registered
-in a release**. The hook-free catalog cannot claim the U1: the reviewed
+The adapter admits one stock U1 tuple for [#1161]. Projects registers it
+only after verifying a [trusted Linux installation](../../deploy/alpha/deployment.md#server-slicing-requirements).
+The hook-free catalog cannot claim the U1: the reviewed
 upstream machine has G-code templates and four 0.4 mm tools. The
 [merged adapter proof](orca-server-slicer.md) and native Linux packaging
 proof of `f4576213b10d512f705cb8c31ad7e9f7a23e0da7` are not printer profile
@@ -242,8 +243,11 @@ the attempt. Runtime, profile or bed changes also change the admission
 version; replay does not silently switch builds. Other profiles, tool
 transitions and multi-material input remain outside this admission rule.
 
-The adapter stays unregistered. Release integration, redistribution,
-and any printer or queue operation are separate decisions.
+Projects probes this installation in its background Slicer task; Library
+does not wait for verification. The Projects owner proof runs the same
+discovery path, submits a prepared 3MF through the private API, verifies
+the result, and proves that disabling Orca leaves Library available.
+Redistribution and any printer or queue operation are separate decisions.
 
 [#1161]: https://github.com/prism3d-app/prism3d/issues/1161
 [source]: https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles

@@ -2,10 +2,12 @@
 //! on a Slicer database, worker, tool or temporary disk.
 
 mod access;
+mod engines;
 #[cfg(test)]
 mod tests;
 
 use std::{
+    future::Future,
     path::{Path, PathBuf},
     sync::Arc,
     time::Duration,
@@ -126,11 +128,19 @@ impl Setup {
         }
     }
 
-    pub fn mount(
+    pub fn mount_release(
+        self,
+        router: Router,
+        library: SliceLibrary,
+    ) -> (Router, Option<JoinHandle<()>>) {
+        self.mount(router, library, engines::installed())
+    }
+
+    fn mount(
         mut self,
         router: Router,
         library: SliceLibrary,
-        engines: Engines,
+        engines: impl Future<Output = Engines> + Send + 'static,
     ) -> (Router, Option<JoinHandle<()>>) {
         if matches!(self.selection, Selection::Omitted) {
             return (router, None);
@@ -156,7 +166,10 @@ impl Setup {
                 status.send_replace(Service::Down(reason));
                 None
             }
-            _ => Some(tokio::spawn(self.supervise(access, engines, status))),
+            _ => Some(tokio::spawn(async move {
+                // Verify the package in the optional worker, not on Library's startup path.
+                self.supervise(access, engines.await, status).await;
+            })),
         };
         (router.merge(routes), task)
     }
