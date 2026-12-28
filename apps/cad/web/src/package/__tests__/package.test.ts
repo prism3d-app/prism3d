@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { Archive } from "@prism3d/shared/archive";
 import { PACKAGE_LIMITS } from "@prism3d/shared/cad";
 import { digestOf, pathOfMesh, writeResult } from "@prism3d/shared/cad/result";
@@ -13,6 +13,20 @@ import { content, font, forged, pyramid, result, saved, tampered } from "./fixtu
 const design = writeDesign(plate);
 const hash = "a".repeat(64);
 const open = (file: Blob) => readPackage(file, types);
+
+test("the design survives running out of memory while reading its replaceable mesh", async () => {
+  const file = await saved();
+  const read = Archive.prototype.read;
+  const memory = spyOn(Archive.prototype, "read").mockImplementation(function (this: Archive, path, limit) {
+    if (path.startsWith("result/")) throw new RangeError("Insufficient memory");
+    return read.call(this, path, limit);
+  });
+  try {
+    expect(await open(file)).toMatchObject({ status: "ready", design: plate, result: undefined, isCurrent: false });
+  } finally {
+    memory.mockRestore();
+  }
+});
 
 describe("a saved design", () => {
   test("opens with everything it was saved with", async () => {

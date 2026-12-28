@@ -931,6 +931,7 @@ async fn a_web_build_serves_its_app_for_login_and_settings() {
         ),
         ("/workspace/designs?add=clip", "Workspace requires sign-in"),
         ("/workspace/uploads", "Workspace requires sign-in"),
+        ("/workspace/cad", "CAD requires sign-in"),
         ("/projects/", "Sign in to the workshop."),
     ] {
         let url = format!(

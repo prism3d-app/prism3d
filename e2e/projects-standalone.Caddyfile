@@ -15,7 +15,7 @@
         }
 
         # Keep the installed page shapes in sync with project-service.
-        @pages path_regexp ^/workspace(/(library|discover|library/import|library/projects/[^/]+|designs|uploads(/[^/]+)?))?$
+        @pages path_regexp ^/workspace(/(library|discover|library/import|library/projects/[^/]+|designs|cad|uploads(/[^/]+)?))?$
         handle @pages {
                 route {
                         forward_auth identity-host:8080 {

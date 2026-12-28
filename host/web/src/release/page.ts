@@ -32,9 +32,15 @@ function configureSettings(page: HTMLElement, { product, runtime, apps }: PageHo
   };
 }
 
+const productNames = { prism3d: "Prism3D", filament: filamentBrand, projects: "Projects" } satisfies Record<
+  Product,
+  string
+>;
+
 const configurations: Readonly<Record<string, Configure>> = {
   "settings-page": configureSettings,
   "projects-page": (page, { product }) => page.toggleAttribute("standalone", product === "projects"),
+  "cad-page": (page, { product }) => page.setAttribute("product", productNames[product]),
   "printers-workshop": (page, _, { searchParams }) => page.toggleAttribute("prusa-return", searchParams.has("prusa")),
   "printers-timelapses": (page, _, { searchParams }) => {
     if (searchParams.get("view") === "settings") page.setAttribute("view", "settings");
@@ -43,11 +49,6 @@ const configurations: Readonly<Record<string, Configure>> = {
     page.setAttribute("printer-id", pathname.split("/").filter(Boolean).at(-1) ?? "");
   },
 };
-
-const productNames = { prism3d: "Prism3D", filament: filamentBrand, projects: "Projects" } satisfies Record<
-  Product,
-  string
->;
 
 /** Standalone Filament's own pages carry the product's name alone. */
 export function pageTitle({ owner, label }: ReleaseRoute, product: Product) {

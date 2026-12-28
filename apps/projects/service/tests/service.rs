@@ -590,6 +590,7 @@ async fn serves_only_canonical_workspace_documents_and_the_existing_project_asse
         "/workspace/library/import",
         "/workspace/library/projects/d4464fe5-f670-41c5-a3a0-becd71e938ff?from=bookmark",
         "/workspace/designs",
+        "/workspace/cad",
         "/workspace/uploads",
         "/workspace/uploads/d4464fe5-f670-41c5-a3a0-becd71e938ff",
     ] {
@@ -624,7 +625,7 @@ async fn serves_only_canonical_workspace_documents_and_the_existing_project_asse
         "/library/import",
         "/library/d4464fe5-f670-41c5-a3a0-becd71e938ff",
         "/workspace/",
-        "/workspace/cad",
+        "/workspace/cad/more",
         "/workspace/slicer",
         "/workspace/does-not-exist",
         "/workspace/library/import/extra",

@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
 import { LocalWorker } from "../../../open/__tests__/workers";
@@ -222,4 +222,60 @@ test("a design that is in the worker when access is lost is closed, and is not t
   await waitFor(() => expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]));
   runtime.setSession({ epoch: 1, access: maker });
   expect(runtime.openWork.sessions).toEqual([]);
+});
+
+describe("in a window as narrow as a phone", () => {
+  const dom: unknown = Reflect.get(window, "happyDOM");
+  const { innerWidth } = window;
+
+  function resize(width: number) {
+    if (!dom || typeof dom !== "object" || !("setViewport" in dom) || typeof dom.setViewport !== "function") {
+      throw new Error("Expected Happy DOM viewport controls");
+    }
+    dom.setViewport({ width });
+  }
+
+  afterEach(() => resize(innerWidth));
+
+  test("CAD loads nothing and offers Library, until the window is wider", async () => {
+    const placed: string[] = [];
+    place = async (tag) => {
+      placed.push(tag);
+      return standIn(tag);
+    };
+    resize(719);
+    const page = visit();
+    await screen.findByRole("heading", { name: "Use a wider screen" });
+    expect(screen.getByRole("link", { name: "Go to Library" }).getAttribute("href")).toBe("/workspace/library");
+    expect([placed, workers, page.hasAttribute("data-fill")]).toEqual([[], [], false]);
+    // Happy DOM reports a change only after it has reported the first match.
+    resize(718);
+    resize(720);
+    await screen.findByRole("heading", { name: "cad-start" });
+    expect(screen.queryByRole("link", { name: "Go to Library" })).toBeNull();
+    expect(page.hasAttribute("data-fill")).toBe(true);
+  });
+
+  test("an open design keeps running and is there again afterwards", async () => {
+    visit();
+    await startBlank();
+    const editor = screen.getByRole("heading", { name: "cad-editor" });
+    resize(390);
+    await screen.findByRole("heading", { name: "Use a wider screen" });
+    expect(editor.isConnected).toBe(false);
+    resize(innerWidth);
+    await waitFor(() => expect(editor.isConnected).toBe(true));
+    expect(workers.map(({ isEnded }) => isEnded)).toEqual([false]);
+  });
+
+  test("a design closed meanwhile gives way to the start screen", async () => {
+    visit();
+    await startBlank();
+    resize(390);
+    runtime.openWork.end();
+    await screen.findByRole("heading", { name: "Use a wider screen" });
+    expect(screen.queryByRole("heading", { name: "cad-start" })).toBeNull();
+    resize(innerWidth);
+    await screen.findByRole("heading", { name: "cad-start" });
+  });
 });
