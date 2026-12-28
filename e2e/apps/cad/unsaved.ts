@@ -4,7 +4,10 @@ import type * as Open from "../../../apps/cad/web/src/open/open-design";
 import type { SavedDesign } from "../../../apps/cad/web/src/open/saved-design";
 
 const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
-const files = { handle: served("../../../apps/cad/web/src/open/open-design.ts"), worker: served("part.worker.ts") };
+export const files = {
+  handle: served("../../../apps/cad/web/src/open/open-design.ts"),
+  worker: served("part.worker.ts"),
+};
 
 export async function signIn(page: Page, profile: string, address = "/workspace/cad") {
   await page.route("**/api/session/permissions", (route) =>

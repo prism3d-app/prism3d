@@ -20,6 +20,8 @@ export interface Snapshot {
   readonly canUndo: boolean;
   readonly canRedo: boolean;
   readonly isBuilding: boolean;
+  /** The person stopped building. The view stays as it is until `retry`, or until the design is what it shows again. */
+  readonly isPaused: boolean;
   /** The last result in which every step worked. */
   readonly view?: View | undefined;
   /** The steps that failed in the newest result, and why. */
@@ -28,13 +30,15 @@ export interface Snapshot {
   readonly stopped?: "memory" | "fault" | undefined;
 }
 
-type Result = Pick<Snapshot, "isBuilding" | "view" | "failures" | "stopped">;
+type Result = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "stopped">;
 
 export interface SessionOptions {
   readonly design: Design;
   readonly types: StepTypes<BuildStep>;
   readonly newId: NewId;
   readonly start: () => Promise<Engine>;
+  /** Hears of each step before it is built. */
+  readonly onStep?: (step: string) => void;
   /** For the log. The snapshot says what the person needs to know. */
   readonly onFault: (error: unknown) => void;
 }
@@ -45,7 +49,9 @@ export class DesignSession {
   readonly #options: SessionOptions;
   readonly #listeners = new Set<() => void>();
   #builder: Promise<Builder> | undefined;
-  #result: Result = { isBuilding: false, failures: new Map() };
+  #result: Result = { isBuilding: false, isPaused: false, failures: new Map() };
+  /** What the view shows. */
+  #viewed: Design | undefined;
   #snapshot: Snapshot;
   #isClosed = false;
 
@@ -85,8 +91,18 @@ export class DesignSession {
     this.#rebuild();
   }
 
+  /** Leaves the design as it is, and builds nothing until `retry`. */
+  pause() {
+    if (!this.#result.isBuilding) return;
+    this.#cancel();
+    this.#publish({ isBuilding: false, isPaused: true });
+  }
+
+  /** Builds again after a pause, or after the engine stopped. */
   retry() {
-    if (this.#result.stopped) this.#rebuild();
+    if (!this.#result.stopped && !this.#result.isPaused) return;
+    this.#result = { ...this.#result, isPaused: false };
+    this.#rebuild();
   }
 
   /** What a command should say to point at something in view, or undefined when it could not be found again. */
@@ -110,19 +126,45 @@ export class DesignSession {
     const { number, design } = this.#history.state;
     // It opens to the result in its file, and no command can change it.
     if (this.#options.types.unavailable(design.steps).length) return;
+    if (this.#showAgain(number, design)) return;
+    if (this.#result.isPaused) return this.#publish({});
     this.#publish({ isBuilding: true, stopped: undefined });
     void this.#build(number, design);
   }
 
+  /** After an undo the view can be right as it is. Then nothing is built, whatever the engine is doing. */
+  #showAgain(number: number, design: Design) {
+    const { view } = this.#result;
+    if (!view || design !== this.#viewed) return false;
+    this.#cancel();
+    this.#publish({
+      view: { ...view, number },
+      isBuilding: false,
+      isPaused: false,
+      failures: new Map(),
+      stopped: undefined,
+    });
+    return true;
+  }
+
+  #cancel() {
+    // An engine that could not start is reported by who waits for it.
+    void this.#builder?.then(
+      (builder) => builder.cancel(),
+      () => undefined,
+    );
+  }
+
   async #build(number: number, design: Design) {
-    const isWanted = () => !this.#isClosed && number === this.#history.state.number;
+    const isWanted = () => this.#result.isBuilding && number === this.#history.state.number && !this.#isClosed;
     this.#builder ??= this.#start();
     const starting = this.#builder;
     try {
       const builder = await starting;
       if (!isWanted()) return;
-      const built = await builder.build(design);
+      const built = await builder.build(design, this.#options.onStep);
       if (!built) return;
+      if (built.ok) this.#viewed = design;
       const result = built.ok
         ? { view: { number, bodies: built.bodies }, failures: new Map() }
         : { failures: built.failures };
