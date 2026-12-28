@@ -221,6 +221,31 @@ test("the reduced Workshop and its Filament pages list only apps in the deployme
   expect(filament.manifest).toEqual(workshop.manifest);
 });
 
+test("editor documents share one viewport asset, absent from reduced releases", async () => {
+  const module = "@prism3d/shared/viewport-view";
+  for (const [output, mount] of [
+    ["workshop", "/"],
+    ["filament", "/filament/"],
+    ["projects", "/projects/"],
+    ["projects-standalone", "/projects/"],
+  ] as const) {
+    const { manifest, importMap, root } = await readDocument(output, mount);
+    expect(importMap.imports[module]).toBe("/projects/assets/viewport-view.js");
+    expect(manifest.hostElements).toContainEqual({
+      tag: "viewport-view",
+      module,
+      stylesheet: "/projects/assets/viewport-view.css",
+    });
+    expect(existsSync(resolve(root, "assets/viewport-view.js"))).toBe(mount === "/projects/");
+    expect(existsSync(resolve(root, "assets/viewport-view.css"))).toBe(mount === "/projects/");
+  }
+  for (const output of ["printers-only", "workshop"]) {
+    const { manifest, importMap } = await readDocument(output, "/", "without-projects.html");
+    expect(importMap.imports[module]).toBeUndefined();
+    expect(manifest.hostElements).toBeUndefined();
+  }
+});
+
 test("standalone Projects publishes Workspace destinations without other workshop apps", async () => {
   const standalone = await readDocument("projects-standalone", "/projects/");
   const { manifest, importMap } = standalone;
@@ -235,6 +260,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
   expect(Object.keys(importMap.imports)).toEqual([
     "lit",
     "@prism3d/shared/runtime",
+    "@prism3d/shared/viewport-view",
     "@prism3d/projects/page",
     "@prism3d/projects/library",
     "@prism3d/projects/discover",

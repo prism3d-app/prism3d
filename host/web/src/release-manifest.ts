@@ -12,6 +12,7 @@ export interface ReleaseApp extends InstalledApp {
 
 export interface ReleaseManifest {
   readonly apps: readonly ReleaseApp[];
+  readonly hostElements?: readonly ElementPublication[];
 }
 
 export const releaseManifestId = "prism3d-release";
@@ -27,8 +28,9 @@ export function readReleaseManifest(document: Document): ReleaseManifest {
   return json ? (JSON.parse(json) as ReleaseManifest) : { apps: [] };
 }
 
-export function publishedElement({ apps }: ReleaseManifest, owner: string, tag: string) {
-  return apps.find(({ id }) => id === owner)?.elements.find((element) => element.tag === tag);
+export function publishedElement({ apps, hostElements }: ReleaseManifest, owner: string, tag: string) {
+  const elements = owner === "host" ? hostElements : apps.find(({ id }) => id === owner)?.elements;
+  return elements?.find((element) => element.tag === tag);
 }
 
 const groupLabels = { workspace: "Workspace", printers: "Printers", filament: "Filament" };

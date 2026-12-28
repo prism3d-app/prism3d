@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import type { ViewportView } from "../../../shared/web/src/viewport/surface";
 import { type Block, changeInEditor } from "./in-editor";
 
 const blocks: readonly Block[] = [
@@ -16,6 +17,7 @@ for (const [width, height] of [
     const message = page.getByRole("status", { name: "Failed step" });
     await expect(message).toContainText("Lid failed.");
     await expect(message).toContainText("The last good model is shown.");
+    await expect.poll(() => page.locator("viewport-view").evaluate((view: ViewportView) => view.bodies.length)).toBe(2);
     await expect(page.getByRole("listitem").filter({ hasText: "Failed" })).toHaveText(/02\s+Lid\s+Failed/);
     await expect(page.getByText("Last good model", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Undo" }).press("Enter");

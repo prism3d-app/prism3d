@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { createServer, type Plugin } from "vite";
 import { browserScratch } from "../browser-scratch";
 import { isolatedPublications } from "./publications";
-import { appPorts, browserApp } from "./selection";
+import { appPort, browserApp } from "./selection";
 
 const repository = resolve(import.meta.dirname, "../..");
 const selected = browserApp(process.env["PRISM3D_BROWSER_APP"]);
@@ -42,6 +42,6 @@ const server = await createServer({
   plugins: [appDocument(), isolatedPublications(selected, scratch)],
   optimizeDeps: { noDiscovery: true },
   resolve: { alias: { "@fontsource-variable/figtree": hostRequire.resolve("@fontsource-variable/figtree") } },
-  server: { host: "127.0.0.1", port: appPorts[selected], strictPort: true, fs: { allow: [repository] } },
+  server: { host: "127.0.0.1", port: appPort(selected), strictPort: true, fs: { allow: [repository] } },
 });
 await server.listen();

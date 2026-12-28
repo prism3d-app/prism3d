@@ -1,0 +1,9 @@
+cad-editor .cad-editor-viewport-note {
+  position: absolute;
+  inset: auto var(--space-12) var(--space-12) auto;
+  max-width: 12rem;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}

@@ -4,6 +4,7 @@ import type { Plugin } from "vite";
 import { publicationType, readAppBuild } from "../../host/web/app-build";
 import { releaseDocument } from "../../host/web/release-document";
 import { releaseManifestId } from "../../host/web/src/release-manifest";
+import { serveViewportStyles, viewportSource, viewportStylesheet } from "../../host/web/viewport-publication";
 import { type AppOwner, publishStandIn } from "../contracts/publications";
 import { matchedRoute } from "./routes";
 import type { browserApp } from "./selection";
@@ -18,9 +19,17 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
   const latest = readAppBuild(owner);
   const owned = { ...latest, base: `/published/owner/${owner}/` };
   const root = resolve(import.meta.dirname, "../..");
+  const viewport =
+    owner === "cad"
+      ? {
+          script: fsUrl(relative(root, viewportSource)),
+          stylesheet: `/${viewportStylesheet}`,
+        }
+      : undefined;
   const shared = {
     lit: fsUrl("host/web/lit.ts"),
     runtime: fsUrl("shared/web/src/runtime/index.ts"),
+    ...(viewport && { viewport }),
   };
   const assets = new Map<string, string>();
   let standIn: Awaited<ReturnType<typeof publishStandIn>> | undefined;
@@ -41,6 +50,7 @@ export function isolatedPublications(owner: ReturnType<typeof browserApp>, scrat
   return {
     name: "prism3d-test-installed-publications",
     async configureServer(server) {
+      if (viewport) serveViewportStyles(server, viewport.stylesheet);
       const peer = peers.get(owner);
       if (peer) {
         standIn = await publishStandIn(peer, join(scratch, peer));

@@ -13,6 +13,9 @@ The same list has commands that [start the apps from a checkout](ci.md#local-sho
 workshop, `just filament-up`, `just projects-up` and `just printers-up` for one app, `just dev` for the Vite
 servers and `just site` for prism3d.app.
 
+The [shared 3D viewport](shared-viewport.md) describes the draw contract and where the editors
+place it.
+
 ## Workshop permissions
 
 The [workshop permission contract](workshop-permissions.md) distinguishes admission from permission to act. In an open workshop, Guests can monitor Printers and Filament, not change inventory or operate equipment. Members can maintain inventory and operate authorized idle printers. Admins manage grants, equipment and shared integrations. Projects checks file access separately.
