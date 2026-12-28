@@ -2,14 +2,8 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, type ReactiveController, render } from "lit";
 import type { Units } from "../../design/design";
 import { InspectionDrawing } from "../../section/appearance";
-import {
-  flatFace,
-  readDistance,
-  type Section,
-  standardSection,
-  unitInMillimetres,
-  visibleCenter,
-} from "../../section/plane";
+import { readDistance, type Section, standardSection, unitInMillimetres, visibleCenter } from "../../section/plane";
+import { flatFace } from "../../select/face";
 import type { Picked } from "../../select/parts";
 import type { CadEditor } from "./editor";
 import { handleAt, SectionHandle } from "./section-handle";
@@ -56,7 +50,7 @@ export class CadInspection implements ReactiveController {
   }
 
   get #models() {
-    return this.host.design?.drawing.selection.models ?? [];
+    return this.host.drawing?.selection.models ?? [];
   }
 
   get appearance() {

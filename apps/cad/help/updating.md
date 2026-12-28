@@ -35,6 +35,12 @@ A change can make a later step impossible. CAD then shows which step failed and 
 
 Choose **Undo** to take back the change. A design with a failed step can still be saved.
 
+### Choose a replacement face
+
+If the failed step needs a different face, choose **Choose face**. CAD shows the model just before that step, so you can see the faces the step can use. Click a flat face in the view, or expand its body in **Bodies** and choose the face with the keyboard. CAD replaces the reference and rebuilds. Curved faces can't be used.
+
+Before picking, press Esc or choose **Cancel** to return to the last good view without editing the design. After picking, **Undo** takes back the replacement in one step.
+
 ## If CAD runs out of memory
 
 **CAD ran out of memory** means the browser couldn't give it enough for this design. Your design and your changes are kept.

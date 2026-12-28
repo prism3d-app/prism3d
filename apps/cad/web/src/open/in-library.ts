@@ -30,9 +30,9 @@ export class InLibrary {
     return this.#number;
   }
 
-  /** A new worker counts from 1 again, and `number` is the state it starts with. */
-  restart(number: number) {
-    this.#number = this.has(number) ? 1 : 0;
+  /** A replacement worker opens the same design under a new number. */
+  restart(before: number, after: number) {
+    this.#number = this.has(before) ? after : 0;
     this.#packed = new WeakMap();
   }
 }

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { Mesh } from "@prism3d/shared/cad/result";
-import { DrawPublication, DrawStore } from "../drawing";
+import type { BuiltBody } from "../../build/builder";
+import { DrawPublication, DrawStore, standaloneDrawing } from "../drawing";
 
 const mesh: Mesh = {
   points: new Float32Array([0, 0, 0, 25, 0, 0, 0, 20, 0]),
@@ -8,6 +9,16 @@ const mesh: Mesh = {
 };
 const first = { id: "s_first/1", mesh };
 const second = { id: "s_second/1", mesh: { ...mesh } };
+
+test("a standalone repair drawing also refuses scenes over the body budget", () => {
+  const body: BuiltBody = {
+    id: first.id,
+    topology: { faces: [], edges: [], corners: [] },
+    drawing: { mesh, faces: [], forms: [], lines: { points: new Float32Array(), edges: [], smooth: [] } },
+  };
+  const many = Array.from({ length: 2049 }, (_, index) => ({ ...body, id: `s_body/${index + 1}` }));
+  expect(standaloneDrawing(many)).toEqual({ type: "drawn", status: "too-large" });
+});
 
 test("draw updates only copy replaced meshes and retain the stable identity of unchanged bodies", () => {
   const publisher = new DrawPublication();

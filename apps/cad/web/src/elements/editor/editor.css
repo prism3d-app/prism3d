@@ -98,6 +98,17 @@ cad-editor .cad-editor-messages {
   margin-inline: auto;
 }
 
+cad-editor .cad-editor-messages:has(> [data-repairing]) {
+  inset-inline: 32.25rem 5.5rem;
+}
+
+@container cad-editor (width < 52rem) {
+  cad-editor .cad-editor-messages:has(> [data-repairing]) {
+    inset-block-start: 3.75rem;
+    inset-inline: 15rem var(--space-12);
+  }
+}
+
 cad-editor .cad-editor-message {
   padding: var(--space-16);
   border-radius: var(--radius-lg);

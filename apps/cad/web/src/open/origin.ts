@@ -27,9 +27,15 @@ export const opening = (design: Design): Shown => ({
   failures: new Map(),
 });
 
-/** What to show while another worker opens the design as it was. It counts from 1 again and has nothing to undo. */
+/** After a worker fault an outstanding write may not have reached the browser. */
+export function workerFailed(shown: Shown): Shown {
+  const kept = shown.kept === "writing" ? "failed" : shown.kept;
+  return { ...shown, isBuilding: false, canUndo: false, canRedo: false, stopped: "fault", kept, repair: undefined };
+}
+
+/** Another worker has nothing to undo, but must not reuse numbers from the one it replaced. */
 export function reopening(shown: Shown): Shown {
-  const state = { ...shown.state, number: 1 };
+  const state = { ...shown.state, number: shown.state.number + 1 };
   const view = shown.view && { ...shown.view, number: 0 };
   return {
     ...shown,
@@ -39,6 +45,7 @@ export function reopening(shown: Shown): Shown {
     canRedo: false,
     isBuilding: true,
     isPaused: false,
+    repair: undefined,
     stopped: undefined,
   };
 }

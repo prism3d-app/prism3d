@@ -7,6 +7,7 @@ import type { Picked } from "../../select/parts";
 import { partsAt, pickAt } from "../../select/pick";
 import type { Selection } from "../../select/selection";
 import type { CadEditor } from "./editor";
+import type { FaceRepair } from "./face-repair";
 import type { CadInspection } from "./inspection";
 import type { PartMenu } from "./part-menu";
 import { boxParts } from "./selection-box";
@@ -41,6 +42,7 @@ export class Picking implements ReactiveController {
     private readonly host: CadEditor,
     private readonly menu: PartMenu,
     private readonly inspection: CadInspection,
+    private readonly repair: FaceRepair,
   ) {
     host.addEventListener("viewport-point", this.#point);
     host.addEventListener("viewport-click", this.#click);
@@ -90,7 +92,7 @@ export class Picking implements ReactiveController {
   }
 
   get #selection() {
-    return this.host.design?.drawing.selection;
+    return this.host.drawing?.selection;
   }
 
   #partAt(at: ViewportPoint | undefined) {
@@ -99,7 +101,12 @@ export class Picking implements ReactiveController {
     if (!at || !sight || !selection) return undefined;
     const section = this.inspection.section;
     const part = pickAt(selection.models, sight, at, section ? "face" : selection.wanted, this.inspection.appearance);
-    return section && !this.inspection.canStartAt(part) ? undefined : part;
+    return this.#canPointAt(part) ? part : undefined;
+  }
+
+  #canPointAt(part: Picked | undefined) {
+    if (this.repair.phase) return this.repair.allows(part);
+    return !this.inspection.section || this.inspection.canStartAt(part);
   }
 
   /** At most once for each picture: a mouse can report its place far more often. */
@@ -139,6 +146,10 @@ export class Picking implements ReactiveController {
 
   #click = ({ detail }: CustomEvent<ViewportClick>) => {
     const part = this.#partAt(detail);
+    if (this.repair.phase) {
+      this.repair.pick(part);
+      return;
+    }
     if (this.inspection.section) {
       this.inspection.startAt(part);
       return;
@@ -162,6 +173,7 @@ export class Picking implements ReactiveController {
   };
 
   #context = (event: CustomEvent<ViewportPoint>) => {
+    if (this.repair.phase) return;
     const view = this.#view;
     const selection = this.#selection;
     const canvas = view?.querySelector("canvas");
@@ -177,7 +189,7 @@ export class Picking implements ReactiveController {
 
   #key = (event: KeyboardEvent) => {
     if (!isClear(event)) return;
-    if (this.menu.close() || this.inspection.escape()) return event.preventDefault();
+    if (this.menu.close() || this.repair.cancel() || this.inspection.escape()) return event.preventDefault();
     if (!this.#selection?.picked.length) return;
     event.preventDefault();
     this.#selection.clear();

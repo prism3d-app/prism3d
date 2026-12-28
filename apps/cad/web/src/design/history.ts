@@ -18,8 +18,9 @@ export class DesignHistory {
   constructor(
     design: Design,
     private readonly context: Omit<Context, "by">,
+    number = 1,
   ) {
-    this.#state = { number: 1, design };
+    this.#state = { number, design };
   }
 
   get state() {

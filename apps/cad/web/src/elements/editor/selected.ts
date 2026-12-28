@@ -8,6 +8,7 @@ import { showDistance } from "../../section/plane";
 import { namesOf } from "../../select/names";
 import type { Picked } from "../../select/parts";
 import { hiddenNote, namedBodies } from "./bodies";
+import type { FaceRepair } from "./face-repair";
 import type { CadInspection } from "./inspection";
 import { crossesBox } from "./selection-box";
 
@@ -92,15 +93,34 @@ export function selectionStatus(
   isSlow: boolean,
   box: ViewportBox | undefined,
   inspection: CadInspection,
+  repair: FaceRepair,
 ) {
   const { shown, drawing } = design;
-  const { title, details } = titleOf(design, box, inspection);
+  const { title, details } = repairTitle(repair) ?? titleOf(design, box, inspection);
   const note = modelNote(design, isSlow);
   const modes = inspection.seeThrough ? ["See-through on"] : [];
   const about = [...details, ...modes];
-  if (!about.length || note !== bodyCount(shown)) about.push(note);
-  const text = [...about, hiddenNote(shown, drawing)].filter(Boolean).join(" · ");
+  if (!repair.phase && (!about.length || note !== bodyCount(shown))) about.push(note);
+  const preview = repair.drawing;
+  const hidden = hiddenNote(
+    shown,
+    preview ?? drawing,
+    preview?.bodies.map(({ id }) => id),
+  );
+  const text = [...about, hidden].filter(Boolean).join(" · ");
   return html`
     <p class="cad-editor-selection" role="status" aria-label="Selection">${title}</p>
     <p class="cad-editor-note cad-editor-about">${text}</p>`;
+}
+
+function repairTitle(repair: FaceRepair) {
+  const offer = repair.offer;
+  if (!repair.phase || !offer) return undefined;
+  const prompt = { preparing: "Preparing faces", choosing: "Click a flat face", applying: "Replacing face" }[
+    repair.phase
+  ];
+  return {
+    title: `Choose a face for ${offer.name}`,
+    details: repair.phase === "applying" ? [prompt] : [prompt, "Esc cancels"],
+  };
 }

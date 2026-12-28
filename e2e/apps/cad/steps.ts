@@ -73,4 +73,13 @@ export const steps = [
       };
     },
   }),
+  buildStep({
+    type: "face-probe",
+    version: 1,
+    fields: { face: { kind: "reference", to: ["face"] }, offset: LENGTH, flipped: { kind: "flag" } },
+    run({ face }, site) {
+      site.find(face);
+      return {};
+    },
+  }),
 ];
