@@ -143,3 +143,17 @@ test("an initial Fit can wait for a nonzero layout and honor explicit area bound
     dispose();
   }
 });
+
+test("tearing down the canvas frees its browser context promptly", () => {
+  const { canvas, gl, status, dispose } = display();
+  const loseContext = mock();
+  gl.getExtension.mockReturnValue({ loseContext });
+  const view = new Viewport(canvas, { status });
+  try {
+    view.dispose();
+    expect(loseContext).toHaveBeenCalledTimes(1);
+    expect(status.mock.calls).toEqual([["ready"]]);
+  } finally {
+    dispose();
+  }
+});

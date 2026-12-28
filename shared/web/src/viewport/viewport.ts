@@ -158,7 +158,7 @@ export class Viewport {
     this.#observer.disconnect();
     this.#input.dispose();
     if (this.#frame !== undefined) cancelAnimationFrame(this.#frame);
-    this.#renderer?.dispose();
+    this.#renderer?.releaseCanvas();
     this.#renderer = null;
     this.#scene.replace([]);
     this.#pendingFit = undefined;

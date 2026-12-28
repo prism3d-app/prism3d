@@ -111,6 +111,17 @@ test("a missing renderer leaves the CAD editor usable", async ({ page }) => {
   await expect(page.getByRole("button", { name: "Blank design" })).toBeVisible();
 });
 
+test("leaving CAD releases its canvas even though the design stays open", async ({ page }) => {
+  await open(page);
+  const departed = await canvas(page).elementHandle();
+  await page.evaluate(() => window.isolatedVisit.leave());
+  await expect(surface(page)).toHaveCount(0);
+  expect(await departed.evaluate((canvas) => canvas.isConnected)).toBe(false);
+  await page.evaluate(() => window.isolatedVisit.open());
+  await expect(canvas(page)).toBeVisible();
+  await expect(page.getByText("Untitled design", { exact: true })).toBeVisible();
+});
+
 const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
 
 for (const rings of [280, 768]) {

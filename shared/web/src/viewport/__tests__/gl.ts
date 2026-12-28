@@ -22,6 +22,7 @@ export function graphics(canvas: HTMLCanvasElement) {
     createVertexArray: mock((): object | null => ({ id: ++id })),
     createBuffer: mock((): object | null => ({ id: ++id })),
     getProgramParameter: mock(() => true),
+    getExtension: mock((_name: string): Pick<WEBGL_lose_context, "loseContext"> | null => null),
     getError: mock(() => 0),
     getUniformLocation: mock(),
     useProgram: mock(),

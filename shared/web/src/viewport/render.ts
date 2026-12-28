@@ -161,4 +161,10 @@ export class Renderer {
     this.#buffers.clear();
     this.gl.deleteProgram(this.program);
   }
+
+  /** The discarded canvas must not consume a browser context until garbage collection. */
+  releaseCanvas() {
+    this.dispose();
+    this.gl.getExtension("WEBGL_lose_context")?.loseContext();
+  }
 }
