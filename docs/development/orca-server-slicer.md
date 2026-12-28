@@ -30,6 +30,15 @@ a private cgroup v2 namespace, two CPUs, a 4 GiB memory limit and an empty
 The test creates its input under a separate `/tmp`; no result is sent
 anywhere. This uses geometry-only fixture settings, not printer defaults.
 
+The Projects-path trial additionally builds the `project-service` binary
+tests (`cargo test --locked -p project-service --bin project-service --no-run`).
+Put the same checkout's `slicer-launch` at `/usr/local/bin/slicer-launch` and
+run the test executable with
+`--ignored --exact slicing::tests::orca::projects_slices_verified_stl_with_real_orca_without_offering_u1`.
+Give the disposable Projects fixture enough `/tmp` space for Storage's
+normal reservation check (the trial used a separate 1 GiB tmpfs). Never
+replace or enlarge the 256 MiB child scratch to make the fixture pass.
+
 Native ARM64 proof: Debian 13 on Linux `7.2.12-orbstack-00394-gbecdd6130068`.
 The release's direct ELF refused a malformed STL, then produced bounded G-code
 with extrusion moves from an original 10 × 8 × 3 mm fixture. Both attempts
@@ -37,8 +46,14 @@ left scratch empty after their handles were dropped. The successful input was
 an extensionless file with a fixture-owned `.stl` alias; Landlock was given
 only the extensionless file. No launcher, seccomp or Landlock change was
 needed. One untraced run reported `Memory` for the small box; two immediate
-reruns passed. Reproduce and explain that intermittent result before treating
-the runtime as supported. x86_64 has static ELF evidence only.
+reruns passed. With syscall tracing the earlier supervisor reproduced this
+twice in 18 attempts: the process lost the resident-memory field at teardown,
+the immediate wait saw no status, and the eventual exit status was zero.
+The supervisor now waits at most one existing sample interval for an exit
+when just that field is missing. Measured memory overruns, low headroom and
+unreadable accounting still stop the attempt. The hard limits are unchanged.
+All 18 traced reruns passed after the change. x86_64 has static ELF evidence
+only.
 
 ## Pinned inputs and provenance
 
@@ -67,15 +82,17 @@ FFmpeg 7, libsecret, libmspack, libSM and libICE packages. Check that the
 packaged closure resolves again, without relying on a wrapper or mounted
 host libs. The base image and AppImage are pinned for the trial; this is not
 yet a release recipe with versions and digests for every runtime package.
+The extracted ARM64 executable SHA-256 is
+`f75199256a7be00bd3c318b6fac80d44294090ea818058b5378b1f46c183a74d`.
 
 The default profile candidates come from `resources/profiles` in that same
 source tree and release, not from a project, a user's desktop profile, a
 remote profile service or PrintBuddy. Start with the Snapmaker U1 0.4 mm
 machine, 0.20 mm Standard process and Generic PLA. Resolve and record every
-inherited profile, its upstream path and digest, and the precise changes used
-to disable hooks. Do not claim printer support until the effective settings
-and toolpath are proven. Profiles which require prohibited hooks are
-unsupported, not grounds to substitute another profile.
+inherited profile, its upstream path and digest. Do not strip required hooks
+or claim printer support until the reviewed effective settings and toolpath
+are proven. Profiles which require prohibited hooks are unsupported, not
+grounds to substitute another profile.
 
 The U1 candidate is not ready to offer. Its machine preset and inherited
 presets supply start, end, layer-change and tool-change hooks. The Standard
@@ -99,13 +116,22 @@ not establish redistribution readiness.
 
 ## Adapter boundary
 
+- The [adapter](../../apps/slicer/service/src/orca.rs) checks the direct
+  ARM64 executable's SHA-256 against the extracted official release. It
+  rejects other architectures until native evidence exists. It is not
+  registered by the release. The [Projects test](../../apps/projects/service/src/slicing/tests/orca.rs)
+  injects its own geometry-only catalog and does not claim support for any
+  production printer.
 - Opt in; Workspace and Library still work without a binary or isolation.
   Reuse the existing `Engine<VerifiedInput>` and Projects release composition.
-  A result records the pinned engine build; another version is not a retry.
+  A result records the pinned engine version and a digest of the exact catalog;
+  a changed build or preset catalog is not a retry.
 - Check the requested maker, model, nozzle and Orca profile tuple against a
   small trusted catalog before accepting a plate. Reject unknown or incompatible
   tuples and unproven overrides. An embedded project target or config is
   never authority, nor can it supply CLI arguments, paths, scripts or hooks.
+  Load resolved machine, process and one filament JSON as-is. A preset with
+  hooks, scripts, plugins or unresolved inheritance is not a candidate.
 - Start with a single STL part. Pass the same verified bytes under a stable
   read lease. Support prepared 3MF only after proving that the chosen profiles
   control the result, embedded hooks and settings cannot execute, and plate
@@ -119,11 +145,17 @@ not establish redistribution readiness.
   output. Cancellation, resource failure and timeout discard partial work;
   a following valid job must still succeed.
 
+The offline ARM64 Projects trial exercised cancellation after observing the
+direct executable, reaping without publication, and recovery through the
+same jobs API. A malformed STL failed without discarding a successful
+sibling. The downloaded file matched its recorded digest and length, and
+the extrusion moves stayed at the fixture's submitted X/Y placement.
+
 The Storage read lease names a private object by ID; Orca chooses the
-input reader by filename extension. A native adapter needs a trusted
-encoding-specific name for that same leased file, not a browser filename
-or an unbounded scratch copy. Prove that handoff without granting access to
-the containing Storage directory.
+input reader by filename extension. The adapter creates `plate.stl` in
+private scratch, an alias to the same leased file. The CLI gets neither a
+browser-supplied filename nor a copy of the input, and the file rule does not
+grant access to the containing Storage directory.
 
 ## Separate follow-ups
 

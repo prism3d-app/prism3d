@@ -4,6 +4,8 @@ mod files;
 mod http;
 mod lookup;
 pub mod model;
+#[cfg(target_os = "linux")]
+pub mod orca;
 pub mod ports;
 #[cfg(target_os = "linux")]
 pub mod sandbox;

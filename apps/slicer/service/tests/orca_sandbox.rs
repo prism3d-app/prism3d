@@ -10,6 +10,7 @@ use std::{
 
 use prism3d_contracts::slicer_v2::Failure;
 use slicer_service::sandbox::{ResultDirectory, Sandbox, Tool};
+use test_support::slicer::box_stl;
 use tokio::io::AsyncReadExt;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -35,7 +36,7 @@ async fn direct_orca_slices_and_recovers_in_the_mandatory_sandbox() {
     let valid = inputs.path().join("object-id");
     let alias = inputs.path().join("box.stl");
     tokio::fs::write(&invalid, "not a mesh").await.unwrap();
-    tokio::fs::write(&valid, box_stl()).await.unwrap();
+    tokio::fs::write(&valid, box_stl(3)).await.unwrap();
     // Storage names objects by ID. Only the fixture owner creates the name
     // that selects Orca's STL loader; Landlock still grants the one input.
     tokio::fs::symlink(&valid, &alias).await.unwrap();
@@ -120,38 +121,4 @@ async fn successful_gcode(output: &ResultDirectory) -> String {
 
 fn assert_empty(scratch: &Path) {
     assert!(scratch.read_dir().unwrap().next().is_none());
-}
-
-fn box_stl() -> Vec<u8> {
-    let vertices = [
-        [0.0_f32, 0.0, 0.0],
-        [10.0, 0.0, 0.0],
-        [10.0, 8.0, 0.0],
-        [0.0, 8.0, 0.0],
-        [0.0, 0.0, 3.0],
-        [10.0, 0.0, 3.0],
-        [10.0, 8.0, 3.0],
-        [0.0, 8.0, 3.0],
-    ];
-    let faces = [
-        [0, 3, 2, 1],
-        [4, 5, 6, 7],
-        [0, 1, 5, 4],
-        [1, 2, 6, 5],
-        [2, 3, 7, 6],
-        [3, 0, 4, 7],
-    ];
-    let mut stl = vec![0; 80];
-    stl.extend(12_u32.to_le_bytes());
-    for triangle in faces
-        .into_iter()
-        .flat_map(|[a, b, c, d]| [[a, b, c], [a, c, d]])
-    {
-        stl.extend([0; 12]); // Normal inferred from the triangle winding.
-        for index in triangle {
-            stl.extend(vertices[index].into_iter().flat_map(f32::to_le_bytes));
-        }
-        stl.extend(0_u16.to_le_bytes());
-    }
-    stl
 }

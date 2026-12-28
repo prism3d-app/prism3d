@@ -66,11 +66,25 @@ pub enum ProbeError {
     Policy(#[from] Failure),
 }
 
+/// The adapter may interpret the pinned CLI's exit codes, but never its raw logs.
+#[derive(Debug, Eq, PartialEq, thiserror::Error)]
+pub(crate) enum RunError {
+    #[error(transparent)]
+    Sandbox(#[from] Failure),
+    #[error("the slicer exited unsuccessfully")]
+    Exit(i32),
+}
+
 /// Isolated output directory. The trusted adapter verifies and streams the
 /// selected file before dropping this handle. Never expose the path over HTTP.
 pub struct ResultDirectory(TempDir);
 
 impl ResultDirectory {
+    #[cfg(test)]
+    pub(crate) fn fixture(directory: TempDir) -> Self {
+        Self(directory)
+    }
+
     /// Open a single ordinary output file without following a replacement symlink.
     /// # Errors
     /// Refuses paths, special files and missing files.
@@ -229,9 +243,26 @@ impl Sandbox {
         input: impl AsRef<Path> + Send + 'static,
         args: &[OsString],
     ) -> Result<ResultDirectory, Failure> {
+        self.run_prepared(input, args, async |_, _| Ok(()))
+            .await
+            .map_err(|error| match error {
+                RunError::Sandbox(failure) => failure,
+                RunError::Exit(_) => Failure::Stopped,
+            })
+    }
+
+    /// Let trusted adapter code populate the private directory before launch.
+    /// The policy still grants the original leased input file read-only access.
+    pub(crate) async fn run_prepared(
+        &self,
+        input: impl AsRef<Path> + Send + 'static,
+        args: &[OsString],
+        prepare: impl AsyncFnOnce(&Path, &Path) -> Result<(), Failure>,
+    ) -> Result<ResultDirectory, RunError> {
         let dir = self.directory().await?;
         let memory = Memory::read().await?;
         let limits = memory.reserve(self.limits)?;
+        prepare(input.as_ref(), dir.path()).await?;
         self.attempt(input, args, dir, limits).await
     }
 
@@ -241,7 +272,7 @@ impl Sandbox {
         args: &[OsString],
         dir: TempDir,
         limits: Limits,
-    ) -> Result<ResultDirectory, Failure> {
+    ) -> Result<ResultDirectory, RunError> {
         let mut child = self.spawn(input, args, &dir, false, limits).await?;
         let result = supervise(&mut child.child, limits).await;
         if result.is_err() {
@@ -290,7 +321,7 @@ async fn after_sample(
     }
 }
 
-async fn classify(status: ExitStatus, dir: &Path) -> Result<(), Failure> {
+async fn classify(status: ExitStatus, dir: &Path) -> Result<(), RunError> {
     let dir = dir.to_owned();
     let full = tokio::task::spawn_blocking(move || resources::full(&dir))
         .await
@@ -298,19 +329,23 @@ async fn classify(status: ExitStatus, dir: &Path) -> Result<(), Failure> {
     outcome(status, full)
 }
 
-fn outcome(status: ExitStatus, full: bool) -> Result<(), Failure> {
+fn outcome(status: ExitStatus, full: bool) -> Result<(), RunError> {
     // A full mount can leave a successfully closed but truncated output.
     if full {
-        return Err(Failure::DiskFull);
+        return Err(Failure::DiskFull.into());
     }
     if status.success() {
         return Ok(());
     }
-    match status.signal() {
-        Some(nix::libc::SIGXCPU) => Err(Failure::Cpu),
-        Some(nix::libc::SIGXFSZ) => Err(Failure::FileSize),
-        _ => Err(Failure::Stopped),
+    if let Some(code) = status.code() {
+        return Err(RunError::Exit(code));
     }
+    Err(match status.signal() {
+        Some(nix::libc::SIGXCPU) => Failure::Cpu,
+        Some(nix::libc::SIGXFSZ) => Failure::FileSize,
+        _ => Failure::Stopped,
+    }
+    .into())
 }
 
 /// Single-threaded launcher entry point. This never runs in the owner process.
