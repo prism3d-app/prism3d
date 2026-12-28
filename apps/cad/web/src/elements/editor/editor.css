@@ -62,6 +62,17 @@ cad-editor .cad-editor-selection {
   font: var(--type-body-strong);
 }
 
+cad-editor .cad-editor-selection,
+cad-editor .cad-editor-about {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+cad-editor .cad-editor-about {
+  min-width: 0;
+}
+
 cad-editor .cad-editor-shortcut {
   margin-inline-start: auto;
 }

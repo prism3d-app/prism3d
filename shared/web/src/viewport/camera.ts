@@ -125,3 +125,33 @@ export function projection(camera: Camera, [width, height]: Pair, bounds: Bounds
     1,
   ]);
 }
+
+/** How the model lies on the canvas, for finding what is at a place on it. */
+export interface Sight {
+  /** CSS pixels from the left and top of the canvas, then millimetres toward the viewer. */
+  readonly place: (point: Vector) => Vector;
+  /** A point on the line that is seen as one place on the canvas. The line runs along `toward`. */
+  readonly under: (x: number, y: number) => Vector;
+  readonly toward: Vector;
+  /** CSS pixels per millimetre. */
+  readonly scale: number;
+}
+
+export function sightOf({ angles: turned, target, scale, offset }: Camera, [width, height]: Pair): Sight {
+  const [right, up, toward] = axes(turned);
+  const x = width / 2 + offset[0];
+  const y = height / 2 - offset[1];
+  return {
+    toward,
+    scale,
+    place: (point) => {
+      const from = subtract(point, target);
+      return [x + dot(right, from) * scale, y - dot(up, from) * scale, dot(toward, from)];
+    },
+    under: (across, down) => {
+      const [a, b] = [(across - x) / scale, (y - down) / scale];
+      const at = (axis: 0 | 1 | 2) => target[axis] + right[axis] * a + up[axis] * b;
+      return [at(0), at(1), at(2)];
+    },
+  };
+}

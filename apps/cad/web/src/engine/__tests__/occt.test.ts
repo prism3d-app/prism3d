@@ -81,6 +81,51 @@ describe("drawing", () => {
   });
 });
 
+describe("the parts of a drawing", () => {
+  const plate = engine.extrude("s_box1", rectangle({ x: 0, y: 0, width: 20, depth: 20 }), 10);
+  const [drilled] = engine.combine("cut", plate, engine.extrude("s_hole", circle(12, 12, 2, -1), 20));
+  if (!drilled) throw new Error("Nothing was left");
+  const upright = engine.topology(drilled).edges.findIndex(({ centre }) => centre.join() === "0,0,5");
+  const body = engine.round("s_round", drilled, [{ item: "edge_1", edge: upright }], 3);
+  const { edges, faces } = engine.topology(body);
+  const { forms, lines, mesh } = engine.draw(body, 0.02);
+
+  test("say what each face is like, and which way a flat one looks", () => {
+    const form = (name: string) => forms[faces.findIndex(({ names }) => names.includes(name))];
+    expect(form("s_box1/end")).toEqual({ kind: "flat", normal: [0, 0, 1] });
+    expect(form("s_box1/start")).toMatchObject({ kind: "flat", normal: [0, 0, -1] });
+    expect(form("s_box1/side/front")).toMatchObject({ kind: "flat", normal: [0, -1, 0] });
+    expect(form("s_hole/side/round")).toEqual({ kind: "hole" });
+    expect(form("s_round/round/edge_1")).toEqual({ kind: "round" });
+  });
+
+  test("draw every edge along the triangles", () => {
+    const corners = new Set<string>();
+    for (let at = 0; at < mesh.points.length; at += 3) corners.add(mesh.points.subarray(at, at + 3).join());
+    expect(lines.edges).toHaveLength(edges.length);
+    for (let at = 0; at < lines.points.length; at += 3)
+      expect(corners.has(lines.points.subarray(at, at + 3).join())).toBe(true);
+    const straight = edges.findIndex(({ centre }) => centre.join() === "20,0,5");
+    const { first = 0, count } = lines.edges[straight] ?? {};
+    expect(count).toBe(1);
+    expect([...lines.points.subarray(first * 6, first * 6 + 6)].sort()).toEqual([0, 0, 0, 10, 20, 20].sort());
+    const rim = edges.findIndex(({ centre }) => centre.map(Math.round).join() === "12,12,10");
+    expect(lines.edges[rim]?.count).toBeGreaterThan(8);
+  });
+
+  test("say where an edge runs on without a bend", () => {
+    const near = ([x, y, z]: readonly number[]) =>
+      edges.findIndex(({ centre }) => {
+        const [a, b, c] = centre;
+        return Math.hypot(a - (x ?? 0), b - (y ?? 0), c - (z ?? 0)) < 0.5;
+      });
+    const arc = near([1.1, 1.1, 10]);
+    expect(lines.smooth[arc]?.toSorted()).toEqual([near([11.5, 0, 10]), near([0, 11.5, 10])].toSorted());
+    expect(lines.smooth[near([20, 10, 10])]).toEqual([]);
+    expect(lines.smooth[near([12, 12, 10])]).toEqual([]);
+  });
+});
+
 /** The volume inside the triangles. It is wrong when one is missing or faces the wrong way. */
 function enclosed({ points, triangles }: { points: Float32Array; triangles: Uint32Array }) {
   const at = (corner: number) => [0, 1, 2].map((axis) => points[(triangles[corner] ?? 0) * 3 + axis] ?? Number.NaN);

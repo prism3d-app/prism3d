@@ -5,6 +5,8 @@ const KEY_ORBIT_PIXELS = 16;
 const KEY_PAN_PIXELS = 24;
 const WHEEL_IDLE_MS = 140;
 const ZOOM_STEP = 1.2;
+/** A hand moves this much, in CSS pixels, without meaning to drag. A pen or finger moves more. */
+const STILL = { mouse: 3, pen: 8, touch: 8 };
 
 const arrows: Readonly<Record<string, readonly [number, number]>> = {
   ArrowLeft: [-1, 0],
@@ -12,6 +14,29 @@ const arrows: Readonly<Record<string, readonly [number, number]>> = {
   ArrowUp: [0, -1],
   ArrowDown: [0, 1],
 };
+
+/** Where a pointer is, in CSS pixels from the left and top of the canvas. */
+export interface ViewportPoint {
+  readonly x: number;
+  readonly y: number;
+  readonly pointer: "mouse" | "pen" | "touch";
+}
+
+/** The primary button was pressed and let go without a drag. */
+export interface ViewportClick extends ViewportPoint {
+  readonly isShift: boolean;
+  /** 2 for the second of a double-click. */
+  readonly count: number;
+}
+
+declare global {
+  interface HTMLElementEventMap {
+    /** True while the camera moves. */
+    "viewport-motion": CustomEvent<boolean>;
+    "viewport-point": CustomEvent<ViewportPoint | undefined>;
+    "viewport-click": CustomEvent<ViewportClick>;
+  }
+}
 
 interface Actions {
   readonly orbit: (x: number, y: number) => void;
@@ -22,6 +47,9 @@ interface Actions {
   readonly fit: () => void;
   readonly openViews: () => boolean;
   readonly moving: (active: boolean) => void;
+  /** Undefined when nothing is pointed at: the pointer left, or it drags. */
+  readonly point: (at: ViewportPoint | undefined) => void;
+  readonly click: (click: ViewportClick) => void;
 }
 
 function arrow(event: KeyboardEvent, actions: Actions) {
@@ -64,9 +92,23 @@ function wheel(event: WheelEvent, actions: Actions) {
   } else actions.pan(-deltaX, -deltaY);
 }
 
+interface Drag {
+  readonly id: number;
+  readonly mode: DragMode;
+  x: number;
+  y: number;
+  /** How far it may still go and count as a click. */
+  still: number;
+}
+
+const kindOf = ({ pointerType }: PointerEvent) =>
+  pointerType === "pen" || pointerType === "touch" ? pointerType : "mouse";
+
 export class ViewportInput {
   readonly #listeners = new AbortController();
-  #drag: { readonly id: number; readonly mode: DragMode; x: number; y: number } | undefined;
+  #drag: Drag | undefined;
+  /** What was pressed last, until it turns out to be a drag. */
+  #pressed: ViewportPoint["pointer"] | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   #moving = false;
   mode: DragMode = "orbit";
@@ -81,6 +123,8 @@ export class ViewportInput {
     canvas.addEventListener("pointerup", this.#end, { signal });
     canvas.addEventListener("pointercancel", this.#end, { signal });
     canvas.addEventListener("lostpointercapture", this.#end, { signal });
+    canvas.addEventListener("pointerleave", this.#leave, { signal });
+    canvas.addEventListener("click", this.#click, { signal });
     canvas.addEventListener("wheel", this.#wheel, { signal, passive: false });
     canvas.addEventListener("keydown", this.#key, { signal });
   }
@@ -101,24 +145,47 @@ export class ViewportInput {
   }
 
   #down = (event: PointerEvent) => {
+    this.#pressed = undefined;
     if (event.defaultPrevented || this.#drag || (event.button !== 0 && event.button !== 1)) return;
     event.preventDefault();
     this.canvas.focus({ preventScroll: true });
     this.canvas.setPointerCapture(event.pointerId);
+    const isPrimary = event.button === 0;
+    const kind = kindOf(event);
+    if (isPrimary) this.#pressed = kind;
     this.#drag = {
       id: event.pointerId,
-      mode: event.button === 1 ? "pan" : this.mode,
+      mode: isPrimary ? this.mode : "pan",
       x: event.clientX,
       y: event.clientY,
+      still: isPrimary ? STILL[kind] : 0,
     };
+  };
+
+  #placeOf({ clientX, clientY }: MouseEvent, pointer: ViewportPoint["pointer"]): ViewportPoint {
+    const { left, top } = this.canvas.getBoundingClientRect();
+    return { x: clientX - left, y: clientY - top, pointer };
+  }
+
+  #leave = () => this.actions.point(undefined);
+
+  /** The browser counts the clicks of a double-click. It sends one after a drag as well. */
+  #click = (event: MouseEvent) => {
+    const pointer = this.#pressed;
+    if (event.button !== 0 || !pointer) return;
+    this.actions.click({ ...this.#placeOf(event, pointer), isShift: event.shiftKey, count: event.detail });
   };
 
   #move = (event: PointerEvent) => {
     const drag = this.#drag;
-    if (!drag || drag.id !== event.pointerId) return;
+    if (!drag) return this.actions.point(this.#placeOf(event, kindOf(event)));
+    if (drag.id !== event.pointerId) return;
     const x = event.clientX - drag.x;
     const y = event.clientY - drag.y;
-    if (!x && !y) return;
+    if ((!x && !y) || Math.hypot(x, y) < drag.still) return;
+    if (drag.still) this.actions.point(undefined);
+    drag.still = 0;
+    this.#pressed = undefined;
     drag.x = event.clientX;
     drag.y = event.clientY;
     this.#activity(true);

@@ -8,7 +8,7 @@ import type { Engine } from "../engine/engine";
 import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
 import { DesignSession, type Snapshot } from "../session/session";
 import { followChanges } from "./changes";
-import { type Drawn, DrawPublication } from "./drawing";
+import { type Drawn, DrawPublication, drawnBody } from "./drawing";
 import { Keeper, type Kept, type Place } from "./keeper";
 import type { SavedDesign } from "./saved-design";
 
@@ -225,7 +225,7 @@ export class WorkerSide {
       const { view } = session.snapshot;
       if (view && view !== prior) {
         prior = view;
-        this.#draw(view.bodies.map(({ id, drawing }) => ({ id, mesh: drawing.mesh })));
+        this.#draw(view.bodies.map(drawnBody));
       }
       if (!session.snapshot.isBuilding) this.#step = undefined;
       send({ type: "shown", shown: { ...shown(session.snapshot, saved), step: this.#step, ...this.#keeping } });
@@ -243,5 +243,5 @@ export class WorkerSide {
     tell();
   }
 
-  #draw = (bodies: Result["bodies"]) => this.#drawing.publish(bodies, this.options);
+  #draw = (bodies: Parameters<DrawPublication["publish"]>[0]) => this.#drawing.publish(bodies, this.options);
 }

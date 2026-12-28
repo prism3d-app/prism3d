@@ -1,6 +1,17 @@
-import { type Camera, fit, HOME, type Insets, orbit, pan, type StandardView, standardView, zoom } from "./camera";
-import type { Bounds, ViewBody } from "./geometry";
-import { type DragMode, ViewportInput } from "./input";
+import {
+  type Camera,
+  fit,
+  HOME,
+  type Insets,
+  orbit,
+  pan,
+  type StandardView,
+  sightOf,
+  standardView,
+  zoom,
+} from "./camera";
+import { type Bounds, type Marks, NO_MARKS, type ViewBody } from "./geometry";
+import { type DragMode, type ViewportClick, ViewportInput, type ViewportPoint } from "./input";
 import { type Renderer, startRenderer } from "./render";
 import { Scene } from "./scene";
 
@@ -12,6 +23,8 @@ interface ViewportEvents {
   readonly camera?: (camera: Camera) => void;
   readonly openViews?: () => void;
   readonly fitBounds?: () => Bounds | undefined;
+  readonly point?: (at: ViewportPoint | undefined) => void;
+  readonly click?: (click: ViewportClick) => void;
 }
 
 const MAX_CANVAS_PIXELS = 4 * 1024 * 1024;
@@ -32,6 +45,7 @@ export class Viewport {
   readonly #input: ViewportInput;
   #renderer: Renderer | null = null;
   #camera = HOME;
+  #marks = NO_MARKS;
   #insets: Insets | (() => Insets) = {};
   #frame: number | undefined;
   #needsUpload = true;
@@ -56,6 +70,8 @@ export class Viewport {
         return this.events.openViews !== undefined;
       },
       moving: (value) => this.events.moving?.(value),
+      point: (at) => this.events.point?.(at),
+      click: (click) => this.events.click?.(click),
     });
     this.#observer = new ResizeObserver(() => this.#schedule());
     this.#observer.observe(canvas);
@@ -64,6 +80,10 @@ export class Viewport {
 
   get camera() {
     return this.#camera;
+  }
+
+  get sight() {
+    return sightOf(this.#camera, [this.canvas.clientWidth, this.canvas.clientHeight]);
   }
 
   setInsets(insets: Insets | (() => Insets)) {
@@ -82,6 +102,12 @@ export class Viewport {
       this.#schedule();
     }
     return result;
+  }
+
+  setMarks(marks: Marks) {
+    this.#marks = marks;
+    this.#needsUpload = true;
+    this.#schedule();
   }
 
   setView(view: StandardView) {
@@ -143,14 +169,14 @@ export class Viewport {
     this.#pendingFit?.();
     if (!this.#renderer) return;
     sizeBuffer(canvas, width, height);
-    if (this.#needsUpload && !this.#renderer.update(this.#scene)) {
+    if (this.#needsUpload && !this.#renderer.update(this.#scene, this.#marks)) {
       this.#renderer.dispose();
       this.#renderer = null;
       this.events.status?.("unavailable");
       return;
     }
     this.#needsUpload = false;
-    this.#renderer.draw(this.#scene, this.#camera, width, height, canvas);
+    this.#renderer.draw(this.#scene, this.#marks, this.#camera, width, height);
   };
 
   dispose() {
@@ -161,6 +187,7 @@ export class Viewport {
     this.#renderer?.releaseCanvas();
     this.#renderer = null;
     this.#scene.replace([]);
+    this.#marks = NO_MARKS;
     this.#pendingFit = undefined;
   }
 }
