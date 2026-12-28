@@ -10,7 +10,7 @@ function pointedAt({ input }: Step, field: string) {
   return isRecord(value) ? value["kind"] : "part";
 }
 
-function reasonOf(step: Step, failure: Failure) {
+function reasonOf(step: Step, failure: Failure): string {
   switch (failure.reason) {
     case "missing":
       return `The ${pointedAt(step, failure.field)} it needs is gone.`;
@@ -20,8 +20,6 @@ function reasonOf(step: Step, failure: Failure) {
       return "Its shape can’t be made with these sizes.";
     case "source":
       return "A step it needs failed.";
-    default:
-      return failure satisfies never;
   }
 }
 
