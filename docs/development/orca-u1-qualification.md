@@ -1,8 +1,8 @@
 # Snapmaker U1 offline Orca qualification
 
-The stock U1 tuple is **not qualified for production** in [#1161].
-The current catalog refuses its G-code templates and requires a one-element
-nozzle array; the upstream machine has four 0.4 mm tools. The
+The adapter admits one stock U1 tuple for [#1161]. It is **not registered
+in a release**. The hook-free catalog cannot claim the U1: the reviewed
+upstream machine has G-code templates and four 0.4 mm tools. The
 [merged adapter proof](orca-server-slicer.md) and native Linux packaging
 proof of `f4576213b10d512f705cb8c31ad7e9f7a23e0da7` are not printer profile
 proofs. The separate source and notice audit at
@@ -80,7 +80,7 @@ template gate separately so the four-element nozzle check cannot hide a
 regression there. It does not stage the presets to Orca or produce G-code.
 
 On Linux, build with `cargo test --locked -p slicer-service --lib --no-run`.
-Stage only the checksum manifest's JSON inputs under `/opt/orca-u1-profiles`
+Stage only the checksum manifest's JSON inputs under `/opt/orca-proof/resources/profiles`
 in an offline disposable container, preserving the paths and using a
 read-only root filesystem, non-root UID and no host mounts or credentials.
 Run the test executable reported by Cargo with
@@ -95,10 +95,10 @@ failed at the machine template assertion as intended.
 
 ## Pinned native reference
 
-The [Rust native reference][native-test] uses the official direct ELF
-and mandatory sandbox without registering the adapter. The prepared 3MF
-case uses `Sandbox::run_prepared` and the same bounded `three_mf::stage`
-function as the adapter, rather than handing the original ZIP to Orca.
+The [Rust native reference][native-test] calls `Orca::probe_stock_u1` and
+`Engine::slice` for the stock tuple without registering a release engine.
+The prepared 3MF case uses the adapter's bounded `three_mf::stage` path; it
+never hands the original ZIP to Orca.
 Put the twelve unmodified presets and unmodified U1 model metadata in the
 ELF's existing read-only `resources/profiles` subtree. The two *test*
 indexes are projections of the same commit's vendor indexes. Pin their
@@ -207,7 +207,7 @@ tuple, the single fixed mesh and slicer state, not by request strings:
 | `change_filament_gcode` | `previous_extruder`, `next_extruder`, `initial_tool` and `initial_extruder` refer to slicer tool state. `layer_num`, `max_layer_z`, `max_print_height`, `position[2]`, `z_offset`, `print_sequence` and `travel_speed` come from the bounded plan and writer state. `first_layer_temperature`, `temperature` and `filament_type` are pinned filament arrays. The template can update internal Z and emit a tool-change sequence; this single-tool proof does not qualify transitions to other tools. |
 | Pause and inherited filament start/end | Pause is a literal, and the filament start/end fields are comments with no placeholders. |
 
-### Product boundary after the reference
+### Stock admission boundary
 
 The threat is not just a host shell. An injected template could evaluate
 config or environment data and leak it in the output, or emit unsafe
@@ -222,25 +222,32 @@ proof of trust. Never invoke host-side post-processing. Audit the
 generated commands, macros and parameters as data; this is not proof of
 firmware behavior or authority to transfer or start the output.
 
-Before production review, pin the exact flattened machine, process and
-filament bytes and compare them with the reference. Qualify an explicit
-stock bed binding and the four-tool shape for this tuple only. The
-prepared 3MF reference exercises the bounded parser and launcher, not
-the full Projects or production engine path. Keep all current
-restrictions on unknown tuples, arbitrary overrides and caller-supplied
-config. Any production candidate must pass the positive and negative
-trials on native Linux amd64 and native Linux arm64 (Apple Silicon is
-acceptable). Do not use emulation or a Pi as qualification evidence.
+`Orca::probe_stock_u1` checks the complete runtime and profile inputs
+before making the tuple available. Only the known x86_64 or ARM64 ELF,
+system loader and private library closure may run. Their aggregate
+checksum is computed over the package candidate's path-sorted SHA-256
+inventory, with the loader's absolute path and the private files' paths
+relative to the runtime root. The read-only installation and its
+ancestors must be root-owned and not group- or world-writable. No symlinks
+inside the runtime tree, extra profiles, preset caches or plugins are
+allowed. The source file digests cover the complete templates and stock
+four-tool shape. The adapter lets the pinned ELF resolve those files
+directly; it does not flatten profiles by implementing Orca's resolver.
 
-If the vendor-template and exact U1 tool shape review isn't approved, keep
-the U1 unsupported. A different real printer can be a separately reviewed
-pilot, not a substitute for the U1 acceptance criterion. No profile,
-production registration, printer operation, queue or deployment is
-authorized by this checkpoint.
+The admitted request is `other` / `Snapmaker U1` / 400 microns with the
+exact machine, Standard process and one Generic PLA profile named above,
+and no overrides. The adapter passes the exact stock Textured PEI bed as
+a fixed native argument. A substituted setting reported by Orca fails
+the attempt. Runtime, profile or bed changes also change the admission
+version; replay does not silently switch builds. Other profiles, tool
+transitions and multi-material input remain outside this admission rule.
+
+The adapter stays unregistered. Release integration, redistribution,
+and any printer or queue operation are separate decisions.
 
 [#1161]: https://github.com/prism3d-app/prism3d/issues/1161
 [source]: https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles
-[checksums]: ../../apps/slicer/service/src/orca/preset/tests/u1.sha256
+[checksums]: ../../apps/slicer/service/src/orca/stock/u1.sha256
 [test]: ../../apps/slicer/service/src/orca/preset/tests/u1.rs
 [native-test]: ../../apps/slicer/service/src/orca/u1_reference.rs
 [fixture]: ../../crates/test-support/src/slicer.rs

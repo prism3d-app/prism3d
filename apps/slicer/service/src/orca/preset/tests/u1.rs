@@ -9,8 +9,8 @@ use sha2::{Digest, Sha256};
 use super::super::{Catalog, PRESET_BYTES, Preset, UNSUPPORTED, config, disabled};
 use crate::orca::hex;
 
-const SOURCES: &str = "/opt/orca-u1-profiles";
-const CHAINS: &str = include_str!("u1.sha256");
+const SOURCES: &str = "/opt/orca-proof/resources/profiles";
+const CHAINS: &str = crate::orca::stock::SOURCE_PINS;
 
 #[test]
 #[ignore = "requires the exact v2.5.5 upstream profile JSON, not vendored in Prism3D"]

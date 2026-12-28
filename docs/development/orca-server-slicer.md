@@ -125,7 +125,7 @@ are proven. Profiles which require prohibited hooks are unsupported, not
 grounds to substitute another profile.
 
 The [U1 qualification checkpoint](orca-u1-qualification.md) records the exact
-chains and why the stock tuple is refused before Orca runs. The geometry-only
+chains and the adapter's narrow stock admission rule. The geometry-only
 test uses absolute extrusion and turns off the tower; that is not the U1
 default. Do not ship the fixture settings as a profile.
 
@@ -155,8 +155,10 @@ not establish redistribution readiness.
   small trusted catalog before accepting a plate. Reject unknown or incompatible
   tuples and unproven overrides. An embedded project target or config is
   never authority, nor can it supply CLI arguments, paths, scripts or hooks.
-  Load resolved machine, process and one filament JSON as-is. A preset with
-  hooks, scripts, plugins or unresolved inheritance is not a candidate.
+  The generic hook-free path accepts only resolved machine, process and one
+  filament JSON as-is. The stock U1 entry point instead pins the complete
+  vendor source closure, including its reviewed printer templates, and
+  binds the exact stock bed. No host scripts or plugins are allowed.
 - Support STL and a narrow prepared 3MF format: a single plate in millimeters
   made of core mesh objects seated at Z=0, with optional X/Y translation
   and one selected filament. Reject other transforms rather than letting
