@@ -30,6 +30,13 @@ const model = (page: Page) => page.locator("viewport-view");
 const status = (page: Page) => page.getByRole("status", { name: "Selection" });
 const about = (page: Page) => page.locator(".cad-editor-about");
 const cameraOf = (page: Page) => model(page).evaluate((view: ViewportView) => view.camera);
+const rightOf = (page: Page) =>
+  model(page).evaluate((view: ViewportView) => {
+    const points = view.bodies[0]?.geometry.points ?? [];
+    let right = -Infinity;
+    for (let at = 0; at < points.length; at += 3) right = Math.max(right, points[at] ?? -Infinity);
+    return right;
+  });
 
 /** Where a point of the model is on the page. */
 async function placeOf(page: Page, point: Point) {
@@ -54,6 +61,8 @@ async function click(page: Page, point: Point, options: Parameters<Page["mouse"]
 
 async function open(page: Page) {
   await changeInEditor(page, plate, "60 mm", true);
+  // The command can be accepted while the viewport still shows the original 20 mm plate.
+  await expect.poll(() => rightOf(page)).toBe(60);
   await expect.poll(() => model(page).evaluate((view: ViewportView) => view.marks.strokes.length)).toBe(1);
   await model(page).getByRole("button", { name: "Fit" }).click();
 }
@@ -96,6 +105,7 @@ for (const [width, height] of [
     await page.keyboard.press("Escape");
     await expect(status(page)).toHaveText("Nothing selected");
     await click(page, top);
+    await expect(status(page)).toHaveText("Top face, Body 1");
     await click(page, beside);
     await expect(status(page)).toHaveText("Nothing selected");
     await expect(about(page)).toHaveText("1 body");
@@ -130,12 +140,11 @@ test("the selection stays on the same parts through a rebuild, and lets go of on
   await page.keyboard.down("Shift");
   await click(page, frontEdge);
   await page.keyboard.up("Shift");
+  await expect(status(page)).toHaveText("1 face, 1 edge");
   const change = (command: object) =>
     page.locator("cad-editor").evaluate((editor, command) => Reflect.get(editor, "design").run(command), command);
   await change({ type: "parameter.change", parameter: "p_size", value: "90 mm" });
-  const right = () =>
-    model(page).evaluate((view: ViewportView) => Math.max(...(view.bodies[0]?.geometry.points ?? [])));
-  await expect.poll(right).toBe(90);
+  await expect.poll(() => rightOf(page)).toBe(90);
   await expect(status(page)).toHaveText("1 face, 1 edge");
   const marked = await model(page).evaluate((view: ViewportView) => Math.max(...(view.marks.strokes[1]?.points ?? [])));
   expect(marked).toBe(86);
