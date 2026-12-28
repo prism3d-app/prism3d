@@ -105,8 +105,7 @@ test("Automations sits directly above Settings for Admins, and only in the open 
   frame.accessRole = "member";
   button(frame, "Expand sidebar").click();
   await frame.updateComplete;
-  expect(labels(frame)).not.toContain("Automations");
-  expect(labels(frame)).toContain("Settings");
+  expect(labels(frame).filter((name) => name === "Automations" || name === "Settings")).toEqual(["Settings"]);
 });
 
 test("the phone menu lists Automations, Settings, then Help after the sections", async () => {
