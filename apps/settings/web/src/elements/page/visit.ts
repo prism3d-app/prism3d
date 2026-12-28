@@ -1,6 +1,6 @@
 import { html, LitElement, nothing } from "lit";
 import type { SectionContext, SettingsContext, SignInPolicy } from "../../../../../../shared/web/src/settings";
-import { settingsRuntime } from "../../settings-runtime";
+import { contributes, settingsRuntime } from "../../settings-runtime";
 import {
   atSettings,
   type Category,
@@ -18,7 +18,7 @@ import {
 import { observeColumns } from "./columns";
 import { capture, categoryUnavailable, general, notifications, settingsHeader, sharedCategories } from "./general";
 import { VisitHelp } from "./help";
-import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
+import { hasAccounts, placement, SettingsAccounts } from "./placement";
 import "../../sections/storage/section";
 
 export type VisitContext = SettingsContext & Pick<SectionContext, "session">;

@@ -1,6 +1,6 @@
 import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing, type PropertyValues } from "lit";
-import { contributes } from "../../elements/page/placement";
+import { contributes } from "../../settings-runtime";
 import { clearKeys } from "../destination-controls";
 import { type Saved, type Status, settingsResource, statusResource } from "../home-assistant/connection-api";
 import { RequestFailure } from "../home-assistant/requests";
