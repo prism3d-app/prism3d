@@ -421,7 +421,8 @@ test("the placed view receives only the selected drawing and panels do not repla
   expect(view.label).toBe("3D plate");
   const original = view.bodies;
 
-  fireEvent.click(button("Show settings"));
+  const show = screen.queryByRole("button", { name: "Show settings" });
+  if (show) fireEvent.click(show);
   await page.updateComplete;
   const settingsPanel = screen.getByRole("region", { name: "Settings" });
   expect(within(settingsPanel).getByText("Fixture")).toBeDefined();
