@@ -192,8 +192,7 @@ prism3d-frame > .sidebar {
 
   .sidebar .sidebar-tooltip {
     display: block;
-    /* A fixed-position label keeps the control's vertical alignment without getting
-       clipped by the short-window scrollbar. The transparent border bridges the gap. */
+    /* Fixed, so the short-window scrollbar cannot clip it. The transparent border bridges the gap. */
     position: fixed;
     inset-inline-start: calc(var(--sidebar-width) - 0.875rem);
     border-inline-start: 1.375rem solid transparent;

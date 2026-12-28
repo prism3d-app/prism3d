@@ -92,7 +92,7 @@ test.each([
     await placed("cad-page");
     expect(document.title).toBe(title);
     const nav = screen.getByRole("navigation", { name: "Main" });
-    expect(within(nav).getByRole("link", { name: "Library" })).toBeTruthy();
+    expect(within(nav).getByRole("button", { name: "Workspace" })).toBeTruthy();
     expect(within(nav).queryByRole("link", { current: "page" })).toBeNull();
   });
 });

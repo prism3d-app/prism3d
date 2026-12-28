@@ -39,7 +39,7 @@ storage/        service/             managed files and objects
 shared/                              code more than one app uses
 ```
 
-- An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. [`cad/`](cad-design-v1.md) runs on its own and joins a release with [#1340](https://github.com/prism3d-app/prism3d/issues/1340).
+- An app's server code and web code sit together under its folder. CAD, Help and Settings have screens only. [`cad/`](cad-design-v1.md) is in every release that has Projects.
 - [`apps/slicer/engine/`](slicer-engine.md) is the `slicer-engine` Rust library for WebAssembly and native tests. It belongs to Slicer, not its server job runner. Only the manifest enters service image builds; no server links it.
 - `host/` contains the common host and the release entry points. Only the entry points link the selected backend implementations and register them together ([ADR 0003](../adr/0003-compile-time-crates.md)). Keep domain logic out of that wiring.
 - `observations/service/` owns the installation's [measurement history](../adr/0013-sampled-readings.md) and its migrations. Apps use the contract in `shared/contracts`, not a copy of the storage code.
