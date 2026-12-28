@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 import { test } from "./browser-stream";
-import { printer, workshopApi } from "./workshop-fixture";
+import { printer, scope, workshopApi } from "./workshop-fixture";
 
 const failed = {
   printer_id: "30000000-0000-4000-8000-000000000001",
@@ -27,7 +27,7 @@ const fan = { id: "10000000-0000-4000-8000-000000000002", capability: "fan_speed
 const channels = [bed, fan];
 const jobPath = `/api/printers/${failed.printer_id}/prints/${failed.job_id}`;
 
-async function readings(page: Page, channel: typeof bed) {
+async function readings(page: Page, channel: typeof bed, prefix = "") {
   const { id, capability } = channel;
   const interval = {
     printer_id: failed.printer_id,
@@ -39,7 +39,7 @@ async function readings(page: Page, channel: typeof bed) {
     to: failed.ended_at,
   };
   const wholePrint = (source: "graph" | "archive") => (url: URL) =>
-    url.pathname === `${jobPath}/${source}` &&
+    url.pathname === `${prefix}${jobPath}/${source}` &&
     url.searchParams.size === 2 &&
     url.searchParams.get("channel") === id &&
     url.searchParams.get("capability") === capability;
@@ -73,9 +73,11 @@ async function readings(page: Page, channel: typeof bed) {
   );
 }
 
-async function openFleet(page: Page, events: string) {
+async function openFleet(page: Page, events: string, prefix = "") {
   await workshopApi(page, () => [printer(failed.printer_id, "Atlas", { print_readings: true })], {
-    access: { role: "guest" },
+    access: prefix
+      ? { role: "member", profile: scope, version: 1, printer_ids: [failed.printer_id] }
+      : { role: "guest" },
   });
   await page.route("**/api/printers/events", (route) => route.fulfill({ status: 307, headers: { location: events } }));
   await page.route("**/api/printers/prints?limit=25", (route) =>
@@ -83,19 +85,81 @@ async function openFleet(page: Page, events: string) {
   );
   // Only the older, failed attempt has a detail response. Following the filename or latest run cannot work.
   await page.route(`**${jobPath}`, (route) => route.fulfill({ json: { ...failed, channels } }));
-  for (const channel of channels) await readings(page, channel);
+  for (const channel of channels) await readings(page, channel, prefix);
   const writes: string[] = [];
   page.on("request", (request) => {
     const { pathname } = new URL(request.url());
-    if (pathname.startsWith("/api/printers") && request.method() !== "GET") {
+    if (pathname.startsWith(`${prefix}/api/printers`) && request.method() !== "GET") {
       writes.push(`${request.method()} ${pathname}`);
     }
   });
+  if (prefix) {
+    // Supervisor strips the prefix on its way to the app. The browser keeps it.
+    await page.route(`**${prefix}/`, (route) => route.continue({ url: new URL("/", route.request().url()).href }));
+  }
   const connected = page.waitForResponse(events);
-  await page.goto("/");
+  await page.goto(`${prefix}/`);
   await connected;
   return writes;
 }
+
+test("phone ingress retries only the chosen archive and drops it when the binding disappears", async ({
+  page,
+  stream,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const prefix = "/api/hassio_ingress/print-fixture";
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const { pathname, search } = new URL(request.url());
+    if (pathname.startsWith("/api/") && !request.isNavigationRequest()) requests.push(pathname + search);
+  });
+  const writes = await openFleet(page, stream.url, prefix);
+  const entry = page.getByRole("button", { name: "Print history", exact: true });
+  await entry.press("Enter");
+  const panel = page.getByRole("region", { name: "History", exact: true });
+  await panel.getByRole("button", { name: "Atlas · Run 00000038" }).press("Enter");
+  await expect(panel.getByRole("listitem")).toHaveAttribute("data-gap", "expired");
+  const exact = `${prefix}${jobPath}`;
+  const query = `?capability=temperature&channel=${bed.id}`;
+  const archive = `${exact}/archive${query}`;
+  await page.route(
+    (url) => url.pathname + url.search === archive,
+    (route) => route.fulfill({ status: 503 }),
+    { times: 1 },
+  );
+  await panel.getByRole("button", { name: "View archive" }).press("Enter");
+  const retry = panel.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  await expect(panel.getByRole("definition")).toHaveCount(0);
+  await retry.press("Enter");
+  await expect(panel).toHaveAttribute("data-history-state", "verified_partial");
+  await panel.getByRole("button", { name: "Table", exact: true }).press("Enter");
+  await expect(panel.getByRole("table", { name: "Bed history" })).toBeVisible();
+  // Opening the native event stream revalidates active reads. Every such
+  // request must still address this run, never a device-wide history range.
+  const reads = requests.filter(
+    (path) => path.includes("/prints/") || path.includes("/prints?") || path.includes("/history"),
+  );
+  expect([...new Set(reads)]).toEqual([
+    `${prefix}/api/printers/prints?limit=25`,
+    exact,
+    `${exact}/graph${query}`,
+    archive,
+  ]);
+  expect(reads.filter((path) => path === archive)).toHaveLength(2);
+  await page.route(`**${exact}`, (route) => route.fulfill({ status: 404 }));
+  stream.publish("reset", {});
+  await expect(panel).toHaveAttribute("data-history-state", "changed");
+  await expect(panel.getByRole("alert")).toBeFocused();
+  await expect(panel.getByRole("table")).toHaveCount(0);
+  await expect(panel.getByRole("definition")).toHaveCount(0);
+  await panel.getByRole("button", { name: "Close" }).press("Enter");
+  await expect(entry).toBeFocused();
+  expect(requests).toContain(`${prefix}/api/printers/events`);
+  expect(requests.filter((path) => !path.startsWith(`${prefix}/api/`))).toEqual([]);
+  expect(writes).toEqual([]);
+});
 
 test("an idle phone tile opens history and clears the selected archive if access is revoked", async ({
   page,
