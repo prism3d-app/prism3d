@@ -89,13 +89,17 @@ test("the keyboard starts a design and lands on its heading", async ({ page }) =
   await expect(heading(page)).toBeFocused();
 });
 
-test("opening and leaving the start screen repeatedly leaves nothing running", async ({ page }) => {
+test("opening and leaving the start screen repeatedly leaves nothing running", { tag: "@chromium" }, async ({
+  page,
+}) => {
   await watchVisits(page);
   await page.goto("/workspace/cad");
   await expectCleanVisits(page, () => expect(page.getByRole("button", { name: "Blank design" })).toBeVisible());
 });
 
-test("opening and leaving an open design repeatedly leaves only the design running", async ({ page }) => {
+test("opening and leaving an open design repeatedly leaves only the design running", { tag: "@chromium" }, async ({
+  page,
+}) => {
   await watchVisits(page);
   await startBlank(page);
   await expectReady(page);
