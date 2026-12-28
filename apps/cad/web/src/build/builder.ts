@@ -1,10 +1,11 @@
+import type { Drawing } from "@prism3d/shared/cad/kernel";
 import type { Design, Step } from "../design/design";
 import { type Input, type Leaf, rewriteFormulas } from "../design/fields";
 import { evaluate, type Values } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
-import { type Body, type Drawing, type Engine, EngineFailure, type Topology } from "../engine/engine";
+import { type Body, type Engine, EngineFailure, type Topology } from "../engine/engine";
 import type { BuildStep } from "./build-step";
 import { type Failure, StepFailure } from "./failure";
 import { NOTHING, type Shapes, StepSite } from "./site";
