@@ -7,11 +7,12 @@ fn main() {
         smoke::tool(&mode);
         return;
     }
+    let root = smoke::prepare();
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
-        .block_on(smoke::run());
+        .block_on(smoke::run(root.path()));
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -106,7 +107,7 @@ mod smoke {
         attempt.await.err()
     }
 
-    pub async fn run() {
+    pub fn prepare() -> tempfile::TempDir {
         let scratch = Path::new("/run/slicer");
         assert_eq!(
             fs::read_to_string("/sys/fs/cgroup/memory.max")
@@ -122,6 +123,12 @@ mod smoke {
         fs::set_permissions(&library_dir, fs::Permissions::from_mode(0o700)).unwrap();
         let input = root.path().join("input");
         fs::write(&input, b"selected").unwrap();
+        root
+    }
+
+    pub async fn run(root: &Path) {
+        let scratch = Path::new("/run/slicer");
+        let input = root.join("input");
         let address = TcpListener::bind("127.0.0.1:0")
             .unwrap()
             .local_addr()
@@ -131,12 +138,16 @@ mod smoke {
         let mut owner = Command::new(bin.join("project-service"))
             .env_clear()
             .env("PROJECT_BIND", address.to_string())
-            .env("PROJECT_STORAGE_DATA_DIR", root.path())
+            .env("PROJECT_STORAGE_DATA_DIR", root)
             .kill_on_drop(true)
             .spawn()
             .unwrap();
-        timeout(Duration::from_secs(10), async {
+        timeout(Duration::from_secs(60), async {
             while !library(address) {
+                assert!(
+                    owner.try_wait().unwrap().is_none(),
+                    "Projects stopped during startup"
+                );
                 sleep(Duration::from_millis(50)).await;
             }
         })

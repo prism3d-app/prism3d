@@ -85,46 +85,48 @@ fn confined_child() {
             std::hint::spin_loop()
         },
         "file" => fs::write("work/oversized", [0_u8; 4097]).unwrap(),
-        "policy" => {
-            assert_eq!(fs::read("input").unwrap(), b"plate");
-            assert_eq!(
-                fs::write("input", b"x").unwrap_err().kind(),
-                ErrorKind::PermissionDenied
-            );
-            assert_eq!(
-                fs::read("private").unwrap_err().kind(),
-                ErrorKind::PermissionDenied
-            );
-            assert_eq!(
-                fs::write("private", b"x").unwrap_err().kind(),
-                ErrorKind::PermissionDenied
-            );
-            assert_eq!(
-                TcpListener::bind(("127.0.0.1", 0)).unwrap_err().kind(),
-                ErrorKind::PermissionDenied
-            );
-            assert_eq!(
-                UnixStream::pair().unwrap_err().kind(),
-                ErrorKind::PermissionDenied
-            );
-            assert_eq!(
-                Command::new("/bin/true").status().unwrap_err().kind(),
-                ErrorKind::PermissionDenied
-            );
-            assert!(
-                Vec::<u8>::new()
-                    .try_reserve_exact(512 * 1024 * 1024)
-                    .is_err()
-            );
-            std::thread::spawn(|| {
-                fs::write("work/temporary", b"sliced").unwrap();
-                fs::rename("work/temporary", "work/result").unwrap();
-            })
-            .join()
-            .unwrap();
-        }
+        "policy" => check_policy(),
         _ => unreachable!(),
     }
+}
+
+fn check_policy() {
+    assert_eq!(fs::read("input").unwrap(), b"plate");
+    assert_eq!(
+        fs::write("input", b"x").unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        fs::read("private").unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        fs::write("private", b"x").unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        TcpListener::bind(("127.0.0.1", 0)).unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        UnixStream::pair().unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert_eq!(
+        Command::new("/bin/true").status().unwrap_err().kind(),
+        ErrorKind::PermissionDenied
+    );
+    assert!(
+        Vec::<u8>::new()
+            .try_reserve_exact(512 * 1024 * 1024)
+            .is_err()
+    );
+    std::thread::spawn(|| {
+        fs::write("work/temporary", b"sliced").unwrap();
+        fs::rename("work/temporary", "work/result").unwrap();
+    })
+    .join()
+    .unwrap();
 }
 
 fn check_launcher(case: &str, parent: u32, budget: Limits) {
