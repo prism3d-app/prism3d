@@ -20,10 +20,9 @@ async fn check_outage(site: &Site, runtime: Runtime, unavailable: Status, workin
     let id = unavailable.id;
     let expected = Some(unavailable.revision);
     let outage = Error::Dependency(Problem::Unavailable);
-    let statuses = api.list(&w.other).await.unwrap();
-    assert_eq!(statuses.len(), 2);
-    assert_eq!(statuses.iter().find(|s| s.id == id), Some(&unavailable));
-    assert_eq!(statuses.iter().find(|s| s.id == working.id), Some(&working));
+    let mut expected_list = [unavailable, working];
+    expected_list.sort_by_key(|s| s.id.0);
+    assert_eq!(api.list(&w.other).await.unwrap(), expected_list);
     assert_eq!(api.preview(&w.other, id).await, Err(outage));
     assert_eq!(
         api.save(&w.other, id, expected, unavailable.rule).await,
@@ -46,11 +45,16 @@ async fn check_outage(site: &Site, runtime: Runtime, unavailable: Status, workin
     let saved = api.save(&w.other, id, expected, disabled).await.unwrap();
     assert_eq!(saved.rule, disabled);
     drop(runtime);
+    check_disabled_after_recovery(site, id, preview[0].fact).await;
+}
+
+async fn check_disabled_after_recovery(site: &Site, id: RuleId, delivered: Fact) {
+    let w = &site.workshop;
     let restored = site
         .open(&Installation::new(ReleaseProduct::Workshop))
         .await;
     restored.reconcile().await.unwrap();
-    assert_eq!(w.sent(), [preview[0].fact]);
+    assert_eq!(w.sent(), [delivered]);
     assert_eq!(restored.rules().history(&w.other, id).await.unwrap(), []);
 }
 
