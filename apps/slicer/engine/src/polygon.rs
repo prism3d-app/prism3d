@@ -128,6 +128,10 @@ pub(super) fn intersect(input: &[Region], keep: &[Region]) -> Vec<Region> {
     combine(input, keep, OverlayRule::Intersect)
 }
 
+pub(super) fn union(a: &[Region], b: &[Region]) -> Vec<Region> {
+    combine(a, b, OverlayRule::Union)
+}
+
 fn combine(input: &[Region], other: &[Region], rule: OverlayRule) -> Vec<Region> {
     let subject = input.iter().map(Region::shape).collect::<Vec<_>>();
     let clip = other.iter().map(Region::shape).collect::<Vec<_>>();

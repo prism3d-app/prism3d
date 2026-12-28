@@ -1,16 +1,26 @@
 //! Determine which part regions need support before deciding what can reach them.
 
+mod bed;
+mod paths;
+
 use std::ops::ControlFlow;
 
 use thiserror::Error;
 
 use crate::cut::{EXTENT, MAX_LAYERS};
-use crate::{Limit, Microns, Progress, Region, Section, polygon};
+use crate::{Limit, Microns, Progress, Region, Section, SolidError, polygon};
+
+pub use bed::{
+    BedSupportContact, BedSupportPlan, BedSupportSettings, SupportFootprint, bed_supports,
+};
+pub use paths::{
+    SupportBeadContact, SupportLineSettings, SupportPathLayer, SupportPathPlan, support_paths,
+};
 
 // Bound one sweep or boolean, then bound repeated work and retained masks separately.
 const MAX_POINTS_PER_MASK: usize = 65_536;
 const MAX_WORK: usize = 32_000_000;
-const MAX_DEMAND_POINTS: usize = 1_000_000;
+const MAX_RETAINED_POINTS: usize = 1_000_000;
 
 /// Allowed horizontal growth in micrometres per 100 µm of rise.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -46,12 +56,18 @@ pub struct SupportDemand {
     pub regions: Vec<Region>,
 }
 
-/// Failure to analyse support demand for the entire stack.
+/// Failure to analyse support for the entire stack.
 #[derive(Debug, Error, Eq, PartialEq)]
 pub enum SupportError {
     /// The slope is above the accepted range.
     #[error("invalid overhang slope")]
     InvalidSlope,
+    /// A requested XY or Z gap is outside the allowed range.
+    #[error("invalid bed-support clearance")]
+    InvalidClearance,
+    /// Width or row pitch is outside the allowed range.
+    #[error("invalid support bead settings")]
+    InvalidBeads,
     /// There are no input layers.
     #[error("missing layer stack")]
     NoLayers,
@@ -61,9 +77,12 @@ pub enum SupportError {
     /// The input's winding, area or coordinates are invalid.
     #[error("invalid support input polygon on layer {0}")]
     InvalidRegion(usize),
-    /// Geometry, processing or retained demand exceeded a limit.
+    /// Geometry, processing or retained output exceeded a limit.
     #[error(transparent)]
     Limit(#[from] Limit),
+    /// A bounded hatch operation could not produce paths.
+    #[error("support hatch failed: {0}")]
+    Hatch(#[source] SolidError),
     /// The caller stopped the step.
     #[error("cancelled")]
     Cancelled,
@@ -92,10 +111,7 @@ pub async fn support_demand(
     if total > MAX_LAYERS {
         return Err(Limit::Layers.into());
     }
-    let mut budget = DemandBudget {
-        work: MAX_WORK,
-        output: MAX_DEMAND_POINTS,
-    };
+    let mut budget = SupportBudget::new();
     let mut previous = None;
     let mut demands = Vec::new();
     for (done, current) in sections.iter().enumerate() {
@@ -136,7 +152,7 @@ async fn unsupported(
     current: &Section,
     below: &Section,
     allowance: Microns,
-    budget: &mut DemandBudget,
+    budget: &mut SupportBudget,
     progress: Progress,
     checkpoint: &mut impl AsyncFnMut(Progress) -> ControlFlow<()>,
 ) -> Result<Vec<Region>, SupportError> {
@@ -195,12 +211,19 @@ async fn check(
     Ok(())
 }
 
-struct DemandBudget {
+struct SupportBudget {
     work: usize,
     output: usize,
 }
 
-impl DemandBudget {
+impl SupportBudget {
+    fn new() -> Self {
+        Self {
+            work: MAX_WORK,
+            output: MAX_RETAINED_POINTS,
+        }
+    }
+
     fn guard<'a>(
         &mut self,
         input: impl Iterator<Item = &'a Region> + Clone,
@@ -216,10 +239,11 @@ impl DemandBudget {
     }
 
     fn retain(&mut self, regions: &[Region]) -> Result<(), Limit> {
-        self.output = self
-            .output
-            .checked_sub(point_count(regions.iter())?)
-            .ok_or(Limit::Output)?;
+        self.retain_count(point_count(regions.iter())?)
+    }
+
+    fn retain_count(&mut self, count: usize) -> Result<(), Limit> {
+        self.output = self.output.checked_sub(count).ok_or(Limit::Output)?;
         Ok(())
     }
 }

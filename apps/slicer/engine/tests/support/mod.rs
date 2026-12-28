@@ -1,3 +1,6 @@
+mod bed;
+mod paths;
+
 use std::ops::ControlFlow;
 
 use slicer_engine::{

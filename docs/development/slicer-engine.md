@@ -50,9 +50,6 @@ The result is a list of nonempty demands with one-based layer numbers.
 
 An overhang mask is a request, not proof of coverage or printability. This
 step does not exempt bridges, decide what the bed can reach, or lay any lines.
-The next step must reject blocked columns rather than place support on the
-model. It will use explicit XY and Z clearances and report the unreachable
-part on the layer where it was requested.
 
 Validate and yield on each layer, again between offset and subtraction, and
 at completion. Allow up to 10,000 layers, 65,536 points in a mask or overlay
@@ -62,6 +59,57 @@ demand points. Bad input, exhausted limits and cancellation never return
 a partial list. The [support-demand tests](../../apps/slicer/engine/tests/support/mod.rs)
 check exact ledge and roof masks, unchanged straight layers, and bounded
 failure and retry.
+
+## Bed-only regular supports
+
+`bed_supports` computes demand, then finds the highest existing support layer
+whose top is at or below the overhang's layer bottom minus the resolved Z gap.
+Do not move the model, round the gap down or invent an extra layer. The XY
+gap is 0–40 mm; the Z gap is nonnegative and at most the engine's Z extent.
+An XY column must be clear from the bed through that layer, and no model
+material may block it in the remaining Z gap. On occupied layers expand the
+model keep-out by the XY gap with a limited mitre. For a positive gap add
+3 µm plus the gap divided by 1,024 and rounded up, for integer rounding and
+near-straight bevels. A zero XY gap removes the unexpanded model mask.
+
+Each contact names the original one-based model layer and keeps its demand,
+reachable area, and unreachable area separate. No eligible layer means
+none of the demand can be reached. A hole remains empty unless it lies
+beneath reachable demand. Accumulate the expanded keep-out once from the
+bed up; then union the reachable columns from the top down to obtain one
+mask per layer. Adjacent layers can share the same retained mask. Do not
+reroute blocked columns or place support on the part.
+
+`support_paths` turns those masks into X-directed `Support` paths. Set a
+bead width of 0.1–4 mm and a pitch between one bead width and 40 mm. All
+layers use the same rows at integer multiples of the pitch in Y, including
+negative coordinates. Inset the centre domain by half a bead rounded out
+plus 5 µm for end caps, joins and hatch rounding. Above the bed clip each
+stroke to strokes actually planned below it on the same row. This leaves
+unprintable or off-lattice strips empty rather than widening them into a
+clearance gap. Paths use ordinary width × layer-height flow at the original
+layer's top Z.
+
+Report the reachable area still unbacked by the planned beads on its
+original model layer. Measure conservative strips between stroke endpoints,
+rounding half-width down to the grid and not crediting the end caps. The
+shortfall includes intentional gaps in sparse rows; it is not the same as
+unreachable geometry, and neither mask is a simulation or a printability
+verdict. Speed, material, interfaces, painting, tree supports, and rafts
+remain separate. The caller still checks placed geometry against the build area.
+Clearance is measured against the supplied section masks, not model toolpaths;
+integration must also account for any walls intentionally widened outside those
+masks before exposing support paths for such parts.
+
+The reachability and hatch stages each bound mask and overlay input at
+65,536 points and use the section sweep's pair bound. They allow 32 million
+mask work units and one million additional retained points per stage.
+Hatching also has the shared row and crossing budgets and a cap of 16,384
+strokes per support layer. Yield between layers and expensive overlays, and
+during hatch scanning. Invalid settings, cancellation and exhausted limits
+return no partial plans. The [bed-only tests](../../apps/slicer/engine/tests/support/bed.rs)
+and [path tests](../../apps/slicer/engine/tests/support/paths.rs) check blocked
+columns, actual Z and XY gaps, empty holes, and bead geometry and residuals.
 
 ## Sections to walls
 

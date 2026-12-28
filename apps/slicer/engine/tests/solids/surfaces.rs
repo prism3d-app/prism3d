@@ -67,7 +67,8 @@ fn opposed_ledges_get_separate_backing_and_keep_the_core_open() {
             | Role::InnerWall
             | Role::SparseInfill
             | Role::Ironing
-            | Role::Skirt => {
+            | Role::Skirt
+            | Role::Support => {
                 false
             }
         });
