@@ -180,7 +180,7 @@ export class SlicerPage extends LitElement {
     if (this.#size.isPhone) return this.#phone();
     const model = this.#reader?.current;
     return html`
-      <input hidden type="file" aria-label="Device file" accept=".3mf,.stl,.step,.stp,.cad,.gcode" @change=${this.#chosen}>
+      <input hidden type="file" aria-label="Device file" accept=".3mf,.stl,.step,.stp,.cad,.gcode,.bgcode" @change=${this.#chosen}>
       <header class="slicer-page-bar">
         <h1 class="slicer-page-heading">Slicer</h1>
         ${model?.shown.status === "ready" ? this.#identity(model.name) : nothing}

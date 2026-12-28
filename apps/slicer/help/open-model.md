@@ -15,7 +15,7 @@ Slicer opens a copy in this browser. Nothing is uploaded, added to Library or ch
 
 Check any warnings before using a model. A part may be missing some of its shape, or painting, modifiers or settings may not have been read. Notes tell you about small gaps and geometry left out of a STEP file. **Dismiss** hides the message, not the warning mark on an affected part.
 
-You can inspect the list now. Slicer doesn't yet edit, save, slice or print these files. A G-code file or a 3MF with only toolpaths has no parts to edit. Choose the original model instead.
+You can inspect the list now. Slicer doesn't yet edit, save, slice or print these files. A G-code file (`.gcode` or `.bgcode`) or a 3MF with only toolpaths has no parts to edit. Choose the original model instead.
 
 ## Return or start over
 

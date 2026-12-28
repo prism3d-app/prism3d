@@ -100,7 +100,9 @@ intact.
   or complexity of the operation. A `RangeError` alone cannot diagnose
   memory exhaustion. Other worker failures give `failed`, not a claim
   that the file is damaged. Opening another file starts fresh.
-- A `.3mf` with only sliced data or a `.gcode` file returns `sliced`, not an editable session.
+- A `.3mf` with only sliced data or a loose `.gcode` or `.bgcode` file returns
+  `sliced`, not an editable session. The suffix is enough to refuse a loose
+  toolpath here; it does not verify the content for printing.
   A `.cad` uses only [current saved bodies](cad-design-v1.md), in place
   on one plate. For `no-result` or `out-of-date`, open and save it in CAD.
   A `.stl` becomes one item. Allow 256 MiB and two million triangles before

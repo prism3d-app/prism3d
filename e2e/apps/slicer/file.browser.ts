@@ -91,13 +91,17 @@ test("a two-plate 3MF lists unsupported paint and marks only the affected plate'
   await expect(alert).toHaveCount(0);
 });
 
-test("a sliced file has no plate editor and Cancel returns to the picker", async ({ page }) => {
-  await choose(page, "part.gcode", "G1 X0");
-  await expect(page.getByRole("alert")).toHaveAttribute("data-error", "sliced");
-  await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
-  await page.getByRole("button", { name: "Cancel" }).click();
-  await expect(page.getByRole("button", { name: "From this device" })).toBeFocused();
-});
+for (const extension of ["gcode", "bgcode"]) {
+  test(`a .${extension} file has no plate editor and Cancel returns to the picker`, async ({ page }) => {
+    const accept = await page.getByLabel("Device file").getAttribute("accept");
+    expect(accept?.split(",")).toContain(`.${extension}`);
+    await choose(page, `part.${extension}`, extension === "gcode" ? "G1 X0" : "GCDE");
+    await expect(page.getByRole("alert")).toHaveAttribute("data-error", "sliced");
+    await expect(page.getByRole("region", { name: "Plates and parts" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(page.getByRole("button", { name: "From this device" })).toBeFocused();
+  });
+}
 
 test("a smaller dark window keeps warning marks on parts after dismissal and a phone-width detour", async ({
   page,

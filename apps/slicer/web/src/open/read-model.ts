@@ -44,7 +44,7 @@ async function step(file: Blob, kernelBase?: string) {
 /** Read once inside the worker. Geometry and raw settings never leave it during opening. */
 export async function readModel(name: string, file: Blob, kernelBase?: string) {
   const extension = name.slice(name.lastIndexOf(".")).toLowerCase();
-  if (extension === ".gcode") return { status: "sliced" } as const;
+  if (extension === ".gcode" || extension === ".bgcode") return { status: "sliced" } as const;
   if (extension === ".stl") return stl(file);
   if (extension === ".step" || extension === ".stp") return step(file, kernelBase);
   if (extension === ".cad") {
