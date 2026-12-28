@@ -1,8 +1,6 @@
 import { appPath } from "../app-path";
 import type { ReleaseManifest } from "../release-manifest";
-import { returnsTo } from "./routes";
-
-const moved = "currententrychange";
+import { releasePath, returnsTo } from "./routes";
 
 /**
  * The last page of each sidebar destination in this document. It keeps addresses only, never a page or its form.
@@ -14,21 +12,25 @@ export class LastPages {
   constructor(
     private readonly manifest: ReleaseManifest,
     signal: AbortSignal,
+    private readonly admitted: () => boolean,
   ) {
     // Browsers without the Navigation API remember the page when a link leaves it, not when Back does.
     const history = (window as { navigation?: EventTarget }).navigation;
-    history?.addEventListener(moved, this.#moved, { signal });
+    history?.addEventListener("currententrychange", this.#moved, { signal });
   }
 
   /** The address the page shows now belongs to its destination, if that returns to it. */
   remember() {
-    const page = returnsTo(this.manifest, appPath(), location.search);
-    if (page) this.#addresses.set(page.label, location.pathname + page.search);
+    if (!this.admitted()) return;
+    const { pathname, search, hash } = location;
+    const page = returnsTo(this.manifest, appPath(), search);
+    if (page) this.#addresses.set(page.path, pathname + page.search + hash);
   }
 
   /** Where the person left the destination this link opens. The open destination's own link goes to its start page. */
-  of(link: HTMLAnchorElement, current: string) {
-    const { destination } = link.dataset;
+  of(link: HTMLAnchorElement, current: string | undefined) {
+    if (!("destination" in link.dataset)) return undefined;
+    const destination = releasePath(new URL(link.href));
     const address = destination && destination !== current ? this.#addresses.get(destination) : undefined;
     return address === undefined ? undefined : new URL(address, location.href);
   }

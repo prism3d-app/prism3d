@@ -67,6 +67,15 @@ const addressFollowers = new Set(["filament-inventory", "projects-page", "settin
 /** These pages handle Back and Forward within their own section. */
 export const followsAddress = (tag: string | undefined) => tag !== undefined && addressFollowers.has(tag);
 
+export const pageAddress = () => location.pathname + location.search;
+
+export function staysOnPage(
+  opened: { route: ReleaseRoute | undefined; address: string } | undefined,
+  route: ReleaseRoute | undefined,
+) {
+  return opened?.route?.tag === route?.tag && (opened?.address === pageAddress() || followsAddress(route?.tag));
+}
+
 /** Pass the address and release facts a published page declares as inputs. */
 export function configurePage(page: HTMLElement, host: PageHost, address: URL) {
   configurations[page.localName]?.(page, host, address);
