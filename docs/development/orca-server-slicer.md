@@ -124,15 +124,10 @@ or claim printer support until the reviewed effective settings and toolpath
 are proven. Profiles which require prohibited hooks are unsupported, not
 grounds to substitute another profile.
 
-The U1 candidate is not ready to offer. Its machine preset and inherited
-presets supply start, end, layer-change and tool-change hooks. The Standard
-process inherits `enable_prime_tower=1` from
-[`fdm_process_U1_common.json`](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles/Snapmaker/process/fdm_process_U1_common.json),
-and [Orca validates](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/Print.cpp#L2580)
-relative extrusion for the wipe tower. The geometry-only test turns off
-the tower and uses absolute extrusion; that is not the U1 default. Decide
-how to represent reviewed vendor initialization without running custom hooks
-before enabling a U1 result. Do not ship the fixture settings as a profile.
+The [U1 qualification checkpoint](orca-u1-qualification.md) records the exact
+chains and why the stock tuple is refused before Orca runs. The geometry-only
+test uses absolute extrusion and turns off the tower; that is not the U1
+default. Do not ship the fixture settings as a profile.
 
 OrcaSlicer is AGPL-3.0; credit OrcaSlicer, SoftFever and upstream contributors
 and retain [upstream notices](https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/README.md#license).

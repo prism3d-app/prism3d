@@ -204,6 +204,8 @@ fn name(value: &Value) -> Result<String, Failure> {
 
 #[cfg(test)]
 mod tests {
+    mod u1;
+
     use super::*;
     use prism3d_contracts::slicer_v2::Maker;
 
