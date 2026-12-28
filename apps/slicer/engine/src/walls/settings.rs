@@ -33,6 +33,16 @@ pub enum WallSettingsError {
 }
 
 impl WallSettings {
+    /// Nominal bead width for wall and solid paths.
+    pub fn width(self) -> Microns {
+        self.width
+    }
+
+    /// Smallest printable bead.
+    pub fn minimum_line(self) -> Microns {
+        self.minimum_line
+    }
+
     /// Use 25% of the nozzle diameter for the smallest retained feature and
     /// 85% for the smallest line, rounded up to whole micrometres.
     ///

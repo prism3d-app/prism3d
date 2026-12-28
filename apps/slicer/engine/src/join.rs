@@ -13,6 +13,7 @@ use crate::{Limit, Microns, Point, Section, SectionError, SectionWarning};
 
 mod orientation;
 mod sweep;
+pub(crate) use sweep::bound_crossings;
 // A section with more broken edges needs mesh repair, not gap matching.
 const MAX_GAPS: usize = 128;
 // Only bridge gaps smaller than the 0.05 mm dimensional tolerance.
@@ -72,7 +73,7 @@ pub(super) fn section(
         });
         segments.push(gap);
     }
-    sweep::bound_crossings(&segments)?;
+    bound_crossings(&segments)?;
     let mut overlay = Overlay::new(segments.len());
     for junction in edges.values_mut() {
         junction.outgoing.sort_unstable();
