@@ -354,6 +354,8 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 
 ### Files in a saved project
 
+`GET /api/projects/library?extension=cad` lists only the projects that have a file of that type, in any case. Give 1 to 16 letters and digits, without the dot. Anything else returns 422.
+
 `GET /api/projects/library/{id}/files` lists a workspace project's files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
 
 `POST` to the same URL requires write access, `X-Prism3D-Upload: 1` and multipart `save_id` (UUID), `file` (one non-empty file) and optional `parent_revision_id`. Omitting the parent adds a file. A parent must belong to this project; the extension must match ignoring case. A successful save returns 201 with `file_id` and `revision_id`. Retrying the same save returns 200 with the same IDs. Reusing the ID for different input or moving the project during storage returns 409. Publication rechecks the project binding and writer before committing.

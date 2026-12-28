@@ -36,6 +36,8 @@ A package holds nothing else. Any other path, a path listed twice, a wrong check
 
 The [worker](../../apps/cad/web/src/open/worker-side.ts) reads the file, so a large one does not stop the page. It starts the engine only for a design that can be built.
 
+A design in Library is chosen in [`projects-choose-file`](../../apps/projects/web/src/elements/choose-file/choose-file.ts), which Projects publishes. CAD gets the project and the exact revision from it, and [reads that revision's original bytes](../../apps/cad/web/src/open/saved-design.ts) from the Projects API. A design that is still opening when the person loses access, or when someone else signs in, is thrown away and never shown. A file that cannot be opened can still be downloaded as it is.
+
 A result that cannot be read is left out and the design still opens, because the result can be built again and the design may be the only copy.
 
 Do not use the browser's own SHA-256 or `crypto.randomUUID` here. Browsers offer them only over HTTPS, and many home networks open Prism3D over plain HTTP.

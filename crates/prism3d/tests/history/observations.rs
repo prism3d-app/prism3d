@@ -17,6 +17,8 @@ use common::{App, sse::Stream};
 
 #[path = "observations/archives.rs"]
 mod archives;
+#[path = "observations/selections.rs"]
+mod selections;
 #[path = "observations/workshop.rs"]
 mod workshop;
 use workshop::Workshop;

@@ -1,0 +1,125 @@
+projects-choose-file {
+  display: grid;
+  gap: var(--space-16);
+  width: 100%;
+  min-width: 0;
+}
+
+projects-choose-file .projects-choose-file-title {
+  font: var(--type-headline);
+  text-align: center;
+}
+
+projects-choose-file .projects-choose-file-title:focus,
+projects-choose-file .projects-choose-file-name:focus {
+  outline: none;
+}
+
+projects-choose-file .projects-choose-file-project {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+}
+
+projects-choose-file .projects-choose-file-name {
+  min-width: 0;
+  color: var(--ink);
+  font: var(--type-reading-small);
+  letter-spacing: normal;
+  text-transform: none;
+  overflow-wrap: anywhere;
+}
+
+projects-choose-file .projects-choose-file-note {
+  color: var(--muted);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+projects-choose-file .projects-choose-file-input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--field);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  color: var(--ink);
+  font: var(--type-body);
+}
+
+projects-choose-file .projects-choose-file-list {
+  display: grid;
+  gap: var(--space-6);
+  max-height: 60vh;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+projects-choose-file .projects-choose-file-row {
+  display: flex;
+  gap: var(--space-8);
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 3.25rem;
+  padding: var(--space-12);
+  border: 0;
+  border-radius: var(--radius-lg);
+  background: var(--bg);
+  color: var(--ink);
+  text-align: start;
+  cursor: pointer;
+}
+
+projects-choose-file .projects-choose-file-row:hover {
+  background: var(--sunken);
+}
+
+projects-choose-file .projects-choose-file-label {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+
+projects-choose-file .projects-choose-file-detail {
+  color: var(--muted);
+  font: var(--type-secondary);
+}
+
+projects-choose-file .projects-choose-file-row::after {
+  flex: none;
+  width: 0.5rem;
+  height: 0.5rem;
+  margin-inline-end: var(--space-6);
+  border: solid currentcolor;
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+  content: "";
+}
+
+projects-choose-file .projects-choose-file-link {
+  padding: var(--space-10) var(--space-16);
+  color: var(--accent);
+  font: var(--type-body-strong);
+}
+
+projects-choose-file .projects-choose-file-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+  justify-content: center;
+}
+
+projects-choose-file .projects-choose-file-row:focus-visible,
+projects-choose-file .projects-choose-file-link:focus-visible,
+projects-choose-file .projects-choose-file-input:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: calc(-1 * var(--space-2));
+}

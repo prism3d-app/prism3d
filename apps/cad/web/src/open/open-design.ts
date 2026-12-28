@@ -1,6 +1,7 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
 import { type Design, EMPTY_DESIGN } from "../design/design";
 import type { Outcome } from "../design/refusal";
+import type { SavedDesign } from "./saved-design";
 import type { FromWorker, Refused, Shown, ToWorker } from "./worker-side";
 
 export const CAD_ADDRESS = "/workspace/cad";
@@ -30,10 +31,11 @@ export class OpenDesign implements OpenSession {
     this.#settle = resolve;
   });
 
-  /** `source` is the design to start with, or a `.cad` file to read it from. */
+  /** `source` is the design to start with, or a `.cad` file to read it from. `saved` is where in Library that file is. */
   constructor(
     readonly name: string,
     private readonly source: Design | Blob,
+    readonly saved?: SavedDesign,
     private readonly start = startWorker,
   ) {
     const design = source instanceof Blob ? EMPTY_DESIGN : source;

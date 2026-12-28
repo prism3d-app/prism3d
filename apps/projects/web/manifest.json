@@ -55,6 +55,7 @@
     { "tag": "projects-project-detail" },
     { "tag": "projects-my-designs" },
     { "tag": "projects-print-uploads" },
+    { "tag": "projects-choose-file" },
     { "tag": "projects-settings" },
     { "tag": "projects-connected-account" }
   ],

@@ -24,6 +24,11 @@ function limit({ state, unavailable }: Shown) {
   return `This version can’t rebuild ${steps}, so the design can’t be changed here.`;
 }
 
+function origin({ saved, isFromFile }: OpenDesign) {
+  if (saved) return `${saved.projectTitle} / Revision ${saved.revision}`;
+  return isFromFile ? "From this device" : "Only in this browser";
+}
+
 const bodyCount = (count: number) => `${count} ${count === 1 ? "body" : "bodies"}`;
 
 /** The open design, with its panel beside it. */
@@ -82,7 +87,7 @@ export class CadEditor extends LitElement {
     return html`
       <button type="button" data-action="secondary" ?disabled=${!canUndo} @click=${() => design.undo()}>Undo</button>
       <button type="button" data-action="secondary" ?disabled=${!canRedo} @click=${() => design.redo()}>Redo</button>
-      <p class="cad-editor-note">Not saved yet</p>`;
+      ${design.saved && !canUndo ? nothing : html`<p class="cad-editor-note">Not saved yet</p>`}`;
   }
 
   #header(design: OpenDesign, shown: Shown) {
@@ -91,7 +96,7 @@ export class CadEditor extends LitElement {
         <h1 class="cad-editor-app" tabindex="-1">CAD</h1>
         <div class="cad-editor-document">
           <p class="cad-editor-name">${design.name}</p>
-          <p class="cad-editor-note">${design.isFromFile ? "From this device" : "Only in this browser"}</p>
+          <p class="cad-editor-note">${origin(design)}</p>
         </div>
         ${this.#changes(design, shown)}
         <button type="button" data-action="secondary" @click=${this.#close}>Open…</button>

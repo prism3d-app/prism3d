@@ -4,5 +4,5 @@
   "sidebar": [],
   "settingsSections": [],
   "elements": [{ "tag": "cad-page" }, { "tag": "cad-start" }, { "tag": "cad-editor" }],
-  "uses": []
+  "uses": ["projects"]
 }
