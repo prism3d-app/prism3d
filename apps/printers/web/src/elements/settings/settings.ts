@@ -1,4 +1,4 @@
-import { type ReadValue, ResourceController } from "@prism3d/shared/runtime";
+import { ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing, type PropertyValues } from "lit";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import {
@@ -9,24 +9,21 @@ import {
   fleetPreference,
   type Policy,
   recordingPolicy,
-  SettingUnavailable,
   saveCamera,
   saveFleet,
   savePolicy,
 } from "../../settings/preferences";
-import { answer, available, SettingsElement, SettingsModal } from "../../settings/view";
+import { answer, SettingsElement, SettingsModal } from "../../settings/view";
+import { AlertEditor } from "./alerts";
 import * as cards from "./cards";
-import { PreferenceEdits, profileChanged, signedOut } from "./edits";
+import { omitted, PreferenceEdits, profileChanged, signedOut } from "./edits";
 import "./settings.css";
-
-function omitted<T>(value: ReadValue<T | null> | undefined) {
-  return !available(value) || (value?.status === "failed" && value.error instanceof SettingUnavailable);
-}
 
 class PrintersSettings extends SettingsElement {
   private readonly fleet = new ResourceController<FleetPreference | null>(this);
   private readonly cameras = new ResourceController<CameraPreferences | null>(this);
   private readonly policy = new ResourceController<Policy | null>(this);
+  private readonly alerts = new AlertEditor(this, `${this.uid}-alerts`, () => this.signIn());
   private readonly modal = new SettingsModal(this);
   private opener: FleetPreference | undefined;
   private readonly edits = new PreferenceEdits({
@@ -45,6 +42,7 @@ class PrintersSettings extends SettingsElement {
   private refreshProfiles = () => {
     this.fleet.retry();
     this.cameras.retry();
+    if (this.settings?.visible) this.alerts.refresh();
   };
 
   override connectedCallback() {
@@ -86,7 +84,9 @@ class PrintersSettings extends SettingsElement {
 
   private reportAvailability(report: SectionContext["reportAvailable"]) {
     const reachable =
-      !omitted(this.fleet.value) || !omitted(this.cameras.value) || (this.admin && !omitted(this.policy.value));
+      !omitted(this.fleet.value) ||
+      !omitted(this.cameras.value) ||
+      (this.admin && (this.alerts.available || !omitted(this.policy.value)));
     if (this.reported === reachable && this.reportedBy === report) return;
     this.reported = reachable;
     this.reportedBy = report;
@@ -241,6 +241,7 @@ class PrintersSettings extends SettingsElement {
       ${this.cameraCard()}
       ${this.admin ? cards.overlayShortcut(overlays, this.settings.navigate) : nothing}
       ${this.admin ? this.policyCard() : nothing}
+      ${this.admin ? this.alerts.render() : nothing}
     </div>`;
   }
 }
