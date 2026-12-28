@@ -185,6 +185,29 @@ fn small_organiser() {
 fn rounded_organiser() {
     check(organiser(15000, 2000));
 }
+
+#[test]
+fn rounded_junctions_only_pass_printable_pockets_to_fill() {
+    let settings = WallSettings::try_new(Microns(400), Microns(420), 2).unwrap();
+    let output = plan(&[layer(vec![organiser(15000, 2000)])], settings).unwrap();
+    let interiors = &output.layers[0].interior;
+    // A 4×4 tray has nine four-way junctions. Each should fit at least
+    // one 0.34 mm bead; the shallower tees should leave no fill slivers.
+    assert_eq!(interiors.len(), 9);
+    for pocket in interiors.iter() {
+        assert!(pocket.holes.is_empty());
+        let ring = &pocket.boundary;
+        let mid = |v: Vec<i32>| (v.iter().min().unwrap() + v.iter().max().unwrap()) / 2;
+        let x = mid(ring.iter().map(|p| p.x.0).collect());
+        let y = mid(ring.iter().map(|p| p.y.0).collect());
+        for (a, b) in ring.iter().zip(ring.iter().cycle().skip(1)) {
+            let dx = f64::from(b.x.0 - a.x.0);
+            let dy = f64::from(b.y.0 - a.y.0);
+            let cross = dx * f64::from(y - a.y.0) - dy * f64::from(x - a.x.0);
+            assert!(cross >= 170. * dx.hypot(dy));
+        }
+    }
+}
 #[test]
 fn large_rounded_organiser() {
     check(organiser(50000, 3000));

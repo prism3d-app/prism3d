@@ -37,6 +37,18 @@ fn signed(r: &[Point]) -> i128 {
         .sum()
 }
 
+// Nonincident edges are checked against the entire swept strip. Incident
+// edges may meet the chord only at the shared endpoint, never double back.
+fn backtracks(ring: &[Point]) -> bool {
+    let n = ring.len();
+    (0..n).any(|i| {
+        let b = V::from(ring[i]);
+        let a = V::from(ring[(i + n - 1) % n]) - b;
+        let c = V::from(ring[(i + 1) % n]) - b;
+        a.left().dot(c) == 0. && a.dot(c) > 0.
+    })
+}
+
 fn clear(a: V, b: V, e: Edge) -> bool {
     let u = b - a;
     let d = (e.b - e.a).left();
@@ -74,7 +86,11 @@ pub(super) fn simplified(s: &super::Region, work: &mut usize) -> Option<Vec<Edge
         }
         let reduced = reduce(&ring, offset, &original, &mut index, &mut near, work)?;
         let m = reduced.len();
-        if m == n || m < 3 || signed(&ring).signum() != signed(&reduced).signum() {
+        if m == n
+            || m < 3
+            || signed(&ring).signum() != signed(&reduced).signum()
+            || backtracks(&reduced)
+        {
             result.extend_from_slice(&original[offset..offset + n]);
         } else {
             result.extend((0..m).map(|i| Edge::new(&reduced, i)));

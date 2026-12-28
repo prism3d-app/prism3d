@@ -191,6 +191,8 @@ pub(super) fn diagram(
     let mut diagram = Diagram::default();
     for (i, &a) in edges.iter().enumerate() {
         near.clear();
+        // All contacts of a disc of radius ≤ limit lie within one
+        // diameter of its contact on this edge, including endpoint sites.
         index.near(a.bounds.expanded(2. * limit), &edges, &mut near);
         work += near.len();
         for &j in near.iter().filter(|&&j| j != i) {

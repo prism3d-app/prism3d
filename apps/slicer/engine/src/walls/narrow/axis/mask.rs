@@ -78,6 +78,9 @@ pub(super) fn unfilled(
             if t == u || mask.contains(at((t + u) * 0.5), budget)? {
                 continue;
             }
+            if result.len() == super::MAX_CHORDS {
+                return Err(WallError::ComplexLayer(budget.layer));
+            }
             result.push(Chord {
                 a: at(t),
                 b: at(u),

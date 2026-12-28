@@ -104,6 +104,7 @@ fn independent(p: V, edges: &[(V, V)]) -> (f64, f64) {
 
 #[derive(Default, Debug)]
 struct Stats {
+    max_work: usize,
     centres: usize,
     endpoint_delta: f64,
     off_axis: usize,
@@ -145,6 +146,14 @@ fn components(spans: &[Span]) -> usize {
     }
     n
 }
+fn signed_distance(q: V, edges: &[(V, V)]) -> f64 {
+    let nearest = edges
+        .iter()
+        .map(|&(a, b)| dist(q, closest(q, a, b)))
+        .fold(f64::INFINITY, f64::min);
+    if inside(q, edges) { nearest } else { -nearest }
+}
+
 // A maximal disc that fits the wall's own bead has radius at least half
 // that width. A disc containing p includes some disc of that minimum radius
 // that still contains p. Conversely, every inscribed disc can grow to a
@@ -162,26 +171,23 @@ fn ideal(sample: V, edges: &[(V, V)], r: f64) -> bool {
         if d - error > r {
             continue;
         }
-        let closest_edge = edges
-            .iter()
-            .map(|&(a, b)| dist(q, closest(q, a, b)))
-            .fold(f64::INFINITY, f64::min);
-        let clearance = if inside(q, edges) {
-            closest_edge
-        } else {
-            -closest_edge
-        };
+        let clearance = signed_distance(q, edges);
         if clearance + error < r {
             continue;
         }
         if (clearance >= r && d <= r) || error < 0.25 {
             return true;
         }
-        for x in [-h * 0.5, h * 0.5] {
-            for y in [-h * 0.5, h * 0.5] {
-                search.push((V(q.0 + x, q.1 + y), h * 0.5));
-            }
-        }
+        let step = h * 0.5;
+        search.extend(
+            [
+                V(step, step),
+                V(step, -step),
+                V(-step, step),
+                V(-step, -step),
+            ]
+            .map(|d| (q + d, step)),
+        );
     }
     false
 }
@@ -193,6 +199,7 @@ fn compare(s: &Shape, stats: &mut Stats, width: impl Fn(V) -> f64) {
     };
     let lines = diagram(&region, 840., &mut budget).unwrap();
     assert!(budget.work < super::MAX_WORK);
+    stats.max_work = stats.max_work.max(budget.work);
     let boundary = edges(s);
     for l in &lines {
         for centre in [l.a, (l.a + l.b) * 0.5, l.b] {
@@ -210,6 +217,16 @@ fn compare(s: &Shape, stats: &mut Stats, width: impl Fn(V) -> f64) {
         }
     }
     stats.disconnected += usize::from(components(&lines) != 1);
+    coverage(s, stats, width, &lines, &boundary);
+}
+
+fn coverage(
+    s: &Shape,
+    stats: &mut Stats,
+    width: impl Fn(V) -> f64,
+    lines: &[Span],
+    boundary: &[(V, V)],
+) {
     // Probe the whole bounding box on a 100 µm lattice; each sample
     // represents a square with a 70.711 µm half diagonal.
     let min_x = s.0.iter().map(|p| p.x.0).min().unwrap();
@@ -219,7 +236,7 @@ fn compare(s: &Shape, stats: &mut Stats, width: impl Fn(V) -> f64) {
     for x in (min_x + 50..max_x).step_by(100) {
         for y in (min_y + 50..max_y).step_by(100) {
             let p = V(x.into(), y.into());
-            if !inside(p, &boundary) {
+            if !inside(p, boundary) {
                 continue;
             }
             stats.samples += 1;
@@ -234,7 +251,7 @@ fn compare(s: &Shape, stats: &mut Stats, width: impl Fn(V) -> f64) {
             stats.worst_gap = stats.worst_gap.max(gap);
             if gap > 50. * 2f64.sqrt() {
                 stats.raw += 1;
-                stats.missed += usize::from(check_gap(s, p, &boundary, width(p), gap));
+                stats.missed += usize::from(check_gap(s, p, boundary, width(p), gap));
             }
         }
     }
@@ -294,6 +311,19 @@ fn medial_contacts_and_swept_coverage_agree_with_brute_force() {
         });
     }
     eprintln!("64 randomized polygons with holes {stats:?}");
+    assert_eq!(
+        (
+            stats.off_axis,
+            stats.outside,
+            stats.missed,
+            stats.disconnected
+        ),
+        (0, 0, 0, 0)
+    );
+}
+
+#[test]
+fn only_ideal_corner_shortfalls_are_excused() {
     let mut junctions = Stats::default();
     for angle in [0., 10., 37.] {
         eprintln!("angle {angle}");
@@ -317,15 +347,6 @@ fn medial_contacts_and_swept_coverage_agree_with_brute_force() {
     );
     assert_eq!(
         (
-            stats.off_axis,
-            stats.outside,
-            stats.missed,
-            stats.disconnected
-        ),
-        (0, 0, 0, 0)
-    );
-    assert_eq!(
-        (
             junctions.off_axis,
             junctions.outside,
             junctions.missed,
@@ -342,6 +363,7 @@ fn dense_smooth_and_unsimplifiable_rings_stay_inside_the_layer_budget() {
         let mut stats = Stats::default();
         compare(&input, &mut stats, |_| 600.);
         eprintln!("dense {noise}: {stats:?}");
+        assert!(stats.max_work < if noise == 0. { 100_000 } else { 5_000_000 });
         assert_eq!(
             (
                 stats.off_axis,
