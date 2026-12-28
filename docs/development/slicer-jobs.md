@@ -189,7 +189,8 @@ On ARM64 the [large OrcaSlicer trial](https://github.com/prism3d-app/prism3d/iss
 needed about 2 GiB resident for one plate, 128 MiB G-code and 29 MiB sliced
 3MF. The [finer run](https://github.com/prism3d-app/prism3d/issues/1161#issuecomment-8136887179)
 exceeded both 4 GiB virtual and 3 GiB resident. These are sizing data, not
-profile conformance. Verify native x86_64 before accepting an x86-only tool.
+profile conformance. The [OrcaSlicer increment](orca-server-slicer.md) defines
+the separate adapter, packaging and support checks.
 
 ### Resource smoke check
 
