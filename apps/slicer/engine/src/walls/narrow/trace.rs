@@ -56,8 +56,9 @@ pub(super) fn network(
         && span.opposing
     {
         let band = (span.width, Some(vec![span.from, span.to]));
-        super::ribbon::passes(feature, band, island, settings, budget, out)?;
-        return Ok(());
+        if super::ribbon::passes(feature, band, island, settings, budget, out)? {
+            return Ok(());
+        }
     }
     if spans.is_empty() && wide.is_empty() {
         fallback(feature, island, settings, budget, out)?;
@@ -276,10 +277,16 @@ fn place(
                     feature: at,
                     stroke: Some(Extrusion {
                         role: Role::OuterWall,
-                        widths: run.iter().map(|s| s.width).collect(),
+                        widths: run
+                            .iter()
+                            .map(|s| s.width.min(settings.maximum_line()))
+                            .collect(),
                         path: path(points),
                     }),
-                    change: None,
+                    change: run
+                        .iter()
+                        .any(|s| s.width > settings.maximum_line())
+                        .then_some(DetailChange::Incomplete),
                     continues: false,
                 }
             };

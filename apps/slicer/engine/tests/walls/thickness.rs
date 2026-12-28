@@ -281,6 +281,13 @@ fn a_taper_crosses_all_counts_and_opens_into_fill() {
         let result = plan(&[layer(vec![rotate(&part, 0.)])], settings).unwrap();
         let l = &result.layers[0];
         let b = measure(&part, l);
+        assert!(
+            l.walls
+                .iter()
+                .flat_map(|w| &w.widths)
+                .all(|w| (340..680).contains(&w.0))
+        );
+        assert!((0.97..=1.03).contains(&b.material));
         sections::check(l, 400..99_700, |x| (0., 350. + 0.0265 * x));
         assert!(result.details.is_empty(), "{:?}", result.details);
         assert!(
@@ -289,4 +296,25 @@ fn a_taper_crosses_all_counts_and_opens_into_fill() {
         );
         eprintln!("taper ×{count}: {b:?}");
     }
+}
+
+#[test]
+fn impossible_custom_width_has_a_warning_instead_of_exceeding_the_limit() {
+    let settings = WallSettings::try_new(Microns(2000), Microns(4000), 1)
+        .unwrap()
+        .with_thresholds(Microns(250), Microns(4000))
+        .unwrap();
+    let part = cases(5000);
+    let result = plan(&[layer(vec![rotate(&part[0], 0.)])], settings).unwrap();
+    assert_eq!(
+        result.details[0].change,
+        slicer_engine::DetailChange::Incomplete
+    );
+    assert!(
+        result.layers[0]
+            .walls
+            .iter()
+            .flat_map(|w| &w.widths)
+            .all(|w| w.0 == 4000)
+    );
 }

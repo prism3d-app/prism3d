@@ -75,6 +75,9 @@ pub(super) fn tube(
         return Ok(false);
     }
     let pack = Pack::new(thickness, settings.lines(thickness), settings);
+    if pack.thickness != thickness.0 {
+        return Ok(false);
+    }
     let mut paths = vec![];
     for i in 0..pack.count {
         let (width, offset) = pack.line(i);
@@ -112,6 +115,9 @@ pub(super) fn passes(
     out: &mut Vec<Candidate>,
 ) -> Result<bool, WallError> {
     let pack = Pack::new(thickness, settings.lines(thickness), settings);
+    if pack.thickness != thickness.0 {
+        return Ok(false);
+    }
     if pack.count % 2 == 1 && centre.is_none() {
         return Ok(false);
     }

@@ -54,13 +54,36 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   widths until the requested count or the end of the available area. A hole's wall centre
   is **outside** the opening. Compare spans including half a bead on each side against
   the section, within 0.05 mm, excluding deliberately altered details.
-- To find narrow material, shrink and re-expand the region by a line width minus one
-  grid step. Ignore slivers up to four micrometres thick along the restored boundary
-  to avoid reporting rounding noise on curves. Never discard a separate island this way.
-  A clipped corner under 45° on a thick part is not a separate detail.
-- A band narrower than two nominal lines gets two narrower lines if both meet
-  the minimum line width. For example, a 0.8 mm wall with 0.42 mm nominal and
-  0.34 mm minimum widths gets two 0.4 mm lines. A thinner band gets one line.
+- To locate material that can hold two complete shells and printable fill,
+  shrink and re-expand by the requested wall depth plus half the minimum line,
+  rounding down just inside the threshold. Ignore rounding slivers up to 4 µm
+  thick and isolated clipped tips at acute convex corners of a thick part.
+  Never discard a detached island this way.
+- Elsewhere choose the nearest whole number of nominal lines across the local
+  thickness (ties up), at most twice the requested wall count. Use two if two
+  minimum lines fit, even below two nominal widths. Never add a line that
+  would take another below its minimum. Divide two lines equally. With three
+  or more, keep the outside pair nominal when possible and share the rest
+  among the inner lines, adjusting the outside pair when necessary. Round
+  cumulative widths so no micron is counted twice or lost.
+- For example, with a 0.4 mm nozzle, 0.42 mm nominal and 0.34 mm minimum, a
+  0.8 mm band takes two 0.4 mm lines. With two requested walls per side,
+  1.3 mm takes 0.42 + 0.46 + 0.42 mm, and 2 mm takes 0.42 + 0.58 + 0.58 +
+  0.42 mm. With 1, 2, 3 and 4 walls per side, fill starts at 1.18, 2.02,
+  2.86 and 3.70 mm respectively. At **each** count the widest permitted
+  line is 0.679 mm, just short of two minimum lines. In general the cap is
+  the larger of that single-line limit and 1.5 nominal lines rounded up,
+  never above 4 mm. If a custom minimum leaves no valid split at the cap,
+  report `Incomplete` rather than exceeding the cap.
+- A changing branch can hold its previous count up to one sixth of a nominal
+  width beyond the nearest-count transition. Recompute widths from the real
+  thickness on every move and switch immediately if a bound would break.
+  Disconnected strips of fill use the same margin when replacing them by
+  walls is possible. An unbroken printable strip goes to `interior` even if
+  only 0.34–0.8 mm wide. The fill stage must lay one or two lines **along**
+  such a strip, not short zigzags across it.
+- For a uniform tube, derive thickness from area divided by mean perimeter,
+  then verify that growing the hole back by that width reconstructs the tube.
   For uniform ribbons, find the last nonempty inset on a doubled grid and check
   that expanding it restores the area and holes. Simple straight and bent ribs can
   follow that ribbon. A narrow annulus follows the opening, offset outwards by
@@ -82,8 +105,13 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   a taper at width thresholds and give each move its mean bead width. Keep
   branches continuous through bends and width changes; a gap or a change of
   line count starts new paths.
-- A broad junction can have its own perimeter loops. Derive them from the
-  shrunken core to avoid amplifying rounding at the bevels. A remaining
+- At a junction, measure each entering strip away from its shared disc.
+  For four or more arms, assign the intersecting area by angle bisectors
+  and shorten each stroke by its share. A six-way junction with equal
+  angles trims about 0.26 mm from each 0.6 mm arm. A broad junction can
+  have its own perimeter loops. Derive them from the shrunken core to
+  avoid amplifying rounding at the bevels. At a shallow taper, inset
+  from the same end face where the variable tracks stop. A remaining
   island must fit a minimum line to pass to fill. If a narrow isolated feature
   has no usable branch, try a minimum bead on the longest safe inset edge
   and report `Incomplete` even if that partial stroke fits.
@@ -104,6 +132,15 @@ This estimates material, not spatial coverage; the tests also check arm tips, ju
 hole sizes, and local widths. A network whose lines account for less than 90% without
 an identified omission gets an `Incomplete` warning. Deliberate widening has its own
 width and location tests instead of an area target.
+
+The [thickness sweep](../../apps/slicer/engine/tests/walls/thickness.rs)
+checks 0.35–3 mm in 0.05 mm steps on an 80 mm rib, square tube and 360-edge
+round tube, each at 0° and 17° and counts 1–4. Require 97–103% material
+including fill. Independently sweep the paths at double resolution and
+compare the union with the input: measure uncovered material, overlap
+and spill separately. Check the taper and the 1.3 mm rib/block join every
+0.05 mm across the changing runs. These are geometric estimates, not a
+simulation of deposited plastic.
 
 The [independent geometry checks](../../apps/slicer/engine/src/walls/narrow/axis/tests.rs)
 compare chord endpoints and midpoints to the two nearest distinct contacts on
@@ -194,21 +231,8 @@ pitch times cell count; the last outside wall adds its thickness. The tests chec
 each grid span once, with no stop at a bend. A 0.8 mm divider gets a pair of
 0.4 mm lines from neighbouring loops.
 
-Release builds on macOS arm64 with Rust 1.99.1 and Wasmtime 52.0.1. Run each
-filter separately as above under `/usr/bin/time -l`. Times are the Rust harness's
-elapsed seconds, including fixture construction and assertions, excluding process
-startup. Memory is peak process RSS in MiB, including the input and, for WASI,
-the runtime. The WASI runs also capped linear memory at 128 MiB with
-`-W max-memory-size=134217728 -W trap-on-grow-failure=y`.
-
-| Filter | Cells | Wall (mm) | Layers | Paths/layer | Native s / MiB | WASI s / MiB |
-| --- | --- | ---: | ---: | ---: | ---: | ---: |
-| `organiser_200_single` | 4×4 | 0.6 | 250 | 36 | 0.02 / 3.8 | <0.01 / 17.7 |
-| `small_grid_60` | 12×12 | 0.5 | 250 | 308 | 0.02 / 6.5 | 0.01 / 19.0 |
-| `organiser_60` | 4×4 | 0.6 | 250 | 36 | 0.01 / 3.8 | <0.01 / 17.8 |
-| `box_80` | 2×2 | 0.6 | 250 | 8 | <0.01 / 3.3 | <0.01 / 17.8 |
-| `organiser_200_paired` | 4×4 | 0.8 | 250 | 17 | 0.01 / 3.6 | <0.01 / 17.8 |
-| `tall_grid_200` | 40×40 | 0.5 | 500 | 3,276 | 0.17 / 62.5 | 0.13 / 67.0 |
+The six size tests include a 40×40 grid at 500 layers (3,276 paths per
+layer), an 80 mm box (eight paths) and a paired 200 mm organiser (17 loops).
 
 The [rotation tests](../../apps/slicer/engine/tests/walls/varied.rs) start at
 10° and 37°. At each angle, plan 250 identical sections, then another 250
@@ -216,19 +240,23 @@ turning by 0.1° each layer. Debug builds use only three layers for the turning
 case. All walls are 0.6 mm. The tests compare path counts, detail reports and
 material balance to the unrotated part, not to a time limit.
 
-Run the release test binaries with `--exact walls::varied::large_honeycomb`
-or another name below. Each row covers **all four stacks** plus the reference
-layer. Measurements include process startup. The host had 18 cores and a
-one-minute load average of 36–38. CPU seconds are user plus system time.
+Run the release binaries under `/usr/bin/time -l` with the filters below,
+one test thread and `--nocapture`. Measurements on macOS arm64 (18 cores,
+load average 13–15), Rust 1.99.1, Wasmtime 52.0.1. Times include startup,
+fixture creation and checks. CPU is user plus system time. Peak RSS includes
+the runtime, not just WASI linear memory, which was capped at 128 MiB with
+`-W max-memory-size=134217728 -W trap-on-grow-failure=y`.
 
-| Test | Paths/layer | Max area change | Native elapsed s / CPU s / MiB | WASI elapsed s / CPU s / MiB |
-| --- | ---: | ---: | ---: | ---: |
-| `large_organiser` (200 mm) | 36 | 0.058% | 1.17 / 0.81 / 6.2 | 0.88 / 0.80 / 18.2 |
-| `small_organiser` (60 mm) | 36 | 0.048% | 1.15 / 0.83 / 6.5 | 0.90 / 0.82 / 18.2 |
-| `rounded_organiser` (60 mm, 2 mm radius) | 78 | 0.043% | 6.27 / 4.38 / 16.8 | 5.06 / 4.61 / 19.7 |
-| `large_rounded_organiser` (200 mm, 3 mm radius) | 78 | 0.055% | 4.29 / 4.12 / 19.6 | 6.94 / 4.82 / 28.6 |
-| `small_honeycomb` (8×8) | 187 | 0.056% | 4.23 / 2.36 / 14.9 | 2.87 / 2.30 / 21.2 |
-| `large_honeycomb` (20×20) | 1,183 | 0.026% | 21.73 / 13.11 / 63.8 | 20.15 / 14.35 / 60.8 |
+| Filter | Native elapsed s / CPU s / MiB | WASI elapsed s / CPU s / MiB |
+| --- | ---: | ---: |
+| `walls::sizes::` | 0.11 / 0.09 / 63.9 | 0.69 / 1.08 / 156.1 |
+| `walls::varied::` | 23.15 / 22.33 / 126.6 | 29.16 / 27.03 / 95.0 |
+
+Across 6,000 layers in the rotation tests, the largest change in material
+balance was 0.069%. Path counts stayed constant for each model: 36 for
+straight organisers, 450 and 258 for the 60 and 200 mm rounded organisers,
+and 353 and 1,601 for the 8×8 and 20×20 honeycombs. Rounded junctions require
+additional starts where the number of printable lines changes.
 
 These tests compare section geometry with known model dimensions. They do not
 compare printer files or establish printer support; server slicer comparisons belong

@@ -1,4 +1,4 @@
-//! Resolve material that cannot hold a pair of nominal lines.
+//! Resolve material that cannot hold the requested walls and printable fill.
 
 mod axis;
 mod clearance;
@@ -44,13 +44,17 @@ impl Candidate {
         if thickness < settings.minimum_feature {
             return Self::omit(island, at, DetailChange::BelowMinimum);
         }
-        let width = thickness.max(settings.minimum_line);
+        let width = thickness.clamp(settings.minimum_line, settings.maximum_line());
         Self {
             island,
             feature: at,
             at,
             stroke: Some(Extrusion::uniform(Role::OuterWall, path, width)),
-            change: (width > thickness).then_some(DetailChange::Widened),
+            change: match width.cmp(&thickness) {
+                std::cmp::Ordering::Less => Some(DetailChange::Incomplete),
+                std::cmp::Ordering::Greater => Some(DetailChange::Widened),
+                std::cmp::Ordering::Equal => None,
+            },
             continues: false,
         }
     }
@@ -300,13 +304,8 @@ impl Details {
                 )?;
                 continue;
             }
-            if candidate.change == Some(DetailChange::Widened) {
-                self.record(
-                    layer,
-                    candidate.feature,
-                    DetailChange::Widened,
-                    &mut current,
-                )?;
+            if let Some(change) = candidate.change {
+                self.record(layer, candidate.feature, change, &mut current)?;
             }
             budget.retain_paths(1, stroke.path.points().len())?;
             clearance.keep(candidate.feature, stroke);
