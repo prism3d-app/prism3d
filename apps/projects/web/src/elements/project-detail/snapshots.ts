@@ -8,7 +8,7 @@ import { fileCount } from "../../screen/project-presentation";
 import { clearFragment, fragmentHref } from "./fragments";
 import { capturedFiles } from "./snapshot-files";
 import { SnapshotActions, SnapshotCapture } from "./snapshot-forms";
-import { banner, detailId, fieldValue, focusId, readData, readFeedback, savedDate } from "./ui";
+import { banner, detailId, fieldValue, readData, readFeedback, savedDate } from "./ui";
 
 type Context = {
   project: Project;
@@ -110,9 +110,9 @@ export class Snapshots {
     this.pendingFocus = true;
   }
 
-  updated() {
+  updated(focus: (...ids: string[]) => boolean) {
     if (!this.pendingFocus || !this.selected) return;
-    this.pendingFocus = !(focusId(this.host, `snapshot-${this.selected}`) || focusId(this.host, `${this.id}-missing`));
+    this.pendingFocus = !focus(`snapshot-${this.selected}`, `${this.id}-missing`);
   }
 
   revisit() {
