@@ -76,7 +76,7 @@ test("a browser that cannot run CAD says so and loads no engine", async ({ page 
   });
   await page.goto("/workspace/cad");
   await expect(page.getByRole("heading", { name: "This browser can’t run CAD." })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Go to Library" })).toHaveAttribute("href", "/library");
+  await expect(page.getByRole("link", { name: "Go to Library" })).toHaveAttribute("href", "/workspace/library");
   await expect(page.getByRole("button")).toHaveCount(0);
   expect(loaded()).toEqual([]);
 });
