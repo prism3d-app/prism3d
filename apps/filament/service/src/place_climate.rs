@@ -1,9 +1,12 @@
 //! Place sensors. Each device supplies one or more roles at a place. Only dryers accept meters.
 
 pub mod archives;
+mod capture;
 pub(crate) mod channels;
 mod devices;
 mod display;
+mod monitor;
+mod mount;
 mod projection;
 mod publication;
 mod source;
@@ -29,9 +32,12 @@ use crate::Failure;
 use crate::Mode;
 use crate::access::Admin;
 
+pub use capture::{DetectorCapture, DetectorWindow};
 pub use channels::PlaceChannels;
 pub use devices::{PlaceDevices, PlaceReading};
 pub use display::capture_names;
+pub use monitor::{DrainError, PlaceMonitor};
+pub use mount::MonitorAdmission;
 pub use projection::Sensors;
 pub use publication::PublisherBindings;
 pub(crate) use publication::dryer_scope;

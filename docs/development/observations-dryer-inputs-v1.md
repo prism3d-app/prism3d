@@ -36,31 +36,55 @@ acknowledgment. The release must supply independent restore evidence.
 ## Filament owner integration
 
 The release chooses **one** input mode for the existing Filament worker.
-The packages still use the local inbox below. For an installation using
-ordered inputs instead:
+Packages still use the local inbox below. A change of feed is an exclusive
+handoff, not a live toggle. In **either** direction:
 
-1. While still on the legacy path, finish assisted timers and allow active
-   sessions to complete or enter review. Stop and join the publisher. Have
-   an Admin disable each detector through the legacy handler (which drains
-   the inbox under the detector lock), then unlink legacy bindings.
-   Unlinking alone leaves settings enabled. Under exclusive release custody
-   `Sources::ordered` checks the migrated inventory and refuses either
-   leftover. If refused, use the old mode to finish the handoff. Register
-   [`PlaceChannels`](../../apps/filament/service/src/place_climate/channels.rs)
-   as the Filament `BindingOwner` with [devices v1](devices-v1.md). Pass
-   `edit` the registered port, grant, original caller and reviewed edit.
-   It holds Admin and source authority through the interval change. A place
-   cannot mix legacy and capability assignments. `Devices::current` serves
-   bound live readings; it does not feed the detector.
+1. Keep the old release in charge. Finish assisted timers, even on dryers
+   without sensors. Let automatic runs finish or enter review. Stop and
+   join the publisher. For ordered inputs, resolve pending, refused and
+   uncertain publication and drain assisted temperature separately
+   (see [paired refresh](#paired-refresh)). A clean inventory cannot prove
+   an external publisher has drained.
+2. Have an Admin disable every detector through the old release. This drains
+   under the detector lock; let the worker catch up and retry a partial
+   drain. Explicitly unlink **all** legacy bindings or detach **all** current
+   channels with their reviewed revisions, including climate-only assignments.
+   Unlinking alone leaves settings enabled. Stop the old worker and exclude
+   edits before handing over inventory. Never run both writers together.
+3. Check the migrated inventory before starting the new monitor.
+   [`Sources::check_inventory`](../../apps/filament/service/src/place_climate/source.rs)
+   runs at `Sources::ordered` registration, before Workshop starts its local
+   monitor and at Filament worker startup in all three releases. It rejects
+   the other feed's assignments, detector state, active timers and undrained
+   local evidence. It does not clear them. Resume the original mode to finish
+   the handoff. Same-mode restarts retain timers and detector progress.
+   Retired channels, completed sessions, peak witnesses and interrupted
+   sessions awaiting review are history, not open assignments or active runs.
+4. Review and select devices afresh, then enable detection. Never infer
+   channel identity from an entity name or reuse a previous assignment or
+   checkpoint. Returning to the local inbox requires a new selection from
+   Home Assistant discovery.
+
+For an installation using ordered inputs:
+
+1. For local admission, register `PlaceDevices::local` with
+   `|owner| refresh.filament(owner)` on the same `PowerRefresh` that
+   publishes the readings. Pass `edit` the original caller and reviewed
+   edit. The [devices v1](devices-v1.md) port holds Admin and source
+   authority through the interval change. A place cannot mix legacy and
+   capability assignments. `PlaceDevices::current` serves live readings;
+   it does not feed the detector. Supervisor ingress admission is not a
+   local grant. Do not expose device operations without a revocation fence.
 2. Supply `Sources::ordered` with the inventory pool, detector issuer,
-   corresponding Observations reader and installation UTC clock. Keep
-   the stable reader ID on restart. The existing
+   corresponding Observations reader, `DetectorCapture` and installation
+   UTC clock. Keep the stable reader ID on restart. The existing
    Admin configuration enables the assigned power meter, optionally paired
    with cumulative energy from the same source generation. Disable detection
    before editing either meter. Each assignment retains its own revision.
-3. Register the [paired publisher](#paired-refresh) with
-   [`PublisherBindings`](../../apps/filament/service/src/place_climate/publication.rs)
-   and matching source grant. Use the before/after protocol below. The
+3. Use [`mount_ordered`](../../apps/filament/service/src/place_climate/mount.rs)
+   for a controlled inventory with Workshop, standalone or Supervisor
+   admission and no legacy sensor monitor. Start one [paired publisher](#paired-refresh)
+   per connection. Use the before/after protocol below. The
    second read holds the original places against edits, disablement and
    removal through publication. Order source retirement at Host and
    Observations as well; dropping an in-process registration is not a
@@ -88,19 +112,30 @@ ordered inputs instead:
    An Admin can disable or save the detector again to start a new interval.
    This clears the input flag, not earlier sessions or their review status.
 
-To return to the local inbox, stop the paired publisher, finish assisted
-timers, disable ordered detectors and detach every place channel while
-the ordered release still owns inventory. Verify those changes before
-starting the old monitor. If switched prematurely, remount the ordered
-registration to finish the handoff. Never run the two writers together.
+### Detector capture
+
+The release supplies the effective [capture policy](observations-capture-v1.md)
+for the exact detector interval. `DetectorCapture` checks for every reading
+of power and any configured energy series, independently of graph history.
+Its window must include past interruptions, including off/on transitions
+without a poll. A new setting cannot repair an old window. Deny continuity
+if the release cannot reconstruct it after a restart.
+
+The first check excludes disabled scopes from the queue. The second check
+holds the policy and inventory guards through the Observations commit.
+Replay checks even silent streams. Insufficient detail or an interrupted
+window requires review, not a zero, synthetic outage or backfill. The
+publisher reports a permanent gap to the release's interruption callback.
+Both policy callbacks must be nonblocking. The fixtures exercise these
+obligations; installing a durable policy adapter is not part of this mount.
 
 ### Paired refresh
 
-After activating the Observations generation, give the existing
-[`PowerRefresh`](../../host/service/src/power.rs) one
-[`capture_dryers`](../../host/service/src/power/dryer.rs) registration:
-the `Arc<SensorBindingGrant>` from `bind_sensor_source`, the matching
-`Arc<PublisherBindings>` and `|access| observations.dryer_writer(access)`.
+After activating the Observations generation, pass the existing
+[`PowerRefresh`](../../host/service/src/power.rs), its `SensorSource` and
+`|access| observations.dryer_writer(access)` to
+[`Sources::monitor`](../../apps/filament/service/src/place_climate/monitor.rs).
+It binds the source once and registers both the pair and temperature paths.
 This does not require a graph selection, Machines or a browser.
 Use `home_assistant` for the shared local identity transaction, `tasmota`
 for a direct plug, or `independent` for a `PowerProvider` with separate
@@ -118,14 +153,10 @@ admission. Never start a second monitor to collect the other meter.
   then intersects the original snapshot under Filament's lock. A closed
   scope cannot pass its projection to a new assignment. The monitor owns
   submissions until they finish even when the shutdown waiter goes away.
-- [Assisted temperature](assisted-temperature.md) is a separate write.
-  It needs a future release callback in `PowerRefresh::poll`: the public
-  registration does not expose the pre-poll snapshot or batch.
-  Pass the same registration, snapshot and immutable samples **before**
-  paired dispatch. Use a separate source hold and finish that local
-  transaction before acquiring the pair's hold; never nest inventory writers.
-  Stop the producer and await `PublisherBindings::retire_assisted_temperature`
-  before dropping the registration. Draining the pair does not join that write.
+- [Assisted temperature](assisted-temperature.md) uses the same snapshot
+  and immutable batch. Its write settles **before** paired dispatch under a
+  separate source hold. The inventory transactions never nest. A temperature
+  source without power still publishes on its own schedule.
 - Inspect `Refresh::dryers` on the latest report separately from transport
   health. `Refused` retries the exact input at the next poll. Recovery stays
   behind a refused outage. A single FIFO retains up to 64 polls per source,
@@ -133,9 +164,10 @@ admission. Never start a second monitor to collect the other meter.
   Overflow, unverifiable capture or a permanent refusal latches `Gap`:
   stop, account for lost coverage and require review before resuming.
   `Gap` is a publisher signal, not a durable reader policy or an outage.
-  After `shutdown` check both `dryer_status()` and `unresolved_dryers()`
-  before retiring or replacing the owner. Restart the same owner for
-  transient refusals. Pending evidence is not durable across process loss.
+  Await `PlaceMonitor::retire` before replacing the owner. This drains
+  pending writes and closes the temperature slot. Resume a cancelled drain
+  on the same monitor. Inspect `unresolved()` and use `retry()` for transient
+  refusals. Pending evidence is not durable across process loss.
   If a child writer stops unexpectedly, `ShutdownError::Publication` returns
   the owner after draining its siblings. Reconcile the remaining ordered
   prefix under the original registration; an interrupted write may have

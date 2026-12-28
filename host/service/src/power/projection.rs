@@ -95,7 +95,7 @@ impl Projection {
     }
 }
 
-fn unique(samples: &[Sample], series: Series) -> Result<Option<Sample>, DeviceError> {
+pub(super) fn unique(samples: &[Sample], series: Series) -> Result<Option<Sample>, DeviceError> {
     let mut matches = samples
         .iter()
         .filter(|s| s.target().endpoint.series() == Some(series));

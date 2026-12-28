@@ -1,5 +1,7 @@
-//! One ordered stream of paired publications per connection. Polling can
+//! One ordered stream of dryer publications per connection. Polling can
 //! continue during a write; a recovery can never pass a refused outage.
+
+mod temperature;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -10,7 +12,7 @@ use prism3d_contracts::{
     filament::sensor_bindings_v1::{
         SensorBindingError, SensorBindingGrant, SensorBindingSnapshot, SensorBindings,
     },
-    host::devices_v1::{DeviceError, Provider},
+    host::devices_v1::{DeviceError, Provider, Sample},
     observations::{
         dryer_inputs_v1::{
             DryerInput, DryerInputProducer, DryerInputScope, DryerInputWriteAccess,
@@ -26,7 +28,10 @@ use super::{
     publication::{Completion, Writes},
 };
 
-/// Reason the paired publisher could not establish or deliver evidence.
+pub use temperature::AssistedTemperature;
+use temperature::Temperatures;
+
+/// Reason the dryer publisher could not establish or deliver evidence.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, thiserror::Error)]
 pub enum DryerError {
     #[error(transparent)]
@@ -35,6 +40,8 @@ pub enum DryerError {
     Source(#[from] DeviceError),
     #[error(transparent)]
     Writer(#[from] DryerWriteError),
+    #[error("assisted temperature: {0}")]
+    Temperature(#[source] SensorBindingError),
     #[error("dryer publication backlog exhausted")]
     Full,
     #[error("an outage occurred outside a paired refresh")]
@@ -67,17 +74,18 @@ impl PowerRefresh {
             return Err(DeviceError::Ambiguous);
         }
         let (producer, access) = bind_dryer_writer(&grant);
-        self.dryers = Some(Dryers {
+        self.dryers = Some(Box::new(Dryers {
             publisher: Arc::new(Publisher {
                 grant,
                 bindings,
                 producer,
                 writer: Box::new(writer(access)),
             }),
+            temperature: None,
             backlog: VecDeque::new(),
             last: HashMap::new(),
             status: DryerStatus::Idle,
-        });
+        }));
         Ok(())
     }
 
@@ -106,6 +114,7 @@ struct Publisher {
 
 struct Queued {
     before: Arc<SensorBindingSnapshot>,
+    temperatures: VecDeque<Sample>,
     pairs: VecDeque<Projection>,
 }
 
@@ -130,12 +139,24 @@ impl Batch {
 
 pub(super) struct Dryers {
     publisher: Arc<Publisher>,
+    temperature: Option<Temperatures>,
     backlog: VecDeque<Queued>,
     last: HashMap<PlaceId, Projection>,
     status: DryerStatus,
 }
 
 impl Dryers {
+    fn gap(&mut self, error: DryerError) {
+        // A previous receipt can also fail while a poll is in progress.
+        if matches!(self.status, DryerStatus::Gap(_)) {
+            return;
+        }
+        self.status = DryerStatus::Gap(error);
+        if let Some(temperature) = &self.temperature {
+            temperature.callback.gap(error);
+        }
+    }
+
     pub(super) async fn before(&mut self) -> Option<SensorBindingSnapshot> {
         if matches!(self.status, DryerStatus::Gap(_)) {
             return None;
@@ -143,7 +164,7 @@ impl Dryers {
         match self.publisher.bindings.current(&self.publisher.grant).await {
             Ok(before) => Some(before),
             Err(error) => {
-                self.status = DryerStatus::Gap(error.into());
+                self.gap(error.into());
                 None
             }
         }
@@ -155,7 +176,7 @@ impl Dryers {
         poll: Result<Option<&Batch>, DeviceError>,
     ) {
         if let Err(error) = self.enqueue(before, poll) {
-            self.status = DryerStatus::Gap(error);
+            self.gap(error);
         }
     }
 
@@ -167,9 +188,33 @@ impl Dryers {
         // Bound memory to 64 polls, including the in-flight head. Unlike
         // graph history we must never coalesce away a detector transition.
         const LIMIT: usize = 64;
+        let temperatures = match &mut self.temperature {
+            Some(temperature) => temperature.capture(&before, poll)?,
+            None => VecDeque::new(),
+        };
+        let pairs = self.pairs(&before, poll)?;
+        if temperatures.is_empty() && pairs.is_empty() {
+            return Ok(());
+        }
+        if self.backlog.len() >= LIMIT {
+            return Err(DryerError::Full);
+        }
+        self.backlog.push_back(Queued {
+            before: Arc::new(before),
+            temperatures,
+            pairs,
+        });
+        Ok(())
+    }
+
+    fn pairs(
+        &mut self,
+        before: &SensorBindingSnapshot,
+        poll: Result<Option<&Batch>, DeviceError>,
+    ) -> Result<VecDeque<Projection>, DryerError> {
         if before.dryers().is_empty() {
             self.last.clear();
-            return Ok(());
+            return Ok(VecDeque::new());
         }
         let batch = poll?.ok_or(DeviceError::SourceChanged)?;
         let mut pairs = VecDeque::new();
@@ -194,16 +239,7 @@ impl Dryers {
             }
         }
         self.last = last;
-        if !pairs.is_empty() {
-            if self.backlog.len() >= LIMIT {
-                return Err(DryerError::Full);
-            }
-            self.backlog.push_back(Queued {
-                before: Arc::new(before),
-                pairs,
-            });
-        }
-        Ok(())
+        Ok(pairs)
     }
 
     pub(super) fn dispatch(&mut self, source: &Source, tasks: &mut Writes) {
@@ -213,21 +249,44 @@ impl Dryers {
         let Some(head) = self.backlog.front() else {
             return;
         };
-        let pair = *head
-            .pairs
-            .front()
-            .expect("only nonempty batches are queued");
         let before = head.before.clone();
         let publisher = self.publisher.clone();
         let source = source.clone();
-        let retry = matches!(self.status, DryerStatus::Refused(_));
-        tasks.spawn(async move {
-            Completion::Dryer(
-                publisher
-                    .submit(source.provider(), &before, pair, retry)
+        // Each receipt advances exactly one item. Never acquire a pair's
+        // inventory fence while its temperature transaction is outstanding.
+        if let Some(&sample) = head.temperatures.front() {
+            let callback = self
+                .temperature
+                .as_ref()
+                .expect("queued temperatures retain their registration")
+                .callback
+                .clone();
+            tasks.spawn(async move {
+                Completion::Dryer(
+                    temperature::submit(
+                        &*callback,
+                        source.provider(),
+                        &publisher.grant,
+                        &before,
+                        sample,
+                    )
                     .await,
-            )
-        });
+                )
+            });
+        } else {
+            let pair = *head
+                .pairs
+                .front()
+                .expect("only nonempty batches are queued");
+            let retry = matches!(self.status, DryerStatus::Refused(_));
+            tasks.spawn(async move {
+                Completion::Dryer(
+                    publisher
+                        .submit(source.provider(), &before, pair, retry)
+                        .await,
+                )
+            });
+        }
         self.status = DryerStatus::Pending;
     }
 
@@ -237,29 +296,38 @@ impl Dryers {
                 .backlog
                 .front_mut()
                 .expect("the active batch stays queued");
-            head.pairs.pop_front();
-            if head.pairs.is_empty() {
+            if head.temperatures.pop_front().is_none() {
+                head.pairs.pop_front();
+            }
+            if head.temperatures.is_empty() && head.pairs.is_empty() {
                 self.backlog.pop_front();
             }
         }
         // A coverage gap discovered by a concurrent poll is permanent,
         // even if an earlier input has just committed successfully.
         if !matches!(self.status, DryerStatus::Gap(_)) {
-            self.status = match result {
-                Ok(()) => DryerStatus::Idle,
+            match result {
+                Ok(()) => self.status = DryerStatus::Idle,
                 Err(
                     error @ (DryerError::Source(DeviceError::Unavailable)
                     | DryerError::Bindings(SensorBindingError::Unavailable)
+                    | DryerError::Temperature(SensorBindingError::Unavailable)
                     | DryerError::Writer(DryerWriteError::Unavailable)),
-                ) => DryerStatus::Refused(error),
-                Err(error) => DryerStatus::Gap(error),
-            };
+                ) => self.status = DryerStatus::Refused(error),
+                Err(error) => self.gap(error),
+            }
         }
     }
 
     pub(super) fn interrupted(&mut self) {
         if self.status == DryerStatus::Pending {
-            self.finish(Err(DryerWriteError::Unavailable.into()));
+            let head = self.backlog.front().expect("a pending batch stays queued");
+            let error = if head.temperatures.is_empty() {
+                DryerWriteError::Unavailable.into()
+            } else {
+                DryerError::Temperature(SensorBindingError::Unavailable)
+            };
+            self.finish(Err(error));
         }
     }
 }

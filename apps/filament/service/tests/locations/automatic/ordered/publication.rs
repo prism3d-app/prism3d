@@ -12,6 +12,7 @@ use prism3d_contracts::{
 use prism3d_host::power::{Connection, DryerError, DryerStatus, PowerRefresh, Refresh};
 use tokio::{sync::watch, time::timeout};
 
+mod assisted;
 mod fences;
 mod interruptions;
 

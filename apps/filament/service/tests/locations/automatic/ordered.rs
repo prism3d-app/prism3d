@@ -2,6 +2,7 @@ mod provider;
 mod publication;
 mod races;
 mod recovery;
+mod release;
 mod temperature;
 
 use std::{
@@ -15,7 +16,7 @@ use std::{
 use chrono::{DateTime, TimeDelta, Utc};
 use filament_service::{
     Mode, Sources,
-    place_climate::{PlaceChannels, PublisherBindings},
+    place_climate::{MonitorAdmission, PlaceChannels, PublisherBindings},
 };
 use prism3d_contracts::{
     filament::sensor_bindings_v1::{
@@ -126,6 +127,8 @@ impl DryerInputReplay for Reader {
 struct Server {
     task: JoinHandle<Result<(), filament_service::StartError>>,
     url: String,
+    sources: Sources,
+    capture: release::Policy,
     fault: Fault,
     pause: races::Pause,
     clock: Arc<Mutex<DateTime<Utc>>>,
@@ -139,6 +142,15 @@ impl Drop for Server {
 
 impl Server {
     async fn start(db: &OwnerDatabase, owner: &Observations) -> Self {
+        Self::mount(db, owner, None).await
+    }
+
+    async fn mount(
+        db: &OwnerDatabase,
+        owner: &Observations,
+        admission: Option<(Mode, MonitorAdmission)>,
+    ) -> Self {
+        let capture = release::Policy::default();
         let (issuer, access) = bind_dryer_reader(id(12));
         let fault = Arc::new(Mutex::new(Some(DryerReplayError::Unavailable)));
         let pause = races::Pause::default();
@@ -147,23 +159,41 @@ impl Server {
             fault: fault.clone(),
             pause: pause.clone(),
         };
-        let settings = support::settings(db, test_support::catalog().to_path_buf());
+        let mut settings = support::settings(db, test_support::catalog().to_path_buf());
         db.pool.migrate().await.unwrap();
         let clock = Arc::new(Mutex::new(now()));
         let time = clock.clone();
-        let sources = Sources::ordered(&db.pool, issuer, Arc::new(reader), move || {
-            *time.lock().unwrap()
-        })
-        .await
-        .unwrap();
-        let (listener, router) = filament_service::start_fixture_with_machines(
-            &settings,
-            None,
-            sources,
-            tokio::sync::watch::channel(()).1,
+        let sources = Sources::ordered(
+            &db.pool,
+            issuer,
+            Arc::new(reader),
+            capture.port(),
+            move || *time.lock().unwrap(),
         )
         .await
         .unwrap();
+        let (listener, router) = if let Some((mode, authority)) = admission {
+            settings.mode = mode;
+            let router = sources.mount_ordered(&settings, authority).await.unwrap();
+            let router = if mode == Mode::HomeAssistant {
+                release::from_supervisor(router)
+            } else {
+                router
+            };
+            (
+                tokio::net::TcpListener::bind(settings.bind).await.unwrap(),
+                router,
+            )
+        } else {
+            filament_service::start_fixture_with_machines(
+                &settings,
+                None,
+                sources.clone(),
+                tokio::sync::watch::channel(()).1,
+            )
+            .await
+            .unwrap()
+        };
         let address = listener.local_addr().unwrap();
         let router = router.layer(axum::middleware::from_fn(
             |request: axum::extract::Request, next: axum::middleware::Next| async move {
@@ -176,6 +206,8 @@ impl Server {
         ));
         Self {
             task: tokio::spawn(filament_service::serve(listener, router)),
+            sources,
+            capture,
             url: format!("http://{address}/api/filament/automatic-drying/DRY"),
             fault,
             pause,
@@ -202,6 +234,10 @@ struct Rig {
 
 impl Rig {
     async fn new(ha: bool) -> Self {
+        Self::using(ha, None).await
+    }
+
+    async fn using(ha: bool, admission: Option<(Mode, MonitorAdmission)>) -> Self {
         let db = OwnerDatabase::fresh().await;
         let directory = tempfile::tempdir().unwrap();
         let history = History {
@@ -224,7 +260,8 @@ impl Rig {
             }
         };
         observations.activate(id(1), None, id(3)).await.unwrap();
-        let server = Server::start(&db, &observations).await;
+        let mode = admission.as_ref().map_or(Mode::Bundled, |(mode, _)| *mode);
+        let server = Server::mount(&db, &observations, admission).await;
         owner_sql!(
             &db.pool,
             sqlx::query(
@@ -246,7 +283,7 @@ impl Rig {
         } else {
             Peer::direct(initial)
         };
-        let owner = Arc::new(PlaceChannels::new(db.pool.clone(), Mode::Bundled));
+        let owner = Arc::new(PlaceChannels::new(db.pool.clone(), mode));
         let (caller, audience) = bind_caller_audience();
         let (grant, devices) = bind_devices(
             ResourceOwner::Filament,
@@ -260,11 +297,8 @@ impl Rig {
             .unwrap()
             .unwrap();
         let targets = catalog.targets().collect();
-        let (source, access) = bind_sensor_source(SensorSource {
-            id: id(1),
-            generation: id(3),
-        });
-        let bindings = PublisherBindings::new(db.pool.clone(), access);
+        let (source, access) = bind_sensor_source(release::registration());
+        let bindings = PublisherBindings::new(db.pool.clone(), access, server.capture.port());
         Self {
             db,
             peer,
@@ -323,13 +357,11 @@ impl Rig {
     }
 
     async fn configure(&self) {
-        expect(
-            workshop_client("admin")
-                .put(&self.server.url)
-                .json(&config()),
-            204,
-        )
-        .await;
+        self.configure_as(&workshop_client("admin")).await;
+    }
+
+    async fn configure_as(&self, admin: &reqwest::Client) {
+        expect(admin.put(&self.server.url).json(&config()), 204).await;
         // Move the setup, not the readings, before the deterministic trace.
         owner_sql!(
             &self.db.pool,
@@ -357,23 +389,15 @@ impl Rig {
 
     async fn submit_points(&self, mut points: impl Iterator<Item = Point>) {
         self.peer.report(points.next().unwrap());
-        let monitor = self.publisher().start();
-        let mut reports = monitor.reports();
+        let mut monitor = self.monitor();
+        let mut reports = monitor.running().unwrap().reports();
         publication::accepted(&mut reports).await;
         for point in points {
             self.peer.report(point);
-            monitor.changed();
+            monitor.running().unwrap().changed();
             publication::accepted(&mut reports).await;
         }
-        assert_eq!(
-            monitor
-                .shutdown()
-                .await
-                .unwrap()
-                .unresolved_dryers()
-                .count(),
-            0
-        );
+        monitor.retire().await.unwrap();
         self.peer.assert_no_commands();
     }
 

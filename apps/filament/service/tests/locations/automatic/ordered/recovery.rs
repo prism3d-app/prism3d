@@ -1,3 +1,6 @@
+mod completion;
+mod handoff;
+
 use super::*;
 use filament_service::place_climate::Sensors;
 use prism3d_contracts::host::source_bindings_v1::{
@@ -54,6 +57,7 @@ async fn unlinking_alone_cannot_move_an_enabled_legacy_detector_onto_an_ordered_
             inventory,
             issuer,
             Arc::new(observations.dryer_reader(access)),
+            release::Policy::default().port(),
             now,
         )
     };
@@ -86,6 +90,7 @@ async fn unlinking_alone_cannot_move_an_enabled_legacy_detector_onto_an_ordered_
         .await;
     assert_eq!(status, 204);
     let _ready = register().await.unwrap();
+    handoff::review_power_selection(inventory, &dryer.code, revision).await;
 }
 
 #[tokio::test]
@@ -332,54 +337,6 @@ async fn replacing_only_energy_fences_the_old_pair_and_preserves_the_power_assig
         binding.energy().unwrap().revision,
         change.opened.unwrap().revision
     );
-}
-
-#[tokio::test]
-async fn failed_spool_history_rolls_back_the_cursor_and_the_whole_page_then_recovers_once() {
-    use filament_service::Database;
-    let rig = Rig::new(false).await;
-    rig.enable().await;
-    visits(&rig).await;
-    rig.submit(&[
-        (-380, Some(50.), 2.),
-        (-370, Some(50.), 2.),
-        (-320, Some(0.), 2.25),
-        (-300, Some(0.), 2.25),
-    ])
-    .await;
-    let pool = &rig.db.pool;
-    let (reject, restore) = match pool {
-        Database::Postgres(pg) => {
-            sqlx::query(
-                "create function refuse_visit() returns trigger language plpgsql as
-                $$ begin raise exception 'fixture'; end $$",
-            )
-            .execute(pg)
-            .await
-            .unwrap();
-            (
-                "create trigger refuse_visit before insert on drying_entry_spools
-                for each row execute function refuse_visit()",
-                "drop trigger refuse_visit on drying_entry_spools",
-            )
-        }
-        Database::Sqlite(_) => (
-            "create trigger refuse_visit before insert on drying_entry_spools
-            begin select raise(abort, 'fixture'); end",
-            "drop trigger refuse_visit",
-        ),
-    };
-    owner_sql!(pool, sqlx::query(reject), execute).unwrap();
-    *rig.server.fault.lock().unwrap() = None;
-    // The admin command must drain the very same prefix as the worker.
-    expect(workshop_client("admin").delete(&rig.server.url), 500).await;
-    assert_eq!(rig.checkpoint().await, (0, false));
-    assert_eq!(rig.sessions().await, json!([]));
-    owner_sql!(pool, sqlx::query(restore), execute).unwrap();
-    rig.wait(4, false).await;
-    let recorded = rig.sessions().await;
-    assert_eq!(recorded.as_array().unwrap().len(), 1);
-    assert_eq!(recorded[0]["spools"].as_array().unwrap().len(), 2);
 }
 
 #[tokio::test]

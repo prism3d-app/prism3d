@@ -26,16 +26,18 @@ use crate::database::{Pool, Transaction, query_tx};
 pub struct PublisherBindings {
     pool: Pool,
     access: SensorBindingAccess,
+    capture: super::DetectorCapture,
     temperature: temperature::Writes,
 }
 
 impl PublisherBindings {
     /// Register a single generation. Retire the registration on replacement.
     #[must_use]
-    pub fn new(pool: Pool, access: SensorBindingAccess) -> Self {
+    pub fn new(pool: Pool, access: SensorBindingAccess, capture: super::DetectorCapture) -> Self {
         Self {
             pool,
             access,
+            capture,
             temperature: temperature::Writes::default(),
         }
     }
@@ -45,7 +47,7 @@ impl PublisherBindings {
         db: &mut Transaction<'_>,
         grant: &SensorBindingGrant,
         source: SensorSource,
-    ) -> Result<SensorBindingSnapshot, SensorBindingError> {
+    ) -> Result<(SensorBindingSnapshot, Vec<Box<dyn Send + Sync>>), SensorBindingError> {
         let rows = read(db, Selection::Source(source))
             .await
             .map_err(unavailable)?;
@@ -66,12 +68,19 @@ impl PublisherBindings {
             }
             places.entry(place).or_default().push(scope);
         }
-        let pairs = dryers
-            .into_iter()
-            .map(|(place, from)| pair(place, from, &places[&place]).map_err(unavailable))
-            .collect::<Result<_, _>>()?;
+        // A disabled detector must not even queue samples. Recheck after
+        // provider I/O and retain that second fence through the writer commit.
+        let mut pairs = Vec::new();
+        let mut guards = Vec::new();
+        for (place, from) in dryers {
+            let scope = pair(place, from, &places[&place]).map_err(unavailable)?;
+            if let Ok(guard) = self.capture.hold(scope) {
+                pairs.push(scope);
+                guards.push(guard);
+            }
+        }
         let channels = places.into_values().flatten().collect();
-        self.access.snapshot(grant, channels, pairs)
+        Ok((self.access.snapshot(grant, channels, pairs)?, guards))
     }
 }
 
@@ -87,7 +96,7 @@ impl SensorBindings for PublisherBindings {
         Box::pin(async move {
             let source = self.access.authorize(grant)?;
             let mut db = self.pool.read().await.map_err(unavailable)?;
-            self.snapshot(&mut db, grant, source).await
+            Ok(self.snapshot(&mut db, grant, source).await?.0)
         })
     }
 
@@ -105,9 +114,13 @@ impl SensorBindings for PublisherBindings {
             lock_published_places(&mut db, before.channels())
                 .await
                 .map_err(unavailable)?;
-            let current = self.snapshot(&mut db, grant, source).await?;
-            self.access
-                .intersect_under_hold(grant, before, current, std::sync::Mutex::new(db))
+            let (current, guards) = self.snapshot(&mut db, grant, source).await?;
+            self.access.intersect_under_hold(
+                grant,
+                before,
+                current,
+                (std::sync::Mutex::new(db), guards),
+            )
         })
     }
 }
@@ -166,6 +179,7 @@ async fn read(db: &mut Transaction<'_>, selection: Selection) -> sqlx::Result<Ve
                 Expr::col(("place_channels", "place_id"))
                     .equals(("dryer_settings", "place_id"))
                     .and(Expr::col("ordered_inputs"))
+                    .and(Expr::col("input_review").not())
             )
             .and_where(predicate),
         query_as_with,
