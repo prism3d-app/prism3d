@@ -11,7 +11,10 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use prism3d_contracts::{host::identity_v1::Caller, slicer_v1::PlateId};
+use prism3d_contracts::{
+    host::identity_v1::Caller,
+    slicer_v2::{Encoding, PlateId, Settings},
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tower_http::set_header::SetResponseHeaderLayer;
@@ -19,7 +22,7 @@ use uuid::Uuid;
 
 use crate::{
     Error, Jobs, Lookup,
-    model::{self, Attempt, Change, Encoding, Job, JobId, Phase, Printer, Server, Upload},
+    model::{self, Attempt, Change, Job, JobId, Phase, Printer, Server, Upload},
     ports::Save,
 };
 
@@ -245,7 +248,7 @@ struct Plan {
 struct Selection {
     id: PlateId,
     encoding: Encoding,
-    settings: Option<prism3d_contracts::slicer_v1::Settings>,
+    settings: Option<Settings>,
 }
 
 async fn submit(

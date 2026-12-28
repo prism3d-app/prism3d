@@ -31,7 +31,7 @@ mod smoke {
         time::Duration,
     };
 
-    use prism3d_contracts::slicer_v1::Failure;
+    use prism3d_contracts::slicer_v2::Failure;
     use slicer_service::sandbox::{Sandbox, Tool};
     use tokio::{
         process::Command,

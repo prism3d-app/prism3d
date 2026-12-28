@@ -11,16 +11,17 @@ use std::{
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::identity_v1::{Caller, CallerAudience, bind_caller_audience},
-    slicer_v1::{
-        Availability, Engine, Estimates, Failure, Format, Input, Invocation, Level, Maker, Message,
-        Output, Plate, PlateId, Profiles, Progress, Report, Settings, Summary, Target, Unavailable,
+    slicer_v2::{
+        Availability, Encoding, Engine, Estimates, Failure, Format, Invocation, Level, Maker,
+        Message, Output, Plate, PlateId, Profiles, Progress, Read, Report, Settings, Stream,
+        Summary, Target, Unavailable,
     },
 };
 use slicer_service::{
-    Database, Engines, Error, Jobs, StartError, Worker,
+    Database, Engines, Error, Jobs, StartError, VerifiedInput, Worker,
     model::{
-        Change, DraftId, Encoding, Job, JobId, Phase, Printer, PrinterId, ProjectId, Request,
-        RevisionId, Server, Source, State, Upload,
+        Change, DraftId, Job, JobId, Phase, Printer, PrinterId, ProjectId, Request, RevisionId,
+        Server, Source, State, Upload,
     },
     ports::{Access, Hold, Operation, Owner, Save, Scope},
 };
@@ -131,9 +132,10 @@ struct Tool {
     started: Notify,
     release: Notify,
     version: AtomicUsize,
+    streaming: Arc<Notify>,
 }
 
-impl Engine for Tool {
+impl Engine<VerifiedInput> for Tool {
     fn availability(&self, _: &Target, settings: &Settings) -> Availability {
         if let Settings::PrusaSlicer(native) = settings
             && native.overrides.contains_key("unknown")
@@ -148,42 +150,144 @@ impl Engine for Tool {
         }
     }
 
-    fn slice<'a>(&'a self, plate: Plate, report: Report<'a>) -> Invocation<'a> {
+    fn slice<'a>(&'a self, plate: Plate<VerifiedInput>, report: Report<'a>) -> Invocation<'a> {
         Box::pin(async move {
             report(Progress::try_from(37).unwrap());
             self.started.notify_one();
             match self.mode.load(SeqCst) {
                 1 => self.release.notified().await,
                 2 => return Err(Failure::InvalidInput),
-                3 => return Ok(file(Vec::new())),
+                3 => return Ok(file(plate.input, 0, Vec::new())),
                 4 => {
-                    let mut output = file(vec![1]);
+                    let mut output = file(plate.input, plate.input_bytes, Vec::new());
                     output.summary.messages[0].text = "x".repeat(65536);
                     return Ok(output);
                 }
                 _ => {}
             }
-            let mut bytes = match plate.input {
-                Input::Stl(bytes) | Input::ThreeMf(bytes) => bytes,
-            };
-            bytes.push(42);
+            let mut suffix = vec![42];
             if let Settings::PrusaSlicer(native) = &plate.settings
                 && let Some(height) = native.overrides.get("layer_height")
             {
-                bytes.extend(height.as_bytes());
+                suffix.extend(height.as_bytes());
             }
-            Ok(file(bytes))
+            let mut output = file(plate.input, plate.input_bytes, suffix);
+            match self.mode.load(SeqCst) {
+                5 => output.size += 1,
+                6 => output.size -= 1,
+                7 | 8 => {
+                    output.stream = Box::new(Interrupted {
+                        stream: output.stream,
+                        started: self.streaming.clone(),
+                        stall: self.mode.load(SeqCst) == 8,
+                        first: true,
+                    })
+                }
+                _ => {}
+            }
+            Ok(output)
         })
     }
 }
 
-fn file(bytes: Vec<u8>) -> Output {
+struct Echo {
+    input: VerifiedInput,
+    suffix: std::io::Cursor<Vec<u8>>,
+}
+
+struct Interrupted {
+    stream: Box<dyn Stream>,
+    started: Arc<Notify>,
+    stall: bool,
+    first: bool,
+}
+
+impl Stream for Interrupted {
+    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Read<'a> {
+        Box::pin(async move {
+            if self.first {
+                self.first = false;
+                return self.stream.read(buffer).await;
+            }
+            self.started.notify_one();
+            if self.stall {
+                std::future::pending::<()>().await;
+            }
+            Err(Failure::InvalidOutput)
+        })
+    }
+}
+
+impl Stream for Echo {
+    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Read<'a> {
+        Box::pin(async move {
+            assert!(buffer.len() <= 64 * 1024);
+            let n = self.input.read(buffer).await?;
+            if n != 0 {
+                return Ok(n);
+            }
+            Ok(std::io::Read::read(&mut self.suffix, buffer).unwrap())
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_short_long_or_broken_output_never_becomes_a_download() {
+    for mode in [5, 6, 7] {
+        let mut f = Fixture::new(false).await;
+        f.tool.mode.store(mode, SeqCst);
+        f.submit(&[FIRST]).await;
+        f.worker.step().await.unwrap();
+        assert_eq!(
+            f.job().await.plates[0].state,
+            State::Failed(Failure::InvalidOutput)
+        );
+        assert!(matches!(
+            f.jobs.download(&f.user, JOB, FIRST).await,
+            Err(Error::Missing)
+        ));
+    }
+}
+
+#[tokio::test]
+async fn cancelling_a_stalled_output_discards_the_partial_stream_and_allows_retry() {
+    let mut f = Fixture::new(false).await;
+    let job = f.submit(&[FIRST]).await;
+    f.tool.mode.store(8, SeqCst);
+    let cancel = async {
+        f.tool.streaming.notified().await;
+        f.jobs
+            .change(&f.user, JOB, job.attempt, Change::Cancel)
+            .await
+            .unwrap()
+    };
+    let (worked, cancelled) = tokio::join!(f.worker.step(), cancel);
+    assert!(worked.unwrap());
+    assert_eq!(cancelled.phase(), Phase::Cancelled);
+    assert!(matches!(
+        f.jobs.download(&f.user, JOB, FIRST).await,
+        Err(Error::Missing)
+    ));
+    f.tool.mode.store(0, SeqCst);
+    f.jobs
+        .change(&f.user, JOB, job.attempt, Change::Retry)
+        .await
+        .unwrap();
+    f.worker.step().await.unwrap();
+    assert_eq!(f.job().await.phase(), Phase::Sliced);
+}
+
+fn file(input: VerifiedInput, size: u64, suffix: Vec<u8>) -> Output {
     Output {
-        bytes,
+        size: size + u64::try_from(suffix.len()).unwrap(),
+        stream: Box::new(Echo {
+            input,
+            suffix: std::io::Cursor::new(suffix),
+        }),
         summary: Summary {
             estimates: Estimates {
                 print_seconds: Some(600),
-                filaments: vec![prism3d_contracts::slicer_v1::Material {
+                filaments: vec![prism3d_contracts::slicer_v2::Material {
                     total_milligrams: Some(1500),
                     support_milligrams: Some(260),
                     purge_milligrams: None,

@@ -13,7 +13,7 @@ use std::{collections::HashMap, path::Path, sync::Arc, time::Duration};
 
 use prism3d_contracts::{
     host::identity_v1::Caller,
-    slicer_v1::{Availability, Engine, Output, PlateId, Settings, Unavailable},
+    slicer_v2::{Availability, Engine, PlateId, Settings, Summary, Unavailable},
 };
 use tokio::sync::{Mutex, Notify};
 use uuid::Uuid;
@@ -27,6 +27,7 @@ use model::{
 use ports::{Access, Hold, Save, Scope};
 pub use store::StartError;
 use store::Store;
+pub use store::VerifiedInput;
 pub use worker::Worker;
 
 /// Domain failures. Never expose SQL, process logs or file contents via HTTP.
@@ -67,7 +68,13 @@ pub enum Database<'a> {
 }
 
 /// Release-supplied, compile-time adapters. An absent engine is not simulated.
-pub type Engines = HashMap<Server, Arc<dyn Engine>>;
+pub type Engines = HashMap<Server, Arc<dyn Engine<VerifiedInput>>>;
+
+/// A checked result, distinct from an engine's untrusted output stream.
+pub struct Download {
+    pub summary: Summary,
+    pub bytes: Vec<u8>,
+}
 
 /// Private job API. The gate serializes short read-modify-write operations;
 /// it is never held while slicing, waiting for permission or saving to Projects.
@@ -322,7 +329,7 @@ impl Jobs {
         caller: &Caller,
         id: JobId,
         plate: PlateId,
-    ) -> Result<(Hold, Job, Output), Error> {
+    ) -> Result<(Hold, Job, Download), Error> {
         let (hold, request) = self.owner(caller, id, false).await?;
         let _gate = self.gate.lock().await;
         let mut record = self.current(id).await?;
@@ -336,7 +343,7 @@ impl Jobs {
         if file.checksum != Checksum::of(&bytes) {
             return Err(Error::Integrity);
         }
-        let output = Output {
+        let output = Download {
             summary: file.summary.clone(),
             bytes,
         };
@@ -351,7 +358,7 @@ impl Jobs {
         caller: &Caller,
         id: JobId,
         plate: PlateId,
-    ) -> Result<Output, Error> {
+    ) -> Result<Download, Error> {
         Ok(self.output(caller, id, plate).await?.2)
     }
 

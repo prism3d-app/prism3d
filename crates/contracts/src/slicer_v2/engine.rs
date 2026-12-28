@@ -1,4 +1,4 @@
-//! Execution mechanics are separate from the serializable worker messages.
+//! Streaming execution stays separate from serializable worker messages.
 
 use std::{future::Future, pin::Pin};
 
@@ -19,6 +19,19 @@ impl Availability {
     }
 }
 
+/// One bounded read, with no file, runtime or transport dependency.
+pub type Read<'a> = Pin<Box<dyn Future<Output = Result<usize, Failure>> + Send + 'a>>;
+
+/// One forward-only byte source. Dropping a stream cancels outstanding work
+/// and releases its resources. A read error must never look like clean EOF.
+pub trait Stream: Send {
+    /// Fill at most `buffer.len()` bytes. For a nonempty buffer, return zero
+    /// only at clean EOF. Never retain a caller's buffer beyond this read.
+    /// # Errors
+    /// Return a typed failure on an interrupted or damaged stream.
+    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Read<'a>;
+}
+
 /// Best-effort progress. A slow reader may see only the latest value.
 pub type Report<'a> = &'a (dyn Fn(Progress) + Send + Sync);
 
@@ -26,12 +39,12 @@ pub type Report<'a> = &'a (dyn Fn(Progress) + Send + Sync);
 pub type Invocation<'a> = Pin<Box<dyn Future<Output = Result<Output, Failure>> + Send + 'a>>;
 
 /// An engine adapter never chooses another engine or uploads on failure.
-pub trait Engine: Send + Sync {
+pub trait Engine<I: Stream>: Send + Sync {
     /// Check this exact model and native settings against the installed build.
     fn availability(&self, target: &Target, settings: &Settings) -> Availability;
 
     /// Slice one immutable plate. Cancellation must discard incomplete work.
     /// # Errors
     /// Return a typed failure instead of a partial file or raw diagnostics.
-    fn slice<'a>(&'a self, plate: Plate, report: Report<'a>) -> Invocation<'a>;
+    fn slice<'a>(&'a self, plate: Plate<I>, report: Report<'a>) -> Invocation<'a>;
 }

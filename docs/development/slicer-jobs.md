@@ -12,11 +12,17 @@ need Linux 6.2 or later with Landlock ABI 3, syscall filtering and cgroup v2.
 
 ## One plate at a time
 
-The [serializable values](../../crates/contracts/src/slicer_v1.rs) build
+The [serializable values](../../crates/contracts/src/slicer_v2.rs) build
 for `wasm32-unknown-unknown` without the service. An
-[engine](../../crates/contracts/src/slicer_v1/engine.rs) takes a complete
+[engine](../../crates/contracts/src/slicer_v2/engine.rs) takes a complete
 prepared plate, not the printer connection, an object key or a request to
 split a project. Check target and native profile support before launch.
+`Engine<I>` accepts a forward-only verified input. The server verifies
+the length and SHA-256 before handing it over. The browser can supply its
+own stream without a filesystem or async runtime dependency. Output declares
+its exact length, but is not a result until a bounded reader reaches clean EOF,
+checks the length and records the digest. Cancellation covers verification,
+the tool invocation and every read of its output.
 Resolve profile names and `overrides` against the trusted catalog of the
 pinned build, never as commands or paths. The override map holds native
 setting names and values as strings, such as `{"layer_height":"0.16"}`.

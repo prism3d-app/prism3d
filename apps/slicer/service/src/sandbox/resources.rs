@@ -2,7 +2,7 @@ use std::{path::Path, time::Duration};
 
 use super::ProbeError;
 use nix::sys::statfs::{TMPFS_MAGIC, statfs};
-use prism3d_contracts::slicer_v1::{Failure, KernelVersion, Unavailable};
+use prism3d_contracts::slicer_v2::{Failure, KernelVersion, Unavailable};
 use serde::{Deserialize, Serialize};
 
 const MIB: u64 = 1024 * 1024;

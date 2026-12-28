@@ -18,7 +18,7 @@ use std::{
     time::Duration,
 };
 
-use prism3d_contracts::slicer_v1::{Failure, Unavailable};
+use prism3d_contracts::slicer_v2::{Failure, Unavailable};
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
 use tokio::{

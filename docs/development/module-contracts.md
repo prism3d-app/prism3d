@@ -10,11 +10,11 @@
 - Resolve `absent` from release composition. Do not initialize, subscribe to or attempt to backfill an omitted optional owner; fail registration for a missing required one. A configured owner that fails, times out or cannot verify a precondition is `unavailable`, not `absent` or an empty result. Do not use that failure to drop holds, ignore a safety check or grant broader access.
 - The four [release compositions](../adr/0006-helm-and-compose.md#product-and-distribution-are-separate-choices) include Host, Storage and Observations once each. Printers registers Machines; Filament and Projects register their respective owner in each standalone release. The Slicer owner joins both releases that include Projects when [#1128](https://github.com/prism3d-app/prism3d/issues/1128) builds it; CAD has no owner. Production is bundle-only, requires Machines and Projects, and can work without Filament matching. Settings owns no database. The target includes the [Automations owner](../adr/0010-running-services.md#user-defined-automations) in the bundle, standalone Printers and standalone Filament, not standalone Projects.
 
-## Slicer v1
+## Slicer v2
 
-[`slicer_v1`](../../crates/contracts/src/slicer_v1.rs) carries one edited
-plate and the selected engine's own settings, progress, messages, estimates
-and complete output. See [background server slices](slicer-jobs.md) for
+[`slicer_v2`](../../crates/contracts/src/slicer_v2.rs) carries one verified
+plate stream and the selected engine's own settings, progress, messages,
+estimates and bounded output stream. See [background server slices](slicer-jobs.md) for
 execution, cancellation, authority and the private job API.
 
 ## Host identity v1

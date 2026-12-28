@@ -4,8 +4,8 @@
 use std::collections::HashSet;
 
 use chrono::{DateTime, TimeDelta, Utc};
-use prism3d_contracts::slicer_v1::{
-    Failure, Input, Maker, PlateId, Progress, Settings, Summary, Target,
+use prism3d_contracts::slicer_v2::{
+    Encoding, Failure, Maker, PlateId, Progress, Settings, Summary, Target,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -170,23 +170,6 @@ impl Checksum {
     }
 }
 
-/// Encoding of the submitted whole plate.
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Encoding {
-    ThreeMf,
-    Stl,
-}
-
-impl Encoding {
-    pub(crate) fn input(self, bytes: Vec<u8>) -> Input {
-        match self {
-            Self::ThreeMf => Input::ThreeMf(bytes),
-            Self::Stl => Input::Stl(bytes),
-        }
-    }
-}
-
 /// One selected plate, not an entire multi-printer plan.
 pub struct Upload {
     pub plate: PlateId,
@@ -313,7 +296,7 @@ impl Job {
                         matches!(
                             plate.state,
                             State::Failed(Failure::Unavailable(
-                                prism3d_contracts::slicer_v1::Unavailable::VersionChanged
+                                prism3d_contracts::slicer_v2::Unavailable::VersionChanged
                             ))
                         )
                     })

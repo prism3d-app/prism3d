@@ -2,12 +2,12 @@
 //! orders already-dispatched commits against the next read after cancellation.
 
 use chrono::{DateTime, Utc};
-use prism3d_contracts::slicer_v1::PlateId;
+use prism3d_contracts::slicer_v2::{Failure, Output, PlateId, Read, Stream};
 use sea_query::{Expr, ExprTrait, OnConflict, Order, Query};
 
 use crate::{
-    Error,
-    model::{JobId, Printer, Record, Server, Source, Upload},
+    Download, Error,
+    model::{Checksum, JobId, PlateStatus, Printer, Record, Server, Source, Upload},
     ports::Owner,
 };
 
@@ -60,7 +60,57 @@ mod capacity;
 mod start;
 pub use start::StartError;
 
+/// Only the job store can construct an input after checking its identity.
+pub struct VerifiedInput(std::io::Cursor<Vec<u8>>);
+
+impl Stream for VerifiedInput {
+    fn read<'a>(&'a mut self, buffer: &'a mut [u8]) -> Read<'a> {
+        Box::pin(
+            async move { std::io::Read::read(&mut self.0, buffer).or(Err(Failure::InvalidInput)) },
+        )
+    }
+}
+
 impl Store {
+    pub async fn input(&self, id: JobId, plate: &PlateStatus) -> Result<VerifiedInput, Failure> {
+        let bytes = self
+            .bytes(id, plate.id, "input")
+            .await
+            .or(Err(Failure::InvalidInput))?;
+        if u64::try_from(bytes.len()) != Ok(plate.input_bytes)
+            || Checksum::of(&bytes) != plate.checksum
+        {
+            return Err(Failure::InvalidInput);
+        }
+        Ok(VerifiedInput(std::io::Cursor::new(bytes)))
+    }
+
+    pub async fn receive(mut output: Output) -> Result<Download, Failure> {
+        let size = usize::try_from(output.size).or(Err(Failure::Limit))?;
+        if size > crate::model::OUTPUT_BYTES {
+            return Err(Failure::Limit);
+        }
+        let mut bytes = Vec::with_capacity(size);
+        let mut block = vec![0; 64 * 1024];
+        loop {
+            let n = output.stream.read(&mut block).await?;
+            if n == 0 {
+                break;
+            }
+            if n > size - bytes.len() {
+                return Err(Failure::InvalidOutput);
+            }
+            bytes.extend_from_slice(block.get(..n).ok_or(Failure::InvalidOutput)?);
+        }
+        if bytes.len() != size || bytes.is_empty() {
+            return Err(Failure::InvalidOutput);
+        }
+        Ok(Download {
+            summary: output.summary,
+            bytes,
+        })
+    }
+
     pub async fn find(&self, id: JobId) -> Result<Option<Record>, Error> {
         let query = Query::select()
             .column("document")
