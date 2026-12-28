@@ -97,11 +97,27 @@ bunx --no-install ast-grep test --config tools/ci/ast-grep/sgconfig.yml --skip-s
 bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/projects/service/src/discover
 ```
 
+## Dependency pinning
+
+Pin the exact dependency inputs used to build, test and run Prism3D. An update
+changes the pin in a reviewed pull request; a build must not pick up different
+bytes behind the same tag, version or URL.
+
+- Use committed lockfiles and locked installs for package-managed dependencies.
+  For OS packages, use a pinned package snapshot or verified package artifacts.
+- Pin Git dependencies to full commit SHAs and container inputs to OCI manifest
+  or index digests. A tag can explain a pin but must not select the input.
+- For a downloaded tool or vendor binary, pin the upstream version and artifact
+  SHA-256 for each supported platform. Verify it before extraction or execution.
+  If a package extracts an executable from an archive, record and verify the
+  exact executable it runs as well. Refuse missing or mismatched artifacts; do
+  not fall back to another version, an unverified binary, or a different engine.
+
 ## Writing workflows
 
 - **No logic in YAML.** A `run:` step calls a script that has tests. Keep an inline step to a few commands. Test both success and failure, including any inline logic.
 - **Test what a workflow does, not its text.** Evaluate the condition or run the step with each input that matters. Do not assert that a YAML value contains an expression.
-- **Pin every action to a commit SHA**, with the release in a comment. Pin tool versions the same way.
+- **Pin every action to a commit SHA**, with the release in a comment. Pin tool inputs as described under [Dependency pinning](#dependency-pinning).
 - **Least privilege.** Set `permissions` on every workflow and widen it per job. A job that needs no token uses `permissions: {}`.
 - **Pull requests only read.** A pull request never writes a cache, publishes an image or package, or receives a secret. Only the isolated [Codecov uploader](#advisory-pr-comments-on-codecov) may request an OIDC token; it runs the publisher from the trusted base. Do not use `pull_request_target`.
 - **Secrets stay out of logs and arguments.** Prefer GitHub OIDC to a stored token. Pass a secret through `env`, never in a command line or an artifact.
