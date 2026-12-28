@@ -40,13 +40,13 @@ function outside(items: readonly BuildItem[], bed: Bounds, origin: Point) {
   return items.filter((item) => item.parts.some((part) => !fits(part, bed, origin))).map((item) => item.index);
 }
 
-function overlaps(part: PlacedPart, bed: Bounds, [x, y]: Point) {
-  const { lower, upper } = part.bounds;
-  return (
-    (upper[0] ?? 0) >= bed.left + x &&
-    (upper[1] ?? 0) >= bed.bottom + y &&
-    (lower[0] ?? 0) <= bed.right + x &&
-    (lower[1] ?? 0) <= bed.top + y
+function overlaps(item: BuildItem, bed: Bounds, [x, y]: Point) {
+  return item.parts.some(
+    ({ bounds: { lower, upper } }) =>
+      (upper[0] ?? 0) >= bed.left + x &&
+      (upper[1] ?? 0) >= bed.bottom + y &&
+      (lower[0] ?? 0) <= bed.right + x &&
+      (lower[1] ?? 0) <= bed.top + y,
   );
 }
 
@@ -56,8 +56,7 @@ function locate(plate: Assignment, index: number, columns: number, bed: Bounds |
   const offset: Point = [(index % columns) * bed.width * CELL_SIZE, row ? -row * bed.height * CELL_SIZE : 0];
   const off = outside(plate.items, bed, offset);
   // An overhang isn't enough to disprove the grid. A later plate with every part entirely elsewhere is.
-  const mismatch =
-    index > 0 && off.length > 0 && !plate.items.some((i) => i.parts.some((p) => overlaps(p, bed, offset)));
+  const mismatch = index > 0 && off.length > 0 && !plate.items.some((item) => overlaps(item, bed, offset));
   return { ...plate, origin: mismatch ? null : offset, outside: off };
 }
 
@@ -101,26 +100,33 @@ function group(items: readonly BuildItem[], bed: Bounds, row: boolean): Plate[] 
   });
   let count = 0;
   for (const item of items) {
-    const matches = plates.filter(({ origin }) => item.parts.every((part) => fits(part, bed, origin)));
+    const matches = plates.filter(({ origin }) => overlaps(item, bed, origin));
     const [match] = matches;
     if (!match || matches.length !== 1) return null;
     match.items.push(item);
     count = Math.max(count, match.number);
   }
-  return plates.slice(0, count);
+  return plates.slice(0, count).map((plate) => ({
+    ...plate,
+    outside: outside(plate.items, bed, plate.origin),
+  }));
+}
+
+function usesRow(application: string | null) {
+  const version = /PrusaSlicer[-\s]+(\d+)\.(\d+)/i.exec(application ?? "");
+  if (!version) return null;
+  const major = Number(version[1]);
+  const minor = Number(version[2]);
+  return major < 2 || (major === 2 && minor < 9);
 }
 
 export function prusaPlates(items: readonly BuildItem[], shape: Bed, application: string | null) {
   const bed = bounds(shape);
-  const version = /PrusaSlicer[-\s]+(\d+)\.(\d+)/i.exec(application ?? "");
-  if (version) {
-    const major = Number(version[1]);
-    const minor = Number(version[2]);
-    return group(items, bed, major < 2 || (major === 2 && minor < 9));
-  }
-  // No version: only trust a unique interpretation. A one-bed project was handled before trying either.
+  const knownRow = usesRow(application);
+  if (knownRow !== null) return group(items, bed, knownRow);
+  // Both grids agree on the first bed, including objects that cross its outer edges.
   const square = group(items, bed, false);
   const row = group(items, bed, true);
-  if (square && row) return null;
+  if (square && row && square.length > 1) return null;
   return square ?? row;
 }

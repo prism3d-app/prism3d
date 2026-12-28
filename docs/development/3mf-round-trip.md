@@ -100,10 +100,12 @@ runs scripts nor opens paths named in settings.
   Both gaps are 30% of the bed diagonal, capped at 100 mm. Before 2.9,
   the beds formed one row with a gap of 20% of the bed width. Use the
   application version when known. Otherwise accept a multi-bed layout
-  only if just one grid fits. Every item must fit completely on exactly
-  one bed. Otherwise keep all positions together, flag outside items and
-  report one unresolved layout. The bounding-box checks approximate the
-  outline and transformed surfaces; they do not establish printability.
+  only if just one grid fits. Both grids agree on the first bed. Each
+  item must overlap exactly one bed. Keep an overhang on that bed and flag
+  it as outside, even if it's the only item. If an item misses every bed
+  or overlaps several, keep all positions together, flag outside items
+  and report one unresolved layout. The bounding-box checks approximate
+  the outline and transformed surfaces; they do not establish printability.
 
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
 for generated projects. These tests check reading, not the behavior of a

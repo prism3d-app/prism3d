@@ -201,6 +201,42 @@ test("PrusaSlicer 2.9 infers four beds in a growing square independently of buil
   expect(project.warnings).toEqual([]);
 });
 
+test("a Prusa overhang on bed three keeps all four beds and flags just that item", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,120x0,120x160,0x160" };
+  const project = await opened(
+    item(1, 10, 10) + item(1, 181, 40) + item(2, 115, 240) + item(1, 190, 221),
+    file,
+    "PrusaSlicer-2.9.2",
+  );
+  expect(project.plates.map((p) => p.items.map((i) => i.index))).toEqual([[0], [1], [2], [3]]);
+  expect(project.plates.map((p) => p.outside)).toEqual([[], [], [2], []]);
+  expect(project.plates[2]?.origin).toEqual([0, 220]);
+  expect(project.warnings).toEqual([]);
+});
+
+test.each(["PrusaSlicer-2.9.2", "PrusaSlicer-2.8.1", ""])(
+  "an overhang on the first Prusa bed is unambiguous with version %s",
+  async (version) => {
+    const file = { [prusaSettings]: "bed_shape = 0x0,120x0,120x160,0x160" };
+    const project = await opened(item(1, -5, 10), file, version);
+    expect(project.plates).toHaveLength(1);
+    expect(project.plates[0]).toMatchObject({ origin: [0, 0], outside: [0] });
+    expect(project.warnings).toEqual([]);
+  },
+);
+
+test("a part that misses every Prusa bed or overlaps two still leaves the layout unresolved", async () => {
+  for (const [shape, x] of [
+    ["0x0,120x0,120x160,0x160", 140],
+    ["0x0,15x0,15x10,0x10", 14],
+  ] as const) {
+    const file = { [prusaSettings]: `bed_shape = ${shape}` };
+    const project = await opened(item(1, x, 0), file, "PrusaSlicer-2.9.2");
+    expect(project.plates[0]).toMatchObject({ origin: null, outside: [0] });
+    expect(project.warnings).toEqual([{ kind: "layout", plates: [1] }]);
+  }
+});
+
 test("the Prusa gap stops at 100 mm and later beds keep their numbers when earlier beds are empty", async () => {
   const file = { [prusaSettings]: "bed_shape = 0x0,300x0,300x400,0x400" };
   const project = await opened(item(1, 802, 508) + item(2, 408, 1002), file, "PrusaSlicer 2.9.1");
@@ -225,7 +261,8 @@ test("pre-2.9 Prusa projects use a single row with a fifth of the width between 
 
 test("a Prusa project with no version and two plausible grids stays unresolved", async () => {
   const file = { [prusaSettings]: "bed_shape = 0x0,200x0,200x100,0x100" };
-  const project = await opened(item(1, 1, 0) + item(1, 300, 10), file, "");
+  // X = 550 fits bed 3 in the old row, but bed 5 in the growing square.
+  const project = await opened(item(1, 1, 0) + item(1, 550, 10), file, "");
   expect(project.isSlicerProject).toBe(true);
   expect(project.plates).toHaveLength(1);
   expect(project.plates[0]?.outside).toEqual([1]);
