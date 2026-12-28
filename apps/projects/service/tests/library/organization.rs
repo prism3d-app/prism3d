@@ -60,11 +60,12 @@ async fn both_profiles_edit_the_same_organization_without_changing_the_file_gene
         field(&api, project, second, "stage", Value::Null).await,
         json!({"stage": null, "priority": "high", "status": "active"})
     );
-    let saved = field(&api, project, second, "priority", json!("low")).await;
     assert_eq!(
-        saved,
+        field(&api, project, second, "priority", json!("low")).await,
         json!({"stage": null, "priority": "low", "status": "active"})
     );
+    let saved = field(&api, project, second, "priority", json!("normal")).await;
+    assert_eq!(saved, before);
 
     detail["organization"] = saved;
     assert_eq!(
@@ -116,6 +117,8 @@ async fn invalid_and_unsigned_patches_leave_organization_unchanged() {
     let valid = json!({"field": "stage", "value": "design"});
     response_json(patch(&api, project, None, valid.clone()).await, 401).await;
     response_json(patch(&api, Uuid::new_v4(), Some(profile), valid).await, 404).await;
+    let oversized = json!({"field": "stage", "value": "x".repeat(4096)});
+    response_json(patch(&api, project, Some(profile), oversized).await, 413).await;
     let detail = response_json(api.get(&format!("/{project}"), Some(profile)).await, 200).await;
     assert_eq!(
         detail["organization"],
