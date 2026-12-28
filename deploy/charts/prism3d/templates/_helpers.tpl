@@ -59,6 +59,12 @@ periodSeconds: 5
 {{- define "prism3d.projects" -}}
 - name: projects
   image: {{ required "Set projects.image or disable Projects" .Values.projects.image | quote }}
+  resources:
+    # With only a limit Kubernetes would copy it to the request.
+    requests:
+      memory: "0"
+    limits:
+      memory: {{ .Values.projects.memoryLimit | quote }}
   securityContext:
     runAsUser: 10001
     allowPrivilegeEscalation: false
@@ -77,6 +83,8 @@ periodSeconds: 5
       value: "false"
     - name: PROJECT_STORAGE_DATA_DIR
       value: /var/lib/project-storage
+    - name: SLICER_SCRATCH_MIB
+      value: {{ .Values.projects.slicerScratchMiB | quote }}
     {{- if .Values.workflow }}
     - name: PROJECT_STAGING_DIR
       value: /run/project-staging
@@ -88,6 +96,8 @@ periodSeconds: 5
   readinessProbe:
     {{- include "prism3d.probe" "http://127.0.0.1:8084/health" | nindent 4 }}
   volumeMounts:
+    - name: slicer-scratch
+      mountPath: /run/slicer
     - name: project-storage
       mountPath: /var/lib/project-storage
       subPath: private
