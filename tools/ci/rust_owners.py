@@ -236,17 +236,19 @@ def test_owner(owner: str, root: Path | None, *, captain: bool = False, orca: bo
         return
 
     with instrumented_tests(command, targets, root.resolve() / owner) as (env, binaries):
-        labels = None
-        if captain:
-            names = {package["id"]: package["name"] for package in packages}
-            labels = {
-                Path(path).name: f"{names[target[0]]}/{'+'.join(target[1])}:{target[2]}"
-                for path, target in binaries.items()
-                if target
-            }
+        labels = report_labels(packages, binaries) if captain else None
         run_tests(owner, command, env, labels)
         if orca:
             run_orca_proof(binaries, packages, env, root.resolve() / owner)
+
+
+def report_labels(packages: list[dict[str, Any]], binaries: dict[str, Target | None]) -> dict[str, str]:
+    names = {package["id"]: package["name"] for package in packages}
+    return {
+        Path(path).name: f"{names[target[0]]}/{'+'.join(target[1])}:{target[2]}"
+        for path, target in binaries.items()
+        if target
+    }
 
 
 def run_orca_proof(
