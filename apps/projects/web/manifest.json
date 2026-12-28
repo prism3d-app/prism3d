@@ -4,7 +4,6 @@
     "projects.find-project",
     "projects.import",
     "projects.revisions",
-    "projects.my-designs",
     "projects.print-uploads",
     "projects.storage-locations",
     "projects.placement",
@@ -33,7 +32,6 @@
     { "path": "/workspace/discover", "element": "projects-page" },
     { "path": "/workspace/library/import", "element": "projects-page", "returns": false },
     { "path": "/workspace/library/projects/{id}", "element": "projects-page" },
-    { "path": "/workspace/designs", "element": "projects-page", "sidebarPath": "/workspace/library", "returns": false },
     { "path": "/workspace/uploads", "element": "projects-page", "sidebarPath": "/workspace/library", "returns": false },
     {
       "path": "/workspace/uploads/{id}",
@@ -53,7 +51,6 @@
     { "tag": "projects-discover" },
     { "tag": "projects-import-project" },
     { "tag": "projects-project-detail" },
-    { "tag": "projects-my-designs" },
     { "tag": "projects-print-uploads" },
     { "tag": "projects-choose-file" },
     { "tag": "projects-settings" },

@@ -11,9 +11,8 @@ Open **Workspace → Library**. On a phone, open **Menu** first. Each project ha
 
 ## Where did I save it?
 
-- **Library** keeps the files you [import into Library](help:projects.import) and their history. **Workspace → Discover** searches model sites, not your saved files.
-- Open **My Designs** from Library for your [private notes and links](help:projects.my-designs). Saving a project does not add it here.
-- Open **Print uploads** from My Designs for [print files you uploaded without a project](help:projects.print-uploads). Look here even if the file has the same name as one in Library.
+- **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. **Workspace → Discover** searches model sites, not your saved projects.
+- [Print uploads](help:projects.print-uploads) are private and separate from Library, even if an uploaded file has the same name as a Library file.
 
 ## If a project is missing
 
@@ -28,8 +27,8 @@ If you see **Project not found**, check that the link points to the installation
 This alpha change needs a fresh installation. Don't attach a previous Library or
 its file destinations, and don't expect My Designs items to carry over. If you want
 to retain data from an older evaluation, keep a [protected backup](help:help.backups).
-Import only files you intend to share. My Designs, private print uploads and
-connected accounts are not shared with the Library.
+Import only files you intend to share. Private print uploads and connected
+accounts are not shared with the Library.
 
 ## Using Projects on its own
 

@@ -43,9 +43,7 @@ or change who can operate a printer or open a private print upload.
 
 **Search projects** matches the title, creator, source and initial file license. If the initial save has no license text, Library shows its supplied license URL instead. You can search for part of that address without opening it. Other files can have different terms; expand [Attribution](#check-attribution) on the relevant save to see them.
 
-**My Designs** (`/workspace/designs`), linked from Library, is your personal work list. Even with many saved projects, the list starts empty. **Browse Library** opens your saved projects without adding anything to the list.
-
-From My Designs, **Print uploads** (`/workspace/uploads`) lists the sliced files you uploaded without a project: `.gcode`, `.bgcode` and sliced `.3mf`. Only you can see them. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
+**Print uploads** are separate from Library. Existing private upload bookmarks and the direct `/workspace/uploads` address remain available. Only the uploading profile can see the files. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
 
 Library (including Discover) and Workspace require your Prism3D profile even when **Require sign-in** is off. Sign in to continue to the requested page, or choose **Back to workshop**. You don't have to turn on sign-in for everyone. On a phone, open **Menu** to switch destinations.
 
@@ -58,7 +56,7 @@ Library (including Discover) and Workspace require your Prism3D profile even whe
 
 You can add up to 32 designs to one project at a time, including the contents of one ZIP. Review includes every design in the ZIP. To omit a member, remove the ZIP and add the files separately or make a new archive. Library saves each member's original bytes, not the enclosing ZIP. The server validates the entire selection before committing it.
 
-If confirmation is interrupted, check the original receipt before sending the same selection again. Do not start a second import just because the response was lost. A confirmed save opens the project; it does not create a My Designs item or send anything to a printer.
+If confirmation is interrupted, check the original receipt before sending the same selection again. Do not start a second import just because the response was lost. A confirmed save opens the project without sending anything to a printer.
 
 ### Start from a saved revision
 
@@ -69,32 +67,11 @@ In **Add to Library**, choose **From a saved revision**. Select a workspace proj
 
 **Save to Library** copies the original on the server and starts an independent history. It neither changes the old file nor follows its later edits. Use **View source revision** to return to the original while you still have access. **Attribution → Source credits** keeps the public credit with the copy even if the link is no longer available.
 
-## Work on a design
+## Start from an idea or link
 
-1. In **Workspace**, choose **Add a design**. Choose **Write an idea** for a title and optional private note, **Save a link** to include a web address, or **Choose from Library** to work on a saved project. No file is required for an idea or a link. Saving a link stores text only: Prism3D does not open the site or download a model.
-2. Choose **Resume** on an active design, then **Edit details**. You can change the title, address, note, stage, priority, printer type and material. These details are private, even when someone else can read the same Library project. Preferences do not assign a printer or reserve filament.
-3. Choose **Reorder** when you have at least two active designs. Use **Move up**, **Move down** or the arrow keys, then **Done**. Priority never changes the order.
+In **Library → Add to Library**, choose **Write an idea** or **Save a link only**. A file is not required, and saving a link doesn't visit the site or fetch a model. Later, open that same project and choose **Add files**. Use **Retry save** if the first confirmation didn't arrive.
 
-Move between **Idea**, **Design**, **Preparing**, **Testing** and **Ready** in any order. Ready does not mean complete and never starts a print.
-
-**Set aside** keeps your progress for later. Choose **View details → Resume** to return to active work. **Complete** is separate; use **View details → Reopen** to work on a completed design again. **Remove** deletes only your personal item and its notes, never a Library project or file.
-
-If a save is interrupted, use **Retry save** to repeat the same request, not **Add a design**. If another tab changed your list, refresh before editing again. If a Library reference becomes unavailable, you can still read your own notes and detach the reference.
-
-### Link a Library reference
-
-From a project in **Library**, choose **Add to My Designs**. Or open an existing personal design and choose **Link to Library** or **Change reference**. Select a project, then choose what to return to:
-
-| Reference | What **Open project** shows |
-| --- | --- |
-| Project | The project as it is now. |
-| Model | The selected model, including its current files. |
-| File revision | The specific save you chose, even after another revision is added. |
-| Snapshot | The named selection of files and revisions captured together. |
-
-Check **Selection** before saving. Give each new experiment a private title, even when two experiments use the same file. **Save reference** on an existing design changes the link, not the design’s notes or priority. A reference doesn’t copy a file, pin it against cleanup or grant access.
-
-Choose **Resume → Open project** to return to the selected work. If the selection is gone or you no longer have access, My Designs shows **Reference unavailable** instead of substituting the latest version.
+To bookmark a particular save without copying its files, use **Link to revision** or **Link to snapshot**. The bookmark doesn't pin a file, grant access or advance to a newer save.
 
 ## Import a model
 
@@ -103,7 +80,7 @@ Choose **Resume → Open project** to return to the selected work. If the select
 3. Return to Discover. Drop completed files or a ZIP into the dashed box or use **Choose files**. If your browser's Downloads panel supplies a link instead of a file, drag from your file manager instead.
 4. Review the files, placement and destination. The listing is filled in for each file in the initial selection. Use **Edit details** to change or clear it for an individual file. Check any files added later separately. Choose **Save to Library** to transfer the files. Your local copies stay on your device.
 
-To bookmark a result instead, choose **Save a link only** on its card or in model details. Check the title and address in My Designs, then choose **Save link**. This stores a private reference without opening the site, fetching a preview or creating a Library project.
+To save a result without files, choose **Save a link only** on its card or in model details. Check the title and address and choose **Save to Library**. This creates a shared project without opening the site or fetching a file.
 
 Library doesn't reject a file based on its download size. Large transfers still need enough time and temporary storage. A ZIP or 3MF can expand to many times its original size, so Projects limits how much it unpacks. If you reach that limit, try a smaller bundle, add the files separately or re-export the 3MF.
 
@@ -141,7 +118,7 @@ run `docker compose down -v` on a workshop you want to keep.
 
 ### Projects without a listing
 
-Projects created without a listing have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions, capture a snapshot or link the project to My Designs just as you can for an imported 3MF.
+Projects created without a listing have no external listing link. A STEP file, for example, has **Download original**, not a rebuilt 3MF. You can add representations, save revisions and capture snapshots just as you can for an imported 3MF.
 
 ## Browse a project's files
 
@@ -197,7 +174,7 @@ Select the completed file. If it came from a listing, paste its public address i
 
 **Matching saves** compares names, exact listing addresses and, when your browser supports it, original file contents on your device. It includes older saves and shows why each one matched. Nothing is uploaded until you confirm. Matches never change the action or parent. If you chose the wrong one, cancel and reopen the correct action.
 
-The new save records its own listing and available embedded 3MF details, not the earlier save's license. Use **Attribution** to check them. A link in My Designs to a specific earlier revision still opens that revision.
+The new save records its own listing and available embedded 3MF details, not the earlier save's license. Use **Attribution** to check them. A bookmark to a specific earlier revision still opens that revision.
 
 ## Organize models and trace a print
 

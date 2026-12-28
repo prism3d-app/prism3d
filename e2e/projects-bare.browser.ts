@@ -32,30 +32,21 @@ test("the built Projects layout loads its own elements and API with only Project
   expect(paths.filter((path) => /\/(printers|filament|production|settings)(?:[/-]|$)/.test(path))).toEqual([]);
 });
 
-test("the bare Projects layout opens My Designs without requesting release configuration", async ({ page }) => {
+test("the bare Workspace bookmark opens Library without requesting release configuration", async ({ page }) => {
   const paths: string[] = [];
   page.on("request", (request) => paths.push(new URL(request.url()).pathname));
-  await page.route("**/api/projects/designs", (route) =>
-    route.fulfill({
-      json: { items: [], revision: "one", scope: "fixture" },
-    }),
-  );
   await page.route("**/api/projects/library", (route) =>
     route.fulfill({
       json: { projects: [], storage_configured: true },
     }),
   );
-  await page.goto("/workspace/designs");
+  await page.goto("/workspace?from=bookmark");
   await configureProjectSession(page);
   await page.getByRole("button", { name: "Show projects-page", exact: true }).click();
-  await expect(page.getByRole("link", { name: "My Designs", exact: true })).toHaveAttribute("aria-current", "page");
-  await expect(page.getByRole("heading", { name: "0 projects" })).toBeVisible();
-  expect(paths.filter((path) => path.startsWith("/api/"))).toEqual(["/api/projects/designs", "/api/projects/library"]);
-  await page.getByRole("link", { name: "Browse Library" }).click();
-  await expect(page).toHaveURL("/workspace/library");
   await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
-  await page.goBack();
-  await expect(page.getByRole("link", { name: "Browse Library" })).toBeFocused();
+  await expect(page).toHaveURL("/workspace?from=bookmark");
+  expect(paths.filter((path) => path.startsWith("/api/"))).toEqual(["/api/projects/library"]);
+  await expect(page.getByRole("link", { name: "My Designs", exact: true })).toHaveCount(0);
   await expect(page.locator("prism3d-frame,settings-page")).toHaveCount(0);
 });
 

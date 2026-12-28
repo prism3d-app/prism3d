@@ -20,7 +20,7 @@ test("a saved link has reference credit and reviewed attachment, not an initial 
   expect(sent("GET", `${detail}/cover`)).toHaveLength(0);
 });
 
-test("a legacy project's ingress links keep the original, rebuild, and private design handoff distinct", async () => {
+test("a legacy project's ingress links keep the original, rebuild, and revision bookmark distinct", async () => {
   const { file_count: _, ...legacy } = project;
   const { ui, sent } = fixture({
     record: legacy,
@@ -34,9 +34,8 @@ test("a legacy project's ingress links keep the original, rebuild, and private d
   expect(ui.getByRole("link", { name: "Download 3MF" }).getAttribute("href")).toBe(
     `/prefix${detail}/revisions/import/download`,
   );
-  expect(ui.getByRole("link", { name: "Add to My Designs" }).getAttribute("href")).toBe(
-    "/prefix/workspace/designs?add=bracket",
-  );
+  expect(ui.getByRole("link", { name: "Link to revision" }).getAttribute("href")).toBe("#revision-import");
+  expect(ui.queryByRole("link", { name: "Add to My Designs" })).toBeNull();
   expect(sent("GET", `/prefix${detail}/files`)).toHaveLength(0);
 });
 

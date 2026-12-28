@@ -6,7 +6,6 @@ mod config;
 mod connectors;
 mod database;
 mod description;
-mod designs;
 mod discover;
 mod library;
 pub mod retention;
@@ -202,7 +201,6 @@ pub async fn start_database(
         cleanup,
     };
     let router = router
-        .merge(designs::routes(pool.clone()))
         .merge(library)
         .merge(community::routes(pool.clone(), registration))
         .merge(discover::routes(pool, config).map_err(StartError::WebSearch)?);
@@ -221,7 +219,6 @@ fn web_routes(root: &std::path::Path) -> Router {
         .route_service("/workspace/discover", index.clone())
         .route_service("/workspace/library/import", index.clone())
         .route("/workspace/library/projects/{id}", detail.clone())
-        .route_service("/workspace/designs", index.clone())
         // CAD is in every release with Projects, and has no service of its own.
         .route_service("/workspace/cad", index.clone())
         .route_service("/workspace/uploads", index)

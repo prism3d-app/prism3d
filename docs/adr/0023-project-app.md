@@ -294,11 +294,9 @@ Restore into a new writer-private project at the current location rather than re
 
 > A **project** belongs to its **members** and holds models. It holds nothing else.
 
-Keep personal work outside the shared project. The `project-service` owns **My Designs** for each signed-in profile in both [bundled and standalone Projects](0008-frontend-composition.md#two-destinations-in-the-projects-frontend). Whether the list stays with Projects or moves to Production is not decided. Until it is decided, its placement and access rules stay as written here. The list is not derived from Library membership, project recency or the workshop's production schedule.
+The original design kept personal work outside shared projects in a profile-scoped **My Designs** list. [#1295](https://github.com/prism3d-app/prism3d/issues/1295) retires that list and its API. Start ideas and links in Library and use revision and snapshot bookmarks instead of creating another item.
 
-Each work item has its own identity. It can start without a project or reference an accessible project, model, revision or snapshot by ID. Two experiments may refer to the same project, even to the same revision. Distinguish an intentional second item from a retry of the first save. Never copy files into the list or silently advance an exact reference to a newer save.
-
-The profile owns the item's notes, stage, priority, preferences and resume point, and the manual order of its list. Priority does not determine position. Project membership grants no access to another person's items. Scope reads, edits and reordering to the authenticated profile, not a caller-supplied owner. Recheck Library access before returning linked details or resuming work. A reference is not an access grant. On revocation, withhold protected data and actions; switching profiles must not reveal the previous person's cached work.
+Recheck Library access before opening linked details. A reference is not an access grant and never advances to a newer save. On revocation, withhold protected data and actions; switching profiles must not reveal the previous person's cached work.
 
 Completing or removing an item changes neither the Library nor a production request. Saving a revision, releasing a snapshot or preparing a plate does not submit work. Submission is explicit, and production can accept an already sliced plate without a personal item. A finished print does not close a design.
 
@@ -374,9 +372,9 @@ does not delete or rewrite files from the earlier installation.
 **My Designs is not carried over in alpha.** Do not turn its ideas, links or experiments
 into projects, copy its notes or resume points, or use its personal Priority, Stage or
 Status to populate shared fields. It is not a source of Library data or access grants.
-While My Designs is still available its records stay profile-scoped. Under the redesign,
-new notes are author-only unless their author shares that note, and resume points stay
-personal. Private print uploads and credentials are never shared by Library access.
+The retired list is not exposed by a page or API. Under the redesign, new notes
+are author-only unless their author shares that note, and resume points stay personal.
+Private print uploads and credentials are never shared by Library access.
 A revision explicitly saved to a shared project does not grant access to any private
 upload it came from.
 

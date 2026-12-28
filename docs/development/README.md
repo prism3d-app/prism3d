@@ -539,47 +539,11 @@ Writers send JSON:
 
 Both POSTs return 201, or 200 for a matching retry. Use a fresh UUID per intent, reuse it after a lost response, and never change the payload on retry. Reusing a committed request ID with different parameters returns 409. Snapshot writes do not advance the source project's generation.
 
-### My Designs
+### Library bookmarks
 
-`/api/projects/designs` belongs to the current profile, not the members of a project. The existing Projects session gate applies even in an open workshop. Responses are private and non-cacheable. Send JSON (up to 32 KiB) without an owner or profile field.
+Use `/workspace/library/projects/{project_id}` with `#model-{id}`, `#revision-{id}` or `#snapshot-{id}` to address an exact selection. Resolve the ID against fresh Library data, not a name or list position. A snapshot's selection comes from its captured entries, not its dependencies. Unavailable references must not expose previous labels or fall back to another save.
 
-`GET` returns `{"scope":"…","revision":"…","items":[…]}` in manual order. The empty list before the first save uses the nil revision UUID. Each item has `id`, `status` (`active`, `set_aside` or `completed`), `details` and `target`. Filter the returned order by status; do not sort by priority. This revision covers personal edits, **not** changes in Library access. Read again before resuming work and discard the old list on profile changes.
-
-Workspace sends the returned `scope` (the current profile UUID) as `X-Prism3D-Design-Scope` on further pages and writes. It is a precondition, never authentication. Missing headers remain compatible with older clients; a mismatched, malformed or duplicate header returns 412. This prevents an open draft from being saved under a different session, even when both profiles have empty lists. The session still determines ownership. Deploy the service and Projects frontend together.
-
-Each read returns up to 100 items. If the response includes `next`, request the following page with `?after={next}&revision={revision}`. On 409 the cursor is no longer valid; restart at the first page rather than combining different versions.
-
-`POST` appends an active item. For example:
-
-```json
-{
-  "request_id": "224389c0-ebef-480b-a98d-7273e3290fac",
-  "details": { "title": "Try a thicker hinge", "stage": "design", "material": "PETG" }
-}
-```
-
-Use a fresh request UUID per experiment, even when two experiments use the same revision. Expect `201 {"id":"…"}` or `200` with the same ID on a matching retry. A retry never overwrites later edits. Reusing the ID for different content or after removing the item returns 409.
-
-- `details` requires a title (1–200 characters). Optional fields are `notes` (4,000 characters), `printer_type` and `material` (120 each), and `source_url` (HTTP or HTTPS without credentials, up to 4,096 bytes). The service saves the link without fetching it. Preferences are text, not assignments or reservations.
-- `stage` defaults to `idea`. Choose `idea`, `design`, `preparing`, `testing` or `ready` in any sequence. `priority` is `low`, `normal` (default) or `high`. Neither changes status or order.
-- Optional `target` is `null` or `{"project_id":"…"}` with at most one additional `model_id`, `revision_id` or `snapshot_id` in that project. Read access suffices. No file is copied, pinned or advanced to a newer save. If access or the target disappears, the entire target becomes `{"unavailable":true}`; the person's own details remain theirs.
-
-`PUT` accepts `{"revision":"…","change":{"action":"set_aside","id":"…"}}` with the current list revision and the item's ID. Success returns `{"revision":"…"}`. Refresh after a write. On 409, reload instead of overwriting a concurrent change or repeating an invalid transition.
-
-| Action | Effect |
-| --- | --- |
-| `edit` | Send the changed fields in `details`. Omitted fields stay unchanged. Clear notes, a URL or preferences with `null`. |
-| `link` | Replace `target` with an accessible reference, or send explicit `null` to detach. |
-| `move` | Place an active item before another active item's UUID in `before`, or last with `before: null`. Inactive items keep their slots. |
-| `set_aside` / `resume` | Move between active and set aside. |
-| `complete` / `reopen` | Move between active and completed. |
-| `remove` | Delete the personal item, never its Library content. |
-
-Unknown or other profiles' item IDs and inaccessible links return 404 against the current list. Resuming or reopening an unavailable link also returns 404. The owner can still detach it or remove the item. No operation changes a production request or starts a printer.
-
-The Library handoff opens `/workspace/designs?add={project_id}`. This preselects a project, never submits a request. My Designs reads available references under the current session and writes only on confirmation. Personal titles and notes are not part of the address or browser history.
-
-**Open project** uses `/workspace/library/projects/{project_id}` with `#model-{id}`, `#revision-{id}` or `#snapshot-{id}` when applicable. Resolve the exact ID against fresh Library data, not a name or list position. The linked revision number comes from save order, while a snapshot's selection comes from its captured entries, not its dependencies. Unavailable references must not expose previous labels or fall back to another save.
+My Designs has no active page or API. Its old rows are not promoted to projects or returned by Library reads. Historical migration and snapshot data stays in the Projects database.
 
 ## Prusa account (experimental)
 

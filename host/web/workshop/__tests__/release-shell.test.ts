@@ -144,22 +144,22 @@ test("a short local outage pauses the open Filament page and restores the same o
   expect(screen.queryByText(/Could not verify/)).toBeNull();
 });
 
-test("a short local outage returns to the same Workspace screen and destination", async () => {
+test("a short local outage returns to the same Library screen and destination", async () => {
   const api = fakeApi({ [permissions]: { body: member } });
-  await open("/workspace/designs");
+  await open("/workspace/library");
   const page = await placed("projects-page");
-  const designs = await waitFor(() => {
-    const node = page.querySelector("projects-my-designs");
-    if (!node) throw new Error("My Designs is not placed");
+  const library = await waitFor(() => {
+    const node = page.querySelector("projects-library");
+    if (!node) throw new Error("Library is not placed");
     return node;
   });
   api.route(permissions, { status: 503 });
   fireEvent(window, new Event("focus"));
   const retry = await accessRetry();
-  expect(designs.isConnected).toBe(false);
+  expect(library.isConnected).toBe(false);
   api.route(permissions, { body: member });
   fireEvent.click(retry);
-  await waitFor(() => expect(designs.isConnected).toBe(true));
+  await waitFor(() => expect(library.isConnected).toBe(true));
   expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
 });
 

@@ -209,7 +209,12 @@ test.each([
   ],
   ["Library", "/workspace/library/projects/P1", "/workspace/library/import", "/workspace/library/projects/P1"],
   ["Library", "/workspace/library/projects/P1", "/workspace/discover", "/workspace/library/projects/P1"],
-  ["Library", "/workspace/library/projects/P1", "/workspace/designs?new=link", "/workspace/library/projects/P1"],
+  [
+    "Library",
+    "/workspace/library/projects/P1",
+    "/workspace/library/import?source=reference",
+    "/workspace/library/projects/P1",
+  ],
   ["All printers", "/?view=cameras", "/plate-check/7", "/?view=cameras"],
   ["All printers", "/", "/?prusa=connected&prusa_id=1", "/"],
   ["Timelapses", "/printers/timelapses?view=settings", "/", "/printers/timelapses?view=settings"],
