@@ -123,3 +123,14 @@ test.each<[ReadOnly, boolean, string, string]>([
   at.querySelector("button")?.click();
   expect(asked).toBe(readOnly.finished ? 1 : 0);
 });
+
+test("Start editing asks the page for the newest revision", async () => {
+  const { design, editor, view } = await edit();
+  Object.defineProperty(design.editing, "readOnly", { value: { holder: jordan, finished: { newer } } });
+  const asked: unknown[] = [];
+  editor.addEventListener("cad-edit", ({ detail }) => asked.push(detail));
+  editor.requestUpdate();
+  fireEvent.click(await view.findByRole("button", { name: "Start editing" }));
+  expect(asked).toEqual([newer]);
+  design.close();
+});

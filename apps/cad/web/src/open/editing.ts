@@ -122,18 +122,19 @@ export class Editing {
     if (this.#isOver) return;
     this.#readOnly = readOnly;
     clearInterval(this.#looking);
-    if (readOnly) this.#looking = setInterval(() => void this.#look(), LOOK);
+    if (readOnly) this.#looking = setInterval(() => void this.#look(readOnly), LOOK);
     this.#tell();
   }
 
   /** Whether the other has finished, or someone else began after that. */
-  async #look() {
-    const [saved, shown] = [this.#saved, this.#readOnly];
-    if (!saved || !shown || this.#isAsking) return;
+  async #look(shown: ReadOnly) {
+    const saved = this.#saved;
+    if (!saved || this.#isAsking) return;
     const answer = await readLock(this.runtime, saved);
     if (!answer || this.#readOnly !== shown) return;
     if (answer === "free") return this.#finish(saved, shown);
-    if (shown.finished || shown.holder.by !== answer.by) await this.#watch(answer.by);
+    const isAnother = shown.finished || shown.holder.by !== answer.by;
+    if (isAnother) await this.#watch(answer.by);
   }
 
   async #finish(saved: SavedDesign, shown: ReadOnly) {
