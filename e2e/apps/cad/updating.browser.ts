@@ -1,37 +1,11 @@
-import { expect, type Page, test } from "@playwright/test";
-import type * as Open from "../../../apps/cad/web/src/open/open-design";
-import { files, signIn } from "./unsaved";
+import { expect, test } from "@playwright/test";
+import { type Block, changeInEditor } from "./in-editor";
 
-/** No tool can change a design yet, so this puts one with slow steps in the editor and changes its size once. */
-async function editSlowly(page: Page) {
-  await signIn(page, "maker");
-  await page.getByRole("button", { name: "Blank design" }).click();
-  await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
-  await page.evaluate(async ({ handle, worker }) => {
-    const { OpenDesign }: typeof Open = await import(handle);
-    const steps = Array.from({ length: 8 }, (_, at) => ({
-      id: `s_${at + 1}`,
-      type: at ? "slow" : "block",
-      version: 1,
-      name: `Block ${at + 1}`,
-      enabled: true,
-      madeBy: "person" as const,
-      input: { size: at ? "size" : "10 mm" },
-    }));
-    const parameters = [{ id: "p_size", name: "size", kind: "length" as const, value: "20 mm", note: "" }];
-    const design = new OpenDesign(
-      "Sensor case",
-      { units: "mm", parameters, steps, bodies: [] },
-      {},
-      () => new Worker(worker, { type: "module" }),
-    );
-    const editor = document.querySelector("cad-editor");
-    if (!editor) throw new Error("The editor is not open");
-    Object.assign(editor, { design });
-    await design.opened;
-    await design.run({ type: "parameter.change", parameter: "p_size", value: "30 mm" });
-  }, files);
-}
+/** The first is quick, and only the others change with the size. */
+const blocks = Array.from({ length: 8 }, (_, at): Block => {
+  const name = `Block ${at + 1}`;
+  return at ? { name, type: "slow", size: "size" } : { name, type: "block", size: "10 mm" };
+});
 
 for (const [width, height] of [
   [1140, 960],
@@ -39,7 +13,7 @@ for (const [width, height] of [
 ] as const) {
   test(`the keyboard stops a slow rebuild, updates it later and undoes a change, at ${width}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
-    await editSlowly(page);
+    await changeInEditor(page, blocks, "30 mm", false);
     const update = page.getByLabel("Update", { exact: true });
     await expect(update).toContainText(/Updating, step [2-8] of 8/);
     await expect(page.getByText("30 mm")).toBeVisible();
