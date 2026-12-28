@@ -35,8 +35,8 @@ const range = (first: number, last: number, kind: string) =>
      <metadata type="volume" key="volume_type" value="${kind}"/>
    </volume>`;
 
-async function project(resources: string, config: string, path = bam) {
-  const model = `<model xmlns="${core}"><resources>${resources}</resources>
+async function read(resources: string, config: string, path: string, extra: Record<string, string> = {}) {
+  const model = `<model xmlns="${core}" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06"><resources>${resources}</resources>
     <build><item objectid="3"/><item objectid="3" transform="1 0 0 0 1 0 0 0 1 20 0 0"/></build>
   </model>`;
   const files = {
@@ -44,9 +44,14 @@ async function project(resources: string, config: string, path = bam) {
     "_rels/.rels": links,
     "3D/build.model": model,
     [path]: `<config>${config}</config>`,
+    ...extra,
   };
   const bytes = new Map(Object.entries(files).map(([name, text]) => [name, new TextEncoder().encode(text)]));
-  const result = await readPlates(await writeArchive(bytes));
+  return readPlates(await writeArchive(bytes));
+}
+
+async function project(resources: string, config: string, path = bam, extra?: Record<string, string>) {
+  const result = await read(resources, config, path, extra);
   if (result.status !== "ready") throw new Error(result.status);
   return result;
 }
@@ -84,13 +89,17 @@ test("an invalid plate assignment does not erase a valid negative volume", async
 test("ambiguous object settings do not discard the plate assignments", async () => {
   for (const object of [
     `<object id="3">${part(1, "normal_part")}${part(1, "negative_part")}</object>`,
-    `<object id="3"/><object id="3">${part(2, "modifier_part")}</object>`,
+    `<object id="3"/><object id="3"><metadata key="extruder" value="2"/>${part(2, "modifier_part")}</object>`,
     `<object id="3">${part(1, "normal_part", '<metadata key="name" value="a"/><metadata key="name" value="b"/>')}</object>`,
   ]) {
     const result = await project(assembled, `${plate(1, 1)}${object}${plate(2, 0)}`);
     expect(result.plates.map((p) => p.items.map((item) => item.index))).toEqual([[1], [0]]);
     expect(result.objects.get(3)?.volumes.map((v) => v.role)).toEqual(["unsupported", "unsupported"]);
-    expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }, { kind: "layout", plates: [2] }]);
+    expect(result.objects.get(3)?.settings.size).toBe(0);
+    expect(result.warnings).toEqual([
+      { kind: "modifier", object: 3 },
+      { kind: "layout", plates: [2] },
+    ]);
   }
 });
 
@@ -131,7 +140,12 @@ test("face boundaries in a later Prusa volume count only retained faces from pre
   const model = mesh(3, collapsed + first + second + collapsed + collapsed + first + second);
   const settings = `<object id="3">${range(0, 1, "ModelPart")}${range(2, 5, "NegativeVolume")}${range(6, 6, "SupportBlocker")}</object>`;
   const result = await project(model, settings, prusa);
-  expect(result.objects.get(3)?.volumes.map(({ first, count }) => [first, count])).toEqual([[0, 1], [1, 2], [3, 1]]);
+  expect(result.source.items[0]?.parts[0]?.mesh.skippedFaces).toEqual(new Uint32Array([0, 3, 4]));
+  expect(result.objects.get(3)?.volumes.map(({ first, count }) => [first, count])).toEqual([
+    [0, 1],
+    [1, 2],
+    [3, 1],
+  ]);
 });
 
 test("unknown modifier types stay visible and are never interpreted as positive geometry", async () => {
@@ -156,7 +170,27 @@ test("unusable volume boundaries never assign a cutter to the wrong faces", asyn
 });
 
 test("objects that have no instance are reported instead of overwriting another object's settings", async () => {
-  const result = await project(assembled, `<object id="55">${part(1, "modifier_part")}</object>`);
+  const result = await project(assembled, `<object id="55">${part(1, "modifier_part")}</object><object id="?"/>`);
   expect(result.objects.size).toBe(0);
-  expect(result.warnings).toEqual([{ kind: "modifier", object: 55 }]);
+  expect(result.warnings).toEqual([
+    { kind: "modifier", object: 55 },
+    { kind: "modifier", object: null },
+  ]);
+});
+
+test("two different model documents can reuse a part number, but cannot share an unqualified modifier", async () => {
+  const model = `${mesh(1, first)}<object id="3"><components>
+    <component objectid="1"/><component objectid="1" p:path="/3D/other.model"/>
+  </components></object>`;
+  const result = await project(model, `<object id="3">${part(1, "negative_part")}</object>`, bam, {
+    "3D/other.model": `<model xmlns="${core}"><resources>${mesh(1, second)}</resources></model>`,
+    "3D/_rels/build.model.rels": links.replace("/3D/build.model", "/3D/other.model"),
+  });
+  expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
+  expect(result.objects.get(3)?.volumes.map((v) => v.role)).toEqual(["unsupported", "unsupported"]);
+});
+
+test("an excessive region list refuses the project instead of retaining a partial table", async () => {
+  const config = `<object id="3">${'<volume firstid="0" lastid="0"/>'.repeat(40_000)}</object>`;
+  expect(await read(volumes, config, prusa)).toEqual({ status: "too-large", at: prusa, limit: "metadata" });
 });

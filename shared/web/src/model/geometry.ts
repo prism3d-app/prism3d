@@ -47,7 +47,7 @@ export interface Mesh {
   /** Sparse source data such as per-triangle paint or color, keyed by the retained triangle number. */
   readonly attributes: ReadonlyMap<string, FaceValues>;
   readonly bounds: readonly [Float32Array, Float32Array];
-  /** Original zero-based face IDs. A producer's volume ranges count even the collapsed faces. */
+  /** Zero-based source face indices in ascending order. Volume ranges count even the collapsed faces. */
   readonly skippedFaces: Uint32Array;
 }
 

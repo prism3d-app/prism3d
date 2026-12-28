@@ -73,16 +73,19 @@ function modelSettings(path: string) {
     return addRegion(parent, tag);
   }
 
+  function metadata(tag: QualifiedTag, depth: number, parent: Section) {
+    if (--fields < 0) throw new ArchiveError("too-large", path);
+    if (depth === 3) field(tag, parent.fields, parent);
+    if (depth === 4 && child) field(tag, child, parent);
+  }
+
   const reader = xmlReader(path, {
     open(tag, depth) {
       if (depth === 1 && tag.name !== "config") throw new ArchiveError("damaged", path);
       if (depth === 2) section = begin(tag);
       if (!section) return;
       if (depth === 3) child = entry(tag, section);
-      if (tag.name !== "metadata") return;
-      if (--fields < 0) throw new ArchiveError("too-large", path);
-      if (depth === 3) field(tag, section.fields, section);
-      if (depth === 4 && child) field(tag, child, section);
+      if (tag.name === "metadata") metadata(tag, depth, section);
     },
     // Some producers include auxiliary text; settings are carried in attributes only.
     text() {},

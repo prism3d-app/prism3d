@@ -5,7 +5,7 @@ import type { Warning } from "./settings";
 type Fields = Map<string, string>;
 type Role = "model" | "negative" | "modifier" | "blocker" | "enforcer" | "unsupported";
 
-// Keep references into the original part instead of expanding the mesh for every copy of an object.
+/** Index into BuildItem.parts, then a zero-based span of retained triangles, not vertex indices. */
 export interface Volume {
   readonly role: Role;
   readonly name: string | null;
@@ -33,16 +33,23 @@ const kinds = new Map<string, Role>([
   ["SupportEnforcer", "enforcer"],
 ]);
 
-type Region = { readonly fields: Fields } & (
-  | { readonly kind: "part"; readonly subtype: string | null }
-  | { readonly kind: "range"; readonly first: number; readonly last: number }
-);
-type Range = Extract<Region, { kind: "range" }>;
+interface Part {
+  readonly fields: Fields;
+  readonly subtype: string | null;
+}
+
+interface Range {
+  readonly fields: Fields;
+  readonly first: number;
+  readonly last: number;
+}
+
+type Region = Part | Range;
 
 export interface ObjectRecord {
   invalid: boolean;
   readonly fields: Fields;
-  readonly parts: Map<number, Region>;
+  readonly parts: Map<number, Part>;
   readonly ranges: Range[];
 }
 
@@ -56,18 +63,18 @@ export function addRegion(record: ObjectRecord, tag: QualifiedTag) {
   if (tag.name === "part") {
     const part = id(tag.attributes["id"]?.value);
     if (part < 1 || record.parts.has(part)) record.invalid = true;
-    record.parts.set(part, { fields, kind: "part", subtype: tag.attributes["subtype"]?.value ?? null });
-  } else if (tag.name === "volume") {
+    record.parts.set(part, { fields, subtype: tag.attributes["subtype"]?.value ?? null });
+  } else {
     const first = id(tag.attributes["firstid"]?.value);
     const last = id(tag.attributes["lastid"]?.value);
-    record.ranges.push({ fields, kind: "range", first, last });
-  } else return null;
+    record.ranges.push({ fields, first, last });
+  }
   return fields;
 }
 
 function role(region: Region | undefined): Role {
   if (!region) return "model";
-  const kind = region.kind === "part" ? region.subtype : region.fields.get("volume_type");
+  const kind = "subtype" in region ? region.subtype : region.fields.get("volume_type");
   if (kind) return kinds.get(kind) ?? "unsupported";
   return region.fields.get("modifier") === "1" ? "modifier" : "model";
 }
@@ -106,22 +113,25 @@ function ranges(part: PlacedPart, input: Range[]) {
   return next === total ? output : null;
 }
 
-function regions(item: BuildItem, record: ObjectRecord) {
-  if (record.invalid) return null;
-  if (record.ranges.length) {
-    const [part] = item.parts;
-    if (!part || item.parts.length !== 1 || record.parts.size) return null;
-    return ranges(part, record.ranges);
-  }
+// Part IDs are local to a model document. A repeated instance is fine, but an ID in two documents is ambiguous.
+function byPart(item: BuildItem, parts: ReadonlyMap<number, Part>) {
   const ids = new Map<number, string>();
   for (const part of item.parts) {
-    if (ids.has(part.id) && ids.get(part.id) !== part.document && record.parts.has(part.id)) return null;
+    if (ids.has(part.id) && ids.get(part.id) !== part.document && parts.has(part.id)) return null;
     ids.set(part.id, part.document);
   }
-  for (const id of record.parts.keys()) {
+  for (const id of parts.keys()) {
     if (!ids.has(id)) return null;
   }
-  return item.parts.map((part, index) => volume(index, 0, part.mesh.triangles.length / 3, record.parts.get(part.id)));
+  return item.parts.map((part, index) => volume(index, 0, part.mesh.triangles.length / 3, parts.get(part.id)));
+}
+
+function regions(item: BuildItem, record: ObjectRecord) {
+  if (record.invalid) return null;
+  if (!record.ranges.length) return byPart(item, record.parts);
+  const [part] = item.parts;
+  if (!part || item.parts.length !== 1 || record.parts.size) return null;
+  return ranges(part, record.ranges);
 }
 
 /** Objects and repeated copies within the same project share one table of settings. */
@@ -132,7 +142,7 @@ export function objects(records: ReadonlyMap<number, ObjectRecord>, items: reado
     const item = byId.get(id);
     const parts = item && regions(item, record);
     if (!parts || parts.some((part) => part.role === "unsupported")) {
-      warnings.push({ kind: "modifier", object: id });
+      warnings.push({ kind: "modifier", object: id > 0 ? id : null });
     }
     if (!item) continue;
     const volumes =
@@ -141,7 +151,8 @@ export function objects(records: ReadonlyMap<number, ObjectRecord>, items: reado
         ...volume(index, 0, part.mesh.triangles.length / 3),
         role: "unsupported" as const,
       }));
-    result.set(id, { name: record.fields.get("name")?.trim() || item.name, settings: record.fields, volumes });
+    const settings = record.invalid ? new Map<string, string>() : record.fields;
+    result.set(id, { name: settings.get("name")?.trim() || item.name, settings, volumes });
   }
   return result;
 }

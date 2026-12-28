@@ -107,6 +107,32 @@ runs scripts nor opens paths named in settings.
   and report one unresolved layout. The bounding-box checks approximate
   the outline and transformed surfaces; they do not establish printability.
 
+### Object and part settings
+
+The [volume reader](../../apps/slicer/web/src/import/volumes.ts) keeps object
+and volume settings separate from plate and project settings. Copies of
+one build object share these records. Volume `part` indexes the instance's
+parts, and `first` and `count` select triangles in the retained mesh. The
+reader distinguishes solid parts, negative volumes, settings modifiers,
+support blockers and support enforcers. It does not perform subtractions
+or generate supports.
+
+- In Bambu Studio and OrcaSlicer `model_settings.config`, match the
+  [part ID and subtype](https://clonecore.net/docs/3mf-guide/metadata) to
+  the mesh within the build object, not the part's position in the XML.
+  The same ID in different model documents is ambiguous.
+- In PrusaSlicer `Metadata/Slic3r_PE_model.config`, `firstid` and `lastid`
+  are inclusive, zero-based source triangle numbers. Apply
+  [volume types](https://github.com/prusa3d/PrusaSlicer/issues/15694) even
+  if the application name is missing. Translate the ranges using
+  `skippedFaces`, the ascending source indices of collapsed triangles.
+  Require complete, disjoint ranges on a single mesh.
+- Report unsupported roles, ambiguous matches and invalid ranges by object.
+  Keep the geometry, but do not treat an unresolved modifier as a solid.
+  A broken plate assignment doesn't erase valid modifiers, or vice versa.
+  The table allows 256 plates, 20,000 instance records, 40,000 object and
+  region records combined and 65,536 metadata fields.
+
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
 for generated projects. These tests check reading, not the behavior of a
 desktop slicer or a printer.
