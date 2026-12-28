@@ -9,6 +9,7 @@ mod trace;
 
 pub(super) use clearance::Work;
 pub(super) use ribbon::compact;
+pub(crate) use ribbon::strip;
 
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
