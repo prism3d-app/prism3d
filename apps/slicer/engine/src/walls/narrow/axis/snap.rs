@@ -66,14 +66,9 @@ pub(in crate::walls::narrow) fn spans(
     }
     out.sort_unstable_by_key(|s| (s.from, s.to, s.width));
     out.dedup_by_key(|s| (s.from, s.to));
-    if let [hole] = region.holes.as_slice()
-        && wide.is_empty()
-        && out.iter().any(|s| s.width < settings.minimum_line)
-        && out
-            .iter()
-            .all(|s| s.width >= settings.minimum_feature && s.count == 1)
-    {
-        super::opening::protect(&mut out, hole, settings, budget)?;
+    if wide.is_empty() {
+        super::opening::protect(&mut out, region, settings, budget)?;
+        out.retain(|s| s.from != s.to);
     }
     Ok(out)
 }

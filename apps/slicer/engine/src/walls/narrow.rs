@@ -72,13 +72,8 @@ pub(super) fn candidates(
         out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
         return Ok(());
     }
-    if thickness.0 >= 2 * settings.minimum_line.0 && uniform(&feature, &spine, thickness) {
-        let centre = match spine.as_slice() {
-            [ridge] if feature.holes.is_empty() && feature.boundary.len() <= 6 => {
-                Some(centre_line(ridge.boundary.clone()))
-            }
-            _ => None,
-        };
+    if settings.lines(thickness) > 1 && uniform(&feature, &spine, thickness) {
+        let centre = ribbon::centre(&feature, &spine);
         if ribbon::passes(&feature, (thickness, centre), island, settings, budget, out)? {
             return Ok(());
         }
@@ -144,7 +139,7 @@ fn simple(
     thickness: Microns,
     settings: WallSettings,
 ) -> Option<Path> {
-    if thickness.0 >= 2 * settings.minimum_line.0 {
+    if settings.lines(thickness) > 1 {
         return None;
     }
     let width = thickness.max(settings.minimum_line);

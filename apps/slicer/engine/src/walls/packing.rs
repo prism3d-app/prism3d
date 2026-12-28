@@ -1,6 +1,51 @@
 //! Fit the cross section of a ribbon, counting lines from *both* faces.
 
-use super::{Budget, Microns, Region, WallError, WallSettings, polygon};
+use super::{Budget, Microns, Point, Region, WallError, WallSettings, polygon};
+use std::collections::BTreeMap;
+
+// A corner clipped by the 90° opening join is not a new feature.
+pub(super) fn corners(ring: &[Point]) -> BTreeMap<Point, bool> {
+    let mut corners = BTreeMap::new();
+    let n = ring.len();
+    for i in 0..n {
+        let (a, b, c) = (ring[i], ring[(i + 1) % n], ring[(i + 2) % n]);
+        let (x, y) = (i64::from(c.x.0 - b.x.0), i64::from(c.y.0 - b.y.0));
+        let (u, v) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
+        let cross = x * v - y * u;
+        corners.insert(b, cross > 0 && x * u + y * v > 0);
+    }
+    corners
+}
+
+// A pointed rib also includes the shoulders where it joins the body.
+// Only ignore the isolated tip of an otherwise wide polygon.
+pub(super) fn is_clipped_tip(feature: &Region, corners: &BTreeMap<Point, bool>) -> bool {
+    let mut original = feature.boundary.iter().filter_map(|p| corners.get(p));
+    original.next() == Some(&true) && original.next().is_none() && feature.holes.is_empty()
+}
+
+// A long shallow taper ends in a point after erosion. Its passes need
+// the same flat end face as the mask. Elsewhere expanding directly from
+// the core avoids magnifying tiny reflex bevels on a second offset.
+pub(super) fn tapered(core: &[Region], settings: WallSettings) -> bool {
+    let min = i64::from(settings.width.0).pow(2);
+    core.iter().any(|r| {
+        let ring = &r.boundary;
+        (0..ring.len()).any(|i| {
+            let (a, b, c) = (
+                ring[i],
+                ring[(i + 1) % ring.len()],
+                ring[(i + 2) % ring.len()],
+            );
+            let (x, y) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
+            let (u, v) = (i64::from(c.x.0 - b.x.0), i64::from(c.y.0 - b.y.0));
+            let dot = x * u + y * v;
+            // Both contacts extend at least a line, and less than one
+            // line of thickness changes over ten lines of travel.
+            dot > min && (x * v - y * u).abs() * 10 < dot
+        })
+    })
+}
 
 // A disconnected sliver of fill which disappears within the count
 // hysteresis is better laid as continuous walls. A whole unbroken strip
@@ -36,7 +81,7 @@ impl WallSettings {
         Microns(
             (self.minimum_line.0 * 2 - 1)
                 .max((self.width.0 * 3 + 1) / 2)
-                .min(4000),
+                .min(super::settings::MAX_LINE.0),
         )
     }
 

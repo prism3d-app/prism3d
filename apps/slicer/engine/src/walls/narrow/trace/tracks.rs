@@ -105,11 +105,7 @@ pub(super) fn prune(spans: &[Span], links: &mut BTreeMap<Point, Vec<usize>>, vis
             continue;
         }
         let r = f64::from(spans[index].width.0) / 2.;
-        if distance(tip, node) > r
-            || edges
-                .iter()
-                .any(|&e| distance(spans[e].from, node) > r || distance(spans[e].to, node) > r)
-        {
+        if !within_disc(node, r, &edges, spans) {
             continue;
         }
         for edge in edges {
@@ -120,6 +116,12 @@ pub(super) fn prune(spans: &[Span], links: &mut BTreeMap<Point, Vec<usize>>, vis
             .expect("terminal junction")
             .retain(|&e| e != index);
     }
+}
+
+fn within_disc(node: Point, r: f64, edges: &[usize], spans: &[Span]) -> bool {
+    edges
+        .iter()
+        .all(|&e| distance(spans[e].from, node) <= r && distance(spans[e].to, node) <= r)
 }
 
 fn retreat(p: Point, q: Point, width: Microns, edges: &[usize], spans: &[Span]) -> f64 {
@@ -233,6 +235,10 @@ pub(super) fn stabilize(chain: &mut [Span], start: usize, end: usize, settings: 
     bends(chain, settings);
     // Re-use a count near the switch point only while the new thickness
     // still fits between that count's lower and upper bounds.
+    hold_count(chain, settings);
+}
+
+fn hold_count(chain: &mut [Span], settings: WallSettings) {
     let mut previous = chain[0].count;
     for span in chain {
         let n = i32::from(previous);
@@ -259,12 +265,7 @@ fn bends(chain: &mut [Span], settings: WallSettings) {
         while j < chain.len() && !chain[j].opposing {
             j += 1;
         }
-        if i > 0
-            && j < chain.len()
-            && chain[i - 1].count == chain[j].count
-            && distance(chain[i - 1].from, chain[i - 1].to) > f64::from(settings.width.0)
-            && distance(chain[j].from, chain[j].to) > f64::from(settings.width.0)
-        {
+        if i > 0 && j < chain.len() && between_straights(chain[i - 1], chain[j], settings) {
             let width = chain[i - 1].width.max(chain[j].width);
             for s in &mut chain[i..j] {
                 s.width = s.width.min(width);
@@ -273,6 +274,11 @@ fn bends(chain: &mut [Span], settings: WallSettings) {
         }
         i = j;
     }
+}
+
+fn between_straights(a: Span, b: Span, settings: WallSettings) -> bool {
+    let threshold = f64::from(settings.width.0);
+    a.count == b.count && distance(a.from, a.to) > threshold && distance(b.from, b.to) > threshold
 }
 
 fn offset(p: Point, normal: (f64, f64), delta: f64) -> Result<Point, WallError> {
@@ -331,6 +337,17 @@ fn normals(points: &[Point], half: f64) -> Vec<(f64, f64)> {
         .collect()
 }
 
+fn position(packs: &[Pack], pass: u8, i: usize, closed: bool) -> f64 {
+    let last = packs.len() - 1;
+    let before = if closed && i == 0 {
+        last
+    } else {
+        i.saturating_sub(1)
+    };
+    let after = if closed && i > last { 0 } else { i.min(last) };
+    f64::from(packs[before].line(pass).1 + packs[after].line(pass).1) / 4.
+}
+
 pub(super) fn place(
     points: &[Point],
     island: usize,
@@ -347,26 +364,13 @@ pub(super) fn place(
     let closed = points.first() == points.last();
     let normal = normals(points, f64::from(settings.width.0));
     for pass in 0..count {
-        let mut line = Vec::with_capacity(points.len());
-        let mut widths = Vec::with_capacity(packs.len());
-        for i in 0..points.len() {
-            let before = if closed && i == 0 {
-                packs.len() - 1
-            } else {
-                i.saturating_sub(1)
-            };
-            let after = if closed && i == packs.len() {
-                0
-            } else {
-                i.min(packs.len() - 1)
-            };
-            let (width, next) = packs[after].line(pass);
-            let delta = f64::from(packs[before].line(pass).1 + next) / 4.;
-            line.push(offset(points[i], normal[i], delta)?);
-            if i < packs.len() {
-                widths.push(width);
-            }
-        }
+        let mut line = points
+            .iter()
+            .zip(&normal)
+            .enumerate()
+            .map(|(i, (&point, &dir))| offset(point, dir, position(&packs, pass, i, closed)))
+            .collect::<Result<Vec<_>, _>>()?;
+        let widths: Vec<_> = packs.iter().map(|p| p.line(pass).0).collect();
         let last = packs.len();
         if let Some(cap) = caps[0] {
             line[0] = cap.extend(line[0], widths[0])?;

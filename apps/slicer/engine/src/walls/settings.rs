@@ -5,7 +5,7 @@ use crate::Microns;
 // Cover the small and large nozzle profiles without allowing offsets that
 // approach the coordinate range. A line can be twice the largest nozzle.
 const NOZZLES: std::ops::RangeInclusive<i32> = 100..=2000;
-const MAX_LINE: Microns = Microns(4000);
+pub(super) const MAX_LINE: Microns = Microns(4000);
 // Limit the number of successive offset operations requested by one profile.
 const MAX_WALLS: u8 = 32;
 

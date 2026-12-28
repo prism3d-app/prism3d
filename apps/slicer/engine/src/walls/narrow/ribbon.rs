@@ -7,6 +7,14 @@ use super::{
 };
 use num_traits::ToPrimitive;
 
+pub(super) fn centre(feature: &Region, spine: &[Region]) -> Option<Vec<Point>> {
+    let [ridge] = spine else {
+        return None;
+    };
+    (feature.holes.is_empty() && feature.boundary.len() <= 6)
+        .then(|| super::centre_line(ridge.boundary.clone()))
+}
+
 pub(super) fn perimeter(ring: &[Point]) -> f64 {
     ring.iter()
         .zip(ring.iter().cycle().skip(1))
@@ -60,6 +68,8 @@ pub(super) fn tube(
     budget.work(&grown)?;
     let excess = polygon::difference(&grown, std::slice::from_ref(&shell));
     let missing = polygon::difference(std::slice::from_ref(&shell), &grown);
+    budget.work(&excess)?;
+    budget.work(&missing)?;
     let error = excess.iter().chain(&missing).map(trace::area).sum::<f64>();
     if error > p {
         return Ok(false);

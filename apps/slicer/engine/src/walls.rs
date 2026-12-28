@@ -190,13 +190,14 @@ async fn place(
         budget.checkpoint(progress, checkpoint).await?;
         let split = separate(region, settings, budget)?;
         if split.remainder.is_empty() {
-            layer.loops(std::slice::from_ref(region), false, settings, budget)?;
+            layer.loops(std::slice::from_ref(region), 0, settings, budget)?;
         } else if !split.wide.is_empty() {
             narrow::branches(region, &split.wide, island, settings, budget, &mut narrow)?;
-            // Inset every pass from the same face that clips the tracks.
-            // Re-expanding an acute core independently for each pass can
-            // place the cap of a taper more than a line width away.
-            layer.loops(&split.wide, true, settings, budget)?;
+            if packing::tapered(&split.core, settings) {
+                layer.loops(&split.wide, 0, settings, budget)?;
+            } else {
+                layer.loops(&split.core, settings.opening().0, settings, budget)?;
+            }
         } else {
             for feature in split.remainder {
                 budget.checkpoint(progress, checkpoint).await?;
@@ -208,6 +209,7 @@ async fn place(
 }
 
 struct Opening {
+    core: Vec<Region>,
     wide: Vec<Region>,
     remainder: Vec<Region>,
 }
@@ -232,49 +234,37 @@ fn separate(
     // A pair of rounded offsets can leave a sliver a few grid steps
     // thick on curves. Never discard a detached tiny island this way.
     if !wide.is_empty() {
-        let corners = corners(&region.boundary);
+        let corners = packing::corners(&region.boundary);
         remainder.retain(|feature| {
-            !is_clipped_tip(feature, &corners)
+            !packing::is_clipped_tip(feature, &corners)
                 && !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
         });
     }
-    Ok(Opening { wide, remainder })
-}
-
-// A corner clipped by the 90° opening join is not a new feature.
-fn corners(ring: &[Point]) -> std::collections::BTreeMap<Point, bool> {
-    let mut corners = std::collections::BTreeMap::new();
-    let n = ring.len();
-    for i in 0..n {
-        let (a, b, c) = (ring[i], ring[(i + 1) % n], ring[(i + 2) % n]);
-        let (x, y) = (i64::from(c.x.0 - b.x.0), i64::from(c.y.0 - b.y.0));
-        let (u, v) = (i64::from(a.x.0 - b.x.0), i64::from(a.y.0 - b.y.0));
-        let cross = x * v - y * u;
-        corners.insert(b, cross > 0 && x * u + y * v > 0);
-    }
-    corners
-}
-
-// A pointed rib also includes the shoulders where it joins the body.
-// Only ignore the isolated tip of an otherwise wide polygon.
-fn is_clipped_tip(feature: &Region, corners: &std::collections::BTreeMap<Point, bool>) -> bool {
-    let mut original = feature.boundary.iter().filter_map(|p| corners.get(p));
-    original.next() == Some(&true) && original.next().is_none() && feature.holes.is_empty()
+    Ok(Opening {
+        core,
+        wide,
+        remainder,
+    })
 }
 
 impl Placement {
     fn loops(
         &mut self,
         wide: &[Region],
-        opened: bool,
+        opening: i32,
         settings: WallSettings,
         budget: &mut Budget,
     ) -> Result<(), WallError> {
-        let mut inset = 0;
+        let mut inset = -opening;
+        let offset = if opening > 0 {
+            polygon::wall_offset
+        } else {
+            polygon::offset
+        };
         for pass in 0..settings.count {
             let distance = inset + (settings.width.0 + 1) / 2;
-            let mut paths = polygon::offset(wide, Microns(-distance));
-            if opened {
+            let mut paths = offset(wide, Microns(-distance));
+            if opening > 0 {
                 polygon::retain_printable_loops(&mut paths, settings.minimum_line);
             }
             if paths.is_empty() {
@@ -294,7 +284,7 @@ impl Placement {
             );
             inset += settings.width.0;
         }
-        let mut interior = polygon::offset(wide, Microns(-inset));
+        let mut interior = offset(wide, Microns(-inset));
         let half = Microns(-(settings.minimum_line.0 - 1) / 2);
         interior.retain(|r| !polygon::offset(std::slice::from_ref(r), half).is_empty());
         budget.retain(&interior)?;

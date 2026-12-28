@@ -2,6 +2,49 @@ use super::{Microns, ToPrimitive, WallSettings, layer, measure, plan, point, tub
 
 // Offset two independently noisy contours of a fluted tube. The local
 // thickness varies with the surface normal even without measurement noise.
+fn fluted_tube(seed: u64, t: f64) -> slicer_engine::Region {
+    let mut state = seed;
+    let mut random = || {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        (state % 10000).to_f64().unwrap() / 10000.
+    };
+    let modes: Vec<_> = (2..8)
+        .map(|k| {
+            (
+                f64::from(k),
+                random() * 1800.,
+                random() * std::f64::consts::TAU,
+            )
+        })
+        .collect();
+    let n = if !(400.0..2000.).contains(&t) {
+        200
+    } else {
+        1200
+    };
+    let noise: Vec<_> = (0..n).map(|_| 30. * (random() - 0.5)).collect();
+    let ring = |inset: f64, offset: usize| {
+        (0..n)
+            .map(|i| {
+                let a = i.to_f64().unwrap() * std::f64::consts::TAU / n.to_f64().unwrap();
+                let r = 25000. - inset
+                    + modes
+                        .iter()
+                        .map(|&(k, m, p)| m * (k * a + p).sin())
+                        .sum::<f64>()
+                    + noise[(i + offset) % n];
+                point(
+                    (r * a.cos()).to_i32().unwrap(),
+                    (r * a.sin()).to_i32().unwrap(),
+                )
+            })
+            .collect()
+    };
+    tube(ring(0., 0), ring(t, n / 3))
+}
+
 #[test]
 fn small_scan_errors_do_not_create_short_alternating_runs() {
     for (seed, t) in [
@@ -11,46 +54,7 @@ fn small_scan_errors_do_not_create_short_alternating_runs() {
         (19 * 7919, 2060.),
         (40 * 7919, 350.),
     ] {
-        let mut state = seed;
-        let mut random = || {
-            state ^= state << 13;
-            state ^= state >> 7;
-            state ^= state << 17;
-            (state % 10000).to_f64().unwrap() / 10000.
-        };
-        let modes: Vec<_> = (2..8)
-            .map(|k| {
-                (
-                    f64::from(k),
-                    random() * 1800.,
-                    random() * std::f64::consts::TAU,
-                )
-            })
-            .collect();
-        let n = if !(400.0..2000.).contains(&t) {
-            200
-        } else {
-            1200
-        };
-        let noise: Vec<_> = (0..n).map(|_| 30. * (random() - 0.5)).collect();
-        let ring = |inset: f64, offset: usize| {
-            (0..n)
-                .map(|i| {
-                    let a = i.to_f64().unwrap() * std::f64::consts::TAU / n.to_f64().unwrap();
-                    let r = 25000. - inset
-                        + modes
-                            .iter()
-                            .map(|&(k, m, p)| m * (k * a + p).sin())
-                            .sum::<f64>()
-                        + noise[(i + offset) % n];
-                    point(
-                        (r * a.cos()).to_i32().unwrap(),
-                        (r * a.sin()).to_i32().unwrap(),
-                    )
-                })
-                .collect()
-        };
-        let input = [layer(vec![tube(ring(0., 0), ring(t, n / 3))])];
+        let input = [layer(vec![fluted_tube(seed, t)])];
         let settings = WallSettings::try_new(Microns(400), Microns(420), 2).unwrap();
         let result = plan(&input, settings).unwrap();
         let l = &result.layers[0];

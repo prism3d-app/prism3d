@@ -62,8 +62,7 @@ pub(super) fn offset(input: &[Region], by: Microns) -> Vec<Region> {
 // passes one radius beyond that tip, not cot(22.5°) radii away, or every
 // pair of passes leaves a gap where the printable fill starts.
 pub(super) fn wall_offset(input: &[Region], by: Microns) -> Vec<Region> {
-    let angle = if by.0 > 0 { 1 << 30 } else { 1 << 29 };
-    offset_with_join(input, by, Angle::from_bits(angle))
+    offset_with_join(input, by, Angle::from_bits(1 << 30))
 }
 
 fn offset_with_join(input: &[Region], by: Microns, angle: Angle) -> Vec<Region> {

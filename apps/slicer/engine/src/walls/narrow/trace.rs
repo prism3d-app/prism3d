@@ -65,7 +65,18 @@ pub(super) fn network(
     }
     let first = out.len();
     walk(&spans, island, settings, out, feature, budget)?;
-    let printed = out[first..]
+    if incomplete(feature, wide, &out[first..]) {
+        out.push(Candidate::omit(
+            island,
+            feature.boundary[0],
+            DetailChange::Incomplete,
+        ));
+    }
+    Ok(())
+}
+
+fn incomplete(feature: &Region, wide: &[Region], parts: &[Candidate]) -> bool {
+    let printed = parts
         .iter()
         .filter_map(|part| part.stroke.as_ref())
         .flat_map(Extrusion::segments)
@@ -84,15 +95,7 @@ pub(super) fn network(
             .sum::<f64>()
             * 2.
     };
-    if printed + rounding < 0.90 * needed && !out[first..].iter().any(|part| part.stroke.is_none())
-    {
-        out.push(Candidate::omit(
-            island,
-            feature.boundary[0],
-            DetailChange::Incomplete,
-        ));
-    }
-    Ok(())
+    printed + rounding < 0.90 * needed && !parts.iter().any(|part| part.stroke.is_none())
 }
 
 fn walk(

@@ -9,6 +9,25 @@ use std::collections::BTreeMap;
 
 pub(super) fn protect(
     spans: &mut [Span],
+    region: &super::Region,
+    settings: WallSettings,
+    budget: &mut Budget,
+) -> Result<(), WallError> {
+    let [hole] = region.holes.as_slice() else {
+        return Ok(());
+    };
+    if !spans.iter().any(|s| s.width < settings.minimum_line)
+        || !spans
+            .iter()
+            .all(|s| s.width >= settings.minimum_feature && s.count == 1)
+    {
+        return Ok(());
+    }
+    shift(spans, hole, settings, budget)
+}
+
+fn shift(
+    spans: &mut [Span],
     hole: &[Point],
     settings: WallSettings,
     budget: &mut Budget,
