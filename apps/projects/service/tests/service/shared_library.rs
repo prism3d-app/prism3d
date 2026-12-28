@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::{BIND, OwnerDatabase, migration_history, table_exists};
 
-async fn legacy_database() -> OwnerDatabase {
+async fn database_at_version(version: i64) -> OwnerDatabase {
     let mut db = OwnerDatabase::fresh().await;
     if let Some(pool) = db.pool.sqlite() {
         // The unmigrated fixture pool does not know the owner's collation.
@@ -22,11 +22,11 @@ async fn legacy_database() -> OwnerDatabase {
     }
     match &db.pool {
         Pool::Postgres(pool) => sqlx::migrate!("./migrations/postgres")
-            .run_to(3, pool)
+            .run_to(version, pool)
             .await
             .unwrap(),
         Pool::Sqlite(_) => sqlx::migrate!("./migrations/sqlite")
-            .run_to(3, db.pool.sqlite().unwrap())
+            .run_to(version, db.pool.sqlite().unwrap())
             .await
             .unwrap(),
     }
@@ -35,7 +35,7 @@ async fn legacy_database() -> OwnerDatabase {
 
 #[tokio::test]
 async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry_succeeds() {
-    let db = legacy_database().await;
+    let db = database_at_version(3).await;
     let location = location(&db.pool).await;
     let project = project(&db.pool, location).await;
     let member = Uuid::new_v4();
@@ -97,15 +97,18 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
     .unwrap();
     start(&db).await;
     let after = migration_history(&db.pool).await;
-    let (applied, legacy) = after.split_last().unwrap();
+    let (legacy, applied) = after.split_at(before.len());
     assert_eq!(legacy, before);
-    assert_eq!((applied.0, applied.1), (4, true));
+    assert_eq!(
+        applied.iter().map(|v| (v.0, v.1)).collect::<Vec<_>>(),
+        [(4, true), (5, true)]
+    );
     assert!(!table_exists(&db.pool, "project_members").await);
 }
 
 #[tokio::test]
 async fn an_empty_legacy_library_preserves_private_designs_without_copying_them_to_library() {
-    let db = legacy_database().await;
+    let db = database_at_version(3).await;
     let owner = Uuid::new_v4();
     let (design, request) = design(&db.pool, owner, None).await;
     start(&db).await;
@@ -160,12 +163,12 @@ async fn snapshot_export_describes_the_cutover_schema_without_project_members() 
     };
     let grant = owner.grant(key, OwnerAction::Capture);
     let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(4));
+    assert_eq!(captured.image.image.schema_version, SchemaVersion(5));
 }
 
 #[tokio::test]
-async fn a_project_without_membership_is_listed_with_its_import_receipt_and_can_move() {
-    let db = OwnerDatabase::migrated().await;
+async fn a_shared_library_upgrade_preserves_an_anchored_project_and_its_import_receipt() {
+    let db = database_at_version(4).await;
     let location = location(&db.pool).await;
     let project = project(&db.pool, location).await;
     let profile = Uuid::new_v4();
@@ -182,6 +185,7 @@ async fn a_project_without_membership_is_listed_with_its_import_receipt_and_can_
         execute
     )
     .unwrap();
+    start(&db).await;
     let rows: Vec<(Uuid, Uuid, Uuid, Uuid, bool)> = owner_sql!(
         &db.pool,
         sqlx::query_as(

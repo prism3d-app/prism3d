@@ -10,6 +10,7 @@ import {
   library,
   listing,
   multipart,
+  original,
   plan,
   project,
   receiptEntry,
@@ -74,7 +75,7 @@ test("a receipt hit opens the committed project without replaying bytes", async 
 test("the manual form retries the exact listing request only after the original profile's confirmed miss", async () => {
   const api = open({ [`POST ${library}`]: { status: 503 } }, "/workspace/library/import?source=listing");
   await screen.findByLabelText("3MF file");
-  choose("3MF file", file(project.file_name, "local package"));
+  choose("3MF file", file(original.file_name, "local package"));
   value("Original listing URL", listing.url);
   value("Creator (optional)", "Invented author");
   const save = await screen.findByRole<HTMLButtonElement>("button", { name: "Save project" });

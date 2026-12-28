@@ -61,8 +61,11 @@ impl Drop for Flight {
 /// Older revisions have no display projection. Opening one can add it without
 /// altering the revision or downloading the complete archive.
 pub(crate) async fn hydrate(state: &Library, mut project: store::Project) -> store::Project {
-    if project.kind == "print" && project.embedded.is_none() {
-        let result = backfill(state, project.id, project.revision_id).await;
+    if project.kind.as_deref() == Some("print")
+        && project.embedded.is_none()
+        && let Some(revision) = project.revision_id
+    {
+        let result = backfill(state, project.id, revision).await;
         project.embedded = result.embedded.map(Json);
         project.details_pending = result.pending;
     }

@@ -3,20 +3,20 @@ import { html, LitElement, nothing } from "lit";
 import { GroupedIntake } from "../../intake/grouped-intake";
 import { ManualImport } from "../../intake/manual-import";
 import { RevisionCopy } from "../../intake/revision-start";
+import { type StartMode, StartProject } from "../../intake/start-project";
 import { alert, button, intakeClass, intakeId, readFeedback } from "../../intake/ui";
 import { type Library, LibraryReadError, libraryResource } from "../../screen/library";
 import {
-  DESIGNS,
   DISCOVER,
   type ImportContext,
   LIBRARY,
   navigateProjects,
   projectAddress,
-  projectLink,
   signInHref,
 } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
 import { storageSetup } from "../../screen/ui";
+import { chooser } from "./chooser";
 import "./import-project.css";
 
 class ImportProject extends LitElement {
@@ -34,9 +34,11 @@ class ImportProject extends LitElement {
   private readonly grouped = new GroupedIntake(this);
   private readonly manual = new ManualImport(this);
   private readonly copy = new RevisionCopy(this);
+  private readonly start = new StartProject(this);
   private activeRuntime: BrowserRuntime | undefined;
   private session: BrowserRuntime["session"] = null;
   private copying = false;
+  private starting: StartMode | undefined;
   private focused = "";
   private announcedScope: string | undefined;
 
@@ -51,19 +53,25 @@ class ImportProject extends LitElement {
 
   protected override willUpdate() {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
+    const first = !this.activeRuntime;
     if (runtime !== this.activeRuntime) {
       this.activeRuntime = runtime;
       this.library.use(runtime, libraryResource());
     }
-    if (this.session !== runtime.session) {
+    if (first || this.session !== runtime.session) {
       this.session = runtime.session;
       this.reset();
+      if (this.source === "reference") {
+        this.starting = "reference";
+        if (first) this.start.reset(this.context?.bookmark);
+      }
     }
     const library = this.current;
     const active = library?.storage_configured ? runtime : undefined;
-    this.grouped.use(!this.listing && !this.copying ? active : undefined, library);
+    this.grouped.use(this.mode === "local" || this.mode === "review" ? active : undefined, library, this.attachTo);
     this.manual.use(this.listing ? active : undefined, library);
     this.copy.use(this.copying ? active : undefined);
+    this.start.use(this.starting ? active : undefined);
   }
 
   protected override updated() {
@@ -90,21 +98,32 @@ class ImportProject extends LitElement {
     return read?.status === "ready" ? read.data : undefined;
   }
 
+  private get source() {
+    return new URLSearchParams(this.ownerDocument.location.search).get("source");
+  }
+
   private get listing() {
-    return new URLSearchParams(this.ownerDocument.location.search).get("source") === "listing";
+    return this.source === "listing";
+  }
+
+  private get attachTo() {
+    return new URLSearchParams(this.ownerDocument.location.search).get("project") || undefined;
   }
 
   private get mode() {
     if (this.listing) return "manual";
+    if (this.starting) return this.starting;
     if (this.copying) return "revision";
-    return this.grouped.device.review ? "review" : "local";
+    return this.grouped.review ? "review" : "local";
   }
 
   private reset() {
     this.grouped.clear();
     this.copy.clear();
     this.manual.clear();
+    this.start.reset();
     this.copying = false;
+    this.starting = undefined;
     this.focused = "";
   }
 
@@ -133,9 +152,27 @@ class ImportProject extends LitElement {
       return html`${heading(this.heading, "Import 3MF")}${this.manual.render({ ...options, results: this.context?.results })}`;
     if (this.copying)
       return html`${heading(this.heading, "From a saved revision")}${this.copy.render({ ...options, cancel: this.cancelCopy })}`;
-    const review = this.grouped.device.review;
+    if (this.starting)
+      return html`${heading(this.heading, this.starting === "idea" ? "Write an idea" : "Save a link")}
+        ${this.start.render({ ...options, scope: library.importScope, mode: this.starting, cancel: this.cancelStart })}`;
+    const review = this.grouped.review;
     if (review) return this.grouped.renderReview(review, options);
-    return html`${heading(this.heading, "Add to Library")}${this.chooser(library)}`;
+    const target = this.attachTo;
+    const project = target ? library.projects.find(({ id, can_move }) => id === target && can_move) : undefined;
+    return html`${heading(this.heading, target ? "Add files to project" : "Add to Library")}
+      ${
+        target && !project
+          ? html`${alert("destination_unavailable", "This project is not available for import.")}${button("Back to Library", this.backToLibrary)}`
+          : chooser({
+              library,
+              project: project?.title,
+              grouped: this.grouped,
+              savedRevisionId: this.copyChoice,
+              startCopy: (scope) => this.startCopy(scope),
+              start: (mode) => this.begin(mode),
+              cancel: this.cancel,
+            })
+      }`;
   }
 
   private storageFeedback(library?: Library) {
@@ -149,47 +186,6 @@ class ImportProject extends LitElement {
           : nothing
       }
       ${button("Cancel", this.cancel, { secondary: true })}`;
-  }
-
-  private chooser(library: Library) {
-    const { device, inbox } = this.grouped;
-    const scope = library.importScope;
-    if (scope) this.grouped.begin(scope);
-    const canCopy = scope && library.projects.some(({ can_move }) => can_move);
-    return html`<div class=${intakeClass("grid")}>
-      <section class=${`card ${intakeClass("panel")}`}>
-        <p class=${intakeClass("label")}>From this device</p>
-        <h3>Drop files to add them</h3>
-        <p>Nothing is sent until you choose Save to Library on the next screen.</p>
-        ${scope ? device.render() : alert("no_scope", "Reload Library to check your profile before choosing files.")}
-        <p>Native CAD, STEP, IGES, STL, OBJ, PLY and 3MF</p>
-        ${
-          canCopy
-            ? html`<div>
-          <button id=${this.copyChoice} type="button" data-action="text" aria-describedby=${`${this.copyChoice}-hint`}
-            ?disabled=${device.reading} @click=${() => this.startCopy(scope)}>From a saved revision</button>
-          <p id=${`${this.copyChoice}-hint`} class=${intakeClass("hint")}>Start a project or a new model from a file already in Library.</p>
-        </div>`
-            : nothing
-        }
-        ${projectLink(
-          `${DESIGNS}?new=link`,
-          html`Save a link only <small>Keep the address in My Designs without copying the file.</small>`,
-          { className: intakeClass("link") },
-        )}
-        <div>${button("Back to Library", this.cancel)}</div>
-      </section>
-      <aside class=${`card ${intakeClass("panel")}`}>
-        <p class=${intakeClass("label")}>Details</p><h3>Other places to get files</h3>
-        <p>Already downloaded a design? Drop it here and add the original listing and credit during review.</p>
-        ${projectLink(
-          DISCOVER,
-          html`Community downloads <small>Find a design and download it on the original site.</small>`,
-          { className: intakeClass("link") },
-        )}
-        ${scope ? inbox.render(library.inboxes ?? [], (source) => device.inbox(source), device.reading) : nothing}
-      </aside>
-    </div>`;
   }
 
   private startCopy(scope: string) {
@@ -208,7 +204,34 @@ class ImportProject extends LitElement {
   };
 
   private saved = (id: string) => navigateProjects(projectAddress(id), true, undefined, undefined, this.ownerDocument);
-  private cancel = () => navigateProjects(LIBRARY, true, undefined, undefined, this.ownerDocument);
+  private backToLibrary = () => navigateProjects(LIBRARY, true, undefined, undefined, this.ownerDocument);
+  private cancel = () => {
+    if (this.attachTo) this.saved(this.attachTo);
+    else if (this.source === "reference") navigateProjects(DISCOVER, true, undefined, undefined, this.ownerDocument);
+    else this.backToLibrary();
+  };
+
+  private begin(mode: StartMode) {
+    this.start.reset();
+    this.starting = mode;
+    this.requestUpdate();
+  }
+
+  private cancelStart = () => {
+    if (this.source === "reference") {
+      this.cancel();
+      return;
+    }
+    const label = this.starting === "idea" ? "Write an idea" : "Save a link only";
+    this.start.reset();
+    this.starting = undefined;
+    this.requestUpdate();
+    void this.updateComplete.then(() => {
+      Array.from(this.querySelectorAll("button"))
+        .find((button) => button.textContent === label)
+        ?.focus();
+    });
+  };
 }
 
 function heading(id: string, title: string) {

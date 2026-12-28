@@ -34,12 +34,15 @@ export function savedProjects(matches: Project[], clear: () => void, cover: Cove
 function savedProject(project: Project, cover: Cover) {
   const source = projectSource(project.source_url);
   const description = projectDescription(project);
+  const origin = project.revision_id !== null || project.source_url ? source.name : undefined;
+  const licenseLabel = project.revision_id === null ? "Reference license" : "Initial file license";
+  const showLicense = project.revision_id !== null || project.source_url !== null;
   return html`<li class="projects-library-record">
     ${projectCover(project, cover)}
     <div class="projects-library-summary">
       <h3 class="projects-library-subtitle">${projectLink(projectAddress(project.id), project.title, { page: cover.page })}</h3>
-      <p class="projects-library-row-note">${[source.name, project.creator].filter(Boolean).join(" · ")}</p>
-      <p class="projects-library-file-meta">Initial file license: ${project.license || "Unknown"}</p>
+      ${origin ? html`<p class="projects-library-row-note">${[origin, project.creator].filter(Boolean).join(" · ")}</p>` : nothing}
+      ${showLicense ? html`<p class="projects-library-file-meta">${licenseLabel}: ${project.license || "Unknown"}</p>` : nothing}
       ${description ? html`<p class="projects-library-excerpt">${description}</p>` : nothing}
     </div>
     <div class="projects-library-file-facts">

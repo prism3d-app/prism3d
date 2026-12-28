@@ -322,7 +322,7 @@ Project access authorizes operations on Library data, not operation of a printer
 
 In [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), confirm the selection and storage destination before transferring files. Preserve existing projects, attribution and committed receipts.
 
-Use the existing `project-service` storage, revision and membership boundaries in both deployments. Do not create a second file store, a project for a bookmark, or production work on import. See the [intake contract and verification cases](../development/library-intake.md) and [source handoff](0024-model-connectors.md#listing-links-are-not-download-requests).
+Use the existing `project-service` storage, revision and membership boundaries in both deployments. Do not create a second file store or production work on import. In [#1298](https://github.com/prism3d-app/prism3d/issues/1298), an explicit Library save can start a workspace project from a title or link alone. It creates no file revision and doesn't convert private My Designs bookmarks. See the [intake contract and verification cases](../development/library-intake.md) and [source handoff](0024-model-connectors.md#listing-links-are-not-download-requests).
 
 ### Standalone artifacts and print retention
 

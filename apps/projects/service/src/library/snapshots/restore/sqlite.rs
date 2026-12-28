@@ -16,6 +16,7 @@ pub(super) async fn copy(
     snapshot: Uuid,
     project: Uuid,
     profile: Uuid,
+    expected_imports: u64,
 ) -> Result<(), ApiError> {
     // Transactional DDL also rolls back on a failed or cancelled restore:
     // nothing survives on the pooled connection, or in the new project.
@@ -39,7 +40,7 @@ pub(super) async fn copy(
     map_files(tx, snapshot).await?;
     map_revisions(tx, snapshot).await?;
     maps_sql(tx, include_str!("copy.sql")).await?;
-    record_receipt(tx, profile).await?;
+    record_receipt(tx, profile, expected_imports).await?;
     maps_sql(
         tx,
         "drop table temp.restore_revisions; drop table temp.restore_files;
@@ -135,7 +136,11 @@ async fn map_revisions(tx: &mut Transaction<'_>, snapshot: Uuid) -> Result<(), A
     Ok(())
 }
 
-async fn record_receipt(tx: &mut Transaction<'_>, profile: Uuid) -> Result<(), ApiError> {
+async fn record_receipt(
+    tx: &mut Transaction<'_>,
+    profile: Uuid,
+    expected_imports: u64,
+) -> Result<(), ApiError> {
     let receipt = Query::select()
         .expr(profile)
         .expr(expressions::uuid(Engine::Sqlite))
@@ -152,7 +157,7 @@ async fn record_receipt(tx: &mut Transaction<'_>, profile: Uuid) -> Result<(), A
         .select_from(receipt)
         .expect("restored Library receipt fields")
         .take();
-    if query_tx!(tx, receipt, query_with, execute)?.rows_affected() != 1 {
+    if query_tx!(tx, receipt, query_with, execute)?.rows_affected() != expected_imports {
         return Err(ApiError::internal("restore Library import"));
     }
 
