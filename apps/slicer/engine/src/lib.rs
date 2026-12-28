@@ -2,6 +2,13 @@
 
 mod cut;
 mod join;
+mod polygon;
+mod walls;
+
+pub use walls::{
+    Detail, DetailChange, Extrusion, Level, Path, Role, WallError, WallLayer, WallPlan,
+    WallSettings, WallSettingsError, walls,
+};
 
 use std::ops::ControlFlow;
 

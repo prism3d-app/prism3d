@@ -1,0 +1,288 @@
+use std::ops::ControlFlow;
+
+use slicer_engine::{
+    Detail, DetailChange, Level, Microns, Path, Point, Progress, Region, Role, Section, WallError,
+    WallPlan, WallSettings, WallSettingsError, walls,
+};
+
+use super::fixtures::{block, point, rectangle, square_tube};
+use super::{HEIGHTS, run, slice};
+
+fn settings() -> WallSettings {
+    WallSettings::try_new(Microns(400), Microns(400), 2).unwrap()
+}
+
+fn plan(input: &[Section], options: WallSettings) -> Result<WallPlan, WallError> {
+    run(walls(input, options, async |_| ControlFlow::Continue(())))
+}
+
+fn rib(x: i32, y: i32, width: i32) -> Region {
+    Region {
+        boundary: vec![
+            point(x, y),
+            point(x + 5000, y),
+            point(x + 5000, y + width),
+            point(x, y + width),
+        ],
+        holes: Vec::new(),
+    }
+}
+
+fn layer(regions: Vec<Region>) -> Section {
+    Section {
+        bottom: Microns(0),
+        top: Microns(200),
+        regions,
+        warnings: Vec::new(),
+    }
+}
+
+#[test]
+fn wall_centres_preserve_outside_and_hole_sizes_and_leave_an_interior() {
+    let input = slice(&square_tube(), HEIGHTS).unwrap();
+    let result = plan(&input, settings()).unwrap();
+    assert!(result.details.is_empty());
+    assert_eq!(result.layers.len(), 5);
+    for layer in result.layers {
+        assert_eq!(layer.walls.len(), 4);
+        for (line, (role, low, high)) in layer.walls.iter().zip([
+            (Role::OuterWall, 200, 19_800),
+            (Role::OuterWall, 4800, 15_200),
+            (Role::InnerWall, 600, 19_400),
+            (Role::InnerWall, 4400, 15_600),
+        ]) {
+            assert!(matches!(line.path, Path::Closed(_)));
+            assert_eq!((line.role, line.width), (role, Microns(400)));
+            assert_eq!(line.path.points().first(), Some(&point(low, low)));
+            assert!(line.path.points().contains(&point(high, high)));
+        }
+        assert_eq!(layer.interior.len(), 1);
+        assert_eq!(layer.interior[0].boundary, rectangle(800, 800, 18_400));
+        assert_eq!(layer.interior[0].holes[0][0], point(4200, 4200));
+    }
+}
+
+#[test]
+fn thresholds_are_inclusive_and_only_adjustments_are_reported() {
+    let input = layer(vec![
+        rib(0, 0, 99),
+        rib(0, 1000, 100),
+        rib(0, 2000, 150),
+        rib(0, 3000, 339),
+        rib(0, 4000, 340),
+        rib(0, 5000, 550),
+    ]);
+    let result = plan(&[input], settings()).unwrap();
+    let layer = &result.layers[0];
+    assert!(layer.interior.is_empty());
+    let mut widths: Vec<_> = layer
+        .walls
+        .iter()
+        .map(|wall| {
+            assert!(matches!(wall.path, Path::Open(_)));
+            wall.width.0
+        })
+        .collect();
+    widths.sort_unstable();
+    assert_eq!(widths, [340, 340, 340, 340, 550]);
+    assert_eq!(result.details.len(), 4);
+    assert_eq!(result.details[0].level(), Level::Warning);
+    assert_eq!(result.details[0].change, DetailChange::BelowMinimum);
+    assert_eq!(result.details[0].at, point(0, 0));
+    for (item, y) in result.details[1..].iter().zip([1000, 2000, 3000]) {
+        assert_eq!(item.change, DetailChange::Widened);
+        assert_eq!(item.level(), Level::Note);
+        assert_eq!(item.at, point(0, y));
+    }
+}
+
+#[test]
+fn a_tall_rib_is_one_note_and_a_separate_skipped_detail_is_one_warning() {
+    let mut mesh = block(0, 0, 5000, 20_000);
+    let mut narrow = block(10_000, 0, 5000, 20_000);
+    let mut tiny = block(20_000, 0, 5000, 20_000);
+    for (part, width) in [(&mut narrow, 150), (&mut tiny, 80)] {
+        for vertex in part.iter_mut().flat_map(|triangle| &mut triangle.0) {
+            if vertex.xy.y.0 == 5000 {
+                vertex.xy.y = Microns(width);
+            }
+        }
+    }
+    mesh.extend(narrow);
+    mesh.extend(tiny);
+    let input = slice(&mesh, HEIGHTS).unwrap();
+    let result = plan(&input, settings()).unwrap();
+    assert_eq!(
+        result.details,
+        [
+            Detail {
+                change: DetailChange::BelowMinimum,
+                at: point(20_000, 0),
+                first_layer: 1,
+                last_layer: 100
+            },
+            Detail {
+                change: DetailChange::Widened,
+                at: point(10_000, 0),
+                first_layer: 1,
+                last_layer: 100
+            },
+        ]
+    );
+    for layer in result.layers {
+        let rib = layer.walls.last().unwrap();
+        assert_eq!(rib.width, Microns(340));
+        assert_eq!(rib.path.points().len(), 2);
+        assert!(rib.path.points().iter().all(|p| p.y.0.abs_diff(75) <= 1));
+    }
+}
+
+#[test]
+fn competing_ribs_never_merge_and_input_order_does_not_choose_the_winner() {
+    let mut sections = [layer(vec![rib(0, 0, 150), rib(0, 300, 150)])];
+    let result = plan(&sections, settings()).unwrap();
+    assert_eq!(result.layers[0].walls.len(), 1);
+    assert_eq!(result.details[0].change, DetailChange::Widened);
+    assert_eq!(
+        result.details[1].change,
+        DetailChange::InsufficientClearance
+    );
+    assert_eq!(result.details[1].level(), Level::Warning);
+    assert_eq!(result.details[1].at, point(0, 300));
+    sections[0].regions.reverse();
+    assert_eq!(plan(&sections, settings()).unwrap(), result);
+}
+
+#[test]
+fn a_hollow_thin_wall_widens_outwards_keeping_the_opening_clear() {
+    let mut hole = rectangle(150, 150, 4700);
+    hole.reverse();
+    let annulus = Region {
+        boundary: rectangle(0, 0, 5000).to_vec(),
+        holes: vec![hole.to_vec()],
+    };
+    let result = plan(&[layer(vec![annulus])], settings()).unwrap();
+    assert_eq!(result.details[0].change, DetailChange::Widened);
+    let line = &result.layers[0].walls[0];
+    assert_eq!(line.path, Path::Closed(rectangle(-20, -20, 5040).to_vec()));
+    assert_eq!(line.width, Microns(340));
+}
+
+#[test]
+fn a_thin_extension_of_a_wider_part_survives() {
+    let mut body = rib(0, 0, 5000);
+    body.boundary.splice(
+        2..2,
+        [
+            point(5000, 2000),
+            point(9000, 2000),
+            point(9000, 2150),
+            point(5000, 2150),
+        ],
+    );
+    let result = plan(&[layer(vec![body])], settings()).unwrap();
+    assert_eq!(result.layers[0].walls.len(), 3);
+    assert_eq!(result.details.len(), 1);
+    assert_eq!(result.details[0].at, point(5000, 2000));
+    assert_eq!(result.details[0].change, DetailChange::Widened);
+}
+
+#[test]
+fn bent_rib_follows_the_corner_instead_of_crossing_empty_space() {
+    let elbow = Region {
+        boundary: vec![
+            point(0, 0),
+            point(5000, 0),
+            point(5000, 150),
+            point(150, 150),
+            point(150, 5000),
+            point(0, 5000),
+        ],
+        holes: vec![],
+    };
+    let result = plan(&[layer(vec![elbow])], settings()).unwrap();
+    let centres = result.layers[0].walls[0].path.points();
+    assert_eq!(centres.len(), 3);
+    assert!(centres[1].x.0.abs_diff(75) <= 1 && centres[1].y.0.abs_diff(75) <= 1);
+}
+
+#[test]
+fn clearance_omits_a_widening_that_would_touch_a_full_wall() {
+    let result = plan(
+        &[layer(vec![rib(0, 0, 150), rib(0, 200, 5000)])],
+        settings(),
+    )
+    .unwrap();
+    assert_eq!(result.layers[0].walls.len(), 2);
+    assert_eq!(
+        result.details[0].change,
+        DetailChange::InsufficientClearance
+    );
+}
+
+#[test]
+fn matching_two_line_width_gets_two_opposite_sides_without_another_pass() {
+    let result = plan(&[layer(vec![rib(0, 0, 800)])], settings()).unwrap();
+    assert_eq!(result.layers[0].walls.len(), 1);
+    assert_eq!(
+        result.layers[0].walls[0].path.points(),
+        [
+            point(200, 200),
+            point(4800, 200),
+            point(4800, 600),
+            point(200, 600)
+        ]
+    );
+    assert!(result.layers[0].interior.is_empty());
+}
+
+#[test]
+fn custom_thresholds_and_invalid_inputs_are_explicit() {
+    for (nozzle, width, count, error) in [
+        (0, 400, 1, WallSettingsError::Nozzle),
+        (400, 10, 2, WallSettingsError::Widths),
+        (400, 400, 0, WallSettingsError::Count),
+    ] {
+        assert_eq!(
+            WallSettings::try_new(Microns(nozzle), Microns(width), count),
+            Err(error)
+        );
+    }
+    let custom = settings()
+        .with_thresholds(Microns(200), Microns(300))
+        .unwrap();
+    assert_eq!(
+        plan(&[layer(vec![rib(0, 0, 150)])], custom),
+        Err(WallError::Empty)
+    );
+    let bad = Region {
+        boundary: vec![
+            Point {
+                x: Microns(i32::MAX),
+                y: Microns(0)
+            };
+            3
+        ],
+        holes: vec![],
+    };
+    assert_eq!(
+        plan(&[layer(vec![bad])], custom),
+        Err(WallError::InvalidSection(1))
+    );
+}
+
+#[test]
+fn cancelling_during_walls_allows_a_fresh_plan() {
+    let input = slice(&block(0, 0, 5000, 400), HEIGHTS).unwrap();
+    let cancelled = run(walls(&input, settings(), async |progress| {
+        if progress == (Progress::Layers { done: 1, total: 2 }) {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    }));
+    assert_eq!(cancelled, Err(WallError::Cancelled));
+    let result = plan(&input, settings()).unwrap();
+    assert_eq!(result.layers[1].walls.len(), 2);
+    assert_eq!(result.layers[1].top, Microns(400));
+}
