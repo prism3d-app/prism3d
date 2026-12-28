@@ -1,8 +1,7 @@
 # Slicer engine
 
 [`slicer-engine`](../../apps/slicer/engine/src/lib.rs) is the Rust library for Prism3D's
-browser slicer. It turns one placed mesh into layer outlines, then plans walls, solid
-shells, interior infill and optional ironing. There is no
+browser slicer. It turns a placed mesh into layer outlines, then plans extrusion paths. There is no
 file reader, worker, server job or printer output in the library. See
 [ADR 0034](../adr/0034-slicing.md) and [#1167](https://github.com/prism3d-app/prism3d/issues/1167).
 
@@ -289,6 +288,42 @@ alternation, grid volume, concentric offsets, narrow strips and disconnected reg
 The [surface tests](../../apps/slicer/engine/tests/infill/surfaces.rs) check holes,
 exact terraces, flow, Z, and path order on rotated mesh fixtures with reversed faces.
 
+## First-layer skirt
+
+For the first increment of [#1168](https://github.com/prism3d-app/prism3d/issues/1168),
+`skirt` adds priming paths. Pass the first-layer XY keep-out and actual first
+layer height. For ordinary walls the first `Section` supplies that geometry;
+any intentionally widened wall footprint outside the section must be included
+by the caller. The skirt uses the convex hull of all supplied exteriors, not
+the wall interior or a projection of upper layers. A concave bay, gap between
+parts, or through-hole does not get a separate circuit. A model above an empty
+first layer does not get a skirt on the bed.
+
+Choose 1–32 circuits, a uniform width of 0.1–4 mm and a positive gap measured
+from the hull to the nearest bead edge. The gap plus the number of circuits
+times the width must not exceed 40 mm. Omit the step to disable it. Offset the
+same hull for every pass using integer arithmetic and the 45° mitre limit.
+Round half a bead up to the grid and add 3 µm plus one part in 1,024 of the
+nominal reach, rounded up, to allow for grid rounding and near-straight bevels.
+Place each subsequent circuit one bead width farther out. This is clearance
+from the hull, not a uniform gap to every contour; the skirt can be farther
+from the part across a bay or between parts.
+
+The output uses the shared `Extrusion` contract, with `Role::Skirt`, canonical
+closed paths in inside-to-outside order and normal width × first-layer-height
+flow. Print these before model paths at the same first-layer Z. The engine
+does not choose material or perform a build-area or travel check; the caller
+must check the skirt and its bead width against the build area before offering
+it. Brims need their own paths: offsets that have not yet merged may still be
+less than a bead apart between nearby parts, so treating skirts as brims could
+deposit material twice there. Regular/tree supports, rafts, painting, and
+separate interface material are also outside this increment. App Help belongs
+with exposing engine capabilities in [#1174](https://github.com/prism3d-app/prism3d/issues/1174).
+
+The [skirt tests](../../apps/slicer/engine/tests/skirt/mod.rs) use an original
+square tube, pairs of blocks, a slanted notch, and a full dial plate. They check
+paths, including the closing move, bead clearance, pitch, Z and flow.
+
 ## Progress and limits
 
 The async checkpoint reports completed faces or layers and the total for that stage.
@@ -352,6 +387,14 @@ limit even if the actual offset would produce fewer crossings. Yield at each lay
 before each inset or dense fit, every 128 hatch edges and rows, and at completion.
 Return the shared fill error on invalid geometry, limits or cancellation, with no
 partial stack. Browser memory policy still belongs to #1174.
+
+Skirt planning accepts up to 65,536 first-layer exterior points and 4,096
+points on their convex hull. Use the section sweep's 262,144 pair budget for
+expanded hull edges before each offset. Conservatively refuse dense near
+contacts even when the final circuit might be simple. The stage retains at
+most 262,144 path points and yields before computing the hull, before each
+offset, and once before returning. Invalid input, unusable outlines, limits
+and cancellation return no partial paths.
 
 The [print-scale check](../../apps/slicer/engine/tests/infill/limits.rs) fills
 499 layers of a 200 × 200 mm interior at 15% grid density and irons the cap.
