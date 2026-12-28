@@ -143,9 +143,9 @@ async fn note_response(request: RequestBuilder, status: u16) -> Note {
     decode_note(&response_json(request.send().await.unwrap(), status).await)
 }
 
-async fn refused(request: RequestBuilder, status: u16) -> Value {
+async fn refused(request: RequestBuilder, status: u16, code: &str) -> Value {
     let body = response_json(request.send().await.unwrap(), status).await;
-    assert_eq!(body, json!({"error": body["error"]}));
+    assert_eq!(body["code"], code);
     body
 }
 
@@ -235,15 +235,22 @@ async fn a_shared_note_and_note_mutations_still_require_sign_in() {
     let path = project.notes_path();
     let edit = format!("{path}/{}", note.id);
     let api = &project.api;
-    refused(request(api, Method::GET, &path, None), 401).await;
+    refused(
+        request(api, Method::GET, &path, None),
+        401,
+        "sign_in_required",
+    )
+    .await;
     refused(
         request(api, Method::POST, &path, None).json(&json!({"text": "Guest note"})),
         401,
+        "sign_in_required",
     )
     .await;
     refused(
         request(api, Method::PATCH, &edit, None).json(&json!({"visibility": "personal"})),
         401,
+        "sign_in_required",
     )
     .await;
     assert_eq!(project.list(AUTHOR).await, [shared]);
@@ -261,8 +268,8 @@ async fn note_changes_hide_wrong_authors_and_project_pairings_like_missing_notes
         request(api, Method::PATCH, path, Some(profile)).json(&json!({"visibility": visibility}))
     };
     let missing_note = format!("{path}/{}", Uuid::nil());
-    let missing = refused(patch(&missing_note, AUTHOR, "personal"), 404).await;
-    let forbidden = refused(patch(&edit, COLLEAGUE, "workspace"), 404).await;
+    let missing = refused(patch(&missing_note, AUTHOR, "personal"), 404, "not_found").await;
+    let forbidden = refused(patch(&edit, COLLEAGUE, "workspace"), 404, "not_found").await;
     assert_eq!(forbidden, missing, "another author's personal note");
     assert_eq!(project.list(COLLEAGUE).await, []);
 
@@ -276,7 +283,7 @@ async fn note_changes_hide_wrong_authors_and_project_pairings_like_missing_notes
     ] {
         // None of these refusals should distinguish the note from an absent record.
         assert_eq!(
-            refused(patch(&target, profile, "personal"), 404).await,
+            refused(patch(&target, profile, "personal"), 404, "not_found").await,
             missing,
             "{target}"
         );
@@ -297,10 +304,20 @@ async fn note_changes_hide_wrong_authors_and_project_pairings_like_missing_notes
 async fn listing_or_creating_notes_requires_an_existing_project_id() {
     let api = Api::start(Config::default()).await;
     let absent = format!("/{}/notes", Uuid::nil());
-    let missing = refused(request(&api, Method::GET, &absent, Some(AUTHOR)), 404).await;
+    let missing = refused(
+        request(&api, Method::GET, &absent, Some(AUTHOR)),
+        404,
+        "not_found",
+    )
+    .await;
     let malformed = "/not-a-uuid/notes";
     assert_eq!(
-        refused(request(&api, Method::GET, malformed, Some(AUTHOR)), 404).await,
+        refused(
+            request(&api, Method::GET, malformed, Some(AUTHOR)),
+            404,
+            "not_found"
+        )
+        .await,
         missing
     );
     for path in [absent.as_str(), malformed] {
@@ -308,7 +325,8 @@ async fn listing_or_creating_notes_requires_an_existing_project_id() {
             refused(
                 request(&api, Method::POST, path, Some(AUTHOR))
                     .json(&json!({"text": "No project"})),
-                404
+                404,
+                "not_found",
             )
             .await,
             missing
@@ -328,15 +346,22 @@ async fn new_notes_accept_only_text_and_limit_trimmed_text_by_utf8_bytes() {
         json!(["No field name"]),
         json!({}),
     ] {
-        refused(post().json(&body), 400).await;
+        refused(post().json(&body), 400, "invalid_request").await;
     }
     for body in ["{", r#"{"text":"First","text":"Second"}"#] {
         refused(
             post().header("content-type", "application/json").body(body),
             400,
+            "invalid_request",
         )
         .await;
     }
+    refused(
+        post().body(r#"{"text":"No JSON media type"}"#),
+        415,
+        "unsupported_media_type",
+    )
+    .await;
 
     let max = "é".repeat(2000);
     for text in [
@@ -344,7 +369,7 @@ async fn new_notes_accept_only_text_and_limit_trimmed_text_by_utf8_bytes() {
         "part\0number".to_owned(),
         format!("{max}a"),
     ] {
-        refused(post().json(&json!({"text": text})), 422).await;
+        refused(post().json(&json!({"text": text})), 422, "invalid_input").await;
     }
     assert_eq!(project.list(COLLEAGUE).await, []);
 
@@ -368,11 +393,12 @@ async fn visibility_patches_reject_invalid_json_without_changing_the_note() {
         json!(["workspace"]),
         json!({}),
     ] {
-        refused(patch().json(&body), 400).await;
+        refused(patch().json(&body), 400, "invalid_request").await;
     }
     refused(
         patch().header("content-type", "application/json").body("{"),
         400,
+        "invalid_request",
     )
     .await;
     assert_eq!(project.list(AUTHOR).await, [note]);
@@ -391,7 +417,12 @@ async fn oversized_note_requests_are_refused_even_when_their_fields_are_valid() 
     };
     let post = || request(&project.api, Method::POST, &path, Some(AUTHOR));
     let text = r#"{"text":"A short note"}"#;
-    refused(padded(post(), text, BODY_LIMIT + 1), 413).await;
+    refused(
+        padded(post(), text, BODY_LIMIT + 1),
+        413,
+        "payload_too_large",
+    )
+    .await;
     assert_eq!(project.list(AUTHOR).await, []);
     let note = note_response(padded(post(), text, BODY_LIMIT), 201).await;
     note.assert_personal("A short note");
@@ -399,7 +430,12 @@ async fn oversized_note_requests_are_refused_even_when_their_fields_are_valid() 
     let edit = format!("{path}/{}", note.id);
     let patch = || request(&project.api, Method::PATCH, &edit, Some(AUTHOR));
     let visibility = r#"{"visibility":"workspace"}"#;
-    refused(padded(patch(), visibility, BODY_LIMIT + 1), 413).await;
+    refused(
+        padded(patch(), visibility, BODY_LIMIT + 1),
+        413,
+        "payload_too_large",
+    )
+    .await;
     assert_eq!(project.list(AUTHOR).await, std::slice::from_ref(&note));
     assert_eq!(
         note_response(padded(patch(), visibility, BODY_LIMIT), 200).await,

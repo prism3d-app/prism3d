@@ -47,7 +47,9 @@ test("the standalone host uses the session, not a supplied profile, to authorize
     expect(await privateRead.json()).toEqual({ notes: [] });
     const notePath = `${notes}/${note.id}`;
     const data = { visibility: "workspace" };
-    expect((await admin.request.patch(notePath, { data, headers: forged })).status()).toBe(404);
+    const refused = await admin.request.patch(notePath, { data, headers: forged });
+    expect(refused.status()).toBe(404);
+    expect(await refused.json()).toMatchObject({ code: "not_found" });
     expect((await member.request.patch(notePath, { data })).status()).toBe(200);
     expect(await (await admin.request.get(notes, { headers: forged })).json()).toEqual({
       notes: [{ ...note, visibility: "workspace", is_author: false }],

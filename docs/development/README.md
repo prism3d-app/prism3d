@@ -372,7 +372,10 @@ personal note. The service trims the text and limits it to 4,000 UTF-8 bytes.
 or `{"visibility":"personal"}` and returns the updated note. Only the verified
 author can change visibility. The service returns 404 for a missing project, a
 wrong note or project ID, or a visibility change by a different profile.
-Note responses are private and not cacheable.
+Note responses are private and not cacheable. Projects service refusals include
+`code` as well as a message: `invalid_request` (400), `sign_in_required` (401),
+`not_found` (404), `payload_too_large` (413), `unsupported_media_type` (415)
+or `invalid_input` (422).
 
 ### Files in a saved project
 

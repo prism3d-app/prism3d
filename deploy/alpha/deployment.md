@@ -181,7 +181,12 @@ socket at `/run/prism3d/ingress/workshop.sock`. Host handles human sessions
 in the same process. Prism3D accepts Caddy's client-address headers only
 on that socket, not over TCP. Do not mount the ingress directory in other
 containers or expose another way to reach the socket. Projects still uses
-Caddy's forward-auth check and its own upstream.
+Caddy's forward-auth check and its own upstream. In Compose, keep the
+Projects listener reachable only inside the trusted Workshop deployment.
+Do not publish its port, attach untrusted containers to a network that
+reaches it, or let untrusted host workloads reach that network. The listener
+trusts the profile from Caddy's sign-in check and does not authenticate
+sessions itself. This boundary also protects personal Library notes.
 
 Before creating accounts or labels, choose the final
 [HTTPS origin](https://prism3d.app/docs/help/https-address/), without a path. Set `PRISM3D_PUBLIC_URL`
