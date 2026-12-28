@@ -52,9 +52,9 @@ test.each([
   ["/filament/spools/K7Q2M", "filament-inventory", "Filament"],
   ["/filament/no-such-page", "filament-inventory", "Filament"],
   ["/workspace", "projects-page", "Library"],
-  ["/workspace/discover", "projects-page", "Library"],
+  ["/workspace/discover", "projects-page", "Discover"],
   ["/workspace/library/import", "projects-page", "Library"],
-  ["/workspace/uploads", "projects-page", "Workspace"],
+  ["/workspace/uploads", "projects-page", "Library"],
   ["/production", "production-page", "Production"],
   ["/help/filament/places", "help-page", "Help"],
 ])("one release document opens %s", async (address, tag, label) => {
@@ -151,7 +151,7 @@ test("a short local outage returns to the same Workspace screen and destination"
   api.route(permissions, { body: member });
   fireEvent.click(retry);
   await waitFor(() => expect(designs.isConnected).toBe(true));
-  expect(screen.getByRole("link", { name: "Workspace" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("link", { name: "Library", current: "page" })).toBeTruthy();
 });
 
 test("lost ingress access removes the page, and a verified retry starts a new visit", async () => {

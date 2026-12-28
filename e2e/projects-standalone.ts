@@ -6,9 +6,11 @@ import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
 import { keepsRunning } from "./running-session";
 import { samePage } from "./same-page";
+import { destinations, workspaceButton, workspaceLink } from "./shell-navigation";
 import { installStandIn } from "./stand-in-app";
 
 const library = "/workspace/library";
+const discover = "/workspace/discover";
 const workspace = "/workspace/designs";
 const settings = "/settings?category=projects";
 
@@ -32,16 +34,8 @@ async function leaveDesignRunning(page: Page) {
   await page.goto(workspace);
   const same = samePage(page);
   const { sections } = await keepsRunning(page);
-  expect(sections).toEqual(["Library", "Workspace", "Help", "Settings"]);
+  expect(sections).toEqual(["Library", "Discover", "Help", "Settings"]);
   same();
-}
-
-/** Help opens the last article again, and Workspace the page it was left at. */
-async function returnToHelp(page: Page) {
-  await page.getByRole("link", { name: "Help", exact: true }).click();
-  await expect(page).toHaveURL("/help/projects/print-uploads");
-  await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Workspace" }).click();
-  await expect(page).toHaveURL(workspace);
 }
 
 async function checkStorageHelp(page: Page) {
@@ -83,33 +77,34 @@ test("standalone Projects uses verified identity, the release frame and its own 
   await expect(page).toHaveURL("/workspace");
 
   const nav = page.getByRole("navigation", { name: "Main" });
-  await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
-  await expect(nav.getByRole("link")).toHaveCount(2);
+  await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
+  await expect.poll(() => destinations(nav)).toEqual([library, discover]);
   expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "cad", "help", "settings"]);
   expect((await page.request.get("/production", { maxRedirects: 0 })).status()).toBe(404);
   const same = samePage(page);
   await openUploadHelp(page);
-  await nav.getByRole("link", { name: "Workspace", exact: true }).click();
+  await (await workspaceLink(nav, "Library")).click();
+  await page.getByRole("main").getByRole("link", { name: "My Designs", exact: true }).click();
   await expect(page).toHaveURL(workspace);
-  await expect(page.getByRole("link", { name: "My Designs", exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Add a design" }).click();
   await page.getByRole("button", { name: "Write an idea" }).click();
   const title = page.getByRole("textbox", { name: "Title" });
   await title.fill("Hinge");
-  await nav.getByRole("link", { name: "Library", exact: true }).click();
+  await (await workspaceLink(nav, "Library")).click();
   await leavePrompt(page).answer("Stay");
   await expect(title).toHaveValue("Hinge");
   await page.goBack();
   await leavePrompt(page).answer("Leave without saving");
   await expect(page.getByRole("button", { name: "Add a design" })).toBeVisible();
   await expect(page).toHaveURL(workspace);
-  await returnToHelp(page);
+  await page.getByRole("link", { name: "Help", exact: true }).click();
+  await expect(page).toHaveURL("/help/projects/print-uploads");
   same();
   await leaveDesignRunning(page);
 
   await page.goto("/workspace/uploads?from=bookmark");
   await expect(page.getByRole("heading", { name: "Your print uploads" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
+  await expect(nav.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("aria-current", "page");
   await page.goto(`${library}?from=bookmark`);
   await expect(
     page.getByRole("navigation", { name: "Library", exact: true }).getByRole("link", { name: "Projects" }),
@@ -171,7 +166,9 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
     } else if (path === "/api/projects/library") {
       expect(route.request().headers()["x-filament-if-profile"]).toBe("ingress-fixture");
       await route.fulfill(denied ? { status: 401 } : { json: { projects: [], storage_configured: true } });
-    } else if ([library, importPage, cadPath].includes(path)) {
+    } else if (path === "/api/projects/discover/settings") {
+      await route.fulfill({ json: { providers: [], credentials_available: true, communities: [] } });
+    } else if ([library, importPage, discover, cadPath].includes(path)) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: document });
     } else {
       await route.fulfill({ status: 404 });
@@ -181,6 +178,17 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
   await page.goto(`${prefix}${library}`);
   const empty = page.getByRole("heading", { name: "No saved projects yet" });
   await expect(empty).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const next = nav.getByRole("link", { name: "Discover", exact: true });
+  await expect.poll(() => destinations(nav)).toEqual([`${prefix}${library}`, `${prefix}${discover}`]);
+  await next.click();
+  await expect(page).toHaveURL(`${prefix}${discover}`);
+  await expect(next).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Open Library settings" })).toBeVisible();
+  await page.goBack();
+  await expect(empty).toBeVisible();
+  await expect(page).toHaveURL(`${prefix}${library}`);
+
   const add = page.getByRole("link", { name: "Add to Library", exact: true });
   await expect(add).toHaveAttribute("href", `${prefix}${importPage}`);
   await add.click();

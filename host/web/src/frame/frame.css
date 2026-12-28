@@ -160,7 +160,8 @@ prism3d-frame > .sidebar {
     padding-inline: var(--space-4);
   }
 
-  [data-sidebar-collapsed] :is(.sidebar-brand span, .sidebar-link-label) {
+  [data-sidebar-collapsed]
+    :is(.sidebar-brand span, .sidebar-links > a > .sidebar-link-label, .sidebar-width-button > .sidebar-link-label) {
     display: none;
   }
 

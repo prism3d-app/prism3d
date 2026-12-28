@@ -7,7 +7,7 @@ If SearXNG is installed, Members and Admins can choose their own engines in **Se
 
 1. Choose **Choose engines** or **Change engines**. Select at least one available engine. **Save** is unavailable with none selected.
 2. Choose **Save**. Check the list in **Built-in search (SearXNG)**, then use **Test connection** to see whether the selected engines respond.
-3. In **Library → Discover**, choose **SearXNG** under **Search with**. You can also [set it as your default](help:projects.search-providers#set-your-default).
+3. In **Workspace → Discover**, choose **SearXNG** under **Search with**. You can also [set it as your default](help:projects.search-providers#set-your-default).
 
 > [!NOTE]
 > Built-in search is not offline. Every search goes to each engine you selected, including your [community filters](help:projects.discover-communities). An engine that stops answering isn’t replaced automatically.

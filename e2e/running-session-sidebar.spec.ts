@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from "@playwright/test";
 import { standIn } from "./running-session";
 import { samePage } from "./same-page";
+import { workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { installStandIn } from "./stand-in-app";
 
@@ -51,18 +52,19 @@ for (const state of ["open", "working", "stopped"] as const) {
     const { app, link } = await openDesign(page, state);
     const { label, background, text } = states[state];
     await expect(link).toHaveCount(0);
-    await app.visit("Library");
+    await app.visit("Help");
     const surface = await color(page, background);
     const ink = await color(page, text);
     await expect(link).toHaveCSS("background-color", surface);
     await expect(link.getByText(label, { exact: true })).toHaveCSS("color", ink);
-    const library = app.sidebar.getByRole("link", { name: "Library", exact: true });
-    expect(await link.boundingBox()).toMatchObject({ ...(await inline(library)), height: 60 });
+    const workspace = workspaceButton(app.sidebar);
+    await expect(workspace).toHaveAttribute("aria-expanded", "false");
+    expect(await link.boundingBox()).toMatchObject({ ...(await inline(workspace)), height: 60 });
     expect(await link.locator("svg").boundingBox()).toMatchObject({ x: 25, width: 24, height: 24 });
     await expect(link).not.toHaveAttribute("aria-current");
 
     await app.sidebar.getByRole("button", { name: "Collapse sidebar" }).click();
-    expect(await link.boundingBox()).toMatchObject({ ...(await inline(library)), width: 44, height: 44 });
+    expect(await link.boundingBox()).toMatchObject({ ...(await inline(workspace)), width: 44, height: 44 });
     await link.hover();
     await expect(
       app.sidebar.getByRole("tooltip", { name: `Return to Spool holder · ${label}`, exact: true }),

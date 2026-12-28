@@ -216,7 +216,12 @@ test("capture My Designs with active and completed work", async ({ page }, info)
     { ...design, id: "knob", status: "completed", details: { ...design.details, title: "Vise knob", stage: "ready" } },
   ];
   await answerRead(page, designsApi, { scope: "maker-scope", revision: "queue", items });
-  await page.goto(destination("Workspace"));
+  // My Designs is still a page in both releases even when it is no longer a sidebar destination.
+  const designs = required(
+    publication.routes.find(({ path }) => path === "/workspace/designs"),
+    "My Designs route",
+  );
+  await page.goto(designs.path);
   const card = page.getByRole("article", { name: design.details.title });
   await expect(card).toBeVisible();
   const sources = [

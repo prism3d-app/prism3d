@@ -130,6 +130,12 @@ impl Store {
         Ok(row)
     }
 
+    // Keep tombstones in the lookup. Only scoped_publication may distinguish
+    // expired from missing after checking the full record and exact channel.
+    pub(crate) async fn archive_id(&self, session: Session) -> Result<Option<Uuid>, ArchiveError> {
+        Ok(self.session_row(session).await?.map(|row| row.id))
+    }
+
     pub(crate) async fn selection(&self, session: Session) -> Result<Option<Plan>, ArchiveError> {
         let Some(row) = self.session_row(session).await? else {
             return Ok(None);

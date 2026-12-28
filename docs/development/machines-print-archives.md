@@ -67,26 +67,64 @@ native job number, Storage object or current panel label.
 
 ## Read
 
-Reopen a closed job with `terminal(job, key)`. Require a qualified record.
-Recover the existing ID from `Archives::selection(Session::print(record))`
-at trusted composition. Never let a request choose a job-to-archive mapping.
-Bind `PrintArchives::access` with the Host audience, that ID, the terminal
-evidence and the same key. Give the consumer only the
+After `with_history`, the release can bind `Sessions::with_print_archives`
+to [`prism3d::print_archives`](../../crates/prism3d/src/print_archives.rs).
+Use the same Observations owner and its own Storage port and grant. This
+does not activate capture or archive reads in installed packages.
+
+`GET /api/printers/{id}/prints/{job}/archive?capability=temperature&channel={uuid}`
+selects a **closed, qualified** print and one of its `(capability, id)` pairs.
+Omit `from` and `to` for the whole job, or supply either UTC RFC 3339
+boundary for a smaller half-open interval. An empty, reversed or out-of-job
+interval returns 422, not a clipped request. Unknown parameters return 400.
+An absent or ineligible selection returns 404. A changed connection cannot
+inherit access even if its new channel has the same name.
+
+The [handler](../../apps/printers/service/src/printers/http/prints/archive.rs)
+reopens `terminal(job, key)` using the selected key, binding and bounds.
+At trusted composition, `Archives::reader_id(Session::print(record))` finds
+only a candidate ID, including for a tombstone. Never expose the result of
+the publication worker's `selection` lookup as an expiry decision: that lookup
+does not check the requested channel. Bind `PrintArchives::access` with the
+Host audience, the ID, terminal evidence and the same key. Use the
 [v1 reader](observations-archive-chunks.md#authorized-session-reads) for
-`ResourceOwner::Machines`. Observations checks the association against its
-own immutable journal, including the exact recorded print and channel.
+`ResourceOwner::Machines`. Observations checks the exact recorded print
+and channel in its own journal before reporting publication state.
 
 Each decision requires current Host `ViewWorkshop` and a fresh Machines
-snapshot matching the complete terminal evidence. The binding must still be
-unique and current. A request must fit the half-open job interval, including
-any warm-up after opening. This adapter grants no earlier pre-event interval.
-An outage is not permission. A graph grant, Storage reference or archive ID
-alone gives no read, sliced-file retrieval or equipment control.
+snapshot matching the complete terminal evidence. After preparing the
+response, Machines rechecks the selection and the same caller under the
+printer's history fence. Losing access suppresses even the archive state.
+No pre-event sample before the opening, Storage reference, sliced file or
+equipment permission is returned. There is no graph fallback.
+
+Authorized 200 responses carry `printer_id`, `job_id`, `capability`, `channel`,
+`unit` (`celsius` for `temperature`, `percent` for `fan_speed`), `from`, `to`
+and `state`. Responses are private and not cacheable.
+
+| `state` | Meaning for this selection |
+| --- | --- |
+| `not_saved` | No matching archive for this record and channel. |
+| `pending` | Publication is not finished, even if staged bytes exist. |
+| `expired` | Observations has unlinked the matching archive. |
+| `unavailable` | The journal or archived evidence could not be verified. |
+| `over_budget` | The release's deadline or decoded-byte allowance was exhausted. No prefix is returned. |
+| `verified` | The requested slice was verified and has no recorded session gaps in that interval. |
+| `verified_partial` | The slice was verified but includes one or more session gaps. |
+
+Only the two verified states have `observations` and `session_gaps`. Exact
+observations stay in delivery order. Each has `at` and `quality`. A `measured`
+or `estimated` reading has `value` and a nullable `target`. An `unavailable`
+reading marks a channel outage, without numeric fields. Each session gap
+has `from`, `to` and `reason` (`disabled`, `capacity`, `interrupted` or
+`sampled`). These are **session-wide** limitations clipped to the requested
+interval, not channel outages. Neither an empty slice nor the last sample
+establishes a precise cutoff.
 
 ## Software proof
 
 Run the [selection tests](../../crates/prism3d/tests/history/observations/selections.rs)
-and both archive loopback tests
+and the archive loopback tests
 with `MACHINES_TEST_ENGINE=sqlite` and again with `MACHINES_TEST_ENGINE=postgres`:
 
 ```sh
@@ -108,5 +146,10 @@ selected engine. Host uses its disposable PostgreSQL fixture.
   graph pruning and reopening Storage, Host revocation and loss of the
   original binding. Expiry must refuse the archive read without changing
   the recorded job.
+- The [HTTP tests](../../crates/prism3d/tests/history/observations/archives/http.rs)
+  use the same recorder and publication path. They move a finalized
+  frame to a second disposable tier, reopen both owners, interrupt the
+  destination and damage the copy. They also change Host access and the
+  selected binding between verification and delivery.
 
-Neither test activates an installed release or a UI.
+These tests do not activate an installed release or a UI.

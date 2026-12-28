@@ -14,6 +14,8 @@ type Route = PageRoute | { readonly path: string; readonly legacy: true };
 export interface Destination {
   readonly path: string;
   readonly label: string;
+  readonly group?: (typeof sidebarGroups)[number];
+  readonly desktopOnly?: boolean;
 }
 
 export interface PublishedElement {
@@ -57,6 +59,7 @@ export class ManifestError extends Error {
 }
 
 const slug = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
+const sidebarGroups = ["workspace", "printers", "filament"] as const;
 
 export function isAppId(value: string) {
   return slug.test(value);
@@ -94,8 +97,13 @@ function route(value: unknown): value is Route {
 
 function destination(value: unknown): value is Destination {
   if (!object(value)) return false;
-  const { path: routePath, label } = value;
-  return path(routePath) && text(label);
+  const { path: routePath, label, group, desktopOnly } = value;
+  return (
+    path(routePath) &&
+    text(label) &&
+    (group === undefined || sidebarGroups.some((name) => name === group)) &&
+    (desktopOnly === undefined || typeof desktopOnly === "boolean")
+  );
 }
 
 function element(value: unknown): value is { readonly tag: string } {

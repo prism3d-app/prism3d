@@ -1,7 +1,7 @@
 import { appLabel, type PageRoute } from "../../../../shared/web/src/manifest";
 import type { Access } from "../../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
-import { privateApps, type ReleaseApp, type ReleaseManifest } from "../release-manifest";
+import { ownerNeedsProfile, type ReleaseApp, type ReleaseManifest } from "../release-manifest";
 
 export interface ReleaseRoute {
   readonly owner: string;
@@ -98,10 +98,10 @@ export function opensHere(manifest: ReleaseManifest, path: string, access: Acces
   const route = declared(manifest, path);
   if (!route || route.tag === overlay) return false;
   if (adminTags.has(route.tag)) return access.role === "admin";
-  return access.role !== "guest" || !privateApps.has(route.owner);
+  return access.role !== "guest" || !ownerNeedsProfile(route.owner);
 }
 
 /** Private pages need a signed-in profile even in a workshop that lets guests look around. */
 export function requiresProfile(manifest: ReleaseManifest, path: string) {
-  return privateApps.has(find(manifest, path)?.owner ?? "");
+  return ownerNeedsProfile(find(manifest, path)?.owner ?? "");
 }

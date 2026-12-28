@@ -366,7 +366,8 @@ async function appSettings(page: Page, user: Session) {
   await expect(releases.getByRole("switch")).toHaveCount(0);
   await expect(page.getByRole("heading", { name: /^(Sign-in|My devices|People|Network)$/ })).toHaveCount(0);
   await expect(page.getByRole("button", { name: /passkey|invite code|recovery code|sign out/i })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: /^(Sign in|Printers|Library|Workspace)$/ })).toHaveCount(0);
+  await expect(page.getByRole("link", { name: /^(Sign in|Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Workspace", exact: true })).toHaveCount(0);
   const categories = page.getByRole("navigation", { name: "Settings categories" });
   await expect(categories.getByRole("link")).toHaveText(["General", "Filament", "Storage"]);
   await categories.getByRole("link", { name: "General" }).press("Tab");

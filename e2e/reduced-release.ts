@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { reducedSandbox } from "./composed-sandbox";
 import { verifyWorkshopDatabases } from "./owner-database";
 import { releaseManifest } from "./release-document";
+import { workspaceButton, workspaceLink } from "./shell-navigation";
 import { setUpWorkshop, setupCode } from "./sign-in";
 
 test("the reduced Workshop omits Production and keeps the destinations it installed", async ({
@@ -44,11 +45,13 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
   await expect(page.getByRole("searchbox", { name: "Find a spool" })).toBeVisible();
   await expectSelection();
   if (projects) {
-    await nav.getByRole("link", { name: "Workspace" }).click();
+    await (await workspaceLink(nav, "Library")).click();
+    await page.getByRole("main").getByRole("link", { name: "My Designs", exact: true }).click();
     await expect(page).toHaveURL("/workspace/designs");
     await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
     await expectSelection();
   } else {
+    await expect(workspaceButton(nav)).toHaveCount(0);
     await expect(nav.getByRole("link")).toHaveCount(2);
     await page.goto("/settings?category=projects");
     const categories = page.getByRole("navigation", { name: "Settings categories" });

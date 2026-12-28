@@ -303,6 +303,10 @@ test("an unavailable Projects service leaves General settings usable on a phone"
   await expect(page.getByRole("heading", { name: "Release updates" })).toBeVisible();
   await page.getByRole("button", { name: "Menu" }).click();
   const main = page.getByRole("navigation", { name: "Main" });
-  await expect(main.getByRole("link", { name: "Library" })).toHaveAttribute("href", "/workspace/library");
-  await expect(main.getByRole("link", { name: "Workspace" })).toHaveAttribute("href", "/workspace/designs");
+  await main.getByRole("button", { name: "Workspace", exact: true }).click();
+  await expect(main.getByRole("link", { name: "Library", exact: true })).toHaveAttribute("href", "/workspace/library");
+  await expect(main.getByRole("link", { name: "Discover", exact: true })).toHaveAttribute(
+    "href",
+    "/workspace/discover",
+  );
 });

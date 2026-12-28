@@ -1,6 +1,6 @@
-# Find models in Library → Discover
+# Find models in Workspace → Discover
 
-From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Library → Discover** (`/workspace/discover`) and sign in with your [Prism3D profile](https://prism3d.app/docs/help/first-sign-in/). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
+From a fresh checkout, `docker compose up --build -d` includes **SearXNG**. Open **Workspace → Discover** (`/workspace/discover`) and sign in with your [Prism3D profile](https://prism3d.app/docs/help/first-sign-in/). Built-in search needs neither a personal API key nor a community account. **Require sign-in** can stay off for the rest of the workshop.
 
 1. For built-in search, first choose engines in **Settings → Library → Search providers → SearXNG**. The selection is private to your profile. Saving it does not restart anything, and testing the connection uses only those engines. If a deployment change removes a selected engine, update the selection before searching again.
 2. Choose one search provider. **Search in** starts with MakerWorld, Printables, Thingiverse, MyMiniFactory and Snapmaker Space selected unless your operator has replaced the default list. Deselect sites to narrow the search. To include other public model sites, add their domains in **Settings → Library → Discover communities**. These additions are private to your profile.

@@ -86,7 +86,7 @@ keep unrelated channels. A heater target of zero is different from an absent
 target. The active nozzle is a fallback only when there are no individual
 toolheads. An unanswered poll cannot establish idle or end a print.
 
-The current print window uses the same native ID comparison as the Machines
+The existing device panel's print window uses the same native ID comparison as the Machines
 job journal, falling back to the name when an ID is missing. A saved open
 job can extend that window only for the current connection revision. Neither
 the graph nor its capture phase qualifies a recorded print or a device command.
@@ -98,6 +98,47 @@ session again under that printer's history fence. A changed binding or lost sess
 returns 404; a changed caller or revoked access returns 401. Responses must
 not be cached across sign-out or printer replacement. A grant alone does
 not replace these checks.
+
+### A selected print's graph
+
+Use the pair of IDs and channel from the [print selection](machines-print-archives.md#select-a-print-for-readings).
+`GET /api/printers/{id}/prints/{job}/graph?capability=temperature&channel={uuid}`
+also accepts `fan_speed`. Optional `from` and `to` are RFC 3339 timestamps,
+inclusive and exclusive respectively. Without them the interval is the
+committed opening through the exclusive end, or through `as_of` if still
+open. An unqualified job is readable only while open. A close during the
+read invalidates the selection: refetch that job, not a new current job.
+
+The [handler](../../apps/printers/service/src/printers/http/graphs/print.rs)
+issues a grant no earlier than the job opening, so a zoom can inherit an
+outage inside the print but never an earlier reading. It rechecks the same
+Host viewer, watching session, committed interval and exact channel under
+the printer fence after the owner answers. A lost selection returns 404.
+An invalid interval returns 422 (`print_interval`). If the range cannot fit
+360 points and gaps combined, request a shorter interval (422 `point_budget`).
+An unavailable owner returns 503, never a legacy graph or archive fallback.
+
+The private response identifies `printer_id`, `job_id`, `channel`, `capability`,
+`unit` (`celsius` or `percent`), `from`, `to` and `as_of`. Times retain
+subsecond precision. Use the same ordered `points` and `gaps` for chart and table:
+
+- A sample has `at`, `quality` (`measured`, `estimated` or `unavailable`)
+  and, for numeric readings, `value` and nullable `target`. `latest` is the last
+  exact in-range observation, even if unavailable. Its `age_seconds` is relative
+  to `as_of`, **not** job completion. Both are null without an observation.
+- A mean has exact support `[from,to)`, `last_target` and measured `stats`
+  (`count`, `min`, `max`, `mean`). Its `resolution_seconds` gives the width
+  of a single complete age bucket or null for display reduction. Top-level
+  `resolution_seconds` is the coarsest age grouping used at read time.
+  Top-level `stats` uses all covered measurements before display reduction
+  and is null without measurements. A cut bucket uses only finer in-range
+  evidence; never reuse the statistics of the whole bucket.
+- Break the line at `break_before: true`, at unavailable markers and across
+  all `gaps` (`from`, `to`, `reason`). A long silence can break a line without
+  proving an outage. Do not insert a zero or infer a target from a neighbor.
+
+Run `cargo test --locked -p prism3d --test history -- observations::print_graphs`
+with `MACHINES_TEST_ENGINE=sqlite` and `MACHINES_TEST_ENGINE=postgres`.
 
 ### Selecting the printer history owner
 
@@ -168,7 +209,7 @@ Issuance checks provenance; it is not a revocation protocol. A trusted resource 
 
 ### Display reduction
 
-If the samples and gaps fit, every point is a `Sample`. Otherwise the
+Without age grouping, if the samples and gaps fit, every point is a `Sample`. Otherwise the
 owner keeps the gaps, outage markers and estimates, including all samples
 tied at an instant with a marker or estimate. This preserves acceptance
 order even for an outage and recovery at the same instant. A repeated
@@ -184,13 +225,15 @@ timestamps each run can still show, so ties cannot take slots from other
 runs. Group consecutive readings without splitting a timestamp. A singleton stays
 exact. A `Mean` covers the first through the last contributing timestamp
 (exclusive end one nanosecond later, bounded by the next input and range).
-It carries the last reported target in that group, not an average or a
-target carried through a gap. A regular week with a 360-point budget gives
+It carries the group's measured summary, its age resolution when the
+group represents one complete age bucket, and the last reported target
+in that group, not an average target or one carried through a gap.
+A regular week with a 360-point budget gives
 360 groups of 28. For uneven groups the summary still weights each measured
 input once, not each display point. Use `latest` for current evidence, not
 the last graph mean.
 
-This projection changes neither stored evidence nor the Machines endpoint.
+This projection changes neither stored evidence nor the existing device panel response.
 
 ### Graph expiry and retirement
 

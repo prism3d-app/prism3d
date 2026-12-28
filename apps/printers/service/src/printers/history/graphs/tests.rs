@@ -20,12 +20,24 @@ fn wide_buckets_show_the_exact_current_and_the_last_target_without_inventing_gap
             points: vec![
                 HistoryPoint::Mean {
                     over: span(0, 540),
-                    value: Finite::new(50.0).unwrap(),
+                    summary: Summary {
+                        count: 10.try_into().unwrap(),
+                        mean: Finite::new(50.0).unwrap(),
+                        min: Finite::new(40.0).unwrap(),
+                        max: Finite::new(60.0).unwrap(),
+                    },
+                    resolution: Some(TimeDelta::minutes(10)),
                     last_target: Finite::new(60.0),
                 },
                 HistoryPoint::Mean {
                     over: span(600, 660),
-                    value: Finite::new(70.0).unwrap(),
+                    summary: Summary {
+                        count: 2.try_into().unwrap(),
+                        mean: Finite::new(70.0).unwrap(),
+                        min: Finite::new(69.0).unwrap(),
+                        max: Finite::new(71.0).unwrap(),
+                    },
+                    resolution: None,
                     last_target: Finite::new(0.0),
                 },
             ],
