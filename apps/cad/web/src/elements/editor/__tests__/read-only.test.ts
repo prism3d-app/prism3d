@@ -45,7 +45,14 @@ test("a design that someone else edits can be looked at and downloaded, and noth
     "You’re viewing the last saved revision, not Jordan’s unsaved changes.",
   );
   expect(view.getByText("Read only", { exact: true })).toBeTruthy();
-  expect(view.queryAllByRole("button").map(({ textContent }) => textContent?.trim())).toEqual(["Open…", "Hide steps"]);
+  expect(view.queryAllByRole("button").map(({ textContent }) => textContent?.trim())).toEqual([
+    "Open…",
+    "Hide steps",
+    "Measure",
+  ]);
+  const measure = view.getByRole("button", { name: "Measure" });
+  fireEvent.click(measure);
+  await waitFor(() => expect(measure.getAttribute("aria-pressed")).toBe("true"));
   const download = view.getByRole("link", { name: "Download" });
   expect([download.getAttribute("href"), download.getAttribute("download")]).toEqual([
     "/api/projects/library/p1/revisions/r3/original",
