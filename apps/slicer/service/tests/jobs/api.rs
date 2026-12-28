@@ -1,0 +1,310 @@
+use super::*;
+use axum::{
+    Extension, Router,
+    body::{Body, to_bytes},
+    http::{Request as HttpRequest, StatusCode, header},
+};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+
+fn api(f: &Fixture) -> Router {
+    slicer_service::routes(f.jobs.clone()).layer(Extension(f.user.clone()))
+}
+
+async fn call(router: Router, path: &str, data: Value, status: StatusCode) -> Value {
+    let request = HttpRequest::post(format!("/api/slicer/{path}"))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(data.to_string()))
+        .unwrap();
+    let response = router.oneshot(request).await.unwrap();
+    assert_eq!(response.status(), status);
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "private, no-store"
+    );
+    let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+fn multipart(plan: &str, fields: &[&str]) -> HttpRequest<Body> {
+    let mut content =
+        format!("--plate\r\nContent-Disposition: form-data; name=\"plan\"\r\n\r\n{plan}\r\n");
+    for field in fields {
+        content.push_str(&format!("--plate\r\nContent-Disposition: form-data; name=\"{field}\"; filename=\"plate.stl\"\r\n\r\n\u{4}\r\n"));
+    }
+    content.push_str("--plate--\r\n");
+    HttpRequest::post("/api/slicer/jobs")
+        .header("x-prism3d-upload", "1")
+        .header(header::CONTENT_TYPE, "multipart/form-data; boundary=plate")
+        .body(Body::from(content))
+        .unwrap()
+}
+
+async fn submit(router: Router, request: HttpRequest<Body>, expected: StatusCode) -> Value {
+    let response = router.oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = to_bytes(response.into_body(), 4 * 1024 * 1024)
+        .await
+        .unwrap();
+    let value: Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(status, expected, "{value}");
+    value
+}
+
+#[tokio::test]
+async fn a_large_file_reopens_with_digests_instead_of_resending_each_plates_profile() {
+    let mut f = Fixture::new(false).await;
+    let mut plates = Vec::new();
+    let ids: Vec<_> = (100..116).map(|n| id(n).to_string()).collect();
+    for plate in &ids {
+        let mut values = profiles();
+        for n in 0..500 {
+            values
+                .overrides
+                .insert(format!("print_setting_{n}"), plate.clone());
+        }
+        values
+            .overrides
+            .insert("nullable_value".into(), String::new());
+        plates.push(json!({"id":plate,"encoding":"stl","settings":Settings::PrusaSlicer(values)}));
+    }
+    let plan = json!({"request":request(),"plates":plates}).to_string();
+    assert!(plan.len() > 400_000);
+    let fields: Vec<_> = ids.iter().map(String::as_str).collect();
+    let receipt = submit(api(&f), multipart(&plan, &fields), StatusCode::OK).await;
+    assert_eq!(
+        receipt["plates"][0]["settings"]["profiles"]["overrides"]["nullable_value"],
+        ""
+    );
+    assert!(f.worker.step().await.unwrap());
+    assert!(f.worker.step().await.unwrap());
+    let mut open: Vec<_> = (100..200)
+        .map(|n| {
+            json!({
+                "id":id(n),
+                "checksum":receipt["plates"][0]["checksum"],
+                "settings_digest":receipt["plates"][0]["settings_digest"]
+            })
+        })
+        .collect();
+    let lookup = |plates: &[Value]| json!({"source":FILE,"printer":request().printer,"server":"prusa_slicer","plates":plates});
+    // The second plate has different settings, despite identical STL bytes.
+    let stale = call(api(&f), "jobs/file", lookup(&open), StatusCode::OK).await;
+    assert_eq!(stale[0]["current"], json!([id(100)]));
+    open[1]["settings_digest"] = receipt["plates"][1]["settings_digest"].clone();
+    let matched = call(api(&f), "jobs/file", lookup(&open), StatusCode::OK).await;
+    assert_eq!(matched[0]["current"], json!([id(100), id(101)]));
+}
+
+#[tokio::test]
+async fn exhausted_storage_is_not_reported_as_an_oversized_upload() {
+    let f = Fixture::new(true).await;
+    f.submit(&[FIRST]).await;
+    let Db::Postgres(pg) = &f.db else {
+        unreachable!()
+    };
+    // Simulate an existing full reservation without allocating GiB in a test.
+    sqlx::query("UPDATE slice_jobs SET retained = 4294967296")
+        .execute(&pg.pool)
+        .await
+        .unwrap();
+    let next = Request {
+        id: JobId(id(31)),
+        ..request()
+    };
+    let plan = json!({"request":next,"plates":[{"id":SECOND,"encoding":"stl"}]});
+    let data = multipart(&plan.to_string(), &[&SECOND.0.to_string()]);
+    let result = submit(api(&f), data, StatusCode::INSUFFICIENT_STORAGE).await;
+    assert_eq!(result["code"], "no_space");
+    assert_eq!(f.db.plate_count().await, 1);
+}
+
+#[tokio::test]
+async fn preview_before_upload_and_reopen_to_download_the_exact_result() {
+    let mut f = Fixture::new(false).await;
+    let preview = call(api(&f), "availability", json!(request()), StatusCode::OK).await;
+    assert_eq!(preview["retention_seconds"], 86400);
+    assert_eq!(preview["availability"]["available"]["version"], "0");
+    let plan = json!({"request":request(),"plates":[{"id":FIRST,"encoding":"stl"}]});
+    let data = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
+    let queued = submit(api(&f), data, StatusCode::OK).await;
+    assert_eq!(queued["phase"], "waiting");
+    assert_eq!(queued["request"]["id"], json!(JOB));
+    assert!(f.worker.step().await.unwrap());
+    let lookup = json!({"source":FILE,"printer":request().printer,"server":"prusa_slicer",
+        "plates":[{"id":FIRST,"checksum":queued["plates"][0]["checksum"],"settings_digest":queued["plates"][0]["settings_digest"]}]});
+    let list = call(api(&f), "jobs/file", lookup, StatusCode::OK).await;
+    assert_eq!(list[0]["current"], json!([FIRST]));
+    assert_eq!(
+        list[0]["plates"][0]["state"]["sliced"]["summary"]["estimates"]["filaments"][0]["support_milligrams"],
+        260
+    );
+    assert_eq!(list[0]["phase"], "sliced");
+    assert_eq!(list[0]["plates"][0]["restarted"], false);
+    assert_eq!(
+        list[0]["plates"][0]["state"]["sliced"]["summary"]["format"],
+        "sliced_three_mf"
+    );
+    let path = format!("jobs/{}/{}", JOB.0, FIRST.0);
+    let download = HttpRequest::get(format!("/api/slicer/{path}/download"))
+        .body(Body::empty())
+        .unwrap();
+    let response = api(&f).oneshot(download).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_DISPOSITION],
+        "attachment"
+    );
+    assert_eq!(
+        to_bytes(response.into_body(), 16).await.unwrap().to_vec(),
+        vec![4, 42]
+    );
+    assert_eq!(
+        call(
+            api(&f),
+            &format!("{path}/save"),
+            json!(SAVE),
+            StatusCode::OK
+        )
+        .await,
+        json!(id(9))
+    );
+}
+
+#[tokio::test]
+async fn shared_preferences_require_administration_and_a_per_run_override_is_not_saved() {
+    let f = Fixture::new(false).await;
+    let printer = request().printer;
+    let preference = || {
+        HttpRequest::put("/api/slicer/preferred")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                json!({"printer":printer,"server":"orca_slicer"}).to_string(),
+            ))
+            .unwrap()
+    };
+    let denied = submit(api(&f), preference(), StatusCode::FORBIDDEN).await;
+    assert_eq!(denied["code"], "forbidden");
+    let admin = slicer_service::routes(f.jobs.clone()).layer(Extension(f.admin.clone()));
+    assert_eq!(
+        submit(admin, preference(), StatusCode::OK).await,
+        "orca_slicer"
+    );
+    let actual = call(api(&f), "preferred", json!(printer), StatusCode::OK).await;
+    assert_eq!(actual, "orca_slicer");
+    let mismatched = call(
+        api(&f),
+        "availability",
+        json!(request()),
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    assert_eq!(mismatched["code"], "invalid");
+    let other = Request {
+        settings: Settings::OrcaSlicer(profiles()),
+        ..request()
+    };
+    let plan = json!({"request":other,"plates":[{"id":FIRST,"encoding":"stl"}]});
+    let data = multipart(&plan.to_string(), &[&FIRST.0.to_string()]);
+    let refused = submit(api(&f), data, StatusCode::UNPROCESSABLE_ENTITY).await;
+    assert_eq!(
+        refused,
+        json!({"code":"unavailable","reason":"not_installed"})
+    );
+}
+
+#[tokio::test]
+async fn commands_are_attempt_scoped_and_a_spoofed_header_is_not_a_caller() {
+    let mut f = Fixture::new(false).await;
+    let job = f.submit(&[FIRST]).await;
+    let path = format!("jobs/{}", JOB.0);
+    let cancel = json!({"attempt":job.attempt,"change":"cancel"});
+    let fake = HttpRequest::post(format!("/api/slicer/{path}"))
+        .header("X-Prism3D-Profile", USER.0.to_string())
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(cancel.to_string()))
+        .unwrap();
+    let result = submit(
+        slicer_service::routes(f.jobs.clone()),
+        fake,
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
+    assert_eq!(result["code"], "sign_in");
+    let result = call(api(&f), &path, cancel.clone(), StatusCode::OK).await;
+    assert_eq!(result["phase"], "cancelled");
+    assert!(!f.worker.step().await.unwrap());
+    let retry = json!({"attempt":job.attempt,"change":"retry"});
+    let result = call(api(&f), &path, retry, StatusCode::OK).await;
+    assert_eq!(result["phase"], "waiting");
+    assert_eq!(
+        call(api(&f), &path, cancel, StatusCode::CONFLICT).await["code"],
+        "stale_attempt"
+    );
+    let save = format!("{path}/{}/save", FIRST.0);
+    assert_eq!(
+        call(api(&f), &save, json!(SAVE), StatusCode::NOT_FOUND).await["code"],
+        "not_found"
+    );
+    let connected = Request {
+        printer: Printer {
+            connected: Some(PrinterId(id(73))),
+            ..request().printer
+        },
+        ..request()
+    };
+    assert_eq!(
+        call(
+            api(&f),
+            "availability",
+            json!(connected),
+            StatusCode::SERVICE_UNAVAILABLE
+        )
+        .await["code"],
+        "dependency"
+    );
+}
+
+#[tokio::test]
+async fn malformed_and_ambiguous_plate_lists_leave_no_partial_job() {
+    let f = Fixture::new(false).await;
+    let plate = json!({"id":FIRST,"encoding":"stl"});
+    let plan = json!({"request":request(),"plates":[plate]}).to_string();
+    let key = FIRST.0.to_string();
+    let mut form = multipart(&plan, &[&key]);
+    form.headers_mut().remove("x-prism3d-upload");
+    assert_eq!(
+        submit(api(&f), form, StatusCode::FORBIDDEN).await["code"],
+        "forbidden"
+    );
+    let large = multipart(&"x".repeat(3 * 1024 * 1024), &[]);
+    assert_eq!(
+        submit(api(&f), large, StatusCode::PAYLOAD_TOO_LARGE).await["code"],
+        "limit"
+    );
+    for data in [
+        multipart(&plan, &[]),
+        multipart(&plan, &["different"]),
+        multipart(&plan, &[&key, &key]),
+        multipart("{}", &[]),
+        multipart(&json!({"request":request(),"plates":[]}).to_string(), &[]),
+        multipart(
+            &json!({"request":request(),"plates":[plate,plate]}).to_string(),
+            &[&key, &key],
+        ),
+    ] {
+        let result = submit(api(&f), data, StatusCode::UNPROCESSABLE_ENTITY).await;
+        assert_eq!(result["code"], "invalid");
+    }
+    let oversized = json!({"request":request(),"plates":vec![plate;17]});
+    let result = submit(
+        api(&f),
+        multipart(&oversized.to_string(), &[]),
+        StatusCode::PAYLOAD_TOO_LARGE,
+    )
+    .await;
+    assert_eq!(result["code"], "limit");
+    assert!(f.jobs.for_file(&f.user, FILE).await.unwrap().is_empty());
+}

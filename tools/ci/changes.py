@@ -183,7 +183,7 @@ def affected(path: str, consumers: Mapping[str, set[str]]) -> Selection | None:
     """Select the narrowest checks that can verify a changed boundary."""
     if path.startswith(SLICER_WEB):
         return Selection(web=frozenset({"slicer"}))
-    if path.startswith("apps/slicer/engine/"):
+    if path.startswith(("apps/slicer/engine/", "apps/slicer/service/")):
         return Selection(service=frozenset({"shared"}))
     published = frozenset(publication_owners(path, consumers))
     if published:

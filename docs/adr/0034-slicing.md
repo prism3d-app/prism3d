@@ -51,7 +51,7 @@ Both ways of slicing use one plate editor and one toolpath preview, and both run
 
 The slicer edits files in Library. Save writes the whole file, with every plate, as a new [revision](0023-project-app.md). Earlier revisions do not change. A single part, such as an STL, a STEP or a CAD design, is saved as a new 3MF in the same project. The 3MF records the exact revision it was made from.
 
-A file opened from the person's device is copied into the browser. Save adds that copy to Library, in a project the person chooses or names. There is no link to the file on the device. Until then, unsaved work stays in that browser and is deleted 24 hours after the last change. Tell the person so.
+A file opened from the person's device is copied into the browser. Save adds that copy to Library, in a project the person chooses or names. There is no link to the file on the device. Unsaved work in the browser is deleted 24 hours after the last change. The only upload before Save is when the person explicitly chooses server slicing. Explain before upload that this sends the selected plates with their edits and settings, not a Library save. The private server copies and unsaved results expire 24 hours after the job ends. This never expires a live job, Library revision or Library draft.
 
 When the editor does not support something in a 3MF, list it on opening. Save removes it from the new revision and names it first. When the chosen slicer cannot use something the editor does support, say so and keep it in the file. Offer a tool only for slicers where a test shows its result in the toolpath.
 
@@ -108,7 +108,7 @@ A saved plate and a slice record each plugin and its version. A plate whose plug
 - A test moves a part in the editor and finds it in the new position in the sliced toolpath, with the earlier revision unchanged.
 - A test slices for a printer other than the one saved in the 3MF and shows that the output is for the chosen printer.
 - A test edits two plates and finds both changes in one saved revision.
-- A test opens a file from the device and shows that nothing is uploaded before Save, and that unsaved work is gone after 24 hours.
+- A test opens a file from the device and shows that nothing is uploaded before Save unless the person explicitly chooses server slicing. Check the browser's 24 hours from the last edit separately from the server's 24 hours from the end of the job.
 - A test saves a 3MF with an unsupported feature and shows that the person is told before it is removed.
 - A test opens a 3MF made in another slicer, shows the settings that do not carry over, and offers to switch.
 - A test slices with no printer and no filament inventory.

@@ -1,0 +1,60 @@
+printers-history .printers-history-reading[data-series="print"] {
+  stroke: var(--thermal-cool);
+}
+
+printers-history .printers-history-lone[data-series="print"] {
+  fill: var(--thermal-cool);
+}
+
+printers-history .printers-history-target[data-series="print"] {
+  stroke: var(--ink);
+}
+
+printers-history .printers-history-target-dot {
+  fill: var(--ink);
+}
+
+printers-history .printers-history-mean {
+  stroke: var(--thermal-cool);
+  stroke-width: 3;
+}
+
+printers-history .printers-history-tip[data-series="print"] {
+  box-sizing: border-box;
+  max-width: calc(50% - var(--space-32));
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+printers-history .printers-history-print-table {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  max-height: 38dvh;
+  overflow-y: auto;
+}
+
+printers-history .printers-history-samples {
+  width: 100%;
+  border-collapse: collapse;
+  font: var(--type-body);
+  font-variant-numeric: tabular-nums;
+  text-align: start;
+}
+
+printers-history .printers-history-cell {
+  padding: var(--space-4) var(--space-8);
+  vertical-align: top;
+  text-align: start;
+  font: inherit;
+}
+
+printers-history .printers-history-column {
+  position: sticky;
+  top: 0;
+  background: var(--surface);
+  font: var(--type-body-strong);
+}
+
+printers-history .printers-history-interruption {
+  background: var(--sunken);
+}

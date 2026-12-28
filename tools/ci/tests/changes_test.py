@@ -197,7 +197,7 @@ class Changes(unittest.TestCase):
             ("migrations/postgres/0001_history.sql", {"migrations"}),
             ("migrations/sqlite/0001_history.sql", {"migrations"}),
         ):
-            for owner in ("observations", "apps/automations"):
+            for owner in ("observations", "apps/automations", "apps/slicer"):
                 with self.subTest(owner=owner, path=path):
                     result = self.plan(f"{owner}/service/{path}")
                     linked = owner == "observations" and path != "tests/history.rs"

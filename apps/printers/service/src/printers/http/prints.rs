@@ -121,13 +121,23 @@ async fn list(
 #[serde(deny_unknown_fields)]
 struct NoFilters {}
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CurrentQuery {
+    series: Option<String>,
+}
+
 async fn current(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(id): Path<Uuid>,
-    _: Query<NoFilters>,
+    Query(query): Query<CurrentQuery>,
 ) -> ApiResult<Json<Selection>> {
-    select(state, viewer, id, Select::Current).await
+    let mut selection = select(state, viewer, id, Select::Current).await?;
+    if let Some(series) = query.series {
+        selection.prefer(&series);
+    }
+    Ok(selection)
 }
 
 async fn recorded(
