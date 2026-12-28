@@ -33,6 +33,7 @@ fn poll(state: Option<&str>, name: &str, id: Option<&str>) -> PrinterStatus {
         job_name: Some(name.to_string()),
         job_id: id.map(str::to_string),
         job_progress: None,
+        verified_printing: false,
         print_duration: None,
         filament_flowed: false,
         remaining_seconds: None,

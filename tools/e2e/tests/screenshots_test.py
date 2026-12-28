@@ -1,6 +1,5 @@
 """Check publication and stale-file reporting without running a browser or Docker."""
 
-import os
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -43,16 +42,12 @@ class Screenshots(unittest.TestCase):
         stale = Path("apps/printers/help/detail-desk-light.png")
         (self.root / missing).unlink()
         (self.root / stale).write_bytes(b"old")
-        warnings = self.root / "warnings"
-        warnings.mkdir()
-        with patch.dict(os.environ, {"RWX_WARNINGS": str(warnings)}, clear=True):
-            screenshots.finish(self.root, write=False)
-            self.assertTrue((warnings / "screenshots").is_file())
-            self.assertCountEqual(screenshots.refresh(self.root, write=False), [missing, stale])
-            self.assertFalse((self.root / missing).exists())
-            self.assertEqual((self.root / stale).read_bytes(), b"old")
-            self.assertCountEqual(screenshots.refresh(self.root, write=True), [missing, stale])
-            self.assertEqual(screenshots.refresh(self.root, write=False), [])
+        screenshots.finish(self.root, write=False)
+        self.assertCountEqual(screenshots.refresh(self.root, write=False), [missing, stale])
+        self.assertFalse((self.root / missing).exists())
+        self.assertEqual((self.root / stale).read_bytes(), b"old")
+        self.assertCountEqual(screenshots.refresh(self.root, write=True), [missing, stale])
+        self.assertEqual(screenshots.refresh(self.root, write=False), [])
 
     def test_incomplete_or_invalid_capture_stops_before_any_publication(self) -> None:
         last = self.output / "revision-map.png"
@@ -74,11 +69,11 @@ class Screenshots(unittest.TestCase):
         ):
             self.assertEqual(sandbox.main(["screenshots", "--grep", "detail"]), 1)
             capture.assert_not_called()
-            for args in ([], ["--reporter=line,json"], ["--write"]):
+            for args in ([], ["--write"]):
                 self.assertEqual(sandbox.main(["screenshots", *args]), 0)
                 suite, forwarded = capture.call_args.args
                 self.assertEqual(suite.suite.config, "site.capture.config.ts")
-                self.assertEqual(forwarded, [] if "--write" in args else args)
+                self.assertEqual(forwarded, [])
                 finish.assert_called_once_with(ROOT, write="--write" in args)
                 finish.reset_mock()
             capture.side_effect = ToolError("browser failed")

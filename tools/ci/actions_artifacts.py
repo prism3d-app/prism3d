@@ -9,7 +9,7 @@ from typing import Any
 from urllib.request import Request, urlopen
 from zipfile import ZipFile
 
-from tools.ci.coverage.from_rwx import REPOSITORY
+from tools.ci import REPOSITORY
 from tools.ci.visual_review import github
 from tools.process import ToolError
 

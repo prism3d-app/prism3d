@@ -3,19 +3,42 @@
 
 use std::{sync::Arc, time::Duration};
 
+use bytes::Bytes;
 use futures::future::join_all;
-use prism3d_contracts::host::notifications_v1::{ActionId, Content, Destination, Error, Receipt};
+use prism3d_contracts::host::{
+    notification_attachments_v1::Photo,
+    notifications_v1::{ActionId, Content, Destination, Error, Receipt},
+};
+use tokio::sync::OnceCell;
 
-use super::{Sender, store};
+use super::{Sender, photo::Photos, store};
 use crate::database::Pool;
+use crate::printers::Cameras;
 
 // Poll the durable outbox, including on startup. Back off when an owner
 // cannot read its store; never spin on an interrupted claim.
 const POLL: Duration = Duration::from_secs(2);
 
-pub(super) async fn run(pool: Pool, sender: Arc<Sender>) {
+pub(super) async fn run(pool: Pool, sender: Arc<Sender>, photos: Photos, cameras: Cameras) {
+    let capture = Capture {
+        photos: &photos,
+        cameras: &cameras,
+    };
+    // A photo wait must not delay unpictured recipients, including recipients
+    // of later events. Both lanes still share the same claims and Host ledger.
+    tokio::join!(
+        lane(&pool, &sender, None),
+        lane(&pool, &sender, Some(&capture))
+    );
+}
+
+async fn lane(pool: &Pool, sender: &Sender, capture: Option<&Capture<'_>>) {
     loop {
-        match drain_one(&pool, &sender).await {
+        let result = match store::next_batch(pool, Some(capture.is_some())).await {
+            Ok(rows) => dispatch(pool, sender, &rows, capture).await,
+            Err(error) => Err(error),
+        };
+        match result {
             Ok(true) => continue,
             Ok(false) => {}
             Err(error) => tracing::warn!(%error, "could not process job alerts"),
@@ -24,11 +47,32 @@ pub(super) async fn run(pool: Pool, sender: Arc<Sender>) {
     }
 }
 
+#[cfg(test)]
 pub(super) async fn drain_one(pool: &Pool, sender: &Sender) -> sqlx::Result<bool> {
     let pending = store::next(pool).await?;
+    dispatch(pool, sender, &pending, None).await
+}
+
+pub(super) struct Capture<'a> {
+    pub(super) photos: &'a Photos,
+    pub(super) cameras: &'a Cameras,
+}
+
+pub(super) async fn dispatch(
+    pool: &Pool,
+    sender: &Sender,
+    pending: &[store::Pending],
+    capture: Option<&Capture<'_>>,
+) -> sqlx::Result<bool> {
     // A slow provider can't delay fan-out to the others. The event's
     // recipients were bounded at enqueue, and Host bounds each attempt.
-    let results = join_all(pending.iter().map(|row| row.process(pool, sender))).await;
+    let still = OnceCell::new();
+    let results = join_all(
+        pending
+            .iter()
+            .map(|row| row.process(pool, sender, capture, &still)),
+    )
+    .await;
     let mut drained = !results.is_empty();
     for result in results {
         drained &= result?;
@@ -37,21 +81,60 @@ pub(super) async fn drain_one(pool: &Pool, sender: &Sender) -> sqlx::Result<bool
 }
 
 impl store::Pending {
-    async fn process(&self, pool: &Pool, sender: &Sender) -> sqlx::Result<bool> {
+    async fn process(
+        &self,
+        pool: &Pool,
+        sender: &Sender,
+        capture: Option<&Capture<'_>>,
+        still: &OnceCell<Option<Bytes>>,
+    ) -> sqlx::Result<bool> {
         let action = self.event_id.into();
         let destination = Destination {
             id: self.destination_id.into(),
             revision: self.revision.into(),
         };
-        let Some(result) = reconcile(
-            sender,
-            action,
-            destination,
-            &self.message,
-            self.claimed,
-            || self.claim(pool),
-        )
-        .await?
+        let Some(result) =
+            reconcile_attempt(sender, action, destination, self.claimed, async || {
+                let jpeg = match capture {
+                    Some(capture) => still
+                        .get_or_init(|| capture.photos.capture(pool, capture.cameras, self))
+                        .await
+                        .as_deref(),
+                    None => None,
+                };
+                if !self.claim(pool).await? {
+                    return Ok(None);
+                }
+                let result = match (capture, jpeg) {
+                    (Some(capture), Some(jpeg))
+                        if capture.photos.still_current(pool, self).await =>
+                    {
+                        sender
+                            .host
+                            .deliver_with_photo(
+                                &sender.grant,
+                                action,
+                                destination,
+                                &self.message,
+                                Photo::OptedInJpeg(jpeg),
+                            )
+                            .await
+                    }
+                    _ => {
+                        sender
+                            .host
+                            .deliver(
+                                &sender.grant,
+                                action,
+                                destination,
+                                Content::Printer(&self.message),
+                            )
+                            .await
+                    }
+                };
+                Ok(Some(result))
+            })
+            .await?
         else {
             return Ok(true);
         };
@@ -79,18 +162,40 @@ pub(crate) async fn reconcile(
     claimed: bool,
     claim: impl AsyncFnOnce() -> sqlx::Result<bool>,
 ) -> sqlx::Result<Option<Result<Receipt, Error>>> {
-    let host = &sender.host;
-    let grant = &sender.grant;
-    let result = match host.receipt(grant, action, destination).await {
+    reconcile_attempt(sender, action, destination, claimed, async || {
+        if !claim().await? {
+            return Ok(None);
+        }
+        Ok(Some(
+            sender
+                .host
+                .deliver(
+                    &sender.grant,
+                    action,
+                    destination,
+                    Content::Printer(message),
+                )
+                .await,
+        ))
+    })
+    .await
+}
+
+async fn reconcile_attempt(
+    sender: &Sender,
+    action: ActionId,
+    destination: Destination,
+    claimed: bool,
+    attempt: impl AsyncFnOnce() -> sqlx::Result<Option<Result<Receipt, Error>>>,
+) -> sqlx::Result<Option<Result<Receipt, Error>>> {
+    let result = match sender
+        .host
+        .receipt(&sender.grant, action, destination)
+        .await
+    {
         Ok(Some(receipt)) => Ok(receipt),
         Ok(None) if claimed => Ok(Receipt::Uncertain),
-        Ok(None) => {
-            if !claim().await? {
-                return Ok(None);
-            }
-            host.deliver(grant, action, destination, Content::Printer(message))
-                .await
-        }
+        Ok(None) => return attempt().await,
         Err(error) => Err(error),
     };
     Ok(Some(result))

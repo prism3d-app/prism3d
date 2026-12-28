@@ -7,6 +7,7 @@
 //! ends a job nor starts another. A job is matched by the printer's own id for it when the printer
 //! gives one, else by its name, so a service restarted mid-print carries on with the same job.
 
+mod alerts;
 mod printing_usage;
 
 use uuid::Uuid;
@@ -150,6 +151,7 @@ impl Jobs {
         if matches!(step, Step::Start | Step::Replace) {
             self.try_note_errors(pool, update).await;
         }
+        self.note_alert_progress(pool, update).await?;
         Ok(self.layer_job(update))
     }
 

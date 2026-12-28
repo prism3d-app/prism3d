@@ -6,9 +6,19 @@ title: Send printer job alerts
 In **Settings → Printers → Printer alerts**, an Admin chooses which print events the workshop reports. Alerts start off. Opening the settings or previewing a message never sends one.
 
 1. Under **Destinations**, select up to 16 enabled destinations. Adding a destination to the workshop does not automatically select it for printers.
-2. Open **Print events**. Choose **Print started**, **Print failed** and **Print finished** independently, then choose **Back**. Finished means successful completion. Pauses and cancellations do not count.
-3. Open **Message templates** and choose an event you turned on. Edit **Message** and choose **Preview**. The sample uses Atlas as the printer name. Choose **Edit** to revise it or **Apply to draft** to keep it. **Cancel** in the editor leaves your draft unchanged.
-4. Choose **Save alerts** to apply the events, messages and recipients together. **Discard and reload** restores the last saved choices. To stop all job alerts, clear all recipients and save.
+2. Open **Print events**. Choose **Print started**, **Print failed**, **Print finished**, **Progress milestones**, **Approaching completion** and **Bambu error** independently, then choose **Back**. Finished means successful completion. Pauses and cancellations do not count as finishes or failures.
+3. To change the wording of start, failure or finish, open **Message templates** and choose an enabled event. Edit **Message** and choose **Preview**. The sample uses Atlas as the printer name. Choose **Edit** to revise it or **Apply to draft** to keep it. **Cancel** leaves the draft unchanged.
+4. Review any changes to **Progress and photos**, then choose **Save alerts** to apply events, messages and recipients together. **Discard and reload** restores saved choices. To stop all job alerts, clear the recipients and save.
+
+## Progress and photos
+
+The default progress milestones are 25%, 50% and 75%. The separate approaching-completion threshold starts at 95%; it does not signal a successful finish. In **Progress and photos**, enter distinct, increasing whole percentages from 1 to 99, with milestones below **Near the end**. Choose **Review changes**, then **Apply to draft** and **Save alerts**. Setting a threshold does not turn its event on.
+
+Only verified printing progress counts, not warm-up, calibration or time remaining. If one reading crosses several thresholds, only the highest crossed threshold sends an alert. Skipped thresholds are not sent later, and neither a lower reading nor turning alerts on midway sends old milestones. **Bambu error** reports a recognized printer fault in Prism3D's words. It is separate from **Print failed**, which reports the print's outcome.
+
+Photos are off for every recipient until an Admin selects **Include photos** for that exact recipient and saves. Only hosted `https://ntfy.sh` supports photos. Custom or self-hosted ntfy and Home Assistant keep receiving text on their configured targets. Anyone with the attachment link can see the photo while ntfy retains it, even without access to the topic. Prism3D cannot revoke a forwarded link.
+
+An authorized camera still must belong to the current print. A successful finish uses the existing finish photo when there is exact job and camera evidence; Prism3D does not take another photo after completion. If the image is missing, late or over 2 MiB, the enabled alert stays text-only. Reviewing settings does not capture a photo, and a send with an uncertain result is never attempted a second time.
 
 ## Write a message
 

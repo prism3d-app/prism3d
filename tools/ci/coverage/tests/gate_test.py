@@ -7,14 +7,14 @@ from contextlib import chdir
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+from zipfile import ZipFile
 
-from tools.ci.changes import Selection
+from tools.ci import actions_artifacts
+from tools.ci.coverage import actions
 from tools.ci.coverage.codecov import ProjectBelowTargetError
 from tools.ci.coverage.file_floors import FileFloorsError
-from tools.ci.coverage.rwx import evaluate
-from tools.ci.rwx import tasks_for
-from tools.ci.rwx_owners import coverage_task
 from tools.process import ROOT, ToolError, output, run
+from tools.workflows import load
 
 SOURCE = "apps/printers/web/src/changes.ts"
 SECOND = "apps/projects/web/src/untouched.ts"
@@ -48,8 +48,9 @@ class RequiredCoverage(unittest.TestCase):
         self.second = self.reports / "projects-web.lcov"
         self.first.write_text(lcov(SOURCE, 100))
         self.second.write_text(lcov(SECOND, 100))
-        self.root = directory / "baseline"
-        self.enterContext(patch("urllib.request.urlopen", side_effect=AssertionError("gate used the network")))
+        self.root = directory / "owner-coverage"
+        self.lookup = self.enterContext(patch.object(actions, "main_artifact", return_value={"id": 123}))
+        self.enterContext(patch.object(actions_artifacts, "download", self.download))
 
     def commit(self, label: str) -> str:
         run(["git", "add", "apps", "codecov.yml"])
@@ -68,39 +69,45 @@ class RequiredCoverage(unittest.TestCase):
         return {
             "GITHUB_SHA": output(["git", "rev-parse", "HEAD"]).strip(),
             "HEAD_SHA": head,
-            "BASELINE_DIR": str(self.root),
             "COVERAGE_OWNERS": json.dumps(self.flags),
             "REPORTS_DIR": str(self.reports),
         }
 
-    def baseline(self, hits: int, other: int, sha: str | None = None) -> None:
-        reports = self.root / "reports"
-        reports.mkdir(parents=True, exist_ok=True)
-        (self.root / "commit").write_text(f"{sha or self.base}\n")
-        (reports / self.first.name).write_text(lcov(SOURCE, hits))
-        (reports / self.second.name).write_text(lcov(SECOND, other))
-        paths = [f"reports/{flag}.lcov" for flag in self.flags]
-        (self.root / "checksums").write_text(output(["sha256sum", "commit", *paths], cwd=self.root))
+    def baseline(self, hits: int, other: int) -> None:
+        self.root.mkdir(exist_ok=True)
+        (self.root / self.first.name).write_text(lcov(SOURCE, hits))
+        (self.root / self.second.name).write_text(lcov(SECOND, other))
+
+    def download(self, _: dict[str, int], destination: Path, _limit: int) -> None:
+        with ZipFile(destination, "w") as archive:
+            for report in self.root.glob("*.lcov"):
+                archive.write(report, report.name)
+
+    def evaluate(self, env: dict[str, str]) -> None:
+        with patch.dict(os.environ, env), patch("sys.argv", ["coverage.actions", "gate"]):
+            actions.main()
 
     def test_exact_patch_target_and_no_network_for_full_high_coverage(self) -> None:
         env = self.merge(80)
         self.first.write_text(lcov(SOURCE, 99))
-        evaluate(env)
+        self.evaluate(env)
         self.first.write_text(lcov(SOURCE, 98))
-        with self.assertRaisesRegex(ToolError, "patch"):
-            evaluate(env)
+        with self.assertRaises(ToolError):
+            self.evaluate(env)
+        self.lookup.assert_not_called()
 
     def test_partial_project_replaces_selected_owner_and_uses_exact_omitted_files(self) -> None:
         env = self.merge(99)
         env["COVERAGE_OWNERS"] = '["printers-web"]'
         self.second.unlink()
         with self.assertRaises(ToolError):
-            evaluate(env)
+            self.evaluate(env)
+        self.lookup.assert_called_once_with(self.base)
         self.baseline(10, 90)
-        evaluate(env)
+        self.evaluate(env)
         self.baseline(100, 89)
         with self.assertRaises(ProjectBelowTargetError):
-            evaluate(env)
+            self.evaluate(env)
 
     def test_a_new_owner_needs_fresh_coverage_but_no_report_on_the_first_parent(self) -> None:
         new = Path("apps/help/web/src/page.ts")
@@ -115,100 +122,82 @@ class RequiredCoverage(unittest.TestCase):
         self.second.unlink()
         env["COVERAGE_OWNERS"] = '["help-web"]'
         with self.assertRaises(ToolError):
-            evaluate(env)
+            self.evaluate(env)
         (self.reports / "help-web.lcov").write_text(lcov(str(new), 100))
-        evaluate(env)
+        self.evaluate(env)
 
     def test_main_assembly_feeds_the_partial_gate_without_an_upload(self) -> None:
         env = self.merge(99)
         run(["git", "switch", "--detach", "-q", self.base])
-        task = coverage_task(Selection(web=frozenset({"printers", "projects"})), main=True)
-        settings = task["env"]
-        assert isinstance(settings, dict)
-        inputs = {**os.environ, **settings, "PYTHONPATH": str(ROOT)}
-        for owner, path in (("printers", SOURCE), ("projects", SECOND), ("release", SOURCE)):
-            name = "release" if owner == "release" else f"{owner}-web"
-            directory = Path.cwd() / "artifacts" / name
+        inputs = {**os.environ, "COVERAGE_OWNERS": "all", "RUNNER_TEMP": str(Path.cwd()), "PYTHONPATH": str(ROOT)}
+        for name, path in (("printers-web", SOURCE), ("projects-web", SECOND), ("release", SOURCE)):
+            directory = Path.cwd() / "web-inputs" / name
             directory.mkdir(parents=True)
             (directory / "lcov.info").write_text(lcov(path, 100))
-            inputs[f"WEB_{owner.upper()}"] = str(directory.parent)
-        run(["bash", "-ec", str(task["run"])], env=inputs, capture=True)
+        run(["python3", "-B", "-m", "tools.ci.actions", "pack"], env=inputs, capture=True)
         run(["git", "switch", "--detach", "-q", env["GITHUB_SHA"]])
         self.second.unlink()
-        evaluate({**env, "COVERAGE_OWNERS": '["printers-web"]'})
+        self.evaluate({**env, "COVERAGE_OWNERS": '["printers-web"]'})
+        self.lookup.assert_called_once_with(self.base)
 
     def test_same_content_rename_has_no_patch_but_keeps_relative_floor(self) -> None:
         new = "apps/printers/web/src/renamed page.ts"
         env = self.merge(100, rename=new)
         self.first.write_text(lcov(new, 93))
         self.baseline(93, 100)
-        evaluate(env)
+        self.evaluate(env)
         self.baseline(94, 100)
         with self.assertRaises(FileFloorsError):
-            evaluate(env)
+            self.evaluate(env)
 
     def test_missing_current_measurement_or_unselected_change_is_not_carried(self) -> None:
         env = self.merge(99)
         self.first.write_text(lcov("apps/printers/web/src/different.ts", 100))
         with self.assertRaises(FileFloorsError):
-            evaluate(env)
+            self.evaluate(env)
         self.first.unlink()
         env["COVERAGE_OWNERS"] = '["projects-web"]'
         self.baseline(100, 100)
         with self.assertRaises(ToolError):
-            evaluate(env)
+            self.evaluate(env)
 
     def test_wrong_head_and_duplicate_line_evidence_are_rejected(self) -> None:
         env = self.merge(98)
         with self.assertRaises(ToolError):
-            evaluate({**env, "HEAD_SHA": self.base})
+            self.evaluate({**env, "HEAD_SHA": self.base})
         self.first.write_text(lcov(SOURCE, 100).replace("DA:2,1", "DA:1,1"))
         with self.assertRaises(ToolError):
-            evaluate(env)
+            self.evaluate(env)
 
-    def test_the_generated_uncached_gate_fails_the_run_on_a_bad_patch(self) -> None:
+    def test_the_actions_gate_fails_the_run_on_a_bad_patch(self) -> None:
         env = self.merge(80)
-        tasks = tasks_for(Selection(web=frozenset({"printers", "projects"})))
-        gate = next(t for t in tasks if t["key"] == "coverage-gate")
-        self.assertIs(gate["cache"], False)
-        self.assertEqual(gate["use"], "selection")
-        settings = gate["env"]
-        assert isinstance(settings, dict)
-        self.assertCountEqual(json.loads(settings["COVERAGE_OWNERS"]), self.flags)
-        command = ["bash", "-ec", str(gate["run"])]
-        inputs = {
-            **os.environ,
-            **settings,
-            "HEAD_SHA": env["HEAD_SHA"],
-            "REPORTS_DIR": str(self.reports),
-            "PYTHONPATH": str(ROOT),
-        }
+        job = load(actions_artifacts.CI_WORKFLOW)["jobs"]["coverage"]
+        (gate,) = [step for step in job["steps"] if "run" in step]
+        command = ["bash", "-ec", gate["run"]]
+        inputs = {**os.environ, **env, "PYTHONPATH": str(ROOT)}
         run(command, env=inputs, capture=True)
         self.first.write_text(lcov(SOURCE, 98))
         self.assertNotEqual(run(command, env=inputs, capture=True, check=False).returncode, 0)
 
-    def test_partial_gate_rejects_wrong_base_mutation_and_incomplete_set(self) -> None:
+    def test_partial_gate_requires_complete_and_correctly_attributed_main_reports(self) -> None:
         env = self.merge(99)
         env["COVERAGE_OWNERS"] = '["printers-web"]'
         self.second.unlink()
-        self.baseline(100, 100, env["HEAD_SHA"])
-        with self.assertRaisesRegex(ToolError, "first parent"):
-            evaluate(env)
         self.baseline(100, 100)
-        omitted = self.root / "reports" / self.second.name
-        omitted.write_text(lcov(SECOND, 99))
-        with self.assertRaisesRegex(ToolError, "checksums"):
-            evaluate(env)
-        omitted.unlink()
-        with self.assertRaisesRegex(ToolError, "missing"):
-            evaluate(env)
+        selected = self.root / self.first.name
+        selected.write_text(lcov(SECOND, 99))
+        with self.assertRaises(ToolError):
+            self.evaluate(env)
+        selected.unlink()
+        with self.assertRaises(ToolError):
+            self.evaluate(env)
 
     def test_new_source_needs_ninety_five_percent_without_a_baseline(self) -> None:
         new = "apps/printers/web/src/new.ts"
         Path(new).write_text("new\n" * 100)
         env = self.merge(100)
         self.first.write_text(lcov(SOURCE, 100) + lcov(new, 95))
-        evaluate(env)
+        self.evaluate(env)
         self.first.write_text(lcov(SOURCE, 100) + lcov(new, 94))
         with self.assertRaises(FileFloorsError):
-            evaluate(env)
+            self.evaluate(env)

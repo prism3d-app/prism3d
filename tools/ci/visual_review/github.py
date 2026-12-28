@@ -3,14 +3,13 @@
 import json
 import os
 import re
-from collections.abc import Iterator
 from dataclasses import dataclass
-from http.client import HTTPSConnection
+from http.client import HTTPException, HTTPSConnection
 from time import sleep
 from typing import Any
 from urllib.parse import quote
 
-from tools.ci.coverage.from_rwx import REPOSITORY, RWX_URL
+from tools.ci import REPOSITORY
 from tools.ci.visual_review.rules import Review
 from tools.process import ToolError
 
@@ -19,8 +18,7 @@ MAX_RESPONSE = 8 * 1024 * 1024
 CHECK = "Visual review"
 PUBLISHED = "Visual review published"
 MARKER = "<!-- prism3d-visual-review -->"
-RWX_CHECK = "RWX: Prism3D"
-RWX_BOT = "rwx-integration[bot]"
+INVALID = (OSError, HTTPException, LookupError, TypeError, ValueError, AttributeError, RecursionError, OverflowError)
 
 
 def send(path: str, method: str = "GET", payload: Document | None = None) -> Document | list[Document]:
@@ -151,7 +149,7 @@ def current_merge(pr: PullHead, *, settle: bool = False) -> MergeHead | None:
 
 @dataclass(frozen=True)
 class Target(MergeHead):
-    run_id: str
+    run_id: int
 
 
 def linked(pr: Target) -> Document:
@@ -175,33 +173,6 @@ def linked(pr: Target) -> Document:
     if pull["headRefOid"] != pr.head:
         raise ValueError
     return pull
-
-
-def statuses(head: str) -> Iterator[Document]:
-    for page in range(1, 11):
-        batch = listing(f"commits/{head}/statuses?per_page=100&page={page}")
-        yield from batch
-        if len(batch) < 100:
-            return
-    raise ToolError("Visual review: too many commit statuses to identify the RWX run safely")
-
-
-def rwx_run_id(url: str | None) -> str | None:
-    match = re.fullmatch(re.escape(RWX_URL) + "([0-9a-f]{32})", url or "")
-    return match[1] if match else None
-
-
-def candidates(pr: MergeHead) -> Iterator[tuple[Target, str, int]]:
-    seen: set[str] = set()
-    for status in statuses(pr.head):
-        if (status["context"], status["creator"]["login"]) != (RWX_CHECK, RWX_BOT):
-            continue
-        if not (run_id := rwx_run_id(status["target_url"])):
-            raise ValueError  # An unverifiable status may supersede an older run.
-        if run_id in seen:
-            continue
-        seen.add(run_id)
-        yield Target(pr.number, pr.head, pr.merge, run_id), status["state"], int(status["id"])
 
 
 def comments(number: int) -> list[Document]:

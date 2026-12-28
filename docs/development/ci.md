@@ -149,9 +149,9 @@ GitHub Actions runs the PR matrix and enforces coverage in [CI](#ci-check).
 The [selector](../../tools/ci/changes.py) selects jobs from the tested merge. For `scripts`,
 `lint` and `package`, [check inputs](../../tools/ci/check_inputs.py) map paths to checks and
 [check steps](../../tools/ci/check_steps.py) define the commands in execution order.
-The [runner](../../tools/ci/rwx_checks.py) prepares dependencies and stops at the first failure.
-Use `python3 -m tools.ci.local_plan` to preview the selected checks without installers or the
-Main baseline. The preview still prints legacy RWX task names; it does not start any runs.
+The [runner](../../tools/ci/checks.py) prepares dependencies and stops at the first failure.
+Use `python3 -m tools.ci.local_plan` to preview the selected checks, Rust shards, browser engines
+and jobs required by **CI passed**. The preview does not install tools or start runs.
 
 - `selection`: selects checks before setting up any application toolchain. `migrations` checks migration numbers across the checkout when migration inputs or the validator change. `docs` checks [what the docs point at](#docs-check) when a Markdown file, the justfile or a `package.json` changes
 - `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, the source [ratchet](#ratchet), and the check that the design tokens are [generated from the Figma export](../design/figma-export.md)
@@ -630,7 +630,7 @@ The final **CI passed** check recomputes that plan, requires each selected job t
 each unselected job to skip, and checks the exact list of browser and sandbox completion receipts
 for the merge. A missing matrix cell, failed or cancelled job, unexpected skip, or wrong-commit
 receipt is not a pass. No PR run writes a shared cache. Codecov publication is advisory. Test results are
-in GitHub Actions logs and artifacts; Actions does not send them to Captain.
+in GitHub Actions logs and artifacts.
 
 ### Ten-minute PR target
 
@@ -938,8 +938,8 @@ The read-only job matches an open PR by source repository, branch and exact head
 requires the latest completed CI attempt to have the receipt for the current merge.
 Writers serialize per PR and recheck freshness before writing. A build, coverage or browser
 failure doesn't prevent review of a valid report, but a superseded run can't publish.
-The writer keeps the `main`-only `main-coverage` environment for the optional model's OIDC subject;
-it needs no RWX credential. GitHub's workflow token reads Actions, contents and issues and writes pull requests
+The writer keeps the `main`-only `main-coverage` environment for the optional model's OIDC subject.
+GitHub's workflow token reads Actions, contents and issues and writes pull requests
 and checks. As `github-actions[bot]`, it updates one marked conversation comment and one
 **Visual review** check on GitHub's current test merge. A fail verdict is advisory. After both
 writes succeed, **Visual review published** records publication on the same merge, not the shared
@@ -1284,6 +1284,10 @@ counters, which the bare Actions runner lacks. These are execution boundaries, n
 still needs all four jobs. The LLVM merger derives the expected shard directories from
 the selected owners and rejects missing, empty or extra shard inputs.
 
+The [Orca runtime](orca-server-slicer.md#proof-before-enablement) has a separate BuildKit
+cache per architecture. Only trusted Main measurement jobs export the runtime. A miss
+rebuilds it from pinned inputs; a hit never skips a test or restores a coverage profile.
+
 **Rust dependency snapshot** runs independently on `main`. It checks for the cache before building
 the workspace's instrumented library test dependencies with `--no-run`. Only that job saves the
 snapshot. The [Rust setup action](../../.github/actions/ci-rust/action.yml) shares the pinned
@@ -1484,12 +1488,11 @@ refresh it. Never substitute a report from a different commit.
 On same-repository PRs, **Upload to Codecov** runs inside [CI](../../.github/workflows/ci.yml)
 after `coverage` passes, in parallel with any remaining checks. It reads the exact merge's
 validated owner LCOV from this run, and checks out the publisher from the trusted base SHA.
-Only this job can request OIDC; it doesn't execute PR code. During migration the existing
-default-branch publisher still owns uploads until `main` contains the new publisher.
+Only this job can request OIDC; it doesn't execute PR code.
 
 For forks and Dependabot, the [fallback workflow](../../.github/workflows/pr-coverage.yml)
 runs from `main` after successful CI. Its read-only collector validates the evidence before
-passing it to a separate OIDC job. Neither path uses an RWX status webhook. Both check the
+passing it to a separate OIDC job. Both paths check the
 current PR, tested merge, parents and run attempt. An intentional skip needs no report.
 
 The uploader indexes the tested Git tree for Codecov's file list without checking out PR files.

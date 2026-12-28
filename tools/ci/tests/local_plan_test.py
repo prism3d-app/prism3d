@@ -9,15 +9,15 @@ from tools.process import run
 
 
 class LocalPaths(unittest.TestCase):
-    def test_preview_lists_the_selected_rwx_tasks_not_the_baseline_or_installers(self) -> None:
+    def test_preview_lists_the_jobs_required_by_the_actions_gate(self) -> None:
         for path, expected in (
-            ("LICENSE", "none"),
-            ("docs/development/ci.md", "docs"),
-            ("apps/printers/service/tests/prefs.rs", "coverage, coverage-gate, rust-lint, rust-printers, scripts"),
+            ("LICENSE", "changes"),
+            ("docs/development/ci.md", "changes"),
+            ("apps/printers/service/tests/prefs.rs", "changes, tooling, rust-checks, measured, coverage"),
         ):
             with self.subTest(path=path), redirect_stdout(StringIO()) as printed:
                 preview([path])
-                self.assertEqual(printed.getvalue().splitlines()[-1], f"PR tasks: {expected}")
+                self.assertEqual(printed.getvalue().splitlines()[-1], f"Required jobs: {expected}")
 
     def test_full_branch_and_working_tree_keep_both_rename_paths_but_not_ignored_files(self) -> None:
         with TemporaryDirectory() as directory, chdir(directory):

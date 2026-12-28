@@ -10,7 +10,26 @@ const revision = "67156da3-620e-499c-889b-8359d95ddd16";
 const next = "1896056c-abd2-4660-9835-8a297c78f4b4";
 const target = { id: "b5edb786-8bb1-4059-a89d-d190d224e35b", revision: next };
 const bench = { ...target, provider: "home_assistant", enabled: true, needs_relink: false, name: "Bench alerts" };
-const empty = { revision, destinations: [], started: null, failed: null, finished: null };
+const empty = {
+  revision,
+  destinations: [],
+  started: null,
+  failed: null,
+  finished: null,
+  photos: [],
+  photo_destinations: [],
+  progress: {
+    milestones: [25, 50, 75],
+    near_end: 95,
+    milestones_enabled: false,
+    near_end_enabled: false,
+    bambu_error_enabled: false,
+  },
+};
+function edit<T extends { readonly photo_destinations: unknown }>(view: T) {
+  const { photo_destinations: _, ...policy } = view;
+  return policy;
+}
 const selected = { ...empty, destinations: [target], started: "S/{printer}" };
 const overview = (destinations: unknown[]) => Response.json({ source_revision: revision, destinations });
 const mount = (routes: Parameters<typeof fixture>[2] = {}, input?: Parameters<typeof fixture>[3]) =>
@@ -59,13 +78,13 @@ test("an Admin chooses an exact destination and edits only the started template 
   const submit = await screen.findByRole<HTMLButtonElement>("button", { name: "Save alerts" });
   await waitFor(() => expect(submit.disabled).toBe(false));
   fireEvent.click(submit);
-  await waitFor(() => expect(view.sent(save)).toEqual([selected]));
+  await waitFor(() => expect(view.sent(save)).toEqual([edit(selected)]));
   await waitFor(() =>
     expect(screen.getByRole<HTMLInputElement>("checkbox", { name: bench.name }).disabled).toBe(false),
   );
   fireEvent.click(screen.getByRole("checkbox", { name: bench.name }));
   fireEvent.click(await screen.findByRole("button", { name: "Save alerts" }));
-  await waitFor(() => expect(view.sent(save)).toEqual([selected, { ...confirmed, destinations: [] }]));
+  await waitFor(() => expect(view.sent(save)).toEqual([edit(selected), edit({ ...confirmed, destinations: [] })]));
 });
 
 test("the printer alerts bookmark opens the owner’s Help and hides unmounted destination management", async () => {
@@ -80,6 +99,64 @@ test("the printer alerts bookmark opens the owner’s Help and hides unmounted d
   fireEvent.click(within(card).getByRole("button", { name: "Learn more" }));
   expect(entries).toEqual(["printers.printer-alerts"]);
   expect(view.screen.queryByRole("link", { name: "Manage destinations" })).toBeNull();
+});
+
+test("photo consent can be turned off for its exact recipient without changing either text selection", async () => {
+  const hosted = { ...target, id: revision, provider: "ntfy", enabled: true, needs_relink: false, name: "Hosted ntfy" };
+  const id = { id: hosted.id, revision: hosted.revision };
+  const saved = { ...selected, destinations: [target, id], photos: [id], photo_destinations: [id] };
+  const view = mount({
+    [read]: () => Response.json(saved),
+    [list]: () => overview([bench, hosted]),
+    [save]: () => Response.json({ ...saved, photos: [], revision: next }),
+  });
+  const { screen } = view;
+  const photo = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Include photos for Hosted ntfy" });
+  expect(photo.checked).toBe(true);
+  expect(screen.queryByRole("checkbox", { name: "Include photos for Bench alerts" })).toBeNull();
+  expect(view.document.getElementById(photo.getAttribute("aria-describedby") ?? "")?.dataset["photoDisclosure"]).toBe(
+    id.id,
+  );
+  fireEvent.click(photo);
+  await view.element.updateComplete;
+  expect(view.sent(save)).toEqual([]);
+  fireEvent.click(screen.getByRole("button", { name: "Save alerts" }));
+  await waitFor(() => expect(view.sent(save)).toEqual([{ ...edit(saved), photos: [] }]));
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: bench.name }).checked).toBe(true);
+  expect(screen.getByRole<HTMLInputElement>("checkbox", { name: hosted.name }).checked).toBe(true);
+});
+
+test("thresholds and new events are edited independently and review never writes settings", async () => {
+  const view = mount();
+  const { screen } = view;
+  await screen.findByRole("checkbox", { name: bench.name });
+  fireEvent.click(screen.getByRole("button", { name: "Print events" }));
+  const enabled = await screen.findByRole<HTMLInputElement>("checkbox", { name: "Approaching completion" });
+  expect(enabled.checked).toBe(false);
+  fireEvent.click(enabled);
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Progress and photos" }));
+  const input = await screen.findByRole<HTMLInputElement>("textbox", { name: "Progress milestones (%)" });
+  const end = screen.getByRole<HTMLInputElement>("textbox", { name: "Near the end (%)" });
+  expect(input.value).toBe("25, 50, 75");
+  expect(end.value).toBe("95");
+  for (const bad of ["", "20, 20", "2.5", "0", "98", "75, 25"]) {
+    fireEvent.input(input, { target: { value: bad } });
+    await view.element.updateComplete;
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Review changes" }).disabled).toBe(true);
+  }
+  fireEvent.input(input, { target: { value: "30, 60" } });
+  await view.element.updateComplete;
+  fireEvent.input(end, { target: { value: "90" } });
+  await view.element.updateComplete;
+  fireEvent.click(screen.getByRole("button", { name: "Review changes" }));
+  await screen.findByRole("region", { name: "Review milestones" });
+  fireEvent.click(screen.getByRole("button", { name: "Apply to draft" }));
+  expect(view.sent(save)).toEqual([]);
+  const progress = { ...empty.progress, milestones: [30, 60], near_end: 90, near_end_enabled: true };
+  view.route(save, () => Response.json({ ...empty, revision: next, progress }));
+  fireEvent.click(await screen.findByRole("button", { name: "Save alerts" }));
+  await waitFor(() => expect(view.sent(save)).toEqual([{ ...edit(empty), progress }]));
 });
 
 test("user visits never read either Admin resource", async () => {
@@ -159,7 +236,7 @@ test.each([
   await view.element.updateComplete;
   expect(screen.queryByRole("alert")).toBeNull();
   fireEvent.click(button);
-  await waitFor(() => expect(view.sent(save)).toEqual([{ ...selected, destinations: [] }]));
+  await waitFor(() => expect(view.sent(save)).toEqual([edit({ ...selected, destinations: [] })]));
 });
 
 test("disable then re-enable never silently replaces the selected revision, even in an open draft", async () => {
@@ -193,7 +270,7 @@ test("disable then re-enable never silently replaces the selected revision, even
   await waitFor(() =>
     expect(view.sent(save)).toEqual([
       {
-        ...selected,
+        ...edit(selected),
         destinations: [{ ...target, revision: target.id }],
         failed: "{printer} stopped before finishing.",
       },
@@ -241,7 +318,9 @@ test("duplicate labels cannot transfer a selection to another destination", asyn
   fireEvent.click(replacement);
   await view.element.updateComplete;
   fireEvent.click(view.screen.getByRole("button", { name: "Save alerts" }));
-  await waitFor(() => expect(view.sent(save)).toEqual([{ ...selected, destinations: [{ ...target, id: revision }] }]));
+  await waitFor(() =>
+    expect(view.sent(save)).toEqual([{ ...edit(selected), destinations: [{ ...target, id: revision }] }]),
+  );
 });
 
 test("only valid UTF-8 templates enable saving, and disabling one event leaves the others alone", async () => {
@@ -269,7 +348,7 @@ test("only valid UTF-8 templates enable saving, and disabling one event leaves t
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   fireEvent.click(await screen.findByRole("button", { name: "Save alerts" }));
   await waitFor(() =>
-    expect(view.sent(save)).toEqual([{ ...selected, started: null, failed: "Failed", finished: value }]),
+    expect(view.sent(save)).toEqual([{ ...edit(selected), started: null, failed: "Failed", finished: value }]),
   );
 });
 
@@ -326,7 +405,7 @@ test("a previous Admin's pending save cannot repopulate a User visit", async () 
   await settle();
   expect(view.screen.queryByRole("region", { name: "Printer alerts" })).toBeNull();
   expect(view.screen.queryByRole("checkbox")).toBeNull();
-  expect(view.sent(save)).toEqual([{ ...empty, destinations: [target] }]);
+  expect(view.sent(save)).toEqual([{ ...edit(empty), destinations: [target] }]);
 });
 
 test.each([
@@ -349,7 +428,7 @@ test.each([
   fireEvent.click(view.screen.getByRole("button", { name: "Message templates" }));
   fireEvent.click(await view.screen.findByRole("button", { name: "Print failed" }));
   expect((await view.screen.findByRole<HTMLTextAreaElement>("textbox", { name: "Message" })).value).toBe("Failed");
-  expect(view.sent(save)).toEqual([{ ...empty, destinations: [target] }]);
+  expect(view.sent(save)).toEqual([{ ...edit(empty), destinations: [target] }]);
 });
 
 test("a preview can be revised or canceled without replacing the prior draft", async () => {

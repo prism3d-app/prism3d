@@ -421,7 +421,7 @@ class Changes(unittest.TestCase):
                 self.assertEqual(result.coverage, [])
                 self.assertEqual(result.browser, set())
         self.assertEqual(self.plan("deploy/compose/filament.settings.yaml").composed, ())
-        self.assertEqual(self.plan("tools/ci/rwx.py"), FULL)
+        self.assertEqual(self.plan("tools/ci/web_checks.py"), FULL)
         self.assertEqual(self.plan("tools/ci/check_steps.py"), FULL)
         self.assertEqual(FULL.checks, CHECKS)
         self.assertEqual(set(INPUTS), CHECKS)

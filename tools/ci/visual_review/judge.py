@@ -83,7 +83,7 @@ def skipped(changes: tuple[Change, ...], reason: Skip) -> dict[str, Assessment]:
 
 
 def sensitive(text: str, token: str) -> bool:
-    names = ("GITHUB_TOKEN", "RWX_ACCESS_TOKEN", identity.REQUEST_TOKEN)
+    names = ("GITHUB_TOKEN", identity.REQUEST_TOKEN)
     secrets = (token, *(os.environ.get(name) for name in names))
     return any(value and value in text for value in secrets)
 

@@ -9,6 +9,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 from tools.ci import web_owners
+from tools.ci.coverage.web_lcov import Record, parse_lcov
 from tools.process import ToolError
 
 SETTINGS_TEST = "apps/settings/web/src/elements/page/__tests__/page.test.ts"
@@ -46,9 +47,9 @@ class WebOwnersTest(unittest.TestCase):
             for file in files if self.reported_files is None else self.reported_files:
                 ElementTree.SubElement(suites, "testsuite", file=file)
             ElementTree.ElementTree(suites).write(report)
+            report.with_name("lcov.info").write_text(f"SF:{files[0]}\nDA:1,1\nend_of_record\n", encoding="utf-8")
             if self.fail_test:
                 raise ToolError("failed")
-            report.with_name("lcov.info").write_text(f"SF:{files[0]}\nDA:1,1\nend_of_record\n", encoding="utf-8")
         elif self.fail_build:
             raise ToolError("build failed")
         return CompletedProcess(command, 0)
@@ -120,39 +121,22 @@ class WebOwnersTest(unittest.TestCase):
             self.run_suites(web_owners.OWNERS["settings"])
         self.assertFalse(self.report.exists())
 
-    def test_captain_reads_distinct_release_inputs_before_cleanup_without_changing_coverage(self) -> None:
+    def test_release_combines_workshop_and_document_coverage(self) -> None:
         self.add_file(WORKSHOP_TEST)
         self.add_file(DOCUMENT_TEST)
-        files = {}
-
-        def collect(_framework: str, suite: str, path: Path) -> None:
-            files[suite] = [s.get("file") for s in ElementTree.parse(path).iter("testsuite")]
-
-        with (
-            patch.object(web_owners, "run", side_effect=self.stub_bun),
-            patch.object(web_owners, "report_file", side_effect=collect),
-        ):
-            web_owners.run_suites(
-                (web_owners.RELEASE, web_owners.RELEASE_DOCUMENT), self.coverage, self.root, captain=True
-            )
-        self.assertEqual(files, {"web-release": [WORKSHOP_TEST], "web-release-document": [DOCUMENT_TEST]})
-        with_captain = self.report.read_bytes()
         self.run_suites(web_owners.RELEASE, web_owners.RELEASE_DOCUMENT)
-        self.assertEqual(with_captain, self.report.read_bytes())
+        self.assertEqual(
+            parse_lcov(self.report.read_text()),
+            [Record(WORKSHOP_TEST, ((1, 1),)), Record(DOCUMENT_TEST, ((1, 1),))],
+        )
 
-    def test_failed_bun_only_reports_the_selected_files_and_never_exports_lcov(self) -> None:
+    def test_failed_bun_stops_before_build_even_when_it_produced_junit_and_lcov(self) -> None:
         self.add_file(SETTINGS_TEST)
         self.fail_test = True
-        for files, valid in [(["other.test.ts"], False), ([SETTINGS_TEST], True)]:
-            self.reported_files = files
-            with (
-                patch.object(web_owners, "run", side_effect=self.stub_bun),
-                patch("tools.ci.rwx_results.parse", side_effect=ToolError()) as parse,
-                self.assertRaises(ToolError),
-            ):
-                web_owners.run_suites((web_owners.OWNERS["settings"],), self.coverage, self.root, captain=True)
-            self.assertEqual(parse.called, valid)
-            self.assertFalse(self.report.exists())
+        with self.assertRaises(ToolError):
+            self.run_suites(web_owners.OWNERS["settings"])
+        self.assertEqual([command[1] for command in self.commands], ["test"])
+        self.assertFalse(self.report.exists())
 
     def test_dtd_is_rejected_before_using_a_bun_report(self) -> None:
         report = self.root / "junit.xml"
@@ -184,7 +168,5 @@ class WebOwnersTest(unittest.TestCase):
     def test_cli_routes_release_suites_to_one_report_directory(self) -> None:
         with patch.object(web_owners, "run_suites", autospec=True) as run_suites:
             self.assertEqual(web_owners.main(["release", str(self.coverage)]), 0)
-            run_suites.assert_called_once_with(
-                (web_owners.RELEASE, web_owners.RELEASE_DOCUMENT), self.coverage, captain=False
-            )
+            run_suites.assert_called_once_with((web_owners.RELEASE, web_owners.RELEASE_DOCUMENT), self.coverage)
         self.assertEqual(web_owners.main(["run", "other", str(self.coverage)]), 2)

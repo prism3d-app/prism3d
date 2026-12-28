@@ -1,6 +1,8 @@
 //! Machines chooses the recipients and content. A job transition only
 //! appends intent; neither the session nor a settings request can send.
 
+pub(super) mod photo;
+mod progress;
 mod store;
 #[cfg(test)]
 mod tests;
@@ -11,13 +13,17 @@ use std::sync::Arc;
 use axum::extract::{DefaultBodyLimit, State, rejection::JsonRejection};
 use axum::http::{HeaderMap, header};
 use axum::{Json, Router, routing::get};
-use prism3d_contracts::host::notifications_v1::{Destination, Grant, Notifications};
+use prism3d_contracts::host::{
+    notification_attachments_v1::Attachments,
+    notifications_v1::{Destination, Grant},
+};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::app::{AppState, Runtime};
 use crate::error::{ApiError, ApiResult, internal, unread_body};
-pub(super) use store::enqueue;
+pub(super) use progress::note_progress;
+pub(super) use store::{Event, enqueue};
 
 // Bound per-event fan-out and the size of a single job transaction.
 const MAX_DESTINATIONS: usize = 16;
@@ -27,7 +33,7 @@ const TEMPLATE_BYTES: usize = 512;
 const LABEL_CHARS: usize = 128;
 const PRINTER: &str = "{printer}";
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Selection {
     pub(crate) id: Uuid,
@@ -73,11 +79,21 @@ struct Policy {
     started: Option<String>,
     failed: Option<String>,
     finished: Option<String>,
+    #[sqlx(json)]
+    progress: progress::Policy,
+    #[sqlx(json)]
+    photos: Vec<Selection>,
 }
 
 impl Policy {
     fn valid(&self) -> bool {
         valid_destinations(&self.destinations)
+            && self.progress.valid()
+            && valid_destinations(&self.photos)
+            && self
+                .photos
+                .iter()
+                .all(|photo| self.destinations.contains(photo))
             && [&self.started, &self.failed, &self.finished]
                 .into_iter()
                 .flatten()
@@ -100,7 +116,7 @@ pub(crate) fn render(template: &str, printer: &str) -> String {
 }
 
 pub(crate) struct Sender {
-    pub(crate) host: Box<dyn Notifications>,
+    pub(crate) host: Box<dyn Attachments>,
     pub(crate) grant: Grant,
 }
 
@@ -119,9 +135,14 @@ impl Runtime {
     /// Attach the release's Machines-only notification registration. The
     /// worker belongs to the runtime and never owns a session or its locks.
     #[must_use]
-    pub fn with_job_alerts(mut self, host: Box<dyn Notifications>, grant: Grant) -> Self {
+    pub fn with_job_alerts(mut self, host: Box<dyn Attachments>, grant: Grant) -> Self {
         let sender = Arc::new(Sender { host, grant });
-        let task = tokio::spawn(worker::run(self.0.pool.clone(), sender.clone()));
+        let task = tokio::spawn(worker::run(
+            self.0.pool.clone(),
+            sender.clone(),
+            self.0.sessions.alert_photos(),
+            self.0.cameras.clone(),
+        ));
         self.0.job_alerts = Some(Arc::new(Alerts { sender, task }));
         self
     }
@@ -135,17 +156,52 @@ pub(crate) fn routes() -> Router<AppState> {
         .layer(DefaultBodyLimit::max(MAX_EDIT))
 }
 
-type Response = ([(header::HeaderName, &'static str); 1], Json<Policy>);
+#[derive(Serialize)]
+struct Settings {
+    #[serde(flatten)]
+    policy: Policy,
+    photo_destinations: Vec<Selection>,
+}
 
-fn response(policy: Policy) -> Response {
-    ([(header::CACHE_CONTROL, "private, no-store")], Json(policy))
+type Response = ([(header::HeaderName, &'static str); 1], Json<Settings>);
+
+fn response(policy: Policy, eligible: Vec<Destination>) -> Response {
+    let photo_destinations = eligible
+        .into_iter()
+        .map(|target| Selection {
+            id: target.id.into(),
+            revision: target.revision.into(),
+        })
+        .collect();
+    (
+        [(header::CACHE_CONTROL, "private, no-store")],
+        Json(Settings {
+            policy,
+            photo_destinations,
+        }),
+    )
+}
+
+async fn photo_destinations(state: &AppState) -> ApiResult<Vec<Destination>> {
+    let Some(alerts) = &state.job_alerts else {
+        return Ok(Vec::new());
+    };
+    let sender = &alerts.sender;
+    sender
+        .host
+        .photo_destinations(&sender.grant)
+        .await
+        .map_err(|error| {
+            tracing::warn!(%error, "could not check printer photo destinations");
+            UNAVAILABLE
+        })
 }
 
 async fn read(State(state): State<AppState>) -> ApiResult<Response> {
-    store::read(&state.pool)
+    let policy = store::read(&state.pool)
         .await
-        .map(response)
-        .map_err(internal("read job alerts"))
+        .map_err(internal("read job alerts"))?;
+    Ok(response(policy, photo_destinations(&state).await?))
 }
 
 async fn save(
@@ -157,7 +213,7 @@ async fn save(
     if !policy.valid() {
         return Err(ApiError::CodedRefusal {
             code: "invalid_job_alerts",
-            reason: "Check job alert templates and destination selections.",
+            reason: "Check job alert templates, thresholds and destination selections.",
         });
     }
     // Check the submitted references before taking either writer. Host
@@ -183,6 +239,17 @@ async fn save(
             });
         }
     }
+    let eligible = photo_destinations(&state).await?;
+    if policy
+        .photos
+        .iter()
+        .any(|photo| !eligible.contains(&photo.destination()))
+    {
+        return Err(ApiError::CodedConflict {
+            code: "notification_photo_destination_changed",
+            reason: "Reload the enabled photo destinations.",
+        });
+    }
     let (mut tx, _grant) = state.admin_write(&headers).await?;
     let saved = store::save(&mut tx, policy)
         .await
@@ -192,7 +259,7 @@ async fn save(
             reason: "Reload the job alert settings.",
         })?;
     tx.commit().await.map_err(internal("commit job alerts"))?;
-    Ok(response(saved))
+    Ok(response(saved, eligible))
 }
 
 const UNAVAILABLE: ApiError = ApiError::Unavailable("Notification destinations unavailable.");

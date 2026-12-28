@@ -8,7 +8,7 @@ import socket
 import sys
 import unittest
 from contextlib import redirect_stdout
-from io import BytesIO, StringIO, TextIOWrapper
+from io import StringIO
 from pathlib import Path
 from subprocess import CompletedProcess
 from types import SimpleNamespace
@@ -17,11 +17,11 @@ from unittest.mock import patch
 from tools.ci import rust_fixtures as fixtures
 from tools.ci import rust_postgres as pg
 from tools.ci.rust_fixtures import ready_rustfs
-from tools.process import ToolError, output, run, tee
+from tools.process import ToolError, output, run, run_test
 
-# The child exits on TERM. Its descendant ignores TERM and keeps both the tee pipe
-# and the probe connection open until killed. A broken test cannot leave it behind.
-HOLD_PIPE = """
+# The child exits on TERM. Its descendant ignores TERM and holds the probe
+# connection open until killed. A broken test cannot leave it behind.
+HOLD_CONNECTION = """
 import os, signal, socket, sys
 supervisor = os.getppid()
 if not os.fork():
@@ -173,7 +173,7 @@ class Lifecycle(unittest.TestCase):
     def test_cancellation_removes_both_servers_even_if_the_test_process_is_gone(self) -> None:
         with self.assertRaises(SystemExit) as stopped, pg.job_postgres({}), fixtures.job_rustfs({}):
             self.assertEqual(len(self.active()), 2)
-            tee([sys.executable, "-c", "import os, signal; os.kill(os.getppid(), signal.SIGTERM)"], os.environ)
+            run_test([sys.executable, "-c", "import os, signal; os.kill(os.getppid(), signal.SIGTERM)"], os.environ)
         self.assertEqual(stopped.exception.code, 128 + signal.SIGTERM)
         self.assertEqual(self.active(), set())
 
@@ -216,22 +216,17 @@ class Lifecycle(unittest.TestCase):
         self.assertEqual(signal.getsignal(signal.SIGTERM), previous)
         self.assertEqual(self.active(), set())
 
-    def test_tee_cancels_even_a_grandchild_holding_the_pipe_after_cargo_exits(self) -> None:
+    def test_cancellation_stops_even_a_grandchild_ignoring_termination(self) -> None:
         with socket.create_server(("127.0.0.1", 0)) as listener:
             listener.settimeout(3)
-            command = [sys.executable, "-c", HOLD_PIPE, str(listener.getsockname()[1])]
+            command = [sys.executable, "-c", HOLD_CONNECTION, str(listener.getsockname()[1])]
             with self.assertRaises(SystemExit), pg.job_postgres(os.environ) as env:
-                tee(command, env)
+                run_test(command, env)
             with listener.accept()[0] as probe:
                 probe.settimeout(3)
                 self.assertEqual(probe.recv(5, socket.MSG_WAITALL), b"ready")
                 self.assertEqual(probe.recv(1), b"")
         self.assertEqual(self.active(), set())
 
-    def test_tee_preserves_both_streams_and_the_child_status(self) -> None:
-        command = [sys.executable, "-c", "import os; os.write(1,b'1\\n'); os.write(2,b'2\\n'); raise SystemExit(9)"]
-        with TextIOWrapper(BytesIO()) as stream, redirect_stdout(stream):
-            status, lines = tee(command, os.environ)
-            stream.seek(0)
-            self.assertEqual(stream.read(), "1\n2\n")
-        self.assertEqual((status, lines), (9, ["1", "2"]))
+    def test_test_runner_preserves_the_child_status(self) -> None:
+        self.assertEqual(run_test([sys.executable, "-c", "raise SystemExit(9)"], os.environ), 9)

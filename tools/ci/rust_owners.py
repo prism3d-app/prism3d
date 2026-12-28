@@ -14,11 +14,10 @@ from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from typing import Any
 
-from tools.ci import orca_proof, rwx_results
+from tools.ci import orca_proof
 from tools.ci.rust_fixtures import fallback_control, job_rustfs, test_environment
 from tools.ci.rust_postgres import job_postgres
-from tools.ci.rust_results import rust_results
-from tools.process import ToolError, output, run, run_test, tee
+from tools.process import ToolError, output, run, run_test
 
 OWNER_PACKAGES = {
     "printers": ("printer-service",),
@@ -188,38 +187,28 @@ def build_tests(command: Sequence[str], expected: Sequence[Target], env: dict[st
     return binaries
 
 
-def run_tests(lane: str, command: list[str], env: dict[str, str], labels: dict[str, str] | None = None) -> None:
+def run_tests(lane: str, command: list[str], env: dict[str, str]) -> None:
     """Use the same database passes for local and instrumented test runs."""
     # The shared fixture tests exercise the same Testcontainers fallback as plain Cargo.
     with ExitStack() as stack:
         job = stack.enter_context(fallback_control(env) if lane == "shared" else job_postgres(env))
         if lane in {"storage", "projects", "projects-production"}:
             job.update(stack.enter_context(job_rustfs({})))
-        run_passes(lane, command, job, labels)
+        run_passes(lane, command, job)
 
 
-def run_passes(lane: str, command: list[str], env: dict[str, str], labels: dict[str, str] | None) -> None:
+def run_passes(lane: str, command: list[str], env: dict[str, str]) -> None:
     owner = PEER_TESTS[lane][0] if lane in PEER_TESTS else lane
     setting = OWNER_ENGINE_SETTINGS.get(owner)
     for engine in DATABASE_ENGINES if setting else ("default",):
         if setting:
             print(f"Testing the {owner} owner on {engine}", flush=True)
             env = {**env, setting: engine}
-        if labels is None:
-            if status := run_test(command, env=env):
-                raise ToolError(f"cargo exited {status}")
-        else:
-            report_pass(f"rust-{lane}-{engine}", command, env, labels)
+        if status := run_test(command, env=env):
+            raise ToolError(f"cargo exited {status}")
 
 
-def report_pass(suite: str, command: list[str], env: dict[str, str], labels: dict[str, str]) -> None:
-    status, lines = tee(command, {**env, "CARGO_TERM_COLOR": "never"})
-    rwx_results.report(suite, lambda: rust_results(suite, labels, lines, success=status == 0))
-    if status:
-        raise ToolError(f"cargo exited {status}")
-
-
-def test_owner(owner: str, root: Path | None, *, captain: bool = False, orca: bool = False) -> None:
+def test_owner(owner: str, root: Path | None, *, orca: bool = False) -> None:
     """Run one lane, collecting coverage only when given an artifact directory."""
     packages = workspace_packages()
     targets = plan(packages)[owner]
@@ -236,19 +225,9 @@ def test_owner(owner: str, root: Path | None, *, captain: bool = False, orca: bo
         return
 
     with instrumented_tests(command, targets, root.resolve() / owner) as (env, binaries):
-        labels = report_labels(packages, binaries) if captain else None
-        run_tests(owner, command, env, labels)
+        run_tests(owner, command, env)
         if orca:
             run_orca_proof(binaries, packages, env, root.resolve() / owner)
-
-
-def report_labels(packages: list[dict[str, Any]], binaries: dict[str, Target | None]) -> dict[str, str]:
-    names = {package["id"]: package["name"] for package in packages}
-    return {
-        Path(path).name: f"{names[target[0]]}/{'+'.join(target[1])}:{target[2]}"
-        for path, target in binaries.items()
-        if target
-    }
 
 
 def run_orca_proof(
@@ -396,11 +375,10 @@ def main(argv: Sequence[str]) -> int:
     actions = parser.add_subparsers(dest="action", required=True)
     local = actions.add_parser("run", help="Run tests without collecting coverage")
     local.add_argument("owner", choices=sorted(RUST_LANES))
-    local.set_defaults(directory=None)
+    local.set_defaults(directory=None, orca_proof=False)
     test = actions.add_parser("test", help="Run tests and save CI coverage inputs")
     test.add_argument("owner", choices=sorted(RUST_LANES))
     test.add_argument("directory", type=Path)
-    test.add_argument("--captain", action="store_true")
     test.add_argument("--orca-proof", action="store_true", help="also include the native isolated Orca Rust proof")
     lint = actions.add_parser("lint")
     lint.add_argument("owners", choices=LINT_PACKAGES, nargs="+")
@@ -414,12 +392,7 @@ def main(argv: Sequence[str]) -> int:
         elif args.action == "lint":
             lint_owners(args.owners)
         else:
-            test_owner(
-                args.owner,
-                args.directory,
-                captain=args.action == "test" and args.captain,
-                orca=args.action == "test" and args.orca_proof,
-            )
+            test_owner(args.owner, args.directory, orca=args.orca_proof)
     except (ToolError, OSError, subprocess.CalledProcessError) as error:
         print(error, file=sys.stderr)
         return 1

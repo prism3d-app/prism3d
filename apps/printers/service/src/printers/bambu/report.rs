@@ -153,6 +153,10 @@ pub(super) fn confirmed_idle(report: &Value) -> bool {
     )
 }
 
+pub(super) fn verified_printing(state: &Value, layer: &Value) -> bool {
+    state.as_str() == Some("RUNNING") && layer.as_u64().is_some_and(|layer| layer > 0)
+}
+
 pub fn parse(report: &Value) -> PrinterStatus {
     let print = report.get("print").unwrap_or(&Value::Null);
     let number = |key: &str| print.get(key).and_then(Value::as_f64);
@@ -175,6 +179,7 @@ pub fn parse(report: &Value) -> PrinterStatus {
             .map(str::to_string),
         job_id: job_id(print),
         job_progress: number("mc_percent").map(|percent| percent / 100.0),
+        verified_printing: verified_printing(&print["gcode_state"], &print["layer_num"]),
         print_duration: None,
         filament_flowed: false,
         remaining_seconds: number("mc_remaining_time").map(|minutes| minutes * 60.0),

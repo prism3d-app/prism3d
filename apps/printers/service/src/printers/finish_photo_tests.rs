@@ -13,6 +13,7 @@ fn status(state: &str, name: &str) -> PrinterStatus {
         job_name: Some(name.to_string()),
         job_id: None,
         job_progress: None,
+        verified_printing: false,
         print_duration: None,
         filament_flowed: false,
         remaining_seconds: None,
@@ -36,6 +37,7 @@ fn on_layer(layer: u32, total: u32) -> PrinterStatus {
 
 fn photo() -> Candidate {
     Candidate {
+        alert_job: None,
         revision: Uuid::nil(),
         image: Image::photo(Bytes::from_static(b"\xff\xd8\xff photo")).unwrap(),
     }
