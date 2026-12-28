@@ -57,6 +57,7 @@ def selection() -> None:
             "base": tested_merge(os.environ).base_sha,
             "browser-cells": json.dumps(browser_cells(plan)),
             "image-groups": json.dumps(images.groups(plan.sandboxes)),
+            "sandbox-suites": json.dumps(images.families(plan.sandboxes)),
             "rust-checks": json.dumps(bool(plan.rust_lint)),
             "lint-bun": json.dumps(bool(plan.web or plan.checks & (LINT.keys() - {"workflows"}))),
         }
@@ -122,8 +123,7 @@ def verify(plan: Selection, jobs: Mapping[str, str], receipts: Path, sha: str) -
         "measured": bool(plan.coverage),
         "coverage": bool(plan.coverage),
         "app-browser": bool(plan.browser),
-        "images": bool(plan.sandboxes),
-        "e2e": bool(plan.sandboxes),
+        **images.jobs(plan.sandboxes),
         "visual-report": plan.visual,
     }
     require_jobs(required, jobs)

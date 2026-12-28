@@ -1,17 +1,26 @@
-name: Cache E2E Rust builds
+name: Warm sandbox builds
 on:
   push:
     branches: [main]
     paths:
       - .github/workflows/e2e-cache.yml
+      - .github/workflows/sandbox-build.yml
       - Dockerfile
       - .dockerignore
+      - deploy/container/build-dependencies.sh
       - Cargo.toml
       - Cargo.lock
       - rust-toolchain.toml
+      - package.json
+      - bun.lock
+      - site/package.json
       - crates/**
       - host/service/**
+      - host/web/**
       - apps/*/service/**
+      - apps/slicer/engine/Cargo.toml
+      - apps/*/web/**
+      - apps/*/help/**
       - storage/service/**
       - observations/service/**
       - shared/**
@@ -23,15 +32,54 @@ jobs:
   cache:
     runs-on: ubuntu-24.04
     timeout-minutes: 65
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - scope: workshop
+            dependencies: rust-source
+          - scope: projects
+            dependencies: project-deps
+          - scope: identity
+            dependencies: identity-deps
+          - scope: web
+            dependencies: web-deps
+    concurrency:
+      group: sandbox-cache-${{ matrix.scope }}
+      cancel-in-progress: false
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+      # Export two narrow results rather than mode=max (which also retains the
+      # entire intermediate workspace and Cargo target tree after compilation).
+      - name: Warm dependency layers
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          target: rust-cache
+          target: ${{ matrix.dependencies }}
           outputs: type=cacheonly
-          cache-from: type=gha,scope=e2e-rust
-          cache-to: type=gha,scope=e2e-rust,mode=max
+          cache-from: type=gha,scope=e2e-${{ matrix.scope }}-deps
+          cache-to: type=gha,scope=e2e-${{ matrix.scope }}-deps,mode=min,compression=zstd
+      - name: Warm finished payloads
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.scope }}-payload
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=e2e-${{ matrix.scope }}-payload
+          cache-to: type=gha,scope=e2e-${{ matrix.scope }}-payload,mode=min,compression=zstd
+      # Use the same builder and Cargo dependency layer as Workshop, but
+      # retain a separately addressable finished binary for Filament-only PRs.
+      - name: Warm standalone Filament
+        if: matrix.scope == 'workshop'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: filament-payload
+          outputs: type=cacheonly
+          cache-from: type=gha,scope=e2e-filament-payload
+          cache-to: type=gha,scope=e2e-filament-payload,mode=min,compression=zstd

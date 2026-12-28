@@ -146,7 +146,7 @@ Main baseline. The preview also prints the legacy RWX task names during the cuto
 - `web-<owner>` and `web-release`: each selected owner runs its own element tests and each selected app builds its own publication. The shared release job keeps the TypeScript, Lit and dependency checks, release and bare-host builds, and all release-artifact assertions, including Printers-only. It runs the Lit build-gate negative controls on changes to Filament (their fixture app) and when web composition is selected.
 - `Browser (<app>)`: the selected real app UI and any publication conformance in isolated Chromium, without Compose. CAD runs in separate Chromium, Firefox and WebKit jobs, each with its own completion receipt. Filament also checks manual placement in the reusable bare host
 - `visual-report`: [compare web changes](#visual-changes) with the exact main commit the pull request was tested against
-- `Images`: build the [selected sandbox images](#e2e-build-cache) after selection, in parallel with owner checks.
+- `Build` and `Assemble`: build [sandbox payloads](#e2e-build-cache) in parallel with owner checks, then assemble each selected image as soon as its own binary and the web bundle are ready.
 - `<suite>-<engine>`: [real owner suites](#browser-sandboxes) for Printers, Filament and Projects and the [composed Workshop](../../e2e/composed.md), each on SQLite and PostgreSQL. Each selected suite and engine starts in its own job after its image dependencies succeed. The [wider release suites](#temporary-local-only-e2e) remain local
 - `screenshots`: capture [documentation screenshots](#documentation-screenshots) in a fresh SQLite Workshop and report stale images.
 - `semgrep/ci`: the organization's Semgrep Code and Supply Chain rules. `main` requires it. The organization's Semgrep policy decides which findings block: critical, high and medium severity findings from high-confidence rules, and malicious dependencies. A second policy comments on every other finding a pull request introduces without failing the check. The same-repository job skips Dependabot pull requests, which GitHub counts as a pass. The [fork workflow](#fork-pull-requests) publishes the required check separately.
@@ -1194,12 +1194,37 @@ a substitute for either lane. Owner suites keep their own disposable databases.
 
 ## E2E build cache
 
-The [cache warmer](../../.github/workflows/e2e-cache.yml) writes BuildKit layers from trusted
-pushes to `main`. PRs read that cache and build only the selected services. The Dockerfile's
-`rust-cache` target lets you check all four builds locally: the three services and the disposable
-Projects identity Host.
+CI builds the same [Dockerfile](../../Dockerfile) targets used for local development and releases.
+It separates three jobs that used to happen on each image runner:
 
-To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the corresponding `RUN cargo build` steps. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
+1. The [payload builders](../../.github/workflows/sandbox-build.yml) export a single `web-payload`
+   with the release bundles and one `*-payload` per selected Rust binary. These run concurrently.
+   The artifacts contain only runtime inputs, never Cargo build trees, database state or test results.
+2. Each [image assembler](../../.github/workflows/sandbox-image.yml) downloads the binary and web
+   artifacts by immutable ID from the current run, checks their digests, and passes them to Bake as
+   named build contexts. They replace only the matching scratch stages. Runtime packages, the
+   catalog, its startup checks, the service users and Compose overrides still come from the checkout.
+   Mocks use their own Dockerfile. Neither local builds nor release jobs need CI artifacts.
+3. Each [sandbox family](../../.github/workflows/sandbox-test.yml) waits only for the images it
+   consumes. Both engines run independently on the same verified images.
+
+| Suite | Required image producers |
+| --- | --- |
+| Printers | Workshop (including the USB target and mocks) |
+| Filament | Filament |
+| Projects | Projects and the identity Host fixture |
+| Composed Workshop and screenshots | Workshop and Projects |
+
+The [cache warmer](../../.github/workflows/e2e-cache.yml) is the only writer of these BuildKit
+caches. On trusted `main` pushes, it exports separate dependency and finished-payload caches
+with `mode=min`, not every intermediate build tree. Workshop and standalone Filament share
+the `rust-source` dependency layer and warm their distinct binaries on the same builder.
+Projects has its own TLS feature set; the identity example needs Host development dependencies.
+Their separate dependency stages do not build the Workshop. Bun has its own lockfile-based layer.
+PRs only read caches. On a miss, each runner builds its own required stages, so a cold broad PR
+can still build the common Workshop/Filament dependencies twice. There is no registry upload.
+
+To check reuse locally, run `docker buildx build --target rust-cache --output type=cacheonly --progress plain .` before and after an edit. Look for `CACHED` on the corresponding `RUN cargo build` steps. To measure a single output, substitute `workshop-payload`, `filament-payload`, `projects-payload`, `identity-payload` or `web-payload` for `rust-cache`. The printer and filament builds both select the same two packages to preserve Cargo feature resolution, but each builds only its own `--bin`.
 
 | Changed input | Rust release builds that should run |
 | --- | --- |
@@ -1211,13 +1236,15 @@ To check reuse locally, run `docker buildx build --target rust-cache --output ty
 | `crates/contracts` or `shared/snapshots` source | All four |
 | `test-support` source | Projects identity fixture only |
 | Web assets, `crates/*/tests/` or filament API documents | None |
-| Workspace or crate manifests, `Cargo.lock` or `rust-toolchain.toml` | All four, including the shared dependency layer |
+| Workspace or crate manifests, `Cargo.lock`, `rust-toolchain.toml` or `deploy/container/build-dependencies.sh` | All selected binaries, including their dependency layers |
 
 These boundaries apply to the sandbox images, not test selection. If a service gains a local dependency, include that crate in the service's Dockerfile `COPY` inputs.
 
 CI loads the exact candidate's images locally, then hands them to the same isolated sandbox runner used for local reproduction. The test runner tears down its own project on failure as well as success. The job exports no image to a registry and changes no deployment settings.
 
-To compare CI timings, record the image build, combined sandbox and browser setup, Playwright and teardown steps separately. Compare the same revision with cold and warm caches separately, including cache transfer time and failed attempts.
+To compare CI timings, record payload builds, transfer, assembly, sandbox and browser setup,
+Playwright and teardown separately. Compare the same revision with cold and warm caches separately,
+including failed attempts. Seeing a cache manifest import is not a hit: check the actual build steps.
 
 The [image producer](../../tools/e2e/images.py) reads the real Compose build plan and
 deduplicates identical targets, without collapsing the regular and USB Workshop images.

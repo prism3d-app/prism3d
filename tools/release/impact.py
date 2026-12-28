@@ -24,6 +24,7 @@ SHARED_INPUTS = {
     "bun.lock",
     "Dockerfile",
     ".dockerignore",
+    "deploy/container/build-dependencies.sh",
     "docker/fetch-catalog.sh",
     "docker/filament-catalog.Dockerfile",
     "tools/release/ghcr.py",

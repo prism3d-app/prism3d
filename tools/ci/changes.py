@@ -276,7 +276,16 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(web=WEB, browser=APPS, composed=COMPOSED_BACKENDS)
     if matches(path, ("biome.json", "tools/ci/biome/*", "site/*", "e2e/site.*.ts", *CAPTURE_ONLY)):
         return Selection()
-    if path in ("Dockerfile", ".dockerignore"):
+    if matches(
+        path,
+        (
+            "Dockerfile",
+            ".dockerignore",
+            "deploy/container/build-dependencies.sh",
+            ".github/workflows/sandbox-*.yml",
+            ".github/workflows/e2e-cache.yml",
+        ),
+    ):
         return Selection(composed=COMPOSED_BACKENDS, standalone=STANDALONE)
     if path.startswith(("deploy/", "docker/", "scripts/", "e2e/", "compose.")):
         return sandbox_change(path)

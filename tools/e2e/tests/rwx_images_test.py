@@ -120,7 +120,7 @@ class ImageBuilds(unittest.TestCase):
         for stage in STAGES:
             with self.subTest(stage=stage):
                 task = tasks[f"image-{stage}"]
-                binary = stage in {"printer-rust", "project-rust", "filament-rust", "projects-fixture-rust"}
+                binary = stage in {"printer-rust", "filament-rust"}
                 self.assertEqual(task["use"], "image-rust-source" if binary else "selection")
                 self.assertIs(task["docker"], True)
                 self.assertEqual(

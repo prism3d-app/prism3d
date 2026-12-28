@@ -28,6 +28,7 @@ BUILDX = (
 BUILD = ["Dockerfile", ".dockerignore"]
 MANIFESTS = [
     *BUILD,
+    "deploy/container/build-dependencies.sh",
     "Cargo.toml",
     "Cargo.lock",
     "rust-toolchain.toml",
@@ -173,9 +174,10 @@ def image_tasks(suites: Sequence[str]) -> list[dict[str, object]]:
         },
     ]
     required = {stage for suite in suites for stage in stages_for(suite)}
-    for stage in ["rust-source", *sorted(required)]:
+    shared = {"printer-rust", "filament-rust"}
+    for stage in (["rust-source"] if shared & required else []) + sorted(required):
         inputs = STAGES[stage]
-        uses_deps = stage.endswith("-rust")
+        uses_deps = stage in shared
         destination = f"{CACHE_ROOT}/{stage}"
         build = ["docker", "buildx", "build", "--progress=plain", "--output=type=cacheonly"]
         if uses_deps:

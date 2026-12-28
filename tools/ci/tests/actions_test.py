@@ -8,11 +8,12 @@ from tools.ci import actions
 from tools.ci.changes import Selection
 from tools.ci.check_steps import selected_steps
 from tools.ci.rwx_browser import app_commands
+from tools.e2e import images
 from tools.process import ToolError
 
 SHA = "a" * 40
 SKIPPED = dict.fromkeys(
-    ["tooling", "rust-checks", "measured", "coverage", "app-browser", "images", "e2e", "visual-report"],
+    ["tooling", "rust-checks", "measured", "coverage", "app-browser", *images.jobs([]), "visual-report"],
     "skipped",
 )
 
@@ -38,7 +39,19 @@ class Gate(unittest.TestCase):
 
     def test_both_workshop_engines_and_browser_need_receipts_for_the_tested_merge(self) -> None:
         plan = Selection(composed=("sqlite", "postgres"), browser=frozenset({"printers"}))
-        jobs = SKIPPED | {"changes": "success", "images": "success", "e2e": "success", "app-browser": "success"}
+        jobs = SKIPPED | dict.fromkeys(
+            [
+                "changes",
+                "build-web",
+                "build-workshop",
+                "build-projects",
+                "image-workshop",
+                "image-projects",
+                "e2e-composed",
+                "app-browser",
+            ],
+            "success",
+        )
         for name in ("composed-sqlite", "screenshots", "browser-printers"):
             (self.root / name).write_text(SHA + "\n")
         with self.assertRaisesRegex(ToolError, "composed-postgres"):
@@ -49,6 +62,10 @@ class Gate(unittest.TestCase):
             actions.verify(plan, jobs, self.root, SHA)
         peer.write_text(SHA + "\n")
         actions.verify(plan, jobs, self.root, SHA)
+        for job in ("build-web", "build-projects", "image-workshop", "e2e-composed"):
+            for state in ("failure", "cancelled", "skipped"):
+                with self.subTest(job=job, state=state), self.assertRaisesRegex(ToolError, job):
+                    actions.verify(plan, jobs | {job: state}, self.root, SHA)
 
     def test_every_cad_engine_needs_its_own_successful_receipt(self) -> None:
         plan = Selection(browser=frozenset({"cad", "slicer"}))

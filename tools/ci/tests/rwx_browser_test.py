@@ -143,7 +143,7 @@ class BrowserTasksTest(unittest.TestCase):
                         "e2e-dependencies",
                         "image-cli",
                         "image-bases",
-                        "image-rust-source",
+                        *(["image-rust-source"] if app == "filament" else []),
                         *stages,
                         f"{app}-sqlite",
                         f"{app}-postgres",
