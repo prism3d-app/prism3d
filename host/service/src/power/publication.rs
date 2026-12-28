@@ -1,7 +1,10 @@
 //! Polling owns the live clock. Each selected series has one ordered writer;
 //! only its own backlog waits for that writer.
 
-use std::{collections::VecDeque, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
 
 use prism3d_contracts::{
     host::devices_v1::{DeviceError, Endpoint, Evidence, Sample, publish},
@@ -157,12 +160,7 @@ impl PowerRefresh {
         // An earlier write may have completed while the provider was answering.
         // Settle it before deduplication and dispatch, retaining its receipt
         // in this report rather than overwriting it with the new poll.
-        let mut writes = std::collections::HashMap::new();
-        while let Some(result) = tasks.try_join_next() {
-            if let Completion::Measurement(endpoint, receipt) = self.settle(result, tasks).await? {
-                writes.insert(endpoint, receipt);
-            }
-        }
+        let writes = self.collect_ready(tasks).await?;
         if let (Some(dryers), Some(before)) = (&mut self.dryers, before) {
             dryers.record(
                 before,
@@ -191,6 +189,19 @@ impl PowerRefresh {
             channel.report(endpoint, &mut report);
         }
         Ok(report)
+    }
+
+    async fn collect_ready(
+        &mut self,
+        tasks: &mut Writes,
+    ) -> Result<HashMap<Endpoint, Receipt>, JoinError> {
+        let mut writes = HashMap::new();
+        while let Some(result) = tasks.try_join_next() {
+            if let Completion::Measurement(endpoint, receipt) = self.settle(result, tasks).await? {
+                writes.insert(endpoint, receipt);
+            }
+        }
+        Ok(writes)
     }
 
     async fn settle(
@@ -234,9 +245,8 @@ impl PowerRefresh {
                     dryers.dispatch(&self.source, tasks);
                 }
                 reports.send_modify(|value| {
-                    if let Some(report) = value {
-                        report.dryers = self.dryer_status();
-                    }
+                    let report = value.as_mut().expect("a poll precedes every publication");
+                    report.dryers = self.dryer_status();
                 });
                 return Ok(());
             }

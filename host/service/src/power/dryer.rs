@@ -156,22 +156,19 @@ impl Dryers {
         for &scope in before.dryers() {
             let place = scope.binding().place();
             let previous = self.last.get(&place).filter(|p| p.scope == scope);
-            let pair = Projection::capture(&batch.samples, batch.captured_at, scope)?;
-            if let Some(pair) = pair {
-                if let Some(original) = previous.filter(|p| p.input.id() == pair.input.id()) {
-                    original.verify_repeat(pair)?;
-                    last.insert(place, *original);
-                } else {
-                    pairs.push_back(pair);
-                    last.insert(place, pair);
-                }
-            } else {
+            let Some(pair) = Projection::capture(&batch.samples, batch.captured_at, scope)? else {
                 // A failed probe without a trustworthy outage has lost
                 // coverage. A successful energy-only poll has not.
                 batch.status?;
-                if let Some(previous) = previous {
-                    last.insert(place, *previous);
-                }
+                last.extend(previous.map(|p| (place, *p)));
+                continue;
+            };
+            if let Some(original) = previous.filter(|p| p.input.id() == pair.input.id()) {
+                original.verify_repeat(pair)?;
+                last.insert(place, *original);
+            } else {
+                pairs.push_back(pair);
+                last.insert(place, pair);
             }
         }
         self.last = last;
