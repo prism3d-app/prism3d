@@ -98,7 +98,13 @@ cad-editor .cad-editor-eye:hover {
 }
 
 cad-editor .cad-editor-eye:focus-visible,
-cad-editor .cad-editor-part:focus-visible,
-cad-editor .cad-editor-disclose:focus-visible {
+cad-editor .cad-editor-disclose:focus-visible,
+cad-editor .cad-editor-part:focus-visible:not([data-row-focus]),
+cad-editor .cad-editor-tree-row:has(> .cad-editor-part[data-row-focus]:focus-visible) {
+  border-radius: var(--radius-md);
   outline: 2px solid var(--accent);
+}
+
+cad-editor .cad-editor-part[data-row-focus]:focus-visible {
+  outline: none;
 }

@@ -47,7 +47,7 @@ Selecting never changes the design. If the design changes, the same parts stay s
 
 ### Pick from Bodies or the menu
 
-Open **Bodies** in the steps panel. Choose a body's name to select the whole body, or use the arrow beside its name to find its faces. Open a face the same way to find its edges. Tab reaches the arrows, names and eyes. Press Enter or Space to use them.
+Open **Bodies** in the steps panel. Choose a body's name to select the whole body, or use the arrow beside its name to find its faces. Open a face the same way to find its edges. Tab reaches the arrows, names and eyes. When a part's name has keyboard focus, the model previews that part without selecting it. Press Enter or Space to select it. Hold Shift to add or remove it from the selection.
 
 Right-click the model for **Select body**, **Hide** and **Show only this**. **Under the pointer** lists parts from front to back, including ones covered by another surface. Choose one to select it without turning the model. From the keyboard, press Shift+F10 on a part in the list or on the model view. Use the arrow keys to move through the menu, Enter to choose and Esc to close it. Use the eyes in **Bodies** to show hidden bodies again.
 

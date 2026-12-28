@@ -1,6 +1,7 @@
 import { html, nothing, type ReactiveController } from "lit";
 import type { DrawStore } from "../../open/drawing";
 import { type Model, type Picked, wholeBody } from "../../select/parts";
+import { shiftActivate } from "./activation";
 import type { CadEditor } from "./editor";
 import type { CadInspection } from "./inspection";
 import { selectionNames } from "./selected";
@@ -133,15 +134,16 @@ export class PartMenu implements ReactiveController {
     item.focus();
   };
 
-  #action(label: string, run: (drawing: DrawStore, event: MouseEvent) => void, front = false) {
-    const activate = (event: MouseEvent) => {
+  #action(label: string, run: (drawing: DrawStore, adds: boolean) => void, front = false) {
+    const activate = (adds: boolean) => {
       const { design } = this.host;
       const open = this.#open;
       this.close();
-      if (open && design?.drawing.selection.models === open.models) run(design.drawing, event);
+      if (open && design?.drawing.selection.models === open.models) run(design.drawing, adds);
     };
     return html`<button class="cad-editor-menu-item" type="button" tabindex="-1" role="menuitem"
-      ?data-front=${front} @click=${activate}>${label}</button>`;
+      ?data-front=${front} @click=${(event: MouseEvent) => activate(event.shiftKey)}
+      @keydown=${(event: KeyboardEvent) => shiftActivate(event, () => activate(true))}>${label}</button>`;
   }
 
   render() {
@@ -158,7 +160,7 @@ export class PartMenu implements ReactiveController {
       @keydown=${this.#key}>
       ${
         selection.allows("body")
-          ? this.#action("Select body", (drawing, event) => drawing.selection.click(wholeBody(body), event.shiftKey))
+          ? this.#action("Select body", (drawing, adds) => drawing.selection.click(wholeBody(body), adds))
           : nothing
       }
       ${this.#action("Hide", (drawing) => drawing.setHidden(body, true))}
@@ -169,11 +171,7 @@ export class PartMenu implements ReactiveController {
           ? html`<div class="cad-editor-menu-line" role="separator"></div>
               <div class="cad-editor-menu-label" role="presentation">Under the pointer</div>
               ${choices.map((part, index) =>
-                this.#action(
-                  fullName(part),
-                  (drawing, event) => drawing.selection.click(part, event.shiftKey),
-                  index === 0,
-                ),
+                this.#action(fullName(part), (drawing, adds) => drawing.selection.click(part, adds), index === 0),
               )}`
           : nothing
       }
