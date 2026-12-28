@@ -16,6 +16,7 @@ use prism3d_storage::registry::{PolicyAssignment, PolicySubject, PolicyVersion, 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use super::super::records;
 use super::{
     ApiError, Approval, Library, ProjectTiering, Writer, database, journal, metadata, refusal,
     store,
@@ -55,6 +56,7 @@ struct Placement {
     writer: Writer,
     source: Uuid,
     revision: Uuid,
+    has_retained_saves: bool,
     assignment: Option<PolicyAssignment>,
     receipt: Option<Approval>,
 }
@@ -66,6 +68,9 @@ impl Placement {
         let (source, revision) = store::writer_location(&mut tx, project, false)
             .await
             .map_err(refusal)?;
+        let has_retained_saves = records::has_revisions(&mut tx, project)
+            .await
+            .map_err(database)?;
         let receipt = journal::load(&mut tx, project).await?;
         drop(tx);
         let tiers = ProjectTiering::new(state).ok_or(StorageError::Unavailable)?;
@@ -78,12 +83,18 @@ impl Placement {
             writer,
             source,
             revision,
+            has_retained_saves,
             assignment,
             receipt,
         })
     }
 
     async fn policies(&self) -> Result<Vec<SavedPolicy>, StorageError> {
+        // Tiering approves a copy of retained objects. Projects without a
+        // retained save can still change locations through the manual move.
+        if !self.has_retained_saves {
+            return Ok(Vec::new());
+        }
         self.tiers
             .port
             .policy_choices(&self.tiers.storage.grant, self.source.into())

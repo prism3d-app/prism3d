@@ -5,7 +5,7 @@ const MUTATION: &str = "X-Prism3D-Mutation";
 const SCOPE: &str = "X-Prism3D-Import-Scope";
 const IDEA: &str = "Corner shelf";
 
-fn idea(location: Uuid) -> Value {
+pub(super) fn idea(location: Uuid) -> Value {
     json!({
         "start_id": Uuid::new_v4(), "location_id": location, "title": "  Corner shelf  ",
         "source_url": format!("  {SOURCE} "), "creator": "  Idea Maker  ", "license": "  CC BY  ",
@@ -19,7 +19,7 @@ fn request(api: &Api, profile: Uuid, idea: &Value) -> reqwest::RequestBuilder {
         .json(idea)
 }
 
-async fn start(api: &Api, profile: Uuid, idea: &Value, status: u16) -> Value {
+pub(super) async fn start(api: &Api, profile: Uuid, idea: &Value, status: u16) -> Value {
     let response = request(api, profile, idea)
         .header(MUTATION, "1")
         .header(SCOPE, profile.to_string())

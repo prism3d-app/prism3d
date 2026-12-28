@@ -83,6 +83,49 @@ impl ManagedMove {
 }
 
 #[tokio::test]
+async fn a_starter_cannot_choose_a_tier_policy_until_it_has_a_retained_save() {
+    let mut m = ManagedMove::start().await;
+    let writer = Uuid::new_v4();
+    let api = &m.case.api;
+    let source = Uuid::from(m.source);
+    let start = crate::start::start(api, writer, &crate::start::idea(source), 201).await;
+    let project = uuid(&start["project_id"]);
+    let path = format!("/{project}");
+    m.case.project = response_json(api.get(&path, Some(m.case.writer)).await, 200).await;
+    let choice = m.choice(PRESSURE).await;
+    let status = m.status().await;
+    assert_eq!(status["policies"], json!([]));
+    assert_eq!(status["has_retained_saves"], false);
+    assert_eq!(status["current"]["id"], json!(source));
+    m.stale(json!({"action":"preview","choice":choice})).await;
+    m.stale(json!({"action":"approve","choice":choice,"review":"unreviewed"}))
+        .await;
+    assert_eq!(m.tiers().assignment(project).await, Ok(None));
+
+    let saved = response_json(m.case.save_step(Uuid::new_v4(), None, b"model").await, 201).await;
+    assert_eq!(m.status().await["has_retained_saves"], true);
+    let preview = m.review(&choice).await;
+    assert_eq!(
+        preview["impact"],
+        json!({"kind":"would_move","versions":1,"charge_bytes":"4096"})
+    );
+    m.act(
+        json!({"action":"approve","choice":choice,"review":preview["review"]}),
+        204,
+    )
+    .await;
+    assert_eq!(
+        m.tiers().run_once(project, UNIX_EPOCH).await,
+        Ok(Outcome::Switched)
+    );
+    assert_eq!(m.status().await["current"]["id"], m.case.archive);
+    assert_eq!(
+        m.case.step_download(&saved).await.bytes().await.unwrap(),
+        &b"model"[..]
+    );
+}
+
+#[tokio::test]
 async fn the_member_picker_and_preview_cover_every_retained_version_without_assigning_or_reserving()
 {
     let m = ManagedMove::start().await;

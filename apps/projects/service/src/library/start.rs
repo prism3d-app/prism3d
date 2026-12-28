@@ -8,7 +8,6 @@ use uuid::Uuid;
 use super::store::starter::{StartId, Starter};
 use super::{ApiError, Library, Profile, credential_free_http_url, intake, settings, working};
 use crate::MAX_IMPORT_TEXT_BYTES;
-use crate::database::Transaction;
 
 // Allow the bounded metadata and its JSON escaping without enabling upload-sized bodies.
 const BODY_BYTES: usize = 96 * 1024;
@@ -107,7 +106,7 @@ async fn project(
         return Ok((StatusCode::OK, Json(Receipt { project_id })));
     }
 
-    let admitted = match admit(&state, &mut tx, starter.location_id).await {
+    let admitted = match settings::probe_reserved(&mut tx, &state, starter.location_id).await {
         Err(error) if error.0 == StatusCode::INTERNAL_SERVER_ERROR => return Err(error),
         result => result,
     };
@@ -118,6 +117,8 @@ async fn project(
         return Ok((StatusCode::OK, Json(Receipt { project_id })));
     }
     admitted?;
+    // Check the selected location in the fresh transaction, never the current default.
+    settings::reserve(&mut tx, starter.location_id).await?;
 
     let project_id = starter
         .insert(&mut tx, profile, request.start_id, &intent)
@@ -127,12 +128,4 @@ async fn project(
     working::mark(&state, &mut tx, project_id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(Receipt { project_id })))
-}
-
-async fn admit(state: &Library, tx: &mut Transaction<'_>, location: Uuid) -> Result<(), ApiError> {
-    settings::reserve(tx, location).await?;
-    settings::backend(tx, state, location)
-        .await?
-        .confirm_binding()
-        .await
 }
