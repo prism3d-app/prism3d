@@ -6,7 +6,7 @@ export type ContractHost = {
   readonly page: Page;
   readonly prefix: string;
   open(): Promise<void>;
-  openSettings(category?: "general" | "projects", anchor?: "connected-accounts"): Promise<void>;
+  openSettings(category?: "general" | "projects" | "devices", anchor?: "connected-accounts"): Promise<void>;
   write(path: string, data: object): ReturnType<Page["request"]["post"]>;
 };
 

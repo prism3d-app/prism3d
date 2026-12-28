@@ -353,6 +353,84 @@ with `MACHINES_TEST_ENGINE=sqlite` and `MACHINES_TEST_ENGINE=postgres`.
 These cases use disposable Machines stores, SQLite and PostgreSQL Host
 session and source fences, a loopback Core and the SQLite Observations owner.
 
+## Settings handoff for #604 and #478
+
+The [browser projection](../../shared/web/src/devices/contracts.ts) is an
+opt-in `SettingsContext.devices` input, not an HTTP API. It is **not
+registered in any release**. The Workshop, standalone and ingress releases
+keep their existing Home Assistant cards and permissions. Only local Core
+setup in the new screen uses the existing Host settings request. Devices
+sends `create_only: true` and a new token in the PUT body. Unlike General's
+explicit replacement, this can only insert into an empty slot; Host returns
+409 `home_assistant_connection_changed` if another Admin wins. Supervisor
+never offers that form. Tests supply the other operations in the isolated
+document, not in a released frontend. The browser never talks to a device.
+
+The shared picker accepts one exact source, generation and configuration
+revision per discovery. A possible duplicate is a hint to compare, not a
+second target: choosing another connection requires fresh discovery there.
+`filament-device-links` and `printers-device-links` are separate manifest
+contributions. They receive normalized readings and supply only their own
+destinations and compatible roles. A creation expects an empty slot; a
+replacement or removal submits the original binding revision. No command
+operation exists on the port.
+
+### Before registering a release
+
+These are missing server operations, not work that running an acceptance test
+will perform:
+
+- Supply authenticated Host enrollment, connection health and discovery
+  projections. Enforce provider-specific requirements including protected
+  credentials, pending pairing, exact sensor review before activating ESPHome,
+  durable identity and quarantine, reverse checks, and explicit reconciliation
+  of unknown outcomes. Never put secrets, private protocol IDs or saved
+  enrollment records in an answer. Validate and decode each response at its
+  adapter. Supply only supported providers. Do not start a parallel monitor.
+- Mount authorized domain operations for inventory, a reviewed role edit
+  and grouped removal. `PlaceDevices::edit` and `PowerDevices::edit` each edit
+  one role. `detachGroup` requires a single owner transaction comparing **all**
+  displayed revisions for the same resource; leave it absent without that
+  support. Machines has a grouped stage for the existing Home Assistant form,
+  which compares **every** slot. Do not reuse its whole-printer delete for a
+  subset. Never send sequential deletes, silently drop an unselected role or
+  translate an old entity name into a device identity.
+- Keep the ingress registration absent until a real authority fence exists
+  (see [Filament place monitoring](#filament-place-monitoring)). Preserve the
+  exact session and grant, including across discovery waits, commit and
+  cancellation. Neither a browser role nor a healthy Core is sufficient.
+
+### Reproduce without a workshop
+
+Install the [isolated browser prerequisites](ci.md#temporary-local-only-e2e).
+Run `bun run test:elements` and `bun run test:release`, then:
+
+```sh
+bun run --cwd apps/settings/web build
+(cd e2e && PRISM3D_BROWSER_APP=settings bunx playwright test -c apps.config.ts devices.browser.ts --workers=1)
+(cd e2e && bunx playwright test -c contracts.config.ts --project='filament-settings-*' --project='printers-settings-*' --grep Devices --workers=1)
+```
+
+1. Start empty. Test and save Bench meter (Tasmota), find Power (62 W),
+   choose Sunlu dryer and review. Repeat from empty with the fake Core and
+   Home Assistant outlet. Neither meter offers a switch. For #604 use the
+   paired inputs and restart cases above to compare real interval history.
+2. Pair Shelf sensor (HomeKit), select humidity (39%) and Dry storage shelf.
+   Check that no power link changes. Exercise a pairing conflict, an
+   unavailable Core under Supervisor, and an expired Admin grant.
+3. Replace only dryer power, then repeat after another Admin changes the
+   revision. Check both labels, no replay and no automatic failover. Open
+   Remove link on each dryer source, Spool shelf and Atlas. Cancel or press
+   Escape; check the assignment and focused Remove link. Change the second
+   revision of a two-reading removal before confirming; neither should close.
+4. Review Atlas power and energy separately from the dedicated switch.
+   Exercise a conflicting assignment. No step sends a switch command.
+
+These are software scenarios, not installed evidence. After registration,
+repeat with disposable providers and owner stores across the supported
+release profiles for [#604](https://github.com/prism3d-app/prism3d/issues/604)
+and installed [#478](https://github.com/prism3d-app/prism3d/issues/478).
+
 ## Running the same cases against an adapter
 
 Run `cargo test --locked -p prism3d-contracts --test devices_v1`. The

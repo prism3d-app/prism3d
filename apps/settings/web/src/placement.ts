@@ -1,8 +1,8 @@
 import { html, LitElement, nothing } from "lit";
-import { learnMore } from "../../../../../../shared/web/src/help/controls";
-import type { SectionContext } from "../../../../../../shared/web/src/settings";
-import { settingsHelp } from "../../../manifest.json";
-import { contributes, settingsRuntime } from "../../settings-runtime";
+import { learnMore } from "../../../../shared/web/src/help/controls";
+import type { SectionContext } from "../../../../shared/web/src/settings";
+import { settingsHelp } from "../manifest.json";
+import { contributes, settingsRuntime } from "./settings-runtime";
 
 export function placement(context: SectionContext, owner: string, tag: string, preload = false) {
   if (!contributes(context, owner, tag)) return nothing;
