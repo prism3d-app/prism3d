@@ -53,9 +53,9 @@ function declared(manifest: ReleaseManifest, path: string) {
   return found && toRoute(found.app, found.route, path);
 }
 
-/** The sidebar destination an address of an installed page belongs to. */
-export function sectionOf(manifest: ReleaseManifest, path: string) {
-  return declared(manifest, path)?.label;
+/** The canonical child destination; a page without a sidebar entry can still show its own session. */
+export function destinationKey(manifest: ReleaseManifest, path: string) {
+  return declared(manifest, path)?.destination ?? path;
 }
 
 /**

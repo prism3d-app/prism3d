@@ -34,11 +34,22 @@ function rewrite<T>(html: string, script: keyof typeof scripts, change: (value: 
  * Add the stand-in app to the packaged release, as its build would: in the document's import map and manifest.
  * The server does not know its address, so reach it from an installed section.
  */
-export async function installStandIn(page: Page, prefix = "") {
+export const standInCad = "/workspace/cad";
+
+export async function installStandIn(page: Page, prefix = "", destination: "stand-in" | "cad" = "stand-in") {
   published ??= publish();
   const { outDir, manifest } = await published;
   const base = `${prefix}/stand-in/assets/`;
   const added = releaseDocument([{ manifest, base }], { lit: "", runtime: "" });
+  const apps = added.manifest.apps.map((app) =>
+    destination === "cad"
+      ? {
+          ...app,
+          routes: [{ path: standInCad, element: "stand-in-design" }],
+          sidebar: [{ path: standInCad, label: "CAD", group: "workspace" as const, desktopOnly: true }],
+        }
+      : app,
+  );
   await page.route(
     ({ pathname }) => pathname.startsWith(base),
     (route) => route.fulfill({ path: resolve(outDir, new URL(route.request().url()).pathname.slice(base.length)) }),
@@ -52,8 +63,8 @@ export async function installStandIn(page: Page, prefix = "") {
     const mapped = rewrite<ImportMap>(html, "imports", ({ imports }) => ({
       imports: { ...added.importMap.imports, ...imports },
     }));
-    const body = rewrite<ReleaseManifest>(mapped, "manifest", ({ apps }) => ({
-      apps: [...apps, ...added.manifest.apps],
+    const body = rewrite<ReleaseManifest>(mapped, "manifest", (release) => ({
+      apps: [...release.apps, ...apps],
     }));
     return route.fulfill({ response, body });
   });

@@ -3,7 +3,7 @@ import { standIn } from "./running-session";
 import { samePage } from "./same-page";
 import { workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
-import { installStandIn } from "./stand-in-app";
+import { installStandIn, standInCad } from "./stand-in-app";
 
 const states = {
   open: { label: "Design open", background: "--surface", text: "--muted" },
@@ -18,9 +18,9 @@ const phone = { width: 390, height: 844 };
 async function openDesign(page: Page, state: keyof typeof states = "working") {
   await page.setViewportSize(wide);
   await signIn(page);
-  await installStandIn(page);
+  await installStandIn(page, "", "cad");
   await page.goto("/help");
-  const app = standIn(page);
+  const app = standIn(page, "CAD");
   const before = await app.start();
   if (state === "stopped") await page.getByRole("button", { name: "Stop with an error" }).click();
   if (state === "open") await page.getByRole("button", { name: "Finish work" }).click();
@@ -52,12 +52,15 @@ for (const state of ["open", "working", "stopped"] as const) {
     const { app, link } = await openDesign(page, state);
     const { label, background, text } = states[state];
     await expect(link).toHaveCount(0);
-    await app.visit("Help");
+    await app.visit("Library");
     const surface = await color(page, background);
     const ink = await color(page, text);
     await expect(link).toHaveCSS("background-color", surface);
     await expect(link.getByText(label, { exact: true })).toHaveCSS("color", ink);
     const workspace = workspaceButton(app.sidebar);
+    await expect(workspace).toHaveAttribute("aria-expanded", "true");
+    await expect(link).toHaveAttribute("href", standInCad);
+    await workspace.click();
     await expect(workspace).toHaveAttribute("aria-expanded", "false");
     expect(await link.boundingBox()).toMatchObject({ ...(await inline(workspace)), height: 60 });
     expect(await link.locator("svg").boundingBox()).toMatchObject({ x: 25, width: 24, height: 24 });
@@ -87,10 +90,10 @@ test("the keyboard follows the link to the same session, and closing it removes 
   await app.visit("Library");
   await app.sidebar.getByRole("link", { name: "Production", exact: true }).focus();
   await page.keyboard.press("Tab");
-  if (await app.link.evaluate((node) => node === document.activeElement)) await page.keyboard.press("Tab");
   await expect(link).toBeFocused();
   await expect(link).toHaveCSS("outline-width", "2px");
   await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(standInCad);
   await app.expectSame(before);
   await expect(link).toHaveCount(0);
 
@@ -108,6 +111,26 @@ test("a change of state is announced in another section", async ({ page }) => {
   const session = await app.session();
   await session.evaluate((design) => design.send("stopped"));
   await expect(app.sidebar.getByText("Spool holder · Agent stopped · Error", { exact: true })).toHaveRole("status");
+});
+
+test("signing out removes the nested shortcut and ends its session before the next page answers", async ({ page }) => {
+  const { app, before, link } = await openDesign(page);
+  await app.visit("Library");
+  await expect(link).toBeVisible();
+  const answer = Promise.withResolvers<void>();
+  await page.route("**/logout", async (route) => {
+    await answer.promise;
+    await route.continue();
+  });
+  const closed = before.worker.waitForEvent("close");
+  await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
+  try {
+    await closed;
+    await expect(link).toHaveCount(0);
+  } finally {
+    answer.resolve();
+  }
+  await expect(app.sidebar.getByRole("button", { name: "Sign out" })).toHaveCount(0);
 });
 
 test("narrowing the window keeps the design running, and widening it brings the design back; its status stays under the header", async ({

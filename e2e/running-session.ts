@@ -5,10 +5,10 @@ import { expandWorkspace, workspaceLink } from "./shell-navigation";
 const permissions = "**/api/session/permissions";
 
 /** The stand-in app's page, and the worker behind the design it holds open. */
-export function standIn(page: Page) {
+export function standIn(page: Page, label: "Stand-in" | "CAD" = "Stand-in") {
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
-  const link = sidebar.getByRole("link", { name: "Stand-in", exact: true });
+  const link = sidebar.getByRole("link", { name: label, exact: true });
   const design = page.getByRole("status", { name: "Design" });
   const run = () => design.getAttribute("data-run");
   const beats = async () => Number(await design.getAttribute("data-beats"));
@@ -19,6 +19,7 @@ export function standIn(page: Page) {
     design,
     /** Open a design and put it to work. */
     async start() {
+      if (label === "CAD") await expandWorkspace(nav);
       await link.click();
       const starting = page.waitForEvent("worker");
       await page.getByRole("button", { name: "Open design" }).click();
@@ -41,7 +42,7 @@ export function standIn(page: Page) {
       const names = await sidebar
         .locator("a[data-destination]")
         .evaluateAll((links: HTMLElement[]) => links.map(({ dataset }) => dataset["destination"] ?? ""));
-      return names.filter((name) => name !== "Stand-in");
+      return names.filter((name) => name !== label);
     },
     async visit(section: string) {
       const opened =

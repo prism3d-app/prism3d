@@ -2,6 +2,7 @@ import type { Access } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { Destination } from "../../../../shared/web/src/manifest";
 import { appPath, isIngress, loginPath } from "../app-path";
+import { destinationKey } from "../release/routes";
 import { type ReleaseManifest, readReleaseManifest, releaseNavigation } from "../release-manifest";
 import { github, mark, sidebarIcon } from "./icons";
 import { NavigationGroups } from "./navigation-group";
@@ -53,7 +54,7 @@ export class Prism3dFrame extends LitElement {
   readonly #tips = new SidebarTooltips(this);
   readonly #groups = new NavigationGroups(this, this.#tips);
   readonly #menu = new PhoneMenu(this, this.#groups.menuClosed);
-  readonly openWork = new OpenWorkView(this, this.#tips);
+  readonly openWork = new OpenWorkView(this, this.#tips, () => destinationKey(this.#manifest, this.navigationPath));
   readonly #id = ++nextId;
   #manifest: ReleaseManifest = { apps: [] };
 
