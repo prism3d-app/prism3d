@@ -2,7 +2,7 @@ use super::{Microns, ToPrimitive, WallSettings, layer, measure, plan, point, tub
 
 // Offset two independently noisy contours of a fluted tube. The local
 // thickness varies with the surface normal even without measurement noise.
-fn fluted_tube(seed: u64, t: f64) -> slicer_engine::Region {
+fn fluted_tube(seed: u64, t: f64, n: usize) -> slicer_engine::Region {
     let mut state = seed;
     let mut random = || {
         state ^= state << 13;
@@ -19,11 +19,6 @@ fn fluted_tube(seed: u64, t: f64) -> slicer_engine::Region {
             )
         })
         .collect();
-    let n = if !(400.0..2000.).contains(&t) {
-        200
-    } else {
-        1200
-    };
     let noise: Vec<_> = (0..n).map(|_| 30. * (random() - 0.5)).collect();
     let ring = |inset: f64, offset: usize| {
         (0..n)
@@ -46,6 +41,17 @@ fn fluted_tube(seed: u64, t: f64) -> slicer_engine::Region {
 }
 
 #[test]
+fn dense_scan_noise_does_not_split_a_wall_at_each_medial_spur() {
+    let settings = WallSettings::try_new(Microns(400), Microns(420), 2).unwrap();
+    for seed in 5000..5005 {
+        let input = [layer(vec![fluted_tube(seed, 1200., 4000)])];
+        let result = plan(&input, settings).unwrap();
+        let paths = result.layers[0].walls.len();
+        assert!(paths <= 220, "seed {seed}: {paths} separate paths");
+    }
+}
+
+#[test]
 fn small_scan_errors_do_not_create_short_alternating_runs() {
     for (seed, t) in [
         (12345u64, 800.),
@@ -54,7 +60,12 @@ fn small_scan_errors_do_not_create_short_alternating_runs() {
         (19 * 7919, 2060.),
         (40 * 7919, 350.),
     ] {
-        let input = [layer(vec![fluted_tube(seed, t)])];
+        let n = if (400.0..2000.).contains(&t) {
+            1200
+        } else {
+            200
+        };
+        let input = [layer(vec![fluted_tube(seed, t, n)])];
         let settings = WallSettings::try_new(Microns(400), Microns(420), 2).unwrap();
         let result = plan(&input, settings).unwrap();
         let l = &result.layers[0];
@@ -80,6 +91,9 @@ fn small_scan_errors_do_not_create_short_alternating_runs() {
         }
         if t == 800. {
             assert_eq!(l.walls.len(), 2);
+        }
+        if t == 1500. {
+            assert_eq!(l.walls.len(), 3);
         }
         assert!(
             l.walls

@@ -26,7 +26,7 @@ impl Cap {
 // The axis ends a full band radius before a flat end face. Each lane
 // instead stops one bead radius from that face. Never extend past a cut
 // against a wide body: only an actual source segment can be an end cap.
-fn cap(
+pub(super) fn cap(
     p: Point,
     q: Point,
     t: Microns,

@@ -108,7 +108,14 @@ fn walk(
         links.entry(span.to).or_default().push(i);
     }
     let mut visited = vec![false; spans.len()];
-    prune(spans, &mut links, &mut visited, settings.minimum_feature);
+    prune(
+        spans,
+        &mut links,
+        &mut visited,
+        settings.minimum_feature,
+        feature,
+        budget,
+    )?;
     // Start at every terminal and junction. Remaining degree-two components
     // are cycles around holes, not duplicates of the outside.
     for (&start, edges) in links
@@ -208,7 +215,9 @@ fn prune(
     links: &mut BTreeMap<Point, Vec<usize>>,
     visited: &mut [bool],
     minimum: Microns,
-) {
+    feature: &Region,
+    budget: &mut Budget,
+) -> Result<(), WallError> {
     let tips = links
         .iter()
         .filter_map(|(&p, adjacent)| (adjacent.len() == 1).then_some(p))
@@ -221,10 +230,11 @@ fn prune(
         }
         let index = *edges.last().expect("a tip has an outgoing edge");
         let r = f64::from(spans[index].width.0) / 2.;
-        let terminal = spans[edges[0]];
-        if distance(tip, node) + f64::from(terminal.width.0) * 0.5 > r + f64::from(minimum.0)
-            || !within_disc(node, r, &edges, spans)
-        {
+        if !within_disc(node, r, &edges, spans) {
+            continue;
+        }
+        let reach = r + f64::from(minimum.0) - distance(tip, node);
+        if projects(tip, spans[edges[0]], reach, feature, budget)? {
             continue;
         }
         for edge in edges {
@@ -235,6 +245,25 @@ fn prune(
             .expect("terminal junction")
             .retain(|&e| e != index);
     }
+    Ok(())
+}
+
+// A wide fin can have its entire axis inside the junction disc, yet
+// project well beyond it. Count the terminal radius only for a real
+// end face. On a rough scan many small site changes end inside the
+// disc; their radii measure the main wall, not a new protrusion.
+fn projects(
+    tip: Point,
+    span: axis::Span,
+    reach: f64,
+    feature: &Region,
+    budget: &mut Budget,
+) -> Result<bool, WallError> {
+    if !span.opposing || f64::from(span.width.0) * 0.5 <= reach {
+        return Ok(false);
+    }
+    let other = if tip == span.from { span.to } else { span.from };
+    Ok(tracks::cap(tip, other, span.width, feature, budget)?.is_some())
 }
 
 fn within_disc(node: Point, r: f64, edges: &[usize], spans: &[axis::Span]) -> bool {

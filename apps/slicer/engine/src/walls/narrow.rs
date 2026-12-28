@@ -88,19 +88,16 @@ pub(super) fn candidates(
         out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
         return Ok(());
     }
-    let regular = uniform(&feature, &spine, thickness, settings, budget)?;
-    if settings.lines(thickness) > 1 && regular {
-        let centre = ribbon::centre(&feature, &spine);
-        if ribbon::passes(&feature, (thickness, centre), island, settings, budget, out)? {
-            return Ok(());
-        }
-    }
-    if regular
-        && settings.lines(thickness) == 1
-        && let Some(points) = ribbon::centre(&feature, &spine)
+    if uniform(&feature, &spine, thickness, settings, budget)?
+        && ribbon::passes(
+            &feature,
+            (thickness, ribbon::centre(&feature, &spine)),
+            island,
+            settings,
+            budget,
+            out,
+        )?
     {
-        let path = Path::Open(points);
-        out.push(Candidate::line(island, at, path, thickness, settings));
         return Ok(());
     }
     branches(&feature, &[], island, settings, budget, out)

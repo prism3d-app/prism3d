@@ -116,6 +116,17 @@ pub(super) fn tube(
         ));
         return Ok(true);
     }
+    concentric(&shell, thickness, island, settings, budget, out)
+}
+
+fn concentric(
+    shell: &Region,
+    thickness: Microns,
+    island: usize,
+    settings: WallSettings,
+    budget: &mut Budget,
+    out: &mut Vec<Candidate>,
+) -> Result<bool, WallError> {
     let pack = Pack::new(thickness, settings.lines(thickness), settings);
     if pack.thickness != thickness.0 {
         return Ok(false);
@@ -124,7 +135,7 @@ pub(super) fn tube(
     for i in 0..pack.count {
         let (width, offset) = pack.line(i);
         let mut contour = polygon::offset(
-            std::slice::from_ref(&shell),
+            std::slice::from_ref(shell),
             Microns(-(thickness.0 + offset + 1) / 2),
         );
         budget.work(&contour)?;
@@ -208,7 +219,21 @@ pub(super) fn passes(
     budget: &mut Budget,
     out: &mut Vec<Candidate>,
 ) -> Result<bool, WallError> {
-    let pack = Pack::new(thickness, settings.lines(thickness), settings);
+    let count = settings.lines(thickness);
+    if count == 1 {
+        let Some(points) = centre else {
+            return Ok(false);
+        };
+        out.push(Candidate::line(
+            island,
+            feature.boundary[0],
+            Path::Open(points),
+            thickness,
+            settings,
+        ));
+        return Ok(true);
+    }
+    let pack = Pack::new(thickness, count, settings);
     if pack.thickness != thickness.0 {
         return Ok(false);
     }
