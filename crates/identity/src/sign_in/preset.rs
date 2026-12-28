@@ -43,13 +43,14 @@ mod tests {
 
     #[test]
     fn presets_only_fill_protocol_fields() {
-        let [google, github] = presets() else {
-            panic!("expected Google and GitHub presets");
-        };
+        let presets = presets();
+        assert_eq!(presets.len(), 2);
+        let google = &presets[0];
         assert_eq!(google.name, "Google");
         assert_eq!(google.protocol, "oidc");
         assert_eq!(google.issuer_url, Some("https://accounts.google.com"));
         assert!(google.authorize_url.is_none());
+        let github = &presets[1];
         assert_eq!(github.name, "GitHub");
         assert_eq!(github.protocol, "oauth2");
         assert!(github.user_url.is_some());
