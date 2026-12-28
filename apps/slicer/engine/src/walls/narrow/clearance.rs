@@ -61,34 +61,50 @@ impl<'a> Clearance<'a> {
         feature: [Point; 2],
         work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
     ) -> Result<bool, WallError> {
-        let footprint = bead(stroke);
         work.charge(self.islands.len() + self.accepted.len())
             .await?;
+        Ok(!self.enters_gap(stroke, owner, work).await?
+            && !self.competes(stroke, feature, work).await?)
+    }
+
+    async fn enters_gap(
+        &self,
+        stroke: &Extrusion,
+        owner: usize,
+        work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
+    ) -> Result<bool, WallError> {
+        let footprint = bead(stroke);
         for (index, (rect, island)) in self.islands.iter().enumerate() {
-            if !rect.is_intersect_border_include(&footprint) {
-                continue;
-            }
-            if conflicts(stroke, island, index == owner, work).await? {
-                return Ok(false);
+            if rect.is_intersect_border_include(&footprint)
+                && conflicts(stroke, island, index == owner, work).await?
+            {
+                return Ok(true);
             }
         }
+        Ok(false)
+    }
+
+    async fn competes(
+        &self,
+        stroke: &Extrusion,
+        feature: [Point; 2],
+        work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
+    ) -> Result<bool, WallError> {
+        let footprint = bead(stroke);
         for (source, rect, other, widened) in &self.accepted {
-            if !rect.is_intersect_border_include(&footprint) {
-                continue;
-            }
             // Adjacent sections must meet at junctions, but separate
             // widened ribs on one island still compete for the same gap.
-            if feature == *source
+            let adjacent = feature == *source
                 || (!widened && source.iter().any(|p| feature.contains(p)))
-                || joined(&stroke.path, &other.path)
+                || joined(&stroke.path, &other.path);
+            if !adjacent
+                && rect.is_intersect_border_include(&footprint)
+                && beads_touch(stroke, other, work).await?
             {
-                continue;
-            }
-            if beads_touch(stroke, other, work).await? {
-                return Ok(false);
+                return Ok(true);
             }
         }
-        Ok(true)
+        Ok(false)
     }
 }
 
@@ -169,21 +185,23 @@ async fn too_close(
 fn faces_gap(a: Point, b: Point, ring: &[Point], i: usize, diameter: i32) -> bool {
     let n = ring.len();
     let (prev, c, d) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+    faces(a, c, d, diameter)
+        || faces(b, c, d, diameter)
+        || (within(c, a, b, diameter) && corner_faces([prev, c, d], a, b))
+}
+
+fn faces(p: Point, c: Point, d: Point, diameter: i32) -> bool {
+    let (dx, dy) = vector(c, d);
+    let (x, y) = vector(c, p);
+    let along = x * dx + y * dy;
+    dx * y < dy * x && (0..=dx * dx + dy * dy).contains(&along) && within(p, c, d, diameter)
+}
+
+// Project the vertex onto the stroke. Keep the denominator so
+// that a tangent bead is classified identically on both targets.
+fn corner_faces([prev, c, d]: [Point; 3], a: Point, b: Point) -> bool {
     let (dx, dy) = vector(c, d);
     let (px, py) = vector(prev, c);
-    let face = |p| {
-        let (x, y) = vector(c, p);
-        let along = x * dx + y * dy;
-        dx * y < dy * x && (0..=dx * dx + dy * dy).contains(&along) && within(p, c, d, diameter)
-    };
-    if face(a) || face(b) {
-        return true;
-    }
-    // Project the vertex onto the stroke. Keep the denominator so
-    // that a tangent bead is classified identically on both targets.
-    if !within(c, a, b, diameter) {
-        return false;
-    }
     let (x, y) = vector(c, a);
     let (u, v) = vector(a, b);
     let len = (u * u + v * v).max(1);
