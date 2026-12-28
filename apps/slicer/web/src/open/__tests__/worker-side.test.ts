@@ -88,7 +88,9 @@ test("the worker entry point reports a capacity problem without diagnosing the c
       return Promise.reject(new RangeError("read exceeded a browser limit"));
     }
   }
-  const hook = spyOn(self, "addEventListener");
+  // The test process shares self with other workers. Never register or dispatch this worker's messages there.
+  const inbox = new EventTarget();
+  const hook = spyOn(self, "addEventListener").mockImplementation(inbox.addEventListener.bind(inbox));
   let sent = Promise.withResolvers<FromWorker>();
   const send = spyOn(self, "postMessage").mockImplementation((message: FromWorker) => sent.resolve(message));
   try {
@@ -97,7 +99,7 @@ test("the worker entry point reports a capacity problem without diagnosing the c
     for (const name of ["mesh.stl", "part.cad", "plate.3mf"]) {
       sent = Promise.withResolvers<FromWorker>();
       const data: ToWorker = { type: "open", name, file: new Broken(["x".repeat(1024)]) };
-      self.dispatchEvent(new MessageEvent("message", { data }));
+      inbox.dispatchEvent(new MessageEvent("message", { data }));
       replies.push(await sent.promise);
     }
     expect(replies).toEqual([
@@ -106,7 +108,6 @@ test("the worker entry point reports a capacity problem without diagnosing the c
       { type: "opened", result: { status: "capacity" } },
     ]);
   } finally {
-    for (const [name, fn] of hook.mock.calls) self.removeEventListener(name, fn);
     hook.mockRestore();
     send.mockRestore();
   }
