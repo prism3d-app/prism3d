@@ -141,26 +141,31 @@ test("capture a project with its files, snapshots and working directory", async 
   await expect(files.getByRole("button", { name: /arm\.step/ })).toBeVisible();
   await expect(directory).toBeVisible();
   await expect(snapshot).toBeVisible();
+  // Playwright scrolls Snapshots into view before clicking it. Capture the
+  // open panel from the document origin, not wherever that click landed.
+  await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
   const element = `${root}/elements/project-detail`;
   const header = [`${element}/project-detail.ts`, `${element}/project-detail.css`, shared];
-  const browser = [
-    `${element}/browser.ts`,
-    `${element}/file-browser.css`,
-    `${element}/project-detail.css`,
-    "shared/web/chip.css",
-    shared,
-  ];
-  const panels = [`${element}/file-panels.css`, `${element}/project-detail.css`, shared];
+  const organization = [`${element}/organization.ts`, `${element}/organization.css`, ...header];
+  // The organization panel precedes Files and About in the same flow.
+  const browser = [`${element}/browser.ts`, `${element}/file-browser.css`, "shared/web/chip.css", ...organization];
   await capture(page, info, "project", {
     title: { locator: page.getByRole("heading", { name: bracket.title }), sources: header },
-    about: { locator: page.locator("#about"), sources: header },
-    files: { locator: page.locator("#files"), sources: [`${element}/files.ts`, ...header] },
+    organization: { locator: page.getByRole("region", { name: "Project details" }), sources: organization },
+    about: { locator: page.locator("#about"), sources: organization },
+    files: { locator: page.locator("#files"), sources: [`${element}/files.ts`, ...organization] },
     "file-browser": { locator: files, sources: browser },
     "pinned-filter": { locator: files.getByRole("button", { name: "Pinned", exact: true }), sources: browser },
     "file-search": { locator: files.getByRole("searchbox", { name: "Find files" }), sources: browser },
     "file-entry": { locator: files.getByRole("button", { name: /arm\.step/ }), sources: browser },
-    snapshot: { locator: snapshot, sources: [`${element}/snapshots.ts`, ...panels] },
-    "working-directory": { locator: directory, sources: [`${element}/publication.ts`, ...panels] },
+    snapshot: {
+      locator: snapshot,
+      sources: [`${element}/snapshots.ts`, `${element}/file-panels.css`, ...organization],
+    },
+    "working-directory": {
+      locator: directory,
+      sources: [`${element}/publication.ts`, `${element}/file-panels.css`, ...header],
+    },
   });
 });
 

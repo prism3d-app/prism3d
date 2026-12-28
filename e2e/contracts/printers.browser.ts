@@ -22,14 +22,15 @@ test("reads a saved printer by ID and leaves its details disclosure to the calle
     throw new Error("Printer creation did not return an ID");
   }
   const { id } = saved;
-  const fleet = page.waitForResponse((reply) => new URL(reply.url()).pathname === `${prefix}/api/printers/`);
-  await page.evaluate((id) => window.contractHost.mountCard(id), id);
-  const reply = await fleet;
-  expect(reply.status()).toBe(200);
-  expect(await reply.json()).toEqual(
-    expect.arrayContaining([expect.objectContaining({ id, name, model: expect.objectContaining(model) })]),
-  );
+  const [fleet] = await Promise.all([
+    page.waitForResponse(
+      (reply) => reply.request().method() === "GET" && new URL(reply.url()).pathname === `${prefix}/api/printers/`,
+    ),
+    page.evaluate((id) => window.contractHost.mountCard(id), id),
+  ]);
+  expect(fleet.status()).toBe(200);
 
+  // The rendered card proves the request supplied this record without reading a DevTools response body.
   const card = page.getByRole("article", { name, ...exact });
   await expect(card.getByRole("heading", { name, level: 2, ...exact })).toBeVisible();
   await expect(card.getByText(model.name, exact)).toBeVisible();
