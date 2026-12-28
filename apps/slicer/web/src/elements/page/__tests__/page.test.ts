@@ -443,4 +443,8 @@ test("the placed view receives only the selected drawing and panels do not repla
   fireEvent.click(button("Plate 02"));
   await waitFor(() => expect(view.bodies).toHaveLength(0));
   expect(view.fitBounds).toBeUndefined();
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: true }));
+  fireEvent.click(button("Open…"));
+  await page.updateComplete;
+  expect(page.hasAttribute("data-moving")).toBe(false);
 });

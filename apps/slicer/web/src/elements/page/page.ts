@@ -79,7 +79,10 @@ export class SlicerPage extends LitElement {
     const workspace = this.querySelector<HTMLElement>(".slicer-page-workspace");
     if (workspace && this.#plates) {
       this.#viewport.sync(this.#runtime, workspace, this.#plates.preview, () => this.requestUpdate());
-    } else this.#viewport.disconnect();
+    } else {
+      this.#viewport.disconnect();
+      this.removeAttribute("data-moving");
+    }
     if (!this.#focusNext) return;
     this.#focusNext = false;
     this.querySelector<HTMLElement>("button,a")?.focus();
