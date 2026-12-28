@@ -1,0 +1,71 @@
+printers-history .printers-history-print {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  font: var(--type-body);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+printers-history .printers-history-job {
+  margin: 0;
+  font: var(--type-body-strong);
+}
+
+printers-history .printers-history-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+printers-history .printers-history-context,
+printers-history .printers-history-summary {
+  display: grid;
+  gap: var(--space-6);
+}
+
+printers-history .printers-history-coverage {
+  display: grid;
+  gap: var(--space-4);
+  margin-top: var(--space-6);
+  font: var(--type-secondary);
+  color: var(--muted);
+}
+
+printers-history .printers-history-gaps {
+  display: grid;
+  gap: var(--space-4);
+  margin: var(--space-4) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+printers-history .printers-history-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-6) var(--space-16);
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+printers-history .printers-history-metric {
+  display: flex;
+  gap: var(--space-4);
+}
+
+printers-history .printers-history-amount {
+  margin: 0;
+  font: var(--type-body-strong);
+}
+
+printers-history[print-readings] .printers-history-head {
+  flex-wrap: wrap;
+}
+
+printers-history[print-readings] .printers-history-range {
+  flex-wrap: wrap;
+  min-width: 0;
+  padding: 0;
+  background: transparent;
+  gap: var(--space-6);
+}

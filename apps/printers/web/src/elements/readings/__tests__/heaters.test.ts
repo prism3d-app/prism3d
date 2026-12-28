@@ -44,6 +44,35 @@ test("folds the heater details and setter under history requested for the actual
   expect(facts).toEqual(["0.4 mm", "Hardened steel High flow", "ABS · Black ABS Black · slot 1"]);
 });
 
+test("only an enabled card offers print readings and forwards attempt changes independently of temperature", async () => {
+  const view = mount(printer({ print_readings: true, job_state: "printing", job_started_at: 100 }));
+  await openPanel(view, /^Nozzle/, "Nozzle");
+  await waitFor(() => expect(view.publications).toHaveLength(1));
+  const history = view.publications[0]?.node;
+  expect(history?.hasAttribute("print-readings")).toBe(true);
+  expect(history?.getAttribute("print-start")).toBe("100");
+  expect(history?.hasAttribute("paused")).toBe(false);
+  view.element.printer = printer({ print_readings: true, job_state: "paused", job_started_at: 200 });
+  await waitFor(() => expect(history?.getAttribute("print-start")).toBe("200"));
+  expect(history?.hasAttribute("paused")).toBe(true);
+  view.element.printer = printer();
+  await waitFor(() => expect(history?.hasAttribute("print-readings")).toBe(false));
+});
+
+test("loss of history access hides the enclosing tile details and controls until verified again", async () => {
+  const view = mount(printer({ print_readings: true }));
+  const { panel } = await openPanel(view, /^Nozzle/, "Nozzle");
+  await waitFor(() => expect(view.publications).toHaveLength(1));
+  const history = view.publications[0]?.node;
+  const restricted = (detail: boolean) =>
+    history?.dispatchEvent(new CustomEvent("printers-history-restricted", { detail, bubbles: true }));
+  restricted(true);
+  await view.screen.findByRole("dialog", { name: "Readings unavailable" });
+  expect(panel.queryByRole("button", { name: "Details and Set temperature" })).toBeNull();
+  restricted(false);
+  expect(await panel.findByRole("button", { name: "Details and Set temperature" })).not.toBeNull();
+});
+
 test("uses the bed, chamber and unnamed nozzle series when no numbered toolhead is given", async () => {
   const view = mount(printer({ toolheads: [], nozzle_temp: 28, chamber_temp: 40 }));
   for (const [label, series] of [
