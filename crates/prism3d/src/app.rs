@@ -49,11 +49,11 @@ pub fn router(
     workshop: WorkshopProfile,
     production: Router,
 ) -> Router {
-    let apps = crate::prusa::routes(&state)
-        .with_state(state.clone())
-        .merge(state.printer.routes())
-        .merge(settings)
-        .merge(production);
+    // Production and Printers check admission at their own boundaries.
+    let apps = prism3d_host::admission::private_routes(host.clone(), settings)
+        .merge(production)
+        .merge(crate::prusa::routes(&state, host.clone()).with_state(state.clone()))
+        .merge(state.printer.routes());
     prism3d_host::bundle_routes(
         host,
         web_root,

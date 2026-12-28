@@ -29,7 +29,7 @@ use uuid::Uuid;
 use super::{PowerDevices, bounded, store};
 use crate::{
     app::AppState,
-    error::{ApiError, ApiResult, internal, unread_body},
+    error::{ApiError, ApiResult, unread_body},
 };
 
 const CHANGED: ApiError = ApiError::CodedConflict {
@@ -94,13 +94,8 @@ pub(super) fn failure(error: DeviceError) -> ApiError {
     }
 }
 
-pub(super) async fn session(app: &AppState, headers: &HeaderMap) -> ApiResult<Caller> {
-    app.identity
-        .session(headers)
-        .await
-        .map_err(internal("verify power session"))?
-        .map(|(caller, _)| caller)
-        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))
+async fn session(app: &AppState, headers: &HeaderMap) -> ApiResult<Caller> {
+    Ok(app.current_session(headers).await?.caller)
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize)]
@@ -203,12 +198,7 @@ async fn readings(
     Extension(devices): Extension<Arc<PowerDevices>>,
     headers: HeaderMap,
 ) -> ApiResult<Json<Snapshot>> {
-    let caller = app
-        .identity
-        .viewer(&headers)
-        .await
-        .map_err(internal("verify power viewer"))?
-        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let caller = session(&app, &headers).await?;
     let links = bounded(store::links(&devices.pool))
         .await
         .map_err(failure)?;

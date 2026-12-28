@@ -16,6 +16,15 @@ const paused = ended - 600;
 const held = { label: "Left", temperature: 219.6, target: 220, active: true };
 
 describe("job progress and preparation", () => {
+  test("losing the session removes a supplied job and its progress", async () => {
+    const { job, runtime, screen } = await mount(printer({ job_state: "printing", job_progress: 0.42 }));
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    runtime.setSession(null);
+    await job.updateComplete;
+    expect(screen.queryAllByRole("region", { name: "Job" })).toHaveLength(0);
+    expect(screen.queryAllByRole("progressbar")).toHaveLength(0);
+  });
+
   test("a running job reports a determinate percentage, including its accessible range", async () => {
     const { summary } = await mount(printer({ job_state: "printing", job_progress: 0.42 }));
     const progress = summary.getByRole("progressbar", { name: "Job progress" });

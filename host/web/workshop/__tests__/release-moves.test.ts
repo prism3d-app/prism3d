@@ -10,8 +10,8 @@ import { groupLink, workspaceLink } from "./workspace-links";
 
 const path = "/api/session/permissions";
 const permissions = `GET ${path}`;
-const admin = { role: "admin", profile: "ada", version: 0, printer_ids: null };
-const member = { ...admin, role: "member" };
+const admin = { role: "admin", profile: "ada", version: 0 };
+const user = { ...admin, role: "user", printer_ids: null };
 const html = document.documentElement;
 const prefix = "/api/hassio_ingress/fixture";
 let close: (() => void) | undefined;
@@ -64,7 +64,7 @@ function goBack(address: string) {
 }
 
 test("a sidebar link opens its section in the same page, with its focus, title and place in the sidebar", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await open("/help");
   const help = await placed("help-page");
   const frame = document.querySelector("prism3d-frame");
@@ -83,7 +83,7 @@ test("a sidebar link opens its section in the same page, with its focus, title a
 });
 
 test("Back opens the section it leaves for, and leaves a section's own history to its page", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await open("/help");
   await placed("help-page");
   expect(click("/filament/spools/K7Q2M")).toBe(true);
@@ -97,7 +97,7 @@ test("Back opens the section it leaves for, and leaves a section's own history t
 });
 
 test("a page that does not follow the address is opened again for another one", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await open("/help");
   const index = await placed("help-page");
   expect(click("/help/filament/places")).toBe(true);
@@ -109,7 +109,7 @@ test("a page that does not follow the address is opened again for another one", 
 });
 
 test("the browser keeps every click that is not a plain move to an installed page", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await open("/help");
   const page = await placed("help-page");
   expect(click("/printers/queue", {}, { ctrlKey: true })).toBe(false);
@@ -130,26 +130,16 @@ test("the browser keeps every click that is not a plain move to an installed pag
   expect(location.pathname).toBe("/help");
 });
 
-test("an Admin's page opens here for an Admin, and a guest's private address goes to the server", async () => {
-  const api = fakeApi({ [permissions]: { body: admin } });
+test("an Admin's page opens here for an Admin", async () => {
+  fakeApi({ [permissions]: { body: admin } });
   await open("/help");
   await placed("help-page");
   expect(click("/printers/timelapses")).toBe(true);
   await placed("printers-timelapses");
-  close?.();
-
-  api.route(permissions, { body: { role: "guest" } });
-  await open("/help");
-  const page = await placed("help-page");
-  expect(click("/settings")).toBe(false);
-  using reload = spyOn(location, "reload").mockImplementation(() => {});
-  goBack("/workspace/library");
-  expect(reload).toHaveBeenCalledTimes(1);
-  expect(page.isConnected).toBe(true);
 });
 
 test("moving quickly ends on the last section chosen", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await open("/help");
   await placed("help-page");
   const slow = Promise.withResolvers<HTMLElement>();
@@ -169,7 +159,7 @@ test("moving quickly ends on the last section chosen", async () => {
 });
 
 test("a section that cannot load says so, and the other sections still open", async () => {
-  fakeApi({ [permissions]: { body: member } });
+  fakeApi({ [permissions]: { body: user } });
   await open("/help");
   await placed("help-page");
   {
@@ -183,7 +173,7 @@ test("a section that cannot load says so, and the other sections still open", as
 });
 
 test("Back during an outage opens its section once access is verified again", async () => {
-  const api = fakeApi({ [permissions]: { body: member } });
+  const api = fakeApi({ [permissions]: { body: user } });
   await open("/filament/spools/K7Q2M");
   const filament = await placed("filament-inventory");
   api.route(permissions, { status: 503 });
@@ -193,7 +183,7 @@ test("Back during an outage opens its section once access is verified again", as
   expect(click("/help")).toBe(false);
   expect(filament.isConnected).toBe(false);
   expect(document.querySelector("production-page")).toBeNull();
-  api.route(permissions, { body: member });
+  api.route(permissions, { body: user });
   fireEvent.click(retry);
   await placed("production-page");
 });
@@ -201,7 +191,7 @@ test("Back during an outage opens its section once access is verified again", as
 test("under Home Assistant, only addresses beneath the add-on's own prefix open here", async () => {
   html.dataset["filamentHost"] = "home-assistant";
   html.dataset["ingressPath"] = prefix;
-  fakeApi({ [`GET ${prefix}${path}`]: { body: member } });
+  fakeApi({ [`GET ${prefix}${path}`]: { body: user } });
   await inComposition(releaseFixture(["filament", "help", "settings"]), async () => {
     await open("/help", "filament");
     await placed("help-page");

@@ -96,8 +96,7 @@ export class BorrowedBinding {
       source === this.blocked ||
       !this.host.isConnected ||
       this.host.ownerDocument.hidden ||
-      !runtime.session ||
-      runtime.session.access.role === "guest"
+      !runtime.session
     )
       return undefined;
     return this.mode() === "snapshot" && source.cloud_snapshots !== true ? undefined : source;

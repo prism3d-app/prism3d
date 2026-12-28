@@ -17,10 +17,9 @@ export function clean() {
 }
 
 export const admin: Session = { epoch: 1, access: { role: "admin", profile: "ada", version: 0 } };
-export const guest: Session = { epoch: 1, access: { role: "guest" } };
-export const member: Session = {
+export const user: Session = {
   epoch: 1,
-  access: { role: "member", profile: "grace", version: 0, printer_ids: null },
+  access: { role: "user", profile: "grace", version: 0, printer_ids: null },
 };
 
 export const ams = { ...noDetails, units: [{ name: "AMS 1", id: 0, humidity: 34, temperature: 21.9 }] };

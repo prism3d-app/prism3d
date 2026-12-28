@@ -19,12 +19,12 @@ execution, cancellation, authority and the private job API.
 
 ## Host identity v1
 
-[`identity_v1`](../../crates/contracts/src/host/identity_v1.rs) separates admission from an action check. The inputs come from the existing [session admission](../../crates/identity/src/sign_in/session.rs), [workshop action checks](../../crates/identity/src/sign_in/permissions.rs), [Filament access](../../apps/filament/service/src/access.rs), [Projects profile extraction](../../apps/projects/service/src/lib.rs) and [Production queue authorization](production-queue.md). Host remains the only writer of profiles, grants and sign-in policy.
+[`identity_v1`](../../crates/contracts/src/host/identity_v1.rs) separates admission from an action check. The inputs come from the existing [session admission](../../crates/identity/src/sign_in/session.rs), [workshop action checks](../../crates/identity/src/sign_in/permissions.rs), [Filament access](../../apps/filament/service/src/access.rs), [Projects profile extraction](../../apps/projects/service/src/lib.rs) and [Production queue authorization](production-queue.md). Host remains the only writer of profiles and workshop grants.
 
 - **Provenance.** At composition, make a distinct `CallerIssuer` / `CallerAudience` pair for each registered consumer. Only trusted Host ingress gets the issuer. After applying the existing local session or verified Supervisor ingress rules, it issues an opaque `Caller` containing evidence the Host adapter can recheck. Only the Host adapter for the bound audience gets the opener. Host mediates any transfer to a second audience; a module must not hand off an admitted `ProfileId`, a `Caller` for the wrong audience, or a cached decision as proof. The context lasts only for the originating request, never across jobs, processes, snapshots or replay. Client-supplied headers cannot mint it.
-- **Admission.** `admit(caller, target)` returns `Guest` or the stable local `ProfileId`. `Inventory` preserves the open-workshop monitoring guest; `Profile` never admits a guest (including Projects and personal settings on an open host); `FilamentClients` needs both required sign-in and current Admin access. Admission does not grant a write. Filament integration/client tokens, compatibility routes and the public HTTP API are independent of this internal caller context and are unchanged.
-- **Workshop actions.** `authorize(caller, action)` checks the current policy, credential, expiry, grant version and relevant resource scope. It does not return a role to reinterpret downstream. A guest may view the workshop, not edit inventory or manage jobs. A Member's allowed machines bound assignment/control; operation distinguishes idle, the Member's own submitted job, and an observed job. Host checks workshop authority, not Projects membership, resource ownership facts, bed review or machine readiness. The receiving module gets those facts from their owners; it must not trust a submitted `owner`, `submitter`, or claimed idle state.
-- **Refusal.** No valid admission (including revoked or expired proof, foreign audience or required profile missing) is `NotAdmitted`; insufficient current authority is `Forbidden`; an unverifiable Host or ingress decision is `Unavailable`. Do not downgrade stale proof, denial or outage to Guest. A newly evaluated anonymous request can still be admitted as Guest where existing ingress policy allows it. A current check does not serialize a grant across a separate write or a wire send; the current write/start locks stay in place. Their cross-owner replacements are not defined by this identity read.
+- **Admission.** A successful human check identifies a stable local `ProfileId`. Monitoring inventory, browsing Projects and reading personal settings all require a verified profile. Managing Filament clients requires a current Admin. Admission does not grant a write. [Machine credentials](../adr/0021-public-filament-api.md#independent-machine-credentials) and Spoolman addresses are independent of this caller context.
+- **Workshop actions.** `authorize(caller, action)` checks the current credential, expiry, grant version and relevant resource scope. It does not return a role to reinterpret downstream. A User's allowed machines bound assignment and control. An observed job is not proof of ownership. Host checks workshop authority, not resource ownership, bed review or machine readiness. The receiving module gets those facts from their owners; it must not trust a submitted `owner`, `submitter`, or claimed idle state.
+- **Refusal.** No valid admission (including revoked or expired proof, foreign audience or missing profile) is `NotAdmitted`; insufficient current authority is `Forbidden`; an unverifiable Host or ingress decision is `Unavailable`. None grants read access. A current check does not serialize a grant across a separate write or a wire send; the current write/start locks stay in place. Their cross-owner replacements are not defined by this identity read.
 
 ## Host automation access v1
 
@@ -95,6 +95,51 @@ authority to a different address. No HTTP route sends notifications.
   `notify.<service>` or the default `persistent_notification.create` can be
   selected with `service`. A changed source revision requires a new selection.
   No new URL, token or Supervisor credential is stored.
+
+## Host notification attachments v1
+
+[`host::notification_attachments_v1`](../../crates/contracts/src/host/notification_attachments_v1.rs)
+adds a separate in-process operation for Machines without changing
+[`notifications_v1`](#host-notification-delivery-v1). Host checks the same
+release registration and rejects non-Machines grants. Do not wire this port to
+Storage, Automations or HTTP. Machines owns authorization to use the original
+still and the recipient's opt-in for the selected destination revision. This
+contract does not select events, store preferences, acquire stills or start
+a sender. The producer in #1388 must call it from background work, with no
+machine session or owner writer held.
+
+**Before opt-in:** Anyone with the provider-generated file link can fetch the
+photo while ntfy retains it, even if they cannot read the topic. Don't opt in
+for photos that need access controls. #1388 must show this warning before
+allowing opt-in. ntfy controls expiry (its published default is three hours;
+tier limits can differ); Prism3D cannot promise a retention period, revoke a
+forwarded link or recall a downloaded copy. No Prism3D or camera URL is created,
+and no caller can send a remote-fetch URL, service name or credentials.
+
+- Uploads are supported only at the exact hosted `https://ntfy.sh` origin
+  (including the default configuration). Self-hosted ntfy remains text-only:
+  enabled upload storage, per-file limits and finite expiry are not verifiable
+  from the saved origin. Supporting it requires a product decision on how to
+  establish these properties, not an exploratory publish.
+- [Native ntfy upload](https://docs.ntfy.sh/publish/#attach-local-file) uses a
+  single `PUT` to the saved topic, with the JPEG as its body, a fixed anonymous
+  `X-Filename`, and RFC 2047 UTF-8 `X-Message`. Host accepts 8-bit grayscale or
+  RGB JPEGs up to 1920 pixels on either edge, and caps input and upload at
+  2 MiB, matching the published [ntfy.sh free tier](https://ntfy.sh/v1/tiers)
+  per-file limit, not a universal ntfy limit. Host decodes and re-encodes pixels
+  to omit the source metadata. The message still follows the v1 text bound. If
+  ntfy's header rules would change the text, Host uses JSON text instead.
+- Photos off, absent, invalid, oversized or unsupported use the existing text
+  request, selected before provider I/O. All Home Assistant service types stay
+  text-only. [Companion attachments](https://companion.home-assistant.io/docs/notifications/notification-attachments/)
+  require retrievable media; authenticated media hosting is out of scope.
+  Provider quotas, outages and policy may still reject an otherwise eligible
+  upload. Once a request is attempted Host does not send again, even as text.
+
+Both operations use the **same** caller/action/destination claim and
+`notifications_v1::receipt` at the original revision. Host stores no photo
+bytes or provider file link in the ledger. Changing representations or the
+selected revision does not clear a claim or create another capacity slot.
 
 ## Host device capabilities v1
 
@@ -416,7 +461,7 @@ before starting any application process.
 
 ## Host consumer configuration v1
 
-[Host consumer configuration v1](host-configuration-v1.md) adds scoped task execution for AI, reverse source-binding checks, Filament public-admission policy, and Production's non-interactive submitter grant evidence. These are not generic secret/config reads. Printer-only preferences remain Machines state. A current decision is not a transaction fence or long-lived stream grant.
+[Host consumer configuration v1](host-configuration-v1.md) adds scoped task execution for AI, reverse source-binding checks and Production's non-interactive submitter grant evidence. These are not generic secret/config reads. Printer-only preferences remain Machines state. A current decision is not a transaction fence or long-lived stream grant.
 
 ## Machines readiness and placement v1
 

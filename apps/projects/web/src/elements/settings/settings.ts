@@ -1,5 +1,6 @@
 import { type BrowserRuntime, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { loginPath } from "../../../../../../shared/web/src/app-path";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 import { DiscoverPanel } from "../../settings/discover/panel";
 import { RevisionPolicies } from "../../settings/revisions/panel";
@@ -78,7 +79,7 @@ class ProjectsSettings extends LitElement {
   protected override render() {
     const { settings } = this;
     if (!settings || !applies(settings)) return nothing;
-    if (!this.session || this.session.access.role === "guest") {
+    if (!this.session) {
       return settings.visible ? html`<p role="status">Sign in to use Library settings.</p>` : nothing;
     }
     const admin = this.session.access.role === "admin";
@@ -130,9 +131,7 @@ class ProjectsSettings extends LitElement {
   private signIn() {
     const { settings } = this;
     if (!settings || settings.ingressPath) return;
-    const hash = settings.returnUrl.hash;
-    const next = `/settings?category=projects${hash === "#searxng-engines" || hash === "#discover-default-provider" ? hash : ""}`;
-    this.ownerDocument.location?.assign(`/login?next=${encodeURIComponent(next)}`);
+    this.ownerDocument.location?.assign(loginPath("/settings?category=projects"));
   }
 }
 

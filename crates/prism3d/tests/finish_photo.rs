@@ -180,7 +180,7 @@ async fn disabling_the_camera_discards_an_already_taken_finish_candidate() {
 
 #[tokio::test]
 async fn the_separate_jpeg_endpoint_supplies_finish_photos_without_opening_video() {
-    let (_db, app, print, streams) = printing_with_still().await;
+    let (db, app, print, streams) = printing_with_still().await;
     *print.lock().unwrap() = ("complete", 1.0);
     let done = until(&app, |p| p["finish_photo"].is_string()).await;
     let url = format!(
@@ -189,14 +189,12 @@ async fn the_separate_jpeg_endpoint_supplies_finish_photos_without_opening_video
         done["id"].as_str().unwrap(),
         done["finish_photo"].as_str().unwrap()
     );
-    let bytes = common::client()
-        .get(url)
-        .send()
-        .await
-        .unwrap()
-        .bytes()
-        .await
-        .unwrap();
+    let read = |cookie: &str| common::client().get(&url).header("cookie", cookie).send();
+    let denied = read("unrelated=1").await.unwrap();
+    assert_eq!(denied.status(), 401);
+    assert!(denied.bytes().await.unwrap().is_empty());
+    let user = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    let bytes = read(&user).await.unwrap().bytes().await.unwrap();
     assert_eq!(image::load_from_memory(&bytes).unwrap().width(), 20);
     assert_eq!(streams.load(Ordering::SeqCst), 0);
 }

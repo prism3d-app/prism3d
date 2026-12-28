@@ -5,18 +5,12 @@ pub(super) use crate::cookie_headers::{
     LOGIN_COOKIE, SESSION_COOKIE, clear_session, named_cookie, set_login, set_session,
 };
 use axum::Router;
-use axum::extract::Query;
 use axum::extract::State;
-use axum::http::HeaderMap;
 use axum::http::StatusCode;
-use axum::http::header;
-use axum::response::IntoResponse;
-use axum::response::Response;
+use axum::http::{HeaderMap, Method};
 use axum::routing::get;
 use prism3d_host_db::query_pool;
 use sea_query::{Expr, ExprTrait, Query as SqlQuery};
-use serde::Deserialize;
-use serde_json::json;
 
 use uuid::Uuid;
 
@@ -31,90 +25,27 @@ use crate::app::AppState;
 pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(permissions::routes())
-        .route("/api/session/check", get(check))
         .route("/api/session/profile", get(profile))
-        .route("/api/session/public-api", get(public_api))
 }
 
-/// The proxy asks this before it forwards anything under `/api/filament/v1/`, whose callers bring
-/// the filament service's own tokens rather than a session (ADR 0015, ADR 0021). The public API is
-/// offered only while sign-in is required. Otherwise the proxy hands the caller this answer, in the
-/// problem format the public API uses.
-async fn public_api(State(state): State<AppState>) -> Result<StatusCode, Response> {
-    allow_public_api(&state).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// The public API never uses a browser session. Only a required-sign-in
-/// deployment may pass requests on to the integration token handlers.
-pub async fn allow_public_api(state: &AppState) -> Result<(), Response> {
-    if sign_in_required(state)
-        .await
-        .map_err(IntoResponse::into_response)?
-    {
-        return Ok(());
-    }
-    let problem = json!({
-        "type": "urn:prism3d:problem:unavailable",
-        "title": "This workshop does not offer the public API.",
-        "status": 404,
-        "detail": "The workshop runs without sign-in.",
-        "instance": null,
-        "errors": null,
-    });
-    Err((
-        StatusCode::NOT_FOUND,
-        [(header::CONTENT_TYPE, "application/problem+json")],
-        problem.to_string(),
-    )
-        .into_response())
-}
-
-#[derive(Deserialize)]
-struct Check {
-    #[serde(default)]
-    require_profile: bool,
-}
-
-/// The private proxy replaces both identity headers, even in open mode.
-/// API client management additionally requires a closed workshop and an Admin.
-async fn check(
-    State(state): State<AppState>,
-    Query(check): Query<Check>,
-    headers: HeaderMap,
-) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    let target = if check.require_profile {
-        Target::Clients
-    } else {
-        Target::Inventory
-    };
-    forward(&state, &headers, target).await
-}
-
-/// Projects always belongs to a profile. Signing in is possible even when
-/// the rest of the workshop is open, but anonymous access never suffices.
+/// The private proxy replaces both identity headers from this GET decision.
 async fn profile(
     State(state): State<AppState>,
+    method: Method,
     headers: HeaderMap,
 ) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    forward(&state, &headers, Target::Profile).await
+    if method != Method::GET {
+        return Err(StatusCode::METHOD_NOT_ALLOWED);
+    }
+    let identity = authorize(&state, &headers, Target::Profile).await?;
+    Ok((StatusCode::NO_CONTENT, identity.headers()))
 }
 
 #[derive(Clone, Copy)]
 pub enum Target {
     Inventory,
-    Clients,
-    /// A personal page such as Projects or Settings, even on an open host.
+    FilamentClients,
     Profile,
-}
-
-async fn forward(
-    state: &AppState,
-    headers: &HeaderMap,
-    target: Target,
-) -> Result<(StatusCode, HeaderMap), StatusCode> {
-    let identity = authorize(state, headers, target).await?;
-    Ok((StatusCode::NO_CONTENT, identity.headers()))
 }
 
 /// Same admission decision for the bundled proxy and the local Filament router.
@@ -123,50 +54,40 @@ pub async fn authorize(
     headers: &HeaderMap,
     target: Target,
 ) -> Result<ForwardedIdentity, StatusCode> {
-    admit_access(state, target, permissions::current(state, headers)).await
-}
-
-/// Apply the existing admission rules to an access decision read by the Host.
-///
-/// # Errors
-/// Returns the admission refusal or 500 if policy or access could not be read.
-pub async fn admit_access(
-    state: &AppState,
-    target: Target,
-    access: impl Future<Output = Result<Option<permissions::Access>, sqlx::Error>>,
-) -> Result<ForwardedIdentity, StatusCode> {
-    use permissions::Access;
-    if matches!(target, Target::Clients) && !sign_in_required(state).await? {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let access = access
+    let access = permissions::current(state, headers)
         .await
         .map_err(unread("reading the caller's permissions"))?
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    if matches!(target, Target::Clients) && !access.allows(permissions::Action::Administer) {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    let identity = match access {
-        Access::Guest if matches!(target, Target::Profile) => {
-            return Err(StatusCode::UNAUTHORIZED);
+    admit_access(target, &access)
+}
+
+/// Apply the target's admission rule to a current grant verified by the Host.
+///
+/// # Errors
+/// Returns 403 when the grant does not permit this target.
+pub fn admit_access(
+    target: Target,
+    access: &permissions::Access,
+) -> Result<ForwardedIdentity, StatusCode> {
+    use permissions::Access;
+    match (target, access) {
+        (Target::FilamentClients, Access::User { .. }) => Err(StatusCode::FORBIDDEN),
+        (Target::Inventory | Target::Profile, Access::User { profile, .. }) => {
+            Ok(ForwardedIdentity::User(*profile))
         }
-        Access::Guest => ForwardedIdentity::Guest,
-        Access::Member { profile, .. } => ForwardedIdentity::Member(profile),
-        Access::Admin { profile, .. } => ForwardedIdentity::Admin(profile),
-    };
-    Ok(identity)
+        (
+            Target::Inventory | Target::Profile | Target::FilamentClients,
+            Access::Admin { profile, .. },
+        ) => Ok(ForwardedIdentity::Admin(*profile)),
+    }
 }
 
-/// True when sign-in is off, or the caller has a session for a profile that still exists, through
-/// a way in it still has.
+/// Only an active session admits a protected request.
 pub async fn admitted(state: &AppState, headers: &HeaderMap) -> Result<bool, StatusCode> {
-    Ok(!sign_in_required(state).await? || current_profile(state, headers).await.is_some())
-}
-
-async fn sign_in_required(state: &AppState) -> Result<bool, StatusCode> {
-    super::policy::required((&state.pool).into())
+    checked_session(state, headers)
         .await
-        .map_err(unread("reading the sign-in policy"))
+        .map(|session| session.is_some())
+        .map_err(unread("checking the caller's session"))
 }
 
 /// For `map_err`: logs that `what` failed and answers 500.

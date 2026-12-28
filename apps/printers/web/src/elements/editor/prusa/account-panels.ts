@@ -1,6 +1,7 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
+import { loginPath } from "../../../../../../../shared/web/src/app-path";
 import { button, field, formOf } from "../view";
 import { type Accounts, type Connection, status } from "./api";
 
@@ -67,19 +68,20 @@ export function signIn({ id, name, accounts, account, busy, setName, connect, ca
     </form>`;
 }
 
+type Unavailable = "signed-out" | "loading" | "failed" | "disabled";
+
 export function accountStatus(
   value: ReadValue<Accounts> | undefined,
   latest: Accounts | undefined,
-  override: "guest" | "failed" | undefined,
+  override: "signed-out" | "failed" | undefined,
   route: string,
   close: () => void,
   retry: () => void,
 ) {
-  const unavailable = (kind: "guest" | "loading" | "failed" | "disabled", message?: string) =>
-    accountUnavailable(kind, route, close, retry, message);
+  const unavailable = (kind: Unavailable, message?: string) => accountUnavailable(kind, route, close, retry, message);
   if (override) return unavailable(override);
   if (value?.status === "signed-out" || (value?.status === "failed" && status(value.error, 401)))
-    return unavailable("guest");
+    return unavailable("signed-out");
   if (value?.status === "failed") return unavailable("failed");
   if (value?.status === "not-installed")
     return unavailable("disabled", "Prusa Connect is not available on this server.");
@@ -88,22 +90,14 @@ export function accountStatus(
   return undefined;
 }
 
-function accountUnavailable(
-  kind: "guest" | "loading" | "failed" | "disabled",
-  route: string,
-  close: () => void,
-  retry: () => void,
-  message?: string,
-) {
+function accountUnavailable(kind: Unavailable, route: string, close: () => void, retry: () => void, message?: string) {
   return html`${accountMessage(kind, route, message)}
     <div class="printers-editor-actions">${button("Cancel", close)}${kind === "failed" ? button("Retry", retry) : nothing}</div>`;
 }
 
-function accountMessage(kind: "guest" | "loading" | "failed" | "disabled", route: string, message?: string) {
-  if (kind === "guest") {
-    const login = `/login?${new URLSearchParams({ next: route })}`;
-    return html`<p class="printers-editor-hint"><a class="link-chip" href=${login}>Sign in to Prism3D</a> first. A Prusa connection belongs to one
-      profile, even in an open workshop.</p>`;
+function accountMessage(kind: Unavailable, route: string, message?: string) {
+  if (kind === "signed-out") {
+    return html`<p class="printers-editor-hint"><a class="link-chip" href=${loginPath(route)}>Sign in to Prism3D</a> first. A Prusa connection belongs to one profile.</p>`;
   }
   if (kind === "loading")
     return html`<p class="printers-editor-hint" role="status">Loading your Prusa connections…</p>`;

@@ -28,6 +28,7 @@ impl ManagedMove {
             .client
             .get(self.placement())
             .header("X-Prism3D-Profile", self.case.writer.to_string())
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap();
@@ -45,7 +46,7 @@ impl ManagedMove {
             .client
             .post(self.placement())
             .header("X-Prism3D-Profile", profile.to_string())
-            .header("X-Prism3D-Role", "member")
+            .header("X-Prism3D-Role", "user")
             .json(&body)
             .send()
             .await

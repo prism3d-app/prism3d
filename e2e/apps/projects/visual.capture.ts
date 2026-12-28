@@ -10,6 +10,11 @@ import { answerDestinations, answerRead, importHeaders, libraryApi, test } from 
 
 fixedWorkshop();
 
+test.beforeEach(async ({ page }) => {
+  // Use the Admin session shape shared by the archived base and the current app.
+  await answerRead(page, "/api/session/permissions", { role: "admin", profile: "test-maker", version: 1 });
+});
+
 // The same capture runs against the base and the candidate. Use the routes of the build being served.
 const host = required(process.env["PRISM3D_VISUAL_HOST"], "isolated host directory");
 const manifest = resolve(host, "../apps/projects/web/dist/manifest.json");
@@ -159,6 +164,10 @@ test("capture a project with its files, snapshots and working directory", async 
   const browser = [`${element}/browser.ts`, `${element}/file-browser.css`, "shared/web/chip.css", ...organization];
   await capture(page, info, "project", {
     title: { locator: page.getByRole("heading", { name: bracket.title }), sources: header },
+    "project-sections": {
+      locator: page.getByRole("navigation", { name: "Project sections" }),
+      sources: [`${element}/notes/notes.ts`, ...header],
+    },
     organization: { locator: page.getByRole("region", { name: "Project details" }), sources: organization },
     about: { locator: page.locator("#about"), sources: organization },
     files: { locator: page.locator("#files"), sources: [`${element}/files.ts`, ...organization] },

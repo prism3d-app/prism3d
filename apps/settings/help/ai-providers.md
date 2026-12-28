@@ -3,7 +3,7 @@ id: settings.ai-providers
 title: Manage AI providers
 ---
 
-When invoice reading is available, open **Settings → General → AI providers**. Members and Admins can connect a provider for their own profile. Connecting a provider does not choose a model or send an invoice.
+When invoice reading is available, open **Settings → General → AI providers**. Users and Admins can connect a provider for their own profile. Connecting a provider does not choose a model or send an invoice.
 
 ## Who can use a connection?
 

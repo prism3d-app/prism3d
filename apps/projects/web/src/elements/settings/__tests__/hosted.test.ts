@@ -49,9 +49,7 @@ test.each(["", "/ingress"])("a refused provider check respects the sign-in bound
     view.route("POST", testPath, empty(401));
     click("Test connection", dialog);
     expect(await alertCode()).toBe("test_failed");
-    expect(navigations).toEqual(
-      ingressPath ? [] : ["/login?next=%2Fsettings%3Fcategory%3Dprojects%23discover-default-provider"],
-    );
+    expect(navigations).toEqual(ingressPath ? [] : ["/login?next=%2Fsettings%3Fcategory%3Dprojects"]);
   } finally {
     window.location.assign = original;
   }
@@ -94,7 +92,7 @@ test("a session change drops a pending provider draft without announcing its lat
   pending.resolve(empty(204));
   view.runtime.setSession({
     epoch: 2,
-    access: { role: "member", profile: "replacement", version: 1, printer_ids: null },
+    access: { role: "user", profile: "replacement", version: 1, printer_ids: null },
   });
   await screen.findByRole("group", { name: "Tavily" });
   expect(screen.queryByRole("dialog")).toBeNull();

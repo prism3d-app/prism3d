@@ -25,14 +25,13 @@ on `localhost` are shared across ports. Use the newest setup code and enroll a
 passkey or sign in with a configured provider to create the first Admin. Keep
 the log private. No visitor becomes Admin just by opening the app.
 
-Open `/` to go to **My spools**. Add a custom spool, pick one from the
-catalog or import a collection. Guests can browse stock but must sign in
-to change it. **Settings** always requires a profile, even when the
-inventory is open. A link such as `/settings?category=filament` returns
-to that tab after sign-in for an Admin.
+Sign-in is required even to browse stock. Open `/` to go to **My spools**.
+Users and Admins can add a custom spool, pick one from the catalog or
+import a collection. A link such as `/settings?category=filament` returns
+to that tab after sign-in. Signing in never resubmits a change.
 
 Use **General** for personal devices and AI providers. The theme and **Sign out** are at the bottom of the sidebar. Admins
-also manage sign-in, People, Home Assistant, trusted proxies and Tailscale there.
+also review sign-in providers and manage People, Home Assistant, trusted proxies and Tailscale there.
 **Filament** holds personal invoice model choices and, for Admins, API
 clients and the Spoolman allowlist. Unavailable integrations have no
 controls or background requests. The self-hosted app does not require a
@@ -96,7 +95,7 @@ instead of entering a URL or token in Filament.
 
 ### Assisted drying
 
-In **Places**, open a dryer and choose **Plan a session**. Members and
+In **Places**, open a dryer and choose **Plan a session**. Users and
 Admins can choose spools without changing their inventory locations.
 Filament suggests a temperature and duration only if every chosen spool
 has complete, matching guidance. If it is missing or differs, check the
@@ -106,8 +105,7 @@ Confirm the temperature in °C and the duration in hours (for example,
 
 Set and start the physical dryer yourself, then choose **Start session**.
 If Filament already detected the run, choose **Add a plan** instead. It
-keeps the original start time. Guests can monitor but cannot start or
-finish sessions.
+keeps the original start time.
 
 **View session** shows elapsed and remaining time. Reaching the target
 is only a reminder: the timer continues, and Filament never switches the
@@ -145,7 +143,7 @@ Moving a spool by itself does not record drying.
 If the meter becomes unavailable, is unlinked or goes 90 seconds without a
 fresh reading, Filament leaves the finish unknown. It waits for confirmed
 standby before detecting another session. A run with no known spools also
-needs review. Neither adds spool history until a Member or Admin opens
+needs review. Neither adds spool history until a User or Admin opens
 **Review** on the dryer and supplies the missing details. You can decide
 later, correct times and spools, or discard a false detection. Discarding
 removes its entries from all participating spools, not manual or AMS runs.
@@ -226,14 +224,15 @@ to the path **inside** the container. In Helm, set `providersSecret` to a
 separate Secret containing `providers.toml` and each `client_secret_file` it
 references under `/run/filament/providers/`. Restart Filament after changes.
 
-Admins invite Members. Keep personal recovery codes offline. If no Admin can
+Admins invite Users. Keep personal recovery codes offline. If no Admin can
 sign in, run `filament-service permissions recover-admin` privately inside the
 migrated `filament` container. Redeem the one-use code to make a new Admin;
 it does not transfer an existing profile.
 
-Client management requires an Admin and **Require sign-in**. The v1 API needs
-that policy and a scoped token. [Spoolman](https://prism3d.app/docs/filament/spoolman-clients/) uses a separate
-address allowlist. Neither receives browser cookies. Trust only outer proxies
+Only an Admin can register clients or allow addresses. Both lists start empty.
+The v1 API exchanges client credentials for scoped tokens.
+[Spoolman](https://prism3d.app/docs/filament/spoolman-clients/) uses a separate
+address allowlist. Neither receives browser cookies or grants browser access. Trust only outer proxies
 that set `X-Forwarded-For` from the real connection. Never allowlist a shared
 proxy or NAT address as a client.
 

@@ -27,9 +27,9 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
     let (app, mut passkey, _) = ada_in(&db).await;
     let mut browser = Browser::new(&app);
     assert_eq!(browser.sign_in(&mut passkey).await, StatusCode::NO_CONTENT);
-    let check = |path: &str| {
+    let check = || {
         common::client()
-            .get(format!("{}/api/session/{path}", app.url))
+            .get(format!("{}/api/session/profile", app.url))
             .header("Cookie", browser.session().expect("passkey session"))
             .send()
     };
@@ -37,12 +37,10 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
         .fetch_one(&db.host_pool)
         .await
         .expect("passkey profile");
-    let checks = ["check?require_profile=true", "profile"];
-    for path in checks {
-        let accepted = check(path).await.expect("session check");
-        assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
-        assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
-    }
+    let accepted = check().await.expect("session check");
+    assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
+    assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
+    assert_eq!(accepted.headers()["X-Prism3D-Role"], "admin");
 
     // Check session expiry once the stored credential is gone, independently of the People UI.
     sqlx::query("delete from passkeys where profile_id = $1")
@@ -50,21 +48,16 @@ async fn the_proxy_gets_a_profile_from_a_valid_prism3d_passkey_session() {
         .execute(&db.host_pool)
         .await
         .expect("revoke credential");
-    for path in checks {
-        let refused = check(path).await.expect("session check after revocation");
-        assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
-        assert!(!refused.headers().contains_key("X-Prism3D-Profile"));
-    }
+    let refused = check().await.expect("session check after revocation");
+    assert_eq!(refused.status(), StatusCode::UNAUTHORIZED);
+    assert!(!refused.headers().contains_key("X-Prism3D-Profile"));
+    assert!(!refused.headers().contains_key("X-Prism3D-Role"));
 }
 
 #[tokio::test]
-async fn projects_still_requires_a_valid_session_in_an_open_workshop() {
+async fn projects_requires_a_valid_session_even_with_an_asserted_profile() {
     let db = common::database().await;
     let (app, _, session) = ada_in(&db).await;
-    sqlx::query("update sign_in_policy set required = false")
-        .execute(&db.host_pool)
-        .await
-        .expect("turn off sign-in");
 
     let profile = sqlx::query_scalar::<_, uuid::Uuid>("select id from profiles where name = 'Ada'")
         .fetch_one(&db.host_pool)
@@ -91,21 +84,10 @@ async fn projects_still_requires_a_valid_session_in_an_open_workshop() {
         .expect("signed in");
     assert_eq!(accepted.status(), StatusCode::NO_CONTENT);
     assert_eq!(accepted.headers()["X-Prism3D-Profile"], profile.to_string());
-
-    // Filament client management still requires workshop-wide sign-in (ADR 0021).
-    let url = format!("{}/api/session/check?require_profile=true", app.url);
-    let response = common::client()
-        .get(url)
-        .header("Cookie", session)
-        .send()
-        .await
-        .expect("session check");
-    assert_eq!(response.status(), StatusCode::FORBIDDEN);
-    assert!(!response.headers().contains_key("X-Prism3D-Profile"));
 }
 
 #[tokio::test]
-async fn an_open_workshop_still_shows_the_sign_in_page() {
+async fn a_new_workshop_shows_the_sign_in_page() {
     let db = common::database().await;
     let app = common::serve(&db).await;
     let page = common::client()
@@ -322,7 +304,7 @@ async fn removing_a_passkey_ends_the_sessions_it_signed_in() {
 }
 
 #[tokio::test]
-async fn sign_in_can_be_required_with_passkeys_and_no_provider() {
+async fn a_passkey_only_workshop_requires_sign_in() {
     let db = common::database().await;
     let (app, _, session) = ada_in(&db).await;
     assert!(app.host.providers.is_empty());
@@ -336,7 +318,7 @@ async fn sign_in_can_be_required_with_passkeys_and_no_provider() {
 }
 
 #[tokio::test]
-async fn at_a_bare_address_there_are_no_passkeys_and_sign_in_stays_off() {
+async fn a_bare_address_without_passkeys_still_requires_sign_in() {
     let db = common::database().await;
     let options = Options {
         bare_address: true,
@@ -371,13 +353,12 @@ async fn at_a_bare_address_there_are_no_passkeys_and_sign_in_stays_off() {
         );
     }
 
-    let required = common::client()
-        .post(format!("{}/api/sign-in-policy", app.url))
-        .json(&json!({ "required": true }))
+    let private = common::client()
+        .get(format!("{}/api/printers", app.url))
         .send()
         .await
         .unwrap();
-    assert_eq!(required.status(), StatusCode::CONFLICT);
+    assert_eq!(private.status(), StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

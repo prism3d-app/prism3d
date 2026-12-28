@@ -15,8 +15,8 @@ import {
   viewCounts,
 } from "../../data/spool-filters";
 import type { Shelf } from "../../data/spools";
-import { attribution, stockChange } from "../../frame";
-import { access, capabilities } from "../../host";
+import { attribution } from "../../frame";
+import { capabilities } from "../../host";
 import { infoTip } from "../../info-tip";
 import { link } from "../../link";
 import { Menu } from "../../menu";
@@ -72,8 +72,7 @@ class FilamentMySpools extends LitElement {
 
   private get onboarding() {
     const { value, error } = spoolRead(this.shelf.value);
-    if (capabilities().product !== "filament" || access().role === "guest" || outOfStock(this.filters) || error)
-      return false;
+    if (capabilities().product !== "filament" || outOfStock(this.filters) || error) return false;
     return !value ? "loading" : emptyInventory(value) ? "start" : false;
   }
 
@@ -106,20 +105,20 @@ class FilamentMySpools extends LitElement {
   }
 
   protected override render() {
+    if (!this.session) return nothing;
     const { value: shelf, error } = spoolRead(this.shelf.value);
     const narrow = this.viewport.value;
-    const guestView = capabilities().product === "filament" && access().role === "guest";
     const onboarding = this.onboarding;
     return html`
-      ${inventoryHeader(guestView, narrow)}
+      ${inventoryHeader(narrow)}
       ${error ? banner(shelf ? `${error} The list shown may be out of date.` : error, "spools_unread") : nothing}
-      ${onboarding === "start" ? firstRun(`${this.sectionId}-start`) : onboarding === "loading" ? nothing : this.inventory(shelf, guestView)}
+      ${onboarding === "start" ? firstRun(`${this.sectionId}-start`) : onboarding === "loading" ? nothing : this.inventory(shelf)}
       ${!shelf && !error ? loadingSpools() : nothing}
       ${attribution(shelf?.attribution ?? null)}
     `;
   }
 
-  private inventory(shelf: Shelf | null, guestView: boolean) {
+  private inventory(shelf: Shelf | null) {
     const filters = this.filters;
     const narrow = this.viewport.value;
     const used = spoolRead(this.usedUp.value);
@@ -127,7 +126,7 @@ class FilamentMySpools extends LitElement {
     const change: Change = (next, replace = false) =>
       navigate(MY_SPOOLS + spoolSearchOf({ ...filters, ...next }), replace);
     return html`
-      ${stockChange(suggestedLinks())}
+      ${suggestedLinks()}
       ${shelf ? countTiles(shelf.counts, filters, change) : nothing}
       ${this.tools(shelf, filters, change)}
       ${shelf ? showRow(viewCounts(shelf.groups, { usedUp: used.value ?? [], onOrder: ordered.value ?? [] }, filters), filters, narrow, change) : nothing}
@@ -149,7 +148,7 @@ class FilamentMySpools extends LitElement {
             })
           : nothing
       }
-      ${shelf && !outOfStock(filters) ? groups(shelf, filters, guestView) : nothing}
+      ${shelf && !outOfStock(filters) ? groups(shelf, filters) : nothing}
     `;
   }
 
@@ -174,11 +173,11 @@ function rememberInventorySearch(search: string) {
   rememberSearch(MY_SPOOLS, params.size ? `?${params}` : "");
 }
 
-function groups(shelf: Shelf, filters: SpoolFilters, guestView: boolean) {
+function groups(shelf: Shelf, filters: SpoolFilters) {
   if (!shelf.counts.spools)
     return html`<div class="empty">
     <p>You have no spools yet.</p>
-    ${!guestView ? link(catalogAddress(), "Find a filament in the catalog to add one") : nothing}
+    ${link(catalogAddress(), "Find a filament in the catalog to add one")}
   </div>`;
   const matching = filtered(shelf.groups, filters);
   const count = matching.reduce((sum, group) => sum + group.spools.length, 0);

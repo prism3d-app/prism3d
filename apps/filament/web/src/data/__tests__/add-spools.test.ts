@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { runtimeFor } from "@prism3d/shared/runtime";
 import { resetFakeApi } from "../../../../../../shared/web/__tests__/fake-api";
-import { fakeApi, member } from "../../__tests__/fixture";
+import { fakeApi, user } from "../../__tests__/fixture";
 import { addSpools } from "../add-spools";
 import { SignedOut } from "../request";
 
 const form = { color_id: "aqua", count: 1, starting_weight_grams: 1000, bought_as: "spool" as const };
 
 afterEach(resetFakeApi);
-beforeEach(() => runtimeFor(document).setSession({ epoch: 1, access: member }));
+beforeEach(() => runtimeFor(document).setSession({ epoch: 1, access: user }));
 
 describe("adding spools", () => {
   test("a request that never arrives asks to try again", async () => {

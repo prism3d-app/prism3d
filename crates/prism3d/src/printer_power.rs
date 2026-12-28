@@ -280,6 +280,7 @@ mod tests {
             public_url: "http://localhost".into(),
             providers: Arc::default(),
             http: reqwest::Client::new(),
+            login_index: None,
             web_index: None,
         });
         let (owner, _) = PowerRefresh::home_assistant(identity.installed_home_assistant());

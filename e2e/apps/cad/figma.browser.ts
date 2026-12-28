@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { verifyBudget } from "../figma/check";
 import { checkControls } from "../figma/controls";
+import { userSession } from "../session";
 
 test("the start screen and editor use the Figma actions and chip", { tag: "@chromium" }, async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await page.goto("/workspace/cad");
   const blank = page.getByRole("button", { name: "Blank design" });
   await checkControls(page, "cad-start", {

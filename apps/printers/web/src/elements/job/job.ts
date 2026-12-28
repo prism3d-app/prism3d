@@ -1,6 +1,7 @@
-import { type BrowserRuntime, runtimeFor, type Session } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import { createRef, ref } from "lit/directives/ref.js";
+import { canOperate, sessionResource } from "../../fleet-data/access";
 import { clearPlate } from "../../fleet-data/commands";
 import type { Printer } from "../../fleet-data/printers";
 import type { PrusaLink } from "../../fleet-data/prusa-links";
@@ -32,6 +33,7 @@ class PrintersJob extends LitElement {
   private display: JobDisplay | null = null;
   private projected = "";
   private session: Session | null = null;
+  private readonly access = new ResourceController<Session>(this);
   private dirty = true;
   private readonly plateImage = new PlateImage();
   private readonly recovery = new RecoveryController(this, () => this.refresh());
@@ -52,6 +54,7 @@ class PrintersJob extends LitElement {
 
   override connectedCallback() {
     super.connectedCallback();
+    this.access.use(runtimeFor(this.ownerDocument), sessionResource);
     this.refresh();
   }
 
@@ -73,7 +76,7 @@ class PrintersJob extends LitElement {
       printer,
       this.link,
       this.printTotal,
-      Boolean(session && this.canOperate),
+      Boolean(session && this.canOperate && canOperate(session.access, printer)),
       session?.access.role === "admin",
     );
   }
@@ -81,7 +84,7 @@ class PrintersJob extends LitElement {
   protected override shouldUpdate() {
     const printer = this.source;
     const session = printer ? runtimeFor(this.ownerDocument).session : null;
-    const display = printer ? this.project(printer, session) : null;
+    const display = printer && session ? this.project(printer, session) : null;
     // Rebuilt snapshots can carry new fans, temperatures, cameras or spool metadata
     // without changing any rendered job value or action target.
     const projected = JSON.stringify(display);

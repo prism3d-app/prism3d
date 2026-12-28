@@ -1,7 +1,7 @@
 //! Manual camera settings and the effective camera on the card. Only
 //! explicitly opened, local fixtures may serve camera data.
 
-use super::{App, Uuid, Value, anonymous, common, edit, json, listed, workshop};
+use super::{App, Uuid, Value, common, edit, json, listed, workshop};
 use crate::machines_sql;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -112,7 +112,7 @@ async fn a_recognized_still_address_shows_its_origin_without_its_secrets_and_kee
 {
     let db = common::database().await;
     let (app, id) = workshop(&db, "").await;
-    let guest = anonymous::serve(&db).await;
+    let user = common::as_user(&app).await;
     let mut last = None;
     for endpoint in [
         "hidden-frame.jpg?key=hidden-key",
@@ -128,7 +128,7 @@ async fn a_recognized_still_address_shows_its_origin_without_its_secrets_and_kee
             .parse::<Uuid>()
             .unwrap();
         assert_ne!(last.replace(revision), Some(revision));
-        let shared = listed(&guest).await;
+        let shared = listed(&user).await;
         assert_eq!(
             shared["camera"],
             json!({"kind":"snapshot","shown":"","revision":revision})
@@ -200,11 +200,11 @@ async fn a_separate_still_can_be_kept_replaced_and_removed_without_changing_the_
         json!({"custom":true,"kind":"auto","snapshot":ORIGIN})
     );
     assert!(!printer.to_string().contains("hidden-")); // allow-text-assert: proves the camera's secrets are absent from the listing
-    let guest = listed(&anonymous::serve(&db).await).await;
-    assert!(guest.get("camera_config").is_none());
-    assert_eq!(guest["camera"]["kind"], "rtsp");
-    assert_eq!(guest["camera"]["shown"], "");
-    assert!(!guest.to_string().contains("still.test")); // allow-text-assert: proves the still's address is absent from a guest's listing
+    let shared = listed(&common::as_user(&app).await).await;
+    assert!(shared.get("camera_config").is_none());
+    assert_eq!(shared["camera"]["kind"], "rtsp");
+    assert_eq!(shared["camera"]["shown"], "");
+    assert!(!shared.to_string().contains("still.test")); // allow-text-assert: proves the still's address is absent from a User's listing
 
     let kept = saved(&app, id, json!({"camera":"","snapshot_url":"  "})).await;
     assert_eq!(kept["camera_config"], printer["camera_config"]);

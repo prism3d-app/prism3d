@@ -41,21 +41,20 @@ test("the workshop keeps its primary order and includes an installed CAD destina
 });
 
 test("Automations has its own place, for Admins of a release that includes it", () => {
-  const shown = (apps: ReleaseApp[], role: "admin" | "member" | "guest") => releaseNavigation({ apps }, role);
+  const shown = (apps: ReleaseApp[], role: "admin" | "user") => releaseNavigation({ apps }, role);
   expect(shown([filament, automations], "admin").automations).toEqual(automations.sidebar[0]);
-  expect(shown([filament, automations], "member").automations).toBeUndefined();
-  expect(shown([filament, automations], "guest").automations).toBeUndefined();
+  expect(shown([filament, automations], "user").automations).toBeUndefined();
   expect(shown([filament], "admin").automations).toBeUndefined();
-  expect(shown([filament, automations], "member").primary).toEqual([...filament.sidebar]);
+  expect(shown([filament, automations], "user").primary).toEqual([...filament.sidebar]);
 });
 
-test("standalone Projects has just its installed destinations, and guests of a workshop do not see Workspace", () => {
+test("both roles see Workspace and Settings where installed", () => {
   expect(releaseNavigation({ apps: [projects, help, settings] }, "admin").primary).toEqual([workspace]);
-  expect(releaseNavigation({ apps: [printers, projects, cad, help, settings] }, "guest")).toEqual({
-    primary: [...printers.sidebar],
+  expect(releaseNavigation({ apps: [printers, projects, cad, help, settings] }, "user")).toEqual({
+    primary: [...printers.sidebar, { ...workspace, items: [...projects.sidebar, ...cad.sidebar] }],
     automations: undefined,
     help: help.sidebar[0],
-    settings: undefined,
+    settings: settings.sidebar[0],
   });
   expect(releaseNavigation({ apps: [printers, filament, help, settings] }, "admin").primary).toEqual([
     ...printers.sidebar,
@@ -66,13 +65,12 @@ test("standalone Projects has just its installed destinations, and guests of a w
 test("a group filled by several apps follows the declared order and hides what the role may not see", () => {
   const group = "printers" as const;
   const fleet = { group, path: "/", label: "All printers" };
-  const upkeep = { group, path: "/upkeep", label: "Upkeep", access: "member", order: 2 } as const;
+  const upkeep = { group, path: "/upkeep", label: "Upkeep", access: "user", order: 2 } as const;
   const clips = { group, path: "/clips", label: "Clips", access: "admin", order: 3 } as const;
   const queue = { group, path: "/queue", label: "Queue", order: 1 } as const;
   const apps = [app("printers", [fleet, upkeep, clips]), filament, app("production", [queue])];
-  const shown = (role: "admin" | "member" | "guest") => releaseNavigation({ apps }, role).primary[0];
+  const shown = (role: "admin" | "user") => releaseNavigation({ apps }, role).primary[0];
   const printing = { id: group, label: "Printers" };
   expect(shown("admin")).toEqual({ ...printing, items: [fleet, queue, upkeep, clips] });
-  expect(shown("member")).toEqual({ ...printing, items: [fleet, queue, upkeep] });
-  expect(shown("guest")).toEqual({ ...printing, items: [fleet] });
+  expect(shown("user")).toEqual({ ...printing, items: [fleet, queue, upkeep] });
 });

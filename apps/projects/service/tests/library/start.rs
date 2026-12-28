@@ -16,6 +16,7 @@ fn request(api: &Api, profile: Uuid, idea: &Value) -> reqwest::RequestBuilder {
     api.client
         .post(format!("{}/start", api.endpoint))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .json(idea)
 }
 
@@ -383,6 +384,7 @@ async fn snapshot_request(api: &Api, writer: Uuid, resource: &str, body: Value) 
         .client
         .post(format!("{}{resource}", api.endpoint))
         .header("X-Prism3D-Profile", writer.to_string())
+        .header("X-Prism3D-Role", "user")
         .json(&body)
         .send()
         .await

@@ -25,7 +25,7 @@ Apply the settings by [recreating the same installation](help:help.upgrades). Op
 
 ## Why are passkeys missing?
 
-Passkeys need HTTPS at a domain name. For local use, HTTP at `localhost` also works, but only on that machine. A bare IP address, even over HTTPS, won't work. Without passkey support at the configured address, a [provider](help:help.sign-in-providers) can allow setup but you can't turn on [Require sign-in](help:settings.sign-in).
+Passkeys need HTTPS at a domain name. For local use, HTTP at `localhost` also works, but only on that machine. A bare IP address, even over HTTPS, won't work for passkeys. [Workshop sign-in](help:settings.sign-in) is still required. Check the configured address before you enter any code.
 
 ## Change an existing name
 

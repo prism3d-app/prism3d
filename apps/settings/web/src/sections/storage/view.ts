@@ -130,11 +130,11 @@ export function screen(view: View, page: Screen, installed: readonly InstalledSe
   }
 }
 
-export function member(withProjects: boolean) {
+export function user(withProjects: boolean) {
   return card(
     "Storage",
     html`
-    <p role="status" data-state="member">Only a workshop Admin can manage destinations, probes, quotas and policies.</p>
+    <p role="status" data-state="user">Only a workshop Admin can manage destinations, probes, quotas and policies.</p>
     ${withProjects ? html`<p>If you can edit a project, open it in Library to review its storage. Your access is unchanged.</p>` : nothing}`,
     false,
   );

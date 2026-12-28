@@ -37,15 +37,15 @@ unavailable, not a replacement for the original.
 
 Open **Workspace**, then choose **Library** (`/workspace/library`) to browse saved projects or **Discover** (`/workspace/discover`) to search model sites. Opening `/workspace` directly also shows Library. To make a new bookmark for a project, open it from Library and save the address.
 
-Anyone signed into the workspace can open and edit Library projects, including
-their files, earlier revisions and snapshots. This does not give guests access
-or change who can operate a printer or open a private print upload.
+Users and Admins can open and edit Library projects, including their files,
+earlier revisions and snapshots. This does not change who can operate a
+printer or open a private print upload.
 
 **Search projects** matches the title, creator, source and initial file license. If the initial save has no license text, Library shows its supplied license URL instead. You can search for part of that address without opening it. Other files can have different terms; expand [Attribution](#check-attribution) on the relevant save to see them.
 
 **Print uploads** are separate from Library. Existing private upload bookmarks and the direct `/workspace/uploads` address remain available. Only the uploading profile can see the files. An upload you never use is removed after 30 days. **Pin** it to keep it, or **Discard** it yourself and **Recover** it within 7 days. A file that a print needs is always kept.
 
-Library (including Discover) and Workspace require your Prism3D profile even when **Require sign-in** is off. Sign in to continue to the requested page, or choose **Back to workshop**. You don't have to turn on sign-in for everyone. On a phone, open **Menu** to switch destinations.
+If you open a bookmark while signed out, sign in to continue to the requested page. On a phone, open **Menu** to switch destinations.
 
 ## Add files to Library
 
@@ -161,7 +161,7 @@ Choose **Save revision** on the version you edited. You may change the name, but
 
 For example, save two different edits from revision 1. Revisions 2 and 3 both point back to 1. Neither replaces the other, and each download returns the bytes saved for that revision. You can also save a revision of the original 3MF. Its original import, cover and attribution stay intact.
 
-If the response is interrupted, use **Retry save** for the same upload. Members with read access can browse and download revisions but cannot add files or save changes. Projects checks the structure of 3MF packages. Other file types are stored as supplied, not checked for safety, executed or sent to a printer. Only open files you trust.
+If the response is interrupted, use **Retry save** for the same upload. Projects checks the structure of 3MF packages. Other file types are stored as supplied, not checked for safety, executed or sent to a printer. Only open files you trust.
 
 ### Compare an updated download
 
@@ -170,7 +170,7 @@ Download the file on the original site first. Open the existing project and choo
 - For a second print profile, use **Add file**. Even an identical `bracket.3mf` gets its own history.
 - For an update to the PLA profile, choose **Save revision** on the exact PLA save you want to build on. Its PETG sibling stays untouched. Choosing an older save creates a branch, not an edit to the latest save.
 
-Select the completed file. If it came from a listing, paste its public address in **Listing URL (optional)**. Include the profile fragment when applicable. Project members can see the address, so don't paste a temporary download link or private token. Replacing the selected file clears the address.
+Select the completed file. If it came from a listing, paste its public address in **Listing URL (optional)**. Include the profile fragment when applicable. Everyone in the workspace can see the address, so don't paste a temporary download link or private token. Replacing the selected file clears the address.
 
 **Matching saves** compares names, exact listing addresses and, when your browser supports it, original file contents on your device. It includes older saves and shows why each one matched. Nothing is uploaded until you confirm. Matches never change the action or parent. If you chose the wrong one, cancel and reopen the correct action.
 
@@ -254,7 +254,7 @@ To rename the three supporting folders for **new imports only**, set `PROJECT_SU
 
 Open **Settings → Library → Project configuration → Revision policies**. The category is **Library**, even though the address is `/settings?category=projects`. The [standalone Projects build](../../docs/development/README.md#projects-service) expects the host to provide `/settings`; it doesn't ship a separate settings screen.
 
-1. In **Policy scope**, choose **Workshop**, a storage location by name, or **Project**. Only Admins can set workshop or storage-location rules. Members and Admins can set policies for a project without changing the workshop defaults.
+1. In **Policy scope**, choose **Workshop**, a storage location by name, or **Project**. Only Admins can set workshop or storage-location rules. Users and Admins can set policies for a project without changing the workshop defaults.
 2. Choose a **File kind**: CAD source, exchange, mesh, print project, sliced output, document, image or other. For example, save every settled edit to CAD sources on your NAS but keep STEP exports manual.
 3. Before choosing **Save policy**, check the target and where the effective rule comes from. **Save policy** sets the entire rule for that file kind at the selected scope. **Reset policy** removes the override so the file kind inherits again, or returns to the built-in defaults at workshop scope. If the settings changed while you were editing, reload the policies and review the latest values before saving.
 
@@ -380,7 +380,7 @@ services:
           create_host_path: false
 ```
 
-**`"access":"workshop"` allows every signed-in member to see and import the files.** For a private Inbox, replace `"workshop"` with a nonempty array of allowed profile UUIDs, for example `["d4464fe5-f670-41c5-a3a0-becd71e938ff"]`. Use actual profile IDs, not names. In a bundled installation the operator can look them up with `docker compose exec postgres psql -U prism3d -d prism3d -c 'select id, name from profiles'`. File share permissions are separate from Projects access.
+**`"access":"workshop"` allows every signed-in User and Admin to see and import the files.** For a private Inbox, replace `"workshop"` with a nonempty array of allowed profile UUIDs, for example `["d4464fe5-f670-41c5-a3a0-becd71e938ff"]`. Use actual profile IDs, not names. File share permissions are separate from Projects access.
 
 `PROJECT_INBOXES` accepts multiple named entries. Each needs its own absolute path inside the service and an access setting. Recreate Projects with `docker compose up -d --no-deps projects` after configuration changes. Leave the setting unset to disable the feature.
 

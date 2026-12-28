@@ -1,4 +1,5 @@
 import { type Browser, expect, type Page, test } from "@playwright/test";
+import { suspendUser } from "./owner-passkey";
 import { assistant, connection } from "./place-sensors";
 import { signIn } from "./sign-in";
 
@@ -74,7 +75,7 @@ async function newDevice(browser: Browser) {
   return { context, page };
 }
 
-test("suspension cuts off the same Member session across all three services", async ({ page, browser }) => {
+test("suspension cuts off the same User session across all three services", async ({ page, browser }) => {
   await signIn(page);
   const invite = await page.request.post("/api/people/invites");
   expect(invite.status()).toBe(201);
@@ -85,13 +86,13 @@ test("suspension cuts off the same Member session across all three services", as
   await other.page.getByRole("button", { name: "Join with a passkey" }).click();
   await expect(other.page.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
 
-  const member = other.page.request;
-  const { profile, version, role } = await (await member.get("/api/session/permissions")).json();
-  expect(role).toBe("member");
+  const user = other.page.request;
+  const { profile, version, role } = await (await user.get("/api/session/permissions")).json();
+  expect(role).toBe("user");
   const headers = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": profile };
   const reads = ["/api/printers", "/api/filament/spools", "/api/projects/library"];
   for (const path of reads) {
-    const response = await member.get(path, { headers });
+    const response = await user.get(path, { headers });
     expect(response.status()).toBe(200);
     expect(response.headers()["cache-control"]).toBe("private, no-store");
   }
@@ -103,28 +104,30 @@ test("suspension cuts off the same Member session across all three services", as
     ],
   ] as const;
   for (const [path, defaults] of preferences) {
-    const response = await member.get(path);
+    const response = await user.get(path);
     expect(response.status()).toBe(200);
     expect(response.headers()["cache-control"]).toBe("no-store");
     expect(await response.json()).toEqual({ ...defaults, profile_scope: profile });
   }
   for (const path of [
-    "/api/sign-in-policy",
+    "/api/identity-providers",
+    "/api/printers/overlay-tokens",
+    "/api/settings/release-updates",
     "/api/filament/clients",
     "/api/projects/storage/settings",
     connection,
     `${connection}/devices`,
   ]) {
-    expect((await member.get(path, { headers })).status()).toBe(403);
+    expect((await user.get(path, { headers })).status()).toBe(403);
   }
-  expect((await member.put("/api/filament/place-climate/ABC", { headers, data: {} })).status()).toBe(403);
-  const suspend = await page.request.put(`/api/people/${profile}/access`, { data: { role: "suspended", version } });
-  expect(suspend.status()).toBe(204);
+  expect((await user.post("/api/people/invites", { headers })).status()).toBe(403);
+  expect((await user.put("/api/filament/place-climate/ABC", { headers, data: {} })).status()).toBe(403);
+  await suspendUser(page, profile, version);
   for (const path of reads) {
-    expect((await member.get(path, { headers })).status()).toBe(401);
+    expect((await user.get(path, { headers })).status()).toBe(401);
   }
   for (const [path] of preferences) {
-    expect((await member.get(path)).status()).toBe(401);
+    expect((await user.get(path)).status()).toBe(401);
   }
   await other.context.close();
 });

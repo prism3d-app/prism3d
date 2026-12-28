@@ -900,7 +900,7 @@ async fn post_control(app: &App, id: &str, body: Value) -> reqwest::Result<reqwe
 }
 
 #[tokio::test]
-async fn member_fan_uses_the_live_bambu_report_even_when_storage_says_idle() -> TestResult {
+async fn user_fan_control_uses_the_live_bambu_report_even_when_storage_says_idle() -> TestResult {
     let printer = Printer::printing(true);
     let address = broker(&printer);
     let db = database().await;

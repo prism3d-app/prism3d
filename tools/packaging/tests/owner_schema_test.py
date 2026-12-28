@@ -1,7 +1,16 @@
+import sqlite3
 import unittest
+from contextlib import closing
 
 from tools.packaging.checks import Problem
-from tools.packaging.owner_schema import HISTORY, OWNER_TABLES, Rule, check_history, check_schema
+from tools.packaging.owner_schema import (
+    HISTORY,
+    OWNER_TABLES,
+    SQLITE_SCHEMA_QUERY,
+    Rule,
+    check_history,
+    check_schema,
+)
 
 
 class Schema(unittest.TestCase):
@@ -26,6 +35,17 @@ class Schema(unittest.TestCase):
         self.assertEqual(
             check_schema("machines", actual),
             [Problem(Rule.SCHEMA, f"machines: missing [], unexpected {sorted(extra)}")],
+        )
+
+    def test_the_host_probe_finds_and_rejects_obsolete_identity_tables(self) -> None:
+        removed = {"sign_in_policy", "workshop_admin_bootstrap"}
+        with closing(sqlite3.connect(":memory:")) as connection:
+            for table in OWNER_TABLES["prism3d"] | {HISTORY} | removed:
+                connection.execute(f"CREATE TABLE {table} (id integer)")
+            actual = "\n".join(row[0] for row in connection.execute(SQLITE_SCHEMA_QUERY))
+        self.assertEqual(
+            check_schema("prism3d", actual),
+            [Problem(Rule.SCHEMA, f"prism3d: missing [], unexpected {sorted(removed)}")],
         )
 
     def test_one_successful_baseline(self) -> None:

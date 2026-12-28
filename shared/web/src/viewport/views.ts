@@ -11,8 +11,8 @@ const labels: Record<StandardView, string> = {
   bottom: "Bottom",
 };
 
-export function viewButtons(camera: Camera, choose: (view: StandardView) => void) {
-  return VIEWS.map((view, index) => {
+export function viewOptions(camera: Camera, choose: (view: StandardView) => void) {
+  const buttons = VIEWS.map((view, index) => {
     const current = camera.angles === standardAngles(view);
     return html`
       <button type="button" class="viewport-view-option" aria-current=${current ? "true" : "false"}
@@ -20,6 +20,7 @@ export function viewButtons(camera: Camera, choose: (view: StandardView) => void
         <kbd class="viewport-view-key" aria-hidden="true">${index}</kbd>
       </button>`;
   });
+  return html`<div class="viewport-view-options" role="group" aria-label="Standard views">${buttons}</div>`;
 }
 
 // Compare the stable angle tuple from the standard view, not a rounded screen projection.

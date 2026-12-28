@@ -128,7 +128,7 @@ tokens after identification. On disconnect, disable the affected link and
 reject old pending approvals. Deliver revocations through authenticated outbound
 sync and apply them locally on receipt. Offline hosts cannot promise immediate
 remote invalidation. A provider outage stops new hosted approvals, not working
-local sessions, local passkeys or local recovery. Never fall back to Guest.
+local sessions, local passkeys or local recovery. Never admit an unverified visitor.
 
 ### Provider boundary
 

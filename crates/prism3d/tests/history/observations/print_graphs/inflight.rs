@@ -65,7 +65,7 @@ impl PrinterGraphs for HeldGraph {
     }
 }
 
-async fn withheld(expected: StatusCode, change: impl AsyncFnOnce(&common::App, &str)) {
+async fn withheld(expected: StatusCode, change: impl AsyncFnOnce(&common::App, &str, uuid::Uuid)) {
     let w = Workshop::new().await;
     // Reopen the fixture's capture policy with a matching issuer and verifier.
     // Add the printer only on the listener whose sessions use the wrapper.
@@ -92,9 +92,10 @@ async fn withheld(expected: StatusCode, change: impl AsyncFnOnce(&common::App, &
     let (device, report) = watch::channel(("printing", 0.0, 42.0));
     let id = add(&app, &common::serve_fake(printer(report)).await).await;
 
-    // Same registry, without the equipment listener's default Admin cookie.
-    let guest = common::serve_fake(app.router()).await;
-    let prints = format!("http://{guest}/api/printers/{id}/prints");
+    let profile = common::add_profile(&w.db.host_pool, "Reader").await;
+    let cookie = common::profile_cookie(&w.db.host_pool, common::test_provider().id, profile).await;
+    let user = common::with_cookie(&app, Some(cookie)).await;
+    let prints = format!("{}/api/printers/{id}/prints", user.url);
     let current = wait(async || {
         let response = reqwest::get(format!("{prints}/current")).await.unwrap();
         match response.status() {
@@ -119,7 +120,7 @@ async fn withheld(expected: StatusCode, change: impl AsyncFnOnce(&common::App, &
     let (response, ()) = tokio::time::timeout(WAIT, async {
         tokio::join!(reqwest::get(url), async {
             held.ready.notified().await;
-            change(&app, &id).await;
+            change(&app, &id, profile).await;
             held.release.notify_one();
         })
     })
@@ -132,7 +133,7 @@ async fn withheld(expected: StatusCode, change: impl AsyncFnOnce(&common::App, &
 
 #[tokio::test]
 async fn rebinding_the_printer_withholds_the_pending_print_graph() {
-    withheld(StatusCode::NOT_FOUND, async |app, id| {
+    withheld(StatusCode::NOT_FOUND, async |app, id, _| {
         let card = common::listed_when(app, WAIT, |p| p["model"]["id"].is_string()).await;
         let (_device, report) = watch::channel(("standby", 0.0, 25.0));
         let other = common::serve_fake(printer(report)).await;
@@ -148,9 +149,10 @@ async fn rebinding_the_printer_withholds_the_pending_print_graph() {
 }
 
 #[tokio::test]
-async fn requiring_sign_in_withholds_the_guests_pending_print_graph() {
-    withheld(StatusCode::UNAUTHORIZED, async |app, _| {
-        sqlx::query("update sign_in_policy set required=true")
+async fn revoking_the_readers_session_withholds_the_pending_print_graph() {
+    withheld(StatusCode::UNAUTHORIZED, async |app, _, profile| {
+        sqlx::query("update profiles set access_version=access_version+1 where id=$1")
+            .bind(profile)
             .execute(app.host_postgres())
             .await
             .unwrap();

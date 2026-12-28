@@ -2,6 +2,7 @@ import type { ViewportBox } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing } from "lit";
 import { styleMap } from "lit/directives/style-map.js";
+import type { InspectionAppearance } from "../../section/appearance";
 import { pickBox } from "../../select/box";
 import type { Picked } from "../../select/parts";
 import type { Selection } from "../../select/selection";
@@ -13,7 +14,7 @@ const NO_PARTS: readonly Picked[] = [];
 
 export const crossesBox = ({ from, to }: ViewportBox) => from.x > to.x;
 
-export function boxParts(view: ViewportView, selection: Selection, box: ViewportBox) {
+export function boxParts(view: ViewportView, selection: Selection, box: ViewportBox, appearance: InspectionAppearance) {
   const sight = view.sight;
   const canvas = view.querySelector("canvas");
   if (!sight || !canvas) return NO_PARTS;
@@ -26,7 +27,7 @@ export function boxParts(view: ViewportView, selection: Selection, box: Viewport
     x: Math.max(0, Math.min(canvas.clientWidth, x)),
     y: Math.max(0, Math.min(canvas.clientHeight, y)),
   });
-  return pickBox(models, sight, inside(box.from), inside(box.to), wanted);
+  return pickBox(models, sight, inside(box.from), inside(box.to), wanted, appearance);
 }
 
 export function boxView(box: ViewportBox | undefined) {

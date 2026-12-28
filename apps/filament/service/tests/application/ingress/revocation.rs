@@ -68,11 +68,10 @@ async fn postgres_client_registration_waiting_on_storage_cannot_issue_a_secret_a
 
 async fn reader(app: &App, adapter: Router) -> RequestBuilder {
     let provider = shared(app, adapter).await;
-    let member = browser(MEMBER);
+    let user = browser(USER);
     let pick = json!({"preferred":{"provider":provider["id"],"model":"reader"}});
-    expect(member.put(format!("{}{MODELS}", app.url)).json(&pick), 200).await;
-    member
-        .post(format!("{}/api/ai/invoices/read?model=preferred", app.url))
+    expect(user.put(format!("{}{MODELS}", app.url)).json(&pick), 200).await;
+    user.post(format!("{}/api/ai/invoices/read?model=preferred", app.url))
         .header(header::CONTENT_TYPE, "application/octet-stream")
         .body(b"\x89PNG\r\n\x1a\n fixture".as_slice())
 }

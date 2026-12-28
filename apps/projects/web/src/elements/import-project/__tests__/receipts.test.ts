@@ -18,7 +18,7 @@ import {
   value,
   withSaveIdEntropy,
 } from "../../../intake/__tests__/fixtures";
-import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, user } from "../../../screen/__tests__/fixture";
 import { open } from "./fixture";
 
 afterEach(cleanupProjectsFixture);
@@ -115,14 +115,14 @@ test("a replacement profile cannot see or complete the previous profile's pendin
   const [request] = api.sent("POST", grouped);
   const { entries } = plan(request);
   api.runtime.setSession({
-    ...member,
+    ...user,
     epoch: 2,
-    access: { role: "member", version: 1, profile: "new", printer_ids: null },
+    access: { role: "user", version: 1, profile: "new", printer_ids: null },
   });
   await screen.findByRole("heading", { name: "Add to Library" });
   late.resolve({
     status: 201,
-    body: { project_id: "old-member-project", entries: entries.map(({ id }) => receiptEntry(id)) },
+    body: { project_id: "old-user-project", entries: entries.map(({ id }) => receiptEntry(id)) },
   });
   expect(screen.queryByRole("form", { name: "Review import" })).toBeNull();
   expect(window.location.pathname).toBe("/workspace/library/import");

@@ -48,6 +48,7 @@ impl Local {
             providers: Arc::new(vec![]),
             http: reqwest::Client::new(),
             web_index: None,
+            login_index: None,
         };
         let identity = Arc::new(LocalIdentity::new(host.clone()).with_device_clock(admission_time));
         sqlx::query("insert into profiles (id,name,workshop_role) values ($1,'Pat','admin')")
@@ -318,16 +319,21 @@ async fn sqlite_host_binds_reads_and_dispatches_once_under_the_same_authority() 
 }
 
 #[tokio::test]
-async fn an_open_guest_can_monitor_but_not_edit_or_switch_and_loses_access_when_closed() {
+async fn a_user_can_only_monitor_bound_devices_and_loses_access_on_suspension() {
     let local = Local::start(Capability::Switch).await;
     let admin = local.caller(3600).await;
     let row = local.bind(&admin, Capability::Switch).await;
-    let guest = local.identity.verified_guest().await.unwrap().unwrap();
-    let read = || local.power.current(&guest, row.key());
+    let sql = local.db.pool.sqlite().unwrap();
+    sqlx::query("update profiles set workshop_role='user'")
+        .execute(sql)
+        .await
+        .unwrap();
+    let user = local.caller(3600).await;
+    let read = || local.power.current(&user, row.key());
     let live = read().await.unwrap().unwrap();
     assert_eq!(live.freshness, Freshness::Fresh);
     assert_eq!(
-        local.power.discover(&guest).await,
+        local.power.discover(&user).await,
         Err(DeviceError::Forbidden)
     );
     let detach = BindingEdit {
@@ -337,25 +343,25 @@ async fn an_open_guest_can_monitor_but_not_edit_or_switch_and_loses_access_when_
         selection: None,
     };
     assert_eq!(
-        local.power.edit(&guest, detach).await,
+        local.power.edit(&user, detach).await,
         Err(DeviceError::Forbidden)
     );
     assert_eq!(
         local
             .power
-            .set_switch(&guest, row.key(), live.sample.target(), SwitchState::Off)
+            .set_switch(&user, row.key(), live.sample.target(), SwitchState::Off)
             .await,
         Err(DeviceError::Forbidden)
     );
-    sqlx::query("update sign_in_policy set required=1")
-        .execute(local.db.pool.sqlite().unwrap())
+    sqlx::query("update profiles set suspended=1, access_version=access_version+1")
+        .execute(sql)
         .await
         .unwrap();
     assert_eq!(read().await, Err(DeviceError::Forbidden));
     assert_eq!(
         local
             .power
-            .key(&guest, local.machine, Capability::Switch)
+            .key(&user, local.machine, Capability::Switch)
             .await,
         Err(DeviceError::Forbidden)
     );
@@ -454,7 +460,7 @@ async fn cancellation_after_dispatch_keeps_the_host_writer_until_receipt() {
         .execute(&mut *writer)
         .await
         .unwrap();
-    let error = sqlx::query("update sign_in_policy set required=1")
+    let error = sqlx::query("delete from passkeys")
         .execute(&mut *writer)
         .await
         .unwrap_err();

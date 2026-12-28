@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { composedState } from "./composed-setup.config";
 import { restartWorkshopOwner } from "./owner-database";
-import { joinWorkshop } from "./owner-passkey";
+import { joinWorkshop, suspendUser } from "./owner-passkey";
 import { replaceSource, withDryer } from "./place-sensors";
 import { expectPrintQueue } from "./production-placeholder";
 import { clipFile, importClip, originalLink } from "./projects-owner-files";
@@ -13,6 +13,7 @@ import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
 import { openEarlierFromLibrary } from "./slicer-library";
+import { previewEarlierToolpath } from "./slicer-toolpath";
 import { remainingWeight } from "./spool-reading";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
 
@@ -85,7 +86,7 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
   }
 });
 
-admitted("Workshop Help can link a Member to Settings without exposing Capture", async ({ page: admin, visitor }) => {
+admitted("Workshop Help can link a User to Settings without exposing Capture", async ({ page: admin, visitor }) => {
   const probes: string[] = [];
   visitor.on("request", (request) => {
     const path = new URL(request.url()).pathname;
@@ -133,6 +134,10 @@ admitted(
   },
 );
 
+admitted("the installed Slicer draws the chosen saved G-code, never the newer revision", async ({ page }, info) => {
+  await previewEarlierToolpath(page, info, true);
+});
+
 admitted(
   "Printers receives a live Filament weight update and reopens the same spool after restart",
   async ({ page, visitor }) => {
@@ -179,54 +184,53 @@ async function readSettings(page: Page, path: string): Promise<unknown> {
 }
 
 admitted(
-  "a Member can save a personal fleet view but cannot change Workshop policy",
-  async ({ page: admin, visitor: member }) => {
+  "a User can save a personal fleet view but cannot invite another person",
+  async ({ page: admin, visitor: user }) => {
     await admin.goto("/settings");
-    await expect(admin.getByRole("switch", { name: "Require sign-in" })).toBeChecked();
     await expect(admin.getByRole("button", { name: "Create invite code" })).toBeVisible();
-    const { profile } = await joinWorkshop(admin, member, "Morgan", "/settings");
-    await expect(member.getByRole("heading", { name: "Release updates" })).toBeVisible();
-    await expect(member.getByRole("switch", { name: "Require sign-in" })).toHaveCount(0);
-    await expect(member.getByRole("button", { name: "Create invite code" })).toHaveCount(0);
-    const policy = "/api/sign-in-policy";
-    expect((await member.request.post(policy, { data: { required: false } })).status()).toBe(403);
-    expect(await readSettings(admin, policy)).toEqual({ required: true });
+    await expect(admin.getByRole("region", { name: "Sign-in" }).getByRole("switch")).toHaveCount(0);
+    const { profile } = await joinWorkshop(admin, user, "Morgan", "/settings");
+    await expect(user.getByRole("heading", { name: "Release updates" })).toBeVisible();
+    await expect(user.getByRole("region", { name: "Sign-in" })).toHaveCount(0);
+    await expect(user.getByRole("button", { name: "Create invite code" })).toHaveCount(0);
+    expect((await user.request.post("/api/people/invites")).status()).toBe(403);
+    expect((await user.request.get("/api/printers/recording-policy")).status()).toBe(403);
 
-    for (const page of [admin, member]) {
+    for (const page of [admin, user]) {
       const categories = page.getByRole("navigation", { name: "Settings categories" });
       await categories.getByRole("link", { name: "Printers" }).click();
       await expect(page.getByRole("button", { name: "Default view: Cards" })).toBeVisible();
     }
     await expect(admin.getByRole("region", { name: "Print history" })).toBeVisible();
-    await expect(member.getByRole("region", { name: "Print history" })).toHaveCount(0);
-    await member.getByRole("button", { name: "Default view: Cards" }).click();
-    await member.getByRole("dialog", { name: "Default view" }).getByRole("button", { name: "Compact" }).click();
-    const saved = member.getByRole("button", { name: "Default view: Compact" });
+    await expect(user.getByRole("region", { name: "Print history" })).toHaveCount(0);
+    await user.getByRole("button", { name: "Default view: Cards" }).click();
+    await user.getByRole("dialog", { name: "Default view" }).getByRole("button", { name: "Compact" }).click();
+    const saved = user.getByRole("button", { name: "Default view: Compact" });
     await expect(saved).toBeVisible();
-    await member.reload();
+    await user.reload();
     await expect(saved).toBeVisible();
     const path = "/api/printers/display-preference";
-    expect(await readSettings(member, path)).toEqual({ default_view: "compact", profile_scope: profile });
+    expect(await readSettings(user, path)).toEqual({ default_view: "compact", profile_scope: profile });
     expect(await readSettings(admin, path)).toMatchObject({ default_view: "cards" });
   },
 );
 
 admitted(
-  "Library Settings restores a Member's private community after Projects restarts without granting Storage administration",
-  async ({ page: admin, visitor: member }) => {
-    await joinWorkshop(admin, member, "Ari", "/settings?category=projects");
-    await expect(member.getByRole("heading", { name: "Discover communities" })).toBeVisible();
-    await expect(member.getByRole("region", { name: "Storage locations" })).toHaveCount(0);
-    expect((await member.request.get("/api/projects/storage/settings")).status()).toBe(403);
+  "Library Settings restores a User's private community after Projects restarts without granting Storage administration",
+  async ({ page: admin, visitor: user }) => {
+    await joinWorkshop(admin, user, "Ari", "/settings?category=projects");
+    await expect(user.getByRole("heading", { name: "Discover communities" })).toBeVisible();
+    await expect(user.getByRole("region", { name: "Storage locations" })).toHaveCount(0);
+    expect((await user.request.get("/api/projects/storage/settings")).status()).toBe(403);
     const community = { name: "Model club", domain: "models.example", custom: true };
-    const remove = await addDiscoverCommunity(member, community.name, community.domain);
-    await member.goto("about:blank");
+    const remove = await addDiscoverCommunity(user, community.name, community.domain);
+    await user.goto("about:blank");
     await restartWorkshopOwner("projects");
-    await member.goto("/workspace/discover");
-    await openDiscoverSettings(member);
+    await user.goto("/workspace/discover");
+    await openDiscoverSettings(user);
     await expect(remove).toBeVisible();
     const path = "/api/projects/discover/settings";
-    expect(await readSettings(member, path)).toMatchObject({ communities: expect.arrayContaining([community]) });
+    expect(await readSettings(user, path)).toMatchObject({ communities: expect.arrayContaining([community]) });
     expect(await readSettings(admin, path)).toMatchObject({
       communities: expect.not.arrayContaining([expect.objectContaining({ domain: community.domain })]),
     });
@@ -256,8 +260,8 @@ admitted(
     expect((await save()).status()).toBe(401);
 
     // This invites the person to the Workshop, not to this project.
-    const bookmark = `${detail}?from=bookmark#revision-${revision}`;
-    const { profile, version } = await joinWorkshop(admin, visitor, "Aster Mallow", bookmark);
+    const bookmark = `${detail}?from=bookmark`;
+    const { profile, version } = await joinWorkshop(admin, visitor, "Aster Mallow", `${bookmark}#revision-${revision}`);
     const heading = visitor.getByRole("heading", { name: title, exact: true });
     await expect(heading).toBeVisible();
     await visitor.reload();
@@ -270,10 +274,7 @@ admitted(
     expect((await save()).status()).toBe(201);
     await visitor.goto("about:blank");
 
-    const suspended = await admin.request.put(`/api/people/${profile}/access`, {
-      data: { role: "suspended", version },
-    });
-    expect(suspended.status()).toBe(204);
+    await suspendUser(admin, profile, version);
     // These are new calls through the same browser session, not requests already in flight.
     expect((await read()).status()).toBe(401);
     expect((await save()).status()).toBe(401);
@@ -300,12 +301,7 @@ admitted(
     const { profile, version } = await joinWorkshop(admin, visitor, "Robin", "/printers/queue");
     await expectPrintQueue(visitor);
     await expectEmptyQueue(visitor);
-    const revoke = await admin.request.put(`/api/people/${profile}/access`, { data: { role: "suspended", version } });
-    expect(revoke.status()).toBe(204);
-    // Any grant revision invalidates a session. Prove this was a suspension, not just a stale cookie.
-    const roster = await admin.request.get("/api/people");
-    expect(roster.status()).toBe(200);
-    expect((await roster.json()).people).toContainEqual(expect.objectContaining({ id: profile, suspended: true }));
+    await suspendUser(admin, profile, version);
     expect((await visitor.request.get(queue, { headers, maxRedirects: 0 })).status()).toBe(401);
     await expectEmptyQueue(admin);
   },

@@ -42,8 +42,6 @@ export const areas = [
 ];
 
 export const unread = "API clients could not be read. Reload to try again.";
-export const signInFirst =
-  "Turn on Require sign-in to register API clients. While the workshop is open, the filament API answers no one. Clients registered before work again once sign-in is back.";
 export const lostRegistration =
   "The connection dropped, so the registration could not be confirmed. If the client is listed now, its secret was not shown: revoke it and register it again.";
 export const unshown = "The client was registered, but its secret could not be shown. Revoke it and register it again.";
@@ -129,17 +127,16 @@ export function registration(show: (secret: Registration) => void): Mutation<Dra
   };
 }
 
-export const revoke: Mutation<string, "gone" | "lost" | "closed"> = {
+export const revoke: Mutation<string, "gone" | "lost"> = {
   owner: filament,
   record: (id) => [...clients.key, id],
   async write(id, context) {
     const response = await send(context, `${path}/${encodeURIComponent(id)}`, "DELETE").catch(() => null);
     if (!response) return "lost";
-    if (response.status === 403 && response.headers.get("X-Filament-Access") !== "denied") return "closed";
     if (response.status === 204 || response.status === 404) return "gone";
     throw httpRefusal(response, unchanged);
   },
-  effects(outcome, _id, cache) {
-    if (outcome !== "closed") cache.invalidate(clients.key);
+  effects(_outcome, _id, cache) {
+    cache.invalidate(clients.key);
   },
 };

@@ -564,7 +564,7 @@ async fn the_legacy_port_cannot_overwrite_a_selection_or_leak_it_to_a_demoted_ad
     let updated = f.api.read().await["edit"].clone();
     assert_eq!(updated["archives"], saved["archives"]);
     ok(f.api.preview(&updated).await).await;
-    sqlx::query("update profiles set workshop_role='member' where workshop_role='admin'")
+    sqlx::query("update profiles set workshop_role='user' where workshop_role='admin'")
         .execute(&f.workshop.db.host_pool)
         .await
         .unwrap();

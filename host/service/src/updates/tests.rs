@@ -94,6 +94,7 @@ impl Fixture {
             providers: Arc::default(),
             http: reqwest::Client::new(),
             web_index: None,
+            login_index: None,
         };
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
@@ -281,7 +282,7 @@ async fn opting_out_then_back_in_or_losing_access_fences_in_flight_results() {
             call(state.clone(), Method::PUT, json!({"enabled":false})).await;
             fixture.enable().await;
         } else {
-            fixture.grant("member").await;
+            fixture.grant("user").await;
         }
         fixture.answer.notify_one();
         assert_eq!(pending.await.unwrap().0, expected);
@@ -291,14 +292,14 @@ async fn opting_out_then_back_in_or_losing_access_fences_in_flight_results() {
 }
 
 #[tokio::test]
-async fn unauthorized_members_and_unpublished_builds_cannot_check() {
+async fn signed_out_visitors_users_and_unpublished_builds_cannot_check() {
     let fixture = Fixture::start(Product::Prism3D).await;
     let request = Request::builder().uri(PATH).body(Body::empty()).unwrap();
     let unsigned = routes(fixture.local.host.clone())
         .oneshot(request)
         .await
         .unwrap();
-    assert_eq!(unsigned.status(), StatusCode::FORBIDDEN);
+    assert_eq!(unsigned.status(), StatusCode::UNAUTHORIZED);
     let mut local = fixture.local.clone();
     local.installed = None;
     assert_eq!(
@@ -322,7 +323,7 @@ async fn unauthorized_members_and_unpublished_builds_cannot_check() {
         .0,
         StatusCode::UNPROCESSABLE_ENTITY
     );
-    fixture.grant("member").await;
+    fixture.grant("user").await;
     for (method, body) in [
         (Method::GET, Value::Null),
         (Method::PUT, json!({"enabled":false})),

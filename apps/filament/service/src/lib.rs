@@ -2,8 +2,8 @@
 //! and answers the filament catalog bundled into the image (ADR 0018). It is the only writer of
 //! the spool tables, and never writes to the catalog.
 //!
-//! A private proxy supplies the client address. In the bundle it asks Prism3D to
-//! authenticate the browser. Standalone hosts run that same check locally.
+//! A private proxy supplies the client address. The local Host authenticates
+//! the browser in both the bundle and standalone release.
 //! Integrations use scoped tokens or the Spoolman address allowlist, not sessions.
 
 mod access;
@@ -84,7 +84,7 @@ use axum::Router;
 use axum::http::header;
 use axum::routing::get;
 use filament::catalog::Catalog;
-use prism3d_host::{Host, LocalIdentity};
+use prism3d_host::{Host, LocalIdentity, admission};
 use tower_http::set_header::SetResponseHeaderLayer;
 
 pub use place_climate::Sources;
@@ -99,6 +99,7 @@ pub use ingress::{HomeAssistant, start_home_assistant};
 pub use migrations::migrate;
 pub use mode::Mode;
 pub use prism3d_host::LocalConfig;
+pub use public_api::uninstalled_routes as uninstalled_public_api;
 pub use standalone::{PermissionsError, permissions_command, permissions_from_env};
 pub use start_error::StartError;
 pub use startup::{
@@ -188,39 +189,45 @@ fn app(state: AppState, web_root: &Path, host: Admission, sources: Sources) -> R
     let private = private_routes(&state, sources);
     let clients =
         api_clients::routes().route_layer(axum::middleware::from_fn(access::administration));
-    let public = api_token::routes().merge(public_api::routes());
+    let integrations = api_token::routes()
+        .merge(public_api::routes())
+        .merge(spoolman::routes(state.clone()))
+        .route_layer(axum::middleware::from_fn(access::integration));
+    let assets = web_root.join("assets");
+    let assets = match &host {
+        Admission::Standalone(local) => admission::assets(local.identity.clone(), &assets),
+        Admission::Bundled(host, ..) => admission::assets(host.clone(), &assets),
+        Admission::Fixture => Router::new()
+            .route_service("/{*file}", tower_http::services::ServeDir::new(assets))
+            .route_layer(axum::middleware::from_fn(access::inventory)),
+    };
     let routes = match host {
-        Admission::Standalone(host) => {
-            standalone::routes(host, private, clients, public, state.clone())
-                .route("/api/filament/health", get(health))
-        }
+        Admission::Standalone(host) => standalone::routes(host, private, clients, state.clone())
+            .route("/api/filament/health", get(health)),
         Admission::Bundled(host, identity, document) => bundled::routes(
             host,
             identity,
             private,
             clients,
-            public,
             web::bundle_document(web_root, state.clone(), document),
         ),
         Admission::Fixture => private
             .merge(clients)
-            .merge(public)
-            .merge(web::bundled(web_root, state.clone()))
+            .merge(
+                web::bundled(web_root, state.clone())
+                    .route_layer(axum::middleware::from_fn(access::inventory)),
+            )
             .route("/api/filament/health", get(health)),
     };
     let sanitize = state.identity.is_some();
     let routes = routes
-        // Don't let a cache reuse a Member's purchase details or an Admin's settings.
+        .merge(integrations)
+        .nest("/filament/assets", assets)
+        // Never reuse one person's private data for another visitor.
         .route_layer(SetResponseHeaderLayer::if_not_present(
             header::CACHE_CONTROL,
             header::HeaderValue::from_static("private, no-store"),
         ))
-        .merge(spoolman::routes(state.clone()))
-        // The login screen needs its scripts even when the app requires a session.
-        .nest_service(
-            "/filament/assets",
-            tower_http::services::ServeDir::new(web_root.join("assets")),
-        )
         .with_state(state);
     if sanitize {
         routes.layer(axum::middleware::from_fn(bundled::sanitize))

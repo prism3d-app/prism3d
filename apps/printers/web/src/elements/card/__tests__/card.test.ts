@@ -86,10 +86,19 @@ test("admin options expose the plate check and dispatch editing with the actual 
   await waitFor(() => expect(options.getAttribute("aria-expanded")).toBe("false"));
 });
 
-test("guests see the door and Wi-Fi readings without an administrative menu", async () => {
+test("sign-out clears a supplied printer even when the card still has its previous printer prop", async () => {
+  const { host, runtime, screen } = card(printerFixture());
+  await screen.findByRole("article", { name: "Atlas" });
+  runtime.setSession(null);
+  await host.updateComplete;
+  expect(screen.queryAllByRole("article")).toHaveLength(0);
+  expect(screen.queryAllByRole("button")).toHaveLength(0);
+});
+
+test("users without printer grants see the door and Wi-Fi readings without an administrative menu", async () => {
   const { screen } = card(printerFixture({ details: { ...noDetails, wifi_dbm: -42, door_open: false } }), {
     epoch: 1,
-    access: { role: "guest" },
+    access: { role: "user", profile: "reader", version: 1, printer_ids: [] },
   });
   const facts = within(await screen.findByRole("list", { name: "Printer facts" }));
   expect(facts.getByRole("listitem", { name: "Wi-Fi signal −42 dBm" }).getAttribute("aria-label")).toBe(

@@ -42,7 +42,7 @@ export const test = base.extend({
 
     // Supply the real host-access boundary, not a sign-in UI or a session override.
     await answerRead(page, "/api/session/permissions", {
-      role: "member",
+      role: "user",
       profile: "test-maker",
       version: 1,
       printer_ids: null,

@@ -2,7 +2,7 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{Html, IntoResponse, Response};
 use prism3d_contracts::host::identity_v1::{Action, Identity, IdentityError};
-use prism3d_identity::{Host, sign_in::see_other};
+use prism3d_identity::Host;
 
 use crate::LocalIdentity;
 
@@ -30,15 +30,7 @@ pub(super) async fn page(
     };
     match authorize(&host, &headers).await {
         Ok(()) => Html(index.to_string()).into_response(),
-        Err(IdentityError::NotAdmitted) => {
-            let target = uri
-                .path_and_query()
-                .map_or(uri.path(), axum::http::uri::PathAndQuery::as_str);
-            see_other(
-                &format!("/login?next={}", urlencoding::encode(target)),
-                None,
-            )
-        }
+        Err(IdentityError::NotAdmitted) => crate::admission::login_redirect(&uri),
         Err(IdentityError::Forbidden) => StatusCode::FORBIDDEN.into_response(),
         Err(IdentityError::Unavailable) => StatusCode::SERVICE_UNAVAILABLE.into_response(),
     }

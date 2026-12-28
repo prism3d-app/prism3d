@@ -95,7 +95,7 @@ async fn a_camera_is_private_even_from_an_admin_with_the_same_printer_and_accoun
 }
 
 #[tokio::test]
-async fn the_real_websocket_route_rejects_foreign_origins_guests_and_other_admins() {
+async fn the_real_websocket_route_rejects_foreign_origins_missing_sessions_and_other_admins() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
     let owner = w.admin("Ada").await;
@@ -137,13 +137,13 @@ async fn the_real_websocket_route_rejects_foreign_origins_guests_and_other_admin
 }
 
 #[tokio::test]
-async fn members_can_edit_their_labels_but_cannot_read_set_or_forget_the_camera() {
+async fn users_can_edit_their_labels_but_cannot_read_set_or_forget_the_camera() {
     let db = common::database().await;
     let w = Workshop::new(&db).await;
     let ada = w.admin("Ada").await;
     let (_, desk) = w.enrolled(ada).await;
     let saved = w.save_camera(ada, &desk, ADDRESS).await;
-    sqlx::query("update profiles set workshop_role = 'member' where id = $1")
+    sqlx::query("update profiles set workshop_role = 'user' where id = $1")
         .bind(ada)
         .execute(&db.host_pool)
         .await

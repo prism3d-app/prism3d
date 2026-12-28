@@ -6,7 +6,11 @@ import { fixture, json } from "./api";
 fixedWorkshop();
 
 test("capture My Spools with stocked and running-low rows", async ({ context, page }, info) => {
-  await fixture(context, { "GET /api/filament/spools": json(shelf) });
+  await fixture(context, {
+    // The same scenario also captures base builds. Admin has the same session shape in both.
+    "GET /api/session/permissions": json({ role: "admin", profile: "filament-visual", version: 1 }),
+    "GET /api/filament/spools": json(shelf),
+  });
   await page.goto("/filament/spools");
   const group = page.getByRole("region", { name: "Polymaker PolyTerra PLA" });
   await expect(group.getByRole("listitem")).toHaveCount(2);

@@ -225,8 +225,8 @@ test("closing and reopening a card camera waits for the preceding automatic ligh
   );
 });
 
-test("closing a camera does not send automatic light-off after the member loses control of that printer", async () => {
-  setReleaseSession({ epoch: 1, access: { role: "member", profile: "fixture", version: 0, printer_ids: [atlas.id] } });
+test("closing a camera does not send automatic light-off after the User loses control of that printer", async () => {
+  setReleaseSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 0, printer_ids: [atlas.id] } });
   const { api, page, stream } = await mount();
   const litAtlas = { ...atlas, light_on: true };
   api.route(`POST ${controls}`, ({ body }) => {
@@ -253,14 +253,14 @@ test("closing a camera does not send automatic light-off after the member loses 
   expect(api.sent("POST", controls).map(({ body }) => body)).toEqual([{ control: "light_on" }]);
 });
 
-test("a guest can open a mounted printer's camera after access changes without operating its light", async () => {
+test("a User can monitor a mounted printer after losing permission to operate its light", async () => {
   const { api, node, page } = await mount({ [camera]: { body: preferences } });
   await cameraOn(page, false);
   // Observe removal without having Bun format the still-mounted button on each retry.
   const addRemoved = waitForElementToBeRemoved(() => page.queryAllByRole("button", { name: "Add printer" }), {
     container: node,
   });
-  setReleaseSession({ epoch: 2, access: { role: "guest" } });
+  setReleaseSession({ epoch: 2, access: { role: "user", profile: "fixture", version: 1, printer_ids: [] } });
   await addRemoved;
   fireEvent.click(await cameraOn(page, false));
   await live(page);

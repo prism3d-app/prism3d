@@ -5,6 +5,18 @@ const spoolAsset = "/elements/filament-spool";
 const showSpool = (page: Page) => page.getByRole("button", { name: "Show filament-spool", exact: true });
 const unassignedSpool = (page: Page) => page.getByRole("status", { name: "Spool not found" });
 
+async function openInventoryAt(page: Page, path: string) {
+  await page.evaluate(async (path) => {
+    const specifier = "@prism3d/shared/runtime";
+    const configured: { runtimeFor: typeof runtimeFor } = await import(specifier);
+    configured
+      .runtimeFor(document)
+      .setSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: null } });
+    history.replaceState(null, "", path);
+  }, path);
+  await page.getByRole("button", { name: "Show filament-inventory" }).click();
+}
+
 test("the real spool is lazy and its scoped stylesheet loads before the module", async ({ page }) => {
   const paths: string[] = [];
   page.on("request", (request) => paths.push(new URL(request.url()).pathname));
@@ -60,8 +72,7 @@ for (const extension of ["css", "js"]) {
     await expect(unassignedSpool(page)).toHaveCount(0);
     await expect(page.locator(`link[rel="stylesheet"][href="${spoolAsset}.css"]`)).toHaveCount(0);
 
-    await page.evaluate(() => history.replaceState(null, "", "/unpublished"));
-    await page.getByRole("button", { name: "Show filament-inventory" }).click();
+    await openInventoryAt(page, "/unpublished");
     await expect(page.getByRole("link", { name: "Go to my spools" })).toHaveAttribute("href", "/filament/spools");
     await page.evaluate(() => history.replaceState(null, "", "/"));
     await page.reload();
@@ -147,13 +158,7 @@ test("the built Filament layout navigates and places catalog without a release s
   });
   await page.goto("/");
   await expect(page.getByRole("heading", { name: "Prism3D filament" })).toBeVisible();
-  await page.evaluate(async () => {
-    const specifier = "@prism3d/shared/runtime";
-    const configured: { runtimeFor: typeof runtimeFor } = await import(specifier);
-    configured.runtimeFor(document).setSession({ epoch: 1, access: { role: "guest" } });
-    history.replaceState(null, "", "/filament/catalog");
-  });
-  await page.getByRole("button", { name: "Show filament-inventory" }).click();
+  await openInventoryAt(page, "/filament/catalog");
   await expect(page.getByRole("searchbox", { name: "Search the catalog" })).toBeVisible();
   await expect(page.getByRole("link", { name: /Fixture PLA/ })).toHaveAttribute(
     "href",

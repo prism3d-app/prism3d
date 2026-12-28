@@ -1,11 +1,11 @@
-//! Only the private proxy or the standalone sign-in gate sets these headers (ADR 0015).
+//! Only the Host or verified Supervisor ingress sets these headers (ADR 0015).
 //! Client credentials and Spoolman addresses never enter this route group.
 use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
-use axum::extract::{FromRequestParts, MatchedPath, Request};
+use axum::extract::{FromRequestParts, Request};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, StatusCode};
 use axum::middleware::Next;
 use axum::response::Response;
 use prism3d_contracts::host::identity_v1::Caller;
@@ -25,62 +25,26 @@ pub fn admin(headers: &HeaderMap) -> bool {
     )
 }
 
-#[derive(Clone, Copy)]
-pub struct Inventory {
-    pub can_edit: bool,
-}
-
-/// Match the router's template, not a client-supplied prefix. Edit forms and
-/// RFID discovery also use GET, but aren't part of monitoring.
-fn monitoring(path: &str) -> bool {
-    matches!(
-        path,
-        "/api/filament/automatic-drying/{place}"
-            | "/api/filament/catalog"
-            | "/api/filament/catalog/filaments"
-            | "/api/filament/catalog/filaments/{id}"
-            | "/api/filament/catalog/colors/{id}"
-            | "/api/filament/events"
-            | "/api/filament/place-climate"
-            | "/api/filament/printer-slot"
-            | "/api/filament/places"
-            | "/api/filament/places/{id}"
-            | "/api/filament/spools"
-            | "/api/filament/spools/{code}"
-            | "/api/filament/spools/used-up"
-            | "/api/filament/spools/on-order"
-            | "/api/filament/reusable-spools"
-            | "/api/filament/labels/colors/{file}"
-            | "/api/filament/labels/places/{file}"
-            | "/api/filament/labels/spools/{file}"
-    )
-}
-
-pub async fn inventory(
-    path: MatchedPath,
-    mut request: Request,
-    next: Next,
-) -> Result<Response, StatusCode> {
-    let identity =
-        ForwardedIdentity::from_headers(request.headers()).ok_or(StatusCode::FORBIDDEN)?;
-    let can_edit = matches!(
-        identity,
-        ForwardedIdentity::Member(_) | ForwardedIdentity::Admin(_)
-    );
-    if !can_edit
-        && !(matches!(*request.method(), Method::GET | Method::HEAD) && monitoring(path.as_str()))
-    {
-        return Err(StatusCode::FORBIDDEN);
-    }
-    request.extensions_mut().insert(Inventory { can_edit });
+pub async fn inventory(request: Request, next: Next) -> Result<Response, StatusCode> {
+    ForwardedIdentity::from_headers(request.headers()).ok_or(StatusCode::UNAUTHORIZED)?;
     Ok(next.run(request).await)
+}
+
+/// Machine routes take only their own scoped token or allowlisted address.
+pub async fn integration(mut request: Request, next: Next) -> Response {
+    let headers = request.headers_mut();
+    headers.remove(axum::http::header::COOKIE);
+    headers.remove("x-prism3d-profile");
+    headers.remove("x-prism3d-role");
+    next.run(request).await
 }
 
 pub async fn administration(request: Request, next: Next) -> Result<Response, StatusCode> {
-    if !admin(request.headers()) {
-        return Err(StatusCode::FORBIDDEN);
+    match ForwardedIdentity::from_headers(request.headers()) {
+        Some(ForwardedIdentity::Admin(_)) => Ok(next.run(request).await),
+        Some(ForwardedIdentity::User(_)) => Err(StatusCode::FORBIDDEN),
+        None => Err(StatusCode::UNAUTHORIZED),
     }
-    Ok(next.run(request).await)
 }
 
 /// Admission is not a write grant. Extract the proof before reading the body,
@@ -158,19 +122,15 @@ impl Admin {
 
     /// Acquire Host authority before checking a source and opening a Filament transaction.
     pub(crate) async fn fence(&self) -> Result<AdminFence<'_>, Failure> {
-        self.acquire(false).await
-    }
-
-    async fn acquire(&self, require_sign_in: bool) -> Result<AdminFence<'_>, Failure> {
         let host_guard = match &self.proof {
             Proof::Bundled(identity, caller) => Some(
                 identity
-                    .hold_filament_administration(caller, require_sign_in)
+                    .hold_filament_administration(caller)
                     .await?
                     .ok_or(Failure::Forbidden)?,
             ),
             Proof::Local(host, session) => Some(
-                prism3d_host::hold_local_filament_administration(&host.0, session, require_sign_in)
+                prism3d_host::hold_local_filament_administration(&host.0, session)
                     .await?
                     .ok_or(Failure::Forbidden)?,
             ),
@@ -187,11 +147,6 @@ impl Admin {
         self.confirm_ingress().await?;
         tx.commit().await?;
         Ok(())
-    }
-
-    /// Client management additionally needs required sign-in through commit.
-    pub async fn begin_clients(&self) -> Result<AdminTransaction, Failure> {
-        self.acquire(true).await?.begin().await
     }
 }
 

@@ -28,9 +28,8 @@ fn test_catalog() -> PathBuf {
 }
 
 async fn get(address: &str, path: &str) -> (u16, Value) {
-    let response = reqwest::Client::new()
+    let response = crate::support::workshop_client("user")
         .get(format!("http://{address}{path}"))
-        .header("x-prism3d-role", "guest")
         .send()
         .await
         .expect("request");

@@ -1,7 +1,7 @@
 import { html, nothing } from "lit";
 import { access, capabilities } from "./host";
 
-export const stockChange = (content: unknown) => (access().role === "guest" ? nothing : content);
+export const stockChange = (content: unknown) => (access() ? content : nothing);
 export const withPrinters = (content: unknown) => (capabilities().printers ? content : nothing);
 export const productName = () => (capabilities().product === "filament" ? "Filament by Prism3D" : "Prism3D");
 

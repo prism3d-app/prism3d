@@ -88,7 +88,6 @@ pub async fn used(
     result: &AuthenticationResult,
 ) -> Result<Option<i64>, sqlx::Error> {
     let mut change = pool.begin().await?;
-    super::permissions::confirm(&mut change, profile).await?;
     let Some((Json(mut passkey), version)) = hold_for_use(&mut change, id, profile).await? else {
         return Ok(None);
     };

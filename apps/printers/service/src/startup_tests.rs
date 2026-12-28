@@ -14,8 +14,7 @@ use prism3d_contracts::host::{
         bind_source_configuration,
     },
     identity_v1::{
-        Action, Admission, AdmissionTarget, Caller, Identity, IdentityError, ProfileId,
-        bind_caller_audience,
+        Action, AdmissionTarget, Caller, Identity, IdentityError, ProfileId, bind_caller_audience,
     },
 };
 use sea_query::{Expr, ExprTrait, Order, Query};
@@ -35,6 +34,7 @@ pub(crate) struct IdentityFixture {
     pub(crate) denied: AtomicBool,
     pub(crate) admin: AtomicBool,
     pub(crate) verified_session: AtomicBool,
+    preference_admission: Option<Result<ProfileId, IdentityError>>,
 }
 
 type Answer<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -44,15 +44,18 @@ impl Identity for IdentityFixture {
         &'a self,
         _: &'a Caller,
         _: AdmissionTarget,
-    ) -> Answer<'a, Result<Admission, IdentityError>> {
-        Box::pin(async { Err(IdentityError::NotAdmitted) })
+    ) -> Answer<'a, Result<ProfileId, IdentityError>> {
+        Box::pin(async {
+            self.preference_admission
+                .unwrap_or(Err(IdentityError::NotAdmitted))
+        })
     }
 
     fn authorize<'a>(
         &'a self,
         _: &'a Caller,
         _: Action,
-    ) -> Answer<'a, Result<Admission, IdentityError>> {
+    ) -> Answer<'a, Result<ProfileId, IdentityError>> {
         Box::pin(async { Err(IdentityError::Forbidden) })
     }
 }
@@ -66,7 +69,11 @@ impl Authority for IdentityFixture {
                     version: 0,
                 }
             } else {
-                Access::Guest
+                Access::User {
+                    profile: Uuid::nil(),
+                    version: 0,
+                    printer_ids: Some(vec![]),
+                }
             };
             Ok((!self.denied.load(Ordering::SeqCst)).then_some(access))
         })
@@ -74,9 +81,9 @@ impl Authority for IdentityFixture {
 
     fn session<'a>(&'a self, _: &'a HeaderMap) -> Decision<'a, Option<(Caller, ProfileId)>> {
         Box::pin(async {
-            Ok((self.verified_session.load(Ordering::SeqCst)
-                && !self.denied.load(Ordering::SeqCst))
-            .then(|| {
+            let verified =
+                self.verified_session.load(Ordering::SeqCst) || self.preference_admission.is_some();
+            Ok((verified && !self.denied.load(Ordering::SeqCst)).then(|| {
                 let (issuer, _) = bind_caller_audience();
                 (issuer.issue(()), Uuid::nil().into())
             }))
@@ -89,13 +96,11 @@ impl Authority for IdentityFixture {
         _: &'a [Action],
     ) -> Decision<'a, Option<(Access, GrantHold)>> {
         Box::pin(async {
-            Ok((!self.denied.load(Ordering::SeqCst)).then_some((
-                Access::Admin {
-                    profile: Uuid::nil(),
-                    version: 0,
-                },
-                GrantHold::new(()),
-            )))
+            Ok(self
+                .current(&HeaderMap::new())
+                .await?
+                .filter(Access::is_admin)
+                .map(|access| (access, GrantHold::new(()))))
         })
     }
 
@@ -179,21 +184,70 @@ pub(crate) fn test_ports(pool: &Pool, identity: Arc<IdentityFixture>) -> Ports {
     }
 }
 
-async fn configured_runtime(pool: &Pool) -> Runtime {
+async fn configured_runtime(pool: &Pool, identity: Arc<IdentityFixture>) -> Runtime {
     let catalog = tempfile::tempdir().unwrap();
     let equipment = Equipment::configured(catalog.path(), "off").unwrap();
-    test_runtime(pool, Arc::default(), equipment).await
+    test_runtime(pool, identity, equipment).await
 }
 
 #[tokio::test]
-async fn the_default_viewer_never_fabricates_a_guest_for_an_absent_session() {
-    let identity = IdentityFixture::default();
-    let headers = HeaderMap::new();
-    assert_eq!(
-        identity.current(&headers).await.unwrap(),
-        Some(Access::Guest)
-    );
-    assert!(identity.viewer(&headers).await.unwrap().is_none());
+async fn private_routes_refuse_spoofed_identity_before_parsing_input() {
+    let db = Database::new().await;
+    let identity = Arc::new(IdentityFixture::default());
+    identity.denied.store(true, Ordering::SeqCst);
+    let runtime = configured_runtime(&db.pool, identity).await;
+    let (url, server) = listener(runtime.routes()).await;
+    let client = reqwest::Client::new();
+    for request in [
+        client.get(format!("{url}/api/printer-models")),
+        client.get(format!("{url}/api/printers/invalid/camera/stream")),
+        client.get(format!("{url}/api/printers/invalid/camera/mjpeg")),
+        client.get(format!("{url}/api/printers/invalid/finish-photo")),
+        client.post(format!("{url}/api/printers/invalid/controls")),
+        client.put(format!("{url}/api/printers/display-preference")),
+        client.put(format!("{url}/api/printers/camera-preferences")),
+    ] {
+        let response = request
+            .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "admin")
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(
+            response.status(),
+            StatusCode::UNAUTHORIZED,
+            "{}",
+            response.url()
+        );
+    }
+    server.abort();
+}
+
+#[tokio::test]
+async fn preferences_require_the_same_profile_at_the_second_check() {
+    let db = Database::new().await;
+    for (admission, status) in [
+        (Ok(Uuid::from_u128(1).into()), StatusCode::UNAUTHORIZED),
+        (Err(IdentityError::NotAdmitted), StatusCode::UNAUTHORIZED),
+        (
+            Err(IdentityError::Unavailable),
+            StatusCode::SERVICE_UNAVAILABLE,
+        ),
+    ] {
+        let identity = Arc::new(IdentityFixture {
+            preference_admission: Some(admission),
+            ..IdentityFixture::default()
+        });
+        let runtime = configured_runtime(&db.pool, identity).await;
+        let (url, server) = listener(runtime.routes()).await;
+        let response = reqwest::Client::new()
+            .put(format!("{url}/api/printers/display-preference"))
+            .send()
+            .await
+            .unwrap();
+        assert_eq!(response.status(), status);
+        server.abort();
+    }
 }
 
 #[tokio::test]
@@ -255,19 +309,28 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
 }
 
 #[tokio::test]
-async fn a_filament_revision_notifies_the_workshop_without_resetting_the_fleet() {
+async fn filament_invalidations_reach_the_workshop_only_until_access_is_revoked() {
     let fixture = Database::new().await;
-    let runtime = configured_runtime(&fixture.pool).await;
+    let identity = Arc::new(IdentityFixture::default());
+    let runtime = configured_runtime(&fixture.pool, identity.clone()).await;
     let (url, server) = listener(runtime.routes()).await;
-    let mut stream = reqwest::get(format!("{url}/api/printers/events"))
-        .await
-        .unwrap();
+    let endpoint = format!("{url}/api/printers/events");
+    let mut stream = reqwest::get(&endpoint).await.unwrap();
     assert_eq!(stream.status(), StatusCode::OK);
+    assert_eq!(stream.headers()["cache-control"], "private, no-store");
     runtime.invalidate_filament_view();
     let frame = tokio::time::timeout(Duration::from_secs(5), first_workshop_event(&mut stream))
         .await
         .unwrap();
     assert_eq!(frame, "event: filament\ndata: {}");
+    identity.denied.store(true, Ordering::SeqCst);
+    runtime.invalidate_filament_view();
+    let end = tokio::time::timeout(Duration::from_secs(5), stream.chunk())
+        .await
+        .unwrap();
+    assert_eq!(end.unwrap(), None);
+    let reconnect = reqwest::get(&endpoint).await.unwrap();
+    assert_eq!(reconnect.status(), StatusCode::UNAUTHORIZED);
     server.abort();
 }
 
@@ -288,7 +351,7 @@ async fn first_workshop_event(stream: &mut reqwest::Response) -> String {
 #[tokio::test]
 async fn the_release_can_mount_an_html_workshop_fallback_separately_from_the_api() {
     let fixture = Database::new().await;
-    let runtime = configured_runtime(&fixture.pool).await;
+    let runtime = configured_runtime(&fixture.pool, Arc::default()).await;
     let (address, server) = listener(
         runtime
             .routes()
@@ -308,7 +371,7 @@ async fn the_release_can_mount_an_html_workshop_fallback_separately_from_the_api
 async fn the_runtime_worker_marks_a_closed_capture_with_no_frames_as_failed() {
     let fixture = Database::new().await;
     let pool = &fixture.pool;
-    let runtime = configured_runtime(pool).await;
+    let runtime = configured_runtime(pool, Arc::default()).await;
     let job = Uuid::new_v4();
     let clip = Uuid::new_v4();
     let statement = Query::insert()
@@ -419,7 +482,7 @@ async fn printer_starts_polls_saved_equipment_and_serves_without_any_other_servi
     assert_eq!(printer["status"], "connected");
     assert_eq!(printer["id"], id.to_string());
     assert_eq!(
-        reqwest::get(format!("{service}/api/session/check"))
+        reqwest::get(format!("{service}/api/session/profile"))
             .await
             .unwrap()
             .status(),

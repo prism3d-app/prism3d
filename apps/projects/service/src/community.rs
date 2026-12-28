@@ -81,7 +81,7 @@ pub(crate) fn routes(pool: Pool, registration: Option<Registration>) -> Router {
         .route(&format!("{base}/disconnect"), post(disconnect))
         .route(CALLBACK, get(callback))
         .layer(DefaultBodyLimit::max(1024))
-        .layer(middleware::from_fn(crate::no_store))
+        .layer(middleware::from_fn(crate::private_request))
         .with_state(Accounts {
             pool,
             registration: registration.map(Arc::new),

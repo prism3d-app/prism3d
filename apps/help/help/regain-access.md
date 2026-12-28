@@ -7,7 +7,7 @@ Check that you're at the right installation and using the original account. Try 
 
 ## While you can still sign in
 
-Within five minutes of signing in, open **Settings → General**. Find your name in **People** as an Admin, or open **My devices** as a Member. Only you can make these codes. Each is shown once.
+Within five minutes of signing in, open **Settings → General**. Find your name in **People** as an Admin, or open **My devices** as a User. Only you can make these codes. Each is shown once.
 
 - **Add a device** gives you ten minutes to enroll another passkey. It leaves the old keys working.
 - **Recovery code** gives you a personal, single-use backup. Store it offline somewhere you can reach without this device. Making a new one replaces the old one.
@@ -18,7 +18,7 @@ On the new device, open `/login` and choose **Adding a device?**. Enter your cod
 
 A personal recovery code replaces **all** previous passkeys and ends your other sessions. Save a new recovery code. If you used a device code instead, check the spare key works and **Remove** the lost key from your passkey list.
 
-If refused, check that the code hasn't been used or revoked. A change of access can invalidate codes. Ask an Admin to check for suspension. An Admin can't make you a personal recovery code or take over your profile.
+If refused, check that the code hasn't been used or revoked. A change of access can invalidate codes. Ask an Admin to check your access. An Admin can't make you a personal recovery code or take over your profile.
 
 ## When no Admin can sign in
 

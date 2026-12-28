@@ -63,16 +63,12 @@ class SessionDetails extends DryerEditor {
   protected override willUpdate(changed: PropertyValues<this>) {
     super.willUpdate(changed);
     const current = this.current;
-    if (changed.has("sessionId") || current?.status !== "active" || this.guest) this.finishing = null;
+    if (changed.has("sessionId") || current?.status !== "active" || !this.runtime.session) this.finishing = null;
     this.clock.use(current?.status === "active");
   }
 
   private get current() {
     return this.dryer.value?.sessions.find((session) => session.id === this.sessionId);
-  }
-
-  private get guest() {
-    return this.runtime.session?.access.role === "guest";
   }
 
   private setFinished(value: string) {
@@ -124,15 +120,11 @@ class SessionDetails extends DryerEditor {
     return html`${fact("Started", dayAndTime(session.started_at))}
       ${assistedProgress(session)}${planFacts(session)}
       ${fact("Spools", session.spools.map(({ code }) => code).join(", "))}
-      <p>${this.guest ? "View only. " : ""}Filament does not control the dryer.</p>
+      <p>Filament does not control the dryer.</p>
       <div class=${sessionActionsClass}>
         <button type="button" class=${secondaryClass} @click=${this.close}>Close</button>
-        ${
-          !this.guest
-            ? html`<button type="button" class=${primaryClass} ?disabled=${Boolean(this.dryer.error)}
-          @click=${click}>${active ? "Finish session" : "Correct session"}</button>`
-            : nothing
-        }
+        <button type="button" class=${primaryClass} ?disabled=${Boolean(this.dryer.error)}
+          @click=${click}>${active ? "Finish session" : "Correct session"}</button>
       </div>`;
   }
 
@@ -166,6 +158,7 @@ class SessionDetails extends DryerEditor {
   }
 
   protected override render() {
+    if (!this.runtime.session) return nothing;
     const session = this.current;
     if (this.finishing) return this.finishDialog(this.finishing);
     const assisted = Boolean(session?.target_seconds);

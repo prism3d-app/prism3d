@@ -11,13 +11,10 @@ test("Workshop login opens outside the shell and keeps the provider's return des
   root.id = "root";
   document.body.append(root);
   try {
-    // Execute the same entry that the Workshop document loads, not the React App component.
-    await import("../entry");
+    await import("../../src/sign-in/entry");
     await screen.findByRole("button", { name: "Sign in with a passkey" });
     const provider = screen.getByRole("link", { name: "Continue with Fixture" });
-    expect(provider.getAttribute("href")).toBe(
-      "/login/start?provider=fixture&next=%2Fsettings%3Fcategory%3Dprojects%23connected-accounts",
-    );
+    expect(provider.getAttribute("href")).toBe("/login/start?provider=fixture&next=%2Fsettings%3Fcategory%3Dprojects");
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(api.sent("GET", "/api/session/permissions")).toEqual([]);
   } finally {

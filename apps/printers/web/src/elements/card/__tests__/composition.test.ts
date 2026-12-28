@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { fireEvent, within } from "@testing-library/dom";
 import { printerFixture } from "../../../fleet-data/__tests__/printer-fixture";
 import type { Printer } from "../../../fleet-data/printers";
-import { API, cleanCardFixtures, member, mount, settle, status } from "./parity-fixture";
+import { API, cleanCardFixtures, mount, settle, status, user } from "./parity-fixture";
 
 afterEach(cleanCardFixtures);
 
@@ -67,11 +67,11 @@ test("conclusive Developer Mode Off overrides manual control grants and leads an
   expect(view.screen.queryByRole("button", { name: /Controls enabled manually/ })).toBeNull();
 });
 
-test("an unverified grant is monitoring only without giving a member a way to edit the device", async () => {
+test("an unverified grant is monitoring only without giving a user a way to edit the device", async () => {
   const view = mount(
     printerFixture({ ...bambu, developer_mode: "unverified", bambu_controls: "monitoring_only" }),
     {},
-    member(null),
+    user(null),
   );
   await view.screen.findByText("Developer Mode not verified");
   expect(view.screen.queryByRole("button", { name: /Monitoring only/ })).toBeNull();
@@ -89,20 +89,20 @@ test("a manual grant is labelled until the server verifies controls", async () =
 test.each([
   { grants: [], note: "View only · Printer access restricted" },
   { grants: ["atlas"], note: "View only · No verified print owner" },
-])("a member cannot act on an observed print without a verified job owner", async ({ grants, note }) => {
+])("a user cannot act on an observed print without a verified job owner", async ({ grants, note }) => {
   const view = mount(
     printerFixture({ job_state: "printing", job_name: "fixture.gcode", job_progress: 0.2 }),
     {},
-    member(grants),
+    user(grants),
   );
   await view.screen.findByRole("progressbar", { name: "Job progress", value: { now: 20 } });
   expect(view.screen.getByText(note).textContent).toBe(note);
   expect(view.screen.queryByRole("button", { name: "Pause" })).toBeNull();
 });
 
-test("a permitted idle member's camera light acts on the shared printer only", async () => {
+test("a permitted user's camera light acts on the shared idle printer only", async () => {
   const printer = printerFixture({ light_on: false, camera: { kind: "mjpeg", shown: "fixture" } });
-  const view = mount(printer, { cameraOpen: true }, member(["atlas"]), async () => status(204));
+  const view = mount(printer, { cameraOpen: true }, user(["atlas"]), async () => status(204));
   const camera = within(await view.screen.findByRole("region", { name: "Atlas camera" }));
   fireEvent.click(camera.getByRole("button", { name: "Light", pressed: false }));
   await settle();
@@ -111,11 +111,11 @@ test("a permitted idle member's camera light acts on the shared printer only", a
   ]);
 });
 
-test("Cameras shows a shared printer light only when the current member may operate it", async () => {
+test("Cameras shows a shared printer light only when the current user may operate it", async () => {
   const printer = printerFixture({ light_on: true, camera: { kind: "mjpeg", shown: "fixture" } });
-  const view = mount(printer, { layout: "cameras", mode: "tile", playback: "pause" }, member(["atlas"]));
+  const view = mount(printer, { layout: "cameras", mode: "tile", playback: "pause" }, user(["atlas"]));
   await view.screen.findByRole("button", { name: "Light", pressed: true });
-  view.card.access = member([]).access;
+  view.runtime.setSession(user([]));
   await view.card.updateComplete;
   await settle();
   expect(view.screen.queryByRole("button", { name: "Light" })).toBeNull();

@@ -5,7 +5,7 @@ import { buddy, cloud } from "./prusa-fixture";
 import { observe } from "./runtime-fixture";
 
 const admin: Access = { role: "admin", profile: "fixture-admin", version: 1 };
-const member: Access = { role: "member", profile: "fixture-member", version: 1, printer_ids: [] };
+const user: Access = { role: "user", profile: "fixture-user", version: 1, printer_ids: [] };
 const url = "/api/printers/prusa-connect";
 
 function documentRuntime(fetch: (url: string, init: RequestInit) => Promise<Response>, access: Access = admin) {
@@ -14,23 +14,20 @@ function documentRuntime(fetch: (url: string, init: RequestInit) => Promise<Resp
   return runtime;
 }
 
-test("a guest sees no private roster and makes no Connect request", async () => {
-  const runtime = documentRuntime(
-    async () => {
-      throw new Error("Guest must not contact Connect");
-    },
-    { role: "guest" },
-  );
+test("without a session there is no private roster or Connect request", async () => {
+  const requests: string[] = [];
+  const runtime = documentRuntime(async (path) => {
+    requests.push(path);
+    return Response.json({ printers: [cloud] });
+  });
+  runtime.setSession(null);
   const result = observe(runtime, prusaFleetResource);
-  try {
-    expect(await result.when((value) => value.status !== "loading")).toEqual({ status: "ready", data: null });
-  } finally {
-    runtime.setSession(null);
-  }
+  expect(await result.when((value) => value.status !== "loading")).toEqual({ status: "signed-out" });
+  expect(requests).toEqual([]);
 });
 
 test.each([401, 404, 503])("a private roster distinguishes hidden account data from an outage: %i", async (status) => {
-  const runtime = documentRuntime(async () => new Response(null, { status }), member);
+  const runtime = documentRuntime(async () => new Response(null, { status }), user);
   const result = observe(runtime, prusaFleetResource);
   try {
     const answer = await result.when((value) => value.status !== "loading");

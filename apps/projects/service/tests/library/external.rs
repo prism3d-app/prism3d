@@ -155,14 +155,14 @@ async fn another_profile_can_review_and_import_a_rustfs_file_then_edit_it_in_pla
     let mut add = approval(&scan, "new", path);
     add["model_id"] = model.clone();
     for (route, body) in [(SCAN, &json!({})), (APPLY, &add)] {
-        let guest = case
+        let signed_out = case
             .api
             .project_request(Method::POST, case.id, route)
             .json(body)
             .send()
             .await
             .unwrap();
-        response_json(guest, 401).await;
+        response_json(signed_out, 401).await;
     }
     assert_eq!(case.files(case.writer).await, initial);
     assert_eq!(manifest(&storage, directory).await, before);

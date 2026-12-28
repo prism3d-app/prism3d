@@ -1,15 +1,16 @@
-//! Publish one JSON message at an HTTPS origin. A topic never becomes a URL,
-//! path, header, or comma-separated subscription list.
+//! Publish once at the configured origin. Only the validated single topic can
+//! become a path segment, and only for native file upload.
 
 use reqwest::{Client, StatusCode, Url, redirect, retry};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use super::{Receipt, SettingsKey};
+use super::{Receipt, SettingsKey, attachment::Upload};
 
 // ntfy's JSON response includes the message. Leave room for JSON escaping.
 const MAX_REPLY: usize = 32 * 1024;
 const DEFAULT_SERVER: &str = "https://ntfy.sh";
+const FILENAME: &str = "attachment.jpg";
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -75,7 +76,7 @@ impl Ntfy {
             )
     }
 
-    pub async fn send(&self, message: &str) -> Receipt {
+    pub async fn send(&self, message: &str, upload: Option<Upload>) -> Receipt {
         let Some(url) = self.endpoint() else {
             return Receipt::Failed;
         };
@@ -88,22 +89,45 @@ impl Ntfy {
         else {
             return Receipt::Failed;
         };
-        let payload = serde_json::json!({"topic":self.topic,"message":message});
-        let mut request = client
-            .post(url)
-            .header("Content-Type", "application/json")
-            .body(payload.to_string());
+        let (mut request, uploaded) = match upload.filter(|_| supports_upload(&url)) {
+            Some(upload) => {
+                let size = upload.jpeg.len();
+                let mut url = url;
+                url.set_path(&self.topic);
+                let request = client
+                    .put(url)
+                    .header("Content-Type", "image/jpeg")
+                    .header("X-Filename", FILENAME)
+                    .header("X-Message", upload.message)
+                    .body(upload.jpeg);
+                (request, Some(size))
+            }
+            None => {
+                let payload = serde_json::json!({"topic":self.topic,"message":message});
+                (
+                    client
+                        .post(url)
+                        .header("Content-Type", "application/json")
+                        .body(payload.to_string()),
+                    None,
+                )
+            }
+        };
         if let Some(token) = &self.token {
             request = request.bearer_auth(token);
         }
         match request.send().await {
             Err(error) if error.is_connect() || error.is_builder() => Receipt::Failed,
             Err(_) => Receipt::Uncertain,
-            Ok(reply) => self.acknowledgement(reply).await,
+            Ok(reply) => self.acknowledgement(reply, uploaded).await,
         }
     }
 
-    async fn acknowledgement(&self, mut reply: reqwest::Response) -> Receipt {
+    async fn acknowledgement(
+        &self,
+        mut reply: reqwest::Response,
+        uploaded: Option<usize>,
+    ) -> Receipt {
         match reply.status() {
             StatusCode::UNAUTHORIZED
             | StatusCode::FORBIDDEN
@@ -130,13 +154,44 @@ impl Ntfy {
             event: String,
             topic: String,
         }
-        match serde_json::from_slice::<Ack>(&body) {
-            Ok(ack) if !ack.id.is_empty() && ack.event == "message" && ack.topic == self.topic => {
-                Receipt::Delivered
-            }
-            _ => Receipt::Uncertain,
+        let Ok(ack) = serde_json::from_slice::<Ack>(&body) else {
+            return Receipt::Uncertain;
+        };
+        if ack.id.is_empty()
+            || ack.event != "message"
+            || ack.topic != self.topic
+            || uploaded.is_some_and(|size| !confirmed_upload(&body, size))
+        {
+            return Receipt::Uncertain;
         }
+        Receipt::Delivered
     }
+}
+
+fn confirmed_upload(body: &[u8], size: usize) -> bool {
+    #[derive(Deserialize)]
+    struct Attachment {
+        name: String,
+        size: usize,
+        expires: u64,
+    }
+    #[derive(Deserialize)]
+    struct UploadAck {
+        attachment: Attachment,
+    }
+    serde_json::from_slice::<UploadAck>(body).is_ok_and(|ack| {
+        ack.attachment.name == FILENAME && ack.attachment.size == size && ack.attachment.expires > 0
+    })
+}
+
+fn supports_upload(url: &Url) -> bool {
+    #[cfg(test)]
+    if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
+        return true;
+    }
+    // Self-hosted attachment storage, sizes and expiry are operator settings.
+    // No provider probe (or attempted publish) can grant this capability.
+    url.as_str().strip_suffix('/') == Some(DEFAULT_SERVER)
 }
 
 fn valid_origin(raw: &str, url: &Url) -> bool {
@@ -154,7 +209,7 @@ fn valid_origin(raw: &str, url: &Url) -> bool {
         return false;
     }
     #[cfg(test)]
-    if url.scheme() == "http" && url.host_str() == Some("127.0.0.1") {
+    if url.scheme() == "http" && matches!(url.host_str(), Some("127.0.0.1" | "localhost")) {
         return true;
     }
     url.scheme() == "https"
@@ -180,6 +235,22 @@ mod tests {
         let key = SettingsKey::from_hex(&"01".repeat(32)).unwrap();
         let sealed = target.seal(Uuid::nil(), &key).unwrap();
         assert!(Ntfy::open(Uuid::new_v4(), &key, &sealed).is_none());
+    }
+
+    #[test]
+    fn only_the_documented_hosted_origin_has_upload_capability() {
+        assert!(supports_upload(&draft().endpoint().unwrap()));
+        for server in [
+            "https://ntfy.sh:8443",
+            "https://ntfy.sh.example.test",
+            "https://ntfy.example.test",
+        ] {
+            let target = Ntfy {
+                server: Some(server.into()),
+                ..draft()
+            };
+            assert!(!supports_upload(&target.endpoint().unwrap()));
+        }
     }
 
     #[test]
@@ -217,16 +288,16 @@ mod tests {
     async fn refuses_invalid_targets_and_distinguishes_connection_failure_from_lost_reply() {
         let mut target = draft();
         target.server = Some("http://example.invalid".into());
-        assert_eq!(target.send("test").await, Receipt::Failed);
+        assert_eq!(target.send("test", None).await, Receipt::Failed);
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         target.server = Some(format!("http://{}", listener.local_addr().unwrap()));
-        let (result, ()) = tokio::join!(target.send("test"), async {
+        let (result, ()) = tokio::join!(target.send("test", None), async {
             let (socket, _) = listener.accept().await.unwrap();
             socket.readable().await.unwrap();
             drop(socket);
         });
         assert_eq!(result, Receipt::Uncertain);
         drop(listener);
-        assert_eq!(target.send("test").await, Receipt::Failed);
+        assert_eq!(target.send("test", None).await, Receipt::Failed);
     }
 }

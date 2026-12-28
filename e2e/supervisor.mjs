@@ -5,6 +5,7 @@ import { homeAssistant, version } from "./home-assistant/core.mjs";
 const token = process.env.SUPERVISOR_TOKEN;
 if (!token) throw new Error("Missing disposable Supervisor token");
 const sessions = new Map();
+let coreAvailable = true;
 const core = homeAssistant({ token, accounts: () => Array.from(sessions.values(), (session) => session.account) });
 
 Bun.serve({
@@ -15,6 +16,7 @@ Bun.serve({
       if (request.headers.get("authorization") !== `Bearer ${token}`) return new Response(null, { status: 401 });
       return Response.json({ result: "ok", data: { supervisor: version } });
     }
+    if (pathname === "/core/websocket" && !coreAvailable) return new Response(null, { status: 503 });
     if (pathname === "/core/websocket" && server.upgrade(request, { data: {} })) return;
     return new Response(null, { status: 404 });
   },
@@ -26,7 +28,11 @@ Bun.serve({
 function fixture(path) {
   const [, , action, id] = path.split("/");
   if (action === "sensors") return core.control(id);
-  if (action === "admin" || action === "member") {
+  if (action === "core" && (id === "offline" || id === "online")) {
+    coreAvailable = id === "online";
+    return new Response(null, { status: 204 });
+  }
+  if (action === "admin" || action === "user") {
     const group = action === "admin" ? "system-admin" : "system-users";
     const account = {
       id: crypto.randomUUID().replaceAll("-", ""),

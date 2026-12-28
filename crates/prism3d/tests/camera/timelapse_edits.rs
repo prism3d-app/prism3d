@@ -411,14 +411,14 @@ async fn cancellation_requires_json_and_a_valid_task_id() {
 }
 
 #[tokio::test]
-async fn guests_and_members_cannot_queue_or_cancel_renders() {
+async fn only_admins_can_queue_or_cancel_renders() {
     let (db, app) = common::serve_with_database().await;
     let (id, revision) = clip(&db).await;
     let (other, other_revision) = clip(&db).await;
     assert_eq!(status(render(&app, id, revision, form(&EDIT))).await, 202);
     let queued = render_id(&db, id).await.unwrap();
-    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
-    for (cookie, expected) in [("unrelated=guest", 401), (member.as_str(), 403)] {
+    let user = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    for (cookie, expected) in [("unrelated=1", 401), (user.as_str(), 403)] {
         let edit = render(&app, other, other_revision, form(&EDIT));
         for request in [edit, cancel(&app, id, queued)] {
             assert_eq!(status(request.header("Cookie", cookie)).await, expected);

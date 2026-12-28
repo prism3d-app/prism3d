@@ -5,17 +5,11 @@ create table login_attempts (
     expires_at text not null
 );
 
-create table sign_in_policy (
-    id integer primary key default 1 check (id = 1),
-    required integer not null default 0 check (required in (0, 1))
-) without rowid;
-insert into sign_in_policy default values;
-
 create table profiles (
     id blob not null primary key,
     name text not null check (length(trim(name)) between 1 and 60),
     created_at text not null default (strftime('%Y-%m-%dT%H:%M:%f','now') || '000Z'),
-    workshop_role text not null default 'member' check (workshop_role in ('member', 'admin')),
+    workshop_role text not null default 'user' check (workshop_role in ('user', 'admin')),
     -- NULL means all; a JSON array of opaque Machines UUIDs can be empty.
     printer_ids text check (printer_ids is null or json_type(printer_ids) = 'array'),
     suspended integer not null default 0 check (suspended in (0, 1)),
@@ -45,30 +39,6 @@ create table passkeys (
 );
 create index passkeys_profile on passkeys (profile_id);
 
-create table workshop_admin_bootstrap (
-    singleton integer primary key default 1 check (singleton = 1),
-    roster text not null check (json_type(roster) = 'array'),
-    nominee blob
-) without rowid;
--- A nomination is for the frozen roster only. JSON contains lowercase UUID
--- strings, whereas the foreign profile reference is stored as a UUID BLOB.
-create trigger workshop_admin_bootstrap_insert
-before insert on workshop_admin_bootstrap
-when new.nominee is not null and not exists (
-    select 1 from json_each(new.roster) where replace(value, '-', '') = lower(hex(new.nominee))
-)
-begin
-    select raise(abort, 'nominee must be on the frozen roster');
-end;
-create trigger workshop_admin_bootstrap_update
-before update on workshop_admin_bootstrap
-when new.nominee is not null and not exists (
-    select 1 from json_each(new.roster) where replace(value, '-', '') = lower(hex(new.nominee))
-)
-begin
-    select raise(abort, 'nominee must be on the frozen roster');
-end;
-
 create table join_codes (
     id blob not null primary key,
     code_hash text not null unique,
@@ -87,6 +57,7 @@ create table join_codes (
         (created_by is null and for_profile is null and expires_at is not null))
 );
 create unique index one_personal_recovery on join_codes (for_profile) where kind = 'recovery';
+create unique index single_setup on join_codes (kind) where kind = 'setup';
 create unique index single_admin_recovery on join_codes (kind) where kind = 'admin_recovery';
 
 -- Issuer authority is checked at redemption, not only at invitation time.

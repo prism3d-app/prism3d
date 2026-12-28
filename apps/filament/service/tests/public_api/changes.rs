@@ -170,7 +170,7 @@ async fn add_shelf(service: &Service, name: &str) -> String {
 async fn climate_binding_notices_follow_committed_edits_without_binding_details() {
     const SOURCE: &str = "http://127.0.0.1:1";
     let source_id = uuid::Uuid::from_u128(1);
-    let (service, member) = support::local::with_member().await;
+    let (service, user) = support::local::with_user().await;
     sqlx::query("insert into home_assistant_connection (url, source_id, access_token) values ($1, $2, 'fixture-only')")
         .bind(SOURCE)
         .bind(source_id)
@@ -178,7 +178,7 @@ async fn climate_binding_notices_follow_committed_edits_without_binding_details(
         .await
         .expect("configure the fixture source");
     let shelf = add_shelf(&service, "Sensor shelf").await;
-    let client = member.client(0);
+    let client = user.client(0);
     let mut stream = Stream::from_response(
         client
             .get(service.url("/api/filament/events"))

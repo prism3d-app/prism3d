@@ -10,14 +10,14 @@ use serde_json::{Value, json};
 
 use super::Server;
 use crate::support::{
-    PASSKEY, VERSION, close, database, fixture_query, host, member, session_headers,
+    PASSKEY, VERSION, close, database, fixture_query, host, session_headers, user,
 };
 
 const ADMIN: &str = "/api/storage/admin";
 
 async fn local(pool: &HostPool, mount: Option<Mount>) -> Server {
     let identity = LocalIdentity::new(host(pool).await);
-    member(pool, &[]).await;
+    user(pool, &[]).await;
     fixture_query!(
         execute,
         pool,

@@ -76,42 +76,41 @@ fn read(service: &Service, client: &Client, role: &str) -> RequestBuilder {
 
 #[tokio::test]
 async fn keyless_install_shares_only_admin_confirmed_services_and_not_model_choices() {
-    let (service, person) = local::with_member().await;
-    let member = person.client(0);
+    let (service, person) = local::with_user().await;
+    let user = person.client(0);
     let providers = service.url(PROVIDERS);
     let host = provider().await;
     let shared = connection(&host, None);
-    let guest = Client::new();
+    let signed_out = Client::new();
     answer(
-        guest
+        signed_out
             .get(&providers)
             .header("x-prism3d-profile", person.id.to_string())
             .header("x-prism3d-role", "admin"),
         401,
     )
     .await;
-    answer(read(&service, &guest, "preferred"), 401).await;
+    answer(read(&service, &signed_out, "preferred"), 401).await;
     assert_eq!(service.get(PROVIDERS).await["keeps_keys"], false);
     answer(
-        member
-            .post(&providers)
+        user.post(&providers)
             .json(&connection(&host, Some("fixture"))),
         409,
     )
     .await;
-    answer(member.post(&providers).json(&shared), 403).await;
+    answer(user.post(&providers).json(&shared), 403).await;
     let (status, saved) = service.post(PROVIDERS, shared).await;
     assert_eq!(status, 201, "{saved}");
     assert_eq!(saved["shared"], true);
     let id = saved["id"].as_str().unwrap();
     let path = format!("{PROVIDERS}/{id}");
     let choices = json!({"preferred":{"provider":id,"model":"preferred"}});
-    answer(member.put(service.url(MODELS)).json(&choices), 200).await;
+    answer(user.put(service.url(MODELS)).json(&choices), 200).await;
     assert_eq!(service.get(MODELS).await["preferred"], Value::Null);
-    answer(member.delete(service.url(&path)), 403).await;
+    answer(user.delete(service.url(&path)), 403).await;
     assert_eq!(service.send(Method::DELETE, &path, None).await.0, 204);
     assert_eq!(
-        answer(read(&service, &member, "preferred"), 409).await["code"],
+        answer(read(&service, &user, "preferred"), 409).await["code"],
         "no_model"
     );
 }
@@ -122,9 +121,9 @@ async fn personal_invoice_backup_never_returns_its_key_and_is_reviewed_and_commi
     let key = SettingsKey::from_hex(&"ab".repeat(32)).unwrap();
     let (service, person) =
         local::with_settings(filament_service::DEFAULT_TAILSCALE_API, Some(key)).await;
-    let member = person.client(0);
+    let user = person.client(0);
     let form = connection(&provider().await, Some("private-fixture"));
-    let saved = answer(member.post(service.url(PROVIDERS)).json(&form), 201).await;
+    let saved = answer(user.post(service.url(PROVIDERS)).json(&form), 201).await;
     assert_eq!(saved["has_key"], true);
     assert!(!saved.to_string().contains("private-fixture")); // allow-text-assert: proves the saved key is absent from the answer
     assert_eq!(service.get(PROVIDERS).await["providers"], json!([]));
@@ -140,25 +139,24 @@ async fn personal_invoice_backup_never_returns_its_key_and_is_reviewed_and_commi
             .0,
         422
     );
-    answer(member.put(service.url(MODELS)).json(&choice), 200).await;
-    let failed = answer(read(&service, &member, "preferred"), 502).await;
+    answer(user.put(service.url(MODELS)).json(&choice), 200).await;
+    let failed = answer(read(&service, &user, "preferred"), 502).await;
     assert_eq!(failed["code"], "provider_error");
     assert_eq!(failed["backup"], true);
-    let result = answer(read(&service, &member, "backup"), 200).await;
-    review_and_commit(&service, &member, &result["found"]).await;
+    let result = answer(read(&service, &user, "backup"), 200).await;
+    review_and_commit(&service, &user, &result["found"]).await;
 
     let suspend = format!("/api/people/{}/access", person.id);
-    let body = json!({"version":0, "role":"suspended"});
+    let body = json!({"version":0, "role":"user","printer_ids":null,"suspended":true});
     assert_eq!(service.send(Method::PUT, &suspend, Some(body)).await.0, 204);
-    answer(read(&service, &member, "backup"), 401).await;
-    answer(member.get(service.url(&models)), 401).await;
-    answer(member.put(service.url(MODELS)).json(&choice), 401).await;
+    answer(read(&service, &user, "backup"), 401).await;
+    answer(user.get(service.url(&models)), 401).await;
+    answer(user.put(service.url(MODELS)).json(&choice), 401).await;
 }
 
-async fn review_and_commit(service: &Service, member: &Client, found: &Value) {
+async fn review_and_commit(service: &Service, user: &Client, found: &Value) {
     let review = answer(
-        member
-            .post(service.url("/api/filament/invoices/review/found"))
+        user.post(service.url("/api/filament/invoices/review/found"))
             .json(found),
         200,
     )
@@ -177,8 +175,7 @@ async fn review_and_commit(service: &Service, member: &Client, found: &Value) {
                   "net_grams":1000,"spools":[{"color_id":color}]}]
     });
     let added = answer(
-        member
-            .post(service.url("/api/filament/invoices/import"))
+        user.post(service.url("/api/filament/invoices/import"))
             .json(&purchase),
         201,
     )
@@ -199,30 +196,30 @@ async fn standalone_key_recovery_preserves_shared_services_without_workshop_tabl
         service.post(PROVIDERS, connection(&host, None)).await.0,
         201
     );
-    let member = person.client(0);
+    let user = person.client(0);
     let url = service.url(PROVIDERS);
     let form = connection(&host, Some("fixture"));
-    answer(member.post(&url).json(&form), 201).await;
+    answer(user.post(&url).json(&form), 201).await;
     let host_pool = service.host_pool.clone().into();
     let replace =
         |force| key_check::checked(&host_pool, SettingsKey::from_hex(&"cd".repeat(32)), force);
     assert!(replace(false).await.unwrap().is_none());
     assert_eq!(
-        answer(member.get(&url), 200).await["providers"]
+        answer(user.get(&url), 200).await["providers"]
             .as_array()
             .unwrap()
             .len(),
         2
     );
     assert!(replace(true).await.unwrap().is_some());
-    let after = answer(member.get(&url), 200).await;
+    let after = answer(user.get(&url), 200).await;
     assert_eq!(
         after["keeps_keys"], false,
         "old running instance must not save keys"
     );
     assert_eq!(after["providers"].as_array().unwrap().len(), 1);
     assert_eq!(after["providers"][0]["shared"], true);
-    answer(member.post(&url).json(&form), 409).await;
+    answer(user.post(&url).json(&form), 409).await;
 }
 
 #[tokio::test]
@@ -235,7 +232,7 @@ async fn bundled_filament_never_mounts_ai_routes() {
 
 #[tokio::test]
 async fn a_model_change_waiting_for_another_tab_cannot_outlive_its_passkey() -> sqlx::Result<()> {
-    let (service, person) = local::with_member().await;
+    let (service, person) = local::with_user().await;
     let (_, shared) = service
         .post(PROVIDERS, connection(&provider().await, None))
         .await;

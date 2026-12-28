@@ -1,5 +1,6 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { automatic, noOverflow } from "./place-sensors";
+import { expectLogin } from "./sign-in";
 
 const assisted = "/api/filament/assisted-drying";
 const temperature = 55;
@@ -19,35 +20,34 @@ export async function viewSession(page: Page) {
   return dialog;
 }
 
-// Start a short plan while the installation is still open. The same dryer
-// will be waiting for the Member after enrollment, not automatically stopped.
-export async function guestDrying(admin: Page, guest: Page, code: string) {
+// This same plan must still be running when the User joins.
+export async function startPrivateDrying(admin: Page, visitor: Page, code: string) {
   const dryer = await admin.request.post("/api/filament/places", { data: { kind: "dryer", name: "Basic dryer" } });
   expect(dryer.status()).toBe(201);
   const { code: place } = await dryer.json();
-  await guest.goto(`/filament/places/${place}`);
-  await expect(guest.getByRole("heading", { name: "Basic dryer", level: 1 })).toBeVisible();
-  await expect(button(guest, "Plan a session")).toHaveCount(0);
+  await expectLogin(visitor, `/filament/places/${place}`);
+  await expect(visitor.getByRole("heading", { name: "Basic dryer", level: 1 })).toHaveCount(0);
+  await expect(button(visitor, "Plan a session")).toHaveCount(0);
   const path = `${assisted}/${place}`;
   const data = { spools: [code], target_temperature_celsius: temperature, target_hours: shortTarget / 3600 };
-  expect((await guest.request.post(path, { data })).status()).toBe(403);
+  expect((await visitor.request.post(path, { data })).status()).toBe(401);
   const started = await admin.request.post(path, { data });
   expect(started.status()).toBe(201);
   const { id } = await started.json();
-  const state = async () => (await guest.request.get(`${automatic}/${place}`)).json();
+  const state = async () => (await admin.request.get(`${automatic}/${place}`)).json();
   const running = await state();
   expect(running).toMatchObject({
     power_linked: false,
     config: null,
     sessions: [{ id, status: "active", revision: expect.any(String), target_seconds: shortTarget }],
   });
-  await guest.reload();
-  const dialog = await viewSession(guest);
-  await expect(dialog).toContainText(/view only/i);
-  await expect(button(dialog, "Finish session")).toHaveCount(0);
+  expect((await visitor.request.get(`${automatic}/${place}`)).status()).toBe(401);
+  await visitor.reload();
+  await expect(button(visitor, "View session")).toHaveCount(0);
+  await expect(button(visitor, "Finish session")).toHaveCount(0);
   const { revision } = running.sessions[0];
-  const finish = await guest.request.post(`${path}/${id}/finish`, { data: { revision } });
-  expect(finish.status()).toBe(403);
+  const finish = await visitor.request.post(`${path}/${id}/finish`, { data: { revision } });
+  expect(finish.status()).toBe(401);
   expect((await state()).sessions).toMatchObject([{ id, revision, status: "active", ended_at: null }]);
   return { place, id };
 }

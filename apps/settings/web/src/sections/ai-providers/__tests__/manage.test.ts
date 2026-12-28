@@ -13,17 +13,17 @@ import {
   input,
   key,
   list,
-  member,
   ollama,
   open,
   refusal,
+  user,
 } from "./fixture";
 
 const editPath = `${list}/${ollama.id}`;
 const moved = { ...ollama, address: "http://studio.local:1234/v1", updated_at: "2026-12-19T11:00:00Z" };
 
-test("Members can see but cannot manage the workshop's shared provider", async () => {
-  const f = fixture({ session: member });
+test("Users can see but cannot manage the workshop's shared provider", async () => {
+  const f = fixture({ session: user });
   f.listed([ollama]);
   f.mount();
   expect((await f.ui.findByRole("button", { name: /^OpenAI-compatible/ })).dataset["saved"]).toBe("shared");
@@ -77,8 +77,8 @@ test("a new address does not carry the previous host confirmation and failed edi
   await f.ui.findByRole("heading", { name: `OpenAI-compatible · ${ollama.address}` });
 });
 
-test("Members can add and edit a keyless public provider; the host decides its scope", async () => {
-  const f = fixture({ session: member });
+test("Users can add and edit a keyless public provider; the host decides its scope", async () => {
+  const f = fixture({ session: user });
   f.listed();
   const personal = { ...ollama, address: "https://models.invalid/v1", shared: false, confirmed_host: null };
   f.route("POST", list, () => Response.json(personal, { status: 201 }));

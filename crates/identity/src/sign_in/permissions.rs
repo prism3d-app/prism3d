@@ -1,7 +1,9 @@
-//! Workshop policy, independent of project membership and device safety checks.
-//! The existing admission gate is not a substitute for an action check.
+//! Workshop grants, independent of project membership and device safety checks.
+//! Admission is not a substitute for an action check.
 mod background;
 mod grants;
+#[cfg(test)]
+mod tests;
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
@@ -16,26 +18,23 @@ use serde::{Deserialize, Serialize};
 use sqlx::types::Json as StoredJson;
 use uuid::Uuid;
 
-use super::{cookie::Session, passkey_store, policy, session};
+use super::{cookie::Session, passkey_store, session};
 use crate::app::AppState;
 use crate::database::{lock, printer_ids};
 use crate::error::{ApiError, ApiResult, internal};
 
 pub use crate::PermissionError as Error;
-pub(super) use crate::bootstrap::confirm;
-pub use crate::bootstrap::{nominate, recovery_code, roster};
+pub use crate::bootstrap::{recovery_code, roster};
 pub use background::{BackgroundAdmin, GrantFences, hold_background_admin};
 pub(super) use grants::can_remove;
 pub use grants::{Grant, change};
-pub use policy::hold_sign_in_required;
 
 /// Only the server constructs an access decision. Neither a cookie nor an
 /// inbound profile header carries a role or printer scope.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "role", rename_all = "lowercase")]
 pub enum Access {
-    Guest,
-    Member {
+    User {
         profile: Uuid,
         version: i64,
         printer_ids: Option<Vec<Uuid>>,
@@ -69,15 +68,19 @@ pub enum Job {
 }
 
 impl Access {
+    /// The profile that holds this grant.
+    #[must_use]
+    pub fn profile(&self) -> Uuid {
+        match self {
+            Self::User { profile, .. } | Self::Admin { profile, .. } => *profile,
+        }
+    }
+
     pub fn allows(&self, action: Action) -> bool {
-        let (profile, printers) = match self {
-            Self::Guest => return matches!(action, Action::ViewWorkshop),
-            Self::Member {
-                profile,
-                printer_ids,
-                ..
-            } => (*profile, printer_ids.as_deref()),
-            Self::Admin { profile, .. } => (*profile, None),
+        let profile = self.profile();
+        let printers = match self {
+            Self::User { printer_ids, .. } => printer_ids.as_deref(),
+            Self::Admin { .. } => None,
         };
         let admin = matches!(self, Self::Admin { .. });
         let permitted_printer = |printer| printers.is_none_or(|ids| ids.contains(&printer));
@@ -103,9 +106,11 @@ impl Access {
 }
 
 pub(super) fn routes() -> Router<AppState> {
-    Router::new()
-        .route("/api/session/permissions", get(preview))
-        .route("/api/people/{id}/access", put(update))
+    Router::new().route("/api/session/permissions", get(preview))
+}
+
+pub(super) fn access_routes() -> Router<AppState> {
+    Router::new().route("/api/people/{id}/access", put(update))
 }
 
 #[derive(Deserialize)]
@@ -113,15 +118,14 @@ pub(super) fn routes() -> Router<AppState> {
 enum Assignment {
     Admin {
         version: i64,
+        suspended: bool,
     },
-    Member {
+    User {
         version: i64,
+        suspended: bool,
         // Missing scope must not silently grant every printer.
         #[serde(deserialize_with = "Option::deserialize")]
         printer_ids: Option<Vec<Uuid>>,
-    },
-    Suspended {
-        version: i64,
     },
 }
 
@@ -131,19 +135,19 @@ async fn update(
     Path(target): Path<Uuid>,
     Json(body): Json<Assignment>,
 ) -> ApiResult<StatusCode> {
-    if session::current_session(&state, &headers).await.is_none() {
-        return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
+    if let Assignment::User {
+        printer_ids: Some(ids),
+        ..
+    } = &body
+    {
+        let mut seen = std::collections::HashSet::new();
+        if ids.iter().any(|id| id.is_nil() || !seen.insert(id)) {
+            return Err(ApiError::Refused(
+                "Choose each printer only once and use a valid ID.",
+            ));
+        }
     }
-    let (version, grant) = match body {
-        Assignment::Admin { version } => (version, Grant::Admin),
-        Assignment::Member {
-            version,
-            printer_ids,
-        } => (version, Grant::Member(printer_ids)),
-        Assignment::Suspended { version } => (version, Grant::Suspended),
-    };
-    let result = change(&state, &headers, target, version, grant).await;
-    match result {
+    match grants::assign(&state, &headers, target, body).await {
         Ok(()) => Ok(StatusCode::NO_CONTENT),
         Err(Error::Denied) => Err(ApiError::Status(StatusCode::FORBIDDEN)),
         Err(Error::LastAdmin) => Err(ApiError::Conflict(
@@ -161,8 +165,9 @@ pub async fn begin(
     headers: &HeaderMap,
     action: Action,
 ) -> ApiResult<Transaction<'static>> {
-    let caller = session::current_session(state, headers)
+    let caller = session::checked_session(state, headers)
         .await
+        .map_err(internal("check session"))?
         .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
     let mut tx = state
         .pool
@@ -189,25 +194,24 @@ async fn preview(
     Ok(([(header::CACHE_CONTROL, "private, no-store")], Json(access)))
 }
 
-/// A signed-out visitor is a guest only in an open workshop.
-pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Access>, sqlx::Error> {
-    let Some(session) = session::checked_session(state, headers).await? else {
-        return guest_access(state).await;
-    };
-    access(&state.pool, session.profile_id, session.version).await
-}
-
-/// Read whether the installation admits an anonymous Guest.
+/// Resolve access only from a current session, never from request identity headers.
 ///
 /// # Errors
-/// Returns the database error if the sign-in policy cannot be read.
-pub async fn guest_access(state: &AppState) -> Result<Option<Access>, sqlx::Error> {
-    Ok((!policy::required((&state.pool).into()).await?).then_some(Access::Guest))
+/// Returns a database error if the session or grant cannot be verified.
+pub async fn current(state: &AppState, headers: &HeaderMap) -> Result<Option<Access>, sqlx::Error> {
+    let Some(session) = session::checked_session(state, headers).await? else {
+        return Ok(None);
+    };
+    access(&state.pool, session.profile_id, session.version).await
 }
 
 /// Equipment probes and configuration locks can outlast the Admin's grant.
 /// Start this only after those waits, and write through the returned transaction.
 pub async fn admin_write(state: &AppState, headers: &HeaderMap) -> ApiResult<Transaction<'static>> {
+    let caller = session::checked_session(state, headers)
+        .await
+        .map_err(internal("check session"))?
+        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
     let mut tx = match &state.pool {
         Pool::Postgres(pool) => pool
             .begin_with("begin isolation level read committed")
@@ -216,7 +220,7 @@ pub async fn admin_write(state: &AppState, headers: &HeaderMap) -> ApiResult<Tra
         Pool::Sqlite(_) => state.pool.begin().await,
     }
     .map_err(internal("begin equipment change"))?;
-    if !recheck(state, headers, &mut tx, Action::Administer)
+    if !hold(&mut tx, &caller, Action::Administer)
         .await
         .map_err(internal("authorize equipment change"))?
     {
@@ -332,13 +336,14 @@ async fn read_grant(
     lock(&mut select, db.engine(), LockType::Share);
     let row: Option<(String, Option<StoredJson<Vec<Uuid>>>)> =
         query_read!(db, select, query_as_with, fetch_optional)?;
-    Ok(row.map(|(role, printer_ids)| match role.as_str() {
-        "admin" => Access::Admin { profile, version },
-        _ => Access::Member {
+    Ok(row.and_then(|(role, printer_ids)| match role.as_str() {
+        "admin" if printer_ids.is_none() => Some(Access::Admin { profile, version }),
+        "user" => Some(Access::User {
             profile,
             version,
             printer_ids: printer_ids.map(|ids| ids.0),
-        },
+        }),
+        _ => None,
     }))
 }
 
@@ -351,6 +356,7 @@ pub async fn version(pool: &Pool, profile: Uuid) -> Result<Option<i64>, sqlx::Er
         .column("access_version")
         .from("profiles")
         .and_where(Expr::col("id").eq(profile))
+        .and_where(Expr::col("workshop_role").is_in(["admin", "user"]))
         .and_where(Expr::col("suspended").not())
         .take();
     query_pool!(pool, select, query_scalar_with, fetch_optional)

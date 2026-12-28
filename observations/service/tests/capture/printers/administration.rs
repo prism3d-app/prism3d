@@ -7,7 +7,7 @@ use std::{
 };
 
 use prism3d_contracts::{
-    host::identity_v1::{Action, Admission, AdmissionTarget, Identity},
+    host::identity_v1::{Action, AdmissionTarget, Identity, ProfileId},
     observations::capture_v1::{Administration, Settings},
 };
 use tokio::sync::Notify;
@@ -20,7 +20,7 @@ struct Gate {
     release: Notify,
 }
 
-type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Decision<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for Gate {
     fn admit<'a>(&'a self, _: &'a Caller, _: AdmissionTarget) -> Decision<'a> {
@@ -31,7 +31,7 @@ impl Identity for Gate {
         Box::pin(async move {
             assert_eq!(action, Action::Administer);
             if self.skip_first.swap(false, Ordering::SeqCst) {
-                return Ok(Admission::Profile(id(8)));
+                return Ok(id(8));
             }
             self.waiting.notify_one();
             self.release.notified().await;

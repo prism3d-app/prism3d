@@ -43,14 +43,7 @@ impl Installed {
         let address = startup::ready_address(&mut output, &mut String::new()).await;
         let base = format!("http://{address}");
         let cookie = startup::join_binary_as_admin(&base, &host.pool).await;
-        let mut headers = HeaderMap::new();
-        headers.insert(COOKIE, cookie.parse().unwrap());
-        let admin = Client::builder()
-            .no_proxy()
-            .default_headers(headers)
-            .timeout(Duration::from_secs(20))
-            .build()
-            .unwrap();
+        let admin = startup::binary_client(&cookie);
         let peer = Peer::start(kind, "/api/websocket").await;
         peer.change(|core| core.report_on_read = true);
         Self {
@@ -216,27 +209,26 @@ async fn meter_only_and_group_edits_are_atomic_and_an_old_confirmation_is_not_au
     assert!(card["revision"].is_null());
     assert_eq!(w.switch(&link).await.status(), StatusCode::CONFLICT);
     let readings = format!("{}{READINGS}", w.base);
-    let guest = common::client();
-    assert_eq!(read_json(&guest, &readings).await["readings"][0], card);
+    let user = startup::join_binary_as_user(&w.base, &w.admin).await;
+    assert_eq!(read_json(&user, &readings).await["readings"][0], card);
+    let devices = format!("{}{POWER}/devices", w.base);
     assert_eq!(
-        guest
+        user.get(&devices).send().await.unwrap().status(),
+        StatusCode::FORBIDDEN
+    );
+    let signed_out = common::client();
+    for request in [
+        signed_out.get(&readings),
+        signed_out
             .get(&readings)
-            .header(COOKIE, "prism3d_session=invalid")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        guest
-            .get(format!("{}{POWER}/devices", w.base))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
+            .header(COOKIE, "prism3d_session=invalid"),
+        signed_out.get(&devices),
+    ] {
+        assert_eq!(
+            request.send().await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
 
     w.peer.change(|core| {
         core.registry.push(json!({"device_id":Uuid::from_u128(4),"id":Uuid::from_u128(6),"entity_id":"switch.outlet"}));

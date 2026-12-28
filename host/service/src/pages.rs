@@ -1,15 +1,15 @@
 //! The screens. The built web app is served when it exists; otherwise a plain fallback page.
 
 use axum::Router;
-use axum::extract::{OriginalUri, Path, RawQuery, Request, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::extract::{OriginalUri, Path, Request, State};
+use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{Html, IntoResponse, Response};
-use axum::routing::{MethodRouter, get};
+use axum::routing::{MethodRouter, get, get_service};
 use prism3d_identity::{Host, error::ApiError, sign_in};
-use sign_in::see_other;
+use tower_http::services::ServeFile;
 
-use crate::admission::admitted_document;
+use crate::admission::{admitted_document, login_redirect};
 
 /// Mount only Help's home and page addresses. Help decides whether an ID
 /// exists; a missing asset must never get the release document instead.
@@ -45,20 +45,28 @@ fn slug(value: &str) -> bool {
         })
 }
 
-pub(crate) fn routes<S>(host: Host, printer_fallback: Option<MethodRouter<S>>) -> Router<S>
+pub(crate) fn routes<S>(
+    host: Host,
+    printer_fallback: Option<MethodRouter<S>>,
+    root: &std::path::Path,
+) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
     let mut documents = Router::new();
     if printer_fallback.is_some() {
-        let member = admitted_document(host.clone(), sign_in::Target::Profile);
+        let profile = admitted_document(host.clone(), sign_in::Target::Profile);
         documents = documents
-            .route("/printers/maintenance", member.clone())
-            .route("/printers/parts", member)
-            .route("/printers/timelapses", get(timelapses))
+            .route("/printers/maintenance", profile.clone())
+            .route("/printers/parts", profile)
+            .route("/printers/timelapses", get(admin_page))
             .route("/plate-check/{id}", get(plate_check))
-            .route("/overlay", get(overlay))
-            .route("/automations", get(automations));
+            .route(
+                "/overlay",
+                get_service(ServeFile::new(root.join("overlay.html")))
+                    .layer(middleware::map_response(overlay_headers)),
+            )
+            .route("/automations", get(admin_page));
     }
     documents.with_state(host.clone()).route(
         "/",
@@ -68,67 +76,50 @@ where
     )
 }
 
-async fn timelapses(
+// The renderer uses its fragment credential, never a workshop session.
+async fn overlay_headers(mut response: Response) -> Response {
+    let headers = response.headers_mut();
+    headers.insert("referrer-policy", HeaderValue::from_static("no-referrer"));
+    headers.insert(
+        "x-robots-tag",
+        HeaderValue::from_static("noindex, nofollow"),
+    );
+    headers.insert("content-security-policy", HeaderValue::from_static(
+        "connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'",
+    ));
+    response
+}
+
+pub(super) async fn admin_page(
     State(state): State<Host>,
     OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> Response {
-    let target = uri
-        .path_and_query()
-        .map_or(uri.path(), axum::http::uri::PathAndQuery::as_str);
-    let target = if uri.query().is_some() {
-        urlencoding::encode(target)
-    } else {
-        target.into()
-    };
-    admin_page(&state, &headers, &target).await
-}
-
-pub(super) async fn automations(State(state): State<Host>, headers: HeaderMap) -> Response {
-    admin_page(&state, &headers, "/automations").await
-}
-
-async fn plate_check(
-    State(state): State<Host>,
-    headers: HeaderMap,
-    Path(id): Path<uuid::Uuid>,
-) -> Response {
-    admin_page(&state, &headers, &format!("/plate-check/{id}")).await
-}
-
-async fn admin_page(state: &Host, headers: &HeaderMap, path: &str) -> Response {
     use sign_in::permissions::{Access, current};
-    match current(state, headers).await {
+    match current(&state, &headers).await {
         Ok(Some(Access::Admin { .. })) => match &state.web_index {
             Some(index) => Html(index.to_string()).into_response(),
             None => StatusCode::NOT_FOUND.into_response(),
         },
-        Ok(Some(Access::Member { .. })) => StatusCode::FORBIDDEN.into_response(),
-        Ok(_) => see_other(&format!("/login?next={path}"), None),
+        Ok(Some(Access::User { .. })) => StatusCode::FORBIDDEN.into_response(),
+        Ok(None) => login_redirect(&uri),
         Err(error) => ApiError::internal("admin page access", error).into_response(),
     }
 }
 
-/// The document is public, but contains no data. The fragment credential
-/// never participates in a login redirect or a page request.
-async fn overlay(State(state): State<Host>) -> Response {
-    let Some(index) = &state.web_index else {
-        return axum::http::StatusCode::NOT_FOUND.into_response();
-    };
-    (
-        [
-            ("referrer-policy", "no-referrer"),
-            ("x-robots-tag", "noindex, nofollow"),
-            ("content-security-policy", "connect-src 'self'; img-src 'self' blob: data:; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"),
-        ],
-        Html(index.to_string()),
-    ).into_response()
+async fn plate_check(
+    state: State<Host>,
+    uri: OriginalUri,
+    headers: HeaderMap,
+    Path(_): Path<uuid::Uuid>,
+) -> Response {
+    admin_page(state, uri, headers).await
 }
 
 async fn home(State(state): State<Host>, request: Request, next: Next) -> Response {
     match sign_in::admitted(&state, request.headers()).await {
         Ok(true) => {}
-        Ok(false) => return see_other("/login?next=/", None),
+        Ok(false) => return login_redirect(request.uri()),
         Err(status) => return status.into_response(),
     }
     if let Some(index) = &state.web_index {
@@ -139,24 +130,18 @@ async fn home(State(state): State<Host>, request: Request, next: Next) -> Respon
 
 pub(super) async fn settings(
     State(state): State<Host>,
-    RawQuery(query): RawQuery,
+    OriginalUri(uri): OriginalUri,
     headers: HeaderMap,
 ) -> Response {
-    if sign_in::current_profile(&state, &headers).await.is_none() {
-        return settings_login(query);
+    match sign_in::admitted(&state, &headers).await {
+        Ok(true) => {}
+        Ok(false) => return login_redirect(&uri),
+        Err(status) => return status.into_response(),
     }
     if let Some(index) = &state.web_index {
         return Html(index.to_string()).into_response();
     }
     Html(settings_page()).into_response()
-}
-
-fn settings_login(query: Option<String>) -> Response {
-    let Some(query) = query.filter(|query| !query.is_empty()) else {
-        return see_other("/login?next=/settings", None);
-    };
-    let next = format!("/settings?{query}");
-    see_other(&format!("/login?next={}", urlencoding::encode(&next)), None)
 }
 
 fn settings_page() -> String {
@@ -170,7 +155,7 @@ fn settings_page() -> String {
 <body>
 <main>
 <h1>Settings</h1>
-<p>Whether sign-in is required is set from the workshop screen. Sign-in providers come from the deployment&#39;s providers file.</p>
+<p>Sign-in providers come from the deployment&#39;s providers file.</p>
 </main>
 </body>
 </html>"#

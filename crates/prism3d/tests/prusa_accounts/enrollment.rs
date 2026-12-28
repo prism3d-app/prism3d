@@ -542,7 +542,9 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
     let account = w.connect(ada, "Studio", "home").await;
     let client = common::client();
     let url = format!("{}/api/printers", w.url.strip_suffix(API).unwrap());
-    let mut stream = client.get(format!("{url}/events")).send().await.unwrap();
+    let observer = common::session_cookie(&db.host_pool, w.provider).await;
+    let read = |url: &str| client.get(url).header(header::COOKIE, &observer).send();
+    let mut stream = read(&format!("{url}/events")).await.unwrap();
     assert_eq!(stream.status(), StatusCode::OK);
     assert!(stream.chunk().await.unwrap().is_some());
     w.offer();
@@ -556,11 +558,9 @@ async fn a_personal_printer_never_enters_shared_events_history_controls_or_job_a
     let printer = &w.fleet(ada).await[0];
     assert_eq!(printer["telemetry"]["firmware"], "fixture-build");
     let id = printer["id"].as_str().unwrap();
-    let public: Value = client.get(&url).send().await.unwrap().json().await.unwrap();
-    assert_eq!(public, json!([]));
-    let history = client
-        .get(format!("{url}/{id}/history?series=bed&range=24h"))
-        .send()
+    let listed: Value = read(&url).await.unwrap().json().await.unwrap();
+    assert_eq!(listed, json!([]));
+    let history = read(&format!("{url}/{id}/history?series=bed&range=24h"))
         .await
         .unwrap();
     assert_eq!(history.status(), StatusCode::NOT_FOUND);

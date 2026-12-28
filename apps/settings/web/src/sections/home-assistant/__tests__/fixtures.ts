@@ -32,10 +32,8 @@ export function mount(options: Partial<SectionContext> = {}) {
     climate: true,
     invoiceAi: true,
     visible: true,
-    policy: "required",
     returnUrl: new URL("http://localhost/settings"),
     reportAvailable: () => {},
-    reportPolicy: () => {},
     navigate: () => {},
     ...options,
   };

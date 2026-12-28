@@ -1,5 +1,5 @@
 import { expect, mock, spyOn, test } from "bun:test";
-import { bodyId, type ViewportBox, type ViewportClick, type ViewportPoint } from "../index";
+import { bodyId, type Camera, type ViewportBox, type ViewportClick, type ViewportPoint } from "../index";
 import { ViewportView } from "../surface";
 import { graphics } from "./gl";
 
@@ -17,6 +17,98 @@ function button(view: ViewportView, name: string) {
   if (!found) throw new Error(`No ${name} button`);
   return found;
 }
+
+test("the mounted viewport draws a supplied appearance and returns to the default when cleared", async () => {
+  const view = new ViewportView();
+  const frames: FrameRequestCallback[] = [];
+  const request = spyOn(globalThis, "requestAnimationFrame").mockImplementation((draw) => frames.push(draw));
+  const template = document.createElement("canvas");
+  const { context, gl, webgl } = graphics(template);
+  const getContext = spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(webgl);
+  const paint = () => {
+    for (const draw of frames.splice(0)) draw(0);
+  };
+  view.appearance = { clip: { normal: [0, 0, 1], offset: 7 }, seeThrough: true };
+  document.body.append(view);
+  try {
+    await next(view);
+    const canvas = view.querySelector("canvas");
+    if (!canvas) throw new Error("Missing canvas");
+    Object.defineProperties(canvas, { clientWidth: { value: 900 }, clientHeight: { value: 600 } });
+    paint();
+    expect(gl.uniform4f).toHaveBeenLastCalledWith("section", 0, 0, 1, 7);
+    expect(gl.depthMask.mock.calls).toEqual([[false], [true]]);
+    view.appearance = {};
+    await next(view);
+    paint();
+    expect(gl.uniform4f).toHaveBeenLastCalledWith("section", 0, 0, 0, 0);
+  } finally {
+    view.remove();
+    getContext.mockRestore();
+    context.mockRestore();
+    request.mockRestore();
+  }
+});
+
+test("the camera published to a parent agrees with the viewport during mount, navigation and Fit", async () => {
+  const view = new ViewportView();
+  const owner = document.createElement("div");
+  const cameras: Camera[] = [];
+  owner.addEventListener("viewport-camera", ({ detail }) => cameras.push(detail));
+  const getContext = spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  view.fitBounds = [
+    [30, 0, 0],
+    [50, 20, 0],
+  ];
+  owner.append(view);
+  document.body.append(owner);
+  try {
+    await next(view);
+    const canvas = view.querySelector("canvas");
+    if (!canvas) throw new Error("Missing canvas");
+    expect(cameras.at(-1)).toBe(view.camera);
+    Object.defineProperties(canvas, { clientWidth: { value: 900 }, clientHeight: { value: 600 } });
+    canvas.dispatchEvent(new KeyboardEvent("keydown", { key: "1", cancelable: true }));
+    expect(cameras.at(-1)?.angles).toEqual([-Math.PI / 2, Math.PI / 2]);
+    view.fit();
+    expect(cameras.at(-1)).toBe(view.camera);
+    expect(cameras.at(-1)?.target).toEqual([40, 10, 0]);
+    expect(view.sight?.place([40, 10, 0]).slice(0, 2)).toEqual([450, 300]);
+  } finally {
+    owner.remove();
+    getContext.mockRestore();
+  }
+});
+
+test("app-owned tools keep their node and focus when leaving the Views chooser, and can be removed", async () => {
+  const view = new ViewportView();
+  const tools = document.createElement("button");
+  const pressed = mock();
+  tools.textContent = "Section";
+  tools.addEventListener("click", pressed);
+  view.tools = tools;
+  const getContext = spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  document.body.append(view);
+  try {
+    await next(view);
+    expect(button(view, "Section")).toBe(tools);
+    button(view, "Views").click();
+    await next(view);
+    expect(button(view, "Views").getAttribute("aria-expanded")).toBe("true");
+    tools.focus();
+    await next(view);
+    expect(button(view, "Views").getAttribute("aria-expanded")).toBe("false");
+    expect(document.activeElement).toBe(tools);
+    tools.click();
+    expect(pressed).toHaveBeenCalledTimes(1);
+    view.tools = undefined;
+    await next(view);
+    expect(tools.isConnected).toBe(false);
+  } finally {
+    view.remove();
+    getContext.mockRestore();
+  }
+});
 
 test("the dock, chooser and keyboard all navigate the same camera, and focus returns to Views", async () => {
   const view = new ViewportView();

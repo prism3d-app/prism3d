@@ -259,6 +259,7 @@ async fn sign_in(host: &Postgres) -> (Host, LocalIdentity, Caller, Uuid, Caller,
         providers: Arc::new(vec![provider]),
         http: reqwest::Client::new(),
         web_index: None,
+        login_index: None,
     };
     let identity = LocalIdentity::new(people.clone());
     let login = async || {

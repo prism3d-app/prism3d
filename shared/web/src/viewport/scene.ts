@@ -4,7 +4,8 @@ import { type Bounds, boundsOf, corners, type Geometry, IDENTITY, place, type Vi
 // don't spend geometry bytes twice, but still cost triangles to draw.
 const MAX_DRAW_BYTES = 96 * 1024 * 1024;
 const MAX_VISIBLE_TRIANGLES = 2_000_000;
-const MAX_VISIBLE_LINES = 20_000;
+// Independent lines take six floats per segment. Keep visible line buffers within 6 MB.
+const MAX_VISIBLE_LINES = 250_000;
 const MAX_BODIES = 2_048;
 
 export type SceneResult = "ready" | "invalid" | "too-large";
@@ -67,11 +68,30 @@ function modelMatrix(transform: typeof IDENTITY) {
   return matrix.every(Number.isFinite) ? matrix.subarray(0, 9) : null;
 }
 
+function validPrefix({ geometry, linePrefix }: ViewBody) {
+  return (
+    linePrefix === undefined ||
+    (geometry.lines === true &&
+      Number.isInteger(linePrefix) &&
+      linePrefix >= 0 &&
+      linePrefix <= geometry.points.length / 6)
+  );
+}
+
+function validBodies(bodies: readonly ViewBody[]) {
+  const ids = new Set(bodies.map(({ id }) => id));
+  return ids.size === bodies.length && bodies.every((body) => body.id.length > 0 && validPrefix(body));
+}
+
+const tintable = (bodies: readonly ViewBody[]) =>
+  new Set(bodies.flatMap(({ geometry, transform }) => (transform ? [] : [geometry])));
+
 /** Keeps only render snapshots, not model state. A refused snapshot leaves the last good view intact. */
 export class Scene {
   readonly #boxes = new WeakMap<Geometry, Bounds>();
   #visible: readonly DrawBody[] = [];
   #retained: ReadonlySet<Geometry> = new Set();
+  #tintable: ReadonlySet<Geometry> = new Set();
   #bounds: Bounds | null = null;
 
   get visible() {
@@ -86,10 +106,13 @@ export class Scene {
     return this.#retained;
   }
 
+  get tintable() {
+    return this.#tintable;
+  }
+
   replace(bodies: readonly ViewBody[]): SceneResult {
     if (!fitsScene(bodies)) return "too-large";
-    const ids = new Set(bodies.map(({ id }) => id));
-    if (ids.size !== bodies.length || bodies.some(({ id }) => id.length === 0)) return "invalid";
+    if (!validBodies(bodies)) return "invalid";
     const visible: DrawBody[] = [];
     let bounds: Bounds | null = null;
     for (const body of bodies) {
@@ -107,6 +130,7 @@ export class Scene {
     }
     this.#visible = visible;
     this.#retained = new Set(bodies.map(({ geometry }) => geometry));
+    this.#tintable = tintable(visible);
     this.#bounds = bounds;
     return "ready";
   }

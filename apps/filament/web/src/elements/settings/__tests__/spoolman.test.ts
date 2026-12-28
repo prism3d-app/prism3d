@@ -52,7 +52,7 @@ test("the Spoolman server address is copyable only with a nonempty allowlist", a
 
 test("keeps a manual address draft across General and accepts it after a refusal", async () => {
   const { change, requests, routes } = mount(
-    { standaloneFilament: true, policy: "open" },
+    { standaloneFilament: true },
     {
       [`POST ${addresses}`]: () => Response.json({ error: "Already covered." }, { status: 409 }),
     },
@@ -69,7 +69,7 @@ test("keeps a manual address draft across General and accepts it after a refusal
   enter("What it is", " Print bench ");
   submit("Add");
   await screen.findByText("Already covered.");
-  await change({ visible: false, policy: "required" });
+  await change({ visible: false });
   await change({ visible: true });
   expect(address.value).toBe(" 192.0.2.1 ");
   expect(screen.getByRole<HTMLInputElement>("textbox", { name: "What it is" }).value).toBe(" Print bench ");

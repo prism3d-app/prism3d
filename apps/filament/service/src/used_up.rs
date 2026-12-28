@@ -53,8 +53,7 @@ struct UsedUp {
     order_number: Option<String>,
 }
 
-async fn rows(pool: &Pool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
-    let private = |value: Expr| Expr::case(Expr::val(can_edit), value).finally(Expr::null());
+async fn rows(pool: &Pool) -> sqlx::Result<Vec<Row>> {
     query_pool!(
         pool,
         Query::select()
@@ -71,11 +70,9 @@ async fn rows(pool: &Pool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
                 Expr::col("starting_weight_grams").cast_as("float8"),
                 "starting_grams",
             )
-            .expr_as(private(Expr::col("price").cast_as("float8")), "price")
-            .expr_as(private(Expr::col("currency")), "currency")
-            .expr_as(private(Expr::col("archive_reason")), "reason")
-            .expr_as(private(Expr::col("seller")), "seller")
-            .expr_as(private(Expr::col("order_number")), "order_number")
+            .expr_as(Expr::col("price").cast_as("float8"), "price")
+            .expr_as(Expr::col("archive_reason"), "reason")
+            .columns(["currency", "seller", "order_number"])
             .from_as("spools", "s")
             .and_where(Expr::col("archived_at").is_not_null())
             .and_where(Expr::col("removed_at").is_null())
@@ -86,11 +83,8 @@ async fn rows(pool: &Pool, can_edit: bool) -> sqlx::Result<Vec<Row>> {
     )
 }
 
-pub async fn list(
-    State(state): State<AppState>,
-    axum::Extension(access): axum::Extension<crate::access::Inventory>,
-) -> Result<Response, Failure> {
-    let rows = rows(&state.pool, access.can_edit).await?;
+pub async fn list(State(state): State<AppState>) -> Result<Response, Failure> {
+    let rows = rows(&state.pool).await?;
     let spools: Vec<UsedUp> = rows
         .into_iter()
         .map(|row| {

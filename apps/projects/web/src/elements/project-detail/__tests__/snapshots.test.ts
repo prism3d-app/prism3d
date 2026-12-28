@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { changes } from "../../../project-files/snapshot-changes";
-import { cleanupProjectsFixture, member } from "../../../screen/__tests__/fixture";
+import { cleanupProjectsFixture, user } from "../../../screen/__tests__/fixture";
 import { element } from "../project-detail";
 import { detail, fixture, project, setText, snapshot, summary, warehouse } from "./fixture";
 
@@ -131,7 +131,7 @@ test("a replacement session never restores another profile's uncertain capture",
 
   runtime.setSession({
     epoch: 2,
-    access: { ...member.access, role: "member", profile: "bob", version: 1, printer_ids: null },
+    access: { ...user.access, role: "user", profile: "bob", version: 1, printer_ids: null },
   });
   const remount = within(mount("projects-project-detail", element, { projectId: project.id }));
   fireEvent.click(await remount.findByRole("button", { name: "Snapshots" }));

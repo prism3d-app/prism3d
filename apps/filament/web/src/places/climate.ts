@@ -43,7 +43,7 @@ class PlaceClimate extends LitElement {
     if (readings?.status === "loading") return nothing;
     const climate = climateFor(this.code, this.following, readings?.status === "ready" ? readings.data : []);
     if (!climate.length) return nothing;
-    const admin = access().role === "admin";
+    const admin = access()?.role === "admin";
     return html`<ul class=${`${this.scope}-climate place-climate`} aria-label="External climate">
       ${climate.map(
         ({ role, value, device }, index) => html`<li class=${`${this.scope}-climate-item`} data-reading=${value}>

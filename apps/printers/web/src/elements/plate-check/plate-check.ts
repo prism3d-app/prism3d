@@ -1,5 +1,6 @@
 import { type ReadValue, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
+import { loginPath } from "../../../../../../shared/web/src/app-path";
 import { leaveFor } from "../../../../../../shared/web/src/unsaved";
 import { type CalibrationAnswer, calibrationFor, failure, forbidden, signedOut } from "./data";
 import type { Command, PrinterId } from "./model";
@@ -88,7 +89,7 @@ class PrintersPlateCheck extends LitElement {
     const view = this.ownerDocument.defaultView;
     if (!view) return;
     this.authReported = true;
-    leaveFor(`/login?next=${encodeURIComponent(view.location.pathname + view.location.search)}`, view);
+    leaveFor(loginPath(view.location.pathname + view.location.search), view);
   }
 
   private dropVisit() {

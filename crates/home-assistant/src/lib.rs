@@ -183,8 +183,8 @@ async fn supervisor(mut request: Request, next: Next) -> ApiResult<Response> {
 async fn admin(request: Request, next: Next) -> Result<Response, StatusCode> {
     match request.extensions().get::<Access>() {
         Some(access) if access.allows(Action::Administer) => Ok(next.run(request).await),
-        Some(Access::Member { .. }) => Err(StatusCode::FORBIDDEN),
-        _ => Err(StatusCode::UNAUTHORIZED),
+        Some(_) => Err(StatusCode::FORBIDDEN),
+        None => Err(StatusCode::UNAUTHORIZED),
     }
 }
 

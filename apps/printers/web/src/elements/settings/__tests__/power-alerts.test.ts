@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { fixture, member, settle, status } from "../../../settings/__tests__/fixture";
+import { fixture, settle, status, user } from "../../../settings/__tests__/fixture";
 import { element } from "../settings";
 
 const id = "67156da3-620e-499c-889b-8359d95ddd16";
@@ -151,8 +151,8 @@ test("a disabled alert can be saved even if meter and destinations are unavailab
   expect(view.sent(write)).toEqual([{ revision, configuration: null }]);
 });
 
-test("a Member never reads either power policy or Admin destination data", async () => {
-  const view = mount({}, { session: member });
+test("a User never reads either power policy or Admin destination data", async () => {
+  const view = mount({}, { session: user });
   await settle();
   expect(view.sent(read)).toEqual([]);
   expect(view.sent(destinations)).toEqual([]);
@@ -203,8 +203,8 @@ test("revocation removes the editor while an obsolete save is pending", async ()
   fireEvent.click(button(view, "Review"));
   fireEvent.click(await view.screen.findByRole("button", { name: "Save alert" }));
   expect(await view.screen.findByText("Saving power alert…")).not.toBeNull();
-  view.runtime.setSession(member);
-  view.element.settings = { ...view.settings, session: member };
+  view.runtime.setSession(user);
+  view.element.settings = { ...view.settings, session: user };
   gate.resolve(Response.json(policy));
   await settle();
   expect(view.screen.queryByRole("region", { name: "Review power alert" })).toBeNull();

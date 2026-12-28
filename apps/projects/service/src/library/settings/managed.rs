@@ -4,7 +4,7 @@ use std::pin::Pin;
 use axum::{Json, extract::State, http::StatusCode};
 use futures_util::{StreamExt, TryStreamExt, stream};
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError,
+    Action, AdmissionTarget, Caller, CallerAudience, Identity, IdentityError, ProfileId,
     bind_caller_audience,
 };
 use prism3d_contracts::storage::objects_v1::StorageError;
@@ -24,14 +24,14 @@ use crate::library::StorageSettingsAdmin;
 // This is point-in-time Settings admission, never execution/session authority.
 pub(super) struct ProxyIdentity(pub(super) CallerAudience);
 
-type Decision<'a> = Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+type Decision<'a> = Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for ProxyIdentity {
     fn admit<'a>(&'a self, caller: &'a Caller, _: AdmissionTarget) -> Decision<'a> {
         let result = self
             .0
             .evidence::<StorageSettingsAdmin>(caller)
-            .map(|grant| Admission::Profile(grant.0.0.into()));
+            .map(|grant| grant.0.id().into());
         Box::pin(ready(result))
     }
 
@@ -300,7 +300,7 @@ mod tests {
         let identity = ProxyIdentity(audience);
         assert_eq!(
             identity.authorize(&caller, Action::Administer).await,
-            Ok(Admission::Profile(profile.into()))
+            Ok(profile.into())
         );
         // This evidence says an Admin entered the Projects Settings route.
         // It is not authentication for opening another module or submitting work.

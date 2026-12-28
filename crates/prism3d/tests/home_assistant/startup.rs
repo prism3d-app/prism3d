@@ -63,21 +63,51 @@ async fn the_binary_checks_saved_home_assistant_without_tracing_the_token() {
 }
 
 pub(super) async fn join_binary_as_admin(base: &str, host: &prism3d_host::HostPool) -> String {
+    let code = prism3d::setup_code(host).await.unwrap().unwrap();
+    join_binary(base, &code, "Admin").await
+}
+
+async fn join_binary(base: &str, code: &str, name: &str) -> String {
     let mut browser = passkey_support::Browser {
         app_url: base.to_owned(),
         origin: "http://localhost".into(),
         cookies: Vec::new(),
     };
     let mut key = passkey_support::Authenticator::new(&browser.origin);
-    let code = prism3d::setup_code(host).await.unwrap().unwrap();
     assert_eq!(
-        browser.join(&mut key, &code, "Admin").await,
+        browser.join(&mut key, code, name).await,
         StatusCode::NO_CONTENT
     );
     // A separate ceremony reads the saved credential and records its use.
     browser.cookies.clear();
     assert_eq!(browser.sign_in(&mut key).await, StatusCode::NO_CONTENT);
     browser.session().unwrap()
+}
+
+pub(super) fn binary_client(cookie: &str) -> Client {
+    let mut headers = reqwest::header::HeaderMap::new();
+    headers.insert("cookie", cookie.parse().unwrap());
+    Client::builder()
+        .no_proxy()
+        .default_headers(headers)
+        .timeout(Duration::from_secs(20))
+        .build()
+        .unwrap()
+}
+
+pub(super) async fn join_binary_as_user(base: &str, admin: &Client) -> Client {
+    let invite: Value = admin
+        .post(format!("{base}/api/people/invites"))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let cookie = join_binary(base, invite["code"].as_str().unwrap(), "Observer").await;
+    binary_client(&cookie)
 }
 
 #[tokio::test]
@@ -89,8 +119,10 @@ async fn the_binary_exits_with_a_printer_event_stream_open() {
         .expect("start prism3d");
     let mut output = BufReader::new(server.stdout.take().expect("startup stdout"));
     let address = ready_address(&mut output, &mut String::new()).await;
-    let http = common::client();
-    let events = open_printer_events(&http, address).await;
+    let base = format!("http://{address}");
+    let admin = join_binary_as_admin(&base, &host.pool.clone().into()).await;
+    let user = join_binary_as_user(&base, &binary_client(&admin)).await;
+    let events = open_printer_events(&user, address).await;
     stop(&mut server).await;
     // Keep the response alive until after the process exits; the client doesn't close it.
     drop(events);
@@ -243,13 +275,22 @@ async fn the_proxy_check_only_serves_after_the_identity_store_can_be_prepared() 
     let mut server = command(&db.host_url, &db.machines).spawn().unwrap();
     let mut output = BufReader::new(server.stdout.take().unwrap());
     let address = ready_address(&mut output, &mut String::new()).await;
-    let admitted = common::client()
-        .get(format!("http://{address}/api/session/check"))
+    let base = format!("http://{address}");
+    let profile = format!("{base}/api/session/profile");
+    let denied = common::client()
+        .get(&profile)
+        .header("x-prism3d-role", "admin")
         .send()
         .await
         .unwrap();
+    assert_eq!(denied.status(), StatusCode::UNAUTHORIZED);
+    for header in ["x-prism3d-role", "x-prism3d-profile", "set-cookie"] {
+        assert!(!denied.headers().contains_key(header));
+    }
+    let cookie = join_binary_as_admin(&base, &db.host_store()).await;
+    let admitted = binary_client(&cookie).get(profile).send().await.unwrap();
     assert_eq!(admitted.status(), StatusCode::NO_CONTENT);
-    assert_eq!(admitted.headers()["x-prism3d-role"], "guest");
+    assert_eq!(admitted.headers()["x-prism3d-role"], "admin");
     stop(&mut server).await;
 }
 

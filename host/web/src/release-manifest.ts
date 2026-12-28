@@ -16,11 +16,6 @@ export interface ReleaseManifest {
 }
 
 export const releaseManifestId = "prism3d-release";
-const privateOwners = new Set(["settings", "automations", "production", "projects", "cad", "slicer"]);
-
-export function ownerNeedsProfile(owner: string) {
-  return privateOwners.has(owner);
-}
 
 /** The local build owns this data; no reachability probe can change installed apps. */
 export function readReleaseManifest(document: Document): ReleaseManifest {
@@ -72,13 +67,12 @@ export function sees(access: Destination["access"], role: Access["role"]) {
 const placed = new Set(["automations", "settings", "help"]);
 
 export function releaseNavigation({ apps }: ReleaseManifest, role: Access["role"]) {
-  const guest = role === "guest";
-  const primary = apps.filter(({ id }) => !placed.has(id) && !(guest && ownerNeedsProfile(id)));
+  const primary = apps.filter(({ id }) => !placed.has(id));
   const automations = apps.find(({ id }) => id === "automations")?.sidebar[0];
   return {
     primary: groupDestinations(primary.flatMap(({ sidebar }) => sidebar).filter(({ access }) => sees(access, role))),
     help: apps.find(({ id }) => id === "help")?.sidebar[0],
     automations: automations && sees(automations.access, role) ? automations : undefined,
-    settings: guest ? undefined : apps.find(({ id }) => id === "settings")?.sidebar[0],
+    settings: apps.find(({ id }) => id === "settings")?.sidebar[0],
   };
 }

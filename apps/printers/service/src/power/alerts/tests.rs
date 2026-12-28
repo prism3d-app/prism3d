@@ -1,4 +1,5 @@
 mod fixture;
+mod settings;
 
 use serde_json::{Value, json};
 use std::sync::atomic::Ordering;
@@ -271,9 +272,17 @@ async fn admin_api_validates_exact_review_and_turns_off_without_meter_access() {
         "binding": f.binding, "source_revision": Uuid::from(f.target.revision), "threshold": 250.5,
         "message": "{printer}: {watts} W", "destinations": [recipient(1)]
     }});
-    assert_eq!(put(&edit).await.unwrap().status(), 401);
+    assert_eq!(put(&edit).await.unwrap().status(), 403);
     identity.admin.store(true, Ordering::SeqCst);
     assert_eq!(put(&edit).await.unwrap().status(), 401);
+    assert_eq!(client.get(&base).send().await.unwrap().status(), 401);
+    assert_eq!(
+        put(&json!({"revision": null, "configuration": null}))
+            .await
+            .unwrap()
+            .status(),
+        401
+    );
     identity.verified_session.store(true, Ordering::SeqCst);
     let response = client.get(&base).send().await.unwrap();
     assert_eq!(response.headers()["cache-control"], "private, no-store");

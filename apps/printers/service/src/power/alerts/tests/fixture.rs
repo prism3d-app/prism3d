@@ -11,7 +11,7 @@ use prism3d_contracts::{
             Authority, Capability, Catalog, Channel, Endpoint, Operation, PermissionHold, Provider,
             SourceHold, SwitchCommand, SwitchOutcome, Target, bind_devices,
         },
-        identity_v1::{Action, Admission, Caller, IdentityError},
+        identity_v1::{Action, Caller, IdentityError},
         notifications_v1::{
             ActionId, Content, Destination, Error, Grant, Notifications, Receipt, bind,
         },
@@ -41,6 +41,7 @@ pub(super) struct Meter {
     slot: Mutex<Slot>,
     pub(crate) commands: Arc<AtomicUsize>,
     pub(crate) unreadable: AtomicBool,
+    pub(crate) ambiguous: AtomicBool,
     pub(crate) wait: AtomicBool,
     pub(crate) entered: Notify,
     pub(crate) resume: Notify,
@@ -63,6 +64,7 @@ impl Meter {
                 }),
                 commands: Arc::default(),
                 unreadable: AtomicBool::new(false),
+                ambiguous: AtomicBool::new(false),
                 wait: AtomicBool::new(false),
                 entered: Notify::new(),
                 resume: Notify::new(),
@@ -115,6 +117,9 @@ impl Provider for Meter {
             if self.unreadable.load(Ordering::SeqCst) {
                 return Err(DeviceError::Unavailable);
             }
+            if self.ambiguous.load(Ordering::SeqCst) {
+                return Err(DeviceError::Ambiguous);
+            }
             if self.wait.swap(false, Ordering::SeqCst) {
                 self.entered.notify_one();
                 self.resume.notified().await;
@@ -160,13 +165,15 @@ struct Admin(Arc<IdentityFixture>);
 impl Authority for Admin {
     fn hold<'a>(&'a self, _: &'a Caller, action: Action) -> Operation<'a, PermissionHold> {
         Box::pin(async move {
+            if self.0.denied.load(Ordering::SeqCst)
+                || !self.0.verified_session.load(Ordering::SeqCst)
+            {
+                return Err(IdentityError::NotAdmitted.into());
+            }
             if !self.0.admin.load(Ordering::SeqCst) || action != Action::Administer {
                 return Err(IdentityError::Forbidden.into());
             }
-            Ok(PermissionHold::from_guard(
-                Admission::Profile(Uuid::nil().into()),
-                (),
-            ))
+            Ok(PermissionHold::from_guard(Uuid::nil().into(), ()))
         })
     }
 }
@@ -210,9 +217,13 @@ impl Notifications for Port {
         _: &'a Grant,
     ) -> prism3d_contracts::host::notifications_v1::Operation<'a, Vec<Destination>> {
         Box::pin(async {
-            if self.0.mode.load(Ordering::SeqCst) == 5 {
-                self.0.arrived.notify_one();
-                self.0.resume.notified().await;
+            match self.0.mode.load(Ordering::SeqCst) {
+                5 => {
+                    self.0.arrived.notify_one();
+                    self.0.resume.notified().await;
+                }
+                6 => return Err(Error::Unavailable),
+                _ => {}
             }
             Ok([1, 2, 3].map(|id| recipient(id).destination()).to_vec())
         })

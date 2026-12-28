@@ -39,7 +39,7 @@ export function detailHeader(
 }
 
 function dryingAction({ code, name }: OnePlace["place"], dry: () => void) {
-  if (access().role === "admin") {
+  if (access()?.role === "admin") {
     return html`<filament-manage-dryer .code=${code} .name=${name} .onDry=${dry}></filament-manage-dryer>`;
   }
   return html`<button type="button" class="filament-inventory-pill pill secondary" @click=${dry}>Record drying</button>`;

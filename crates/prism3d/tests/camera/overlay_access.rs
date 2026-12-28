@@ -4,7 +4,7 @@ use super::*;
 use crate::machines_sql;
 use futures::SinkExt;
 use std::time::Instant;
-use tokio_tungstenite::tungstenite::{Error, error::ProtocolError};
+use tokio_tungstenite::tungstenite::Error;
 
 const WAIT: Duration = Duration::from_secs(10);
 const TOKENS: &str = "/api/printers/overlay-tokens";
@@ -51,21 +51,6 @@ async fn expire(db: &common::Database, grant: &Grant) {
     .unwrap();
 }
 
-// The equipment fixture supplies an Admin cookie even for WebSocket upgrades.
-// Serve the same workshop and camera fixtures without that cookie for OBS.
-async fn signed_out(db: &common::Database, admin: &App) -> App {
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&db.host_pool)
-        .await
-        .unwrap();
-    let options = common::Options {
-        cameras: admin.state.printer.cameras().clone(),
-        providers: vec![common::test_provider()],
-        ..common::Options::default()
-    };
-    anonymous::serve_with(db, options).await
-}
-
 fn overlay(app: &App) -> reqwest::RequestBuilder {
     common::client()
         .get(format!("{}/api/overlay", app.url))
@@ -80,6 +65,7 @@ async fn public_view(app: &App, grant: &Grant) -> Value {
 async fn read_view(request: reqwest::RequestBuilder) -> Value {
     let response = request.send().await.unwrap();
     assert_eq!(response.status(), 200);
+    assert!(!response.headers().contains_key("set-cookie"));
     let mut view: Value = response.json().await.unwrap();
     let expires = view.as_object_mut().unwrap().remove("expires_at").unwrap();
     assert!(expires.is_number());
@@ -94,17 +80,19 @@ async fn unauthorized(request: reqwest::RequestBuilder) {
 async fn a_link_works_without_sign_in_but_even_an_admin_needs_a_current_bearer() {
     let db = common::database().await;
     let (admin, id) = workshop(&db, "").await;
-    let obs = signed_out(&db, &admin).await;
+    let obs = common::with_cookie(&admin, None).await;
     let link = grant(&admin, id, &["name"], false).await;
     let expected = json!({"data":{"name":"U1"}});
     assert_eq!(public_view(&obs, &link).await, expected);
-    unauthorized(
-        common::client()
-            .get(format!("{}/api/printers", obs.url))
-            .bearer_auth(&link.token)
-            .timeout(WAIT),
-    )
-    .await;
+    for path in ["printers", "printers/events", "session/permissions"] {
+        unauthorized(
+            common::client()
+                .get(format!("{}/api/{path}", obs.url))
+                .bearer_auth(&link.token)
+                .timeout(WAIT),
+        )
+        .await;
+    }
     for viewer in [&obs, &admin] {
         unauthorized(overlay(viewer)).await;
         unauthorized(overlay(viewer).bearer_auth("")).await;
@@ -155,7 +143,7 @@ async fn only_the_granted_fields_of_the_selected_printer_are_public() {
     ];
     let full = grant(&admin, id, &fields, true).await;
     let minimal = grant(&admin, id, &["name", "progress"], false).await;
-    let obs = signed_out(&db, &admin).await;
+    let obs = common::with_cookie(&admin, None).await;
     assert_eq!(
         public_view(&obs, &full).await,
         json!({
@@ -398,22 +386,6 @@ async fn stream(app: &App, query: &str, token: Option<&str>) -> Socket {
     socket
 }
 
-// A refused viewer must never get pixels. A previously authorized socket
-// can still have frames in flight while the server notices the revocation.
-async fn closed(mut socket: Socket, was_live: bool) {
-    loop {
-        match socket.next().await {
-            None
-            | Some(Ok(Message::Close(_)))
-            | Some(Err(Error::Protocol(ProtocolError::ResetWithoutClosingHandshake))) => return,
-            Some(Ok(Message::Binary(_))) => assert!(was_live, "unauthorized camera frame"),
-            Some(Ok(Message::Text(text))) => assert!(is_error(&text), "{text}"),
-            Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
-            other => panic!("unexpected WebSocket result: {other:?}"),
-        }
-    }
-}
-
 #[tokio::test]
 async fn a_foreign_site_cannot_upgrade_and_a_workshop_session_cannot_stand_in_for_video() {
     let db = common::database().await;
@@ -453,7 +425,7 @@ async fn obs_receives_capped_usb_jpegs_only_until_the_link_is_revoked() {
     let db = common::database().await;
     let (admin, id) = frame_rate::usb_workshop(&db).await;
     let link = grant(&admin, id, &["name"], true).await;
-    let obs = signed_out(&db, &admin).await;
+    let obs = common::with_cookie(&admin, None).await;
     assert_eq!(
         public_view(&obs, &link).await,
         json!({"data":{"name":"U1"},"camera":{"kind":"usb"}})
@@ -475,7 +447,7 @@ async fn without_a_frame_limit_obs_gets_the_original_rtsp_video() {
     let (address, _) = rtsp_camera().await;
     let (admin, id) = workshop(&db, &format!("rtsp://{SIGN_IN}@{address}/stream")).await;
     let link = grant(&admin, id, &["status"], true).await;
-    let obs = signed_out(&db, &admin).await;
+    let obs = common::with_cookie(&admin, None).await;
     let mut socket = stream(&obs, "", Some(&link.token)).await;
     let Message::Text(codec) = next(&mut socket).await else {
         panic!("expected the H.264 codec first");

@@ -115,6 +115,26 @@ test("it asks for the projects that have such a file, and search narrows them by
   expect(document.activeElement).toBe(search);
 });
 
+test("the saved G-code row is preview only and still reports the exact older revision", async () => {
+  const { events } = choose(
+    {
+      [library]: list(station),
+      [filesOf("p1")]: {
+        body: {
+          files: [
+            file("slice", revision("early", null, 1, "Collar.GCODE"), revision("later", "early", 2, "Collar.GCODE")),
+          ],
+        },
+      },
+    },
+    undefined,
+    { extensions: ["gcode"], noun: "file", history: true },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Weather station" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Collar.GCODE Sliced file · Revision 1 · Preview only" }));
+  expect(events).toEqual([expect.objectContaining({ fileId: "slice", revisionId: "early", revision: 1 })]);
+});
+
 test("the newest revision of each branch can be chosen, newest first, and only of that type", async () => {
   const { events } = choose({ [library]: list(station), [filesOf("p1")]: history });
   fireEvent.click(await screen.findByRole("button", { name: "Weather station" }));
@@ -177,12 +197,17 @@ test("a list that fails can be tried again, for the projects and for the files",
   expect(await screen.findByRole("button", { name: /Revision 3/ })).toBeTruthy();
 });
 
-test.each([
-  ["a guest", { session: { epoch: 1, access: { role: "guest" } } }],
-  ["nobody signed in", { session: null }],
-] as const)("%s is asked to sign in and shown no project", async (_, options) => {
-  choose({ [library]: list(station) }, { path: "/workspace/cad", ...options });
+test("a signed-out user is asked to sign in and shown no project", async () => {
+  choose({ [library]: list(station) }, { path: "/workspace/cad", session: null });
   const link = await screen.findByRole("link", { name: "Sign in" });
   expect(link.getAttribute("href")).toBe("/login?next=%2Fworkspace%2Fcad");
   expect(screen.queryByRole("button", { name: "Weather station" })).toBeNull();
+});
+
+test("a missing Supervisor session offers neither local sign-in nor a project", async () => {
+  const { api } = choose({ [library]: list(station) }, { session: null, ingressPath: "/ingress" });
+  await screen.findByRole("alert");
+  expect(screen.queryByRole("link")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Weather station" })).toBeNull();
+  expect(api.requests).toEqual([]);
 });

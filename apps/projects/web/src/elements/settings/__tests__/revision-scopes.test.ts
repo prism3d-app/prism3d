@@ -9,7 +9,6 @@ import {
   libraryPath,
   locationPath,
   manual,
-  member,
   mount,
   open,
   project,
@@ -21,6 +20,7 @@ import {
   scheduled,
   snapshot,
   storagePath,
+  user,
   workshopPath,
 } from "./revision-fixture";
 
@@ -49,8 +49,8 @@ test("admin waits for storage, then loads just workshop policies on opening and 
   pending.resolve(Response.json(snapshot("unused")));
 });
 
-test("a member chooses a writable project without reading or writing an admin scope", async () => {
-  const { host, route, requests, revisionRequests } = mount(member);
+test("a user chooses a writable project without reading or writing an admin scope", async () => {
+  const { host, route, requests, revisionRequests } = mount(user);
   route("GET", projectPath, async () => Response.json(snapshot("base", "location")));
   const { form, choose } = await open();
   await form.findByRole("option", { name: "Desk bracket · desk-bra" });
@@ -194,7 +194,7 @@ test("a session replacement closes the editor and withdraws the previous admin s
   const { route, useSession } = mount();
   route("GET", projectPath, async () => Response.json(snapshot("initial", "project", scheduled)));
   await projectEditor();
-  await useSession(member);
+  await useSession(user);
   expect(screen.queryByRole("form", disclosure)).toBeNull();
   const { form } = await open();
   await form.findByRole("option", { name: "Desk bracket · desk-bra" });

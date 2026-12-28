@@ -6,7 +6,10 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     routing::{get, put},
 };
-use prism3d_contracts::host::devices_v1::{Capability, DeviceError, Freshness, MeterHold};
+use prism3d_contracts::host::{
+    devices_v1::{Capability, DeviceError, Freshness, MeterHold},
+    identity_v1::Caller,
+};
 use sea_query::LockType;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -17,10 +20,7 @@ use crate::{
     database::Transaction,
     error::{ApiError, ApiResult, internal, unread_body},
     permissions::Action,
-    power::{
-        PowerDevices,
-        http::{failure, session},
-    },
+    power::{PowerDevices, http::failure},
 };
 
 const UNAVAILABLE: ApiError = ApiError::Unavailable("Power alert settings are unavailable.");
@@ -64,6 +64,7 @@ async fn read(
     State(app): State<AppState>,
     headers: HeaderMap,
 ) -> ApiResult<([(header::HeaderName, &'static str); 1], Json<Vec<Printer>>)> {
+    let caller = app.current_session(&headers).await?;
     let alerts = app
         .power_alerts
         .as_ref()
@@ -107,8 +108,8 @@ async fn read(
             policy: policies.remove(&id),
         });
     }
-    let _permission = app
-        .recheck(&headers, Action::Administer)
+    let _permission = caller
+        .hold(Action::Administer)
         .await
         .map_err(internal("authorize power alerts read"))?
         .ok_or(ApiError::Status(StatusCode::FORBIDDEN))?;
@@ -156,9 +157,10 @@ async fn save(
         revision,
         configuration,
     }) = body.map_err(unread_body)?;
+    let caller = app.current_session(&headers).await?;
     let alerts = app.power_alerts.as_ref().ok_or(UNAVAILABLE)?;
     let (mut tx, authority) = if let Some(config) = &configuration {
-        let (tx, hold) = enable(&app, &devices, alerts, &headers, id, config).await?;
+        let (tx, hold) = enable(&app, &devices, alerts, &caller.caller, id, config).await?;
         (tx, Box::new(hold) as Box<dyn Send>)
     } else {
         // Disable without reaching the meter or Host's destination registry.
@@ -196,11 +198,10 @@ async fn enable(
     app: &AppState,
     devices: &PowerDevices,
     alerts: &Alerts,
-    headers: &HeaderMap,
+    caller: &Caller,
     id: Uuid,
     config: &Configuration,
 ) -> ApiResult<(Transaction<'static>, MeterHold)> {
-    let caller = session(app, headers).await?;
     if !config.valid() {
         return Err(ApiError::CodedRefusal {
             code: "invalid_power_alert",
@@ -214,7 +215,7 @@ async fn enable(
         .ok_or(CHANGED)?;
     let hold = devices
         .devices
-        .hold_admin_meter(&devices.grant, &caller, meter.endpoint)
+        .hold_admin_meter(&devices.grant, caller, meter.endpoint)
         .await
         .map_err(failure)?;
     if config.source_revision != Uuid::from(hold.target.revision) {

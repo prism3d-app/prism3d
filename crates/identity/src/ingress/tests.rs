@@ -18,7 +18,7 @@ fn headers() -> HeaderMap {
     let mut headers = HeaderMap::new();
     headers.insert("x-ingress-path", HeaderValue::from_static(PATH));
     headers.insert(ID, HeaderValue::from_static(ADA));
-    headers.insert(GROUPS, HeaderValue::from_static(MEMBER));
+    headers.insert(GROUPS, HeaderValue::from_static(USER));
     headers
 }
 
@@ -104,7 +104,7 @@ async fn fixture() -> (Ingress, Shared) {
     let state = Arc::new(RwLock::new(Directory {
         info: json!({"result":"ok","data":{"supervisor":"2026.10.4"}}),
         reply: json!({"id":1,"type":"result","success":true,
-            "result":[user(ADA, MEMBER),user(GRACE, ADMIN)]}),
+            "result":[user(ADA, USER),user(GRACE, ADMIN)]}),
     }));
     let app = Router::new()
         .route(
@@ -133,7 +133,15 @@ async fn no_forged_identity_or_unsupported_group_can_substitute_for_the_claims()
     request.insert("x-remote-user-name", HeaderValue::from_static("admin"));
     let peer = SUPERVISOR.into();
     let ada = ingress.verify(peer, &request).await.unwrap();
-    assert_eq!(ada.identity(), ForwardedIdentity::Member(ada.profile()));
+    assert_eq!(ada.identity(), ForwardedIdentity::User(ada.profile()));
+    assert_eq!(
+        ada.access(),
+        Access::User {
+            profile: ada.profile(),
+            version: 0,
+            printer_ids: Some(Vec::new()),
+        }
+    );
     assert_eq!(ada.authorize(Action::Administer).await, Err(DENIED));
     for name in [ID, GROUPS] {
         let mut bad = request.clone();
@@ -172,22 +180,22 @@ async fn cached_admin_headers_do_not_outlive_membership_or_activation() {
         grace.authorize(Action::Personal(ada.profile())).await,
         Err(DENIED)
     );
-    state.write().unwrap().reply["result"][1]["group_ids"] = json!([MEMBER]);
+    state.write().unwrap().reply["result"][1]["group_ids"] = json!([USER]);
     assert_eq!(grace.authorize(Action::Administer).await, Err(DENIED));
     assert_eq!(ingress.verify(peer, &request).await.err(), Some(DENIED));
-    request.insert(GROUPS, HeaderValue::from_static(MEMBER));
-    let member = ingress.verify(peer, &request).await.unwrap();
-    assert_eq!(member.profile(), grace.profile());
+    request.insert(GROUPS, HeaderValue::from_static(USER));
+    let downgraded = ingress.verify(peer, &request).await.unwrap();
+    assert_eq!(downgraded.profile(), grace.profile());
     for (field, value) in [("is_active", false), ("system_generated", true)] {
-        let mut record = user(GRACE, MEMBER);
+        let mut record = user(GRACE, USER);
         record[field] = json!(value);
         state.write().unwrap().reply["result"] = json!([record]);
         assert_eq!(
-            member.authorize(Action::MaintainInventory).await,
+            downgraded.authorize(Action::MaintainInventory).await,
             Err(DENIED)
         );
     }
-    for users in [json!([]), json!([user(GRACE, MEMBER), user(GRACE, MEMBER)])] {
+    for users in [json!([]), json!([user(GRACE, USER), user(GRACE, USER)])] {
         state.write().unwrap().reply["result"] = users;
         assert_eq!(ingress.verify(peer, &request).await.err(), Some(DENIED));
     }
@@ -236,7 +244,7 @@ async fn a_supervisor_answer_past_the_size_limit_leaves_the_claims_unverified() 
 #[tokio::test]
 async fn a_person_in_more_than_one_group_is_denied() {
     let (ingress, state) = fixture().await;
-    state.write().unwrap().reply["result"][0]["group_ids"] = json!([MEMBER, ADMIN]);
+    state.write().unwrap().reply["result"][0]["group_ids"] = json!([USER, ADMIN]);
     let refused = ingress.verify(SUPERVISOR.into(), &headers()).await;
     assert_eq!(refused.err(), Some(DENIED));
 }

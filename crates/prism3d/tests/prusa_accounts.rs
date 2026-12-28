@@ -335,7 +335,7 @@ async fn a_workshop_without_a_settings_key_cannot_begin_authorization() {
 }
 
 #[tokio::test]
-async fn an_open_workshop_still_requires_a_session_and_same_origin_json() {
+async fn personal_connections_require_a_session_and_same_origin_json() {
     let db = common::database().await;
     let workshop = Workshop::new(&db).await;
     let ada = common::add_profile(&db.host_pool, "Ada").await;
@@ -362,9 +362,9 @@ async fn an_open_workshop_still_requires_a_session_and_same_origin_json() {
             "cancel" => json!({ "state": "pending" }),
             _ => json!({ "id": Uuid::new_v4(), "revision": Uuid::new_v4() }),
         };
-        let guest = client.post(&url).header(header::ORIGIN, origin).json(&body);
+        let signed_out = client.post(&url).header(header::ORIGIN, origin).json(&body);
         assert_eq!(
-            guest.send().await.unwrap().status(),
+            signed_out.send().await.unwrap().status(),
             StatusCode::UNAUTHORIZED
         );
         let signed_in = || client.post(&url).header(header::COOKIE, &cookie);

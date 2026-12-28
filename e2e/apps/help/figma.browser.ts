@@ -3,9 +3,10 @@ import { verifyBudget } from "../figma/check";
 import { compare, components } from "../figma/compare";
 import { checkControls, pointerStates } from "../figma/controls";
 import { measure } from "../figma/measure";
+import { userSession } from "../session";
 
 test.beforeEach(async ({ page }) => {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
 });
 
 test("pressing a populated search field keeps its focus ring and query", async ({ page }) => {

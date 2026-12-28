@@ -1,5 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
+import { userSession } from "../session";
 
 const plate = (page: Page) => page.locator("viewport-view");
 const canvas = (page: Page) => plate(page).locator("canvas");
@@ -37,7 +38,7 @@ function shell(rings: number, sides: number) {
 }
 
 async function open(page: Page, buffer = shell(32, 16)) {
-  await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
+  await userSession(page);
   await page.goto("/workspace/slicer");
   await page.getByLabel("Device file").setInputFiles({ name: "Collar.stl", buffer, mimeType: "model/stl" });
   await expect(canvas(page)).toBeVisible();

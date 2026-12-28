@@ -6,7 +6,7 @@ use super::{
     Authority, Catalog, DeviceError, Endpoint, Operation, PermissionHold, Provider, SourceHold,
     Target,
 };
-use crate::host::identity_v1::{Action, Admission, Caller};
+use crate::host::identity_v1::{Action, Caller, ProfileId};
 
 /// A single release-wired connection, not an operation exposed to an app.
 pub trait DeviceHost: Send + Sync {
@@ -29,21 +29,21 @@ pub trait SourceSession: Send {
 /// A verified admission and its operation-local permission fence.
 #[must_use]
 pub struct DeviceSession {
-    pub(super) admission: Admission,
+    pub(super) profile: ProfileId,
     pub(super) guard: Box<dyn SourceSession>,
 }
 
 impl DeviceSession {
-    /// Pair an admission with the guard that established it.
-    pub fn new(admission: Admission, guard: impl SourceSession + 'static) -> Self {
+    /// Pair the verified profile with the guard that established its grant.
+    pub fn new(profile: ProfileId, guard: impl SourceSession + 'static) -> Self {
         Self {
-            admission,
+            profile,
             guard: Box::new(guard),
         }
     }
 
     pub(super) fn into_permission(self) -> PermissionHold {
-        PermissionHold::from_guard(self.admission, self.guard)
+        PermissionHold::from_guard(self.profile, self.guard)
     }
 
     pub(super) async fn hold_targets(
@@ -60,7 +60,7 @@ impl DeviceSession {
             source.catalog().verify(target)?;
         }
         Ok(PermissionHold::from_guard(
-            self.admission,
+            self.profile,
             (source, self.guard),
         ))
     }
@@ -87,7 +87,7 @@ impl DeviceHost for Independent {
         Box::pin(async move {
             let permission = self.authority.hold(caller, action).await?;
             Ok(DeviceSession::new(
-                permission.admission,
+                permission.profile,
                 IndependentSession {
                     _permission: permission,
                     provider: self.provider.clone(),

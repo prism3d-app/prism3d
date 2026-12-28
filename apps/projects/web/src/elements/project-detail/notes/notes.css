@@ -1,0 +1,64 @@
+projects-project-detail .projects-project-detail-notes {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
+  max-width: 45rem;
+  overflow-wrap: anywhere;
+}
+
+projects-project-detail .projects-project-detail-notes[hidden] {
+  display: none;
+}
+
+projects-project-detail .projects-project-detail-notes-card,
+projects-project-detail .projects-project-detail-note-list,
+projects-project-detail .projects-project-detail-note-composer {
+  display: grid;
+  gap: var(--space-12);
+}
+
+projects-project-detail .projects-project-detail-note-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+projects-project-detail .projects-project-detail-note {
+  display: grid;
+  justify-items: start;
+  gap: var(--space-6);
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+}
+
+projects-project-detail .projects-project-detail-note-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-width: 0;
+  color: var(--muted);
+}
+
+projects-project-detail .projects-project-detail-notes-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+projects-project-detail .projects-project-detail-note-button,
+projects-project-detail .projects-project-detail-note-input {
+  min-height: 44px;
+  max-width: 100%;
+}
+
+projects-project-detail .projects-project-detail-note-input {
+  resize: vertical;
+}
+
+projects-project-detail .projects-project-detail-note-button[aria-disabled="true"] {
+  opacity: 0.55;
+}
+
+projects-project-detail .projects-project-detail-note-feedback[data-empty] {
+  position: absolute;
+}

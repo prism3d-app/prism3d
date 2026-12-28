@@ -51,7 +51,7 @@ const estimate: Assessment = {
 };
 
 for (const width of [1280, 390]) {
-  test(`a Member can review by keyboard and Escape returns to Placement without approval at ${width}px`, async ({
+  test(`a User can review by keyboard and Escape returns to Placement without approval at ${width}px`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height: 844 });

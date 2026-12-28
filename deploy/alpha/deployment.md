@@ -194,15 +194,22 @@ for the workshop, `FILAMENT_STANDALONE_PUBLIC_URL` for standalone Compose
 or `publicUrl` for either chart. This controls callback and QR destinations,
 not TLS installation. Changing domains can invalidate passkeys and labels.
 
+Sign-in is mandatory from first start, including for monitoring and installed Help.
 Use the newest private setup code to [make the first Admin](https://prism3d.app/docs/help/first-sign-in/).
-Enable **Require sign-in** before opening access outside a trusted network.
-Until then Guests can monitor but not edit. Passkeys need no provider.
+Admins invite Users and manage printer grants. Verify in a signed-out browser
+that a workshop bookmark leads to sign-in before you see any workshop data.
+Passkeys need no provider.
 For [optional providers](sign-in-providers.md), mount `providers.toml` and
 its referenced secret files on the sign-in owner only. In Compose set
 `PRISM3D_PROVIDERS_FILE` or `FILAMENT_STANDALONE_PROVIDERS_FILE` to the
 in-container path. In Helm set `providersSecret` to a Secret containing
 the files, mounted at `/run/prism3d/providers` or `/run/filament/providers`.
 Register `<publicUrl>/login/callback`. Do not expose setup codes in tickets.
+
+Browser sessions and integrations are separate. Only an Admin can register a
+[Filament API client](https://prism3d.app/docs/filament/api-clients/), allow a
+Spoolman address or issue a single-printer OBS link. None signs a person in.
+New installations start with no such grants.
 
 An Admin can optionally connect Home Assistant in **Settings → General**.
 [Sensor linking and drying](filament-standalone.md#optional-home-assistant-readings)
@@ -560,7 +567,7 @@ do not establish a consistent point across owners and file storage.
 
 ### Physical label acceptance
 
-Use a reachable HTTPS alpha build with sign-in required. Print a spool and
+Use a reachable HTTPS alpha build. Print a spool and
 a place label. With a signed-out browser, scan each using the native iPhone
 camera and then the native Android camera. Confirm the expected hostname,
 successful sign-in and return to the exact spool or place. Record each

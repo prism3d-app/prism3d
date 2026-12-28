@@ -3,8 +3,6 @@
 //!
 //! Its answers and refusals are OAuth's, not the problem format the rest of the public API uses.
 //! A token is a random value kept only as a hash, so revoking a client ends its tokens at once.
-//! While the workshop runs without sign-in, the proxy answers for this route and nothing
-//! reaches it.
 
 use axum::Form;
 use axum::Json;

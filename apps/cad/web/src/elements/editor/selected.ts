@@ -1,8 +1,15 @@
+import type { ViewportBox } from "@prism3d/shared/viewport";
+import { html } from "lit";
 import type { DrawStore } from "../../open/drawing";
+import type { OpenDesign } from "../../open/open-design";
+import { bodyCount } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
+import { showDistance } from "../../section/plane";
 import { namesOf } from "../../select/names";
 import type { Picked } from "../../select/parts";
-import { namedBodies } from "./bodies";
+import { hiddenNote, namedBodies } from "./bodies";
+import type { CadInspection } from "./inspection";
+import { crossesBox } from "./selection-box";
 
 /** Longer lists end with how many more there are. */
 const NAMED = 3;
@@ -33,7 +40,7 @@ export function selectionNames(shown: Shown, { selection: { models } }: DrawStor
 }
 
 /** What the status bar says of the parts that are selected and the one pointed at. */
-export function selectionText(shown: Shown, drawing: DrawStore) {
+function selectionText(shown: Shown, drawing: DrawStore) {
   const { picked } = drawing.selection;
   const { fullName, nameOf, bodyOf } = selectionNames(shown, drawing);
   const pointing = hintsOf(drawing, fullName);
@@ -54,4 +61,46 @@ function hintsOf({ selection: { wanted, pointed } }: DrawStore, fullName: (part:
   if (wanted) hints.push(`Click a ${wanted} to add or remove it`);
   if (pointed) hints.push(`Pointing at ${fullName(pointed)}`);
   return hints;
+}
+
+function modelNote({ shown, drawing }: OpenDesign, isSlow: boolean) {
+  const isDrawn = drawing.bodies.length > 0;
+  if (isDrawn && (isSlow || shown.isPaused)) return "Last built model";
+  return isDrawn && shown.failures.size ? "Last good model" : bodyCount(shown);
+}
+
+function titleOf({ shown, drawing }: OpenDesign, box: ViewportBox | undefined, inspection: CadInspection) {
+  if (box)
+    return {
+      title: "Box selection",
+      details: crossesBox(box)
+        ? ["Right to left", "Also selects what the box touches"]
+        : ["Left to right", "Selects only what's inside"],
+    };
+  const { section, units } = inspection;
+  if (section)
+    return {
+      title: "Section view",
+      details: [section.anchor.label, showDistance(section.distance, units)],
+    };
+  return selectionText(shown, drawing);
+}
+
+/** What the view is doing takes the place of how many bodies there are, but not of a warning. */
+export function selectionStatus(
+  design: OpenDesign,
+  isSlow: boolean,
+  box: ViewportBox | undefined,
+  inspection: CadInspection,
+) {
+  const { shown, drawing } = design;
+  const { title, details } = titleOf(design, box, inspection);
+  const note = modelNote(design, isSlow);
+  const modes = inspection.seeThrough ? ["See-through on"] : [];
+  const about = [...details, ...modes];
+  if (!about.length || note !== bodyCount(shown)) about.push(note);
+  const text = [...about, hiddenNote(shown, drawing)].filter(Boolean).join(" · ");
+  return html`
+    <p class="cad-editor-selection" role="status" aria-label="Selection">${title}</p>
+    <p class="cad-editor-note cad-editor-about">${text}</p>`;
 }

@@ -8,12 +8,9 @@ import { helpArticles, helpIndex, releaseFixture } from "./release-fixture";
 
 const permissions = "GET /api/session/permissions";
 const admin = { role: "admin", profile: "ada", version: 0 };
-const member = { role: "member", profile: "grace", version: 1, printer_ids: null };
-const guest = { role: "guest" };
+const user = { role: "user", profile: "grace", version: 1, printer_ids: null };
 const fleet = { "GET /api/printers": { body: [] }, "GET /api/printer-models": { body: [] } };
 const settings = {
-  "GET /api/sign-in-policy": { body: { required: false } },
-  "GET /api/sign-in": { body: { passkeys: true, providers: [], setup: false } },
   "GET /api/identity-providers": { body: [] },
   "GET /api/settings/home-assistant": { body: { url: null, token_saved: false } },
 };
@@ -76,24 +73,16 @@ test("every sidebar group and destination has its own icon, not a stand-in share
   );
 });
 
-test("an open workshop offers read-only monitoring and not private routes", async () => {
-  fakeApi({ ...fleet, [permissions]: { body: guest } });
+test("a verified User sees Settings and Sign out without Admin controls", async () => {
+  fakeApi({ ...fleet, [permissions]: { body: user } });
   await open();
-  await screen.findByRole("link", { name: "Sign in" });
+  await screen.findByRole("button", { name: "Sign out" });
+  expect(screen.getByRole("link", { name: "Settings" }).getAttribute("href")).toBe("/settings");
   for (const name of ["Printers", "Filament"]) expect(screen.getAllByRole("button", { name })).toHaveLength(1);
-  for (const name of [
-    "Settings",
-    "Library",
-    "Print queue",
-    "Maintenance",
-    "Parts & supplies",
-    "Timelapses",
-    "Automations",
-  ])
-    expect(screen.queryByRole("link", { name })).toBeNull();
+  for (const name of ["Sign in", "Timelapses", "Automations"]) expect(screen.queryByRole("link", { name })).toBeNull();
 });
 
-test("Automations opens for an Admin, and a member's direct link shows the fleet instead", async () => {
+test("Automations opens for an Admin, and a User's direct link shows the fleet instead", async () => {
   const api = fakeApi({ ...fleet, [permissions]: { body: admin } });
   await open("/automations");
   expect((await screen.findByRole("alert")).dataset["error"]).toBe("Unregistered");
@@ -101,7 +90,7 @@ test("Automations opens for an Admin, and a member's direct link shows the fleet
   expect(screen.getByRole("link", { name: "Automations" }).getAttribute("aria-current")).toBe("page");
   close?.();
   document.body.replaceChildren();
-  api.route(permissions, { body: member });
+  api.route(permissions, { body: user });
   await open("/automations");
   await screen.findByRole("heading", { name: "No printers yet" });
   expect(screen.queryByRole("link", { name: "Automations" })).toBeNull();
@@ -133,8 +122,8 @@ test("an admin opens the timelapse gallery without reading the fleet", async () 
   expect(api.sent("GET", "/api/printers")).toEqual([]);
 });
 
-test("a member cannot open recordings or capture settings by direct link", async () => {
-  fakeApi({ ...fleet, [permissions]: { body: member } });
+test("a User cannot open recordings or capture settings by direct link", async () => {
+  fakeApi({ ...fleet, [permissions]: { body: user } });
   await open("/printers/timelapses?view=settings");
   await screen.findByRole("heading", { name: "Printers" });
   expect(screen.queryByRole("link", { name: "Timelapses" })).toBeNull();
@@ -142,8 +131,8 @@ test("a member cannot open recordings or capture settings by direct link", async
 });
 
 test.each([
-  ["/help", guest],
-  ["/help/filament/no-such-page#holders", member],
+  ["/help", admin],
+  ["/help/filament/no-such-page#holders", user],
 ] as const)("Workshop opens %s without loading the fleet", async (path, access) => {
   const api = fakeApi({ [permissions]: { body: access }, [`GET ${helpIndex}`]: { body: helpArticles } });
   await open(path);
@@ -218,7 +207,7 @@ test("a Devices bookmark cannot activate unregistered providers or replace exist
   expect(api.sent("GET", "/api/settings/home-assistant/devices")).toEqual([]);
 });
 
-test("a Settings refusal returns to the exact bookmark only if the Host confirms the session expired", async () => {
+test("a Settings refusal returns to the category only if the Host confirms the session expired", async () => {
   const path = "/api/filament/api-clients";
   const api = fakeApi({ ...settings, [permissions]: { body: admin }, [`POST ${path}`]: { status: 401 } });
   await open("/settings?category=filament#invoice-reading");
@@ -233,13 +222,11 @@ test("a Settings refusal returns to the exact bookmark only if the Host confirms
 
   api.route(permissions, { status: 401 });
   expect((await releaseFetch(path, { method: "POST" })).status).toBe(401);
-  await waitFor(() =>
-    expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament%23invoice-reading"]),
-  );
+  await waitFor(() => expect(api.navigations()).toEqual(["/login?next=%2Fsettings%3Fcategory%3Dfilament"]));
   expect(document.querySelector("settings-page")).toBeNull();
 });
 
-test.each([null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member, role: "unknown" }])(
+test.each([null, { role: "admin" }, { ...user, printer_ids: [1] }, { ...user, role: "unknown" }, { role: "guest" }])(
   "an unverified permissions answer never admits the Workshop: %p",
   async (body) => {
     const api = fakeApi({ [permissions]: { body } });
@@ -253,6 +240,9 @@ test.each([null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member
 );
 
 test.each([
+  "/",
+  "/help",
+  "/filament/spools",
   "/settings",
   "/printers/queue",
   "/printers/maintenance",
@@ -260,14 +250,16 @@ test.each([
   "/automations",
   "/workspace/cad",
   "/workspace/slicer",
-])("a guest never mounts a profile-required %s document", async (path) => {
-  const api = fakeApi({ [permissions]: { body: guest } });
+])("a signed-out visitor never mounts a protected %s document", async (path) => {
+  const api = fakeApi({ [permissions]: { status: 401 } });
   await open(path);
   await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(path)}`]));
   expect(screen.queryByRole("navigation")).toBeNull();
+  expect(api.sent("GET", "/api/printers")).toEqual([]);
+  expect(api.sent("GET", helpIndex)).toEqual([]);
   expect(
     document.querySelector(
-      "settings-page,production-page,cad-page,slicer-page,automations-page,printers-maintenance,printers-timelapses",
+      "help-page,filament-inventory,printers-workshop,settings-page,production-page,cad-page,slicer-page,automations-page,printers-maintenance,printers-timelapses",
     ),
   ).toBeNull();
 });
@@ -290,7 +282,7 @@ test("a temporary verification outage hides Settings until access is confirmed a
 });
 
 test("a temporary verification outage stops the fleet stream until the same visit is verified", async () => {
-  const api = fakeApi({ ...fleet, [permissions]: { body: member } });
+  const api = fakeApi({ ...fleet, [permissions]: { body: user } });
   const stream = api.stream("/api/printers/events");
   await open();
   const heading = await screen.findByRole("heading", { name: "Printers" });
@@ -305,7 +297,7 @@ test("a temporary verification outage stops the fleet stream until the same visi
   expect(screen.queryByRole("heading", { name: "Printers" })).toBeNull();
   expect(stream.opened()).toBe(0);
 
-  api.route(permissions, { body: member });
+  api.route(permissions, { body: user });
   fireEvent.click(retry);
   const restored = await screen.findByRole("heading", { name: "Printers" });
   expect(restored.closest("printers-workshop") === visit).toBe(true);
@@ -313,11 +305,11 @@ test("a temporary verification outage stops the fleet stream until the same visi
 });
 
 test("a changed grant reloads instead of reusing the earlier verified view", async () => {
-  const api = fakeApi({ ...fleet, [permissions]: { body: member } });
+  const api = fakeApi({ ...fleet, [permissions]: { body: user } });
   using reload = spyOn(location, "reload").mockImplementation(() => {});
   await open();
   await screen.findByRole("heading", { name: "Printers" });
-  api.route(permissions, { body: { ...member, version: 2, printer_ids: [] } });
+  api.route(permissions, { body: { ...user, version: 2, printer_ids: [] } });
   fireEvent(window, new Event("pageshow"));
   await waitFor(() => expect(reload.mock.calls).toEqual([[]]));
   expect(document.querySelector("prism3d-frame")).toBeNull();

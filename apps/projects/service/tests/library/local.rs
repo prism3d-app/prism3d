@@ -24,6 +24,7 @@ fn request(api: &Api, profile: Uuid, form: Form) -> reqwest::RequestBuilder {
     api.client
         .post(format!("{}/local", api.endpoint))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .header("X-Prism3D-Upload", "1")
         .multipart(form)
 }
@@ -276,6 +277,7 @@ async fn retry_scope_distinguishes_a_missing_receipt_from_a_changed_profile() {
         api.client
             .get(format!("{}/receipts/{id}", api.endpoint))
             .header("X-Prism3D-Profile", user.to_string())
+            .header("X-Prism3D-Role", "user")
             .header(SCOPE, scope.to_string())
             .send()
     };
@@ -287,6 +289,7 @@ async fn retry_scope_distinguishes_a_missing_receipt_from_a_changed_profile() {
         api.client
             .post(&api.endpoint)
             .header("X-Prism3D-Profile", user.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Upload", "1")
             .header(SCOPE, profile.to_string())
             .multipart(form(id, "Clip", SOURCE, fixture()))
@@ -328,6 +331,7 @@ async fn the_import_scope_is_a_precondition_not_authentication_or_an_upload_head
         .client
         .post(format!("{}/local", api.endpoint))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .header(SCOPE, profile.to_string())
         .multipart(select())
         .send()
@@ -338,6 +342,7 @@ async fn the_import_scope_is_a_precondition_not_authentication_or_an_upload_head
         .client
         .post(format!("{}/local", api.endpoint))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .header(SCOPE, profile.to_string())
         .header("X-Prism3D-Upload", "1")
         .body("not multipart")
@@ -556,6 +561,7 @@ async fn the_list_can_keep_only_projects_with_a_file_of_the_requested_types() {
         .client
         .put(format!("{}?extension=cad,step", case.api.endpoint))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();

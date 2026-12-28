@@ -1,5 +1,4 @@
-//! Project explicitly shared facts. Never serialize an entire printer, even
-//! its guest view: a link is narrower than workshop monitoring.
+//! Project only explicitly shared facts. A link is narrower than workshop monitoring.
 
 use serde_json::{Value, json};
 

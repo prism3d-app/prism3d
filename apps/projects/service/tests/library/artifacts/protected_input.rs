@@ -2,8 +2,8 @@ use std::num::{NonZeroU32, NonZeroU64};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use prism3d_contracts::host::identity_v1::{
-    Action, Admission, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity,
-    IdentityError, ProfileId, bind_caller_audience,
+    Action, AdmissionTarget, Caller, CallerAudience, CallerIssuer, Identity, IdentityError,
+    ProfileId, bind_caller_audience,
 };
 use prism3d_contracts::projects::protected_input_v1::{
     BoundInput, ByteCount, ExecutionState, Hold, HoldId, HoldStatus, InputError, InputFormat,
@@ -24,13 +24,13 @@ struct Host {
 }
 
 type Decision<'a> =
-    std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>>;
+    std::pin::Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>>;
 
 impl Identity for Host {
     fn admit<'a>(&'a self, caller: &'a Caller, target: AdmissionTarget) -> Decision<'a> {
         assert_eq!(target, AdmissionTarget::Profile);
         let profile = self.audience.evidence::<ProfileId>(caller).copied();
-        Box::pin(std::future::ready(profile.map(Admission::Profile)))
+        Box::pin(std::future::ready(profile))
     }
 
     fn authorize<'a>(&'a self, caller: &'a Caller, action: Action) -> Decision<'a> {

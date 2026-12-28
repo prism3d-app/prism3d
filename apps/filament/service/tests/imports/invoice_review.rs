@@ -18,7 +18,7 @@ const EMAIL: &[u8] = include_bytes!(concat!(
 ));
 
 async fn send(service: &Service, file: &[u8], kind: &str) -> (u16, Value) {
-    let response = support::workshop_client("member")
+    let response = support::workshop_client("user")
         .post(service.url(REVIEW))
         .header("content-type", kind)
         .body(file.to_vec())
@@ -171,7 +171,7 @@ async fn a_file_sent_as_a_form_or_text_is_turned_away_and_one_sent_as_bytes_is_r
 }
 
 async fn review_found(service: &Service, found: Value) -> (u16, Value) {
-    let response = support::workshop_client("member")
+    let response = support::workshop_client("user")
         .post(service.url("/api/filament/invoices/review/found"))
         .json(&found)
         .send()

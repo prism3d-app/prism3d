@@ -198,10 +198,7 @@ pub(super) async fn send(
     headers: axum::http::HeaderMap,
     Json(body): Json<ControlBody>,
 ) -> ApiResult<StatusCode> {
-    let caller = state
-        .current_session(&headers)
-        .await
-        .ok_or(ApiError::Status(StatusCode::UNAUTHORIZED))?;
+    let caller = state.current_session(&headers).await?;
     let automatic = body.automatic != Some(false);
     let control = requested(&state, id, body).await?;
     match state.sessions.send(id, control, automatic, caller).await {

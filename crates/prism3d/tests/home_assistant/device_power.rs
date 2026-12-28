@@ -231,36 +231,33 @@ async fn meter_only_survives_restart_without_authorizing_a_switch() {
 }
 
 #[tokio::test]
-async fn only_admins_can_discover_edit_or_switch_while_members_can_monitor() {
+async fn only_admins_can_discover_edit_or_switch_while_users_can_monitor() {
     let w = Workshop::new(Capability::Switch).await;
     let row = w.bind(Capability::Switch).await;
     let cookie = common::session_cookie(&w.db.host_pool, common::test_provider().id).await;
     let mut headers = HeaderMap::new();
     headers.insert(COOKIE, cookie.parse().unwrap());
-    let (member, _) = w
+    let (user, _) = w
         .identity
         .verified_session(&headers)
         .await
         .unwrap()
         .unwrap();
-    let live = w.power.current(&member, row.key()).await.unwrap().unwrap();
+    let live = w.power.current(&user, row.key()).await.unwrap().unwrap();
     assert_eq!(
         live.sample.evidence(),
         Evidence::Switch(Some(SwitchState::Off))
     );
-    assert_eq!(w.power.discover(&member).await, Err(DeviceError::Forbidden));
+    assert_eq!(w.power.discover(&user).await, Err(DeviceError::Forbidden));
     let edit = BindingEdit {
         selection: None,
         expected: Some(row.revision),
         ..w.edit(Capability::Switch)
     };
-    assert_eq!(
-        w.power.edit(&member, edit).await,
-        Err(DeviceError::Forbidden)
-    );
+    assert_eq!(w.power.edit(&user, edit).await, Err(DeviceError::Forbidden));
     assert_eq!(
         w.power
-            .set_switch(&member, row.key(), live.sample.target(), SwitchState::On)
+            .set_switch(&user, row.key(), live.sample.target(), SwitchState::On)
             .await,
         Err(DeviceError::Forbidden)
     );

@@ -160,10 +160,14 @@ test("automatic standby replaces a pending finish with completed facts and corre
   expect(requests).toEqual([]);
 });
 
-test("Guests can monitor assisted sessions without controls", async () => {
-  const { screen } = openDryer({ sessions: [running] }, "guest");
+test("signing out closes the assisted session and discards an unfinished confirmation", async () => {
+  const { screen, runtime, requests } = openDryer({ sessions: [running] });
   await click(screen, "View session");
   const details = await dialog(screen, "Drying session");
-  expect(details.queryByRole("button", { name: "Finish session" })).toBeNull();
-  expect(screen.queryByRole("button", { name: /plan/i })).toBeNull();
+  await click(details, "Finish session");
+  await dialog(screen, "Finish this session?");
+  runtime.setSession(null);
+  await closed(screen);
+  expect(screen.queryByRole("region", { name: "Drying sessions" })).toBeNull();
+  expect(requests).toEqual([]);
 });

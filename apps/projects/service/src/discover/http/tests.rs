@@ -161,6 +161,7 @@ impl ApiClient {
         self.http
             .request(method, format!("{}/{path}", self.url))
             .header("X-Prism3D-Profile", profile)
+            .header("X-Prism3D-Role", "user")
     }
 
     async fn post(&self, path: &str, body: Value) -> Reply {

@@ -16,11 +16,12 @@ where Host stores sign-in and settings.
 
 The [PostgreSQL](postgres/0001_host.sql) and [SQLite](sqlite/0001_host.sql)
 histories are paired under the same SQLx migration versions and have separate
-checksums. The PostgreSQL baseline keeps its original bytes. Start SQLite on an
-empty file. Do not reuse an app's database, copy SQLx history between engines,
+checksums. Start both engines with empty databases for the
+[current role contract](../../../docs/development/workshop-permissions.md#one-profile-contract).
+Do not reuse an app's database, copy SQLx history between engines,
 import pre-Milestone 1 state or convert an existing installation in place.
 
-The owner image contains sign-in policy, profiles and their external Machines
+The owner image contains profiles (`admin` or `user`) and their external Machines
 grants, login attempts, sign-in links and passkeys, enrollment/recovery
 records, Host AI providers and sealed settings, and Home Assistant source
 identity, revision and manual credentials. Supervisor credentials are supplied

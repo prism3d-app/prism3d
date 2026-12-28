@@ -93,6 +93,7 @@ impl Projects {
         let response = client
             .post(format!("{api}/artifacts"))
             .header("X-Prism3D-Profile", owner.to_string())
+            .header("X-Prism3D-Role", "user")
             .header("X-Prism3D-Import-Scope", owner.to_string())
             .header("X-Prism3D-Upload", "1")
             .multipart(form)
@@ -112,6 +113,7 @@ impl Projects {
         self.private
             .post(format!("http://localhost/gcode/{operation}"))
             .header("X-Prism3D-Profile", profile.to_string())
+            .header("X-Prism3D-Role", "user")
             .json(&selection)
             .send()
             .await
@@ -157,6 +159,7 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
         let response = client
             .post(format!("{}/gcode/{operation}", projects.api))
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap();
@@ -167,22 +170,24 @@ async fn the_staging_socket_is_not_a_second_public_projects_api() {
             .private
             .get("http://localhost/api/projects/library")
             .header("X-Prism3D-Profile", Uuid::new_v4().to_string())
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap()
             .status(),
         StatusCode::NOT_FOUND
     );
-    assert_eq!(
-        projects
-            .private
-            .post("http://localhost/gcode/prepare")
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
+    let prepare = || projects.private.post("http://localhost/gcode/prepare");
+    for request in [
+        prepare(),
+        prepare().header("X-Prism3D-Role", "user"),
+        prepare().header("X-Prism3D-Profile", Uuid::new_v4().to_string()),
+    ] {
+        assert_eq!(
+            request.send().await.unwrap().status(),
+            StatusCode::UNAUTHORIZED
+        );
+    }
 }
 
 #[tokio::test]
@@ -212,6 +217,12 @@ async fn private_hold_transitions_are_bound_to_an_existing_execution_and_never_r
     assert_eq!(projects.hold(selection.job).await, None);
 
     assert_eq!(post("prepare").await.status(), StatusCode::OK);
+    let prepared = post("check").await;
+    assert_eq!(prepared.status(), StatusCode::OK);
+    assert_eq!(
+        prepared.json::<[u8; 32]>().await.unwrap(),
+        <[u8; 32]>::from(Sha256::digest(ORIGINAL)),
+    );
     assert_eq!(projects.hold(selection.job).await, Some(Hold::Pending));
     assert_eq!(post("uncertain").await.status(), StatusCode::CONFLICT);
     for (operation, state) in [
@@ -227,7 +238,26 @@ async fn private_hold_transitions_are_bound_to_an_existing_execution_and_never_r
     assert_eq!(post("activate").await.status(), StatusCode::CONFLICT);
     assert_eq!(post("prepare").await.status(), StatusCode::CONFLICT);
     assert_eq!(post("original").await.status(), StatusCode::CONFLICT);
+    assert_eq!(post("check").await.status(), StatusCode::CONFLICT);
     assert_eq!(projects.hold(selection.job).await, Some(Hold::Uncertain));
+}
+
+#[tokio::test]
+async fn a_private_staging_request_rejects_oversized_gcode_before_creating_references() {
+    let projects = Projects::new().await;
+    let profile = Uuid::new_v4();
+    let selection = projects.upload(profile).await;
+    // Set the saved length without allocating an oversized fixture file.
+    sqlx::query("update project_artifacts set original = jsonb_set(original, '{size}', to_jsonb($2::bigint)) where id = $1")
+        .bind(selection.artifact)
+        .bind(64_i64 * 1024 * 1024 + 1)
+        .execute(&projects.db.pool)
+        .await
+        .unwrap();
+    let refused = projects.post(profile, "prepare", selection).await;
+    assert_eq!(refused.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(projects.hold(selection.request).await, None);
+    assert_eq!(projects.hold(selection.job).await, None);
 }
 
 #[tokio::test]

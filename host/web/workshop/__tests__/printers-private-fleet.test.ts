@@ -86,7 +86,7 @@ test("an empty fleet keeps the view switch and only offers setup to an admin", a
   await page.findByRole("heading", { name: "No printers yet" });
   expect(page.queryByRole("status")).toBeNull();
   expect(page.getAllByRole("button", { name: "Add printer" })).toHaveLength(2);
-  setReleaseSession({ epoch: 1, access: { role: "guest" } });
+  setReleaseSession({ epoch: 1, access: { role: "user", profile: "fixture", version: 1, printer_ids: [] } });
   await waitFor(() => expect(page.queryByRole("button", { name: "Add printer" })).toBeNull());
   await page.findByRole("heading", { name: "No printers yet" });
   expect(within(page.getByRole("group", { name: "Fleet view" })).getAllByRole("button")).toHaveLength(3);
@@ -463,12 +463,13 @@ test("working in a card prevents a late Compact default from hiding its details"
 });
 
 test("a session replacement drops the old visit's filter, layout and private card", async () => {
-  const { page } = await mount([bench], { [`GET ${privateList}`]: saved(snapshot) });
+  const { api, page } = await mount([bench], { [`GET ${privateList}`]: saved(snapshot) });
   await shown(page, "Studio Core", "Bench");
   click(page, "Compact");
   click(page, "Printing: 1");
   await shown(page, "Studio Core");
-  setReleaseSession({ epoch: 1, access: { role: "guest" } });
+  api.route(`GET ${privateList}`, saved());
+  setReleaseSession({ epoch: 1, access: { role: "user", profile: "other", version: 1, printer_ids: [] } });
   await shown(page, "Bench");
   expect(pressed(page, "Cards")).toBe("true");
   expect(pressed(page, "All printers: 1")).toBe("true");

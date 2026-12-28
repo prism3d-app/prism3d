@@ -3,7 +3,7 @@ import { type Role, servePrinters } from "./printers-bare-fixture";
 import { publishedUrl } from "./release-document";
 
 const test = base.extend<{ role: Role; bare: Awaited<ReturnType<typeof servePrinters>> }>({
-  role: ["guest", { option: true }],
+  role: ["user", { option: true }],
   bare: async ({ role }, use) => {
     const fixture = await servePrinters(role);
     try {
@@ -20,7 +20,7 @@ function observeNetwork(page: Page) {
   return requests;
 }
 
-test("the built Guest fleet places real assets and preserves focused card identity as SSE inserts a printer", async ({
+test("the built User fleet places real assets and preserves focused card identity as SSE inserts a printer", async ({
   page,
   bare,
 }) => {

@@ -36,9 +36,7 @@ test.each(["", "/api/hassio_ingress/fixture"])(
     route("test", { status: 401 });
     fireEvent.click(await ui.findByRole("button", { name: "Test connection" }));
     expect((await ui.findByRole("alert")).getAttribute("data-error")).toBe("signed_out");
-    expect(loginNavigation).toEqual(
-      ingressPath ? [] : ["/login?next=%2Fsettings%3Fcategory%3Dgeneral%23connected-accounts"],
-    );
+    expect(loginNavigation).toEqual(ingressPath ? [] : ["/login?next=%2Fsettings%3Fcategory%3Dgeneral"]);
     expect(providerNavigation).toEqual([]);
   },
 );

@@ -75,7 +75,7 @@ class StandInSpool extends LitElement {
             key: ["spool", code],
             async read({ request, session: { access } }) {
               const headers = new Headers({ Accept: "application/json" });
-              if (access.role !== "guest") headers.set("X-Filament-If-Profile", access.profile);
+              headers.set("X-Filament-If-Profile", access.profile);
               const result = await request(`spools/${encodeURIComponent(code)}`, { headers });
               if (result.status === 404) return null;
               if (!result.ok) throw new Refused(result.status);

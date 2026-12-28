@@ -63,7 +63,7 @@ fn router(state: Discover) -> Router {
         .route("/api/projects/discover/test", post(test_connection))
         .route("/api/projects/discover/search", post(search))
         .layer(DefaultBodyLimit::max(16 * 1024))
-        .layer(middleware::from_fn(crate::no_store))
+        .layer(middleware::from_fn(crate::private_request))
         .with_state(state)
 }
 

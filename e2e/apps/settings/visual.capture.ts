@@ -33,9 +33,11 @@ const anthropic = {
 const answers = {
   "/api/people": {
     you: maker.id,
-    people: [maker, { ...maker, id: "member", name: "Rowan", workshop_role: "member", passkeys: [] }],
+    people: [maker, { ...maker, id: "rowan", name: "Rowan", passkeys: [] }],
     invites: [{ id: "invite", created_at: "2026-01-01T09:00:00Z", expires_at: "2026-01-08T09:00:00Z" }],
   },
+  // Only the archived base asks. Compare the signed-in Settings state in both builds.
+  "/api/sign-in-policy": { required: true },
   "/api/printers": [{ id: "atlas", name: "Atlas" }],
   "/api/settings/release-updates": { enabled: true, installed: "2026.1.0", result: null },
   "/api/settings/home-assistant": connection,
@@ -138,7 +140,6 @@ test("capture every General card an Admin sees", async ({ page }, info) => {
       sources: [...general, `${root}/elements/page/address.ts`],
     },
     "sign-in-card": { locator: page.locator("#sign-in"), sources: section("sign-in", "sign-in.ts", "sign-in.css") },
-    "sign-in-toggle": { locator: page.getByRole("switch", { name: "Require sign-in" }), sources: shared },
     "people-card": { locator: people, sources: peopleSources },
     "person-row": { locator: people.getByRole("article", { name: "Rowan" }), sources: peopleSources },
     "home-assistant-card": { locator: assistant, sources: assistantSources },

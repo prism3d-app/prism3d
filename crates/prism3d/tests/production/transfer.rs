@@ -592,7 +592,7 @@ async fn admin_stop_is_not_queued_behind_a_slow_upload() {
     let machine = save(&db, &device, "other-moonraker", device.router()).await;
     let app = common::equipment::serve(&db).await;
     app.state.printer.resume().await.unwrap();
-    let member = common::session_cookie(&db.host_pool, common::test_provider().id).await;
+    let user = common::session_cookie(&db.host_pool, common::test_provider().id).await;
     *device.reply.lock().unwrap() = Reply::PauseUpload;
     let stop = async {
         device.waiting.notified().await;
@@ -601,7 +601,7 @@ async fn admin_stop_is_not_queued_behind_a_slow_upload() {
                 .post(format!("{}/api/printers/{}/controls", app.url, machine.id))
                 .json(&json!({"control":"stop"}))
         };
-        let denied = request().header("Cookie", member).send().await.unwrap();
+        let denied = request().header("Cookie", user).send().await.unwrap();
         assert_eq!(denied.status(), 403);
         assert_eq!(request().send().await.unwrap().status(), 204);
         assert_eq!(device.stops.load(Ordering::SeqCst), 1);

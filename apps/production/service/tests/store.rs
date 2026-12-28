@@ -1,4 +1,6 @@
 mod support;
+#[path = "store/viewer.rs"]
+mod viewer;
 
 use production_service::{StartError, Store};
 use uuid::Uuid;
@@ -48,10 +50,8 @@ async fn opening_another_owners_database_refuses_before_creating_tables() {
     assert!(!touched);
 }
 
-#[tokio::test]
-async fn only_one_reservation_can_hold_a_physical_machine_at_once() {
-    let db = Database::fresh().await;
-    let _store = db.open().await.unwrap();
+async fn queued(db: &Database) -> Store {
+    let store = db.open().await.unwrap();
     let submission = on_database!(db, pool, sqlx::query_scalar::<_, Uuid>(
         "insert into submissions(submitter,grant_revision,submission_key) values($1,$2,$3) returning id")
         .bind(Uuid::from_u128(1)).bind(Uuid::from_u128(2)).bind(Uuid::from_u128(3))
@@ -73,6 +73,13 @@ async fn only_one_reservation_can_hold_a_physical_machine_at_once() {
             .rows_affected()
         );
     }
+    store
+}
+
+#[tokio::test]
+async fn only_one_reservation_can_hold_a_physical_machine_at_once() {
+    let db = Database::fresh().await;
+    let _store = queued(&db).await;
     let database = &db;
     let reserve = |id, request| async move {
         on_database!(database, pool, sqlx::query(

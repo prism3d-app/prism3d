@@ -11,7 +11,7 @@ export { fakeApi } from "../../../../../shared/web/__tests__/fake-api";
 export { nth } from "../../../../../shared/web/__tests__/items";
 
 const admin: Access = { role: "admin", profile: "ada", version: 0 };
-const member: Access = { role: "member", profile: "ada", version: 0, printer_ids: null };
+const user: Access = { role: "user", profile: "ada", version: 0, printer_ids: null };
 const css = "/filament-test.css";
 const loader = elementLoader((name) => {
   const job = name.split("/").at(-1);
@@ -34,7 +34,7 @@ const runtime: BrowserRuntime = installRuntime(document, {
   fetch(address, init) {
     const headers = new Headers(init.headers);
     const access = runtime.session?.access;
-    if (isIngress() && access && access.role !== "guest") headers.set("X-Filament-If-Profile", access.profile);
+    if (isIngress() && access) headers.set("X-Filament-If-Profile", access.profile);
     return globalThis.fetch(appHref(address), { ...init, headers });
   },
 });
@@ -45,7 +45,7 @@ let override: BrowserRuntime["apiBase"] | undefined;
 beforeEach(() => {
   stylesheetReplies.set(css, 200);
   fakeApi();
-  runtime.setSession({ epoch: ++epoch, access: member });
+  runtime.setSession({ epoch: ++epoch, access: user });
 });
 
 afterEach(() => {
@@ -69,7 +69,7 @@ type Options = {
   beforeMount?: (api: ReturnType<typeof fakeApi>) => void;
 };
 
-function configure({ access = member, standalone, printers, host = true, ingress, narrow }: Options) {
+function configure({ access = user, standalone, printers, host = true, ingress, narrow }: Options) {
   document.body.replaceChildren();
   delete document.documentElement.dataset["filamentHost"];
   delete document.documentElement.dataset["ingressPath"];
@@ -126,4 +126,4 @@ export async function placeForTest(tag: string, inputs: (node: HTMLElement) => v
   return shown;
 }
 
-export { admin, member };
+export { admin, user };

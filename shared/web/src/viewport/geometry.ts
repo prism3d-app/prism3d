@@ -28,6 +28,8 @@ export interface ViewBody {
   readonly transform?: Transform;
   readonly visible?: boolean;
   readonly highlighted?: boolean;
+  /** Draw only this many segments of line geometry, without changing its bounds or upload. */
+  readonly linePrefix?: number;
   /** RGB channels in [0, 1]. */
   readonly color?: Vector;
 }
@@ -52,7 +54,7 @@ export interface Tint {
   readonly opacity: number;
 }
 
-/** Drawn over the bodies. It is not part of the model, so Fit and the camera ignore it. */
+/** Drawn over the bodies without affecting Fit. The owner submits strokes only for what should be visible. */
 export interface Marks {
   readonly strokes: readonly Stroke[];
   readonly tints: readonly Tint[];
@@ -73,6 +75,13 @@ export function dot([x, y, z]: Vector, [a, b, c]: Vector) {
 
 export function subtract([x, y, z]: Vector, [a, b, c]: Vector): Vector {
   return [x - a, y - b, z - c];
+}
+
+export function unionBounds([low, high]: Bounds, [min, max]: Bounds): Bounds {
+  return [
+    [Math.min(low[0], min[0]), Math.min(low[1], min[1]), Math.min(low[2], min[2])],
+    [Math.max(high[0], max[0]), Math.max(high[1], max[1]), Math.max(high[2], max[2])],
+  ];
 }
 
 export function center([[x, y, z], [a, b, c]]: Bounds): Vector {

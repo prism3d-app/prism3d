@@ -2,7 +2,14 @@ import { expect, test } from "bun:test";
 import { joinError, loginPath, safeNext, shouldSkipSignIn, signInError, signInStart } from "../flow";
 
 test("only a local return path other than sign-in is accepted", () => {
-  expect(safeNext("/settings?category=filament#clients")).toBe("/settings?category=filament#clients");
+  expect(safeNext("/settings?category=filament#clients")).toBe("/settings?category=filament");
+  const bookmark = "/workspace/library/projects/a%20b?q=%23blue%20part&view=files";
+  expect(safeNext(bookmark)).toBe(bookmark);
+  expect(safeNext("/workspace/library/projects/part%2Fone%252Ftwo?from=direct#revision-one")).toBe(
+    "/workspace/library/projects/part%2Fone%252Ftwo?from=direct",
+  );
+  expect(loginPath("/settings?category=storage#secret")).toBe("/login?next=%2Fsettings%3Fcategory%3Dstorage");
+  expect(loginPath("/settings?code=private")).toBe("/login?next=%2F");
   for (const invalid of [
     null,
     "javascript:alert(1)",
@@ -10,6 +17,20 @@ test("only a local return path other than sign-in is accepted", () => {
     "//example.invalid",
     "/\\other",
     "/login",
+    "/%6cogin/start",
+    "/logout",
+    "/overlay#secret",
+    "/api/people",
+    "/./another",
+    "/path/%252e%252e/login",
+    "/%252Fhost",
+    "/%5cother",
+    "/profile%0a",
+    "/profile%ff",
+    "/settings?category=general&access%5Ftoken=value",
+    "/settings?TOKEN=value",
+    "/settings?%2563ode=value",
+    "/settings?state=value",
     "/x\ny",
     "/x\u0085y",
   ]) {

@@ -53,14 +53,7 @@ pub(super) async fn history(
     {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }
-    if state
-        .current(&headers)
-        .await
-        .map_err(internal("equipment access"))?
-        != Some(actor)
-    {
-        return Err(ApiError::Status(StatusCode::UNAUTHORIZED));
-    }
+    crate::printers::access::confirm(&state, &headers, &actor).await?;
     if state.sessions.watched_revision(id) != Some(revision) {
         return Err(ApiError::Status(StatusCode::NOT_FOUND));
     }

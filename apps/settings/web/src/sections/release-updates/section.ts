@@ -108,7 +108,7 @@ export class SettingsReleaseUpdates extends LocalSettingsSection {
     if (this.settings?.ingressPath) {
       return html`<p class="settings-page-release-muted" data-state="supervisor">Home Assistant handles updates for this App.</p>`;
     }
-    if (this.settings?.session.access.role === "member") {
+    if (this.settings?.session.access.role === "user") {
       return html`${toggle(null)}<p class="settings-page-release-muted">Only an Admin can change this or check for new releases.</p>`;
     }
     return this.adminContent();

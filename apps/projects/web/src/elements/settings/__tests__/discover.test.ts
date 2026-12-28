@@ -17,7 +17,7 @@ import {
 
 afterEach(cleanup);
 
-test("Member card help opens the Library articles without changing the search provider", async () => {
+test("User card help opens the Library articles without changing the search provider", async () => {
   const { tagged, requests } = place();
   const entries: unknown[] = [];
   tagged.addEventListener("learn-more", (event) => {
@@ -135,7 +135,7 @@ test("Library keeps an admin's revision disclosure closed until the initial stor
   expect(view.requests.some(({ url }) => url === policyPath)).toBe(true);
 });
 
-test("a member can add a community, but an invalid domain never submits", async () => {
+test("a user can add a community, but an invalid domain never submits", async () => {
   const view = place();
   await screen.findByRole("heading", { name: "Discover communities" });
   typeValue("Name", "Bench Models");

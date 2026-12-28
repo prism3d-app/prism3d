@@ -1,6 +1,6 @@
 import { expect, spyOn, test } from "bun:test";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
-import { fixture, member, settle, status } from "../../../settings/__tests__/fixture";
+import { fixture, settle, status, user } from "../../../settings/__tests__/fixture";
 import { element } from "../settings";
 
 const read = "GET /api/printers/job-alerts";
@@ -82,8 +82,8 @@ test("the printer alerts bookmark opens the owner’s Help and hides unmounted d
   expect(view.screen.queryByRole("link", { name: "Manage destinations" })).toBeNull();
 });
 
-test("member visits never read either Admin resource", async () => {
-  const view = mount({}, { session: member });
+test("user visits never read either Admin resource", async () => {
+  const view = mount({}, { session: user });
   await settle();
   expect(view.sent(read)).toEqual([]);
   expect(view.sent(list)).toEqual([]);
@@ -312,7 +312,7 @@ test.each([read, list, save])("losing Admin access on %s removes the entire edit
   expect(view.screen.queryByRole("region", { name: "Destinations" })).toBeNull();
 });
 
-test("a previous Admin's pending save cannot repopulate a Member visit", async () => {
+test("a previous Admin's pending save cannot repopulate a User visit", async () => {
   const pending = Promise.withResolvers<Response>();
   const view = mount({ [save]: () => pending.promise });
   fireEvent.click(await view.screen.findByRole("checkbox", { name: bench.name }));
@@ -320,8 +320,8 @@ test("a previous Admin's pending save cannot repopulate a Member visit", async (
   const button = view.screen.getByRole<HTMLButtonElement>("button", { name: "Save alerts" });
   fireEvent.click(button);
   await waitFor(() => expect(button.disabled).toBe(true));
-  view.runtime.setSession(member);
-  view.element.settings = { ...view.settings, session: member };
+  view.runtime.setSession(user);
+  view.element.settings = { ...view.settings, session: user };
   pending.resolve(Response.json({ ...selected, revision: next }));
   await settle();
   expect(view.screen.queryByRole("region", { name: "Printer alerts" })).toBeNull();
@@ -373,7 +373,7 @@ test("a preview can be revised or canceled without replacing the prior draft", a
   expect(view.sent(save)).toEqual([]);
 });
 
-test("an expired session clears recipient data and requests sign-in with the alert bookmark", async () => {
+test("an expired session clears recipient data and requests sign-in without the bookmark fragment", async () => {
   const pending = Promise.withResolvers<Response>();
   const view = mount({ [list]: () => pending.promise });
   const frame = view.document.defaultView;
@@ -381,7 +381,7 @@ test("an expired session clears recipient data and requests sign-in with the ale
   frame.history.replaceState(null, "", "about:/settings#printer-alerts");
   using assign = spyOn(frame.location, "assign").mockImplementation(() => {});
   pending.resolve(status(401));
-  await waitFor(() => expect(assign.mock.calls).toEqual([["/login?next=%2Fsettings%23printer-alerts"]]));
+  await waitFor(() => expect(assign.mock.calls).toEqual([["/login?next=%2Fsettings"]]));
   expect(view.screen.queryByRole("region", { name: "Printer alerts" })).toBeNull();
 });
 

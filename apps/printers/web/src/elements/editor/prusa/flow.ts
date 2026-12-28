@@ -32,7 +32,7 @@ export class PrusaEditor {
   private panel: Panel = { kind: "choose" };
   private busy: Task["action"] | undefined;
   private error: Problem | undefined;
-  private unavailable: "guest" | "failed" | undefined;
+  private unavailable: "signed-out" | "failed" | undefined;
   private callback: ReturnType<typeof captureReturn> | undefined;
   private readonly route: string;
 
@@ -137,7 +137,7 @@ export class PrusaEditor {
   }
 
   private async refused(task: Task, signal: AbortSignal, error: unknown) {
-    if (status(error, 401)) this.unavailable = "guest";
+    if (status(error, 401)) this.unavailable = "signed-out";
     else if (error instanceof ReadbackError) this.unavailable = "failed";
     else if (status(error, 409)) await this.refreshConflict(task, signal, failure(error));
     else if (status(error, 422) && (task.action === "test-printers" || task.action === "enroll"))
@@ -162,7 +162,7 @@ export class PrusaEditor {
         this.error = problem;
       }
     } catch (error) {
-      if (!signal.aborted) this.unavailable = status(error, 401) ? "guest" : "failed";
+      if (!signal.aborted) this.unavailable = status(error, 401) ? "signed-out" : "failed";
     }
   }
 
@@ -182,7 +182,7 @@ export class PrusaEditor {
   private content() {
     const { host, latest, value } = this;
     const close = () => host.close();
-    const override = host.runtime.session?.access.role === "guest" ? "guest" : this.unavailable;
+    const override = host.runtime.session ? this.unavailable : "signed-out";
     const notice = accountStatus(value, latest, override, this.route, close, this.visit.refresh);
     if (notice || !latest) return notice;
     if (this.panel.kind === "manage") return this.manage(this.panel);

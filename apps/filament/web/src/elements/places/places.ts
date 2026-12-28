@@ -71,7 +71,7 @@ export const element = class FilamentPlaces extends LitElement {
       }
       ${value ? this.columns(value, arranged) : nothing}
       ${!value && !error ? this.emptyRead(status) : nothing}
-      ${this.dialog && access().role !== "guest" ? this.dialogContent(this.dialog) : nothing}`;
+      ${this.dialog && access() ? this.dialogContent(this.dialog) : nothing}`;
   }
 
   private emptyRead(status: ReadValue<Places>["status"] | undefined) {
@@ -109,7 +109,7 @@ export const element = class FilamentPlaces extends LitElement {
   private columns(answer: Places, { storage, printers, detached }: Layout) {
     const printing = printers.length > 0 || detached.length > 0;
     const narrow = this.viewport.value;
-    const editable = access().role !== "guest";
+    const editable = Boolean(access());
     return html`<div class=${`filament-places-columns places-columns${printing ? "" : " single"}`}>
       <div class="filament-places-column places-column">
         <h2 class="filament-places-label places-label">Storage</h2>

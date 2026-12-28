@@ -5,7 +5,7 @@ use sqlx::Connection;
 mod bambu;
 
 #[tokio::test]
-async fn members_cannot_switch_an_outlet_even_if_the_last_poll_was_idle() {
+async fn users_cannot_switch_an_outlet_even_if_the_last_poll_was_idle() {
     let workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
     crate::machines_sql!(
@@ -530,14 +530,10 @@ async fn power_switch_does_not_accept_extra_targets_or_toggle() {
 }
 
 #[tokio::test]
-async fn power_switch_requires_a_session_when_sign_in_is_enabled() {
+async fn power_switch_requires_a_session() {
     let mut workshop = PowerWorkshop::start().await;
     let revision = bind(&workshop).await;
-    workshop.app = anonymous::serve(&workshop.db).await;
-    sqlx::query("update sign_in_policy set required = true")
-        .execute(&workshop.db.host_pool)
-        .await
-        .unwrap();
+    workshop.app = common::with_cookie(&workshop.app, None).await;
     assert_eq!(
         switch(&workshop, json!({"state": "on", "revision": revision}))
             .await

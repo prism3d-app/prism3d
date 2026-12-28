@@ -223,6 +223,7 @@ async fn commands_are_attempt_scoped_and_a_spoofed_header_is_not_a_caller() {
     let cancel = json!({"attempt":job.attempt,"change":"cancel"});
     let fake = HttpRequest::post(format!("/api/slicer/{path}"))
         .header("X-Prism3D-Profile", USER.0.to_string())
+        .header("X-Prism3D-Role", "admin")
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(cancel.to_string()))
         .unwrap();

@@ -52,7 +52,7 @@ impl Identity for UntilMarked<'_> {
         &'a self,
         caller: &'a Caller,
         target: AdmissionTarget,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         self.0.admit(caller, target)
     }
 
@@ -60,7 +60,7 @@ impl Identity for UntilMarked<'_> {
         &'a self,
         caller: &'a Caller,
         action: Action,
-    ) -> std::pin::Pin<Box<dyn Future<Output = Result<Admission, IdentityError>> + Send + 'a>> {
+    ) -> std::pin::Pin<Box<dyn Future<Output = Result<ProfileId, IdentityError>> + Send + 'a>> {
         Box::pin(async move {
             let listing = self
                 .1

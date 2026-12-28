@@ -3,7 +3,7 @@ use prism3d_host_db::{Transaction, query_tx};
 use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
-use super::{Action, Error, hold};
+use super::{Action, Assignment, Error, hold};
 use crate::app::AppState;
 use crate::database::printer_ids_value;
 use crate::profiles::{locked_roster, revoke_codes};
@@ -13,7 +13,8 @@ use crate::sign_in::{people, relying_party, session};
 pub enum Grant {
     Admin,
     /// None includes future local printers. An empty list includes none.
-    Member(Option<Vec<Uuid>>),
+    User(Option<Vec<Uuid>>),
+    /// Revoke access and clear the previous printer scope.
     Suspended,
 }
 
@@ -62,11 +63,36 @@ pub async fn change(
     state: &AppState,
     headers: &HeaderMap,
     target: Uuid,
-    expected_version: i64,
+    version: i64,
     grant: Grant,
 ) -> Result<(), Error> {
-    let caller = session::current_session(state, headers)
-        .await
+    let assignment = match grant {
+        Grant::Admin => Assignment::Admin {
+            version,
+            suspended: false,
+        },
+        Grant::User(printer_ids) => Assignment::User {
+            version,
+            printer_ids,
+            suspended: false,
+        },
+        Grant::Suspended => Assignment::User {
+            version,
+            printer_ids: Some(Vec::new()),
+            suspended: true,
+        },
+    };
+    assign(state, headers, target, assignment).await
+}
+
+pub(super) async fn assign(
+    state: &AppState,
+    headers: &HeaderMap,
+    target: Uuid,
+    assignment: Assignment,
+) -> Result<(), Error> {
+    let caller = session::checked_session(state, headers)
+        .await?
         .ok_or(Error::Denied)?;
     let _fence = super::reserve_grant_change(state, &caller, target)
         .await?
@@ -77,7 +103,11 @@ pub async fn change(
     if !hold(&mut tx, &caller, Action::Administer).await? {
         return Err(Error::Denied);
     }
-    if grant != Grant::Admin
+    let active_admin = match assignment {
+        Assignment::Admin { suspended, .. } => !suspended,
+        Assignment::User { .. } => false,
+    };
+    if !active_admin
         && !can_remove(
             &mut tx,
             target,
@@ -88,21 +118,19 @@ pub async fn change(
     {
         return Err(Error::LastAdmin);
     }
-    save(&mut tx, target, expected_version, grant).await?;
+    save(&mut tx, target, assignment).await?;
     tx.commit().await?;
     Ok(())
 }
 
-async fn save(
-    db: &mut Transaction<'_>,
-    target: Uuid,
-    expected_version: i64,
-    grant: Grant,
-) -> Result<(), Error> {
-    let (role, printers, suspended) = match grant {
-        Grant::Admin => ("admin", None, false),
-        Grant::Member(ids) => ("member", ids, false),
-        Grant::Suspended => ("member", Some(Vec::new()), true),
+async fn save(db: &mut Transaction<'_>, target: Uuid, assignment: Assignment) -> Result<(), Error> {
+    let (expected_version, role, printers, suspended) = match assignment {
+        Assignment::Admin { version, suspended } => (version, "admin", None, suspended),
+        Assignment::User {
+            version,
+            printer_ids,
+            suspended,
+        } => (version, "user", printer_ids, suspended),
     };
     let update = Query::update()
         .table("profiles")

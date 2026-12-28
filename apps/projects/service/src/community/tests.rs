@@ -130,6 +130,7 @@ impl App {
             .browser
             .get(&self.base)
             .header("X-Prism3D-Profile", profile)
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap();
@@ -145,6 +146,7 @@ impl App {
         self.browser
             .post(format!("{}/{action}", self.base))
             .header("X-Prism3D-Profile", ADA)
+            .header("X-Prism3D-Role", "user")
             .header("Origin", ORIGIN)
             .json(&json!({"revision":revision}))
             .send()
@@ -166,6 +168,7 @@ impl App {
             .browser
             .get(format!("{}/callback?state={state}&{response}", self.base))
             .header("X-Prism3D-Profile", profile)
+            .header("X-Prism3D-Role", "user")
             .send()
             .await
             .unwrap();
@@ -244,6 +247,7 @@ async fn verified_grant_is_private_encrypted_and_disconnected_without_touching_s
         .browser
         .get(format!("{discover}/discover/settings"))
         .header("X-Prism3D-Profile", ADA)
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap()

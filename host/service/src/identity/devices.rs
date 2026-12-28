@@ -11,7 +11,7 @@ use prism3d_contracts::{
             Authority, Catalog, DeviceError, DeviceHost, DeviceSession, Endpoint, Operation,
             PermissionHold, SourceHold, SourceSession,
         },
-        identity_v1::{Action, Admission, Caller},
+        identity_v1::{Action, Caller, ProfileId},
     },
     observations::measurements_v1::SourceGeneration,
 };
@@ -20,7 +20,7 @@ use prism3d_host_db::Transaction;
 use prism3d_identity::sign_in::permissions;
 use tokio::time::timeout;
 
-use super::{Evidence, LocalIdentity, legacy_action};
+use super::{AuthenticatedSession, LocalIdentity, legacy_action};
 
 // Bound the initial Host reservation and reject sessions that could expire
 // during the two Machines checks, source acquisition and wire deadline.
@@ -72,21 +72,21 @@ impl LocalIdentity {
         &self,
         caller: &Caller,
         action: Action,
-    ) -> Result<(Admission, Transaction<'static>), DeviceError> {
+    ) -> Result<(ProfileId, Transaction<'static>), DeviceError> {
         if !matches!(action, Action::ViewWorkshop | Action::Administer) {
             return Err(DeviceError::Forbidden);
         }
-        let evidence = self.inner.audience.evidence::<Evidence>(caller)?;
-        timeout(ADMISSION_WAIT, self.reserve(evidence, action))
+        let session = self.session(caller)?;
+        timeout(ADMISSION_WAIT, self.reserve(session, action))
             .await
             .or(Err(DeviceError::Unavailable))?
     }
 
     async fn reserve(
         &self,
-        evidence: &Evidence,
+        session: &AuthenticatedSession,
         action: Action,
-    ) -> Result<(Admission, Transaction<'static>), DeviceError> {
+    ) -> Result<(ProfileId, Transaction<'static>), DeviceError> {
         let mut tx = self
             .inner
             .host
@@ -94,31 +94,16 @@ impl LocalIdentity {
             .begin_fence()
             .await
             .map_err(unavailable)?;
-        let admission = match evidence {
-            Evidence::Guest => {
-                if action != Action::ViewWorkshop
-                    || permissions::hold_sign_in_required(&mut tx)
-                        .await
-                        .map_err(unavailable)?
-                {
-                    return Err(DeviceError::Forbidden);
-                }
-                Admission::Guest
-            }
-            Evidence::Session(session) => {
-                permissions::hold_grant(&mut tx, session, legacy_action(action))
-                    .await
-                    .map_err(unavailable)?
-                    .ok_or(DeviceError::Forbidden)?;
-                let through = u64::try_from(((self.device_clock)() + SESSION_MARGIN).timestamp())
-                    .or(Err(DeviceError::Unavailable))?;
-                if session.exp <= through {
-                    return Err(DeviceError::Forbidden);
-                }
-                Admission::Profile(session.profile_id.into())
-            }
-        };
-        Ok((admission, tx))
+        permissions::hold_grant(&mut tx, session, legacy_action(action))
+            .await
+            .map_err(unavailable)?
+            .ok_or(DeviceError::Forbidden)?;
+        let through = u64::try_from(((self.device_clock)() + SESSION_MARGIN).timestamp())
+            .or(Err(DeviceError::Unavailable))?;
+        if session.exp <= through {
+            return Err(DeviceError::Forbidden);
+        }
+        Ok((session.profile_id.into(), tx))
     }
 }
 
@@ -130,8 +115,8 @@ fn unavailable(error: sqlx::Error) -> DeviceError {
 impl Authority for LocalIdentity {
     fn hold<'a>(&'a self, caller: &'a Caller, action: Action) -> Operation<'a, PermissionHold> {
         Box::pin(async move {
-            let (admission, tx) = self.device_access(caller, action).await?;
-            Ok(PermissionHold::from_guard(admission, tx))
+            let (profile, tx) = self.device_access(caller, action).await?;
+            Ok(PermissionHold::from_guard(profile, tx))
         })
     }
 }
@@ -168,9 +153,9 @@ impl DeviceHost for LocalHomeAssistant {
 
     fn begin<'a>(&'a self, caller: &'a Caller, action: Action) -> Operation<'a, DeviceSession> {
         Box::pin(async move {
-            let (admission, tx) = self.identity.device_access(caller, action).await?;
+            let (profile, tx) = self.identity.device_access(caller, action).await?;
             Ok(DeviceSession::new(
-                admission,
+                profile,
                 Authorized {
                     provider: self.provider.clone(),
                     transaction: Some(tx),
