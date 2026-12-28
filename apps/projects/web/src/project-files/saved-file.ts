@@ -1,19 +1,9 @@
+import type { ChooseFiles, SavedRevision } from "@prism3d/shared/library";
 import type { Project } from "../screen/library";
 import { tips } from "./catalog";
 import type { FileRevision, ProjectHistory } from "./file-api";
 
-/** The exact revision that was chosen, as `projects-file-chosen` gives it to the page. */
-export interface SavedFile {
-  readonly projectId: string;
-  readonly projectTitle: string;
-  readonly fileId: string;
-  readonly revisionId: string;
-  /** Counts from 1 in the order the file's revisions were saved, as its history does. */
-  readonly revision: number;
-  readonly fileName: string;
-  /** The number of the revision it was made from, when that one already had a newer revision. */
-  readonly branchedFrom?: number;
-}
+export type SavedFile = SavedRevision;
 
 type Ancestry = Pick<FileRevision, "id" | "parent_revision_id">;
 
@@ -26,17 +16,17 @@ export function placeInHistory(revisions: readonly Ancestry[], revision: Ancestr
   return { revision: index + 1, ...(branchedFrom && { branchedFrom }) };
 }
 
-/** Each file of that type, newest first. A file with branches is there once for the newest revision of each. */
-export function newestRevisions(
+/** Newest first. Callers may offer all revisions, or only each branch tip. */
+export function choiceRevisions(
   { id, title }: Pick<Project, "id" | "title">,
   history: ProjectHistory,
-  extension: string,
-) {
-  const ending = `.${extension.toLowerCase()}`;
+  { extensions, history: all }: ChooseFiles,
+): (SavedRevision & { readonly savedAt: string })[] {
+  const endings = extensions.map((extension) => `.${extension.toLowerCase()}`);
   return history.files
-    .filter(({ file_name }) => file_name.toLowerCase().endsWith(ending))
+    .filter(({ file_name }) => endings.some((ending) => file_name.toLowerCase().endsWith(ending)))
     .flatMap((file) =>
-      tips(file).map((revision) => ({
+      (all ? file.revisions : tips(file)).map((revision) => ({
         projectId: id,
         projectTitle: title,
         fileId: file.id,

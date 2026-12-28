@@ -12,6 +12,7 @@ import { required } from "./required";
 import { destinations, expandGroup, workspaceButton } from "./shell-navigation";
 import { signIn } from "./sign-in";
 import { checkSliceTarget } from "./slice-target";
+import { openEarlierFromLibrary } from "./slicer-library";
 import { remainingWeight } from "./spool-reading";
 import { expectLiveSlotSpool, openSlotDetails, slotPrinter } from "./workshop-spool";
 
@@ -122,6 +123,15 @@ admitted("one failed Help publication leaves the other installed groups readable
 admitted("a visible Machines target is usable for slicing without printer control", async ({ page, visitor }) => {
   await checkSliceTarget(page, visitor);
 });
+
+admitted(
+  "the installed Slicer opens the chosen Library revision, even after a newer save",
+  async ({ page, browserName, visitor }, info) => {
+    const unauthenticated = await visitor.request.get("/api/projects/library?extension=3mf,step", { maxRedirects: 0 });
+    expect(unauthenticated.status()).toBe(401);
+    await openEarlierFromLibrary(page, browserName, info, "small");
+  },
+);
 
 admitted(
   "Printers receives a live Filament weight update and reopens the same spool after restart",

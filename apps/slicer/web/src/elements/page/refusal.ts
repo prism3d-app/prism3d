@@ -1,7 +1,7 @@
 import { html, type TemplateResult } from "lit";
-import type { Opened } from "../../open/worker-side";
+import type { OpenResult } from "../../open/open-model";
 
-type Refused = Exclude<Opened, { status: "ready" }>;
+type Refused = Exclude<OpenResult, { status: "ready" }>;
 
 interface Card {
   readonly title?: string;
@@ -30,6 +30,10 @@ const cards: Record<Exclude<Refused["status"], "invalid-solid">, Card> = {
   "too-large": tooLarge,
   capacity: tooLarge,
   unreadable: { detail: "This file couldn’t be read. It may have been moved or its drive disconnected." },
+  "library-access": {
+    detail: "This revision is no longer available to you, or Library no longer has its original file.",
+  },
+  "library-unavailable": { detail: "Library couldn’t send this revision. Try again later." },
   "no-solids": {
     detail: "This STEP file has no solid parts. It only contains surfaces or lines, which can’t be printed.",
   },

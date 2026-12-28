@@ -223,6 +223,8 @@ def workspace_change(path: str) -> Selection | None:
         return Selection()
     if path in {"tools/ci/rust_owners.py", "tools/ci/rust_postgres.py", "tools/ci/rust_fixtures.py"}:
         return Selection(service=SERVICES)
+    if path in {"tools/ci/orca_proof.py", "docker/orca-proof.Dockerfile"}:
+        return Selection(service=frozenset({"shared"}))
     if matches(path, ("tools/ci/web_owners.py", "tools/ci/coverage/web_lcov.py", "tools/ci/lit_*")):
         return Selection(web=WEB)
     if matches(path, SHARED_COVERAGE):

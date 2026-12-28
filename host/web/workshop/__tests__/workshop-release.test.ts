@@ -207,6 +207,16 @@ test.each([
   });
 });
 
+test("a Devices bookmark cannot activate unregistered providers or replace existing Home Assistant setup", async () => {
+  const api = fakeApi({ ...settings, [permissions]: { body: admin } });
+  await open("/settings?category=devices");
+  const categories = within(await screen.findByRole("navigation", { name: "Settings categories" }));
+  expect(categories.getByRole("link", { current: "page" }).getAttribute("href")).toBe("/settings");
+  expect(categories.queryByRole("link", { name: "Devices" })).toBeNull();
+  await screen.findByLabelText("Access token");
+  expect(api.sent("GET", "/api/settings/home-assistant/devices")).toEqual([]);
+});
+
 test("a Settings refusal returns to the exact bookmark only if the Host confirms the session expired", async () => {
   const path = "/api/filament/api-clients";
   const api = fakeApi({ ...settings, [permissions]: { body: admin }, [`POST ${path}`]: { status: 401 } });

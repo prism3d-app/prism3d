@@ -105,7 +105,7 @@ test("From Library shows the chooser for CAD designs, and gives the page the one
   const { view, asked } = await open({ runtime: installed() });
   fireEvent.click(view.getByRole("button", { name: "From Library" }));
   const placed = await view.findByRole("dialog");
-  expect(placed).toMatchObject({ extension: "cad", noun: "CAD design" });
+  expect(placed).toMatchObject({ choice: { extensions: ["cad"], noun: "CAD design" } });
   expect(names(view)).toEqual([]);
   placed.dispatchEvent(new CustomEvent("projects-file-chosen", { bubbles: true, detail: saved }));
   expect(asked).toEqual([saved]);

@@ -3,6 +3,7 @@ import { startAppearance } from "../../shared/web/src/appearance";
 import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
 import type { SectionContext, SettingsRoute } from "../../shared/web/src/settings";
+import { deviceFixture } from "./settings/device-fixture";
 import type {} from "./visits";
 import "@fontsource-variable/figtree";
 import "../../shared/web/appearance-canvas.css";
@@ -100,6 +101,7 @@ function prepareScreen(screen: HTMLElement, session: Runtime.Session | null) {
       climate: query.has("climate"),
       notifications: query.has("notifications"),
       capture: query.has("capture"),
+      ...(query.has("devices") && { devices: deviceFixture(query) }),
       invoiceAi: query.has("invoice-ai"),
     };
   }

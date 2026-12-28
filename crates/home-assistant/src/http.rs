@@ -48,6 +48,8 @@ impl Settings {
 struct Draft {
     url: String,
     token: Option<String>,
+    #[serde(default)]
+    create_only: bool,
 }
 
 #[derive(Deserialize)]
@@ -112,8 +114,15 @@ async fn save(
     headers: HeaderMap,
     Json(draft): Json<Draft>,
 ) -> ApiResult<Json<Settings>> {
+    if draft.create_only && draft.token.is_none() {
+        return Err(ApiError::Refused(
+            "Enter a new Home Assistant access token.",
+        ));
+    }
     match prepare(&app, &draft).await? {
-        PreparedConnection::Draft(credentials) => save_draft(app, headers, credentials).await,
+        PreparedConnection::Draft(credentials) => {
+            save_draft(app, headers, credentials, draft.create_only).await
+        }
         PreparedConnection::Saved(saved) => {
             let result = client::check(&saved.connection.credentials).await;
             let mut current = app.home_assistant.lock().await;
@@ -134,6 +143,7 @@ async fn save_draft(
     app: AppState,
     headers: HeaderMap,
     credentials: store::Connection,
+    create_only: bool,
 ) -> ApiResult<Json<Settings>> {
     // Capture both versions, then release the lock before contacting Home Assistant.
     let (revision, generation) = {
@@ -141,6 +151,11 @@ async fn save_draft(
         let revision = store::revision(Read::Pool(&app.pool))
             .await
             .map_err(internal("read Home Assistant settings revision"))?;
+        // A create must reach store::save only with None: its conditional
+        // insert refuses another writer even after the network check.
+        if create_only && revision.is_some() {
+            return Err(CONNECTION_CHANGED);
+        }
         (revision, current.generation())
     };
     client::check(&credentials)

@@ -6,7 +6,7 @@ import type { CadEditor } from "../../../apps/cad/web/src/elements/editor/editor
 import { writePackage } from "../../../apps/cad/web/src/package/package";
 import { digestOf } from "../../../shared/web/src/cad/result";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
-import { canCheckPixels } from "./viewport-support";
+import { canCheckPixels } from "../../viewport-support";
 
 const saved: Design = {
   units: "mm",

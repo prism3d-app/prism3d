@@ -11,12 +11,21 @@ export const ownerCategories = [
 export const categories = [
   { id: "general", label: "General" },
   ...ownerCategories,
+  { id: "devices", label: "Devices" },
   { id: "notifications", label: "Notifications" },
   { id: "capture", label: "Capture" },
   { id: "storage", label: "Storage" },
 ] as const;
 export type Category = (typeof categories)[number]["id"];
 export type OwnerCategory = (typeof ownerCategories)[number];
+
+export function bindingView(active: Category, enabled: ReadonlySet<Category>) {
+  return (
+    enabled.has("devices") &&
+    (active === "filament" || active === "printers") &&
+    new URLSearchParams(window.location.search).get("view") === "devices"
+  );
+}
 
 // Only whole-page entries are card bookmarks. Descriptions can point to a section instead.
 function cardBookmark(hash: string, entries: Readonly<Record<string, string>> = {}) {

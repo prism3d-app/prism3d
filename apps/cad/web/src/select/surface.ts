@@ -1,0 +1,105 @@
+import type { Mesh } from "@prism3d/shared/cad/result";
+import type { Sight, Vector } from "@prism3d/shared/viewport";
+import type { Parts } from "./parts";
+
+/** Triangles looked at together. Neighbors in the list lie close together, so most groups are passed by at once. */
+const GROUP = 128;
+
+/** Some triangles of one face, and the box around them. */
+interface Group {
+  readonly face: number;
+  readonly first: number;
+  readonly end: number;
+  readonly box: Float64Array;
+}
+
+function boxAround({ points, triangles }: Mesh, first: number, end: number) {
+  const box = new Float64Array([Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity]);
+  for (let corner = first * 3; corner < end * 3; corner += 1) {
+    const point = (triangles[corner] ?? 0) * 3;
+    for (let axis = 0; axis < 3; axis += 1) {
+      const value = points[point + axis] ?? 0;
+      box[axis] = Math.min(box[axis] ?? value, value);
+      box[axis + 3] = Math.max(box[axis + 3] ?? value, value);
+    }
+  }
+  return box;
+}
+
+const known = new WeakMap<Mesh, readonly Group[]>();
+
+/** Worked out when a body is first pointed at, and kept as long as its drawing. */
+function groupsOf(mesh: Mesh, faces: Parts["faces"]) {
+  const before = known.get(mesh);
+  if (before) return before;
+  const groups: Group[] = [];
+  for (const { face, first, count } of faces) {
+    for (let from = first; from < first + count; from += GROUP) {
+      const end = Math.min(from + GROUP, first + count);
+      groups.push({ face, first: from, end, box: boxAround(mesh, from, end) });
+    }
+  }
+  known.set(mesh, groups);
+  return groups;
+}
+
+/** Whether the endless line through `from` passes through the box. */
+function crosses(box: Float64Array, from: Vector, along: Vector) {
+  let near = -Infinity;
+  let far = Infinity;
+  for (const axis of [0, 1, 2] as const) {
+    const [low = 0, high = 0] = [box[axis], box[axis + 3]];
+    // Along an axis the line has to lie between the sides. A box can be flat.
+    if (Math.abs(along[axis]) < 1e-12) {
+      if (from[axis] < low || from[axis] > high) return false;
+      continue;
+    }
+    const [a, b] = [(low - from[axis]) / along[axis], (high - from[axis]) / along[axis]];
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+  }
+  return near <= far + 1e-9;
+}
+
+/** So that a line through the edge between two triangles meets one of them. */
+const SLACK = 1e-9;
+
+/** How far along the line the triangle is, or undefined when the line misses it. */
+function meets({ points, triangles }: Mesh, triangle: number, [ox, oy, oz]: Vector, [dx, dy, dz]: Vector) {
+  const a = (triangles[triangle * 3] ?? 0) * 3;
+  const b = (triangles[triangle * 3 + 1] ?? 0) * 3;
+  const c = (triangles[triangle * 3 + 2] ?? 0) * 3;
+  const [ax = 0, ay = 0, az = 0] = [points[a], points[a + 1], points[a + 2]];
+  const [ux, uy, uz] = [(points[b] ?? 0) - ax, (points[b + 1] ?? 0) - ay, (points[b + 2] ?? 0) - az];
+  const [vx, vy, vz] = [(points[c] ?? 0) - ax, (points[c + 1] ?? 0) - ay, (points[c + 2] ?? 0) - az];
+  const [px, py, pz] = [dy * vz - dz * vy, dz * vx - dx * vz, dx * vy - dy * vx];
+  const size = ux * px + uy * py + uz * pz;
+  // It is seen from its side.
+  if (Math.abs(size) < 1e-12) return undefined;
+  const [tx, ty, tz] = [ox - ax, oy - ay, oz - az];
+  const u = (tx * px + ty * py + tz * pz) / size;
+  if (u < -SLACK || u > 1 + SLACK) return undefined;
+  const [qx, qy, qz] = [ty * uz - tz * uy, tz * ux - tx * uz, tx * uy - ty * ux];
+  const v = (dx * qx + dy * qy + dz * qz) / size;
+  return v < -SLACK || u + v > 1 + SLACK ? undefined : (vx * qx + vy * qy + vz * qz) / size;
+}
+
+export interface Hit {
+  readonly face: number;
+  /** Millimetres toward the viewer. */
+  readonly depth: number;
+}
+
+/** The front face of the body at a place on the canvas. */
+export function frontAt(mesh: Mesh, faces: Parts["faces"], sight: Sight, x: number, y: number): Hit | undefined {
+  const from = sight.under(x, y);
+  let front: Hit | undefined;
+  for (const { face, first, end, box } of groupsOf(mesh, faces)) {
+    if (!crosses(box, from, sight.toward)) continue;
+    for (let triangle = first; triangle < end; triangle += 1) {
+      const depth = meets(mesh, triangle, from, sight.toward);
+      if (depth !== undefined && depth > (front?.depth ?? -Infinity)) front = { face, depth };
+    }
+  }
+  return front;
+}

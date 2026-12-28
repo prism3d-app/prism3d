@@ -7534,6 +7534,7 @@ dependencies = [
  "nix 0.32.0",
  "prism3d-contracts",
  "prism3d-storage",
+ "roxmltree 0.21.3",
  "sea-query",
  "sea-query-sqlx",
  "serde",
@@ -7549,6 +7550,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "zip",
 ]
 
 [[package]]

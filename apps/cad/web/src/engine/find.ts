@@ -16,7 +16,8 @@ export type Found =
 /** A part with the faces it belongs to and those it touches, by name. */
 interface Candidate extends Part {
   readonly own: readonly (readonly FaceName[])[];
-  readonly near: ReadonlySet<FaceName>;
+  /** Worked out only when asked, because most parts are ruled out by name. */
+  readonly near: () => ReadonlySet<FaceName>;
   readonly centre: Point;
 }
 
@@ -36,8 +37,11 @@ function partsOf(topology: Topology, body: number, kind: Kind): Candidate[] {
   const lists = { face: topology.faces, edge: topology.edges, corner: topology.corners };
   return lists[kind].map((part, index) => {
     const own = "faces" in part ? part.faces : [index];
-    const near = touching(topology, kind, index).filter((face) => !own.includes(face));
-    return { body, index, own: own.map(names), near: new Set(near.flatMap(names)), centre: part.centre };
+    const near = () => {
+      const others = touching(topology, kind, index).filter((face) => !own.includes(face));
+      return new Set(others.flatMap(names));
+    };
+    return { body, index, own: own.map(names), near, centre: part.centre };
   });
 }
 
@@ -69,7 +73,8 @@ const samePlace = (a: readonly number[], b: readonly number[]) => a.every((count
  */
 function touchesAll({ near }: Candidate, names: readonly FaceName[], bodies: readonly Topology[]) {
   const left = names.filter((name) => bodies.some(({ faces }) => faces.some((face) => face.names.includes(name))));
-  return left.length > 0 && left.every((name) => near.has(name));
+  const touched = near();
+  return left.length > 0 && left.every((name) => touched.has(name));
 }
 
 function fitting(all: readonly Candidate[], { near, place }: Hint, bodies: readonly Topology[]) {
@@ -88,9 +93,9 @@ export function find(bodies: readonly Topology[], reference: PartReference): Fou
 }
 
 function hintFor(part: Candidate, all: readonly Candidate[]): Hint {
-  const others = all.filter((other) => other !== part);
+  const others = all.filter((other) => other !== part).map((other) => other.near());
   if (!others.length) return {};
-  const near = [...part.near].filter((name) => others.every((other) => !other.near.has(name))).sort();
+  const near = [...part.near()].filter((name) => others.every((other) => !other.has(name))).sort();
   return near.length ? { near: near.slice(0, MAX_NAMES) } : { place: placeOf(part, all) };
 }
 

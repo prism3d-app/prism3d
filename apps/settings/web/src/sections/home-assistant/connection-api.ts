@@ -49,7 +49,9 @@ export const statusResource: Resource<Status> = {
     answer(context, `${connectionPath}/status`, "Could not read Home Assistant status.", monitorStatus),
 };
 
-export type ConnectionInput = { url: string; token?: string };
+export type ConnectionInput =
+  | { url: string; token?: string; create_only?: false }
+  | { url: string; token: string; create_only: true };
 
 export type Draft = { url: string; token: string; replacing: boolean };
 export type Problem = { code: string; message: string };

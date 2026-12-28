@@ -54,10 +54,11 @@
     { "path": "/filament/catalog", "label": "Catalog", "group": "filament", "order": 1 },
     { "path": "/filament/places", "label": "Places", "group": "filament", "order": 2 }
   ],
-  "settingsSections": ["filament-settings"],
+  "settingsSections": ["filament-settings", "filament-device-links"],
   "elements": [
     { "tag": "filament-spool" },
     { "tag": "filament-settings" },
+    { "tag": "filament-device-links" },
     { "tag": "filament-inventory" },
     { "tag": "filament-my-spools" },
     { "tag": "filament-catalog" },

@@ -320,17 +320,17 @@ async fn policy_probe_errors_and_resource_failures_remain_distinct() {
     ] {
         assert_eq!(
             classify(ExitStatus::from_raw(signal), dir.path()).await,
-            Err(error)
+            Err(error.into())
         );
     }
     assert_eq!(classify(ExitStatus::from_raw(0), dir.path()).await, Ok(()));
     assert_eq!(
         outcome(ExitStatus::from_raw(0), true),
-        Err(Failure::DiskFull)
+        Err(Failure::DiskFull.into())
     );
     assert_eq!(
         outcome(ExitStatus::from_raw(256), true),
-        Err(Failure::DiskFull)
+        Err(Failure::DiskFull.into())
     );
 }
 
@@ -349,7 +349,7 @@ async fn only_a_successful_attempt_hands_off_its_private_directory() {
     let path = dir.path().to_owned();
     assert!(matches!(
         sandbox.attempt(input, &[], dir, limits()).await,
-        Err(Failure::Stopped)
+        Err(RunError::Exit(1))
     ));
     assert!(!path.exists());
 }
@@ -362,7 +362,7 @@ async fn a_runaway_tool_is_reaped_before_its_directory_is_released() {
     let dir = sandbox.directory().await.unwrap();
     let path = dir.path().to_owned();
     let stopped = sandbox.attempt(Path::new("input"), &[], dir, budget).await;
-    assert!(matches!(stopped, Err(Failure::Memory)));
+    assert!(matches!(stopped, Err(RunError::Sandbox(Failure::Memory))));
     assert!(!path.exists());
 }
 

@@ -1,6 +1,6 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { type Camera, HOME, type Insets, type StandardView } from "./camera";
-import type { Bounds, ViewBody } from "./geometry";
+import { type Bounds, type Marks, NO_MARKS, type ViewBody } from "./geometry";
 import { icon } from "./icons";
 import type { DragMode } from "./input";
 import type { SceneResult } from "./scene";
@@ -10,12 +10,14 @@ import { compass, viewButtons } from "./views";
 export class ViewportView extends LitElement {
   static override properties = {
     bodies: { attribute: false },
+    marks: { attribute: false },
     insets: { attribute: false },
     fitBounds: { attribute: false },
     label: { type: String },
   };
 
   declare bodies: readonly ViewBody[];
+  declare marks: Marks;
   declare insets: Insets;
   declare fitBounds: Bounds | undefined;
   declare label: string;
@@ -30,6 +32,7 @@ export class ViewportView extends LitElement {
   constructor() {
     super();
     this.bodies = [];
+    this.marks = NO_MARKS;
     this.insets = {};
     this.label = "3D view";
   }
@@ -67,7 +70,9 @@ export class ViewportView extends LitElement {
         this.#status = status;
         this.requestUpdate();
       },
-      moving: (active) => this.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: active })),
+      moving: (active) => this.#say("viewport-motion", active),
+      point: (at) => this.#say("viewport-point", at),
+      click: (click) => this.#say("viewport-click", click),
       openViews: () => this.#openViews(),
     });
     if (mounting) this.#view.setInsets(() => this.#fitInsets(canvas));
@@ -75,10 +80,15 @@ export class ViewportView extends LitElement {
       this.#scene = this.#view.setBodies(this.bodies);
       this.requestUpdate();
     }
+    if (mounting || changed.has("marks")) this.#view.setMarks(this.marks);
     if (mounting) {
       this.#view.setDragMode(this.#mode);
       this.#view.reset();
     }
+  }
+
+  #say(event: string, detail: unknown) {
+    this.dispatchEvent(new CustomEvent(event, { bubbles: true, detail }));
   }
 
   /** The owner chooses when a new model should fit. Ordinary body updates preserve the camera. */
@@ -88,6 +98,11 @@ export class ViewportView extends LitElement {
 
   get camera() {
     return this.#camera;
+  }
+
+  /** Undefined until it is on the page. */
+  get sight() {
+    return this.#view?.sight;
   }
 
   #newCanvas() {

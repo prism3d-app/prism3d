@@ -10,13 +10,28 @@ from tools.ci.changes import FULL, Selection, select
 from tools.ci.coverage.owners import read_owners
 from tools.ci.coverage.reports import validated
 from tools.ci.rust_owners import RUST_LANES
-from tools.ci.rwx import generate, setup, tasks_for
+from tools.ci.rwx import generate, main_tasks, setup, tasks_for
 from tools.ci.rwx_evidence import bind_inputs, check, fingerprint
 from tools.ci.rwx_owners import coverage_task, web_dependencies
 from tools.process import ROOT, run
 
 
 class PrimaryPlan(unittest.TestCase):
+    def test_main_shared_proof_depends_on_the_exact_baseline_checkout(self) -> None:
+        for proof, expected in [("", False), ("docker/orca-proof.Dockerfile\n", True)]:
+            with (
+                self.subTest(proof=expected),
+                patch("tools.ci.rwx.owners_at", return_value=read_owners()),
+                patch("tools.ci.rwx.output", return_value=proof) as tracked,
+            ):
+                task = next(task for task in main_tasks("candidate-sha") if task["key"] == "main-rust-shared")
+            tracked.assert_called_once_with(
+                ["git", "ls-tree", "--name-only", "candidate-sha", "--", "docker/orca-proof.Dockerfile"]
+            )
+            self.assertEqual("--orca-proof" in str(task["run"]).split(), expected)
+        task = next(task for task in tasks_for(FULL) if task["key"] == "rust-shared")
+        self.assertIn("--orca-proof", str(task["run"]).split())
+
     def test_docs_generate_only_their_own_check_and_start_no_installers(self) -> None:
         plan = select(["docs/development/ci.md"], {})
         with tempfile.TemporaryDirectory() as directory, patch("tools.ci.rwx.write_selection", return_value=plan):
