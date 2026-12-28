@@ -36,7 +36,7 @@ fn bead(line: &Extrusion) -> IntRect {
 
 pub(super) struct Clearance<'a> {
     islands: Vec<(IntRect, &'a Region)>,
-    accepted: Vec<(Point, IntRect, &'a Extrusion)>,
+    accepted: Vec<([Point; 2], IntRect, &'a Extrusion, bool)>,
 }
 
 impl<'a> Clearance<'a> {
@@ -50,15 +50,15 @@ impl<'a> Clearance<'a> {
         }
     }
 
-    pub(super) fn keep(&mut self, feature: Point, stroke: &'a Extrusion) {
-        self.accepted.push((feature, bead(stroke), stroke));
+    pub(super) fn keep(&mut self, feature: [Point; 2], stroke: &'a Extrusion, widened: bool) {
+        self.accepted.push((feature, bead(stroke), stroke, widened));
     }
 
     pub(super) async fn fits(
         &self,
         stroke: &Extrusion,
         owner: usize,
-        feature: Point,
+        feature: [Point; 2],
         work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
     ) -> Result<bool, WallError> {
         let footprint = bead(stroke);
@@ -68,18 +68,20 @@ impl<'a> Clearance<'a> {
             if !rect.is_intersect_border_include(&footprint) {
                 continue;
             }
-            // Contact with a hole boundary is allowed, but not intrusion.
-            // Only minimum-width runs are submitted for widening.
-            let clearance = stroke.widths[0].0 + i32::from(index != owner);
-            let rings = island.rings().skip(usize::from(owner == index));
-            if conflicts(&stroke.path, rings, clearance, work).await? {
+            if conflicts(stroke, island, index == owner, work).await? {
                 return Ok(false);
             }
         }
-        for (source, rect, other) in &self.accepted {
-            // Paths of a single connected feature must meet at junctions.
-            // Hole clearance was checked independently above.
-            if feature == *source || !rect.is_intersect_border_include(&footprint) {
+        for (source, rect, other, widened) in &self.accepted {
+            if !rect.is_intersect_border_include(&footprint) {
+                continue;
+            }
+            // Adjacent sections must meet at junctions, but separate
+            // widened ribs on one island still compete for the same gap.
+            if feature == *source
+                || (!widened && source.iter().any(|p| feature.contains(p)))
+                || joined(&stroke.path, &other.path)
+            {
                 continue;
             }
             if beads_touch(stroke, other, work).await? {
@@ -107,14 +109,25 @@ async fn beads_touch(
     Ok(false)
 }
 
-async fn conflicts<'a>(
-    path: &Path,
-    rings: impl Iterator<Item = &'a Vec<Point>>,
-    clearance: i32,
+fn joined(a: &Path, b: &Path) -> bool {
+    let (a, b) = (a.points(), b.points());
+    [a.first(), a.last()]
+        .iter()
+        .any(|p| *p == b.first() || *p == b.last())
+}
+
+async fn conflicts(
+    stroke: &Extrusion,
+    island: &Region,
+    owner: bool,
     work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
 ) -> Result<bool, WallError> {
-    for ring in rings {
-        if too_close(path, ring, clearance, work).await? {
+    // A uniform annulus is already offset away from its hole and
+    // checked for exterior slots. Its centre can lie outside the shell.
+    let keep_hole = owner && matches!(stroke.path, Path::Closed(_)) && island.holes.len() == 1;
+    let clearance = stroke.widths[0].0 + i32::from(!keep_hole);
+    for ring in island.rings().skip(usize::from(keep_hole)) {
+        if too_close(&stroke.path, ring, clearance, owner && !keep_hole, work).await? {
             return Ok(true);
         }
     }
@@ -133,17 +146,52 @@ async fn too_close(
     path: &Path,
     points: &[Point],
     twice_distance: i32,
+    own: bool,
     work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
 ) -> Result<bool, WallError> {
     for (a, b) in edges(path.points(), matches!(path, Path::Closed(_))) {
         work.charge(points.len()).await?;
-        for (c, d) in edges(points, true) {
-            if overlap(a, b, c, d, twice_distance) {
+        for (i, (c, d)) in edges(points, true).enumerate() {
+            if overlap(a, b, c, d, twice_distance)
+                && (!own || faces_gap(a, b, points, i, twice_distance))
+            {
                 return Ok(true);
             }
         }
     }
     Ok(false)
+}
+
+// Material lies left of every directed edge, including hole edges.
+// The near wall of a gap may move; the far wall faces the centre
+// from the right. Test the finite face, not its infinite extension
+// around a shoulder where a rib joins a wider body.
+fn faces_gap(a: Point, b: Point, ring: &[Point], i: usize, diameter: i32) -> bool {
+    let n = ring.len();
+    let (prev, c, d) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+    let (dx, dy) = vector(c, d);
+    let (px, py) = vector(prev, c);
+    let face = |p| {
+        let (x, y) = vector(c, p);
+        let along = x * dx + y * dy;
+        dx * y < dy * x && (0..=dx * dx + dy * dy).contains(&along) && within(p, c, d, diameter)
+    };
+    if face(a) || face(b) {
+        return true;
+    }
+    // Project the vertex onto the stroke. Keep the denominator so
+    // that a tangent bead is classified identically on both targets.
+    if !within(c, a, b, diameter) {
+        return false;
+    }
+    let (x, y) = vector(c, a);
+    let (u, v) = vector(a, b);
+    let len = (u * u + v * v).max(1);
+    let t = (-(x * u + y * v)).clamp(0, len);
+    let (x, y) = (len * x + t * u, len * y + t * v);
+    let along = x * dx + y * dy;
+    (dx * y < dy * x && along >= 0 && along <= len * (dx * dx + dy * dy))
+        || (px * dy > py * dx && x * px + y * py >= 0 && along <= 0)
 }
 
 fn overlap(a: Point, b: Point, c: Point, d: Point, twice_distance: i32) -> bool {

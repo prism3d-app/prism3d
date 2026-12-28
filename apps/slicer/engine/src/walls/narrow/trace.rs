@@ -60,6 +60,7 @@ pub(super) fn network(
     }
     let first = out.len();
     walk(&spans, island, settings, out, feature, budget)?;
+    axis::mitres(feature, &mut out[first..], settings, budget)?;
     if incomplete(feature, wide, &out[first..], unprintable) {
         out.push(Candidate::omit(
             island,
@@ -107,7 +108,7 @@ fn walk(
         links.entry(span.to).or_default().push(i);
     }
     let mut visited = vec![false; spans.len()];
-    prune(spans, &mut links, &mut visited);
+    prune(spans, &mut links, &mut visited, settings.minimum_feature);
     // Start at every terminal and junction. Remaining degree-two components
     // are cycles around holes, not duplicates of the outside.
     for (&start, edges) in links
@@ -133,12 +134,20 @@ fn walk(
             place(run, island, settings, out, caps)?;
             // All runs of a branch share a connection, even if the
             // representative position of a warning moves to its shoulder.
-            for candidate in &mut out[first..] {
-                candidate.connection = start;
-            }
+            let ring = (start == end && links[&start].len() == 2).then_some(feature.boundary[0]);
+            connect(&mut out[first..], [start, end], ring);
         }
     }
     Ok(())
+}
+
+fn connect(candidates: &mut [Candidate], ends: [Point; 2], ring: Option<Point>) {
+    for candidate in candidates {
+        candidate.connection = ends;
+        if let Some(at) = ring {
+            candidate.feature = at;
+        }
+    }
 }
 
 // A faceted curve may switch nearest edges several times between its
@@ -194,7 +203,12 @@ fn fallback(
 // A short medial spur caused by a change of nearest site is not another
 // wall when the existing junction disc already covers it. Inspect only
 // chains terminating in a single tip, never a bridge between junctions.
-fn prune(spans: &[axis::Span], links: &mut BTreeMap<Point, Vec<usize>>, visited: &mut [bool]) {
+fn prune(
+    spans: &[axis::Span],
+    links: &mut BTreeMap<Point, Vec<usize>>,
+    visited: &mut [bool],
+    minimum: Microns,
+) {
     let tips = links
         .iter()
         .filter_map(|(&p, adjacent)| (adjacent.len() == 1).then_some(p))
@@ -207,7 +221,10 @@ fn prune(spans: &[axis::Span], links: &mut BTreeMap<Point, Vec<usize>>, visited:
         }
         let index = *edges.last().expect("a tip has an outgoing edge");
         let r = f64::from(spans[index].width.0) / 2.;
-        if !within_disc(node, r, &edges, spans) {
+        let terminal = spans[edges[0]];
+        if distance(tip, node) + f64::from(terminal.width.0) * 0.5 > r + f64::from(minimum.0)
+            || !within_disc(node, r, &edges, spans)
+        {
             continue;
         }
         for edge in edges {
@@ -292,7 +309,7 @@ fn place(
                 Candidate {
                     island,
                     at,
-                    connection: at,
+                    connection: [at; 2],
                     feature: at,
                     stroke: Some(Extrusion {
                         role: Role::OuterWall,

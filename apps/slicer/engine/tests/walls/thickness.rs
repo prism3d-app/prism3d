@@ -1,6 +1,7 @@
 //! Compare swept paths and fill with the original region. The material
 //! total alone can't distinguish an overlap from a gap of the same size.
 
+mod corners;
 mod junction;
 mod noise;
 mod sections;

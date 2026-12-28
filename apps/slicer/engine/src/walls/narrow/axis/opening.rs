@@ -23,7 +23,17 @@ pub(super) fn protect(
     {
         return Ok(());
     }
-    shift(spans, hole, settings, budget)
+    // A branch running *inside* the opening has two hole faces. There
+    // is no single direction away from the hole; centre it on the rib.
+    let mut degree = BTreeMap::<_, usize>::new();
+    for s in spans.iter() {
+        *degree.entry(s.from).or_default() += 1;
+        *degree.entry(s.to).or_default() += 1;
+    }
+    if degree.values().all(|&n| n == 2) {
+        shift(spans, hole, settings, budget)?;
+    }
+    Ok(())
 }
 
 fn shift(

@@ -7,13 +7,6 @@ use super::{
 };
 use num_traits::ToPrimitive;
 
-// The tube check already ruled out a uniform shell. A variable annulus
-// must not be accepted again on the strength of its mean width.
-// Avoid a binary search of full-contour offsets on a noisy scan.
-pub(super) fn needs_local_widths(feature: &Region, settings: WallSettings) -> bool {
-    feature.holes.len() == 1 && feature.fits(settings.minimum_line)
-}
-
 // With rounded input a uniform strip can lose most of its last inset.
 // One constant-width ridge still allows paired passes around both ends.
 pub(super) fn straight(spans: &[super::axis::Span]) -> Option<(Microns, Option<Vec<Point>>)> {
@@ -80,9 +73,9 @@ fn line(
     candidate
 }
 
-// A uniform tube's area is thickness times mean perimeter. Verify the
-// estimate by growing the opening back out: the mean alone would hide
-// a local thick section or an additional branch.
+// A uniform tube's area is thickness times mean perimeter. Verify both
+// offsets: dilation closes slots in the opening, hiding inward fins;
+// erosion similarly hides projections on the exterior.
 pub(super) fn tube(
     feature: &Region,
     island: usize,
@@ -96,15 +89,32 @@ pub(super) fn tube(
     let p = perimeter(hole) + perimeter(&feature.boundary);
     let area = trace::area(feature);
     let thickness = Microns((2. * area / p).round().to_i32().ok_or(WallError::Limit)?);
-    if thickness < settings.minimum_line {
-        return Ok(false);
-    }
     let shell = Region {
         boundary: feature.boundary.clone(),
         holes: vec![],
     };
-    if !reconstructs(&shell, hole, thickness, p, settings.minimum_feature, budget)? {
+    let void = Region {
+        boundary: hole.iter().rev().copied().collect(),
+        holes: vec![],
+    };
+    let minimum = settings.minimum_feature;
+    if !matches_offset(&void, &shell, thickness, p, minimum, budget)?
+        || !matches_offset(&shell, &void, Microns(-thickness.0), p, minimum, budget)?
+    {
         return Ok(false);
+    }
+    if thickness < settings.minimum_line {
+        let Some(path) = widened(void, p, settings, budget)? else {
+            return Ok(false);
+        };
+        out.push(Candidate::line(
+            island,
+            shell.boundary[0],
+            path,
+            thickness,
+            settings,
+        ));
+        return Ok(true);
     }
     let pack = Pack::new(thickness, settings.lines(thickness), settings);
     if pack.thickness != thickness.0 {
@@ -138,22 +148,47 @@ pub(super) fn tube(
     Ok(true)
 }
 
-fn reconstructs(
-    shell: &Region,
-    hole: &[Point],
-    thickness: Microns,
+// Widen a uniform shell away from its opening. Verify that even the
+// outside of the wider bead hasn't bridged a slot on the exterior.
+fn widened(
+    void: Region,
+    perimeter_sum: f64,
+    settings: WallSettings,
+    budget: &mut Budget,
+) -> Result<Option<Path>, WallError> {
+    let radius = (settings.minimum_line.0 + 1) / 2 + super::HOLE_CLEARANCE.0;
+    let outside = polygon::offset(std::slice::from_ref(&void), Microns(2 * radius));
+    budget.work(&outside)?;
+    let [outside] = outside.as_slice() else {
+        return Ok(None);
+    };
+    if !matches_offset(
+        outside,
+        &void,
+        Microns(-2 * radius),
+        perimeter_sum,
+        settings.minimum_feature,
+        budget,
+    )? {
+        return Ok(None);
+    }
+    let mut path = polygon::offset(&[void], Microns(radius));
+    budget.work(&path)?;
+    Ok((path.len() == 1).then(|| Path::Closed(path.swap_remove(0).boundary)))
+}
+
+fn matches_offset(
+    source: &Region,
+    expected: &Region,
+    by: Microns,
     perimeter_sum: f64,
     minimum: Microns,
     budget: &mut Budget,
 ) -> Result<bool, WallError> {
-    let void = Region {
-        boundary: hole.iter().rev().copied().collect(),
-        holes: vec![],
-    };
-    let grown = polygon::offset(&[void], thickness);
-    budget.work(&grown)?;
-    let excess = polygon::difference(&grown, std::slice::from_ref(shell));
-    let missing = polygon::difference(std::slice::from_ref(shell), &grown);
+    let actual = polygon::offset(std::slice::from_ref(source), by);
+    budget.work(&actual)?;
+    let excess = polygon::difference(&actual, std::slice::from_ref(expected));
+    let missing = polygon::difference(std::slice::from_ref(expected), &actual);
     budget.work(&excess)?;
     budget.work(&missing)?;
     let mut differences = excess.iter().chain(&missing);

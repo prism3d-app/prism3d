@@ -83,13 +83,15 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   walls is possible. An unbroken printable strip goes to `interior` even if
   only 0.34–0.8 mm wide. The fill stage must lay one or two lines **along**
   such a strip, not short zigzags across it.
-- For a uniform tube, derive thickness from area divided by mean perimeter,
-  then verify that growing the hole back by that width reconstructs the tube.
-  Reject any local difference that can contain a minimum feature, even
-  when the total error is small. If this fails and any part fits a
-  minimum line, trace local widths instead of using the mean again.
+- For a uniform tube, derive thickness from area divided by mean perimeter.
+  Growing the opening must reconstruct the shell **and** shrinking the shell
+  must reconstruct the opening. Either direction by itself can hide a fin
+  on the other face. Reject a local difference that can contain a minimum
+  feature, even when the total error is small. If either check fails, trace
+  local widths instead of using the mean again.
   For uniform ribbons, find the last nonempty inset on a doubled grid and check
-  that expanding it restores the area and holes. Simple straight and bent ribs can
+  that expanding it restores the area and holes without losing a local
+  feature. Simple straight and bent ribs can
   follow that ribbon. A narrow annulus follows the opening, offset outwards by
   half a line plus two micrometres for rounding.
   For a compact convex shape, the last grid cell can lose the orientation
@@ -123,6 +125,12 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   branch, not from whichever end happens to sort first in XY. Keep
   branches continuous through bends and width changes; a gap or a change of
   line count starts new paths.
+- At a branch end, check the outer reach of the terminal disc, not just
+  its centre, before pruning a short spur. Around a reflex site the medial
+  line bends even when the opposite corner is square. At convex source
+  corners between 45° and 135°, recover the intersection of the two inset
+  faces and carry the cumulative inset through the parallel lanes. Stop at
+  a straight or another bend. Leave sharper points to the tip rule above.
 - At a junction, measure each entering strip away from its shared disc.
   For four or more arms, assign the intersecting area by angle bisectors
   and shorten each stroke by its share. A six-way junction with equal
@@ -136,8 +144,12 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   and report `Incomplete` even if that partial stroke fits.
 - With a 0.4 mm nozzle a 0.09 mm rib is skipped with a warning, a 0.15 mm rib gets a
   0.34 mm line with a note, and a 0.34 mm rib keeps its width. Before widening, check
-  the footprint against holes, other islands and earlier strokes. Keep original-width
-  strokes first, then consider widened strokes in XY order. Identify
+  the footprint against the far side of an opening, other islands and earlier
+  strokes. The near face of a rib may move into the available space, but
+  touching the far side would close the gap. Winding puts material to the
+  left of each directed edge, so the same test handles holes and exterior
+  slots. Keep original-width strokes first, then widen longer runs first
+  with lengths rounded to 4 µm and XY as the tie-breaker. Identify
   connected runs by their branch, not by the note's location. Restore branch order
   and join accepted widenings to their neighbours. Skip an unsafe widening with
   a distinct warning. If no wall survives, fail rather than return an empty plan.

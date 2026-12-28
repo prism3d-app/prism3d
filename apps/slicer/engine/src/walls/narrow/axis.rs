@@ -4,11 +4,13 @@
 mod curve;
 mod index;
 mod mask;
+mod mitre;
 mod opening;
 mod simplify;
 mod snap;
 #[cfg(test)]
 mod tests;
+pub(super) use mitre::mitres;
 pub(super) use snap::{Span, spans};
 
 use super::super::MAX_WORK;

@@ -49,7 +49,7 @@ fn backtracks(ring: &[Point]) -> bool {
     })
 }
 
-fn clear(a: V, b: V, e: Edge) -> bool {
+pub(super) fn clear(a: V, b: V, e: Edge) -> bool {
     let u = b - a;
     let d = (e.b - e.a).left();
     if (e.a - a).dot(u.left()).signum() != (e.b - a).dot(u.left()).signum()

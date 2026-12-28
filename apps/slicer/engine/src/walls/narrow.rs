@@ -21,7 +21,7 @@ const HOLE_CLEARANCE: Microns = Microns(2);
 
 pub(super) struct Candidate {
     island: usize,
-    connection: Point,
+    connection: [Point; 2],
     feature: Point,
     at: Point,
     stroke: Option<Extrusion>,
@@ -33,7 +33,7 @@ impl Candidate {
     fn omit(island: usize, at: Point, change: DetailChange) -> Self {
         Self {
             island,
-            connection: at,
+            connection: [at; 2],
             feature: at,
             at,
             stroke: None,
@@ -55,7 +55,7 @@ impl Candidate {
         let width = thickness.clamp(settings.minimum_line, settings.maximum_line());
         Self {
             island,
-            connection: at,
+            connection: [at; 2],
             feature: at,
             at,
             stroke: Some(Extrusion::uniform(Role::OuterWall, path, width)),
@@ -80,7 +80,7 @@ pub(super) fn candidates(
     if ribbon::tube(&feature, island, settings, budget, out)? {
         return Ok(());
     }
-    if ribbon::needs_local_widths(&feature, settings) {
+    if feature.holes.len() == 1 {
         return branches(&feature, &[], island, settings, budget, out);
     }
     let (thickness, spine) = inset(&feature, settings.opening(), budget)?;
@@ -88,14 +88,18 @@ pub(super) fn candidates(
         out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
         return Ok(());
     }
-    let regular = uniform(&feature, &spine, thickness, settings);
+    let regular = uniform(&feature, &spine, thickness, settings, budget)?;
     if settings.lines(thickness) > 1 && regular {
         let centre = ribbon::centre(&feature, &spine);
         if ribbon::passes(&feature, (thickness, centre), island, settings, budget, out)? {
             return Ok(());
         }
     }
-    if let Some(path) = simple(&feature, &spine, thickness, settings, regular) {
+    if regular
+        && settings.lines(thickness) == 1
+        && let Some(points) = ribbon::centre(&feature, &spine)
+    {
+        let path = Path::Open(points);
         out.push(Candidate::line(island, at, path, thickness, settings));
         return Ok(());
     }
@@ -113,16 +117,11 @@ pub(super) fn branches(
     let start = out.len();
     trace::network(feature, wide, island, settings, budget, out)?;
     for candidate in &mut out[start..] {
-        if wide.is_empty() {
-            candidate.connection = feature.boundary[0];
-        }
-        candidate.feature = if wide.is_empty() {
-            feature.boundary[0]
-        } else if candidate.change == Some(DetailChange::Widened) {
+        if !wide.is_empty() && candidate.change == Some(DetailChange::Widened) {
             // Keep the note on the original shoulder rather than on the
             // intersection of a centre line and the opened body.
             budget.work(std::slice::from_ref(feature))?;
-            feature
+            candidate.feature = feature
                 .rings()
                 .flatten()
                 .copied()
@@ -131,68 +130,41 @@ pub(super) fn branches(
                     let dy = i64::from(p.y.0 - candidate.at.y.0);
                     (dx * dx + dy * dy, *p)
                 })
-                .unwrap_or(candidate.at)
-        } else {
-            candidate.at
-        };
+                .unwrap_or(candidate.at);
+        }
     }
     Ok(())
 }
 
 // When the last inset hasn't collapsed to a point, re-expanding it
 // must recover the original shape, including its holes.
-fn uniform(feature: &Region, spine: &[Region], thickness: Microns, settings: WallSettings) -> bool {
-    if compact(feature, thickness, settings) {
-        return true;
-    }
-    let restored = polygon::offset(spine, Microns(thickness.0 - 1));
-    let [restored] = restored.as_slice() else {
-        return false;
-    };
-    if restored.holes.len() != feature.holes.len() {
-        return false;
-    }
-    let target = trace::area(feature) * 4.0;
-    (trace::area(restored) - target).abs() <= target * 0.01
-}
-
-fn simple(
+fn uniform(
     feature: &Region,
     spine: &[Region],
     thickness: Microns,
     settings: WallSettings,
-    regular: bool,
-) -> Option<Path> {
-    if settings.lines(thickness) > 1 {
-        return None;
+    budget: &mut Budget,
+) -> Result<bool, WallError> {
+    if compact(feature, thickness, settings) {
+        return Ok(true);
     }
-    let width = thickness.max(settings.minimum_line);
-    match feature.holes.as_slice() {
-        [] if feature.boundary.len() <= 6 && regular => {
-            let [ridge] = spine else { return None };
-            Some(Path::Open(centre_line(ridge.boundary.clone())))
-        }
-        [hole] if width > thickness || regular => annular(hole, thickness, feature, width),
-        _ => None,
+    let restored = polygon::offset(spine, Microns(thickness.0 - 1));
+    budget.work(&restored)?;
+    let [restored] = restored.as_slice() else {
+        return Ok(false);
+    };
+    if restored.holes.len() != feature.holes.len() {
+        return Ok(false);
     }
-}
-
-fn annular(hole: &[Point], thickness: Microns, feature: &Region, width: Microns) -> Option<Path> {
-    // Measure with the unmodified width so that a widened ring cannot
-    // mask a missing spoke or protruding rib in the original polygon.
-    let mut boundary = hole.to_vec();
-    boundary.reverse();
-    let void = Region {
-        boundary,
-        holes: vec![],
-    };
-    let outside = polygon::offset(&[void], Microns((width.0 + 1) / 2 + HOLE_CLEARANCE.0));
-    let [outline] = outside.as_slice() else {
-        return None;
-    };
-    let path = Path::Closed(outline.boundary.clone());
-    let covered = trace::length(&path) * f64::from(thickness.0);
-    (covered >= 0.95 * trace::area(feature)).then_some(path)
+    let target = trace::area(feature) * 4.0;
+    if (trace::area(restored) - target).abs() > target * 0.01 {
+        return Ok(false);
+    }
+    let missing = polygon::difference(&[feature.doubled()], std::slice::from_ref(restored));
+    budget.work(&missing)?;
+    Ok(!missing
+        .iter()
+        .any(|r| r.fits(Microns(2 * settings.minimum_feature.0))))
 }
 
 // At twice the resolution a width of W survives erosion by W-1 but not W.
@@ -287,7 +259,21 @@ impl Details {
         work: &mut Work<'_, impl AsyncFnMut(Progress) -> ControlFlow<()>>,
     ) -> Result<(), WallError> {
         let mut order: Vec<_> = candidates.iter().enumerate().collect();
-        order.sort_by_key(|(_, c)| (c.change == Some(DetailChange::Widened), c.at));
+        // Protect longer runs first. Use XY only to break ties, including
+        // differences smaller than the line's grid rounding.
+        order.sort_by_cached_key(|(_, c)| {
+            let widen = c.change == Some(DetailChange::Widened);
+            let length = c
+                .stroke
+                .as_ref()
+                .filter(|_| widen)
+                .map_or(0., |w| trace::length(&w.path));
+            (
+                widen,
+                std::cmp::Reverse((length / 4.).round().to_bits()),
+                c.at,
+            )
+        });
         let mut accepted = vec![false; candidates.len()];
         let mut current = BTreeMap::new();
         let mut clearance = clearance::Clearance::new(islands);
@@ -319,7 +305,11 @@ impl Details {
                 self.record(work.budget, candidate.feature, change, &mut current)?;
             }
             work.budget.retain_paths(1, stroke.path.points().len())?;
-            clearance.keep(candidate.connection, stroke);
+            clearance.keep(
+                candidate.connection,
+                stroke,
+                candidate.change == Some(DetailChange::Widened),
+            );
             accepted[index] = true;
         }
         work.charge(0).await?;

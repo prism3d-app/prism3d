@@ -364,7 +364,7 @@ pub(super) fn place(
         out.push(Candidate {
             island,
             at: points[0],
-            connection: points[0],
+            connection: [points[0]; 2],
             feature: points[0],
             stroke: Some(Extrusion {
                 role,

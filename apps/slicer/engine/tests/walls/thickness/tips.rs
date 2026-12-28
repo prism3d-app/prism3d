@@ -24,7 +24,7 @@ fn missing(input: &Region, output: &WallLayer, step: Angle) -> f64 {
     area(&all.overlay(OverlayRule::Difference, FillRule::NonZero)) / 1e6
 }
 
-fn reach(tip: Point, output: &WallLayer) -> f64 {
+pub(super) fn reach(tip: Point, output: &WallLayer) -> f64 {
     output
         .walls
         .iter()
