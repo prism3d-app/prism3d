@@ -531,7 +531,12 @@ test("an ingress spool deep link loads the standalone publication and frame unde
   const response = await spoolScript;
   expect(new URL(response.url()).pathname).toBe(path);
   expect(response.status()).toBe(200);
-  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual([
+    "filament",
+    "automations",
+    "help",
+    "settings",
+  ]);
   const nav = page.getByRole("navigation", { name: "Main" });
   const inventory = nav.getByRole("link", { name: "My spools", exact: true });
   await expect(inventory).toHaveAttribute("href", `${member.prefix}/filament/spools`);

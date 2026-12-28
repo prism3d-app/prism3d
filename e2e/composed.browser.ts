@@ -49,6 +49,7 @@ test("one Host sign-in returns to a Library import bookmark and opens the instal
     "projects",
     "cad",
     "production",
+    "automations",
     "help",
     "settings",
   ]);

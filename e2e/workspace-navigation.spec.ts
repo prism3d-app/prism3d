@@ -80,7 +80,7 @@ test.describe("phone Workspace", () => {
     await expect(trigger).toHaveAttribute("aria-expanded", "true");
     await expect
       .poll(() => destinations(nav))
-      .toEqual(["/workspace/library", "/workspace/discover", "/settings", "/help"]);
+      .toEqual(["/workspace/library", "/workspace/discover", "/automations", "/settings", "/help"]);
     await expect(discover).toHaveAttribute("aria-current", "page");
     await expect(trigger).not.toHaveAttribute("aria-current");
     await expect(library).toHaveAttribute("href", "/workspace/library");

@@ -154,6 +154,7 @@ test("a printer card remains usable when Filament cannot load and shows the spoo
     "projects",
     "cad",
     "production",
+    "automations",
     "help",
     "settings",
   ]);

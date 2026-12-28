@@ -310,7 +310,8 @@ test("desktop Help and About use the inactive sidebar color until selected or op
 });
 
 test("desktop Help sits between About and Settings and expanding the rail restores the selection", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 720 });
+  // Tall enough for the open Printers group and everything under it without scrolling the panel.
+  await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page);
   const sidebar = page.getByRole("complementary");
   const nav = sidebar.getByRole("navigation", { name: "Main" });
