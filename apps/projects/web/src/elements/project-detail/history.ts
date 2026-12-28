@@ -189,6 +189,7 @@ function uploadHeading(view: HistoryView, { revision, number }: RevisionTarget, 
 
 function initialHeading(view: HistoryView, origin?: FileRevision["origin"]) {
   const { project } = view;
+  if (project.file_name === null) return nothing;
   const profile = project.details?.profile_title?.trim();
   const facts = [
     profile && project.file_name,
@@ -205,9 +206,10 @@ function download(view: HistoryView, revision: string, kind: "original" | "rebui
 
 function initialDownloads(view: HistoryView) {
   const { project } = view;
+  if (project.revision_id === null) return nothing;
   const description = detailId("rebuilt");
   return html`
-    ${originalDownload(view)}
+    ${originalDownload(view, project.revision_id)}
     ${
       isPrintProject(project)
         ? html`<div class="projects-project-detail-download-row projects-project-detail-row">
@@ -219,7 +221,7 @@ function initialDownloads(view: HistoryView) {
     }`;
 }
 
-function originalDownload(view: HistoryView) {
+function originalDownload(view: HistoryView, revision: string) {
   const { project } = view;
   const { original } = project;
   if (!original) return nothing;
@@ -229,10 +231,11 @@ function originalDownload(view: HistoryView) {
   const id = detailId("download");
   return html`<div class="projects-project-detail-download-row projects-project-detail-row">
     <div><p id=${id}>${description}</p>${view.digest(original.sha256)}</div>
-    <a class="projects-project-detail-action" href=${download(view, project.revision_id, "original")} aria-describedby=${id} download>Download original</a>
+    <a class="projects-project-detail-action" href=${download(view, revision, "original")} aria-describedby=${id} download>Download original</a>
   </div>`;
 }
 
 export function importedFile(view: HistoryView) {
+  if (view.project.revision_id === null) return nothing;
   return html`<div class="card projects-project-detail-file">${initialHeading(view)}${initialDownloads(view)}</div>`;
 }

@@ -49,7 +49,7 @@ prism3d-ai = { path = "../../../crates/ai" }
 prism3d-host = { path = "../../../host/service", features = ["power-fixture"] }
 prism3d-identity = { path = "../../../crates/identity", features = ["ingress-fixture"] }
 prism3d-observations = { path = "../../../observations/service" }
-jsonschema = { version = "0.66.1", default-features = false }
+jsonschema = { version = "0.67.0", default-features = false }
 resvg = { version = "0.51", default-features = false }
 rqrr = "0.11"
 tempfile = "3"

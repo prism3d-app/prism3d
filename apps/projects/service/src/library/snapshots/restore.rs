@@ -103,7 +103,8 @@ impl Restore {
             ])
             .take();
         query_tx!(tx, query, query_with, execute)?;
-        copy_snapshot_records(tx, snapshot, id, profile).await?;
+        let starter = store::starter::restore(tx, snapshot, id).await?;
+        copy_snapshot_records(tx, snapshot, id, profile, u64::from(!starter)).await?;
         Ok(id)
     }
 }
@@ -113,9 +114,10 @@ async fn copy_snapshot_records(
     snapshot: Uuid,
     project: Uuid,
     profile: Uuid,
+    expected_imports: u64,
 ) -> Result<(), ApiError> {
     let Transaction::Postgres(conn) = tx else {
-        return sqlite::copy(tx, snapshot, project, profile).await;
+        return sqlite::copy(tx, snapshot, project, profile, expected_imports).await;
     };
     // PostgreSQL's writable CTEs share one set of materialized ID mappings
     // and let the whole copied graph satisfy its foreign keys in one statement.
@@ -126,7 +128,7 @@ async fn copy_snapshot_records(
         .bind(profile)
         .execute(&mut **conn)
         .await?;
-    if imports.rows_affected() != 1 {
+    if imports.rows_affected() != expected_imports {
         return Err(ApiError::internal("restore Library import"));
     }
     Ok(())

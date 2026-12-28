@@ -34,6 +34,7 @@ OWNER_TABLES = {
     "projects": {
         "projects",
         "discover_settings",
+        "project_file_locks",
         "project_managed_storage",
         "project_managed_objects",
         "project_managed_releases",
@@ -66,7 +67,7 @@ MIGRATION_COUNTS = {
     "prism3d": 4,
     "machines": 10,
     "filament": 5,
-    "projects": 3,
+    "projects": 5,
     "production": 1,
     "storage": 17,
 }

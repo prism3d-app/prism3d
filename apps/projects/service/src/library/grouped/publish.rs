@@ -106,7 +106,10 @@ impl Request {
             staged,
             intent: Some(&self.intent),
         };
-        let project = store::insert(tx, self.profile, first, self.plan.location_id).await?;
+        let store::CreatedProject {
+            project,
+            revision_id,
+        } = store::insert(tx, self.profile, first, self.plan.location_id).await?;
         let file_id = project
             .file_id
             .ok_or_else(|| ApiError::internal("identify initial file"))?;
@@ -123,7 +126,7 @@ impl Request {
                 model,
                 saved: files::Saved {
                     file_id,
-                    revision_id: project.revision_id,
+                    revision_id,
                 },
             }),
         })

@@ -35,6 +35,7 @@ const offline: Policy = {
 };
 const initial: Status = {
   current,
+  has_retained_saves: true,
   location_revision: "one",
   policies: [offline, rule],
   assignment: null,

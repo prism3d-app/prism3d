@@ -177,6 +177,26 @@ impl Workshop {
         self.app.state.printer.resume().await.unwrap();
     }
 
+    /// Count physical series, including any extra copy a job reader might create.
+    pub async fn series_count(&self) -> i64 {
+        const COUNT: &str = "select count(*) from observation_series";
+        match &self.storage {
+            Storage::Sqlite(dir) => {
+                let mut conn = SqliteConnectOptions::new()
+                    .filename(dir.path().join("history.db"))
+                    .read_only(true)
+                    .connect()
+                    .await
+                    .unwrap();
+                sqlx::query_scalar(COUNT)
+                    .fetch_one(&mut conn)
+                    .await
+                    .unwrap()
+            }
+            Storage::Postgres(db) => sqlx::query_scalar(COUNT).fetch_one(&db.pool).await.unwrap(),
+        }
+    }
+
     /// Interrupt only the disposable Observations journal, never Machines or Host.
     pub async fn change_journal(&self, sql: &'static str) {
         match &self.storage {

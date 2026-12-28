@@ -47,7 +47,7 @@ Chosen option: "A Projects module with immutable file revisions, each with an or
 - Sharing adds a member. There is no copy. Members work on the same files.
 - Any writer may invite a person who has a profile. An invite is pending until the invited person accepts, and grants nothing until then. The inviter can cancel it before then.
 - A member can remove only themself. The project is deleted when its last member leaves. A member who leaves keeps their name on the revisions they saved, and the files stay with the project.
-- One editing session holds a file's lock at a time. Another member sees the file read-only, with the holder's name, and can still view and download the latest saved revision, and a writer can still slice it. The lock is per file and per session, and an idle timeout releases it. Unsaved work becomes a draft revision.
+- One editing session holds a file's lock at a time. Another member sees the file read-only, with the holder's name, and can still view and download the latest saved revision, and a writer can still slice it. The lock is per file and per session, and 30 minutes without activity releases it. An agent at work counts as activity. Unsaved work stays in the browser it was made in and is not uploaded without a save. Saving it later starts a branch if someone else saved first.
 - No takeover. Live editing together is not built.
 - Branches are part of the model from the start. A revision has one parent. Saving from a revision that already has a child starts a new branch, and nothing is merged automatically. A branch is a line of revisions, and re-slicing stays on its branch as a new revision. A sliced file is printed by choosing a revision. There is no "out of date" state.
 
@@ -109,7 +109,7 @@ Whether working directories and the proposed folder are one thing, or two that c
 - Bad, because every tool that saves a file, such as CAD or the slicer, must say what it was derived from.
 - Bad, because a dropped sliced file costs a re-slice and may not reproduce exactly under a newer slicer.
 - Bad, because someone who has accepted an invite cannot be removed by anyone else.
-- Bad, because a lock and a draft are new things to build and explain.
+- Bad, because a lock and unsaved work in the browser are new things to build and explain.
 
 ### Confirmation
 
@@ -322,7 +322,7 @@ Project access authorizes operations on Library data, not operation of a printer
 
 In [reviewed intake](../development/library-intake.md#transition-from-immediate-3mf-uploads), confirm the selection and storage destination before transferring files. Preserve existing projects, attribution and committed receipts.
 
-Use the existing `project-service` storage, revision and membership boundaries in both deployments. Do not create a second file store, a project for a bookmark, or production work on import. See the [intake contract and verification cases](../development/library-intake.md) and [source handoff](0024-model-connectors.md#listing-links-are-not-download-requests).
+Use the existing `project-service` storage, revision and membership boundaries in both deployments. Do not create a second file store or production work on import. In [#1298](https://github.com/prism3d-app/prism3d/issues/1298), an explicit Library save can start a workspace project from a title or link alone. It creates no file revision and doesn't convert private My Designs bookmarks. See the [intake contract and verification cases](../development/library-intake.md) and [source handoff](0024-model-connectors.md#listing-links-are-not-download-requests).
 
 ### Standalone artifacts and print retention
 

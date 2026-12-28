@@ -1,7 +1,7 @@
 import unittest
 
 from tools.packaging.checks import Problem
-from tools.packaging.project_storage import CONNECTOR_FILES, Rule, check_compose
+from tools.packaging.project_storage import CONNECTOR_FILES, Rule, check_compose, compose_scratch, helm_scratch
 from tools.packaging.tests.mutate import changed
 
 
@@ -31,6 +31,16 @@ def compose(*, s3: bool = False) -> dict[str, object]:
 
 
 class ManagedStorage(unittest.TestCase):
+    def test_scratch_cannot_be_shared_or_out_of_step_with_the_per_job_budget(self) -> None:
+        mount = "/run/slicer:size=512m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev"
+        project = {"tmpfs": [mount], "environment": {"SLICER_SCRATCH_MIB": "512"}, "mem_limit": str(6 * 1024**3)}
+        config = {"services": {"projects": project}}
+        self.assertEqual(compose_scratch(config, 512), [])
+        self.assertEqual(compose_scratch(config, 1024), [Problem(Rule.SCRATCH)])
+        shared = changed(config, "services", "proxy", to={"tmpfs": [mount]})
+        self.assertEqual(compose_scratch(shared, 512), [Problem(Rule.SCRATCH)])
+        self.assertEqual(helm_scratch([], 512), [Problem(Rule.SCRATCH)])
+
     def test_default_release_owns_one_private_persistent_volume_and_no_s3(self) -> None:
         self.assertEqual(check_compose(compose()), [])
 

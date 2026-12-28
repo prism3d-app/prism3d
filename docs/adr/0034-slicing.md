@@ -73,6 +73,13 @@ A 3MF made in another slicer opens as it would in a desktop slicer. It starts wi
 
 Slicer's own backend module runs the jobs and keeps their state in its own database. A slicer runs isolated and with limits. It has no printer credentials and no network access.
 
+Server slicing requires Linux 6.2 or newer, with Landlock ABI 3 or later enabled.
+Earlier versions cannot restrict truncating files separately from opening them
+for writing. Also require syscall filtering and private, size-limited scratch
+space. Check the running system, not the distribution name. If a requirement
+is missing, explain which one and leave only server slicing unavailable.
+Never require privileged mode, access to a container engine or a weaker host policy.
+
 ### Slicing in the browser
 
 - **The engine is our own**, written from scratch in Rust and built as WebAssembly. The same code also builds outside the browser, so tests can compare it with the server slicers. We study how the existing slicers work and what they produce. We do not compile one of them. Keep the notices and credit that any reused code requires.

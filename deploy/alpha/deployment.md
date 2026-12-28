@@ -18,6 +18,35 @@ databases. It does not need Machines, Projects, a bucket or search. Filament use
 the same schema in each package; that does not make switching product modes an
 installation migration.
 
+## Server slicing requirements
+
+These alpha packages prepare scratch space but do **not** ship a server
+slicer yet. The following requirements apply only to server slicing, not
+Library, the rest of Workspace or browser slicing.
+
+- Linux 6.2 or newer with Landlock ABI 3 or later enabled, seccomp filtering
+  and readable cgroup v2 memory accounting in a private cgroup namespace.
+  Missing accounting disables server slicing, not Library. Runtime checks decide availability, not
+  the distribution name. Do not grant privileged mode or mount a Docker socket.
+- A dedicated memory-backed mount at `/run/slicer` in Projects. Compose's
+  `SLICER_SCRATCH_MIB` and Helm's `projects.slicerScratchMiB` set both the
+  mount size and job budget, in MiB (256–4096, default 1024). On Kubernetes,
+  the node must actually enforce the Memory `emptyDir` size limit. A disk
+  directory with no hard quota is not a substitute.
+- The Projects memory **limit**, including scratch, defaults to 6 GiB
+  (`PROJECT_MEMORY_LIMIT` in Compose or `projects.memoryLimit` in Helm).
+  It is not a reservation. With the default scratch size, starting a plate
+  needs at least 2816 MiB free on both the server and inside the Projects
+  limit: 1024 for scratch, 1024 for Workspace headroom and 768 for the
+  process. At 256 MiB scratch the minimum is 2048 MiB free. Add the memory
+  already used by other services and the OS when sizing the server.
+  Larger plates can need substantially more. If there is not enough room,
+  only the slice is refused. The child has its own limits, but unrelated
+  memory pressure can still stop Workspace in the shared container.
+
+Home Assistant app server slicing remains unavailable until its isolation
+and background access have been tested.
+
 ## Start a local sandbox
 
 Run from the repository root with Docker Compose 2.24.4 or later. Use

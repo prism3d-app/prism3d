@@ -19,7 +19,7 @@ import {
 } from "./history";
 import { formatOf } from "./preview/format";
 import { Snapshots } from "./snapshots";
-import { banner, denied, detailId, focusId, readFeedback } from "./ui";
+import { attachLink, banner, denied, detailId, focusId, readFeedback } from "./ui";
 import type { DetailVisit } from "./visit";
 
 export class DetailFiles {
@@ -158,9 +158,11 @@ export class DetailFiles {
   }
 
   private heading(project: Project, history: ProjectHistory | undefined) {
+    const add =
+      project.revision_id === null ? attachLink(project.id, this.host.ownerDocument) : this.intake.action(project);
     return html`<header class="projects-project-detail-heading"><h3 id=${this.title} class="projects-project-detail-section-title">Files</h3>
       <div class="projects-project-detail-chips"><p>${fileCount(history?.files.length ?? project.file_count)}</p>
-        ${history && project.can_move ? html`${history.models ? this.modelButton() : nothing}${this.intake.action(project)}` : nothing}
+        ${history && project.can_move ? html`${history.models ? this.modelButton() : nothing}${add}` : nothing}
       </div></header>`;
   }
 

@@ -43,6 +43,15 @@ A design in Library is chosen in [`projects-choose-file`](../../apps/projects/we
 
 A result that cannot be read is left out and the design still opens, because the result can be built again and the design may be the only copy.
 
+### A design that is not saved yet
+
+A design that is not in Library is kept in IndexedDB as the same `.cad` file, with the profile that made it. [`drafts/`](../../apps/cad/web/src/drafts/drafts.ts) stores and lists them.
+
+- The worker writes it, not the page: first the design as soon as it changes, with the last good shapes, then again with its own once they are built. A design that was never changed is not written.
+- **Open…** waits for the last write, for at most 10 seconds, and asks before it closes a design that could not be kept. When something else closes the design, such as signing out, its worker still gets that time.
+- A write replaces only what the same open design wrote, or what it was opened from. Otherwise another tab has changed it, and both are kept.
+- The tab asks before it closes from the moment something changes until that change is kept. When a write fails, the editor says so until a later write works.
+
 ### Reading a shape without rebuilding
 
 The [shared package reader](../../shared/web/src/cad/package.ts) exposes
@@ -226,6 +235,19 @@ No command holds code, a file path or an address. A command that adds a file nam
 The session keeps earlier states of the design. Undo and redo move through one history for the person and the agent. A new command after an undo drops the states that were undone. Undo is a change like any other, so an agent's command made before it is refused as `changed`.
 
 ## The engine
+
+Start OpenCascade in the owning worker with `startKernel` from
+[`@prism3d/shared/cad/kernel`](../../shared/web/src/cad/kernel.ts).
+`drawShape` converts a shape to an indexed mesh and triangle spans by
+face. Calling it doesn't transfer ownership of the shape. Each app
+controls its worker lifetime and memory limits. CAD owns its modeling
+operations, face history and design state. Reading a saved `.cad` result
+through `@prism3d/shared/cad` doesn't load the kernel.
+
+Use [`withCadKernel`](../../shared/web/cad.config.ts) in the Vite config
+of an app that ships the kernel. It emits one external WebAssembly asset
+and the associated license and source notices. The Bun catalog pins one
+version of `occt-wasm` for the worker and shared adapter.
 
 The [session](#the-session) turns each step into calls to the engine. The engine knows shapes, not steps or formulas. It:
 
