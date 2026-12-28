@@ -71,6 +71,46 @@ async fn known(pool: &Pool, printer: &Connection) -> sqlx::Result<Option<Vec<Bin
 }
 
 #[tokio::test]
+async fn a_print_omits_late_and_ambiguous_sensors_without_hiding_independent_channels() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool, PRINTER).await;
+    let part = fan("fan:Part", 7);
+    let other = fan("fan:provider-private", 8);
+    let shared = fan("fan:Chamber", 9);
+    observe(&db.pool, &printer, instant(10), &[part, other, shared])
+        .await
+        .unwrap();
+    let later = [fan("fan:Chamber", 10), fan("fan:Auxiliary", 11)];
+    observe(&db.pool, &printer, instant(20), &later)
+        .await
+        .unwrap();
+    let mut tx = db.pool.read().await.unwrap();
+    let channels = print::channels(&mut tx, PRINTER, REVISION, instant(10))
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(channels).unwrap(),
+        serde_json::json!([
+            {"id":Uuid::from_u128(7), "capability":"fan_speed", "label":"Part fan"},
+            {"id":Uuid::from_u128(8), "capability":"fan_speed", "label":null}
+        ])
+    );
+}
+
+#[tokio::test]
+async fn an_oversized_channel_directory_cannot_conceal_a_duplicate_beyond_the_budget() {
+    let db = Database::new().await;
+    let printer = printer(&db.pool, PRINTER).await;
+    let channels: Vec<_> = (1..=257).map(|id| fan("fan:Part", id)).collect();
+    observe(&db.pool, &printer, instant(10), &channels)
+        .await
+        .unwrap();
+    let mut tx = db.pool.read().await.unwrap();
+    let result = print::channels(&mut tx, PRINTER, REVISION, instant(10)).await;
+    assert!(matches!(result, Err(sqlx::Error::Protocol(_))));
+}
+
+#[tokio::test]
 async fn a_renamed_sensor_keeps_its_exact_scope_across_offline_restart_without_samples() {
     let db = Database::new().await;
     let printer = printer(&db.pool, PRINTER).await;

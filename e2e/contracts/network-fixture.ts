@@ -19,6 +19,45 @@ const settingsReads: Readonly<Record<string, object>> = {
   },
 };
 
+const design = {
+  id: "design-1",
+  model_id: null,
+  file_name: "Sensor case.cad",
+  kind: "source",
+  revisions: ["revision-1", "revision-2"].map((id, index, ids) => ({
+    id,
+    file_name: "Sensor case.cad",
+    parent_revision_id: ids[index - 1] ?? null,
+    derivation: null,
+    size: 10,
+    sha256: null,
+    saved_at: `2026-12-0${index + 1}T12:00:00Z`,
+    origin: "revision",
+    saved_by: "contract-profile",
+  })),
+};
+const station = {
+  id: "station",
+  title: "Weather station",
+  source_url: null,
+  creator: null,
+  license: null,
+  file_name: "Sensor case.cad",
+  revision_id: "revision-1",
+  location_id: "workshop",
+  location_revision: "location-1",
+  location_name: "Workshop",
+  can_move: false,
+};
+
+/** Library holds one project, with one CAD design. */
+function readLibrary(path: string, extension: string | null) {
+  const files = path === "/api/projects/library/station/files";
+  if (files) return Response.json({ models: [], files: [design] });
+  if (path !== "/api/projects/library") return undefined;
+  return Response.json({ storage_configured: true, projects: extension === "cad" ? [station] : [] });
+}
+
 type Spool = {
   code: string;
   color: { name: string };
@@ -97,7 +136,9 @@ export function networkFixture() {
   }
 
   return async (request: Request, path: string) => {
-    if (request.method === "GET") return read(path);
+    if (request.method === "GET") {
+      return readLibrary(path, new URL(request.url).searchParams.get("extension")) ?? read(path);
+    }
     if (request.method !== "POST") return new Response(null, { status: 405 });
     const body: unknown = await request.json();
     if (!record(body)) return new Response(null, { status: 400 });

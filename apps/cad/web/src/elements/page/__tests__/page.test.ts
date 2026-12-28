@@ -10,6 +10,8 @@ customElements.define("cad-page", element);
 const { Worker } = globalThis;
 let workers: LocalWorker[] = [];
 let runtime: BrowserRuntime;
+let onStart: () => void;
+let library: () => Promise<Response>;
 let place: (tag: string) => Promise<HTMLElement>;
 
 /** Only what the page needs of its two screens. */
@@ -25,16 +27,19 @@ function standIn(tag: string) {
 
 beforeEach(() => {
   workers = [];
+  onStart = () => undefined;
   place = async (tag) => standIn(tag);
   class Started extends LocalWorker {
     constructor() {
       super();
       workers.push(this);
+      onStart();
     }
   }
   Object.assign(globalThis, { Worker: Started });
   runtime = new BrowserRuntime({
-    installed: [{ id: "cad", apiBase: "/api/cad/" }],
+    installed: ["cad", "projects"].map((id) => ({ id, apiBase: `/api/${id}/` })),
+    fetch: () => library(),
     placeElement: (_, tag) => place(tag),
   });
   runtime.setSession({ epoch: 1, access: { role: "guest" } });
@@ -144,4 +149,77 @@ test("a file that opens after another design did is closed again", async () => {
   await startBlank();
   await waitFor(() => expect(workers.map(({ isEnded }) => isEnded)).toEqual([true, false]));
   expect(runtime.openWork.sessions.map(({ name }) => name)).toEqual(["Untitled design"]);
+});
+
+const revision = {
+  projectId: "p1",
+  projectTitle: "Weather station",
+  revisionId: "r3",
+  revision: 3,
+  fileName: "Case.cad",
+};
+const maker = { role: "member", profile: "maker", version: 1, printer_ids: null } as const;
+
+async function chooseSaved(answer: () => Promise<Response>) {
+  library = answer;
+  visit();
+  const heading = await screen.findByRole("heading", { name: "cad-start" });
+  heading.dispatchEvent(new CustomEvent("cad-saved", { bubbles: true, detail: revision }));
+  return () => Reflect.get(heading.parentElement ?? {}, "status");
+}
+
+test("a design from Library opens in the editor and keeps its project and revision", async () => {
+  const file = await saved();
+  const status = await chooseSaved(async () => new Response(file));
+  expect(status()).toEqual({ name: "Case.cad", saved: revision });
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(document.title).toBe("Case · CAD");
+  expect(runtime.openWork.sessions).toMatchObject([{ saved: revision }]);
+});
+
+test("a damaged design from Library stays on the start screen as one that can be downloaded", async () => {
+  const status = await chooseSaved(async () => new Response("PK but not really"));
+  await waitFor(() => expect(status()).toMatchObject({ saved: revision, reason: expect.any(String) }));
+  expect(runtime.openWork.sessions).toEqual([]);
+});
+
+test("a design that Library does not give says why and starts no worker", async () => {
+  const status = await chooseSaved(async () => new Response(null, { status: 404 }));
+  await waitFor(() => expect(status()).toEqual({ name: "Case.cad", saved: revision, reason: "missing" }));
+  expect(workers).toEqual([]);
+});
+
+test("a design that arrives after someone else signed in is never shown", async () => {
+  runtime.setSession({ epoch: 1, access: maker });
+  const file = await saved();
+  const late = Promise.withResolvers<Response>();
+  const status = await chooseSaved(() => late.promise);
+  runtime.setSession({ epoch: 1, access: { ...maker, profile: "someone-else" } });
+  late.resolve(new Response(file));
+  await waitFor(() => expect(status()).toBeUndefined());
+  expect(runtime.openWork.sessions).toEqual([]);
+  expect(workers).toEqual([]);
+});
+
+test("a design that is in the worker when someone else signs in is closed", async () => {
+  runtime.setSession({ epoch: 1, access: maker });
+  onStart = () => runtime.setSession({ epoch: 1, access: { ...maker, profile: "someone-else" } });
+  const file = await saved();
+  const status = await chooseSaved(async () => new Response(file));
+  await waitFor(() => expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]));
+  expect(status()).toBeUndefined();
+  expect(runtime.openWork.sessions).toEqual([]);
+});
+
+test("a design that is in the worker when access is lost is closed, and is not there after signing in again", async () => {
+  runtime.setSession({ epoch: 1, access: maker });
+  onStart = () => {
+    runtime.setSession(null);
+    runtime.openWork.end();
+  };
+  const file = await saved();
+  await chooseSaved(async () => new Response(file));
+  await waitFor(() => expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]));
+  runtime.setSession({ epoch: 1, access: maker });
+  expect(runtime.openWork.sessions).toEqual([]);
 });

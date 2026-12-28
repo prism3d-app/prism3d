@@ -38,12 +38,6 @@ export interface Shown extends Omit<Snapshot, "view"> {
 /** Why a file was not opened. `failed` is a fault of CAD and not of the file. */
 export type Refused = "damaged" | "not-a-design" | "too-large" | "failed";
 
-/** The file that is opening, or that could not be opened when there is a reason. */
-export interface FileStatus {
-  readonly name: string;
-  readonly reason?: Refused;
-}
-
 export type FromWorker =
   | { readonly type: "shown"; readonly shown: Shown }
   | { readonly type: "refused"; readonly reason: Refused }

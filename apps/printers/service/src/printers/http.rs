@@ -9,6 +9,7 @@ mod creation;
 mod graphs;
 #[cfg(test)]
 mod handoff_tests;
+mod prints;
 
 use axum::Json;
 use axum::Router;
@@ -45,7 +46,7 @@ use crate::error::ApiError;
 use crate::error::ApiResult;
 use crate::error::internal;
 
-pub(crate) fn routes() -> Router<AppState> {
+pub(crate) fn routes(sessions: &super::Sessions) -> Router<AppState> {
     Router::new()
         .route("/api/printers", get(list).post(connect))
         .route("/api/printers/bambu-check", post(bambu_setup::add_check))
@@ -60,6 +61,7 @@ pub(crate) fn routes() -> Router<AppState> {
         )
         .route("/api/printers/{id}/controls", post(controls::send))
         .merge(recovery::routes())
+        .merge(prints::routes(sessions))
         .route("/api/printers/{id}/history", get(graphs::history))
         .route("/api/printers/{id}/plate-cleared", post(plate::cleared))
         .merge(super::plate_check::routes())

@@ -85,8 +85,27 @@ fn library_selection(engine: Engine) -> SelectStatement {
         .take()
 }
 
-pub(in crate::library) async fn list(pool: &Pool) -> Result<Vec<Project>, sqlx::Error> {
-    let query = library_selection(pool.engine())
+/// Every revision of a file keeps its extension, so the file's own name is enough.
+fn holds(engine: Engine, extension: &str) -> Expr {
+    let files = Query::select()
+        .expr(Expr::val(1))
+        .from("project_files")
+        .and_where(Expr::col("project_id").equals(("library", "id")))
+        .and_where(
+            expressions::folded(engine, Expr::col("file_name")).like(format!("%.{extension}")),
+        )
+        .take();
+    Expr::exists(files)
+}
+
+/// Newest first. With an extension, only the projects that have such a file.
+pub(in crate::library) async fn list(
+    pool: &Pool,
+    extension: Option<&str>,
+) -> Result<Vec<Project>, sqlx::Error> {
+    let engine = pool.engine();
+    let query = library_selection(engine)
+        .and_where_option(extension.map(|extension| holds(engine, extension)))
         .order_by(("library", "created_at"), Order::Desc)
         .order_by(("library", "id"), Order::Asc)
         .take();
