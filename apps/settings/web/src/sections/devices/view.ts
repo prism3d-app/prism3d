@@ -81,6 +81,11 @@ function home(view: View) {
     )}`;
 }
 
+function manageCore(settings: SectionContext) {
+  if (settings.ingressPath || !settings.climate) return nothing;
+  return action("Manage connection", () => settings.navigate("/settings#home-assistant"));
+}
+
 function health(view: View, source: Connection) {
   const { settings, connections } = view;
   const current = connections.find((item) => item.source === source.source && item.revision === source.revision);
@@ -95,7 +100,7 @@ function health(view: View, source: Connection) {
     <div class="actions">
       ${current.state === "connected" ? action("Find devices", () => view.discover(current), true) : nothing}
       ${action("Check again", view.reload)}
-      ${core && !settings.ingressPath && settings.climate ? action("Manage connection", () => settings.navigate("/settings#home-assistant")) : nothing}
+      ${core ? manageCore(settings) : nothing}
       ${action("Done", view.back)}
     </div>`,
   );

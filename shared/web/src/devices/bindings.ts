@@ -1,19 +1,10 @@
 import { type BrowserRuntime, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing } from "lit";
 import type { SectionContext } from "../settings";
-import type {
-  Answer,
-  BindingEdit,
-  BindingFlow,
-  BindingPort,
-  Candidate,
-  Destination,
-  Link,
-  Owner,
-  Problem,
-} from "./contracts";
+import type { Answer, BindingFlow, BindingPort, Candidate, Destination, Link, Owner, Problem } from "./contracts";
 import { action, choice, focusStep, roles, warning } from "./controls";
 import { current, describe, details, edits, links, review } from "./links";
+import { bindingMutation, currentAdmin } from "./owner";
 
 type Inventory = Answer<readonly Destination[]>;
 type Step = "detail" | "remove" | "saving" | "saved" | { error: Problem };
@@ -37,19 +28,12 @@ export abstract class DeviceBindings extends LitElement {
 
   private active() {
     const context = this.settings;
-    if (!this.isConnected || !context?.bindingFlow || context.session.access.role !== "admin") return;
+    if (!this.isConnected || !context?.bindingFlow) return;
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
     const actual = runtime.session;
     const expected = context.session;
     const port = context.devices?.owners[this.owner];
-    if (
-      !port ||
-      actual?.access.role !== "admin" ||
-      actual.epoch !== expected.epoch ||
-      actual.access.profile !== expected.access.profile ||
-      actual.access.version !== expected.access.version
-    )
-      return;
+    if (!port || !currentAdmin(actual, expected)) return;
     return { port, runtime, session: actual };
   }
 
@@ -67,7 +51,7 @@ export abstract class DeviceBindings extends LitElement {
     this.step = "detail";
   }
 
-  protected override willUpdate(previous: Map<string, SectionContext | undefined>) {
+  private bind() {
     const active = this.active();
     if (this.session !== active?.session || this.port !== active?.port) {
       this.reset();
@@ -83,6 +67,10 @@ export abstract class DeviceBindings extends LitElement {
         read: async (context) => (context.session === session ? port.list(context) : { error: "denied" }),
       });
     }
+  }
+
+  protected override willUpdate(previous: Map<string, SectionContext | undefined>) {
+    this.bind();
     const flow = this.settings?.bindingFlow;
     const prior = previous.get("settings")?.bindingFlow;
     if (previous.has("settings") && (flow?.link !== prior?.link || flow?.candidate !== prior?.candidate)) {
@@ -116,28 +104,16 @@ export abstract class DeviceBindings extends LitElement {
     this.show("saving");
     const { port, runtime } = active;
     const result = await runtime
-      .mutate<readonly BindingEdit[], Answer<null>>(
-        {
-          owner: { id: this.owner },
-          record: () => ["device-links", link.destination.id],
-          write: async (input, context) => {
-            pending.signal.throwIfAborted();
-            const request = { ...context, signal: AbortSignal.any([context.signal, pending.signal]) };
-            if (input.length === 1 && input[0]) return port.edit(input[0], request);
-            if (input.length > 1 && port.detachGroup) return port.detachGroup(input, request);
-            return { error: "unavailable" };
-          },
-          effects: (answer, _, cache) => {
-            if (!("error" in answer && answer.error === "denied")) cache.invalidate(["device-links"]);
-          },
-        },
-        edits(link, candidate),
-      )
+      .mutate(bindingMutation(this.owner, port, pending.signal), edits(link, candidate))
       .catch(() => ({ error: "uncertain" }) as const);
+    this.complete(flow, link, pending, result);
+  }
+
+  private complete(flow: BindingFlow, link: Link, pending: AbortController, result: Answer<null>) {
     if (pending.signal.aborted || this.session !== this.active()?.session) return;
     this.pending = undefined;
     if ("error" in result && result.error === "denied") return flow.deny();
-    if (link !== this.settings.bindingFlow?.link) return;
+    if (link !== this.settings?.bindingFlow?.link) return;
     this.show("error" in result ? result : "saved");
   }
 
@@ -145,15 +121,20 @@ export abstract class DeviceBindings extends LitElement {
     const flow = this.settings?.bindingFlow;
     if (!flow || !this.session) return nothing;
     const result = this.inventory.value;
-    if (result?.status === "failed" || (result?.status === "ready" && "error" in result.data)) {
-      const problem = result.status === "ready" && "error" in result.data ? result.data.error : "unavailable";
-      if (problem === "denied") return warning(problem);
-      return html`${warning(problem)}${action("Try again", () => this.inventory.retry())}`;
-    }
-    if (result?.status !== "ready" || result.refreshing || !("data" in result.data)) {
+    if (result?.status === "failed") return this.failure("unavailable");
+    if (result?.status !== "ready" || result.refreshing) {
       return html`<p role="status">Loading links…</p>`;
     }
-    const destinations = result.data.data;
+    if ("error" in result.data) return this.failure(result.data.error);
+    return this.content(flow, result.data.data);
+  }
+
+  private failure(problem: Problem) {
+    if (problem === "denied") return warning(problem);
+    return html`${warning(problem)}${action("Try again", () => this.inventory.retry())}`;
+  }
+
+  private content(flow: BindingFlow, destinations: readonly Destination[]) {
     if (flow.link) return this.assignment(flow, flow.link, destinations);
     if (flow.candidate) return this.choices(flow, flow.candidate, destinations);
     const saved = destinations.flatMap(links);
@@ -191,6 +172,10 @@ export abstract class DeviceBindings extends LitElement {
     if (!current(link, destinations, candidate) || (candidate && !this.accepts(link.destination, candidate))) {
       return html`${warning("changed")}${action("Reload links", flow.done)}`;
     }
+    return this.editor(flow, link, candidate);
+  }
+
+  private editor(flow: BindingFlow, link: Link, candidate?: Candidate) {
     const cancel = () => (this.step === "remove" ? this.show("detail", "remove") : flow.done());
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {

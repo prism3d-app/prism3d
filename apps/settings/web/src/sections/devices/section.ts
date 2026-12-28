@@ -37,7 +37,7 @@ export class SettingsDevices extends LocalSettingsSection {
     this.focusKey = undefined;
   }
 
-  protected override willUpdate() {
+  private bind() {
     const lease = this.sectionSession(true, "including-ingress");
     const port = this.settings?.devices;
     if (lease?.session !== this.lease?.session || port !== this.port) {
@@ -47,6 +47,10 @@ export class SettingsDevices extends LocalSettingsSection {
       this.port = port;
       this.reader.use(lease.runtime, inventory(port, lease.session));
     }
+  }
+
+  protected override willUpdate() {
+    this.bind();
     const result = this.reader.value;
     if (result?.status === "ready" && "error" in result.data && result.data.error === "denied") this.deny();
   }
@@ -182,19 +186,11 @@ export class SettingsDevices extends LocalSettingsSection {
     if (result?.status === "failed") return html`${warning("unavailable")}${action("Try again", this.reload)}`;
     if (result?.status !== "ready" || result.refreshing) return html`<p role="status">Loading connections…</p>`;
     if ("error" in result.data) return html`${warning(result.data.error)}${action("Try again", this.reload)}`;
-    const flow = {
-      candidate: "candidate" in page ? page.candidate : undefined,
-      link: page.kind === "assignment" ? page.link : undefined,
-      open: this.open,
-      change: this.change,
-      done: this.done,
-      deny: this.deny,
-    };
     return screen(
       {
         settings,
         connections: result.data.data,
-        flow,
+        flow: this.bindingFlow(page),
         show: this.show,
         back: this.back,
         submit: this.submit,
@@ -203,6 +199,17 @@ export class SettingsDevices extends LocalSettingsSection {
       },
       page,
     );
+  }
+
+  private bindingFlow(page: Screen) {
+    return {
+      candidate: "candidate" in page ? page.candidate : undefined,
+      link: page.kind === "assignment" ? page.link : undefined,
+      open: this.open,
+      change: this.change,
+      done: this.done,
+      deny: this.deny,
+    };
   }
 }
 

@@ -19,27 +19,31 @@ export function links(destination: Destination): Link[] {
   return groups.map((assignments) => ({ destination, assignments }));
 }
 
+function matches(entry: Assignment, other: Assignment) {
+  return (
+    entry.revision === other.revision &&
+    sameDevice(entry.endpoint, other.endpoint) &&
+    entry.endpoint.capability === other.endpoint.capability &&
+    entry.endpoint.channel === other.endpoint.channel
+  );
+}
+
+function sameRole(link: Link, destination: Destination, candidate: Candidate) {
+  const capability = candidate.target.endpoint.capability;
+  const matching = destination.assignments.filter((entry) => entry.endpoint.capability === capability);
+  if (matching.length > 1 || matching.length !== link.assignments.length) return false;
+  const [first] = matching;
+  const [previous] = link.assignments;
+  return !first || (previous !== undefined && matches(first, previous));
+}
+
 export function current(link: Link, destinations: readonly Destination[], candidate?: Candidate) {
   const found = destinations.find(({ id }) => id === link.destination.id);
   if (!found || found.kind !== link.destination.kind || found.name !== link.destination.name) return false;
-  if (candidate) {
-    const capability = candidate.target.endpoint.capability;
-    const matching = found.assignments.filter((entry) => entry.endpoint.capability === capability);
-    if (matching.length > 1 || matching.length !== link.assignments.length) return false;
-    if (matching.length === 0) return true;
-    if (matching[0]?.revision !== link.assignments[0]?.revision) return false;
-  }
+  if (candidate) return sameRole(link, found, candidate);
   return (
     link.assignments.length > 0 &&
-    link.assignments.every((entry) =>
-      found.assignments.some(
-        ({ revision, endpoint }) =>
-          revision === entry.revision &&
-          sameDevice(endpoint, entry.endpoint) &&
-          endpoint.capability === entry.endpoint.capability &&
-          endpoint.channel === entry.endpoint.channel,
-      ),
-    )
+    link.assignments.every((entry) => found.assignments.some((other) => matches(entry, other)))
   );
 }
 

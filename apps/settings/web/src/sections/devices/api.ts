@@ -70,6 +70,12 @@ export async function run<T>(
   }
 }
 
+function coreFailure(status: number): Problem {
+  if (status === 401 || status === 403) return "denied";
+  if (status === 409) return "changed";
+  return status === 422 ? "invalid" : "uncertain";
+}
+
 export function enroll(runtime: BrowserRuntime, port: DeviceSettings, signal: AbortSignal, input: Setup) {
   if (input.provider !== "Home Assistant") {
     if ("probe" in input) {
@@ -89,16 +95,7 @@ export function enroll(runtime: BrowserRuntime, port: DeviceSettings, signal: Ab
       context.signal.throwIfAborted();
       const result = await connectionMutation.write({ kind: "save", body: { url, token } }, context);
       if (result.ok) return { data: null };
-      const status = result.error.status;
-      const error: Problem =
-        status === 401 || status === 403
-          ? "denied"
-          : status === 409
-            ? "changed"
-            : status === 422
-              ? "invalid"
-              : "uncertain";
-      return { error };
+      return { error: coreFailure(result.error.status) };
     },
     (cache) => cache.invalidate(settingsResource.key),
   );

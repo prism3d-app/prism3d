@@ -89,16 +89,16 @@ export class SettingsVisit extends LitElement {
   }
 
   private categoryPanes(enabled: ReadonlySet<Category>, active: Category, overlay: boolean) {
-    const context = this.sectionContext(active === "general" && !overlay, "general");
+    const context = this.sectionContext(active === "general", "general");
     const linking = bindingView(active, enabled);
     return html`<div ?hidden=${overlay}>
       ${sections.settingsHeader(this.context.ingressPath, active, enabled)}
       ${sections.categoryUnavailable(this.unavailableLabel(active))}
-      ${sections.notifications(this.sectionContext(active === "notifications" && !overlay, "notifications"), this.address.category === "notifications")}
+      ${sections.notifications(this.sectionContext(active === "notifications", "notifications"), this.address.category === "notifications")}
       <div ?hidden=${!context.visible}>${sections.general(context, this.personalAccounts(context))}</div>
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay && !linking))}
       ${sections.devices(this.sectionContext(active === "devices" || linking, "devices"), this.address.category === "devices")}
-      ${enabled.has("capture") ? sections.capture(this.sectionContext(active === "capture" && !overlay, "capture")) : nothing}
+      ${enabled.has("capture") ? sections.capture(this.sectionContext(active === "capture", "capture")) : nothing}
       <settings-storage ?hidden=${active !== "storage"}
         .settings=${this.sectionContext(active === "storage" && !overlay, "storage")}></settings-storage>
     </div>`;
