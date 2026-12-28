@@ -262,11 +262,31 @@ async fn supervise(child: &mut Child, limits: Limits) -> Result<ExitStatus, Fail
             () = sleep_until(deadline) => return Err(Failure::Timeout),
             status = child.wait() => return status.or(Err(Failure::Stopped)),
             () = sleep(SAMPLE_INTERVAL) => {
-                if let Err(failure) = resources::monitor(pid,limits).await {
-                    return child.try_wait().or(Err(Failure::Stopped))?.ok_or(failure);
+                let sample = resources::monitor(pid, limits).await;
+                if let Some(status) = after_sample(child, deadline, sample).await? {
+                    return Ok(status);
                 }
             }
         }
+    }
+}
+
+async fn after_sample(
+    child: &mut Child,
+    deadline: Instant,
+    sample: Result<Option<()>, Failure>,
+) -> Result<Option<ExitStatus>, Failure> {
+    // An observed overrun wins even if the child happens to have exited.
+    if sample?.is_some() {
+        return Ok(None);
+    }
+    // Only tolerate a missing resident sample if the child really exits
+    // within the sampling cadence. Hard limits and the deadline stay in force.
+    tokio::select! {
+        biased;
+        () = sleep_until(deadline) => Err(Failure::Timeout),
+        status = child.wait() => status.map(Some).or(Err(Failure::Stopped)),
+        () = sleep(SAMPLE_INTERVAL) => Err(Failure::Memory),
     }
 }
 
