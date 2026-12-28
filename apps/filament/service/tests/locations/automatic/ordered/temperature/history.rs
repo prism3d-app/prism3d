@@ -1,19 +1,6 @@
 use super::*;
 
-#[tokio::test]
-async fn only_manual_history_accepts_a_persons_edit_alongside_the_plan_and_ams_record() {
-    let rig = Rig::new(false).await;
-    rig.sensor(-200).await;
-    let plan = rig.manual_plan(-120).await;
-    let member = workshop_client("member");
-    let manual = expect(
-        member.post(rig.path("drying")).json(&json!({
-            "place":"DRY","spools":["A2222"], "temperature_celsius":40,"hours":2,
-            "started_at":rig.at(-9000)
-        })),
-        201,
-    )
-    .await;
+async fn retained_ams_entry(rig: &Rig) -> Uuid {
     let ams = id::<Uuid>(31);
     // Seed a retained Machines projection, not an interactive history entry.
     owner_sql!(
@@ -39,7 +26,24 @@ async fn only_manual_history_accepts_a_persons_edit_alongside_the_plan_and_ams_r
         execute
     )
     .unwrap();
+    ams
+}
 
+#[tokio::test]
+async fn only_manual_history_accepts_a_persons_edit_alongside_the_plan_and_ams_record() {
+    let rig = Rig::new(false).await;
+    rig.sensor(-200).await;
+    let plan = rig.manual_plan(-120).await;
+    let member = workshop_client("member");
+    let manual = expect(
+        member.post(rig.path("drying")).json(&json!({
+            "place":"DRY","spools":["A2222"], "temperature_celsius":40,"hours":2,
+            "started_at":rig.at(-9000)
+        })),
+        201,
+    )
+    .await;
+    let ams = retained_ams_entry(&rig).await;
     rig.measure(1, rig.at(-80), reading(53.5)).await;
     let active = rig.only_plan(plan, "active", Some(53.5)).await;
     rig.finish_plan(&active, rig.at(-60)).await;

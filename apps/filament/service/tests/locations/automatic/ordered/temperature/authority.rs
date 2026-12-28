@@ -191,11 +191,41 @@ async fn cancelling_the_reply_does_not_release_source_replacement_ahead_of_the_w
                 .record_assisted_temperature(&rig.source, &before, sample, Box::new(held));
         tokio::pin!(write);
         assert!(futures_util::poll!(write.as_mut()).is_pending());
+        assert_eq!(
+            rig.record(&before, sample).await,
+            Err(SensorBindingError::Unavailable)
+        );
     }
     assert!(fence.try_write().is_err());
+    assert_eq!(
+        rig.record(&before, sample).await,
+        Err(SensorBindingError::Unavailable)
+    );
+    {
+        let shutdown = rig.bindings.retire_assisted_temperature();
+        tokio::pin!(shutdown);
+        assert!(futures_util::poll!(shutdown.as_mut()).is_pending());
+    }
+    // Even cancelling shutdown cannot reopen admission or detach the write.
+    assert_eq!(
+        rig.record(&before, sample).await,
+        Err(SensorBindingError::StaleSource)
+    );
+    let drain = rig.bindings.retire_assisted_temperature();
+    tokio::pin!(drain);
+    assert!(futures_util::poll!(drain.as_mut()).is_pending());
+    assert_eq!(
+        rig.record(&before, sample).await,
+        Err(SensorBindingError::StaleSource)
+    );
     block.commit().await.unwrap();
+    drain.await.unwrap();
     let _replacement = tokio::time::timeout(Duration::from_secs(5), fence.write())
         .await
         .unwrap();
+    assert_eq!(
+        rig.record(&before, sample).await,
+        Err(SensorBindingError::StaleSource)
+    );
     rig.only_plan(session, "active", Some(51.)).await;
 }

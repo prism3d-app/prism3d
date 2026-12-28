@@ -1,13 +1,18 @@
 //! Release-only input to an existing assisted timer. No graph, power
 //! detector, or interactive current-reading permission is involved.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+
 use chrono::{DateTime, TimeDelta, Utc};
 use prism3d_contracts::{
-    filament::sensor_bindings_v1::{SensorBindingError, SensorBindingGrant, SensorBindingSnapshot},
-    host::devices_v1::{Evidence, Sample, SourceHold},
-    observations::measurements_v1::{BindingScope, Capability, Finite, Quality, Reading},
+    filament::sensor_bindings_v1::{
+        SensorBindingError, SensorBindingGrant, SensorBindingSnapshot, SensorSource,
+    },
+    host::devices_v1::{Evidence, Sample, SourceHold, Target},
+    observations::measurements_v1::{BindingScope, Capability, Finite, Quality, Reading, Series},
 };
 use sea_query::{Expr, ExprTrait, JoinType, LockType, OnConflict, Query};
+use tokio::{sync::Mutex, task::JoinHandle};
 use uuid::Uuid;
 
 use super::{PublisherBindings, channels, unavailable};
@@ -16,7 +21,75 @@ use crate::{
     place_climate::projection::set_statement_timeout,
 };
 
+/// One source, one in-flight write. Await by reference: a cancelled
+/// response or drain leaves the handle in the registration, not detached.
+#[derive(Default)]
+pub(super) struct Writes {
+    closed: AtomicBool,
+    pending: Mutex<Option<JoinHandle<sqlx::Result<()>>>>,
+}
+
+impl Writes {
+    async fn dispatch(
+        &self,
+        write: impl Future<Output = sqlx::Result<()>> + Send + 'static,
+    ) -> Result<(), SensorBindingError> {
+        // No queue of samples holding source fences behind a stalled write.
+        let mut slot = self.pending.try_lock().map_err(unavailable)?;
+        if self.closed.load(Ordering::Acquire) {
+            return Err(SensorBindingError::StaleSource);
+        }
+        if slot.as_ref().is_some_and(|task| !task.is_finished()) {
+            return Err(SensorBindingError::Unavailable);
+        }
+        settle(&mut slot).await?;
+        *slot = Some(tokio::spawn(write));
+        settle(&mut slot).await
+    }
+}
+
+async fn settle(slot: &mut Option<JoinHandle<sqlx::Result<()>>>) -> Result<(), SensorBindingError> {
+    let Some(task) = slot.as_mut() else {
+        return Ok(());
+    };
+    let result = task.await;
+    *slot = None;
+    result.map_err(unavailable)?.map_err(unavailable)
+}
+
+fn verified_series(
+    registered: SensorSource,
+    source: &dyn SourceHold,
+    target: Target,
+) -> Result<Series, SensorBindingError> {
+    let series = target
+        .endpoint
+        .series()
+        .ok_or(SensorBindingError::Forbidden)?;
+    if series.capability != Capability::Temperature || series.source != registered.id {
+        return Err(SensorBindingError::Forbidden);
+    }
+    if series.generation != registered.generation
+        || !source.catalog().targets().any(|current| current == target)
+    {
+        return Err(SensorBindingError::StaleSource);
+    }
+    Ok(series)
+}
+
 impl PublisherBindings {
+    /// Close temperature admission permanently and join the last write.
+    /// The release must drain before dropping this source registration.
+    /// Repeating an interrupted drain never reopens admission.
+    ///
+    /// # Errors
+    /// Reports an unavailable result from a write whose caller stopped waiting.
+    pub async fn retire_assisted_temperature(&self) -> Result<(), SensorBindingError> {
+        self.temperature.closed.store(true, Ordering::Release);
+        let mut slot = self.temperature.pending.lock().await;
+        settle(&mut slot).await
+    }
+
     /// Record a normalized sample from the trusted publisher, before publishing
     /// power and **outside** `hold_unchanged`. Pass the source fence acquired
     /// after provider I/O. Only a matching target can transfer its guard into
@@ -27,7 +100,8 @@ impl PublisherBindings {
     ///
     /// # Errors
     /// Refuses foreign registrations, wrong channels and stale source targets.
-    /// Retry unavailable writes with the same evidence after rechecking authority.
+    /// A busy slot or storage failure is unavailable; retry the same evidence
+    /// after rechecking authority. Retirement refuses further writes.
     pub async fn record_assisted_temperature(
         &self,
         grant: &SensorBindingGrant,
@@ -36,19 +110,12 @@ impl PublisherBindings {
         source: Box<dyn SourceHold>,
     ) -> Result<(), SensorBindingError> {
         let registered = self.access.authorize_snapshot(grant, before)?;
-        let target = sample.target();
-        let series = target
-            .endpoint
-            .series()
-            .ok_or(SensorBindingError::Forbidden)?;
-        if series.capability != Capability::Temperature || series.source != registered.id {
-            return Err(SensorBindingError::Forbidden);
-        }
-        if series.generation != registered.generation
-            || !source.catalog().targets().any(|current| current == target)
-        {
+        // A drain may still own the slot. Report retirement rather than
+        // retryable backpressure, and recheck at admission under the lock.
+        if self.temperature.closed.load(Ordering::Acquire) {
             return Err(SensorBindingError::StaleSource);
         }
+        let series = verified_series(registered, &*source, sample.target())?;
         let Evidence::Measurement {
             reading:
                 Reading::Available {
@@ -72,13 +139,12 @@ impl PublisherBindings {
         }
         let guard = source.into_publication();
         let pool = self.pool.clone();
-        tokio::spawn(async move {
-            let _source = guard;
-            save(pool, &scopes, sample, value).await
-        })
-        .await
-        .map_err(unavailable)?
-        .map_err(unavailable)
+        self.temperature
+            .dispatch(async move {
+                let _source = guard;
+                save(pool, &scopes, sample, value).await
+            })
+            .await
     }
 }
 

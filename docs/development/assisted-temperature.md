@@ -34,8 +34,16 @@ temperature channel even with no configured power detector.
    same sample and original snapshot, not a newly assigned ID or scope.
    `Ok(())` includes legitimate no-ops. A dispatched write owns the opaque
    `into_publication` guard until commit or rollback even if its caller
-   stops waiting. Drain outstanding work under the source replacement
-   fence before shutdown; dropping a reply is not a drain.
+   stops waiting. There is one write slot per registration and no queue:
+   serialize samples or retry `Unavailable` when busy.
+5. Stop the producer before replacing the source or shutting down. Keep
+   its `PublisherBindings` alive and await `retire_assisted_temperature()`
+   before releasing the registration or stopping the runtime. This closes
+   temperature admission (`StaleSource`) and joins any dispatched write.
+   A cancelled drain can be resumed, not undone. An error reports an
+   unsettled result, not permission to replay under a new assignment.
+   Drain paired publication separately and retain the source replacement
+   fence. Dropping either reply is not a drain.
 
 ## Interval and history
 

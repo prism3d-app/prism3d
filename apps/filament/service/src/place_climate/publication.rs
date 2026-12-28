@@ -26,13 +26,18 @@ use crate::database::{Pool, Transaction, query_tx};
 pub struct PublisherBindings {
     pool: Pool,
     access: SensorBindingAccess,
+    temperature: temperature::Writes,
 }
 
 impl PublisherBindings {
     /// Register a single generation. Retire the registration on replacement.
     #[must_use]
     pub fn new(pool: Pool, access: SensorBindingAccess) -> Self {
-        Self { pool, access }
+        Self {
+            pool,
+            access,
+            temperature: temperature::Writes::default(),
+        }
     }
 
     async fn snapshot(
