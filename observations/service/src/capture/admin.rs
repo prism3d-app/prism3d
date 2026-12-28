@@ -159,6 +159,21 @@ pub(crate) fn refusal(error: WriteError) -> PolicyError {
 }
 
 impl Capture {
+    // Every edit installs a boundary for every registered series, so even
+    // an unchanged schedule needs exclusive access before staging.
+    pub(super) fn staged(&mut self) -> Result<Self, PolicyError> {
+        self.check_write().or(Err(PolicyError::Conflict))?;
+        Ok(Self {
+            identity: self.identity.clone(),
+            archives: self.archives.clone(),
+            settings: self.settings.clone(),
+            applied_at: self.applied_at,
+            streams: self.streams.clone(),
+            fallback: self.fallback.clone(),
+            buffer_limit: self.buffer_limit,
+        })
+    }
+
     fn targets(&self, edit: &Settings) -> Result<(), PolicyError> {
         let current = &self.settings.configuration;
         let proposed = &edit.configuration;

@@ -22,7 +22,7 @@ use crate::{Database, Failure};
 
 /// Bind the registered Automations adapter to this Filament database.
 pub struct Feed {
-    pool: Database,
+    pool: Option<Database>,
     verifier: Verifier,
 }
 
@@ -31,7 +31,20 @@ impl Feed {
     /// rotate inventory history with [`crate::inventory::fence_divergent_restore`].
     #[must_use]
     pub fn new(pool: Database, verifier: Verifier) -> Self {
-        Self { pool, verifier }
+        Self {
+            pool: Some(pool),
+            verifier,
+        }
+    }
+
+    /// Keep Filament's grant and shared-reference checks during an
+    /// inventory outage, without a replay or maintenance connection.
+    #[must_use]
+    pub fn references_only(verifier: Verifier) -> Self {
+        Self {
+            pool: None,
+            verifier,
+        }
     }
 }
 
@@ -59,7 +72,7 @@ pub(crate) fn removing(place: Uuid) -> Result<OwnedRwLockWriteGuard<()>, Failure
     )))
 }
 
-struct Request(Database);
+struct Request(Option<Database>);
 
 impl Completions for Feed {
     fn admin(&self, grant: &Grant, hold: &AdminHold) -> Result<Box<dyn Interactive>, Error> {
@@ -76,7 +89,7 @@ impl Completions for Feed {
             if hold.profile().0.is_nil() {
                 return Err(Error::Forbidden);
             }
-            open(&self.pool, hold.status()).await
+            open(self.pool.as_ref(), hold.status()).await
         })
     }
 }
@@ -94,7 +107,7 @@ impl Interactive for Request {
     }
 
     fn open(&self, status: Status) -> Read<'_, Box<dyn Replay>> {
-        Box::pin(open(&self.0, status))
+        Box::pin(open(self.0.as_ref(), status))
     }
 }
 
@@ -112,12 +125,13 @@ struct Lease {
     _guard: OwnedRwLockReadGuard<()>,
 }
 
-async fn open(pool: &Database, status: Status) -> Result<Box<dyn Replay>, Error> {
+async fn open(pool: Option<&Database>, status: Status) -> Result<Box<dyn Replay>, Error> {
     let scope = Scope {
         place: dryer(status)?,
         rule: status.id,
         revision: status.revision,
     };
+    let pool = pool.ok_or(Error::Unavailable)?;
     let guard = fence(scope.place.0).read_owned().await;
     let tail = store::tail(pool, scope).await?;
     Ok(Box::new(Lease {

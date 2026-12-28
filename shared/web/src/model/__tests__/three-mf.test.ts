@@ -60,6 +60,11 @@ test.each([
   ["external", part.replace("Id=", 'TargetMode="External" Id=')],
   ["foreign URL", part.replace("Objects", "https://other.test")],
   ["encoded path", part.replace("Objects", "%2e%2e")],
+  ["double encoding", part.replace("Objects", "%252e%252e")],
+  ["encoded slash", part.replace("Objects", "objects%2fchild")],
+  ["encoded backslash", part.replace("Objects", "objects%5cchild")],
+  ["encoded URL", part.replace("Objects", "file%3a")],
+  ["invalid UTF-8", part.replace("Objects", "%ff")],
   ["traversal", part.replace("Objects", "../../outside")],
   ["absolute network path", part.replace("Objects", "//outside")],
   ["backslash", part.replace("Objects", "..\\outside")],
@@ -191,6 +196,22 @@ test("display names are not package paths", async () => {
   const result = await read({ [component]: block.replace("Block", "Block #2: 50% scale?") });
   if (result.status !== "ready") throw new Error(result.status);
   expect(result.items[0]?.parts[0]?.name).toBe("Block #2: 50% scale?");
+});
+
+test("literal ZIP filenames and escaped relationship targets resolve to the same named part", async () => {
+  const file = "Block #2 50% scale.model";
+  const reference = encodeURIComponent(file);
+  const data = {
+    ...files,
+    [source]: main.replace("block.model", reference),
+    [nested]: links(part.replace("block.model", reference)),
+    [`3D/Objects/${file}`]: block,
+    "Metadata/Photo #1?.png": "unused",
+  };
+  const result = await readThreeMf(await packed(data));
+  if (result.status !== "ready") throw new Error(result.status);
+  expect(result.items[0]?.parts[0]?.document).toBe("3d/objects/block #2 50% scale.model");
+  expect((await read({ [`3D/Objects/${reference}`]: block })).status).toBe("unsafe");
 });
 
 test("retain credit, sparse face attributes and unknown extensions without interpreting them as geometry", async () => {

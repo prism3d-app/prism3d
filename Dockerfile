@@ -17,7 +17,7 @@ RUN set -eu; \
     done; \
     cargo build --release --locked -p prism3d -p filament-service; \
     cargo build --release --locked -p project-service; \
-    cargo clean --release -p prism3d -p printer-service -p production-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-observations -p prism3d-contracts -p prism3d-snapshots; \
+    cargo clean --release -p prism3d -p printer-service -p production-service -p automations-service -p prism3d-host -p prism3d-host-db -p prism3d-identity -p prism3d-ai -p prism3d-home-assistant -p prism3d-home-assistant-protocol -p prism3d-http -p filament -p filament-service -p project-service -p prism3d-storage -p prism3d-observations -p prism3d-contracts -p prism3d-snapshots; \
     rm -r crates host apps shared storage observations
 
 # Cargo parses every workspace member even when building only one service.
@@ -35,7 +35,7 @@ RUN set -eu; \
 FROM rust-source AS printer-rust
 COPY --parents --exclude=crates/*/tests --exclude=apps/filament/service/api --exclude=host/service/tests --exclude=apps/*/service/tests --exclude=storage/service/tests --exclude=observations/service/tests --exclude=shared/snapshots/tests \
     crates/prism3d crates/host-db crates/identity crates/ai crates/home-assistant crates/filament apps/filament/service crates/contracts \
-    host/service apps/printers/service apps/production/service shared/http shared/home-assistant shared/snapshots storage/service observations/service ./
+    host/service apps/printers/service apps/production/service apps/automations/service shared/http shared/home-assistant shared/snapshots storage/service observations/service ./
 # Use the release build's version in the host as well as in About. Never trust
 # a browser-supplied version, or use the workspace crate version for updates.
 ARG VITE_PRISM3D_VERSION
