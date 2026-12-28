@@ -126,6 +126,24 @@ test("Filament sections return separately while their links keep the start pages
   expect(visits.paths).toEqual([spool, "/filament/places", "/filament/places/K7Q", spool, "/filament/places/K7Q"]);
 });
 
+test("Back and Forward switch sections even when Filament uses the same publication for both", async () => {
+  helpApi({ [permissions]: { body: admin } });
+  const spool = "/filament/spools/K7Q2M";
+  await open(spool);
+  await placed("filament-inventory");
+  await choose("Places");
+  const places = await placed("filament-inventory");
+  visits.go(-1);
+  const resumed = await placed("filament-inventory");
+  expect(resumed === places).toBe(false);
+  expect(address()).toBe(spool);
+  await waitFor(() => expect(destination("My spools").getAttribute("aria-current")).toBe("page"));
+  visits.go(1);
+  expect((await placed("filament-inventory")) === resumed).toBe(false);
+  expect(address()).toBe("/filament/places");
+  await waitFor(() => expect(destination("Places").getAttribute("aria-current")).toBe("page"));
+});
+
 test("the open section's own link leads to its start page", async () => {
   helpApi({ [permissions]: { body: admin } });
   await open("/help/filament/places");

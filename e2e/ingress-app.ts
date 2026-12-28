@@ -501,6 +501,14 @@ test("manual stock, scanned returns and vendor invoices need no AI", async ({ pa
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const same = samePage(page);
+  await (await groupLink(nav, "Filament", "Places")).click();
+  await expect(page).toHaveURL(`${member.prefix}/filament/places`);
+  await (await groupLink(nav, "Filament", "My spools")).click();
+  await expect(page).toHaveURL(`${member.prefix}/filament/spools/${code}`);
+  await expect(page.getByRole("heading", { name: "Moss" })).toBeVisible();
+  same();
   await vendorInvoice(page, member.prefix);
   await check();
 });

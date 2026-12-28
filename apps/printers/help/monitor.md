@@ -3,7 +3,7 @@ id: printers.monitor
 title: Check a running print
 ---
 
-Open **Printers** and [find the printer](help:printers.fleet) by name. Use **Cards** to see the job and readings together. If the card is collapsed, use the arrow beside the printer name to show details.
+Open **Printers → All printers** and [find the printer](help:printers.fleet) by name. Use **Cards** to see the job and readings together. If the card is collapsed, use the arrow beside the printer name to show details.
 
 ## Read the job status
 

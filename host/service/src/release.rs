@@ -74,6 +74,14 @@ mod tests {
     use super::WorkshopProfile;
 
     #[test]
+    fn the_configured_release_cannot_enable_the_queue_without_its_module() {
+        assert_ne!(
+            WorkshopProfile::configured(false).document(),
+            "with-workflow.html"
+        );
+    }
+
+    #[test]
     fn the_workshop_document_follows_registered_workflow_and_projects() {
         for (projects, production, document) in [
             (None, false, "index.html"),

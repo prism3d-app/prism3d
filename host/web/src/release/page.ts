@@ -74,7 +74,11 @@ export function staysOnPage(
   opened: { route: ReleaseRoute | undefined; address: string } | undefined,
   route: ReleaseRoute | undefined,
 ) {
-  return opened?.route?.tag === route?.tag && (opened?.address === pageAddress() || followsAddress(route?.tag));
+  return (
+    opened?.route?.tag === route?.tag &&
+    opened?.route?.destination === route?.destination &&
+    (opened?.address === pageAddress() || followsAddress(route?.tag))
+  );
 }
 
 /** Pass the address and release facts a published page declares as inputs. */

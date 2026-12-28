@@ -77,6 +77,12 @@ test("My spools returns to its spool and scroll position, and the list keeps its
 
   await (await groupLink(nav, "Filament", "Places")).click();
   await expect(page).toHaveURL("/filament/places");
+  await page.goBack();
+  await expect(page).toHaveURL(spool);
+  await expect(title).toBeVisible();
+  await expect.poll(() => scrollTop(page)).toBe(120);
+  await page.goForward();
+  await expect(page).toHaveURL("/filament/places");
   await (await groupLink(nav, "Filament", "My spools")).click();
   await expect(page).toHaveURL(spool);
   await expect(title).toBeVisible();

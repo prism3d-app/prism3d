@@ -119,7 +119,9 @@ test("standalone Filament shares its inventory entry and omits unrelated apps an
   const bundle = await readDocument("filament", "/filament/");
   expect(standalone.manifest.apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
   expect(standalone.manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
-    "/filament",
+    "/filament/spools",
+    "/filament/catalog",
+    "/filament/places",
     "/help",
     "/settings",
   ]);
