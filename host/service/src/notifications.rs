@@ -1,6 +1,7 @@
 //! Shared delivery for release-registered callers. An attempt is durable before
 //! contacting a provider. No retry on cancellation, crash or ambiguous failure.
 
+mod attachment;
 mod ntfy;
 mod settings;
 mod store;
@@ -10,6 +11,7 @@ mod tests;
 use std::sync::Arc;
 use std::time::Duration;
 
+use prism3d_contracts::host::notification_attachments_v1::{Attachments, Photo};
 use prism3d_contracts::host::notifications_v1::{
     Access, ActionId, Caller, Content, Destination, Error, Grant, Notifications, Operation, Receipt,
 };
@@ -22,6 +24,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 use crate::{SettingsKey, source_configuration};
+use attachment::Upload;
 use ntfy::Ntfy;
 pub(super) use settings::{ingress_routes, local_routes};
 
@@ -149,10 +152,18 @@ impl Delivery {
         tx.commit().await.map_err(unavailable)
     }
 
-    async fn attempt(&self, attempt: Attempt, message: &str) -> Result<Receipt, Error> {
+    async fn attempt(
+        &self,
+        attempt: Attempt,
+        message: &str,
+        photo: Photo<'_>,
+    ) -> Result<Receipt, Error> {
         if let Some(receipt) = attempt.receipt(&self.pool).await? {
             return Ok(receipt);
         }
+        // Decode outside the writer. The exact revision is checked after
+        // preparation, so a disable or edit during that work wins.
+        let upload = Upload::prepare(message, photo).await;
         let mut tx = self.pool.begin_fence().await.map_err(unavailable)?;
         let target = store::target(&mut tx, attempt.destination).await?;
         let claimed = attempt.claim(&mut tx).await?;
@@ -163,9 +174,12 @@ impl Delivery {
         // This commit orders dispatch against edits. Never keep SQLite's
         // writer (or a Postgres row lock) while awaiting the remote reply.
         self.commit_claim(tx, attempt.action).await?;
-        let result = timeout(DEADLINE, self.send(attempt.destination, target, message))
-            .await
-            .unwrap_or(Receipt::Uncertain);
+        let result = timeout(
+            DEADLINE,
+            self.send(attempt.destination, target, message, upload),
+        )
+        .await
+        .unwrap_or(Receipt::Uncertain);
         Ok(attempt.finish(&self.pool, result).await)
     }
 
@@ -174,6 +188,7 @@ impl Delivery {
         destination: Destination,
         target: store::Target,
         message: &str,
+        upload: Option<Upload>,
     ) -> Receipt {
         if let Some(sealed) = target.sealed_ntfy {
             let Some(ntfy) = self
@@ -183,7 +198,7 @@ impl Delivery {
             else {
                 return Receipt::Failed;
             };
-            return ntfy.send(message).await;
+            return ntfy.send(message, upload).await;
         }
         let (Some(revision), Some(notification)) = (
             target.source_revision,
@@ -266,7 +281,8 @@ impl Notifications for Delivery {
         Box::pin(async move {
             let caller = self.access.authorize(grant)?;
             let attempt = Attempt::new(caller, action, destination);
-            self.attempt(attempt, message(caller, content)?).await
+            self.attempt(attempt, message(caller, content)?, Photo::Off)
+                .await
         })
     }
 
@@ -280,6 +296,27 @@ impl Notifications for Delivery {
             let caller = self.access.authorize(grant)?;
             Attempt::new(caller, action, destination)
                 .receipt(&self.pool)
+                .await
+        })
+    }
+}
+
+impl Attachments for Delivery {
+    fn deliver_with_photo<'a>(
+        &'a self,
+        grant: &'a Grant,
+        action: ActionId,
+        destination: Destination,
+        text: &'a str,
+        photo: Photo<'a>,
+    ) -> Operation<'a, Receipt> {
+        Box::pin(async move {
+            let caller = self.access.authorize(grant)?;
+            if caller != Caller::Machines {
+                return Err(Error::Forbidden);
+            }
+            let attempt = Attempt::new(caller, action, destination);
+            self.attempt(attempt, message(caller, Content::Printer(text))?, photo)
                 .await
         })
     }
