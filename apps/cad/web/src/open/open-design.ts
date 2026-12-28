@@ -1,9 +1,9 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
-import { type Design, EMPTY_DESIGN, randomToken } from "../design/design";
+import { type Design, EMPTY_DESIGN } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
-import { type Origin, opening } from "./origin";
+import { type Origin, opening, placeOf } from "./origin";
 import { Requests } from "./requests";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { type DesignWorker, startWorker } from "./start-worker";
@@ -45,17 +45,11 @@ export class OpenDesign implements OpenSession {
     private readonly origin: Origin = {},
     private readonly start = startWorker,
   ) {
-    const design = source instanceof Blob ? EMPTY_DESIGN : source;
-    this.#shown = opening(design);
+    this.#shown = opening(source instanceof Blob ? EMPTY_DESIGN : source);
     this.#name = name;
     this.#library = new InLibrary(origin.saved, Boolean(origin.draft));
-    const { profile, draft, saved } = origin;
-    if (profile) {
-      const isFromDevice = !this.isOwnDesign;
-      const id = draft?.id ?? randomToken();
-      this.#place = { id, profile, name, isFromDevice, saved, writer: randomToken(), seen: draft?.stamp };
-      globalThis.addEventListener("beforeunload", this.#warn);
-    }
+    this.#place = placeOf(name, origin, !this.isOwnDesign);
+    if (this.#place) globalThis.addEventListener("beforeunload", this.#warn);
     this.#open();
   }
 
@@ -93,7 +87,10 @@ export class OpenDesign implements OpenSession {
     return Boolean(this.#place) && (this.#changes.isWaiting || kept === "writing" || kept === "failed");
   }
 
-  /** The same object until something changes. */
+  get editing() {
+    return this.origin.editing;
+  }
+
   get shown() {
     return this.#shown;
   }
@@ -105,24 +102,24 @@ export class OpenDesign implements OpenSession {
 
   /** Undefined when the worker stopped or the design closed before it answered. */
   run(command: unknown) {
-    if (!this.#worker) return Promise.resolve(undefined);
-    this.#hasChanged = true;
+    if (!this.#canChange()) return Promise.resolve(undefined);
     const seen = this.#shown.state.number;
     return this.#changes.ask((id) => this.#send({ type: "run", id, command, seen }));
   }
 
-  undo() {
-    this.#step("undo");
-  }
+  undo = () => this.#step("undo");
 
-  redo() {
-    this.#step("redo");
+  redo = () => this.#step("redo");
+
+  #canChange() {
+    if (!this.#worker || this.editing?.readOnly) return false;
+    this.#hasChanged = true;
+    this.editing?.touch();
+    return true;
   }
 
   #step(type: "undo" | "redo") {
-    if (!this.#worker) return;
-    this.#hasChanged = true;
-    void this.#changes.ask((id) => this.#send({ type, id }));
+    if (this.#canChange()) void this.#changes.ask((id) => this.#send({ type, id }));
   }
 
   /** Its `.cad` file as it is now, with its last shapes. Undefined when there cannot be one. */
@@ -137,7 +134,13 @@ export class OpenDesign implements OpenSession {
     this.#name = nameOf(saved.fileName);
     this.#place &&= { ...this.#place, name: this.#name, saved };
     this.#send({ type: "saved", number, name: this.#name, revision: saved });
+    this.#follow();
     this.#tell();
+  }
+
+  /** What can only be viewed keeps nobody from editing it. */
+  #follow() {
+    if (this.saved && !this.#shown.unavailable) void this.editing?.follow(this.saved, () => this.#tell());
   }
 
   /** Try again after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
@@ -154,6 +157,7 @@ export class OpenDesign implements OpenSession {
   close() {
     if (this.#isClosed) return;
     this.#isClosed = true;
+    this.editing?.end();
     this.#listeners.clear();
     globalThis.removeEventListener("beforeunload", this.#warn);
     if (!this.#place || !this.#hasChanged || !this.#worker) return this.#end();
@@ -189,6 +193,7 @@ export class OpenDesign implements OpenSession {
     if (this.#isClosed) return;
     if (message.type === "shown") {
       this.#show(this.#afterFailure(message.shown));
+      this.#follow();
       return this.#settle(undefined);
     }
     if (message.type === "refused") return this.#fail(message.reason);

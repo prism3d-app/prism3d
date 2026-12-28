@@ -2,7 +2,14 @@ import { expect, test } from "bun:test";
 import { BrowserRuntime, type FetchApi } from "@prism3d/shared/runtime";
 import { readSaved } from "../saved-design";
 
-const saved = { projectId: "p1", projectTitle: "Weather station", revisionId: "r3", revision: 3, fileName: "Case.cad" };
+const saved = {
+  projectId: "p1",
+  projectTitle: "Weather station",
+  fileId: "f1",
+  revisionId: "r3",
+  revision: 3,
+  fileName: "Case.cad",
+};
 const session = { epoch: 1, access: { role: "member", profile: "maker", version: 1, printer_ids: null } } as const;
 
 function library(fetch: FetchApi) {

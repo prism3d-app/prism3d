@@ -16,6 +16,7 @@ const slot = (value: string) => ({ type: "parameter.change", parameter: "p_slot"
 const revision = {
   projectId: "p1",
   projectTitle: "Weather station",
+  fileId: "f1",
   revisionId: "r1",
   revision: 1,
   fileName: "Sensor case.cad",
@@ -107,11 +108,12 @@ test("what another tab made of the same unsaved design stays when this one is sa
   const [draft] = await listDrafts("maker");
   if (!draft) throw new Error("Expected a design");
   const second = await open({}, { profile: "maker", draft });
+  await settled(second.design);
+  const seen = (await listDrafts("maker"))[0]?.stamp;
   const file = await fileOf({ design: slotted });
-  await keepDraft({ ...draft, writer: "another tab", stamp: "theirs", seen: draft.stamp }, file, "x");
+  expect(await keepDraft({ ...draft, writer: "another tab", stamp: "theirs", seen }, file, "x")).toBe(draft.id);
   second.design.setSaved(revision, await packed(second.design));
-  await waitFor(() => expect(second.design.isSaved).toBe(true));
-  await second.design.pack();
+  await waitFor(() => expect(second.design.shown.kept).toBeUndefined());
   expect(await listDrafts("maker")).toMatchObject([{ writer: "another tab" }]);
 });
 

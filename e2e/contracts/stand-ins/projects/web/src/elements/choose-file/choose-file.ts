@@ -5,7 +5,7 @@ import "./choose-file.css";
 type Named = Readonly<{ id: string; title: string }>;
 type Revision = Readonly<{ id: string; file_name: string }>;
 type Listing = Readonly<{ projects: readonly Named[] }>;
-type History = Readonly<{ files: readonly Readonly<{ revisions: readonly Revision[] }>[] }>;
+type History = Readonly<{ files: readonly Readonly<{ id: string; revisions: readonly Revision[] }>[] }>;
 
 const owner = { id: "projects" };
 
@@ -45,10 +45,11 @@ class StandInChooseFile extends LitElement {
 
   #cancel = () => this.dispatchEvent(new CustomEvent("projects-choose-cancel", { bubbles: true }));
 
-  #choose(project: Named, { id, file_name }: Revision, revision: number) {
+  #choose(project: Named, fileId: string, { id, file_name }: Revision, revision: number) {
     const detail = {
       projectId: project.id,
       projectTitle: project.title,
+      fileId,
       revisionId: id,
       revision,
       fileName: file_name,
@@ -72,10 +73,10 @@ class StandInChooseFile extends LitElement {
   #revisions(project: Named) {
     const { value } = this.#files;
     if (value?.status !== "ready") return nothing;
-    return value.data.files.map(({ revisions }) => {
+    return value.data.files.map(({ id, revisions }) => {
       const newest = revisions.at(-1);
       if (!newest) return nothing;
-      const choose = () => this.#choose(project, newest, revisions.length);
+      const choose = () => this.#choose(project, id, newest, revisions.length);
       return html`<button type="button" @click=${choose}>${newest.file_name} Revision ${revisions.length}</button>`;
     });
   }

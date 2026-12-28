@@ -8,6 +8,7 @@ customElements.define("cad-start", element);
 const saved = {
   projectId: "p 1",
   projectTitle: "Weather station",
+  fileId: "f1",
   revisionId: "r3",
   revision: 3,
   fileName: "Case.cad",
