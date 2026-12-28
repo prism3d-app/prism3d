@@ -8,6 +8,7 @@ import { type Body, type BodyDrawing, type Engine, EngineFailure, type Topology 
 import type { BuildStep } from "./build-step";
 import { FaceRepairSite } from "./face-repair";
 import { type Failure, StepFailure } from "./failure";
+import { measure } from "./measurement";
 import { NOTHING, type Shapes, StepSite } from "./site";
 
 /** Plain data, so it can outlive the engine's body. */
@@ -69,6 +70,10 @@ function failureOf(error: unknown): Failure {
 export class Builder {
   #layers: readonly Layer[] = [];
   #runs = 0;
+  #ready: readonly BuiltBody[] | undefined;
+  #shown = NOTHING.bodies;
+  /** Ownership passes here only for shown bodies whose creating layers were dropped. */
+  readonly #detached = new Set<Body>();
   readonly #topologies = new WeakMap<Body, Topology>();
   readonly #drawings = new WeakMap<Body, BodyDrawing>();
 
@@ -83,7 +88,7 @@ export class Builder {
    * `onStep` hears of each step before it runs.
    */
   async build(design: Design, onStep: (step: string) => void = () => undefined): Promise<Built | undefined> {
-    this.#runs += 1;
+    this.cancel();
     const run = this.#runs;
     const jobs = this.#jobs(design);
     const changed = jobs.findIndex(({ key }, at) => this.#layers[at]?.key !== key);
@@ -103,12 +108,27 @@ export class Builder {
       await pause();
       if (run !== this.#runs) return undefined;
     }
+    this.#ready = bodies;
     return { ok: true, bodies };
   }
 
   /** What is being built is no longer wanted. */
   cancel() {
     this.#runs += 1;
+    this.#ready = undefined;
+  }
+
+  /** A finished build isn't necessarily shown. Only publication replaces the retained solids. */
+  show(bodies: readonly BuiltBody[]) {
+    if (bodies !== this.#ready) throw new Error("Only the latest completed build can be shown");
+    this.#ready = undefined;
+    for (const body of this.#detached) this.engine.release(body);
+    this.#detached.clear();
+    this.#shown = this.#after.bodies;
+  }
+
+  measure(picks: unknown) {
+    return measure(this.engine, this.#shown, (body) => this.#topologyOf(body), picks);
   }
 
   get #after() {
@@ -197,7 +217,14 @@ export class Builder {
   }
 
   #dropFrom(at: number) {
-    for (const { made } of this.#layers.slice(at)) for (const body of made) this.engine.release(body);
+    if (at >= this.#layers.length) return;
+    const shown = new Set(this.#shown.values());
+    for (const { made } of this.#layers.slice(at)) {
+      for (const body of made) {
+        if (shown.has(body)) this.#detached.add(body);
+        else this.engine.release(body);
+      }
+    }
     this.#layers = this.#layers.slice(0, at);
   }
 }

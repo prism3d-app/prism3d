@@ -1,5 +1,7 @@
 import { html, svg } from "lit";
 import { axes, type Camera, HOME, type StandardView, standardView, VIEWS } from "./camera";
+import type { SceneResult } from "./scene";
+import type { RenderStatus } from "./viewport";
 
 const labels: Record<StandardView, string> = {
   "3d": "3D view",
@@ -25,6 +27,13 @@ export function viewOptions(camera: Camera, choose: (view: StandardView) => void
 
 // Compare the stable angle tuple from the standard view, not a rounded screen projection.
 const standardAngles = (view: StandardView) => standardView(HOME, view).angles;
+
+export function viewNotice(renderer: RenderStatus, scene: SceneResult) {
+  if (renderer === "unavailable") return "3D preview is unavailable.";
+  if (scene === "invalid") return "This geometry can’t be shown.";
+  if (scene === "too-large") return "This model is too large to show here.";
+  return "";
+}
 
 export function compass(camera: Camera) {
   const [right, up] = axes(camera.angles);

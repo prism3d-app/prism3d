@@ -15,19 +15,19 @@ import {
   type Curve,
   type Engine,
   EngineFailure,
-  type Point,
+  type MeasurePart,
   type Profile,
   type Topology,
 } from "./engine";
 import { followed, groups, type Named } from "./history";
 import { formOf, linesOf, smoothEdges } from "./look";
 import { directionOf, isClosed, middleOf, onPlane, SAME } from "./outline";
+import { edgePlaces, holders, type KeepShape, pickedShape, point, topologyOf } from "./parts";
 
 /** History is asked for by hash. The answers used here are by place, so two equal hashes do no harm. */
 const HASHES = 2 ** 31 - 1;
 const operations = { join: BooleanOp.Fuse, cut: BooleanOp.Cut, keep: BooleanOp.Common };
 
-const point = ({ x, y, z }: Vec3): Point => [x, y, z];
 const isOcct = (error: unknown): error is OcctError => error instanceof Error && error.name === "OcctError";
 
 const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
@@ -35,7 +35,8 @@ const distance = (a: Vec3, b: Vec3) => Math.hypot(a.x - b.x, a.y - b.y, a.z - b.
 /** The solid modeling engine. It runs in the design's worker, because one step can take a second. */
 export class OcctEngine implements Engine {
   readonly #kernel: OcctKernel;
-  readonly #bodies = new Map<number, Named>();
+  // Separate kernels can issue the same numeric handle.
+  readonly #bodies = new Map<Body, Named>();
 
   private constructor(kernel: OcctKernel) {
     this.#kernel = kernel;
@@ -87,7 +88,7 @@ export class OcctEngine implements Engine {
     return this.#run(
       (keep) => {
         const all = this.#kernel.getSubShapes(input.shape, "edge").map(keep);
-        const places = this.#edgePlaces(input.shape);
+        const places = edgePlaces(this.#kernel, input.shape);
         const items = new Map(edges.map(({ item, edge }) => [places[edge], item]));
         for (const [place, edge] of all.entries()) {
           const item = items.get(place);
@@ -102,39 +103,14 @@ export class OcctEngine implements Engine {
   }
 
   topology(body: Body): Topology {
-    return this.#run((keep) => {
-      const kernel = this.#kernel;
-      const { shape, names } = this.#named(body);
-      const facesOfEdge = this.#holders(shape, "edge", "face");
-      const facesOfVertex = this.#holders(shape, "vertex", "face");
-      const edgesOfVertex = this.#holders(shape, "vertex", "edge");
-      const edges = kernel.getSubShapes(shape, "edge").map(keep);
-      const vertices = kernel.getSubShapes(shape, "vertex").map(keep);
-      // The seam of a round wall ends at points where only two faces meet. Those are not corners.
-      const corners = vertices.flatMap((vertex, at) => ((facesOfVertex[at]?.length ?? 0) > 2 ? [{ vertex, at }] : []));
-      return {
-        faces: kernel.getSubShapes(shape, "face").map((face, at) => ({
-          names: names[at] ?? [],
-          centre: point(kernel.getSurfaceCenterOfMass(keep(face))),
-        })),
-        edges: this.#edgePlaces(shape).map((place) => ({
-          faces: facesOfEdge[place] ?? [],
-          corners: corners.flatMap(({ at }, corner) => (edgesOfVertex[at]?.includes(place) ? [corner] : [])),
-          centre: point(kernel.getLinearCenterOfMass(edges[place] as ShapeHandle)),
-        })),
-        corners: corners.map(({ vertex, at }) => ({
-          faces: facesOfVertex[at] ?? [],
-          centre: point(kernel.vertexPosition(vertex)),
-        })),
-      };
-    });
+    return this.#run((keep) => topologyOf(this.#kernel, this.#named(body), keep));
   }
 
   draw(body: Body, tolerance: number): BodyDrawing {
     return this.#run((keep) => {
       const kernel = this.#kernel;
       const { shape } = this.#named(body);
-      const places = this.#edgePlaces(shape);
+      const places = edgePlaces(kernel, shape);
       const edges = kernel.getSubShapes(shape, "edge").map(keep);
       // The lines are read from the triangles, so those come first.
       const drawing = drawShape(kernel, shape, tolerance);
@@ -142,10 +118,26 @@ export class OcctEngine implements Engine {
         ...drawing,
         lines: {
           ...linesOf(kernel, shape, places),
-          smooth: smoothEdges(kernel, this.#holders(shape, "vertex", "edge"), edges, places),
+          smooth: smoothEdges(kernel, holders(kernel, shape, "vertex", "edge"), edges, places),
         },
         forms: kernel.getSubShapes(shape, "face").map((face) => formOf(kernel, keep(face))),
       };
+    });
+  }
+
+  edgeLength(body: Body, edge: number): number | undefined {
+    return this.#measure((keep) => {
+      const shape = this.#part({ body, kind: "edge", index: edge }, keep);
+      return shape === undefined ? undefined : this.#kernel.curveLength(shape);
+    });
+  }
+
+  shortestDistance(first: MeasurePart, second: MeasurePart): number | undefined {
+    return this.#measure((keep) => {
+      const a = this.#part(first, keep);
+      if (a === undefined) return undefined;
+      const b = this.#part(second, keep);
+      return b === undefined ? undefined : this.#kernel.distanceBetween(a, b);
     });
   }
 
@@ -159,14 +151,26 @@ export class OcctEngine implements Engine {
 
   release(body: Body) {
     this.#kernel.release(this.#named(body).shape);
-    this.#bodies.delete(body.handle);
+    this.#bodies.delete(body);
+  }
+
+  #part(part: MeasurePart, keep: KeepShape) {
+    const named = this.#bodies.get(part.body);
+    return named === undefined ? undefined : pickedShape(this.#kernel, named.shape, part, keep);
+  }
+
+  #measure(work: (keep: KeepShape) => number | undefined): number | undefined {
+    try {
+      const value = this.#run(work);
+      return value !== undefined && Number.isFinite(value) && value >= 0 ? value : undefined;
+    } catch (error) {
+      if (error instanceof EngineFailure && error.reason === "impossible") return undefined;
+      throw error;
+    }
   }
 
   /** Run a step, let go of what it only needed on the way, and say why when the shape cannot be made. */
-  #run<T>(
-    work: (keep: (shape: ShapeHandle) => ShapeHandle) => T,
-    atFault: (error: OcctError) => string[] = () => [],
-  ): T {
+  #run<T>(work: (keep: KeepShape) => T, atFault: (error: OcctError) => string[] = () => []): T {
     const used: ShapeHandle[] = [];
     const keep = (shape: ShapeHandle) => {
       used.push(shape);
@@ -199,12 +203,13 @@ export class OcctEngine implements Engine {
     }
     // A face without a name could never be found again, so it is a fault here and not in the design.
     if (named.names.some((names) => !names.length)) throw new Error("The engine lost track of a face");
-    this.#bodies.set(named.shape, named);
-    return { handle: named.shape };
+    const body = { handle: named.shape };
+    this.#bodies.set(body, named);
+    return body;
   }
 
-  #named({ handle }: Body) {
-    const named = this.#bodies.get(handle);
+  #named(body: Body) {
+    const named = this.#bodies.get(body);
     if (!named) throw new Error("The body was released or belongs to another engine");
     return named;
   }
@@ -221,15 +226,5 @@ export class OcctEngine implements Engine {
     const curve = profile.curves.find((other) => distance(onPlane(profile, middleOf(other)), middle) < SAME);
     if (!curve) throw new Error("The engine lost track of a curve");
     return curve.item;
-  }
-
-  #holders(shape: ShapeHandle, part: "vertex" | "edge", holder: "edge" | "face") {
-    const { offsets, values } = this.#kernel.ancestorsIndexed(shape, part, holder);
-    return Array.from({ length: offsets.length - 1 }, (_, at) => [...values.slice(offsets[at], offsets[at + 1])]);
-  }
-
-  /** Where the edges people can pick are in the kernel's list. The seam of a round wall touches only one face. */
-  #edgePlaces(shape: ShapeHandle) {
-    return this.#holders(shape, "edge", "face").flatMap((faces, place) => (faces.length === 2 ? [place] : []));
   }
 }

@@ -38,6 +38,9 @@ CAD and Slicer use the same rendering and camera contract. Neither app imports t
   material exposed by the cut; that geometry is not part of the scene bounds or the body list.
   See-through is also optional; Slicer uses the normal opaque presentation. CAD places its own
   controls beside Views and projects the arrow using `sight`, updating it on `viewport-camera`.
+- `toolPanel` places an owner-supplied card below Views and the adjacent controls. The shared
+  measurement card displays formatted values and copy actions; the viewport does not compute
+  measurements or decide how owners select parts.
 - On a disconnected view, event handlers, pending canvas work and GPU resources are released.
   WebGL restoration reuploads the current draw data without changing the camera. Load failure or
   too-large geometry does not prevent file actions. The app can check the same byte, body and
@@ -64,6 +67,10 @@ for a step that is being built:
   or ambiguous. The Bodies list selects from the same topology and state as the view.
   `CadEditor.requestParts(kind)` limits clicks, menu choices and boxes to that kind until the tool
   releases its request. Regular clicks then toggle instead of replacing the selection.
+- In **Measure**, a click adds a second pick without Shift; choosing a third starts a new pair.
+  Edge length and shortest distance between two trimmed parts come from the CAD worker, not
+  the viewport's triangles or the parts' centers. Requests identify the shown design state and
+  are read-only. The editor ignores results from a superseded selection or view.
 - `box.ts` tests the projected triangles or segments against the rectangle. Left to right requires
   the whole part inside; right to left requires contact. Both require a place inside the box where
   the part is not covered. The box adds faces unless a tool requests a different kind.

@@ -65,6 +65,12 @@ Choose **Section** beside **Views** to cut the model open. Choose a standard pla
 
 The cut surface shows solid material, with holes left open. Turn on **See-through** to inspect the inside without cutting it open. Both controls respect the eyes in **Bodies** and change only what you see, not the design, its undo history, or the geometry that is saved.
 
+## Measure a model
+
+Choose **Measure**. Pick an edge to read its length, or pick two faces, edges or corners to see the shortest distance between them. You can pick in the model or from **Bodies**. No Shift is needed for a second pick. Pick a selected part again to remove it, or pick a third part to start another measurement.
+
+Choose **Copy** to copy the displayed value and its unit. Press Esc to clear the picks, and again to leave Measure. CAD measures the solid geometry of the model you see. If a step fails and CAD still shows the last good model, the measurement is of that model. A saved mesh alone cannot supply an exact measurement. Measuring does not edit or save the design.
+
 ## Save a new design
 
 1. Choose **Save**.
