@@ -66,9 +66,8 @@ export function smoothEdges(
   const smooth = places.map(() => new Set<number>());
   for (const met of edgesAt) {
     const here = met.flatMap((place) => numbers.get(place) ?? []);
-    for (const edge of here) {
-      for (const other of here) if (other !== edge && runsOn(ends[edge], ends[other])) smooth[edge]?.add(other);
-    }
+    const pairs = here.flatMap((edge) => here.map((other) => [edge, other] as const));
+    for (const [edge, other] of pairs) if (edge !== other && runsOn(ends[edge], ends[other])) smooth[edge]?.add(other);
   }
   return smooth.map((others) => [...others]);
 }
