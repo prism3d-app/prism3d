@@ -51,14 +51,9 @@ function selection(value: unknown): Selection {
 function recipient(value: unknown): Recipient {
   if (!record(value)) throw new Error("Invalid summary");
   const { name, provider, enabled, needs_relink } = value;
-  if (
-    !text(name) ||
-    !name.trim() ||
-    (provider !== "ntfy" && provider !== "home_assistant") ||
-    typeof enabled !== "boolean" ||
-    typeof needs_relink !== "boolean"
-  )
-    throw new Error("Invalid summary");
+  if (!text(name) || !name.trim()) throw new Error("Missing destination name");
+  if (provider !== "ntfy" && provider !== "home_assistant") throw new Error("Unknown destination provider");
+  if (typeof enabled !== "boolean" || typeof needs_relink !== "boolean") throw new Error("Invalid destination state");
   return { ...selection(value), name, provider, enabled, needs_relink };
 }
 
