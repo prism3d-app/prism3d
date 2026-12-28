@@ -283,6 +283,76 @@ async fn binding_metric_resource_and_duration_must_match() {
 }
 
 #[tokio::test]
+async fn an_independent_input_must_be_distinct_finite_and_compatible_even_when_disabled() {
+    let site = Workshop::new(false).await;
+    let owner = site.open().await;
+    let test = gated(JOB).condition.unwrap();
+    let invalid = [
+        ReadingCondition {
+            above: f64::NAN,
+            ..test
+        },
+        ReadingCondition {
+            binding: Binding(Uuid::nil()),
+            ..test
+        },
+        ReadingCondition {
+            resource: Resource::Location(Place(Uuid::nil())),
+            ..test
+        },
+        ReadingCondition {
+            metric: Metric::HumidityPercent,
+            above: 100.1,
+            ..test
+        },
+        ReadingCondition {
+            metric: Metric::Celsius,
+            resource: Resource::Printer(Machine(id(5))),
+            ..test
+        },
+    ];
+    for condition in invalid {
+        let rule = Rule {
+            mode: Mode::Disabled,
+            condition: Some(condition),
+            ..rule(JOB)
+        };
+        assert_eq!(
+            owner.save(&site.admin, FIRST, None, rule).await,
+            Err(Error::Invalid)
+        );
+    }
+    assert_eq!(
+        owner.save(&site.admin, FIRST, None, gated(watts(2))).await,
+        Err(Error::Invalid)
+    );
+    for mismatch in [
+        ReadingCondition {
+            binding: Binding(id(50)),
+            ..test
+        },
+        ReadingCondition {
+            metric: Metric::KilowattHours,
+            ..test
+        },
+        ReadingCondition {
+            resource: Resource::Printer(Machine(id(5))),
+            ..test
+        },
+    ] {
+        let rule = Rule {
+            condition: Some(mismatch),
+            ..rule(JOB)
+        };
+        assert_eq!(
+            owner.save(&site.admin, FIRST, None, rule).await,
+            Err(Problem::Missing.into())
+        );
+    }
+    assert_eq!(owner.list(&site.admin).await.unwrap(), []);
+}
+
+#[tokio::test]
 async fn edits_invalidate_timers_and_never_inherit_an_earlier_enablement() {
     let site = Workshop::new(false).await;
     let owner = site.open().await;

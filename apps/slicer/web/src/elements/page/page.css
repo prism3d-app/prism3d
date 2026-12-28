@@ -97,38 +97,6 @@ slicer-page .slicer-page-actions {
   justify-content: center;
 }
 
-slicer-page .slicer-page-workspace {
-  display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr);
-  gap: var(--space-12);
-  padding: var(--space-12) var(--space-16);
-  font: var(--type-body);
-}
-
-@media (width <= 1024px) {
-  slicer-page .slicer-page-workspace {
-    grid-template-columns: 13.25rem minmax(0, 1fr);
-    padding-inline: var(--space-12);
-  }
-}
-
-slicer-page .slicer-page-panel,
-slicer-page .slicer-page-notices {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-6);
-  overflow: auto;
-  min-height: 0;
-  min-width: 0;
-}
-
-slicer-page .slicer-page-panel {
-  padding: var(--space-12);
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-}
-
 slicer-page .slicer-page-plate {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
@@ -176,10 +144,6 @@ slicer-page .slicer-page-source {
   margin-block-start: auto;
   padding-top: var(--space-12);
   border-top: 1px solid var(--line);
-}
-
-slicer-page .slicer-page-notices {
-  max-width: 43.5rem;
 }
 
 slicer-page .slicer-page-notice {

@@ -5,7 +5,7 @@ import type { Target } from "../../data/assignment";
 import { focusArrival } from "../../data/location";
 import type { PlaceCard, Places } from "../../data/places";
 import { type Layout, layout } from "../../data/printer-places";
-import { sections, stockChange } from "../../frame";
+import { stockChange } from "../../frame";
 import { access, capabilities } from "../../host";
 import type { Former } from "../../places/assign-spool";
 import { storageCard } from "../../places/place-card";
@@ -60,7 +60,6 @@ export const element = class FilamentPlaces extends LitElement {
     const arranged = layout(value?.places ?? []);
     const status = this.inventory.value?.status;
     return html`${this.header(arranged.storage.length > 1)}
-      ${sections("Places")}
       ${
         error
           ? banner(
@@ -91,7 +90,7 @@ export const element = class FilamentPlaces extends LitElement {
       ? "Where every spool is: shelves, cabinets, dryers, AMS units and printers."
       : "Where every spool is: shelves, cabinets and dryers.";
     return html`<header class="filament-places-header filament-header spools-header">
-      <div><h1 ${ref(this.heading)} tabindex="-1">Filament</h1>${narrow ? nothing : html`<p class="filament-places-header-note">${detail}</p>`}</div>
+      <div><h1 ${ref(this.heading)} tabindex="-1">Places</h1>${narrow ? nothing : html`<p class="filament-places-header-note">${detail}</p>`}</div>
       ${stockChange(html`<div class="filament-places-actions places-actions">
         ${
           !narrow && canOrder

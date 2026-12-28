@@ -14,7 +14,7 @@ use prism3d_contracts::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::ports::{Feed, Input, Measurements, Position};
+use crate::ports::{Feed, Input, Inputs, Measurements, Position};
 
 // Bound one owner's CPU, receipt batch and page before yielding to other rules.
 const PAGE: NonZeroU32 = NonZeroU32::new(64).expect("page has space for at least one reading");
@@ -52,11 +52,11 @@ pub(crate) struct Page {
     pub more: bool,
 }
 
-fn measurement(status: Status, source: &Measurements) -> Result<Stream, Error> {
+fn measurement(status: Status, source: &Measurements, key: BindingKey) -> Result<Stream, Error> {
     let Window(window) = source.window;
     let tail = source.tail;
     let scope = tail.scope;
-    if !BindingKey::reading(status.rule.trigger).is_some_and(|key| key.matches(scope)) {
+    if !key.matches(scope) {
         return Err(Problem::Missing.into());
     }
     let requirement = status
@@ -83,8 +83,56 @@ fn measurement(status: Status, source: &Measurements) -> Result<Stream, Error> {
     })
 }
 
+impl Checkpoint {
+    fn verify(self, current: Self) -> Result<(), Error> {
+        if current.stream != self.stream || current.position.0 < self.position.0 {
+            return Err(Problem::Gap.into());
+        }
+        Ok(())
+    }
+}
+
+impl Inputs {
+    fn condition_boundary(&self, status: Status) -> Result<Option<Checkpoint>, Error> {
+        match (status.rule.condition, self.condition.as_deref()) {
+            (None, None) => Ok(None),
+            (Some(test), Some(source)) => Ok(Some(Checkpoint {
+                stream: measurement(status, source, BindingKey::condition(test))?,
+                position: Position(source.tail.position),
+            })),
+            _ => Err(Problem::Missing.into()),
+        }
+    }
+
+    pub(crate) async fn enable(
+        &self,
+        status: Status,
+    ) -> Result<(Checkpoint, Option<Checkpoint>), Error> {
+        // Even an empty registration must verify its recovery grants.
+        let trigger = self.trigger.boundary(status)?;
+        self.trigger.page(status, trigger).await?;
+        let condition = self.condition_boundary(status)?;
+        if let (Some(source), Some(end)) = (&self.condition, condition) {
+            source.replay(end).await?;
+        }
+        Ok((trigger, condition))
+    }
+
+    pub(crate) fn verify_condition(
+        &self,
+        status: Status,
+        saved: Option<Checkpoint>,
+    ) -> Result<(), Error> {
+        match (saved, self.condition_boundary(status)?) {
+            (None, None) => Ok(()),
+            (Some(previous), Some(current)) => previous.verify(current),
+            _ => Err(Problem::Gap.into()),
+        }
+    }
+}
+
 impl Input {
-    pub(crate) fn boundary(&self, status: Status) -> Result<Checkpoint, Error> {
+    fn boundary(&self, status: Status) -> Result<Checkpoint, Error> {
         match self {
             Self::Records { feed, tail, .. } => {
                 if matches!(status.rule.trigger, Trigger::Reading { .. }) {
@@ -96,7 +144,11 @@ impl Input {
                 })
             }
             Self::Measurements(source) => Ok(Checkpoint {
-                stream: measurement(status, source)?,
+                stream: measurement(
+                    status,
+                    source,
+                    BindingKey::reading(status.rule.trigger).ok_or(Problem::Missing)?,
+                )?,
                 position: Position(source.tail.position),
             }),
         }
@@ -104,9 +156,7 @@ impl Input {
 
     pub(crate) async fn page(&self, status: Status, mut after: Checkpoint) -> Result<Page, Error> {
         let current = self.boundary(status)?;
-        if current.stream != after.stream || current.position.0 < after.position.0 {
-            return Err(Problem::Gap.into());
-        }
+        after.verify(current)?;
         match self {
             Self::Records { port, .. } => {
                 let mut facts = Vec::new();
@@ -130,6 +180,34 @@ impl Input {
 }
 
 impl Measurements {
+    pub(crate) async fn at(
+        &self,
+        checkpoint: &mut Checkpoint,
+        time: DateTime<Utc>,
+    ) -> Result<Option<measurements::Observation>, Error> {
+        let cursor = Cursor {
+            position: checkpoint.position.0,
+            ..self.tail
+        };
+        let point = self
+            .reader
+            .as_of(&self.grant, cursor, time)
+            .await
+            .map_err(replay_problem)?;
+        let scope = self.tail.scope;
+        if point.tail != self.tail
+            || point.latest.is_some_and(|sample| {
+                sample.series != scope.series
+                    || !scope.contains(sample.observed_at)
+                    || sample.observed_at > time
+            })
+        {
+            return Err(Problem::Gap.into());
+        }
+        checkpoint.position = Position(point.tail.position);
+        Ok(point.latest)
+    }
+
     async fn replay(&self, mut after: Checkpoint) -> Result<Page, Error> {
         let cursor = Cursor {
             position: after.position.0,
@@ -169,7 +247,7 @@ impl Measurements {
     }
 }
 
-fn fact(observation: measurements::Observation) -> Fact {
+pub(crate) fn fact(observation: measurements::Observation) -> Fact {
     let evidence = match observation.reading {
         Reading::Available {
             value,

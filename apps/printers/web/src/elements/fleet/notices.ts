@@ -1,6 +1,5 @@
 import type { ReadValue } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
-import { printerHref } from "../../fleet-data/links";
 import type { Printer } from "../../fleet-data/printers";
 import { FleetReadError } from "../../fleet-data/resources";
 import type { CameraPreferences } from "../../settings/preferences";
@@ -82,16 +81,15 @@ export function fleetHeading(host: HTMLElement, admin: boolean, fleet: Options["
       history || admin
         ? html`<div class="printer-actions printers-fleet-actions">
       ${history ? html`<button type="button" class="chip printers-fleet-history" @click=${openHistory}>Print history</button>` : nothing}
-      ${admin ? adminActions(printerHref(host.ownerDocument, "/printers/timelapses"), add) : nothing}
+      ${
+        admin
+          ? html`<button type="button" class="printers-fleet-add" aria-label="Add printer" @click=${add}>
+        <span class="printers-fleet-long">Add printer</span><span class="printers-fleet-short">+ Add</span>
+      </button>`
+          : nothing
+      }
     </div>`
         : nothing
     }
   </header>`;
-}
-
-function adminActions(timelapses: string, add: () => void) {
-  return html`<a class="link-chip" href=${timelapses}>Timelapses</a>
-    <button type="button" class="printers-fleet-add" aria-label="Add printer" @click=${add}>
-      <span class="printers-fleet-long">Add printer</span><span class="printers-fleet-short">+ Add</span>
-    </button>`;
 }

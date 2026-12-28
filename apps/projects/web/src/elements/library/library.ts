@@ -1,11 +1,19 @@
 import { type BrowserRuntime, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { type Library, LibraryReadError, libraryResource } from "../../screen/library";
+import {
+  clearLibraryFilters,
+  defaultLibraryView,
+  type LibraryLayout,
+  type LibraryView,
+  libraryResults,
+} from "../../screen/library-view";
 import { DISCOVER, projectLink, type ReturnPoint, restoreReturnFocus, signInHref } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
-import type { LibraryLayout } from "../../screen/route-memory";
 import { banner, importLink, storageSetup } from "../../screen/ui";
-import { libraryToolbar, savedProjects } from "./results";
+import { LibraryFilterEditor, libraryResultSummary } from "./filters";
+import { libraryToolbar, noLibraryMatches, savedProjects } from "./results";
+import "./filters.css";
 import "./library.css";
 
 class ProjectsLibrary extends LitElement {
@@ -13,19 +21,23 @@ class ProjectsLibrary extends LitElement {
     runtime: { attribute: false },
     arrived: { type: Boolean },
     point: { attribute: false },
-    filter: { attribute: false },
-    layout: { attribute: false },
+    view: { attribute: false },
   };
   declare runtime: BrowserRuntime | undefined;
   declare arrived: boolean;
   declare point: ReturnPoint | undefined;
-  declare filter: string | undefined;
-  declare layout: LibraryLayout | undefined;
+  declare view: LibraryView | undefined;
 
   readonly #library = new ResourceController<Library>(this);
   #bound: BrowserRuntime | undefined;
+  #scope: string | undefined;
   #returnFocused = false;
   readonly #failedCovers = new Set<string>();
+  readonly #filters = new LibraryFilterEditor(
+    this,
+    () => this.#choices.filters,
+    (filters) => this.#setView({ ...this.#choices, filters }),
+  );
 
   protected override createRenderRoot() {
     return this;
@@ -33,34 +45,60 @@ class ProjectsLibrary extends LitElement {
 
   protected override willUpdate() {
     const runtime = this.runtime ?? runtimeFor(this.ownerDocument);
-    if (this.#bound === runtime) return;
-    this.#bound = runtime;
-    this.#library.use(runtime, libraryResource());
+    if (this.#bound !== runtime) {
+      this.#bound = runtime;
+      this.#library.use(runtime, libraryResource());
+    }
+    this.#syncScope();
+  }
+
+  #syncScope() {
+    const value = this.#library.value;
+    const scope = value?.status === "ready" ? value.data.importScope : undefined;
+    if (scope === undefined || scope === this.#scope) return;
+    if (this.#scope !== undefined) {
+      this.view = defaultLibraryView;
+      this.point = undefined;
+      this.#filters.reset();
+      this.#failedCovers.clear();
+    }
+    this.#scope = scope;
+    this.dispatchEvent(new CustomEvent("projects-scope", { detail: scope, bubbles: true }));
   }
 
   protected override updated(changed: PropertyValues) {
+    this.#filters.updated();
     if (changed.has("arrived") && this.arrived && !this.point) this.querySelector<HTMLElement>("h2")?.focus();
     if (this.#returnFocused || !this.point || this.#library.value?.status !== "ready") return;
     this.#returnFocused = true;
     restoreReturnFocus(this, this.point);
   }
 
-  #setFilter(value: string) {
-    this.filter = value;
-    this.dispatchEvent(new CustomEvent("projects-filter", { detail: value, bubbles: true }));
+  #setView(view: LibraryView) {
+    this.view = view;
+    this.dispatchEvent(new CustomEvent("projects-library-view", { detail: view, bubbles: true }));
+  }
+
+  get #choices() {
+    return this.view ?? defaultLibraryView;
   }
 
   #input = (event: Event) => {
-    if (event.target instanceof HTMLInputElement) this.#setFilter(event.target.value);
+    if (event.target instanceof HTMLInputElement) this.#setView({ ...this.#choices, query: event.target.value });
   };
 
   #setLayout = (layout: LibraryLayout) => {
-    this.layout = layout;
-    this.dispatchEvent(new CustomEvent("projects-layout", { detail: layout, bubbles: true }));
+    this.#setView({ ...this.#choices, layout });
   };
 
-  #clear = () => {
-    this.#setFilter("");
+  #clearSearch = () => {
+    this.#setView({ ...this.#choices, query: "" });
+    this.querySelector<HTMLInputElement>("input[type=search]")?.focus();
+  };
+
+  #showAll = () => {
+    this.#filters.reset();
+    this.#setView({ ...this.#choices, query: "", filters: clearLibraryFilters(this.#choices.filters) });
     this.querySelector<HTMLInputElement>("input[type=search]")?.focus();
   };
 
@@ -117,12 +155,8 @@ class ProjectsLibrary extends LitElement {
   }
 
   #list(projects: Library["projects"]) {
-    const query = this.filter ?? "";
-    const layout = this.layout ?? "gallery";
-    const needle = query.trim().toLowerCase();
-    const matches = projects.filter(({ title, creator, license, source_url }) =>
-      [title, creator, license, source_url].some((value) => value?.toLowerCase().includes(needle)),
-    );
+    const { query, layout, filters } = this.#choices;
+    const matches = libraryResults(projects, query, filters);
     return html`<section class="projects-library-results" aria-label="Saved projects">
       ${libraryToolbar(
         layout,
@@ -131,13 +165,20 @@ class ProjectsLibrary extends LitElement {
         <input class="projects-library-search-input" type="search"
           placeholder="Title, creator, license or source" .value=${query} @input=${this.#input}>
       </label>`,
+        this.#filters.button(),
       )}
-      ${savedProjects(matches, layout, this.#clear, {
-        page: this.ownerDocument,
-        runtime: this.#bound,
-        failed: this.#failedCovers,
-        onError: this.#coverFailed,
-      })}
+      ${this.#filters.render(projects, query)}
+      ${libraryResultSummary(matches.length, query, filters, this.#clearSearch)}
+      ${
+        matches.length
+          ? savedProjects(matches, layout, {
+              page: this.ownerDocument,
+              runtime: this.#bound,
+              failed: this.#failedCovers,
+              onError: this.#coverFailed,
+            })
+          : noLibraryMatches(query, projects.length, this.#showAll)
+      }
     </section>`;
   }
 }

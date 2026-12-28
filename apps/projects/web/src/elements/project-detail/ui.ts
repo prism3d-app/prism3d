@@ -51,10 +51,10 @@ export function readFeedback(
   </div>`;
 }
 
-export function focusId(root: HTMLElement, id: string) {
+export function focusId(root: HTMLElement, id: string, options?: FocusOptions) {
   const target = root.ownerDocument.getElementById(id);
   if (!target || !root.contains(target)) return false;
-  target.focus();
+  target.focus(options);
   return true;
 }
 

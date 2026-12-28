@@ -57,7 +57,8 @@ where
             .route("/printers/parts", member)
             .route("/printers/timelapses", get(timelapses))
             .route("/plate-check/{id}", get(plate_check))
-            .route("/overlay", get(overlay));
+            .route("/overlay", get(overlay))
+            .route("/automations", get(automations));
     }
     documents.with_state(host.clone()).route(
         "/",
@@ -81,6 +82,10 @@ async fn timelapses(
         target.into()
     };
     admin_page(&state, &headers, &target).await
+}
+
+pub(super) async fn automations(State(state): State<Host>, headers: HeaderMap) -> Response {
+    admin_page(&state, &headers, "/automations").await
 }
 
 async fn plate_check(

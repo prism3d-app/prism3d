@@ -164,4 +164,12 @@ Each service's stream is tested against both of its databases. A committed write
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### End delivery on revocation
+
+> A stream never outlives a session by more than 15 minutes.
+
+~~A stream never outlives a session by more than 15 minutes.~~
+
+For [#1438](https://github.com/prism3d-app/prism3d/issues/1438) the maximum connection lifetime is not an authorization lease. Bind protected subscriptions to the exact session and current grant. Recheck before delivery, stop on expiry or revocation and check every reconnect. Retain the heartbeat and reset protocol. See [revocation and recovery](../development/workshop-sessions.md#revocation-and-recovery) and the separate [Supervisor rules](../development/workshop-permissions.md#home-assistant-app).

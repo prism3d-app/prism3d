@@ -18,7 +18,7 @@ place it.
 
 ## Workshop permissions
 
-The [workshop permission contract](workshop-permissions.md) distinguishes admission from permission to act. In an open workshop, Guests can monitor Printers and Filament, not change inventory or operate equipment. Members can maintain inventory and operate authorized idle printers. Admins manage grants, equipment and shared integrations. Projects checks file access separately.
+The [workshop permission contract](workshop-permissions.md) specifies the private workshop in [#1414](https://github.com/prism3d-app/prism3d/issues/1414). It replaces today's optional sign-in and Guest monitoring. Read it alongside [trusted addresses](workshop-connectivity.md), [browser sessions and recovery](workshop-sessions.md) and [optional hosted sign-in](hosted-sign-in.md). These are implementation targets, not deployment instructions.
 
 ## Direct printing: Moonraker transfer
 
@@ -149,7 +149,7 @@ Library and Workspace use the same owner build, `bun run --filter @prism3d/proje
 
 Keep `/projects/assets/` for release assets and `/api/projects/` for the service API. Standalone and bundled use the same [Workspace page paths](../design/projects.md#saved-links-and-return-paths). Declare each page in the owning manifest and serve it through the release's authenticated document route. A manifest page outside its sidebar destination's path can declare `sidebarPath` to preserve highlighting and return behavior. Legacy page paths and editor pages not installed in the release are not published.
 
-Use `group: "workspace"` on the sidebar entries that belong under Workspace. The Host combines entries from the installed releases, not from network probes. `desktopOnly: true` hides an entry in the phone menu without changing its URL or access policy. A grouped link has the same route and return handling as any other sidebar link; the group's button is not a link.
+Set `group` to `printers`, `filament` or `workspace` on the sidebar entries that belong in that group. Entries keep their manifest order unless they set `order`. `access: "member"` or `"admin"` hides an entry from other roles and stops the shell from opening its page for them; the server must still check the address itself. The Host combines entries from the installed releases, not from network probes. `desktopOnly: true` hides an entry in the phone menu without changing its URL or access policy. A grouped link has the same route and return handling as any other sidebar link; the group's button is not a link.
 
 Projects defaults to its own local SQLite file. An explicit `DATABASE_URL` selects its dedicated PostgreSQL database with SQLx history in `public`. The standalone web document, assembled by `host/web` in the root `bun run build`, places the same Projects build with the shared Lit frame, sign-in and Settings. It expects a trusted Host and proxy to supply identity and admit `/settings` and Projects routes. Run `sh e2e/run-projects-standalone.sh` to exercise that contract with the real Projects service and disposable local identity and Projects databases. The fixture is not a production standalone distribution: Compose and Helm installation, Home Assistant-only identity, and production upgrade and recovery remain [#500](https://github.com/prism3d-app/prism3d/issues/500). Do not expose the service directly or accept profile headers from clients.
 
@@ -361,7 +361,7 @@ If inline credit alone would take an editable `project.json` over 4 MiB, the com
 
 ### Files in a saved project
 
-`GET /api/projects/library?extension=cad` lists only the projects that have a file of that type, in any case. Give 1 to 16 letters and digits, without the dot. Anything else returns 422.
+`GET /api/projects/library` lists the most recently updated projects first. Recency is the latest of project creation, any file revision save, and a change to Stage, Priority or Status. Creation time (newest first) and then project ID (ascending) break ties. The optional `?extension=cad` keeps only projects that have a file of that type, ignoring case, without changing how their recency is calculated. Give 1 to 16 letters and digits, without the dot. Anything else returns 422.
 
 `GET /api/projects/library/{id}/files` lists a workspace project's files and each file's revisions in save order. Each revision includes its ID, parent ID (or null), uploaded name, saver, timestamp, origin, byte count and SHA-256. Legacy imports without retained bytes have null size and digest. Library `file_count` counts logical files; the existing project listing and presentation still describe the first import.
 

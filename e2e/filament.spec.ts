@@ -32,7 +32,7 @@ test("the release shell links to My spools and the installed Filament catalog", 
   await expect(page).toHaveURL("/filament/spools");
   await (await groupLink(nav, "Filament", "Catalog")).click();
   await expect(page).toHaveURL("/filament/catalog");
-  await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Catalog" })).toBeVisible();
 });
 
 // Workshop sign-in returns the visitor to the Filament bookmark, including its query.
@@ -48,7 +48,7 @@ test("opening the filament app signed out goes through sign-in and back", async 
     await visit.goto(search);
     await visit.getByRole("link", { name: "Continue with Sandbox" }).click();
     await expect(visit).toHaveURL(search);
-    await expect(visit.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
+    await expect(visit.getByRole("heading", { level: 1, name: "Catalog" })).toBeVisible();
   } finally {
     await stranger.close();
   }

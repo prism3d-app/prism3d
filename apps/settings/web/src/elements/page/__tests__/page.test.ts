@@ -57,6 +57,7 @@ const runtime = new BrowserRuntime({
     ...[filament, projects].map(({ id }) => ({ id, apiBase: `/api/${id}/` })),
   ],
   fetch: async (path) => {
+    if (path === "/api/settings/notifications") return Response.json({ source_revision: null, destinations: [] });
     if (path === "/api/settings/capture") {
       return Response.json({
         edit: { revision: "v1", workshop: [], profiles: [], assignments: [], devices: [], series: [], retention: [] },
@@ -218,14 +219,38 @@ test("an overlay bookmark selects the builder or link recovery, never a previous
 });
 
 test("bundled labels match approved categories and open a Projects bookmark as Library", async () => {
-  open("/settings?category=projects", [printers, filament, projects]);
+  open("/settings?category=projects", [printers, filament, projects], { notifications: true });
   await screen.findByRole("navigation", { name: "Settings categories" });
-  expect(labels()).toEqual(["General", "Printers", "Filament", "Library", "Storage"]);
+  expect(labels()).toEqual(["General", "Printers", "Filament", "Library", "Notifications", "Storage"]);
   expect(tabs().getByRole("link", { name: "Library", current: "page" }).getAttribute("href")).toBe(
     "/settings?category=projects",
   );
   await screen.findByRole("textbox", { name: "Example owner draft" });
   expect(placed.map(({ tag }) => tag).sort()).toEqual(["projects-connected-account", "projects-settings"]);
+});
+
+test("Notifications opens from Help without Printers and clears the editor on permission loss", async () => {
+  const page = open("/settings#notifications", [filament], { notifications: true, capture: true });
+  const add = await screen.findByRole("button", { name: "Add destination" });
+  expect(labels()).toEqual(["General", "Filament", "Notifications", "Capture", "Storage"]);
+  await waitFor(() => expect(document.activeElement?.id).toBe("notifications"));
+  fireEvent.click(screen.getByRole("button", { name: "Learn more" }));
+  await waitFor(() =>
+    expect(placed.find(({ tag }) => tag === "help-panel")?.element.getAttribute("entry")).toBe(
+      "settings.notifications",
+    ),
+  );
+  fireEvent.click(add);
+  fireEvent.click(await screen.findByRole("button", { name: "ntfy" }));
+  const input = await screen.findByLabelText<HTMLInputElement>("Access token (optional)");
+  input.value = "draft";
+  if (!page.settingsContext) throw new Error("Expected an open visit");
+  runtime.setSession(member);
+  page.settingsContext = { ...page.settingsContext, session: member };
+  await waitFor(() => expect(input.isConnected).toBe(false));
+  expect(input.value).toBe("");
+  expect(tabs().queryByRole("link", { name: "Notifications" })).toBeNull();
+  expect(screen.getByRole("status").dataset["code"]).toBe("notifications_denied");
 });
 
 test("standalone Projects does not place or label absent owners even with a Filament bookmark", async () => {

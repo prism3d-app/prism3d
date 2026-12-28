@@ -19,7 +19,7 @@ interface GroupView {
   rail: boolean;
   tips: SidebarTooltips;
   link: RenderLink;
-  enter?: ((event: PointerEvent) => void) | undefined;
+  enter: (event: PointerEvent) => void;
   leave: (event: PointerEvent) => void;
   key: (event: KeyboardEvent) => void;
   preview: (event: PointerEvent) => void;

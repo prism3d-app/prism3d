@@ -61,7 +61,7 @@ class ProjectDetail extends LitElement {
   private reset() {
     this.access = "hidden";
     this.dialogs.reset();
-    this.details.reset();
+    this.details.reset(this.arrived);
     this.organization.reset();
     this.publication.reset();
     this.placement.reset();

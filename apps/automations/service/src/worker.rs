@@ -14,7 +14,7 @@ use uuid::Uuid;
 
 use crate::{
     Automations, bounded,
-    ports::{Execution, Input},
+    ports::{Execution, Input, Inputs},
     store::{Journal, Row, Store},
 };
 
@@ -114,7 +114,7 @@ impl Automations {
             let (host, grant) = self.access.permissions();
             let permission = host.background(grant, status, row.state.authority).await?;
             let lease = self.access.execution(&permission).await?;
-            let plan = self.plan(&mut row, &lease.input).await?;
+            let plan = self.plan(&mut row, &lease.inputs).await?;
             plan.check_capacity(&self.store, status).await?;
             Ok((permission, lease, plan))
         })
@@ -144,11 +144,12 @@ impl Automations {
         Ok(row.state.status.deadline)
     }
 
-    pub(super) async fn plan(&self, row: &mut Row, input: &Input) -> Result<Plan, Error> {
+    pub(super) async fn plan(&self, row: &mut Row, inputs: &Inputs) -> Result<Plan, Error> {
         let status = row.state.status;
         let after = row.state.checkpoint.ok_or(Error::Invalid)?;
         let progress = row.state.progress;
-        let page = input.page(status, after).await?;
+        inputs.verify_condition(status, row.state.condition)?;
+        let page = inputs.trigger.page(status, after).await?;
         let known = self.store.known(row, &page.facts).await?;
         let now = self.access.now();
         let mut evaluations = Vec::new();
@@ -160,7 +161,11 @@ impl Automations {
                 continue;
             }
             let tail = !page.more && index + 1 == page.facts.len();
-            evaluations.push(row.state.evaluate(*fact, tail, now)?);
+            evaluations.push(
+                row.state
+                    .evaluate(*fact, tail, now, inputs.condition.as_deref())
+                    .await?,
+            );
         }
         if !page.more {
             row.state.expire_silence(now);
@@ -172,7 +177,8 @@ impl Automations {
         let changed =
             (page.next, row.state.progress, row.state.status) != (after, progress, status);
         // Corrections replace an existing receipt even at capacity.
-        let new_record = matches!(input, Input::Records { .. }) && known.len() < page.facts.len();
+        let new_record =
+            matches!(inputs.trigger, Input::Records { .. }) && known.len() < page.facts.len();
         Ok(Plan {
             changed,
             evaluations,

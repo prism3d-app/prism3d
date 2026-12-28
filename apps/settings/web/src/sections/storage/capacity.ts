@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
+import { card, field } from "../destination-controls";
 import type { Capacity, Change, Destination, Warning } from "./api";
-import { card, editor, field, type Problem, radio, type Screen, type View, value } from "./controls";
+import { editor, type Problem, radio, type Screen, type View, value } from "./controls";
 import { gib, gibInput, parseGib } from "./units";
 
 const health = {

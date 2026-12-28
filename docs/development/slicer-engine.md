@@ -1,8 +1,7 @@
 # Slicer engine
 
 [`slicer-engine`](../../apps/slicer/engine/src/lib.rs) is the Rust library for Prism3D's
-browser slicer. It turns one placed mesh into layer outlines, then plans walls, solid
-shells, interior infill and optional ironing. There is no
+browser slicer. It turns a placed mesh into layer outlines, then plans extrusion paths. There is no
 file reader, worker, server job or printer output in the library. See
 [ADR 0034](../adr/0034-slicing.md) and [#1167](https://github.com/prism3d-app/prism3d/issues/1167).
 
@@ -36,6 +35,89 @@ bottom and top, islands of material with any holes, and the endpoints of any gap
   counterclockwise and holes clockwise. Rings begin
   at the least XY point without repeating it at the end. Holes and islands are sorted
   by their vertices, not input face order.
+
+## Detecting overhang demand
+
+The bed-only regular-support work in [#1168](https://github.com/prism3d-app/prism3d/issues/1168)
+starts with `support_demand`. It compares the original section masks, not the
+wall interiors or completed toolpaths. The first (bed) layer does not request
+support. On each subsequent layer, subtract the area covered by the lower
+section after growing it by the configured `OverhangSlope`: 0–200 µm horizontally
+per 100 µm vertically, measured between the actual sampling midpoints. Round
+the final distance down to the micron grid; use a bevel at convex corners to
+avoid treating long mitres as supportable. Zero uses the lower mask directly.
+The result is a list of nonempty demands with one-based layer numbers.
+
+An overhang mask is a request, not proof of coverage or printability. This
+step does not exempt bridges, decide what the bed can reach, or lay any lines.
+
+Validate and yield on each layer, again between offset and subtraction, and
+at completion. Allow up to 10,000 layers, 65,536 points in a mask or overlay
+input, the section sweep's 262,144 potential edge pairs per operation, 32
+million points and edge pairs of accumulated work, and one million retained
+demand points. Bad input, exhausted limits and cancellation never return
+a partial list. The [support-demand tests](../../apps/slicer/engine/tests/support/mod.rs)
+check exact ledge and roof masks, unchanged straight layers, and bounded
+failure and retry.
+
+## Bed-only regular supports
+
+`bed_supports` computes demand, then finds the highest existing support layer
+whose top is at or below the overhang's layer bottom minus the resolved Z gap.
+Do not move the model, round the gap down or invent an extra layer.
+`section_xy_gap` is 0–40 mm from the original model section masks; the Z gap
+is nonnegative and at most the engine's Z extent.
+An XY column must be clear from the bed through that layer, and no model
+material may block it in the remaining Z gap. On occupied layers expand the
+model keep-out by the XY gap with a limited mitre. For a positive gap add
+3 µm plus the gap divided by 1,024 and rounded up, for integer rounding and
+near-straight bevels. A zero XY gap removes the unexpanded model mask.
+
+Each contact names the original one-based model layer and keeps its demand,
+reachable area, and unreachable area separate. No eligible layer means
+none of the demand can be reached. A hole remains empty unless it lies
+beneath reachable demand. Accumulate the expanded keep-out once from the
+bed up; then union the reachable columns from the top down to obtain one
+mask per layer. Adjacent layers can share the same retained mask. Do not
+reroute blocked columns or place support on the part.
+
+`support_paths` turns those masks into X-directed `Support` paths. Set a
+bead width of 0.1–4 mm and a pitch between one bead width and 40 mm. All
+layers use the same rows at integer multiples of the pitch in Y, including
+negative coordinates. Inset the centre domain by half a bead rounded out
+plus 5 µm for end caps, joins and hatch rounding. Above the bed clip each
+stroke to strokes actually planned below it on the same row. This leaves
+unprintable or off-lattice strips empty rather than widening them into a
+clearance gap. Paths use ordinary width × layer-height flow at the original
+layer's top Z.
+
+Report the reachable area still unbacked by the planned beads on its
+original model layer. Measure conservative strips between stroke endpoints,
+rounding half-width down to the grid and not crediting the end caps. The
+shortfall includes intentional gaps in sparse rows; it is not the same as
+unreachable geometry, and neither mask is a simulation or a printability
+verdict. Speed, material, interfaces, painting, tree supports, and rafts
+remain separate.
+
+**Integration precondition:** This planner does not see the model's actual
+extrusions. A widened thin wall can extend outside its section and into a
+column that the planner reports as reachable. Before exposing the result for
+printing, the caller must verify the requested clearance between swept support
+beads and actual model bead footprints, including any model plastic outside
+the section, and check the build area. If that check is unavailable, do not
+offer the result as printable. Do not inflate the demand sections to stand
+in for model bead keep-outs: that would also change which overhangs request
+support.
+
+The reachability and hatch stages each bound mask and overlay input at
+65,536 points and use the section sweep's pair bound. They allow 32 million
+mask work units and one million additional retained points per stage.
+Hatching also has the shared row and crossing budgets and a cap of 16,384
+strokes per support layer. Yield between layers and expensive overlays, and
+during hatch scanning. Invalid settings, cancellation and exhausted limits
+return no partial plans. The [bed-only tests](../../apps/slicer/engine/tests/support/bed.rs)
+and [path tests](../../apps/slicer/engine/tests/support/paths.rs) check blocked
+columns, actual Z and XY gaps, empty holes, and bead geometry and residuals.
 
 ## Sections to walls
 
@@ -289,6 +371,42 @@ alternation, grid volume, concentric offsets, narrow strips and disconnected reg
 The [surface tests](../../apps/slicer/engine/tests/infill/surfaces.rs) check holes,
 exact terraces, flow, Z, and path order on rotated mesh fixtures with reversed faces.
 
+## First-layer skirt
+
+For the first increment of [#1168](https://github.com/prism3d-app/prism3d/issues/1168),
+`skirt` adds priming paths. Pass the first-layer XY keep-out and actual first
+layer height. For ordinary walls the first `Section` supplies that geometry;
+any intentionally widened wall footprint outside the section must be included
+by the caller. The skirt uses the convex hull of all supplied exteriors, not
+the wall interior or a projection of upper layers. A concave bay, gap between
+parts, or through-hole does not get a separate circuit. A model above an empty
+first layer does not get a skirt on the bed.
+
+Choose 1–32 circuits, a uniform width of 0.1–4 mm and a positive gap measured
+from the hull to the nearest bead edge. The gap plus the number of circuits
+times the width must not exceed 40 mm. Omit the step to disable it. Offset the
+same hull for every pass using integer arithmetic and the 45° mitre limit.
+Round half a bead up to the grid and add 3 µm plus one part in 1,024 of the
+nominal reach, rounded up, to allow for grid rounding and near-straight bevels.
+Place each subsequent circuit one bead width farther out. This is clearance
+from the hull, not a uniform gap to every contour; the skirt can be farther
+from the part across a bay or between parts.
+
+The output uses the shared `Extrusion` contract, with `Role::Skirt`, canonical
+closed paths in inside-to-outside order and normal width × first-layer-height
+flow. Print these before model paths at the same first-layer Z. The engine
+does not choose material or perform a build-area or travel check; the caller
+must check the skirt and its bead width against the build area before offering
+it. Brims need their own paths: offsets that have not yet merged may still be
+less than a bead apart between nearby parts, so treating skirts as brims could
+deposit material twice there. Regular/tree supports, rafts, painting, and
+separate interface material are also outside this increment. App Help belongs
+with exposing engine capabilities in [#1174](https://github.com/prism3d-app/prism3d/issues/1174).
+
+The [skirt tests](../../apps/slicer/engine/tests/skirt/mod.rs) use an original
+square tube, pairs of blocks, a slanted notch, and a full dial plate. They check
+paths, including the closing move, bead clearance, pitch, Z and flow.
+
 ## Progress and limits
 
 The async checkpoint reports completed faces or layers and the total for that stage.
@@ -352,6 +470,14 @@ limit even if the actual offset would produce fewer crossings. Yield at each lay
 before each inset or dense fit, every 128 hatch edges and rows, and at completion.
 Return the shared fill error on invalid geometry, limits or cancellation, with no
 partial stack. Browser memory policy still belongs to #1174.
+
+Skirt planning accepts up to 65,536 first-layer exterior points and 4,096
+points on their convex hull. Use the section sweep's 262,144 pair budget for
+expanded hull edges before each offset. Conservatively refuse dense near
+contacts even when the final circuit might be simple. The stage retains at
+most 262,144 path points and yields before computing the hull, before each
+offset, and once before returning. Invalid input, unusable outlines, limits
+and cancellation return no partial paths.
 
 The [print-scale check](../../apps/slicer/engine/tests/infill/limits.rs) fills
 499 layers of a 200 × 200 mm interior at 15% grid density and irons the cap.

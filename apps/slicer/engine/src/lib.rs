@@ -5,12 +5,20 @@ mod extrusion;
 mod infill;
 mod join;
 mod polygon;
+mod skirt;
 mod solids;
+mod support;
 mod walls;
 
 pub use extrusion::{Extrusion, ExtrusionMove, Flow, Path, Role};
 pub use infill::{InfillError, InfillLayer, InfillPath, InfillPattern, InfillSettings, infill};
+pub use skirt::{SkirtError, SkirtLayer, SkirtSettings, skirt};
 pub use solids::{ShellDepth, SolidError, SolidLayer, SolidSettings, solids};
+pub use support::{
+    BedSupportContact, BedSupportPlan, BedSupportSettings, OverhangSlope, SupportBeadContact,
+    SupportDemand, SupportError, SupportFootprint, SupportLineSettings, SupportPathLayer,
+    SupportPathPlan, bed_supports, support_demand, support_paths,
+};
 pub use walls::{
     Detail, DetailChange, Level, WallError, WallLayer, WallPlan, WallSettings, WallSettingsError,
     walls,

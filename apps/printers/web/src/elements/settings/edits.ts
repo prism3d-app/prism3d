@@ -1,7 +1,7 @@
-import type { BrowserRuntime, Mutation, ResourceController } from "@prism3d/shared/runtime";
+import type { BrowserRuntime, Mutation, ReadValue, ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
 import { ReadbackFailed, SettingUnavailable } from "../../settings/preferences";
-import { banner } from "../../settings/view";
+import { available, banner } from "../../settings/view";
 
 type Key = "fleet" | "camera" | "policy";
 type Feedback = { code: string; text: string };
@@ -13,6 +13,10 @@ export function profileChanged(name: string): Feedback {
 
 export function signedOut(error: unknown) {
   return error instanceof SettingUnavailable && error.status === 401;
+}
+
+export function omitted<T>(value: ReadValue<T | null> | undefined) {
+  return !available(value) || (value?.status === "failed" && value.error instanceof SettingUnavailable);
 }
 
 type Owner = {

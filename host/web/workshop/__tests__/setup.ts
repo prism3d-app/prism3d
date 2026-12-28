@@ -45,6 +45,7 @@ const publications: Readonly<Record<string, () => Promise<unknown>>> = {
   "@prism3d/printers/plate-check": () => import("../../../../apps/printers/web/src/elements/plate-check/plate-check"),
   "@prism3d/filament/inventory": () => import("../../../../apps/filament/web/src/elements/inventory/inventory"),
   "@prism3d/filament/spool": () => import("../../../../apps/filament/web/src/elements/spool/spool"),
+  "@prism3d/automations/page": () => import("../../../../apps/automations/web/src/elements/page/page"),
   "@prism3d/production/page": () => import("../../../../apps/production/web/src/elements/page/page"),
   "@prism3d/help/page": () => import("../../../../apps/help/web/src/elements/page/page"),
   "@prism3d/help/panel": () => import("../../../../apps/help/web/src/elements/panel/panel"),

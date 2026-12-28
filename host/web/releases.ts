@@ -8,6 +8,7 @@ const applications = {
   cad: { surface: "/projects/assets/" },
   slicer: { surface: "/projects/assets/" },
   production: { surface: "/assets/" },
+  automations: { surface: null },
   help: { surface: null },
   settings: { surface: null },
 } as const;
@@ -19,10 +20,10 @@ export type AssetSurface = NonNullable<(typeof applications)[App]["surface"]>;
 const common = ["help", "settings"] as const;
 const workspace = ["projects", "cad", "slicer"] as const;
 export const releases = {
-  workshop: ["printers", "filament", ...workspace, ...common],
-  withWorkflow: ["printers", "filament", ...workspace, "production", ...common],
-  withoutProjects: ["printers", "filament", ...common],
-  filament: ["filament", ...common],
+  workshop: ["printers", "filament", ...workspace, "automations", ...common],
+  withWorkflow: ["printers", "filament", ...workspace, "production", "automations", ...common],
+  withoutProjects: ["printers", "filament", "automations", ...common],
+  filament: ["filament", "automations", ...common],
   projects: [...workspace, ...common],
   printersOnly: ["printers", ...common],
 } as const satisfies Record<string, readonly App[]>;

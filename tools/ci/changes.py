@@ -42,7 +42,8 @@ DOCUMENTATION = (
 GENERATED_DOCUMENTS = ("docs/design/tokens.md",)
 APPS = frozenset(APP_PATHS)
 SERVICES = frozenset(OWNER_PACKAGES)
-WEB = APPS | {"host", "shared"}
+# Automations has a coming-soon page, and no browser suite of its own yet.
+WEB = APPS | {"automations", "host", "shared"}
 INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 
 # Exercise all checks when the selector or the commands it dispatches change.
@@ -259,6 +260,8 @@ def workspace_change(path: str) -> Selection | None:
         return Selection(service=SERVICES, composed=COMPOSED_BACKENDS)
     if path.startswith(("observations/service/", "apps/automations/service/")):
         return service_change(path, "shared")
+    if path.startswith("apps/automations/web/"):
+        return Selection(web=frozenset({"automations"}), composed=COMPOSED_BACKENDS)
     if path.startswith("crates/observations-bench/"):
         return Selection(service=frozenset({"shared"}))
     if matches(path, ("bun.lock", "package.json", "host/web/*", "shared/web/*")):

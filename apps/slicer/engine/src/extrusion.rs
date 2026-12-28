@@ -21,6 +21,10 @@ pub enum Role {
     SparseInfill,
     /// A reduced-flow finishing pass over an exposed upper face.
     Ironing,
+    /// A priming circuit outside the first-layer model footprint.
+    Skirt,
+    /// A regular support bead originating from the bed.
+    Support,
 }
 
 /// Ordered extrusion centres. Closed loops do not repeat their first point.

@@ -12,6 +12,8 @@ export interface SettingsContext {
   readonly installed: readonly InstalledSettingsOwner[];
   readonly ingressPath: string;
   readonly standaloneFilament: boolean;
+  /** Only when Host mounts the private destination API. */
+  readonly notifications?: boolean;
   /** Supplied only when the release mounts Host's capture administration routes. */
   readonly capture?: boolean;
   /** Only destinations routable and authorized for this visit, not service IDs. */

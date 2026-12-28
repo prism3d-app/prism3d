@@ -11,7 +11,7 @@ import { counted, thousands } from "../../data/format";
 import { focusArrival, navigate } from "../../data/location";
 import { keys, readValue, resource } from "../../data/query";
 import { CATALOG, rememberSearch } from "../../data/remembered-search";
-import { attribution, sections } from "../../frame";
+import { attribution } from "../../frame";
 import { banner, NarrowViewport } from "../../ui";
 import "./catalog.css";
 
@@ -59,10 +59,9 @@ class FilamentCatalog extends LitElement {
 
     return html`
       <header class="filament-header">
-        <h1 class="filament-catalog-heading" tabindex="-1">Filament</h1>
+        <h1 class="filament-catalog-heading" tabindex="-1">Catalog</h1>
         ${overview ? html`<p class="filament-catalog-heading-note">Every filament in the Open Filament Database: ${thousands(overview.filament_count)} from ${thousands(overview.brand_count)} brands.</p>` : nothing}
       </header>
-      ${sections("Catalog")}
       <input class="filament-search filament-catalog-search" type="search" aria-label="Search the catalog"
         placeholder=${narrow && overview ? `Search ${thousands(overview.filament_count)} filaments` : "Search filaments, brands and colors"}
         .value=${filters.q} @input=${(event: Event) => {

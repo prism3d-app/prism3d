@@ -1,7 +1,9 @@
-import { html, nothing } from "lit";
+import { html, nothing, type TemplateResult } from "lit";
 import type { OpenModel } from "../../open/open-model";
+import type { PlatePreview, SourceSettings } from "../../open/preview";
 import type { Item, Notice, Ready } from "../../open/worker-side";
 import { type Group, notices, partCount } from "./notices";
+import { type Panel, Panels } from "./panels";
 
 type Plate = Ready["plates"][number];
 const numberOf = (plate: Plate) => String(plate.number).padStart(2, "0");
@@ -43,6 +45,10 @@ class Plates {
   #selected: Plate | undefined;
   #readingParts = false;
   #readingNotices = false;
+  #preview: PlatePreview | undefined;
+  #settings: SourceSettings | undefined;
+  #readingPreview = false;
+  readonly panels = new Panels();
   update: (() => void) | undefined;
 
   constructor(
@@ -55,10 +61,37 @@ class Plates {
   }
 
   #select(plate: Plate) {
+    if (this.#selected === plate) return;
     this.#parts = [];
     this.#selected = plate;
     this.#readingParts = false;
+    this.#preview = undefined;
+    void this.#readPreview();
     if (plate.items) void this.#moreParts();
+    this.update?.();
+  }
+
+  get preview() {
+    return this.#preview;
+  }
+
+  async #readPreview(): Promise<void> {
+    const plate = this.#selected;
+    if (!plate || this.#readingPreview) return;
+    this.#readingPreview = true;
+    const answer = await this.model.preview(plate.number);
+    this.#readingPreview = false;
+    if (!answer) return;
+    this.#settings = answer.settings;
+    // A single bounded geometry copy may be in flight. Skip intermediate plate clicks.
+    if (plate !== this.#selected) return this.#readPreview();
+    this.#preview = answer.result;
+    this.update?.();
+  }
+
+  toggle(panel: Panel | "both") {
+    if (panel === "both") this.panels.toggleAll();
+    else this.panels.toggle(panel);
     this.update?.();
   }
 
@@ -115,11 +148,41 @@ class Plates {
     this.update?.();
   };
 
-  render() {
+  #toggleButton(panel: Panel) {
+    const shown = this.panels.shows(panel);
+    return html`<button type="button" class="chip" data-panel=${panel} aria-expanded=${shown}
+      @click=${() => this.toggle(panel)}>${shown ? "Hide" : "Show"} ${panel}</button>`;
+  }
+
+  #settingsPanel() {
+    const rows = [
+      ["Printer", this.#settings?.printer],
+      ["Build plate", this.#settings?.surface],
+      ["Filament", this.#settings?.material],
+      ["Process", this.#settings?.process],
+    ];
+    return html`<section class="slicer-page-settings slicer-page-fades" aria-label="Settings">
+      <h2 class="slicer-page-name">Settings</h2>
+      <dl class="slicer-page-setting-list">${rows.map(
+        ([title, value]) =>
+          html`<div class="slicer-page-setting"><dt class="slicer-page-caption">${title}</dt><dd class="slicer-page-setting-value">${value ?? "Not supplied"}</dd></div>`,
+      )}</dl>
+      <p class="slicer-page-caption slicer-page-source">${this.ready.format.toUpperCase()} · Local file</p>
+    </section>`;
+  }
+
+  render(viewport: TemplateResult) {
     const plate = this.#selected;
     return html`
-      <div class="slicer-page-workspace">
-        <section class="slicer-page-panel" aria-label="Plates and parts">
+      <div class="slicer-page-editor">
+      <div class="slicer-page-tools" role="group" aria-label="Side panels">
+        ${this.#toggleButton("plates")} ${this.#toggleButton("settings")}
+      </div>
+      <div class="slicer-page-workspace" ?data-plates=${this.panels.shows("plates")} ?data-settings=${this.panels.shows("settings")}>
+        ${viewport}
+        ${
+          this.panels.shows("plates")
+            ? html`<section class="slicer-page-panel slicer-page-fades" aria-label="Plates and parts">
           <h2 class="slicer-page-name">Plates & parts</h2>
           ${this.ready.plates.map((entry) => this.#plate(entry))}
           <div class="slicer-page-source">
@@ -127,7 +190,10 @@ class Plates {
             <p>Not supplied</p>
             <span class="slicer-page-caption">Local file</span>
           </div>
-        </section>
+        </section>`
+            : nothing
+        }
+        ${this.panels.shows("settings") ? this.#settingsPanel() : nothing}
         <div class="slicer-page-notices" aria-busy=${this.#readingNotices}>
           ${notices(this.#notices, this.#dismissed, this.#dismiss)}
           ${
@@ -136,6 +202,7 @@ class Plates {
               : nothing
           }
         </div>
+      </div>
       </div>
       <footer class="slicer-page-status">
         ${

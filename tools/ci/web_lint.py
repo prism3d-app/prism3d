@@ -10,6 +10,7 @@ from tools.process import ToolError, exit_status, run
 
 PATHS = {
     **{app: f"apps/{app}/web" for app in APP_PATHS},
+    "automations": "apps/automations/web",
     "host": "host/web",
     "shared": "shared/web",
 }

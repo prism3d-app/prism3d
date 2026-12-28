@@ -68,7 +68,7 @@ test("each upload shows when it expires, and a return identifies the original ro
   view.path = `${listPath}/two`;
   expect(await heading("Print upload")).toBe(document.activeElement as HTMLElement);
   expect(trail.getByRole("link", { name: "Print uploads" }).getAttribute("href")).toBe(listPath);
-  view.point = { trigger: `${listPath}/two`, top: 0, filter: "" };
+  view.point = { trigger: `${listPath}/two`, top: 0 };
   view.path = listPath;
   await heading("Your print uploads");
   expect(document.activeElement).toBe(screen.getByRole("link", { name: "b.gcode" }));

@@ -11,7 +11,13 @@ async fn patch(api: &Api, project: Uuid, profile: Option<Uuid>, change: Value) -
     request.send().await.unwrap()
 }
 
-async fn field(api: &Api, project: Uuid, profile: Uuid, field: &str, value: Value) -> Value {
+pub(super) async fn field(
+    api: &Api,
+    project: Uuid,
+    profile: Uuid,
+    field: &str,
+    value: Value,
+) -> Value {
     let response = patch(
         api,
         project,

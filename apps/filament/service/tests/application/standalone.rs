@@ -466,6 +466,40 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
 }
 
 #[tokio::test]
+async fn standalone_automations_is_for_an_admin_even_when_inventory_is_open() {
+    let (db, inventory) = tokio::join!(test_support::postgres(), OwnerDatabase::fresh());
+    let mut settings = settings(&inventory);
+    settings.mode = Mode::Standalone;
+    settings.web_root = super::web::build();
+    let (listener, router) =
+        start_with_identity(&settings, &db.url, session_key(), vec![provider().await])
+            .await
+            .unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(filament_service::serve(listener, router));
+    let client = Client::builder().redirect(Policy::none()).build().unwrap();
+    let page = || client.get(format!("{base}/automations"));
+
+    let forged = page().header("x-prism3d-role", "admin");
+    let denied = forged.send().await.unwrap();
+    assert_eq!(denied.status(), 303);
+    let next = "/login?next=/automations";
+    assert_eq!(denied.headers()[header::LOCATION], next);
+
+    let code = profiles::setup_code(&db.pool.clone().into())
+        .await
+        .unwrap()
+        .unwrap();
+    let admin = join(&client, &base, &code).await;
+    let allowed = page().header(header::COOKIE, admin).send().await.unwrap();
+    assert_eq!(allowed.status(), 200);
+    let cache = &allowed.headers()[header::CACHE_CONTROL];
+    assert_eq!(cache, "private, no-store");
+    assert_eq!(allowed.text().await.unwrap(), STANDALONE_INDEX);
+    std::fs::remove_dir_all(settings.web_root).unwrap();
+}
+
+#[tokio::test]
 async fn standalone_expired_admin_session_is_never_a_grant() {
     let db = test_support::postgres().await;
     let inventory = OwnerDatabase::fresh().await;

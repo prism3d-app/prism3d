@@ -205,6 +205,8 @@ Existing slicers run as server jobs managed by Slicer's own backend module ([#11
 
 [#1290](https://github.com/prism3d-app/prism3d/issues/1290) groups **Library**, **Discover**, and installed editors under **Workspace**. The Host uses sidebar entries from the installed app manifests after applying its access rules. An entry can name a group and opt out of phone navigation. The group button has no address and cannot leave a page. Each child has its own URL, active state and return address; the open session link stays outside the group. Draft intake and private Print upload addresses do not replace the last Library visit.
 
+[#1316](https://github.com/prism3d-app/prism3d/issues/1316) does the same for **Printers** and **Filament**. A group can take entries from more than one app, such as **Print queue** from Production under **Printers**. An entry can also set its position and the role that may open it. The links at the top of the Filament pages and the fleet's Timelapses link are gone. **Automations** is not in a group: it has its own place above Settings, for Admins of a release that includes it.
+
 ### A shared viewport for CAD and Slicer
 
 > Prefer transferring a fresh canvas with `transferControlToOffscreen()` and drawing in the model worker when its render context is supported.

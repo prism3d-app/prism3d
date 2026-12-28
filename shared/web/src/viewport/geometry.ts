@@ -17,6 +17,8 @@ export interface Geometry {
   readonly points: Float32Array;
   /** Omit for triangle soup: every three points form a triangle. */
   readonly triangles?: Uint32Array;
+  /** When set, consecutive pairs of points form independent unlit lines. */
+  readonly lines?: true;
 }
 
 export interface ViewBody {
@@ -62,8 +64,9 @@ export function corners([[x, y, z], [a, b, c]]: Bounds): Vector[] {
   ];
 }
 
-function triangleCount({ points, triangles }: Geometry) {
+function primitiveCount({ points, triangles, lines }: Geometry) {
   const vertices = points.length / 3;
+  if (lines) return !triangles && Number.isInteger(vertices) && vertices % 2 === 0 ? vertices / 2 : 0;
   const indices = triangles?.length ?? vertices;
   if (!Number.isInteger(vertices) || indices % 3 !== 0 || triangles?.some((index) => index >= vertices)) return 0;
   return indices / 3;
@@ -71,7 +74,7 @@ function triangleCount({ points, triangles }: Geometry) {
 
 export function boundsOf(geometry: Geometry): Bounds | null {
   const { points } = geometry;
-  if (!triangleCount(geometry)) return null;
+  if (!primitiveCount(geometry)) return null;
   const min: [number, number, number] = [Infinity, Infinity, Infinity];
   const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
   for (const axis of [0, 1, 2] as const) {

@@ -1,4 +1,4 @@
-use std::{path::Path, time::Duration};
+use std::{io, path::Path, time::Duration};
 
 use super::ProbeError;
 use nix::sys::statfs::{TMPFS_MAGIC, statfs};
@@ -178,21 +178,22 @@ impl Memory {
 }
 
 pub(super) async fn monitor(pid: u32, limits: Limits) -> Result<Option<()>, Failure> {
-    let resident = match tokio::fs::read_to_string(format!("/proc/{pid}/status")).await {
-        Ok(status) => peak(&status)?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
-        Err(_) => return Err(Failure::Memory),
-    };
+    let resident = peak(tokio::fs::read_to_string(format!("/proc/{pid}/status")).await)?;
     let Memory { free, used, total } = Memory::read().await?;
     check_memory(resident, limits, free.min(total.saturating_sub(used)))
 }
 
-fn peak(status: &str) -> Result<Option<u64>, Failure> {
+fn peak(status: io::Result<String>) -> Result<Option<u64>, Failure> {
     // Linux drops the memory fields while tearing down the address space,
     // before wait can necessarily observe the child's exit.
+    let status = match status {
+        Ok(status) => status,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(_) => return Err(Failure::Memory),
+    };
     const FIELD: &str = "VmHWM:";
     if status.lines().any(|line| line.starts_with(FIELD)) {
-        kibibytes(status, FIELD).map(Some)
+        kibibytes(&status, FIELD).map(Some)
     } else {
         Ok(None)
     }
@@ -308,39 +309,52 @@ mod tests {
         let allowed = small.reserve(limits).unwrap();
         assert_eq!(allowed.address_space, 1024 * MIB);
         assert_eq!(allowed.resident, 768 * MIB);
-        assert_eq!(
-            check_memory(Some(700 * MIB), allowed, 1024 * MIB),
-            Ok(Some(()))
-        );
-        assert_eq!(
-            check_memory(Some(700 * MIB), allowed, 900 * MIB),
-            Err(Failure::Memory)
-        );
-        assert_eq!(
-            check_memory(Some(769 * MIB), allowed, 1024 * MIB),
-            Err(Failure::Memory)
-        );
         let low = Memory {
             free: 2048 * MIB,
             ..small
         };
         assert_eq!(limits.minimum_free_mib(), 2816);
         assert!(matches!(low.reserve(limits), Err(Failure::Memory)));
-        assert!(matches!(
-            kibibytes("VmHWM: unavailable", "VmHWM:"),
-            Err(Failure::Memory)
-        ));
     }
 
     #[test]
-    fn an_absent_peak_is_not_a_measured_overrun_or_a_waiver_of_headroom() {
+    fn a_measured_resident_overrun_fails_even_with_owner_headroom() {
         let limits = Limits::new(256).unwrap();
-        assert_eq!(peak("State:\tZ (zombie)\n"), Ok(None));
-        assert_eq!(peak("VmHWM:\t348 kB\n"), Ok(Some(348 * 1024)));
-        assert_eq!(peak("VmHWM:\tmissing\n"), Err(Failure::Memory));
-        assert_eq!(check_memory(None, limits, OWNER_RESERVE), Ok(None));
         assert_eq!(
-            check_memory(None, limits, OWNER_RESERVE - 1),
+            check_memory(Some(limits.resident), limits, OWNER_RESERVE),
+            Ok(Some(()))
+        );
+        assert_eq!(
+            check_memory(Some(limits.resident + 1), limits, OWNER_RESERVE),
+            Err(Failure::Memory)
+        );
+    }
+
+    #[test]
+    fn low_headroom_fails_with_or_without_a_resident_sample() {
+        let limits = Limits::new(256).unwrap();
+        for sample in [None, Some(MIB)] {
+            assert_eq!(
+                check_memory(sample, limits, OWNER_RESERVE - 1),
+                Err(Failure::Memory)
+            );
+        }
+    }
+
+    #[test]
+    fn an_absent_peak_is_not_a_measured_overrun() {
+        let limits = Limits::new(256).unwrap();
+        assert_eq!(peak(Ok("State:\tZ (zombie)\n".into())), Ok(None));
+        assert_eq!(peak(Ok("VmHWM:\t348 kB\n".into())), Ok(Some(348 * 1024)));
+        assert_eq!(peak(Ok("VmHWM:\tmissing\n".into())), Err(Failure::Memory));
+        assert_eq!(check_memory(None, limits, OWNER_RESERVE), Ok(None));
+    }
+
+    #[test]
+    fn only_a_missing_proc_file_can_race_with_exit() {
+        assert_eq!(peak(Err(io::ErrorKind::NotFound.into())), Ok(None));
+        assert_eq!(
+            peak(Err(io::ErrorKind::PermissionDenied.into())),
             Err(Failure::Memory)
         );
     }

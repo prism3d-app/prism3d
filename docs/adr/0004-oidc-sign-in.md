@@ -188,3 +188,35 @@ Only an Admin can invite a new workshop Member or change another profile's works
 ~~A profile cannot be removed while no other profile could sign in, so a workshop is never left with no one who can.~~
 
 The first setup creates an Admin atomically. Preserve at least one Admin with a usable way in across removals, demotions, suspensions and credential changes. Serialize these decisions, including concurrent changes by two Admins. Never elect an Admin by sign-in order on an existing workshop.
+
+### Google and GitHub sign-in presets
+
+> Configuration may name Google, Apple or GitHub as presets that fill the protocol fields.
+
+~~Configuration may name Google, Apple or GitHub as presets that fill the protocol fields.~~
+
+For [#1414](https://github.com/prism3d-app/prism3d/issues/1414), the built-in presets are Google and GitHub. Operators can still configure other OpenID Connect and OAuth 2.0 providers explicitly. Removing Sign in with Apple does not affect passkeys stored on Apple devices.
+
+### Private from first start
+
+> With **Require sign-in** off, a signed-out visitor can view **Printers** and **Filament** without changing workshop data or operating equipment.
+
+~~With **Require sign-in** off, a signed-out visitor can view **Printers** and **Filament** without changing workshop data or operating equipment.~~
+
+For [#1446](https://github.com/prism3d-app/prism3d/issues/1446), remove Guest and the switch, including the switch-specific checks above. An empty workshop allows setup, not browsing. Only **Admin** and **User** exist. User replaces Member throughout, including verified Supervisor mappings. Suspension is a separate state. Apply the [permission contract](../development/workshop-permissions.md) to every protected request, stream and pending action. Keep explicitly credentialed integrations, including scoped OBS links, separate from human access.
+
+> Sign-in can be required only at an address where browsers offer passkeys: HTTPS at a domain name, or `localhost`.
+>
+> Prism3D does not make or install certificates.
+
+~~Sign-in can be required only at an address where browsers offer passkeys: HTTPS at a domain name, or `localhost`.~~
+
+~~Prism3D does not make or install certificates.~~
+
+Sign-in is mandatory regardless of passkey availability. [Automatic HTTPS](../development/workshop-connectivity.md) requires operator consent, not a hosted account. The browser must verify the intended workshop before any code or credential is used. No companion or plaintext fallback.
+
+> A profile's ways in are its passkeys and its linked provider sign-ins.
+
+~~A profile's ways in are its passkeys and its linked provider sign-ins.~~
+
+Keep local passkeys and direct providers. Add [browser approval](../development/workshop-sessions.md#pairing) and optional [Prism3D Identity](../development/hosted-sign-in.md) with installation-specific subjects. No online identity grants membership. Use revocable browser sessions distinct from credentials, not a second permanent browser password. The [session contract](../development/workshop-sessions.md) supersedes the earlier device, last-key and recovery rules.

@@ -43,11 +43,10 @@ async function readDocument(output: string, mount = "/", entry = "index.html") {
 
 type BuiltDocument = Awaited<ReturnType<typeof readDocument>>;
 
-function expectOwnerAssets(document: BuiltDocument, owner: string, mount: string) {
+function expectHelp(document: BuiltDocument, owner: string, mount: string) {
   const { artifacts, manifest } = readAppBuild(owner);
   const output = `assets/apps/${owner}/`;
   const app = document.manifest.apps.find(({ id }) => id === owner);
-  expect(app?.settingsSections).toEqual(manifest.settingsSections);
   expect(app?.help?.index).toBe(`${mount}${output}help/index.json`);
   const index: unknown = JSON.parse(readFileSync(resolve(document.root, output, "help/index.json"), "utf8"));
   if (!app?.help || !isHelpIndex(index, app.help.ids)) throw new Error(`Invalid help index for ${owner}`);
@@ -59,6 +58,15 @@ function expectOwnerAssets(document: BuiltDocument, owner: string, mount: string
     const file = `help/${id}/index.html`;
     expect(readFileSync(resolve(document.root, output, file))).toEqual(readFileSync(resolve(artifacts, file)));
   }
+}
+
+function expectOwnerAssets(document: BuiltDocument, owner: string, mount: string) {
+  const { artifacts, manifest } = readAppBuild(owner);
+  const output = `assets/apps/${owner}/`;
+  const app = document.manifest.apps.find(({ id }) => id === owner);
+  expect(app?.settingsSections).toEqual(manifest.settingsSections);
+  if (manifest.help?.length) expectHelp(document, owner, mount);
+  else expect(app?.help).toBeUndefined();
   for (const element of manifest.elements) {
     expect(document.importMap.imports[element.module]).toBe(`${mount}${output}${element.script}`);
     expect(app?.elements.find(({ tag }) => tag === element.tag)?.stylesheet).toBe(
@@ -80,6 +88,7 @@ test("Workshop and Filament use the owning publications; each document can load 
     "projects",
     "cad",
     "slicer",
+    "automations",
     "help",
     "settings",
   ]);
@@ -100,6 +109,7 @@ test("Workshop and Filament use the owning publications; each document can load 
   }
   for (const [app, document, mount] of [
     ["printers", workshop, "/"],
+    ["automations", workshop, "/"],
     ["help", workshop, "/"],
     ["settings", workshop, "/"],
     ["filament", filament, "/filament/"],
@@ -119,11 +129,12 @@ test("Workshop and Filament use the owning publications; each document can load 
 test("standalone Filament shares its inventory entry and omits unrelated apps and publications", async () => {
   const standalone = await readDocument("filament", "/filament/", "standalone.html");
   const bundle = await readDocument("filament", "/filament/");
-  expect(standalone.manifest.apps.map(({ id }) => id)).toEqual(["filament", "help", "settings"]);
+  expect(standalone.manifest.apps.map(({ id }) => id)).toEqual(["filament", "automations", "help", "settings"]);
   expect(standalone.manifest.apps.flatMap(({ sidebar }) => sidebar.map(({ path }) => path))).toEqual([
     "/filament/spools",
     "/filament/catalog",
     "/filament/places",
+    "/automations",
     "/help",
     "/settings",
   ]);
@@ -131,6 +142,7 @@ test("standalone Filament shares its inventory entry and omits unrelated apps an
     "lit",
     "@prism3d/shared/runtime",
     ...readAppBuild("filament").manifest.elements.map(({ module }) => module),
+    "@prism3d/automations/page",
     "@prism3d/help/page",
     "@prism3d/help/panel",
     "@prism3d/settings/page",
@@ -139,6 +151,7 @@ test("standalone Filament shares its inventory entry and omits unrelated apps an
     "/filament/assets/apps/filament/elements/filament-inventory.js",
   );
   expectOwnerAssets(standalone, "filament", "/filament/");
+  expectOwnerAssets(standalone, "automations", "/filament/");
   expectOwnerAssets(standalone, "help", "/filament/");
   expectOwnerAssets(standalone, "settings", "/filament/");
   expect(standalone.entry).toBe(bundle.entry);
@@ -175,6 +188,7 @@ test("only workflow-enabled documents map the Print queue publication", async ()
     "cad",
     "slicer",
     "production",
+    "automations",
     "help",
     "settings",
   ]);
@@ -197,7 +211,13 @@ test("only workflow-enabled documents map the Print queue publication", async ()
 test("the reduced Workshop and its Filament pages list only apps in the deployment", async () => {
   const workshop = await readDocument("workshop", "/", "without-projects.html");
   const filament = await readDocument("filament", "/filament/", "without-projects.html");
-  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual(["printers", "filament", "help", "settings"]);
+  expect(workshop.manifest.apps.map(({ id }) => id)).toEqual([
+    "printers",
+    "filament",
+    "automations",
+    "help",
+    "settings",
+  ]);
   expect(filament.manifest).toEqual(workshop.manifest);
 });
 

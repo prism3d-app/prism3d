@@ -8,6 +8,7 @@ import { FileBrowser, groupSection } from "./browser";
 import type { DetailContext, DetailDialogs } from "./dialogs";
 import { OriginalDigest } from "./digest";
 import { FileMetadata } from "./file-metadata";
+import { FragmentFocus } from "./fragment-focus";
 import { type Fragment, fragmentAvailable, projectFragment } from "./fragments";
 import {
   fileHistory,
@@ -19,12 +20,13 @@ import {
 } from "./history";
 import { formatOf } from "./preview/format";
 import { Snapshots } from "./snapshots";
-import { attachLink, banner, denied, detailId, focusId, readFeedback } from "./ui";
+import { attachLink, banner, denied, detailId, readFeedback } from "./ui";
 import type { DetailVisit } from "./visit";
 
 export class DetailFiles {
   readonly metadata: FileMetadata;
   private readonly digest: OriginalDigest;
+  private readonly focus: FragmentFocus;
   private readonly snapshots: Snapshots;
   private readonly intake: FileActions;
   private readonly browser: FileBrowser;
@@ -32,7 +34,6 @@ export class DetailFiles {
   private readonly unavailable = detailId("missing");
   fragment: Fragment | undefined;
   private followed: Fragment | undefined;
-  private pendingFocus: string | undefined;
   private focusHistory = false;
 
   constructor(
@@ -41,6 +42,7 @@ export class DetailFiles {
     private readonly dialogs: DetailDialogs,
   ) {
     this.metadata = new FileMetadata(host, visit);
+    this.focus = new FragmentFocus(host);
     this.digest = new OriginalDigest(host, () => visit.generation);
     this.snapshots = new Snapshots(host);
     this.intake = new FileActions(host);
@@ -49,15 +51,14 @@ export class DetailFiles {
     });
   }
 
-  reset() {
+  reset(arrived: boolean) {
     this.metadata.reset();
     this.digest.reset();
     this.snapshots.reset();
     this.intake.use(undefined, undefined);
     this.browser.reset();
-    this.fragment = projectFragment(this.host.ownerDocument);
+    this.fragment = this.focus.open(arrived);
     this.followed = undefined;
-    this.pendingFocus = undefined;
     this.focusHistory = false;
   }
 
@@ -72,7 +73,7 @@ export class DetailFiles {
     if (event instanceof HashChangeEvent && next?.anchor === this.fragment?.anchor) return;
     this.fragment = next;
     this.followed = undefined;
-    this.pendingFocus = undefined;
+    this.focus.release();
     if (next?.kind === "snapshot") this.snapshots.revisit();
     this.host.requestUpdate();
   };
@@ -92,7 +93,7 @@ export class DetailFiles {
     const available = fragmentAvailable(fragment, history, project);
     if (fragment.kind === "snapshot" && available) return;
     this.revealHistory(fragment, history);
-    this.pendingFocus = available ? fragment.anchor : this.unavailable;
+    this.focus.pending = available ? fragment.anchor : this.unavailable;
   }
 
   private historyChecked(project: Project) {
@@ -108,8 +109,8 @@ export class DetailFiles {
 
   updated() {
     this.metadata.updated();
-    this.snapshots.updated();
-    if (this.pendingFocus && focusId(this.host, this.pendingFocus)) this.pendingFocus = undefined;
+    this.snapshots.updated(this.focus.first);
+    this.focus.updated();
     if (this.focusHistory) {
       this.host.querySelector<HTMLElement>("[data-detail-history]")?.focus();
       this.focusHistory = false;

@@ -183,4 +183,20 @@ Chosen option: "A public API at `/api/filament/v1`, separate from the app's own 
 
 Append only. Do not edit the sections above. An amendment quotes the sentence it changes, strikes that sentence here, and states the replacement. Leave "None." in place until the first amendment, then strike it.
 
-None.
+~~None.~~
+
+### Independent machine credentials
+
+> Every request is refused while the deployment runs without sign-in.
+>
+> Clients registered before keep their registrations and work again once sign-in is back.
+>
+> The allowlist remains available in open mode.
+
+~~Every request is refused while the deployment runs without sign-in.~~
+
+~~Clients registered before keep their registrations and work again once sign-in is back.~~
+
+~~The allowlist remains available in open mode.~~
+
+[ADR 0004](0004-oidc-sign-in.md#private-from-first-start) removes open mode. Fresh installations have no authorized clients or allowed addresses. Only a verified Admin manages registrations and the separate Spoolman allowlist. Filament authorizes token issuance and scoped calls itself; no human sign-in policy, profile header or cookie substitutes for the client grant. Revocation denies new tokens and ends existing tokens. Never treat an integration credential as a browser session. [ADR 0014](0014-spoolman-compatible-api.md) still governs address-based access.

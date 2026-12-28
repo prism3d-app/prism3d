@@ -44,6 +44,7 @@ test("a session keeps running through every installed section", async ({ page })
     "Discover",
     "Slicer",
     "Help",
+    "Automations",
     "Settings",
   ]);
   same();

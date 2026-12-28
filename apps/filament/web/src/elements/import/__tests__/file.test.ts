@@ -18,10 +18,9 @@ test("the first step cancels to the remembered My spools address", async () => {
   expect(window.location.pathname + window.location.search).toBe("/filament/spools?q=PLA");
 });
 
-test("a direct visit on a phone still opens the wizard with its compact step indicator and sections", async () => {
+test("a direct visit on a phone still opens the wizard with its compact step indicator", async () => {
   await mountImport({}, { narrow: true });
   expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
-  expect(screen.getByRole("navigation", { name: "Filament" }).getAttribute("aria-label")).toBe("Filament");
   expect(next().disabled).toBe(true);
 });
 

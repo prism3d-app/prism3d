@@ -55,6 +55,4 @@ test("receiving one ordered spool into Holding leaves the other on order", async
   await page.goto(orders);
   await expect(list.getByRole("listitem")).toHaveCount(1);
   await expect(list.getByRole("link", { name: "Receive P7Q3K" })).toBeVisible();
-  await page.getByRole("navigation", { name: "Filament" }).getByRole("link", { name: "Catalog" }).click();
-  await expect(page).toHaveURL("/filament/catalog");
 });

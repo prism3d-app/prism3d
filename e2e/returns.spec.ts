@@ -135,7 +135,7 @@ test("a place deleted meanwhile gives way to the start page, and a form is not o
   expect((await page.request.delete(`${places}/${code}`)).status()).toBe(204);
   await (await groupLink(nav, "Filament", "Places")).click();
   await expect(page).toHaveURL("/filament/places");
-  await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Places" })).toBeVisible();
 
   await (await groupLink(nav, "Filament", "Catalog")).click();
   await expect(page).toHaveURL("/filament/catalog");
@@ -214,4 +214,40 @@ test("Library returns to the exact project and scroll position after visiting Di
   await page.goForward();
   await expect(page).toHaveURL("/workspace/library");
   same();
+});
+
+test("a project whose files load after its scroll position is restored stays there", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 430 });
+  await signIn(page);
+  await importClip(page, "late-clip.3mf", "Late files clip");
+  const { project, revision } = await originalLink(page);
+  const files = Promise.withResolvers<void>();
+  await page.route(`**/library/${project}/files`, async (route) => {
+    await files.promise;
+    await route.continue();
+  });
+  const bookmark = `/workspace/library/projects/${project}?from=return#revision-${revision}`;
+  await page.goto(bookmark);
+  const main = page.getByRole("main");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const loading = main.getByText("Loading project files…", { exact: true });
+  await expect(loading).toBeVisible();
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(() => scrollTop(page)).toBe(120);
+
+  await (await groupLink(nav, "Printers", "All printers")).click();
+  await expect(page).toHaveURL("/");
+  await (await workspaceLink(nav, "Library")).click();
+  await expect(loading).toBeVisible();
+  await expect.poll(() => scrollTop(page)).toBe(120);
+
+  files.resolve();
+  const savedRevision = main.getByRole("group", { name: "late-clip.3mf, revision 1", exact: true });
+  await expect(savedRevision).toBeFocused();
+  expect(await scrollTop(page)).toBe(120);
+
+  await page.goto("/workspace/library");
+  await page.goto(bookmark);
+  await expect(savedRevision).toBeFocused();
+  await expect(savedRevision).toBeInViewport();
 });

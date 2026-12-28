@@ -157,3 +157,22 @@ test("tearing down the canvas frees its browser context promptly", () => {
     dispose();
   }
 });
+
+test("line geometry renders unlit in the same scene, and odd point counts are refused", () => {
+  const { canvas, gl, paint, dispose } = display();
+  const view = new Viewport(canvas);
+  try {
+    const line: ViewBody = {
+      id: bodyId("axis"),
+      geometry: { points: new Float32Array([0, 0, 0, 1, 0, 0]), lines: true },
+    };
+    expect(view.setBodies([body, line])).toBe("ready");
+    paint();
+    expect(gl.drawArrays).toHaveBeenLastCalledWith(gl.LINES, 0, 2);
+    expect(gl.uniform1i.mock.calls.map(([, unlit]) => unlit)).toEqual([0, 1]);
+    expect(view.setBodies([{ ...line, geometry: { ...line.geometry, points: body.geometry.points } }])).toBe("invalid");
+  } finally {
+    view.dispose();
+    dispose();
+  }
+});

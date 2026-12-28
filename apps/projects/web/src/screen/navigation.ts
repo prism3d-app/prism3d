@@ -64,7 +64,7 @@ export type ListingResult = Bookmark & {
   images?: string[];
 };
 export type ImportContext = { results?: ListingResult[]; bookmark?: Bookmark };
-export type ReturnPoint = { trigger: string; top: number; filter: string };
+export type ReturnPoint = { trigger: string; top: number };
 export type ProjectNavigation = { trigger: string; importContext: ImportContext | undefined };
 
 export function navigateProjects(

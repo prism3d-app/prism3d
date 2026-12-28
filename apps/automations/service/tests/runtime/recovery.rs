@@ -3,6 +3,9 @@ use automations_service::{ReceiptPage, ports::Receipts};
 use prism3d_contracts::automations_v1::{Delivery, Revision, Run};
 use sqlx::ConnectOptions;
 
+#[path = "upgrade.rs"]
+mod upgrade;
+
 #[derive(Default)]
 pub(super) struct PendingReply {
     started: Notify,
@@ -130,6 +133,7 @@ async fn schema_one_pins_only_unresolved_attempts_to_their_original_revision() {
         rule: rule(JOB),
         evaluated_at: at(2),
         evaluation: Evaluation {
+            condition: None,
             fact: event(12, Evidence::Job(Outcome::Finished)),
             decision: Decision::Notify,
             since: None,
@@ -417,14 +421,32 @@ async fn timeout_or_a_mismatched_journal_cannot_settle_a_run() {
     assert_eq!(site.db.counts().await, (1, 1, 1, 1));
 }
 
+async fn expect_unsettled(reader: &mut Automations, action: ActionId, replacement: Destination) {
+    assert_eq!(
+        reader.reconcile_receipts(&Offline, None).await,
+        Ok(ReceiptPage {
+            lookup_errors: vec![(action, Problem::Unavailable.into())],
+            ..end(0, 1)
+        })
+    );
+    let wrong = Ledger(vec![(action, replacement, OutcomeOfDelivery::Delivered)]);
+    assert_eq!(reader.reconcile_receipts(&wrong, None).await, Ok(end(0, 1)));
+    let pending = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Uncertain)]);
+    assert_eq!(
+        reader.reconcile_receipts(&pending, None).await,
+        Ok(end(0, 1))
+    );
+}
+
 #[tokio::test]
 async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revocation() {
     for site in Workshop::both().await {
         let owner = site.open().await;
         let saved = owner
-            .save(&site.admin, FIRST, None, rule(JOB))
+            .save(&site.admin, FIRST, None, gated(JOB))
             .await
             .unwrap();
+        site.sample(1, Some(99.)).await;
         site.data().policy.write().await.outcome = Reply::Lost;
         let job = event(100, Evidence::Job(Outcome::Finished));
         site.job(job);
@@ -448,25 +470,20 @@ async fn restored_attempt_needs_its_original_receipt_even_after_an_edit_and_revo
             .unwrap();
         let captured = images::image(&site, &owner, 81).await;
         drop(owner);
+        site.sample(1, Some(2.)).await;
         *site.data().version.write().await = GrantRevision(id(82));
         let restored = images::copy(&site, captured).await;
         *site.data().deployment.write().await = (recovered(), Admission::Recovery);
         let mut reader = restored.open(&site.host, recovered()).await.unwrap();
-        assert_eq!(
-            reader.reconcile_receipts(&Offline, None).await,
-            Ok(ReceiptPage {
-                lookup_errors: vec![(action, Problem::Unavailable.into())],
-                ..end(0, 1)
-            })
-        );
-        let wrong = Ledger(vec![(action, new, OutcomeOfDelivery::Delivered)]);
-        assert_eq!(reader.reconcile_receipts(&wrong, None).await, Ok(end(0, 1)));
-        let pending = Ledger(vec![(action, DESTINATION, OutcomeOfDelivery::Uncertain)]);
-        assert_eq!(
-            reader.reconcile_receipts(&pending, None).await,
-            Ok(end(0, 1))
-        );
+        expect_unsettled(&mut reader, action, new).await;
         let runs = reader.history(&site.admin, FIRST).await.unwrap();
+        assert_eq!(runs[0].rule, gated(JOB));
+        assert_eq!(
+            runs[0].evaluation.condition,
+            Some(prism3d_contracts::automations_v1::ConditionResult::Passed(
+                event(1, Evidence::Measured(99.))
+            ))
+        );
         assert_eq!(
             runs[0].delivery.unwrap().outcome,
             OutcomeOfDelivery::Uncertain
@@ -588,6 +605,7 @@ async fn settle_last_page(site: &Workshop, owner: &mut Automations) {
 
 async fn inspect_blocked_job(site: &Workshop, owner: &Automations, n: u128) {
     let expected = Evaluation {
+        condition: None,
         fact: event(n, Evidence::Job(Outcome::Finished)),
         since: None,
         decision: Decision::Notify,

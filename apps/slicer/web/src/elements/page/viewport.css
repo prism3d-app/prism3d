@@ -1,0 +1,123 @@
+slicer-page .slicer-page-editor {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  min-height: 0;
+}
+
+slicer-page .slicer-page-tools {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-8);
+  padding: var(--space-8) var(--space-16);
+  background: var(--surface);
+  border-block-end: 1px solid var(--line);
+}
+
+slicer-page .slicer-page-workspace {
+  --panel-width: 14rem;
+  --left-panel: 0rem;
+  --right-panel: 0rem;
+  position: relative;
+  display: grid;
+  isolation: isolate;
+  grid-template-columns: var(--left-panel) minmax(0, 1fr) var(--right-panel);
+  grid-template-rows: minmax(0, 1fr);
+  gap: var(--space-12);
+  min-height: 0;
+  padding: var(--space-12);
+  background: var(--scrim);
+  font: var(--type-body);
+}
+
+slicer-page .slicer-page-workspace[data-plates] {
+  --left-panel: var(--panel-width);
+}
+
+slicer-page .slicer-page-workspace[data-settings] {
+  --right-panel: var(--panel-width);
+}
+
+@media (width <= 1024px) {
+  slicer-page .slicer-page-workspace {
+    --panel-width: 13.25rem;
+  }
+}
+
+slicer-page .slicer-page-panel,
+slicer-page .slicer-page-settings,
+slicer-page .slicer-page-notices {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+  overflow: auto;
+  min-height: 0;
+  min-width: 0;
+  grid-row: 1;
+}
+
+slicer-page .slicer-page-panel,
+slicer-page .slicer-page-settings {
+  padding: var(--space-12);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  transition: opacity 120ms ease;
+}
+
+slicer-page .slicer-page-panel {
+  grid-column: 1;
+}
+
+slicer-page .slicer-page-settings {
+  grid-column: 3;
+}
+
+slicer-page[data-moving] .slicer-page-fades {
+  opacity: 0.1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  slicer-page .slicer-page-panel,
+  slicer-page .slicer-page-settings {
+    transition: none;
+  }
+}
+
+slicer-page .slicer-page-notices {
+  grid-column: 2;
+  align-self: start;
+  justify-self: center;
+  width: 100%;
+  max-width: 34rem;
+  max-height: 50%;
+  margin-block-start: var(--space-48);
+}
+
+slicer-page .slicer-page-setting-list {
+  display: grid;
+  gap: var(--space-8);
+  margin-block: var(--space-8);
+}
+
+slicer-page .slicer-page-setting {
+  padding: var(--space-8);
+  border-radius: var(--radius-md);
+  background: var(--sunken);
+}
+
+slicer-page .slicer-page-setting-value {
+  margin: 0;
+}
+
+slicer-page .slicer-page-preview-note {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
+  justify-self: center;
+  position: relative;
+  margin: 0;
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}

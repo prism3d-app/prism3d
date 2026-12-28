@@ -1,6 +1,7 @@
 import { html, nothing } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import type { Project } from "../../screen/library";
+import type { LibraryLayout } from "../../screen/library-view";
 import { projectAddress, projectLink } from "../../screen/navigation";
 import { priorities, stages, statuses } from "../../screen/project-organization";
 import {
@@ -10,14 +11,19 @@ import {
   projectPlates,
   projectSource,
 } from "../../screen/project-presentation";
-import type { LibraryLayout } from "../../screen/route-memory";
 import { type Cover, projectCover } from "./cover";
 
 const layouts = { gallery: "Gallery", list: "List" } as const;
 
-export function libraryToolbar(layout: LibraryLayout, select: (layout: LibraryLayout) => void, search: unknown) {
+export function libraryToolbar(
+  layout: LibraryLayout,
+  select: (layout: LibraryLayout) => void,
+  search: unknown,
+  filters: unknown,
+) {
   return html`<div class="projects-library-toolbar">
     ${search}
+    ${filters}
     <fieldset class="projects-library-views" aria-label="Library view">
       ${(["gallery", "list"] as const).map(
         (choice) => html`<button type="button" class="projects-library-view" aria-pressed=${choice === layout}
@@ -27,24 +33,24 @@ export function libraryToolbar(layout: LibraryLayout, select: (layout: LibraryLa
   </div>`;
 }
 
-export function savedProjects(matches: Project[], layout: LibraryLayout, clear: () => void, cover: Cover) {
-  const count = matches.length;
-  return html`<p class="projects-library-count" role="status">${count} ${count === 1 ? "project" : "projects"}</p>
-    ${
-      count
-        ? html`<ul class="projects-library-items" role="list" data-layout=${layout}>
-            ${repeat(
-              matches,
-              ({ id }) => id,
-              (project) => savedProject(project, cover),
-            )}
-          </ul>`
-        : html`<div class="card projects-library-panel">
-            <h3 class="projects-library-subtitle">No matching projects</h3>
-            <p class="projects-library-description">Try a different search or clear the filter to see all saved projects.</p>
-            <button type="button" class="secondary projects-library-button" @click=${clear}>Clear search</button>
-          </div>`
-    }`;
+export function savedProjects(matches: Project[], layout: LibraryLayout, cover: Cover) {
+  return html`<ul class="projects-library-items" role="list" data-layout=${layout}>
+    ${repeat(
+      matches,
+      ({ id }) => id,
+      (project) => savedProject(project, cover),
+    )}
+  </ul>`;
+}
+
+export function noLibraryMatches(query: string, total: number, showAll: () => void) {
+  const heading = query.trim() ? `No matches for “${query.trim()}”` : "No matching projects";
+  return html`<div class="card projects-library-panel">
+    <h3 class="projects-library-subtitle">${heading}</h3>
+    <p class="projects-library-description">Try a different search or change the filters.</p>
+    <button type="button" class="projects-library-filter-button projects-library-filter-primary" @click=${showAll}>
+      Show all ${total} ${total === 1 ? "project" : "projects"}</button>
+  </div>`;
 }
 
 function savedProject(project: Project, cover: Cover) {

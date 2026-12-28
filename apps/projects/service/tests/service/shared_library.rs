@@ -102,7 +102,14 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
     let applied: Vec<_> = applied.iter().map(|row| (row.0, row.1)).collect();
     assert_eq!(
         applied,
-        [(4, true), (5, true), (6, true), (7, true), (8, true)]
+        [
+            (4, true),
+            (5, true),
+            (6, true),
+            (7, true),
+            (8, true),
+            (9, true)
+        ]
     );
     assert!(!table_exists(&db.pool, "project_members").await);
 }
@@ -164,7 +171,7 @@ async fn snapshot_export_describes_the_cutover_schema_without_project_members() 
     };
     let grant = owner.grant(key, OwnerAction::Capture);
     let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(8));
+    assert_eq!(captured.image.image.schema_version, SchemaVersion(9));
 }
 
 #[tokio::test]
@@ -207,7 +214,7 @@ async fn the_starter_upgrade_preserves_a_project_its_receipt_and_its_file_lock()
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(6, true), (7, true), (8, true)]
+        [(6, true), (7, true), (8, true), (9, true)]
     );
     let rows: Vec<(Uuid, Uuid, Uuid, Uuid, bool)> = owner_sql!(
         &db.pool,
@@ -266,12 +273,13 @@ async fn upgrading_a_shared_library_adds_organization_without_rewriting_prior_mi
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(8, true)]
+        [(8, true), (9, true)]
     );
-    let row: (Uuid, String, Option<String>, String, String) = owner_sql!(
+    let row: (Uuid, String, Option<String>, String, String, bool) = owner_sql!(
         &db.pool,
         sqlx::query_as(
-            "select library.id, library.title, p.stage, p.priority, p.status
+            "select library.id, library.title, p.stage, p.priority, p.status,
+                    p.organization_updated_at is null
              from project_library library join projects p on p.id = library.id",
         ),
         fetch_one
@@ -284,7 +292,8 @@ async fn upgrading_a_shared_library_adds_organization_without_rewriting_prior_mi
             "Bracket".into(),
             None,
             "normal".into(),
-            "active".into()
+            "active".into(),
+            true
         )
     );
     let binding: (Option<Uuid>, Option<Uuid>) = owner_sql!(

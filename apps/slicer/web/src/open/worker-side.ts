@@ -1,9 +1,11 @@
 import type { Project } from "../import/plates";
+import { type PlatePreview, previewPlate, type SourceSettings, sourceSettings } from "./preview";
 import { type Model, type Refused, readModel } from "./read-model";
 
 export type ToWorker =
   | { readonly type: "open"; readonly name: string; readonly file: Blob; readonly kernelBase?: string }
   | { readonly type: "items"; readonly id: number; readonly plate: number; readonly offset: number }
+  | { readonly type: "preview"; readonly id: number; readonly plate: number }
   | { readonly type: "warnings"; readonly id: number; readonly offset: number };
 
 interface Plate {
@@ -34,6 +36,7 @@ export type Opened =
 export type FromWorker =
   | { readonly type: "opened"; readonly result: Opened }
   | { readonly type: "items"; readonly id: number; readonly rows: readonly Item[] }
+  | { readonly type: "preview"; readonly id: number; readonly result: PlatePreview; readonly settings: SourceSettings }
   | { readonly type: "warnings"; readonly id: number; readonly rows: readonly Notice[] };
 
 // One screenful plus room to scroll. Never clone thousands of names just to show a count.
@@ -125,6 +128,7 @@ export class WorkerSide {
     }
     if (!this.#opened) throw new Error("No model is open");
     const { name, model, marked } = this.#opened;
+    if (message.type === "preview") return this.#preview(model, message);
     const { type, id, offset } = message;
     if (type === "items") {
       const rows = items(model, name, message.plate, offset).map(
@@ -133,5 +137,20 @@ export class WorkerSide {
       return this.send({ type, id, rows });
     }
     this.send({ type, id, rows: model.warnings.slice(offset, offset + PAGE).map(notice) });
+  }
+
+  #preview(model: Model, { id, plate }: Extract<ToWorker, { type: "preview" }>) {
+    const settings = sourceSettings(model);
+    try {
+      this.send({ type: "preview", id, result: previewPlate(model, plate), settings });
+    } catch (error) {
+      // The model still opens if a separate copy of its draw buffers cannot be made.
+      this.send({
+        type: "preview",
+        id,
+        result: { status: error instanceof RangeError ? "too-large" : "unavailable" },
+        settings,
+      });
+    }
   }
 }

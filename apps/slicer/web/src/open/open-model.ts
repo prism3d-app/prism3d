@@ -1,4 +1,5 @@
 import type { OpenSession, OpenWork } from "@prism3d/shared/runtime";
+import { usablePreview } from "./preview";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
 
 type ModelWorker = Pick<Worker, "postMessage" | "addEventListener" | "terminate">;
@@ -93,6 +94,11 @@ export class OpenModel implements OpenSession {
   async warnings(offset: number): Promise<readonly Notice[] | undefined> {
     const answer = await this.#request({ type: "warnings", id: ++this.#next, offset });
     return answer?.type === "warnings" ? answer.rows : undefined;
+  }
+
+  async preview(plate: number) {
+    const answer = await this.#request({ type: "preview", id: ++this.#next, plate });
+    return answer?.type === "preview" ? { ...answer, result: usablePreview(answer.result) } : undefined;
   }
 
   #request(message: Exclude<ToWorker, { type: "open" }>) {

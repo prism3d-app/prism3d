@@ -11,6 +11,12 @@ Library opens in **Gallery**. Choose **List** for compact rows of the same proje
 2. Open the project from its card or row. When you go back to Library, focus returns to the item you opened. To search by filename instead, use **Find files** inside the project.
 3. Under **Files**, select a file to [open a preview or download an earlier revision](help:projects.revisions).
 
+## Sort and filter saved projects
+
+Open **Sort & filter** to switch between **Recently updated** and **Title A–Z** or narrow the results by Stage, Priority, and Status. **Recently updated** puts the latest file saves and organization changes first. All selected filters and the search text must match the same project. Select **Not set** under Stage to find projects without a stage.
+
+**Show projects** applies your choices. The button previews the match count before you apply them. **Cancel** keeps the current results; **Clear filters** resets the panel's Stage, Priority, and Status without changing the sort or search. Both Gallery and List use the same choices, and they stay in place when you open a project and come back.
+
 ## Organize a project
 
 On a saved project, **Project details** lets you choose a **Stage** and **Priority**. These settings are optional: a new project is **Active** with **Normal** priority and no stage, even if you import a file. Gallery and List show the same settings to everyone signed into the workspace.
@@ -31,7 +37,7 @@ A different nozzle size doesn't prevent slicing. Check the nozzle before printin
 
 ## If a project is missing
 
-If there are no matches, choose **Clear search**. If the list failed to load or refresh, choose **Try again** before importing a second copy.
+**Clear search** removes just the search text. If there are no matches, **Show all projects** clears both the search and the applied filters. If the Library failed to load or refresh, choose **Try again** before importing a second copy.
 
 Library and Workspace need a signed-in profile even when the workshop allows guests. Anyone signed into this installation can open and edit a Library project, including its files, earlier saves and snapshots. Bookmark an open project to return to it after signing in. Use the address under `/workspace/library/projects/`; old Library addresses no longer open the project. A bookmark does not share a project outside the workshop.
 

@@ -16,6 +16,8 @@ use prism3d_contracts::{
 use std::{future::pending, num::NonZeroU64};
 use tokio::sync::OwnedRwLockReadGuard;
 
+#[path = "conditions.rs"]
+mod conditions;
 #[path = "outages.rs"]
 mod outages;
 #[path = "../automation_jobs/records.rs"]
@@ -58,6 +60,7 @@ impl Deployment for Clock {
 struct Target {
     current: Destination,
     hide_jobs: bool,
+    hidden: Option<Binding>,
 }
 
 struct DestinationHold(OwnedRwLockReadGuard<Target>);
@@ -76,6 +79,9 @@ impl References for DestinationHold {
         Box::pin(async move {
             if rule.notify.id != self.0.current.id
                 || (self.0.hide_jobs && matches!(rule.trigger, Trigger::Job { .. }))
+                || rule
+                    .condition
+                    .is_some_and(|test| Some(test.binding) == self.0.hidden)
             {
                 return Err(Error::Forbidden);
             }
@@ -157,6 +163,7 @@ impl Site {
             target: Arc::new(RwLock::new(Target {
                 current: DESTINATION,
                 hide_jobs: false,
+                hidden: None,
             })),
             mail: workshop.mail.clone(),
             binding: Notify::new(),
@@ -236,6 +243,10 @@ impl Site {
     }
 
     async fn finish_drying(&self) {
+        self.complete(52, 1).await;
+    }
+
+    async fn complete(&self, session: u128, second: i64) {
         let rows = seed!(
             &self.workshop.inventory,
             sqlx::query(
@@ -243,10 +254,10 @@ impl Site {
              (id,place_id,started_at,ended_at,active,target_temperature_celsius,target_seconds)
              values ($1,$2,$3,$4,false,55,60)"
             )
-            .bind(id(52))
+            .bind(id(session))
             .bind(id(4))
-            .bind(at(0))
-            .bind(at(1))
+            .bind(at(second - 1))
+            .bind(at(second))
         );
         assert_eq!(rows, 1);
     }

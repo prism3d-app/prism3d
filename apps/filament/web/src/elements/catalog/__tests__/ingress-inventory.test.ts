@@ -22,7 +22,6 @@ test("deep links, catalog filters and browser history stay under ingress; source
   );
   const item = await screen.findByRole("link", { name: "PolyTerra PLA" });
   expect(item.getAttribute("href")).toBe(`${path}/${id}`);
-  expect(screen.getByRole("link", { name: "Catalog" }).getAttribute("href")).toBe(`${path}?material=PLA`);
   await user.click(item);
   await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" });
   expect(window.location.pathname).toBe(`${path}/${id}`);

@@ -145,10 +145,22 @@ fn a_preset_is_not_overridden_by_protocol_fields() {
         read(&overridden).unwrap_err(),
         "provider github: the github preset sets user_url; leave it out"
     );
-    let unknown = GITHUB.replace("\"github\"", "\"gitlab\"");
+}
+
+#[test]
+fn google_uses_oidc_with_the_profile_scope() {
+    let google = read(&GITHUB.replace("\"github\"", "\"google\"")).unwrap();
+    assert_eq!(google[0].name, "Google");
+    assert_eq!(google[0].issuer(), "https://accounts.google.com");
+    assert_eq!(google[0].scope.as_deref(), Some("openid profile"));
+}
+
+#[test]
+fn unsupported_presets_report_the_available_choices() {
+    let unknown = GITHUB.replace("providers.github", "providers.login");
     assert_eq!(
-        read(&unknown).unwrap_err(),
-        "provider github: preset gitlab is not google, apple or github"
+        read(&unknown.replace("\"github\"", "\"apple\"")).unwrap_err(),
+        "provider login: preset apple is not google or github"
     );
 }
 
