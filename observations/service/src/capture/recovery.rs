@@ -37,6 +37,7 @@ struct Registered {
 
 struct Held {
     scope: BindingScope,
+    registered_at: DateTime<Utc>,
     _window: Arc<Window>,
     store: Store,
     access: Arc<HistoryAccess>,
@@ -56,13 +57,13 @@ impl Recovery for Registered {
                 .map_err(ReplayError::from)?;
             // Neither caller queues under Host and binding fences behind
             // a producer or a Settings recheck. Pin just this registration.
-            let (policy, window, store) = {
+            let (policy, window, registered_at, store) = {
                 let recorder = self
                     .recorder
                     .try_lock()
                     .map_err(|_busy| ReplayError::Read(ReadError::Unavailable))?;
-                let (policy, window) = recorder.detector(scope, requirement).await?;
-                (policy, window, recorder.store.clone())
+                let (policy, window, start) = recorder.detector(scope, requirement).await?;
+                (policy, window, start, recorder.store.clone())
             };
             let tail = store.detector_tail(scope).await?;
             Ok(Detector {
@@ -71,6 +72,7 @@ impl Recovery for Registered {
                 tail,
                 reader: Arc::new(Held {
                     scope,
+                    registered_at,
                     _window: window,
                     store,
                     access: self.access.clone(),
@@ -85,7 +87,7 @@ impl Recorder {
         &self,
         scope: BindingScope,
         requirement: Requirement,
-    ) -> Result<(RuleInput, Arc<Window>), Error> {
+    ) -> Result<(RuleInput, Arc<Window>, DateTime<Utc>), Error> {
         if self.pending.is_some() {
             return Err(ReplayError::Read(ReadError::Unavailable).into());
         }
@@ -113,7 +115,7 @@ impl Recorder {
             return Err(ReplayError::Read(ReadError::Absent).into());
         }
         policy.every_reading(scope, requirement)?;
-        Ok((*policy, stream.window.clone()))
+        Ok((*policy, stream.window.clone(), stream.registered_at))
     }
 }
 
@@ -136,7 +138,16 @@ impl ReplayReader for Held {
     ) -> Reply<'a, AsOf, ReplayError> {
         Box::pin(async move {
             let scope = self.authorize(grant)?;
-            self.store.as_of(scope, checkpoint, at).await
+            let point = self.store.as_of(scope, checkpoint, at).await?;
+            // A previous registration may have sampled more coarsely. Its
+            // last retained value cannot prove no later input was skipped.
+            if point
+                .latest
+                .is_some_and(|sample| sample.observed_at < self.registered_at)
+            {
+                return Err(ReplayError::Gap);
+            }
+            Ok(point)
         })
     }
 

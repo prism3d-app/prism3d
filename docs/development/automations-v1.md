@@ -228,7 +228,9 @@ The latest input at or before T must be measured, at most 60 seconds old
 at T (inclusive) and strictly above the threshold. An estimate, outage,
 missing or stale value cannot pass. Do not search backwards for a better
 value. A verified sample from before enablement can still answer a **new**
-trigger; retained triggers do not run on enablement.
+trigger if the same full-detail registration covers it. A sample from a
+previous registration cannot prove continuity. Retained triggers do not run
+on enablement.
 
 `Evaluation::condition` records the result and normalized sample identity,
 time and measured value when available. `Missing` means no candidate;

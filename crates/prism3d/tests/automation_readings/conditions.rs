@@ -487,6 +487,40 @@ async fn a_new_capture_window_cannot_supply_an_old_pending_session() {
 }
 
 #[tokio::test]
+async fn enabling_after_a_coarse_window_cannot_inherit_its_favorable_reading() {
+    let site = Site::new().await;
+    let producer = site.shelf().await;
+    let w = &site.workshop;
+    w.policy(Sampling::OnChange, at(1)).await;
+    site.publish(&producer, sample(2, Some(91.))).await;
+    w.policy(Sampling::Full, at(3)).await;
+    w.recorder
+        .lock()
+        .await
+        .register(
+            humidity().scope.series,
+            vec![humidity()],
+            Phase::Idle,
+            at(4),
+        )
+        .await
+        .unwrap();
+    let runtime = site
+        .open(&Installation::new(ReleaseProduct::Filament))
+        .await;
+    let api = runtime.rules();
+    api.save(&w.admin, RULE, None, gated()).await.unwrap();
+    site.complete(52, 5).await;
+    assert_eq!(api.preview(&w.other, RULE).await, Err(Problem::Gap.into()));
+    runtime.reconcile().await.unwrap();
+    assert_eq!(
+        api.list(&w.admin).await.unwrap()[0].problem,
+        Some(Problem::Gap)
+    );
+    assert_eq!(w.sent(), []);
+}
+
+#[tokio::test]
 async fn a_destination_change_between_preview_and_execution_cannot_inherit_a_pass() {
     let site = Site::new().await;
     let producer = site.shelf().await;
