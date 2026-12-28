@@ -56,7 +56,8 @@ services:
       PROJECT_SEARXNG_ENABLED: "true"
       PROJECT_SERPER_ENABLED: ${PROJECT_SERPER_ENABLED:-false}
       PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage
-      PRISM3D_SLICER: ${PRISM3D_SLICER:-enabled}
+      PRISM3D_SLICER: &slicer ${PRISM3D_SLICER:-enabled}
+      PRISM3D_SLICE_TARGET_DIR: &targets /run/slice-targets
       SLICER_SCRATCH_MIB: ${SLICER_SCRATCH_MIB:-1024}
       PROJECT_STAGING_DIR: /run/project-staging
       PROJECT_STORAGE_ROOTS: ${PROJECT_STORAGE_ROOTS:-}
@@ -72,6 +73,7 @@ services:
     volumes:
       - projects_storage:/var/lib/project-storage
       - project_search_socket:/run/project-search:ro
+      - slice_targets:/run/slice-targets:ro
       - project_staging:/run/project-staging
     healthcheck:
       test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
@@ -142,6 +144,8 @@ services:
     environment:
       <<: *workshop_database
       PRISM3D_FILAMENT_PROXY_SOCKET: /run/prism3d/ingress/workshop.sock
+      PRISM3D_SLICER: *slicer
+      PRISM3D_SLICE_TARGET_DIR: *targets
       # Browsers offer passkeys at localhost, never at a bare IP address (ADR 0004).
       PRISM3D_PUBLIC_URL: *origin
       # The entrypoint generates an ephemeral session key for a disposable sandbox.
@@ -159,6 +163,7 @@ services:
       - *workshop_database_mount
       - prism3d_settings:/var/lib/prism3d/settings
       - project_staging:/run/project-staging:ro
+      - slice_targets:/run/slice-targets
       - workshop_ingress:/run/prism3d/ingress
     depends_on:
       workshop-schema:
@@ -188,6 +193,13 @@ volumes:
       o: uid=10001,gid=10001,mode=0700,size=1m
   prism3d_settings:
   projects_storage:
+  # Machines alone can replace the listener. No proxy or tool access.
+  slice_targets:
+    driver: local
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: uid=10001,gid=10001,mode=0700,size=1m
   # Only the two service UIDs (10001) can reach this socket. No proxy mount.
   project_staging:
     driver: local

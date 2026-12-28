@@ -2,6 +2,8 @@
 
 use crate::{Microns, Point, SolidLayer};
 
+pub(crate) const FULL_FLOW: u16 = 10_000;
+
 /// Why a line is extruded, independently of its print speed or material.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Role {
@@ -15,6 +17,10 @@ pub enum Role {
     Bottom,
     /// Solid backing behind an exposed face.
     InternalSolid,
+    /// Partial-density structure inside the solid shells.
+    SparseInfill,
+    /// A reduced-flow finishing pass over an exposed upper face.
+    Ironing,
 }
 
 /// Ordered extrusion centres. Closed loops do not repeat their first point.
@@ -69,19 +75,40 @@ impl SolidLayer {
     /// Resolve per-move flow from actual layer height and local bead width.
     pub fn moves(&self) -> impl Iterator<Item = ExtrusionMove> + '_ {
         let height = i64::from(self.top.0) - i64::from(self.bottom.0);
-        self.lines.iter().flat_map(move |line| {
-            line.segments().map(move |(from, to, width)| ExtrusionMove {
-                role: line.role,
-                from,
-                to,
-                width,
-                flow: Flow(height * i64::from(width.0)),
-            })
-        })
+        self.lines
+            .iter()
+            .flat_map(move |line| line.moves(height, FULL_FLOW))
     }
 }
 
 impl Extrusion {
+    pub(crate) fn moves(
+        &self,
+        height: i64,
+        flow_basis_points: u16,
+    ) -> impl Iterator<Item = ExtrusionMove> + '_ {
+        self.segments().map(move |(from, to, width)| {
+            let nominal = height * i64::from(width.0);
+            let flow = if flow_basis_points == FULL_FLOW {
+                nominal
+            } else {
+                let full = i128::from(FULL_FLOW);
+                let scaled =
+                    (i128::from(nominal) * i128::from(flow_basis_points) + full / 2) / full;
+                i64::try_from(scaled)
+                    .expect("flow multiplier at most one")
+                    .max(1)
+            };
+            ExtrusionMove {
+                role: self.role,
+                from,
+                to,
+                width,
+                flow: Flow(flow),
+            }
+        })
+    }
+
     pub(crate) fn uniform(role: Role, path: Path, width: Microns) -> Self {
         let count = path.points().len() - usize::from(matches!(path, Path::Open(_)));
         Self {

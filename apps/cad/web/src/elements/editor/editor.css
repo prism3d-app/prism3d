@@ -77,107 +77,6 @@ cad-editor .cad-editor-view {
   background: var(--scrim);
 }
 
-cad-editor .cad-editor-panel {
-  position: absolute;
-  inset-block: var(--space-12);
-  inset-inline-start: var(--space-12);
-  width: 14rem;
-  padding: var(--space-12);
-  overflow-y: auto;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-}
-
-cad-editor .cad-editor-section {
-  padding-block-end: var(--space-8);
-}
-
-cad-editor .cad-editor-section:not(:first-child) {
-  padding-block-start: var(--space-8);
-  border-block-start: 1px solid var(--line);
-}
-
-cad-editor .cad-editor-summary {
-  display: flex;
-  align-items: center;
-  gap: var(--space-6);
-  min-height: 2.25rem;
-  padding-inline: var(--space-4);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  list-style: none;
-}
-
-cad-editor .cad-editor-summary::-webkit-details-marker {
-  display: none;
-}
-
-cad-editor .cad-editor-summary:focus-visible {
-  outline: 2px solid var(--accent);
-}
-
-cad-editor .cad-editor-fold {
-  width: 1.125rem;
-  height: 1.125rem;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  transform: rotate(var(--fold, 0deg));
-}
-
-cad-editor .cad-editor-section[open] {
-  --fold: 90deg;
-}
-
-cad-editor .cad-editor-section-title {
-  font: var(--type-reading-small);
-}
-
-cad-editor .cad-editor-count {
-  margin-inline-start: auto;
-  color: var(--muted);
-  font: var(--type-body);
-}
-
-cad-editor .cad-editor-empty {
-  padding-block: var(--space-4);
-  color: var(--muted);
-  font: var(--type-body);
-}
-
-cad-editor .cad-editor-rows {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-cad-editor .cad-editor-row {
-  display: flex;
-  align-items: center;
-  gap: var(--space-8);
-  min-height: 2.375rem;
-  font: var(--type-body);
-}
-
-cad-editor .cad-editor-row-name {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-cad-editor .cad-editor-detail {
-  max-width: 50%;
-  margin-inline-start: auto;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-
-cad-editor .cad-editor-number {
-  flex: none;
-  color: var(--muted);
-  font: var(--type-secondary);
-}
-
 cad-editor .cad-editor-messages {
   position: absolute;
   inset-block-start: var(--space-12);
@@ -252,10 +151,6 @@ cad-editor .cad-editor-reason {
 
   cad-editor .cad-editor-tools {
     padding-inline: var(--space-12);
-  }
-
-  cad-editor .cad-editor-panel {
-    width: 13.25rem;
   }
 }
 

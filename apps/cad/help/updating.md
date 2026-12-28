@@ -1,6 +1,6 @@
 ---
 id: cad.updating
-title: Wait for, undo or stop a CAD update
+title: Update a CAD design and fix a failed step
 ---
 
 After each change CAD rebuilds the design in your browser, starting with the step that changed. Most changes show at once. When a rebuild takes longer than a second, CAD shows which step it's at. The last built model stays in view, and you can keep working.
@@ -15,6 +15,18 @@ After each change CAD rebuilds the design in your browser, starting with the ste
 After **Stop**, CAD shows **Out of date**. You can make more changes and save, and CAD doesn't rebuild anything. Choose **Update** when you want to see the result. Undoing back to the design in view also removes the message.
 
 CAD finishes the calculation it's on before it handles your next change or **Undo**. With a very detailed part, that can take a moment.
+
+## If a step fails
+
+A change can make a later step impossible. CAD then shows which step failed and why, and marks it **Failed** in the list. The last good model stays in view. When several steps fail, start with the one in the message. The others may only need that one.
+
+| CAD says | What happened |
+| --- | --- |
+| **is gone** | An earlier change removed the face, edge, body or step that this one needs |
+| **can’t tell which** | An earlier change split it, and CAD doesn't guess which piece you meant |
+| **can’t be made with these sizes** | The sizes don't fit together, such as a rounding that is larger than the part |
+
+Choose **Undo** to take back the change. A design with a failed step can still be saved.
 
 ## If CAD runs out of memory
 

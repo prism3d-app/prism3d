@@ -17,6 +17,7 @@ const clamp: Project = {
   location_name: "Workshop Library",
   location_revision: "one",
   can_move: true,
+  organization: { stage: null, priority: "normal", status: "active" },
 };
 
 async function serve(page: Page) {

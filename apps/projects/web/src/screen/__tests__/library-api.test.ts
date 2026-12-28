@@ -27,13 +27,15 @@ const project = {
   creator: null,
   license: null,
   can_move: true,
-};
+  organization: { stage: null, priority: "normal", status: "active" },
+} satisfies Project;
 
 test("only a whole Project response can replace a detail; download addresses preserve ids", () => {
   expect(decodeProject(project)).toEqual({ ...project, discovery: null });
   expect(decodeProject(null)).toBeUndefined();
   expect(decodeProject({ id: project.id, title: project.title })).toBeUndefined();
   expect(decodeProject({ ...project, creator: false })).toBeUndefined();
+  expect(decodeProject({ ...project, organization: { ...project.organization, status: "printing" } })).toBeUndefined();
   expect(decodeProject({ ...project, kind: "source", details: { has_cover: true } })).toEqual({
     ...project,
     kind: "source",

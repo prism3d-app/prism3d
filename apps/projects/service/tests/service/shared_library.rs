@@ -100,7 +100,10 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
     let (legacy, applied) = after.split_at(before.len());
     assert_eq!(legacy, before);
     let applied: Vec<_> = applied.iter().map(|row| (row.0, row.1)).collect();
-    assert_eq!(applied, [(4, true), (5, true), (6, true), (7, true)]);
+    assert_eq!(
+        applied,
+        [(4, true), (5, true), (6, true), (7, true), (8, true)]
+    );
     assert!(!table_exists(&db.pool, "project_members").await);
 }
 
@@ -161,7 +164,7 @@ async fn snapshot_export_describes_the_cutover_schema_without_project_members() 
     };
     let grant = owner.grant(key, OwnerAction::Capture);
     let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(7));
+    assert_eq!(captured.image.image.schema_version, SchemaVersion(8));
 }
 
 #[tokio::test]
@@ -204,7 +207,7 @@ async fn the_starter_upgrade_preserves_a_project_its_receipt_and_its_file_lock()
     assert_eq!(prior, before);
     assert_eq!(
         added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
-        [(6, true), (7, true)]
+        [(6, true), (7, true), (8, true)]
     );
     let rows: Vec<(Uuid, Uuid, Uuid, Uuid, bool)> = owner_sql!(
         &db.pool,
@@ -222,6 +225,78 @@ async fn the_starter_upgrade_preserves_a_project_its_receipt_and_its_file_lock()
     )
     .unwrap();
     assert_eq!(locks, [(file, session, profile)]);
+}
+
+#[tokio::test]
+async fn upgrading_a_shared_library_adds_organization_without_rewriting_prior_migrations() {
+    let db = database_at_version(7).await;
+    let location = location(&db.pool).await;
+    let project = project(&db.pool, location).await;
+    let profile = Uuid::new_v4();
+    let saved = revision(&db.pool, project, profile).await;
+    owner_sql!(
+        &db.pool,
+        sqlx::query(
+            "insert into project_imports (profile_id, import_id, revision_id) values ($1, $2, $3)"
+        )
+        .bind(profile)
+        .bind(Uuid::new_v4())
+        .bind(saved),
+        execute
+    )
+    .unwrap();
+    let (job, plate) = (Uuid::new_v4(), Uuid::new_v4());
+    owner_sql!(
+        &db.pool,
+        sqlx::query(
+            "update project_file_revisions set slice_job_id = $1, slice_plate_id = $2 where id = $3"
+        )
+        .bind(job)
+        .bind(plate)
+        .bind(saved),
+        execute
+    )
+    .unwrap();
+    let before = migration_history(&db.pool).await;
+
+    start(&db).await;
+
+    let after = migration_history(&db.pool).await;
+    let (prior, added) = after.split_at(before.len());
+    assert_eq!(prior, before);
+    assert_eq!(
+        added.iter().map(|row| (row.0, row.1)).collect::<Vec<_>>(),
+        [(8, true)]
+    );
+    let row: (Uuid, String, Option<String>, String, String) = owner_sql!(
+        &db.pool,
+        sqlx::query_as(
+            "select library.id, library.title, p.stage, p.priority, p.status
+             from project_library library join projects p on p.id = library.id",
+        ),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(
+        row,
+        (
+            project,
+            "Bracket".into(),
+            None,
+            "normal".into(),
+            "active".into()
+        )
+    );
+    let binding: (Option<Uuid>, Option<Uuid>) = owner_sql!(
+        &db.pool,
+        sqlx::query_as(
+            "select slice_job_id, slice_plate_id from project_file_revisions where id = $1"
+        )
+        .bind(saved),
+        fetch_one
+    )
+    .unwrap();
+    assert_eq!(binding, (Some(job), Some(plate)));
 }
 
 #[tokio::test]

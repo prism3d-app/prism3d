@@ -11,10 +11,23 @@ Library opens in **Gallery**. Choose **List** for compact rows of the same proje
 2. Open the project from its card or row. When you go back to Library, focus returns to the item you opened. To search by filename instead, use **Find files** inside the project.
 3. Under **Files**, select a file to [open a preview or download an earlier revision](help:projects.revisions).
 
+## Organize a project
+
+On a saved project, **Project details** lets you choose a **Stage** and **Priority**. These settings are optional: a new project is **Active** with **Normal** priority and no stage, even if you import a file. Gallery and List show the same settings to everyone signed into the workspace.
+
+Choose **Set aside** to pause work or **Complete** when you're done. **Resume** and **Reopen** make the project active again without changing its stage or priority. **Ready** is a stage, not the same as completing the project. None of these actions starts, stops, or schedules a print.
+
 ## Where did I save it?
 
 - **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. **Workspace → Discover** searches model sites, not your saved projects.
 - [Print uploads](help:projects.print-uploads) are private and separate from Library, even if an uploaded file has the same name as a Library file.
+- A server slice isn't a Library save. Only you can open your temporary results. They expire 24 hours after the job ends. Saving a result to Library makes that copy shared.
+
+## Do I need a printer to slice?
+
+No. Standalone Projects uses a printer model and nozzle. Full Prism3D can also check a shared printer, even when it's offline. If the check fails, confirm that the printer is still listed and the maker and model match, or choose the model alone. A printer listed only through your personal Prusa Connect account needs the model-only option.
+
+A different nozzle size doesn't prevent slicing. Check the nozzle before printing. Slicing never starts a print or gives you permission to print. This alpha doesn't include a server slicer program yet.
 
 ## If a project is missing
 

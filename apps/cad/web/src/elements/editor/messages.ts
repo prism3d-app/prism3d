@@ -2,6 +2,7 @@ import { html, nothing } from "lit";
 import { helpHref } from "../../../../../../shared/web/src/help/addresses";
 import type { OpenDesign } from "../../open/open-design";
 import type { Shown } from "../../open/worker-side";
+import { firstFailed } from "./failed";
 import { readOnlyCard } from "./read-only";
 
 const stoppedMessage = {
@@ -90,11 +91,21 @@ function stopped(design: OpenDesign, reason: keyof typeof stoppedMessage) {
     </div>`;
 }
 
+function failed(shown: Shown) {
+  const step = firstFailed(shown);
+  if (!step) return nothing;
+  return html`
+    <div class="cad-editor-message" role="status" aria-label="Failed step">
+      <h2 class="cad-editor-section-title cad-editor-failed">${step.name} failed.</h2>
+      <p class="cad-editor-reason">${step.reason}</p>
+    </div>`;
+}
+
 function build(design: OpenDesign, isSlow: boolean) {
   const { shown } = design;
   if (shown.stopped) return stopped(design, shown.stopped);
   if (shown.isPaused) return outOfDate(design);
-  return isSlow ? updating(design) : nothing;
+  return isSlow ? updating(design) : failed(shown);
 }
 
 /** What the person has to know of the design now, over the view. `isSlow` when a rebuild takes long. */

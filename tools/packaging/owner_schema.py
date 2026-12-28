@@ -68,7 +68,7 @@ MIGRATION_COUNTS = {
     "prism3d": 4,
     "machines": 10,
     "filament": 6,
-    "projects": 7,
+    "projects": 8,
     "production": 1,
     "slicer": 1,
     "storage": 17,

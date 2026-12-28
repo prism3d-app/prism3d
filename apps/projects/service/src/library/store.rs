@@ -2,10 +2,12 @@
 //! still identify receipt owners and revision authors, not project access.
 mod creation;
 mod listing;
+mod organization;
 pub(super) mod starter;
 
 pub(super) use creation::{anchor, create_project, initial_file};
 pub(super) use listing::{get, list, receipt};
+pub(super) use organization::set_organization;
 
 use sea_query::{
     BinOper, Expr, ExprTrait, Func, JoinType, LockType, OnConflict, Query, SelectStatement,
@@ -16,6 +18,7 @@ use sqlx::types::Json;
 use uuid::Uuid;
 
 use super::Import;
+use super::organization::Organization;
 use super::original::Original;
 use super::presentation::{Details, Discovery, Embedded, filename_title};
 use crate::database::{
@@ -62,6 +65,8 @@ pub(super) struct Project {
     pub(super) id: Uuid,
     pub(super) location_id: Uuid,
     pub(super) location_revision: Uuid,
+    #[sqlx(flatten)]
+    organization: Organization,
     location_name: String,
     pub(super) can_move: bool,
     #[serde(skip)]
@@ -264,13 +269,18 @@ pub(super) async fn insert(
         .or_else(|| embedded.as_ref().and_then(|info| info.title.clone()))
         .or_else(|| discovery.as_ref().and_then(|result| result.title.clone()))
         .unwrap_or_else(|| filename_title(&file_name));
-    let (id, location_revision) = create_project(tx, &title, location_id).await?;
+    let creation::Created {
+        id,
+        location_revision,
+        organization,
+    } = creation::insert_project(tx, &title, location_id).await?;
     let (_, file) = initial_file(tx, id, "Model 1", &file_name).await?;
     let revision_id = Uuid::new_v4();
     let project = Project {
         id,
         location_id,
         location_revision,
+        organization,
         location_name,
         can_move: true,
         restored: false,

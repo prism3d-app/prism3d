@@ -9,6 +9,7 @@ import { detailCover } from "./cover";
 import { initialCredit } from "./credit";
 import { type DetailContext, DetailDialogs } from "./dialogs";
 import { DetailFiles } from "./files";
+import { OrganizationEditor } from "./organization";
 import { Placement } from "./placement/placement";
 import { Publication } from "./publication";
 import { banner, denied, detailId, focusId, readFeedback, signedOut } from "./ui";
@@ -30,6 +31,7 @@ class ProjectDetail extends LitElement {
   private readonly visit: DetailVisit = new DetailVisit(this);
   private readonly dialogs: DetailDialogs = new DetailDialogs(this);
   private readonly details: DetailFiles = new DetailFiles(this, this.visit, this.dialogs);
+  private readonly organization = new OrganizationEditor(this, this.visit);
   private readonly publication: Publication = new Publication(this);
   private readonly placement = new Placement(this, this.visit);
   private readonly headingId = detailId("title");
@@ -60,6 +62,7 @@ class ProjectDetail extends LitElement {
     this.access = "hidden";
     this.dialogs.reset();
     this.details.reset();
+    this.organization.reset();
     this.publication.reset();
     this.placement.reset();
     this.failedCovers.clear();
@@ -92,6 +95,7 @@ class ProjectDetail extends LitElement {
   protected override updated() {
     this.dialogs.updated();
     this.publication.updated();
+    this.organization.updated();
     this.visit.poll();
     if (this.focusHeading && focusId(this, this.headingId)) this.focusHeading = false;
     this.details.updated();
@@ -158,6 +162,7 @@ class ProjectDetail extends LitElement {
           ${this.attribution(project)}${this.storage(context)}
         </div>
       </div>
+      ${this.organization.render(project)}
       ${this.details.render(context, this.publication.directory(project))}
       ${
         description

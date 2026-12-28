@@ -82,6 +82,10 @@ periodSeconds: 5
     {{- end }}
     - name: PRISM3D_SLICER
       value: {{ ternary "enabled" "disabled" .Values.projects.slicer | quote }}
+    {{- if .Values.projects.slicer }}
+    - name: PRISM3D_SLICE_TARGET_DIR
+      value: /run/slice-targets
+    {{- end }}
     - name: PROJECT_BIND
       value: "127.0.0.1:8084"
     - name: PROJECT_SEARXNG_ENABLED
@@ -103,6 +107,12 @@ periodSeconds: 5
   volumeMounts:
     - name: slicer-scratch
       mountPath: /run/slicer
+    {{- if .Values.projects.slicer }}
+    - name: slice-targets
+      mountPath: /run/slice-targets
+      subPath: private
+      readOnly: true
+    {{- end }}
     - name: project-storage
       mountPath: /var/lib/project-storage
       subPath: private
