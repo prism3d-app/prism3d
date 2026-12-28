@@ -1,7 +1,7 @@
 import { expect, type Page, test } from "@playwright/test";
 import { importClip, originalLink } from "./projects-owner-files";
 import { samePage } from "./same-page";
-import { groupLink, workspaceLink } from "./shell-navigation";
+import { expandWorkspace, groupLink, workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 const places = "/api/filament/places";
@@ -189,19 +189,23 @@ test("Library returns to the exact project and scroll position after visiting Di
 
   await page.evaluate(() => window.scrollTo(0, 120));
   await expect.poll(() => scrollTop(page)).toBe(120);
-  const discover = main.getByRole("link", { name: "Discover", exact: true });
-  // A mouse click on the offscreen chip would first scroll the source page back to its header.
+  const discover = await workspaceLink(nav, "Discover");
+  const library = nav.getByRole("link", { name: "Library", exact: true });
+  // Follow the shell link without changing the scroll position being saved.
   await discover.evaluate((link) => link.focus({ preventScroll: true }));
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL("/workspace/discover");
-  await expect(nav.getByRole("link", { name: "Discover", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(discover).toHaveAttribute("aria-current", "page");
+  await expect(library).not.toHaveAttribute("aria-current");
   await (await groupLink(nav, "Printers", "All printers")).click();
   await expect(page).toHaveURL("/");
 
-  const library = await workspaceLink(nav, "Library");
+  await expandWorkspace(nav);
   await expect(library).toHaveAttribute("href", "/workspace/library");
   await library.click();
   await expect(page).toHaveURL(bookmark);
+  await expect(library).toHaveAttribute("aria-current", "page");
+  await expect(discover).not.toHaveAttribute("aria-current");
   await expect(savedRevision).toBeVisible();
   await expect.poll(() => scrollTop(page)).toBe(120);
 
