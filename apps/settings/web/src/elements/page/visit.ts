@@ -1,8 +1,10 @@
 import { html, LitElement, nothing } from "lit";
 import type { SectionContext, SettingsContext, SignInPolicy } from "../../../../../../shared/web/src/settings";
+import { hasAccounts, placement, SettingsAccounts } from "../../placement";
 import { contributes, settingsRuntime } from "../../settings-runtime";
 import {
   atSettings,
+  bindingView,
   type Category,
   categoryOfFocus,
   cleanReturn,
@@ -16,9 +18,8 @@ import {
   revealBookmark,
 } from "./address";
 import { observeColumns } from "./columns";
-import { capture, categoryUnavailable, general, notifications, settingsHeader, sharedCategories } from "./general";
+import * as sections from "./general";
 import { VisitHelp } from "./help";
-import { hasAccounts, placement, SettingsAccounts } from "./placement";
 import "../../sections/storage/section";
 
 export type VisitContext = SettingsContext & Pick<SectionContext, "session">;
@@ -75,7 +76,7 @@ export class SettingsVisit extends LitElement {
 
   protected override render() {
     const enabled = new Set<Category>([
-      ...sharedCategories(this.context),
+      ...sections.sharedCategories(this.context),
       ...ownerCategories.filter((item) => this.offered(item)).map(({ id }) => id),
     ]);
     const active = enabled.has(this.address.category) ? this.address.category : "general";
@@ -89,13 +90,15 @@ export class SettingsVisit extends LitElement {
 
   private categoryPanes(enabled: ReadonlySet<Category>, active: Category, overlay: boolean) {
     const context = this.sectionContext(active === "general" && !overlay, "general");
+    const linking = bindingView(active, enabled);
     return html`<div ?hidden=${overlay}>
-      ${settingsHeader(this.context.ingressPath, active, enabled)}
-      ${categoryUnavailable(this.unavailableLabel(active))}
-      ${notifications(this.sectionContext(active === "notifications" && !overlay, "notifications"), this.address.category === "notifications")}
-      <div ?hidden=${!context.visible}>${general(context, this.personalAccounts(context))}</div>
-      ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay))}
-      ${enabled.has("capture") ? capture(this.sectionContext(active === "capture" && !overlay, "capture")) : nothing}
+      ${sections.settingsHeader(this.context.ingressPath, active, enabled)}
+      ${sections.categoryUnavailable(this.unavailableLabel(active))}
+      ${sections.notifications(this.sectionContext(active === "notifications" && !overlay, "notifications"), this.address.category === "notifications")}
+      <div ?hidden=${!context.visible}>${sections.general(context, this.personalAccounts(context))}</div>
+      ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay && !linking))}
+      ${sections.devices(this.sectionContext(active === "devices" || linking, "devices"), this.address.category === "devices")}
+      ${enabled.has("capture") ? sections.capture(this.sectionContext(active === "capture" && !overlay, "capture")) : nothing}
       <settings-storage ?hidden=${active !== "storage"}
         .settings=${this.sectionContext(active === "storage" && !overlay, "storage")}></settings-storage>
     </div>`;

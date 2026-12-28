@@ -12,6 +12,7 @@ import type { browserApp } from "./selection";
 /** The app whose published elements another one places. A test asks for its stand-in in the address. */
 const peers: ReadonlyMap<string, AppOwner> = new Map([
   ["printers", "filament"],
+  ["settings", "filament"],
   ["cad", "projects"],
 ]);
 

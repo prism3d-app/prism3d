@@ -1,4 +1,5 @@
 import { publishedElement, type ReleaseManifest } from "../../host/web/src/release-manifest";
+import { simulatedDevices } from "../../shared/web/__tests__/device-fixture";
 import { elementLoader } from "../../shared/web/src/element-loader";
 import type * as Runtime from "../../shared/web/src/runtime";
 import type { SettingsContext, SettingsRoute } from "../../shared/web/src/settings";
@@ -47,6 +48,9 @@ export async function prepareDocument(
       ingressPath: apiPrefix,
       standaloneFilament: false,
       climate: false,
+      ...(new URLSearchParams(location.search).get("category") === "devices" && {
+        devices: simulatedDevices().devices,
+      }),
       invoiceAi: false,
     };
     const page = await runtime.place("settings", "settings-page");

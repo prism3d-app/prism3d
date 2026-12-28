@@ -31,3 +31,24 @@ test("Settings places Printers accounts in General and retains the Printers pane
   await expect(page).toHaveURL(`${path}?category=printers`);
   await expect(display).toBeVisible();
 });
+test("Devices preserves the exact printer during removal and requires a separate switch review", async ({ host }) => {
+  const { page } = host;
+  await host.openSettings("devices");
+  const choose = (name: string) => page.getByRole("button", { name, exact: true }).click();
+  await choose("Atlas");
+  await choose("Remove link");
+  await expect(page.locator('[data-capability="power"]')).toBeVisible();
+  await expect(page.locator('[data-capability="energy"]')).toBeVisible();
+  await choose("Cancel");
+  await expect(page.getByRole("button", { name: "Remove link" })).toBeFocused();
+  await choose("Done");
+  await choose("Find devices");
+  await choose("Workshop plug");
+  await choose("Workshop plug · Switch");
+  await choose("Atlas");
+  await expect(page.locator('[data-capability="switch"]')).toBeVisible();
+  await choose("Confirm link");
+  await choose("Done");
+  await choose("Atlas");
+  await expect(page.locator('[data-capability="switch"]')).toHaveAttribute("data-state", "fresh");
+});
