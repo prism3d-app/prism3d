@@ -22,12 +22,6 @@ filament-inventory select.filament-inventory-chip {
   cursor: pointer;
 }
 
-filament-inventory .filament-inventory-sections {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-8);
-}
-
 filament-inventory .filament-inventory-pill {
   display: inline-flex;
   align-items: center;

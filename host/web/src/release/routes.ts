@@ -1,7 +1,7 @@
-import { appLabel, type PageRoute } from "../../../../shared/web/src/manifest";
+import { appLabel, type Destination, type PageRoute } from "../../../../shared/web/src/manifest";
 import type { Access } from "../../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
-import { ownerNeedsProfile, type ReleaseApp, type ReleaseManifest } from "../release-manifest";
+import { ownerNeedsProfile, type ReleaseApp, type ReleaseManifest, sees } from "../release-manifest";
 
 export interface ReleaseRoute {
   readonly owner: string;
@@ -9,6 +9,7 @@ export interface ReleaseRoute {
   /** The sidebar destination this address belongs to. */
   readonly label: string;
   readonly destination: string | undefined;
+  readonly access: Destination["access"];
 }
 
 const adminTags = new Set(["printers-timelapses", "printers-plate-check"]);
@@ -42,7 +43,12 @@ function toRoute(app: ReleaseApp, route: PageRoute, path: string): ReleaseRoute 
     tag: route.element,
     label: destination?.label ?? appLabel(app),
     destination: destination?.path,
+    access: destination?.access,
   };
+}
+
+function mayOpen({ tag, access }: ReleaseRoute, role: Access["role"]) {
+  return adminTags.has(tag) ? role === "admin" : sees(access, role);
 }
 
 function published({ apps }: ReleaseManifest, path: string) {
@@ -97,18 +103,18 @@ function find(manifest: ReleaseManifest, path: string) {
 /** Match an address, without its ingress prefix, against the installed apps' declared routes. */
 export function releaseRoute(manifest: ReleaseManifest, path: string, access: Access): ReleaseRoute | undefined {
   const route = find(manifest, path);
-  return route && adminTags.has(route.tag) && access.role !== "admin" ? find(manifest, "/") : route;
+  return route && !mayOpen(route, access.role) ? find(manifest, "/") : route;
 }
 
 /** Whether a link can open here. The server decides every other address, such as one that needs sign-in. */
 export function opensHere(manifest: ReleaseManifest, path: string, access: Access) {
   const route = declared(manifest, path);
-  if (!route || route.tag === overlay) return false;
-  if (adminTags.has(route.tag)) return access.role === "admin";
+  if (!route || route.tag === overlay || !mayOpen(route, access.role)) return false;
   return access.role !== "guest" || !ownerNeedsProfile(route.owner);
 }
 
 /** Private pages need a signed-in profile even in a workshop that lets guests look around. */
 export function requiresProfile(manifest: ReleaseManifest, path: string) {
-  return ownerNeedsProfile(find(manifest, path)?.owner ?? "");
+  const route = find(manifest, path);
+  return route !== undefined && (route.access !== undefined || ownerNeedsProfile(route.owner));
 }

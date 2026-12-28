@@ -75,6 +75,12 @@ runs:
         flag: storage-service
         reports-dir: ${{ inputs.reports-dir }}
         target: ${{ inputs.target }}
+    - if: contains(fromJSON(steps.reports.outputs.owners), 'automations-web')
+      uses: ./.github/actions/upload-coverage-owner
+      with:
+        flag: automations-web
+        reports-dir: ${{ inputs.reports-dir }}
+        target: ${{ inputs.target }}
     - if: contains(fromJSON(steps.reports.outputs.owners), 'cad-web')
       uses: ./.github/actions/upload-coverage-owner
       with:

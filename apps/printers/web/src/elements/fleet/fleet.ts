@@ -2,7 +2,6 @@ import { type ReadValue, ResourceController, runtimeFor, type Session } from "@p
 import { html, LitElement } from "lit";
 import { type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
-import { printerHref } from "../../fleet-data/links";
 import type { Printer, PrinterModel } from "../../fleet-data/printers";
 import type { PrusaPrinter } from "../../fleet-data/prusa-fleet";
 import { combineFleet } from "../../fleet-data/prusa-links";
@@ -225,7 +224,7 @@ class PrintersFleet extends LitElement {
     const access = this.session.access;
     const cloudAvailable = this.personal.value?.status === "ready" && this.personal.value.data !== null;
     const loading = !fleet.length && (!answer(this.fleet.value) || this.personal.value?.status === "loading");
-    return html`${fleetHeading(access.role === "admin", printerHref(this.ownerDocument, "/timelapses"), this.add)}
+    return html`${fleetHeading(access.role === "admin", this.add)}
       ${fleetNotices({
         fleet: this.fleet.value,
         note: this.notice,

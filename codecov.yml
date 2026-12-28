@@ -72,6 +72,10 @@ flags:
     paths:
       - storage/service/
     carryforward: true
+  automations-web:
+    paths:
+      - apps/automations/web/src/
+    carryforward: true
   cad-web:
     paths:
       - apps/cad/web/src/

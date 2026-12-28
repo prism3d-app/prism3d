@@ -1,7 +1,7 @@
 use super::*;
 
 #[tokio::test]
-async fn printer_photo_pages_need_an_admin_even_in_an_open_workshop() {
+async fn admin_pages_need_an_admin_even_in_an_open_workshop() {
     let db = common::database().await;
     let provider = common::test_provider();
     let member = common::session_cookie(&db.host_pool, provider.id).await;
@@ -14,6 +14,7 @@ async fn printer_photo_pages_need_an_admin_even_in_an_open_workshop() {
     let app = common::serve_with(&db, options).await;
     for page in [
         "/timelapses".to_owned(),
+        "/automations".to_owned(),
         format!("/plate-check/{}", Uuid::new_v4()),
     ] {
         let path = format!("{}{page}", app.url);

@@ -15,7 +15,7 @@ export interface ReleaseManifest {
 }
 
 export const releaseManifestId = "prism3d-release";
-const privateOwners = new Set(["settings", "production", "projects", "cad", "slicer"]);
+const privateOwners = new Set(["settings", "automations", "production", "projects", "cad", "slicer"]);
 
 export function ownerNeedsProfile(owner: string) {
   return privateOwners.has(owner);
@@ -61,17 +61,22 @@ function groupDestinations(destinations: readonly Destination[]) {
 }
 
 /** Whether a role sees a destination. The server still decides what each address returns. */
-export function sees({ access }: Destination, role: Access["role"]) {
+export function sees(access: Destination["access"], role: Access["role"]) {
   if (access === undefined) return true;
   return role === "admin" || role === access;
 }
 
+/** Apps whose destination has its own place in the panel instead of the list of sections. */
+const placed = new Set(["automations", "settings", "help"]);
+
 export function releaseNavigation({ apps }: ReleaseManifest, role: Access["role"]) {
   const guest = role === "guest";
-  const primary = apps.filter(({ id }) => id !== "help" && id !== "settings" && !(guest && ownerNeedsProfile(id)));
+  const primary = apps.filter(({ id }) => !placed.has(id) && !(guest && ownerNeedsProfile(id)));
+  const automations = apps.find(({ id }) => id === "automations")?.sidebar[0];
   return {
-    primary: groupDestinations(primary.flatMap(({ sidebar }) => sidebar).filter((item) => sees(item, role))),
+    primary: groupDestinations(primary.flatMap(({ sidebar }) => sidebar).filter(({ access }) => sees(access, role))),
     help: apps.find(({ id }) => id === "help")?.sidebar[0],
+    automations: automations && sees(automations.access, role) ? automations : undefined,
     settings: guest ? undefined : apps.find(({ id }) => id === "settings")?.sidebar[0],
   };
 }

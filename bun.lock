@@ -19,6 +19,15 @@
         "typescript": "5.9.3",
       },
     },
+    "apps/automations/web": {
+      "name": "@prism3d/automations",
+      "dependencies": {
+        "lit": "3.3.3",
+      },
+      "devDependencies": {
+        "vite": "8.4.5",
+      },
+    },
     "apps/cad/web": {
       "name": "@prism3d/cad",
       "dependencies": {
@@ -397,6 +406,8 @@
     "@pagefind/windows-arm64": ["@pagefind/windows-arm64@1.6.0", "", { "os": "win32", "cpu": "arm64" }, "sha512-wUrniW3REr7VWJHz6xE6F/p/AQgHDFpGZiY9sbWT71KfEijDE5Jnc37V8zc7cilV9h/QkwJGXoEP2+ZLwDmhtw=="],
 
     "@pagefind/windows-x64": ["@pagefind/windows-x64@1.6.0", "", { "os": "win32", "cpu": "x64" }, "sha512-cUA2+yXfbymdJllyMjY5YTBwuOgh0/H53Pn5fYKjDnDjk154Ft4U5RVj3TenWySPL/jG6zJfARUWSlyUyXHlZw=="],
+
+    "@prism3d/automations": ["@prism3d/automations@workspace:apps/automations/web"],
 
     "@prism3d/cad": ["@prism3d/cad@workspace:apps/cad/web"],
 

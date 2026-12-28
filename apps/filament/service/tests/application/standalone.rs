@@ -437,11 +437,27 @@ async fn standalone_settings_requires_a_profile_even_when_inventory_is_open() {
         "/login?next=%2Fsettings%3Fcategory%3Dfilament"
     );
 
+    let automations = client.get(format!("{base}/automations"));
+    let denied = automations.send().await.unwrap();
+    assert_eq!(denied.status(), 303);
+    assert_eq!(
+        denied.headers()[header::LOCATION],
+        "/login?next=/automations"
+    );
+
     let code = profiles::setup_code(&db.pool.clone().into())
         .await
         .unwrap()
         .unwrap();
     let session = join(&client, &base, &code).await;
+    let automations = client
+        .get(format!("{base}/automations"))
+        .header(header::COOKIE, &session)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(automations.status(), 200);
+    assert_eq!(automations.text().await.unwrap(), STANDALONE_INDEX);
     let allowed = client
         .get(&url)
         .header(header::COOKIE, session)

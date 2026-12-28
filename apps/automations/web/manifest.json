@@ -1,0 +1,9 @@
+{
+  "id": "automations",
+  "help": [],
+  "routes": [{ "path": "/automations", "element": "automations-page" }],
+  "sidebar": [{ "path": "/automations", "label": "Automations", "access": "admin" }],
+  "settingsSections": [],
+  "elements": [{ "tag": "automations-page" }],
+  "uses": []
+}

@@ -20,12 +20,13 @@ const projects = app("projects", [
 ]);
 const cad = app("cad", [{ group: "workspace", path: "/workspace/cad", label: "CAD", desktopOnly: true }]);
 const production = app("production", [{ path: "/production", label: "Production" }]);
+const automations = app("automations", [{ path: "/automations", label: "Automations", access: "admin" }]);
 const help = app("help", [{ path: "/help", label: "Help" }]);
 const settings = app("settings", [{ path: "/settings", label: "Settings" }]);
 const workspace = { id: "workspace" as const, label: "Workspace", items: [...projects.sidebar] };
 
 test("the workshop keeps its primary order and includes an installed CAD destination, not a Slicer placeholder", () => {
-  const apps = [printers, filament, projects, production, cad, help, settings];
+  const apps = [printers, filament, projects, production, cad, automations, help, settings];
   expect(releaseNavigation({ apps }, "admin")).toEqual({
     primary: [
       ...printers.sidebar,
@@ -33,15 +34,26 @@ test("the workshop keeps its primary order and includes an installed CAD destina
       { ...workspace, items: [...projects.sidebar, ...cad.sidebar] },
       ...production.sidebar,
     ],
+    automations: automations.sidebar[0],
     help: help.sidebar[0],
     settings: settings.sidebar[0],
   });
+});
+
+test("Automations has its own place, for Admins of a release that includes it", () => {
+  const shown = (apps: ReleaseApp[], role: "admin" | "member" | "guest") => releaseNavigation({ apps }, role);
+  expect(shown([filament, automations], "admin").automations).toEqual(automations.sidebar[0]);
+  expect(shown([filament, automations], "member").automations).toBeUndefined();
+  expect(shown([filament, automations], "guest").automations).toBeUndefined();
+  expect(shown([filament], "admin").automations).toBeUndefined();
+  expect(shown([filament, automations], "member").primary).toEqual([...filament.sidebar]);
 });
 
 test("standalone Projects has just its installed destinations, and guests of a workshop do not see Workspace", () => {
   expect(releaseNavigation({ apps: [projects, help, settings] }, "admin").primary).toEqual([workspace]);
   expect(releaseNavigation({ apps: [printers, projects, cad, help, settings] }, "guest")).toEqual({
     primary: [...printers.sidebar],
+    automations: undefined,
     help: help.sidebar[0],
     settings: undefined,
   });

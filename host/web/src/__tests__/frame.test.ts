@@ -77,6 +77,46 @@ function theme(scope: ParentNode, label: string) {
   return radio;
 }
 
+const withAutomations: ReleaseManifest = {
+  apps: [
+    ...filamentSettings.apps,
+    {
+      id: "automations",
+      apiBase: "/api/automations/",
+      sidebar: [{ path: "/automations", label: "Automations", access: "admin" }],
+      routes: [],
+      settingsSections: [],
+      elements: [],
+    },
+  ],
+};
+const labels = (scope: ParentNode | null) =>
+  [...(scope?.querySelectorAll("a") ?? [])].map((link) => link.getAttribute("aria-label"));
+
+test("Automations sits directly above Settings for Admins, and only in the open panel", async () => {
+  install(withAutomations);
+  const frame = await signedIn("admin");
+  expect(labels(frame.querySelector(".sidebar-footer")).slice(-2)).toEqual(["Automations", "Settings"]);
+  expect(labels(frame.querySelector("nav"))).toEqual(["Filament"]);
+  button(frame, "Collapse sidebar").click();
+  await frame.updateComplete;
+  expect(labels(frame)).toEqual(["Filament"]);
+
+  frame.accessRole = "member";
+  button(frame, "Expand sidebar").click();
+  await frame.updateComplete;
+  expect(labels(frame)).not.toContain("Automations");
+  expect(labels(frame)).toContain("Settings");
+});
+
+test("the phone menu lists Automations, Settings, then Help after the sections", async () => {
+  install(withAutomations);
+  const frame = await signedIn("admin");
+  button(frame, "Menu").click();
+  await frame.updateComplete;
+  expect(labels(frame.querySelector("nav"))).toEqual(["Filament", "Automations", "Settings", "Help"]);
+});
+
 test("the expanded sidebar puts Sign out under Settings, then this browser's theme", async () => {
   const frame = await signedIn();
   const footer = frame.querySelector(".sidebar-footer");

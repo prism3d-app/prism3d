@@ -48,13 +48,12 @@ export function fleetNotices({
     }`;
 }
 
-export function fleetHeading(admin: boolean, timelapses: string, add: () => void) {
+export function fleetHeading(admin: boolean, add: () => void) {
   return html`<header class="heading printers-fleet-heading">
     <div><h1>Printers</h1><p class="printers-fleet-description">A live view of the machines in your workshop.</p></div>
     ${
       admin
         ? html`<div class="printer-actions printers-fleet-actions">
-      <a class="link-chip" href=${timelapses}>Timelapses</a>
       <button type="button" class="printers-fleet-add" aria-label="Add printer" @click=${add}>
         <span class="printers-fleet-long">Add printer</span><span class="printers-fleet-short">+ Add</span>
       </button>

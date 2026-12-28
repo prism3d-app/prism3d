@@ -166,6 +166,12 @@ fn human(
     let verified = middleware::from_fn_with_state(human, authenticate);
     let help = help_documents(entry.clone().route_layer(verified.clone()));
     let pages = web::pages(entry.clone(), state.clone())
+        .route(
+            "/automations",
+            entry
+                .clone()
+                .route_layer(middleware::from_fn(access::administration)),
+        )
         .route("/settings", entry)
         .route(
             "/",

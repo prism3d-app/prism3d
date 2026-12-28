@@ -1,0 +1,32 @@
+automations-page {
+  display: grid;
+  gap: var(--space-16);
+}
+
+automations-page > .automations-page-placeholder {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-16);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xl);
+  background: var(--surface);
+}
+
+automations-page .automations-page-title,
+automations-page .automations-page-card-title,
+automations-page .automations-page-copy {
+  margin: 0;
+}
+
+automations-page .automations-page-title {
+  font: var(--type-page-title);
+}
+
+automations-page .automations-page-card-title {
+  font: var(--type-card-title);
+}
+
+automations-page .automations-page-copy {
+  color: var(--muted);
+  font: var(--type-body);
+}

@@ -8,7 +8,6 @@ import { currentPlace, focusArrival, navigate } from "../../data/location";
 import { getPlaces } from "../../data/places";
 import { keys, readValue, resource } from "../../data/query";
 import { MY_SPOOLS, mySpoolsAddress } from "../../data/remembered-search";
-import { sections } from "../../frame";
 import { signInHere } from "../../host";
 import { ImportFlow } from "../../import/flow";
 import { link } from "../../link";
@@ -110,7 +109,6 @@ class FilamentImport extends LitElement {
           <h1 tabindex="-1">Import spools</h1>
           <p>${introOf(this.step, file?.name ?? "", preview)}</p>
         </header>
-        ${narrow ? sections() : nothing}
         ${steps(this.step, narrow)}
         ${this.body()}
         ${narrow && this.step === 4 ? html`<p class="quiet">No changes have been made yet.</p>` : nothing}

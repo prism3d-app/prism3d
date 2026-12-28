@@ -105,6 +105,16 @@ where
         .with_state(host)
 }
 
+/// Serve the current release's Automations document only to an Admin.
+pub fn automations_document<S>(host: Host) -> Router<S>
+where
+    S: Clone + Send + Sync + 'static,
+{
+    Router::new()
+        .route("/automations", get(pages::automations))
+        .with_state(host)
+}
+
 /// Mount local settings, including opt-in release checks. Supervisor manages its own updates.
 pub fn settings_routes(
     host: &Host,
