@@ -12,16 +12,18 @@ import { DesignSession } from "../session";
 
 function open({ design = slotted, start }: { design?: Design; start?: () => Promise<Engine> } = {}) {
   const faults: unknown[] = [];
+  const steps: string[] = [];
   const session = new DesignSession({
     design,
     types,
     newId: () => "s_new1",
     start: start ?? (async () => new OtherEngine()),
+    onStep: (step) => steps.push(step),
     onFault: (error) => faults.push(error),
   });
   const send = (command: unknown, by: "person" | "agent" = "person") =>
     session.run(command, session.snapshot.state.number, by);
-  return { session, faults, send };
+  return { session, faults, steps, send };
 }
 
 /** Wait until it is done with the newest state. */
@@ -206,6 +208,68 @@ test("nothing can be picked before there is a result", () => {
   expect(open().session.referenceTo("face", { body: 0, index: 0 })).toBeUndefined();
 });
 
+describe("a rebuild that takes long", () => {
+  test("says which step it is at, and only builds what changed", async () => {
+    const { session, steps, send } = open();
+    await settled(session);
+    expect(steps).toEqual(["s_base", "s_plate", "s_line", "s_slot"]);
+    send(slot("20 mm"));
+    await settled(session);
+    expect(steps.slice(4)).toEqual(["s_line", "s_slot"]);
+  });
+
+  test("stops when asked, keeps the change and builds nothing until it is told to", async () => {
+    const engine = new OtherEngine();
+    const { session, send } = open({ start: async () => engine });
+    const { view } = await settled(session);
+    const made = engine.made.length;
+    send(slot("20 mm"));
+    session.pause();
+    const stopped = { isBuilding: false, isPaused: true };
+    expect(session.snapshot).toMatchObject({ ...stopped, state: { number: 2 } });
+    send(slot("22 mm"));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(session.snapshot).toMatchObject({ ...stopped, state: { number: 3 } });
+    expect(session.snapshot.view).toBe(view);
+    expect(engine.made).toHaveLength(made);
+    session.retry();
+    expect(await settled(session)).toMatchObject({ isPaused: false, view: { number: 3 } });
+  });
+
+  test("goes on with what it had built when it is told to at once", async () => {
+    const engine = new OtherEngine();
+    const { session } = open({ start: async () => engine });
+    session.pause();
+    session.retry();
+    expect(await settled(session)).toMatchObject({ isPaused: false, view: { number: 1 } });
+    expect(engine.made).toEqual(["s_plate", "s_slot"]);
+  });
+
+  test.each(["while it builds", "after it stopped"])("undo %s needs no building", async (when) => {
+    const engine = new OtherEngine();
+    const { session, send } = open({ start: async () => engine });
+    const { view } = await settled(session);
+    const made = engine.made.length;
+    send(slot("20 mm"));
+    if (when === "after it stopped") session.pause();
+    session.undo();
+    const shown = { isBuilding: false, isPaused: false, view: { number: 3, bodies: view?.bodies } };
+    expect(session.snapshot).toMatchObject(shown);
+    await new Promise((done) => setTimeout(done, 50));
+    expect(session.snapshot).toMatchObject(shown);
+    expect(engine.made).toHaveLength(made);
+    session.redo();
+    expect(await settled(session)).toMatchObject({ view: { number: 4 } });
+  });
+
+  test("has nothing to stop once it is done", async () => {
+    const { session } = open();
+    const before = await settled(session);
+    session.pause();
+    expect(session.snapshot).toBe(before);
+  });
+});
+
 describe("when the engine stops", () => {
   const breaking = (error: Error) => {
     let isBroken = true;
@@ -248,6 +312,33 @@ describe("when the engine stops", () => {
     const stopped = await settled(session);
     expect(stopped.stopped).toBe("memory");
     expect(stopped.failures.size).toBe(0);
+  });
+
+  test("undo puts back what is in view without it", async () => {
+    let isFull = false;
+    let started = 0;
+    const start = async () => {
+      started += 1;
+      return new OtherEngine(() => {
+        if (isFull) throw new EngineFailure("memory");
+      });
+    };
+    const { session, send } = open({ start });
+    await settled(session);
+    isFull = true;
+    send(slot("20 mm"));
+    expect((await settled(session)).stopped).toBe("memory");
+    session.undo();
+    expect(session.snapshot).toMatchObject({ stopped: undefined, isBuilding: false, view: { number: 3 } });
+    expect(started).toBe(1);
+  });
+
+  test("stopping before it could start says nothing more", async () => {
+    const { session, faults } = open({ start: () => Promise.reject(new Error("It could not start")) });
+    session.pause();
+    await new Promise((done) => setTimeout(done, 50));
+    expect(session.snapshot).toMatchObject({ isPaused: true, stopped: undefined });
+    expect(faults).toEqual([]);
   });
 
   test("a change starts another too", async () => {

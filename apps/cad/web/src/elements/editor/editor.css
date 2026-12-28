@@ -178,32 +178,64 @@ cad-editor .cad-editor-number {
   font: var(--type-secondary);
 }
 
-cad-editor .cad-editor-stopped {
-  position: absolute;
-  inset: 0;
-  display: grid;
-  gap: var(--space-16);
-  place-self: center;
-  justify-items: center;
-  width: max-content;
-  max-width: 24rem;
-  margin: auto;
-  padding: var(--space-24);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  font: var(--type-body);
-  text-align: center;
-}
-
-cad-editor .cad-editor-limit {
+cad-editor .cad-editor-messages {
   position: absolute;
   inset-block-start: var(--space-12);
   inset-inline: 15.5rem var(--space-12);
+  display: grid;
+  gap: var(--space-12);
   max-width: 35rem;
   margin-inline: auto;
+}
+
+cad-editor .cad-editor-message {
   padding: var(--space-16);
   border-radius: var(--radius-lg);
   background: var(--surface);
+}
+
+cad-editor .cad-editor-heading,
+cad-editor .cad-editor-choices {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+}
+
+cad-editor .cad-editor-heading {
+  justify-content: space-between;
+}
+
+cad-editor .cad-editor-help {
+  color: var(--status-printing);
+  font: var(--type-body);
+  text-decoration: none;
+}
+
+cad-editor .cad-editor-choices {
+  flex-wrap: wrap;
+  margin-block-start: var(--space-8);
+}
+
+cad-editor .cad-editor-progress {
+  display: block;
+  width: 100%;
+  height: var(--space-4);
+  margin-block-start: var(--space-8);
+  border: 0;
+  background: var(--sunken);
+  appearance: none;
+}
+
+cad-editor .cad-editor-progress::-webkit-progress-bar {
+  background: var(--sunken);
+}
+
+cad-editor .cad-editor-progress::-webkit-progress-value {
+  background: var(--accent);
+}
+
+cad-editor .cad-editor-progress::-moz-progress-bar {
+  background: var(--accent);
 }
 
 cad-editor .cad-editor-reason {
@@ -251,6 +283,7 @@ cad-editor .cad-editor-download:active {
   background: var(--sunken);
 }
 
+cad-editor .cad-editor-help:focus-visible,
 cad-editor .cad-editor-download:focus-visible {
   outline: var(--space-2) solid var(--accent);
   outline-offset: var(--space-2);

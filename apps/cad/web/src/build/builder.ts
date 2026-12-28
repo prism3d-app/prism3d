@@ -74,41 +74,50 @@ export class Builder {
     private readonly workFor = WORK_FOR,
   ) {}
 
-  /** Undefined when another call came before this one was done. What it had built is used by that one. */
-  async build(design: Design): Promise<Built | undefined> {
+  /**
+   * Undefined when another call or `cancel` came before this one was done. What it had built is used by the next one.
+   * `onStep` hears of each step before it runs.
+   */
+  async build(design: Design, onStep: (step: string) => void = () => undefined): Promise<Built | undefined> {
     this.#runs += 1;
     const run = this.#runs;
     const jobs = this.#jobs(design);
     const changed = jobs.findIndex(({ key }, at) => this.#layers[at]?.key !== key);
     this.#dropFrom(changed < 0 ? jobs.length : changed);
-    const pause = this.#pauses(run);
+    const pause = this.#pauses();
     for (const job of jobs.slice(this.#layers.length)) {
+      onStep(job.id);
       this.#layers = [...this.#layers, this.#layer(job)];
-      if (!(await pause())) return undefined;
+      await pause();
+      if (run !== this.#runs) return undefined;
     }
     const failures = this.#layers.flatMap(({ id, failure }) => (failure ? [[id, failure] as const] : []));
     if (failures.length) return { ok: false, failures: new Map(failures) };
     const bodies: BuiltBody[] = [];
     for (const [id, body] of this.#after.bodies) {
       bodies.push({ id, ...this.#show(body) });
-      if (!(await pause())) return undefined;
+      await pause();
+      if (run !== this.#runs) return undefined;
     }
     return { ok: true, bodies };
+  }
+
+  /** What is being built is no longer wanted. */
+  cancel() {
+    this.#runs += 1;
   }
 
   get #after() {
     return this.#layers.at(-1)?.after ?? NOTHING;
   }
 
-  /** Lets messages in now and then, and says whether this run is still the one that is wanted. */
-  #pauses(run: number) {
+  /** Lets messages in now and then. Another run can start meanwhile, also when it does not wait. */
+  #pauses() {
     let since = performance.now();
     return async () => {
-      if (performance.now() - since >= this.workFor) {
-        await new Promise((resolve) => setTimeout(resolve));
-        since = performance.now();
-      }
-      return run === this.#runs;
+      if (performance.now() - since < this.workFor) return;
+      await new Promise((resolve) => setTimeout(resolve));
+      since = performance.now();
     };
   }
 
