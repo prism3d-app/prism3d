@@ -134,25 +134,30 @@ function regions(item: BuildItem, record: ObjectRecord) {
   return ranges(part, record.ranges);
 }
 
+function objectSettings(item: BuildItem, record: ObjectRecord): ObjectSettings {
+  const settings = record.invalid ? new Map<string, string>() : record.fields;
+  const volumes =
+    regions(item, record) ??
+    item.parts.map(
+      (part, index): Volume => ({
+        ...volume(index, 0, part.mesh.triangles.length / 3),
+        role: "unsupported",
+      }),
+    );
+  return { name: settings.get("name")?.trim() || item.name, settings, volumes };
+}
+
 /** Objects and repeated copies within the same project share one table of settings. */
 export function objects(records: ReadonlyMap<number, ObjectRecord>, items: readonly BuildItem[], warnings: Warning[]) {
   const byId = new Map(items.map((item) => [item.id, item]));
   const result = new Map<number, ObjectSettings>();
   for (const [id, record] of records) {
     const item = byId.get(id);
-    const parts = item && regions(item, record);
-    if (!parts || parts.some((part) => part.role === "unsupported")) {
+    const details = item && objectSettings(item, record);
+    if (!details || details.volumes.some((volume) => volume.role === "unsupported")) {
       warnings.push({ kind: "modifier", object: id > 0 ? id : null });
     }
-    if (!item) continue;
-    const volumes =
-      parts ??
-      item.parts.map((part, index) => ({
-        ...volume(index, 0, part.mesh.triangles.length / 3),
-        role: "unsupported" as const,
-      }));
-    const settings = record.invalid ? new Map<string, string>() : record.fields;
-    result.set(id, { name: settings.get("name")?.trim() || item.name, settings, volumes });
+    if (details) result.set(id, details);
   }
   return result;
 }
