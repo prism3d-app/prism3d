@@ -1,7 +1,13 @@
-use axum::extract::State;
+mod attachments;
+
+use axum::body::Bytes;
+use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
-use axum::{Json, Router, routing::post};
+use axum::{
+    Json, Router,
+    routing::{post, put},
+};
 use prism3d_contracts::host::notifications_v1::bind;
 use serde_json::{Value, json};
 use test_support::HostDatabase;
@@ -13,6 +19,7 @@ use super::*;
 struct Request {
     headers: HeaderMap,
     body: Value,
+    jpeg: Option<(String, Bytes)>,
     reply: oneshot::Sender<Response>,
 }
 
@@ -26,6 +33,28 @@ async fn publish(
         .send(Request {
             headers,
             body,
+            jpeg: None,
+            reply,
+        })
+        .await
+        .unwrap();
+    answer
+        .await
+        .unwrap_or_else(|_| StatusCode::BAD_GATEWAY.into_response())
+}
+
+async fn upload(
+    State(calls): State<mpsc::Sender<Request>>,
+    OriginalUri(uri): OriginalUri,
+    headers: HeaderMap,
+    bytes: Bytes,
+) -> Response {
+    let (reply, answer) = oneshot::channel();
+    calls
+        .send(Request {
+            headers,
+            body: Value::Null,
+            jpeg: Some((uri.to_string(), bytes)),
             reply,
         })
         .await
@@ -55,7 +84,10 @@ impl Fixture {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let endpoint = format!("http://{}", listener.local_addr().unwrap());
         let (sender, calls) = mpsc::channel(4);
-        let router = Router::new().route("/", post(publish)).with_state(sender);
+        let router = Router::new()
+            .route("/", post(publish))
+            .route("/{topic}", put(upload))
+            .with_state(sender);
         let task = tokio::spawn(async move { axum::serve(listener, router).await });
         let key = Arc::new(SettingsKey::from_hex(&"ab".repeat(32)).unwrap());
         Self {
@@ -68,8 +100,12 @@ impl Fixture {
     }
 
     async fn target(&self, token: Option<&str>) -> Destination {
+        self.target_at(&self.endpoint, token).await
+    }
+
+    async fn target_at(&self, endpoint: &str, token: Option<&str>) -> Destination {
         let ntfy: Ntfy = serde_json::from_value(json!({
-            "server":self.endpoint, "topic":"fixture", "token":token
+            "server":endpoint, "topic":"fixture", "token":token
         }))
         .unwrap();
         let id = Uuid::new_v4();

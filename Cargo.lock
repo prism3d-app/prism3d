@@ -5584,6 +5584,8 @@ dependencies = [
  "hap-transport",
  "hkdf 0.13.0",
  "httparse",
+ "jpeg-decoder",
+ "jpeg-encoder",
  "prism3d-ai",
  "prism3d-contracts",
  "prism3d-home-assistant",

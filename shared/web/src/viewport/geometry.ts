@@ -28,6 +28,8 @@ export interface ViewBody {
   readonly transform?: Transform;
   readonly visible?: boolean;
   readonly highlighted?: boolean;
+  /** Draw only this many segments of line geometry, without changing its bounds or upload. */
+  readonly linePrefix?: number;
   /** RGB channels in [0, 1]. */
   readonly color?: Vector;
 }

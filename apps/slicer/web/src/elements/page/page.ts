@@ -4,12 +4,15 @@ import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import { ScreenSize } from "../../../../../../shared/web/src/screen-size";
 import { MODEL_EXTENSIONS, TOOLPATH_EXTENSIONS } from "../../open/kinds";
-import { ModelReader, type OpenModel } from "../../open/open-model";
-import { failed, openedIdentity, opening, sources } from "./file-cards";
+import { ModelReader, type OpenModel, type OpenResult } from "../../open/open-model";
+import { isToolpathRefusal } from "../../toolpath/format";
+import { failed, openedIdentity, opening, type Recovery, sources } from "./file-cards";
 import { LibraryChoice } from "./library-choice";
 import { panelKey } from "./panels";
 import { PlateViewport } from "./plate-viewport";
 import { platesFor } from "./plates";
+import { failedToolpath, openingToolpath } from "./toolpath-cards";
+import { ToolpathMount, ToolpathPreview } from "./toolpath-preview";
 import "./page.css";
 import "./viewport.css";
 
@@ -22,6 +25,8 @@ export class SlicerPage extends LitElement {
   #focusLibrary = false;
   #shown: OpenModel["shown"] | undefined;
   #plates: ReturnType<typeof platesFor> | undefined;
+  #preview: ToolpathPreview | undefined;
+  readonly #previewMount = new ToolpathMount();
   #small: MediaQueryList | undefined;
   readonly #viewport = new PlateViewport();
   readonly #library = new LibraryChoice();
@@ -55,6 +60,8 @@ export class SlicerPage extends LitElement {
     this.#library.clear();
     if (this.#plates) this.#plates.update = undefined;
     this.#plates = undefined;
+    this.#preview = undefined;
+    this.#previewMount.disconnect();
     this.#shown = undefined;
     this.#focusNext = false;
     this.#focusLibrary = false;
@@ -73,6 +80,8 @@ export class SlicerPage extends LitElement {
     this.#shown = shown;
     if (this.#plates) this.#plates.update = undefined;
     this.#plates = model && shown?.status === "ready" ? platesFor(model, shown) : undefined;
+    this.#previewMount.disconnect();
+    this.#preview = shown?.status === "toolpath" ? new ToolpathPreview(shown.path) : undefined;
     if (this.#plates) {
       this.#plates.update = () => this.requestUpdate();
       this.#responsive();
@@ -82,6 +91,7 @@ export class SlicerPage extends LitElement {
   };
 
   protected override updated() {
+    this.#previewMount.sync(this.#size.isPhone ? undefined : this.#preview, this.#runtime, () => this.requestUpdate());
     const workspace = this.querySelector<HTMLElement>(".slicer-page-workspace");
     if (workspace && this.#plates) {
       this.#viewport.sync(this.#runtime, workspace, this.#plates.preview, () => this.requestUpdate());
@@ -169,16 +179,32 @@ export class SlicerPage extends LitElement {
     if (!model || model.shown.status === "closed") {
       return sources(this.#choose, this.#runtime.apiBase("projects") ? this.#chooseLibrary : undefined);
     }
-    const { name, shown } = model;
-    if (shown.status === "opening") return opening(name, shown.receiving === true, this.#back);
+    const { shown } = model;
+    if (shown.status === "opening") {
+      return model.toolpath
+        ? openingToolpath(model, this.#backToLibrary)
+        : opening(model.name, shown.receiving === true, this.#back);
+    }
     if (shown.status === "ready") return this.#plates?.render(this.#viewport.render(this.#plates.preview));
-    return failed(model, shown, {
-      retry: () => this.#reader?.open(name, model.source),
+    if (shown.status === "toolpath") return this.#preview?.render(() => this.requestUpdate());
+    return this.#refused(model, shown);
+  }
+
+  #refused(model: OpenModel, shown: Exclude<OpenResult, { status: "ready" | "toolpath" }>) {
+    const actions: Recovery = {
+      retry: () => this.#reader?.open(model.name, model.source),
       choose: model.library ? this.#chooseLibrary : this.#choose,
       back: this.#back,
       cadHref: this.#runtime.apiBase("cad") ? appHref("/workspace/cad", this.ownerDocument) : undefined,
-    });
+    };
+    if (isToolpathRefusal(shown) || model.toolpath) return failedToolpath(shown.status, actions);
+    return failed(model, shown, actions);
   }
+
+  #backToLibrary = () => {
+    this.#back();
+    this.#chooseLibrary();
+  };
 
   #phone() {
     return html`
@@ -211,7 +237,7 @@ export class SlicerPage extends LitElement {
       <input hidden type="file" aria-label="Device file" accept=${[...MODEL_EXTENSIONS, ...TOOLPATH_EXTENSIONS].map((extension) => `.${extension}`).join(",")} @change=${this.#chosen}>
       <header class="slicer-page-bar">
         <h1 class="slicer-page-heading">Slicer</h1>
-        ${model?.shown.status === "ready" ? openedIdentity(model, this.#back) : nothing}
+        ${model && (model.ready || (model.toolpath && model.shown.status !== "opening")) ? openedIdentity(model, this.#back) : nothing}
       </header>
       ${
         this.#library.active

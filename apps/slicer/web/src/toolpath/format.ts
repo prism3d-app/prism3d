@@ -1,0 +1,69 @@
+export const TOOLPATH_BYTES = 16 * 1024 * 1024;
+export const TOOLPATH_LINE_BYTES = 64 * 1024;
+export const TOOLPATH_LINES = 750_000;
+export const TOOLPATH_SEGMENTS = 250_000;
+export const TOOLPATH_LAYERS = 2_500;
+
+export const PURPOSES = ["outer", "inner", "sparse", "solid", "top", "bottom", "support", "other"] as const;
+export type Purpose = (typeof PURPOSES)[number];
+
+const labels = new Map<string, Purpose>([
+  ["outer wall", "outer"],
+  ["external perimeter", "outer"],
+  ["wall-outer", "outer"],
+  ["inner wall", "inner"],
+  ["perimeter", "inner"],
+  ["wall-inner", "inner"],
+  ["sparse infill", "sparse"],
+  ["internal infill", "sparse"],
+  ["fill", "sparse"],
+  ["internal solid infill", "solid"],
+  ["solid infill", "solid"],
+  ["top surface", "top"],
+  ["top solid infill", "top"],
+  ["bottom surface", "bottom"],
+  ["support", "support"],
+  ["support interface", "support"],
+  ["support material", "support"],
+  ["support material interface", "support"],
+]);
+
+export function linePurpose(comment: string): Purpose | undefined {
+  const match = /^\s*(?:TYPE|FEATURE)\s*:\s*(.*?)\s*$/i.exec(comment);
+  return match ? (labels.get(match[1]?.toLowerCase() ?? "") ?? "other") : undefined;
+}
+
+export interface DrawLines {
+  readonly purpose: Purpose;
+  /** Two XYZ positions per segment, in deposition order within this purpose. */
+  readonly points: Float32Array<ArrayBuffer>;
+  /** Number of segments to draw at each layer, including earlier layers. */
+  readonly ends: Uint32Array<ArrayBuffer>;
+}
+
+export interface Toolpath {
+  readonly heights: Float64Array<ArrayBuffer>;
+  readonly lines: readonly DrawLines[];
+}
+
+export type ToolpathFailure = "toolpath-invalid" | "toolpath-unsupported" | "toolpath-empty" | "toolpath-large";
+export type ToolpathResult =
+  | { readonly status: "toolpath"; readonly path: Toolpath }
+  | {
+      [Status in ToolpathFailure]: { readonly status: Status };
+    }[ToolpathFailure];
+
+export function isToolpathFailure(value: unknown): value is ToolpathFailure {
+  return (
+    value === "toolpath-invalid" ||
+    value === "toolpath-unsupported" ||
+    value === "toolpath-empty" ||
+    value === "toolpath-large"
+  );
+}
+
+export function isToolpathRefusal(value: {
+  readonly status: string;
+}): value is Extract<ToolpathResult, { status: ToolpathFailure }> {
+  return isToolpathFailure(value.status);
+}

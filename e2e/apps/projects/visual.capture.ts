@@ -159,6 +159,10 @@ test("capture a project with its files, snapshots and working directory", async 
   const browser = [`${element}/browser.ts`, `${element}/file-browser.css`, "shared/web/chip.css", ...organization];
   await capture(page, info, "project", {
     title: { locator: page.getByRole("heading", { name: bracket.title }), sources: header },
+    "project-sections": {
+      locator: page.getByRole("navigation", { name: "Project sections" }),
+      sources: [`${element}/notes/notes.ts`, ...header],
+    },
     organization: { locator: page.getByRole("region", { name: "Project details" }), sources: organization },
     about: { locator: page.locator("#about"), sources: organization },
     files: { locator: page.locator("#files"), sources: [`${element}/files.ts`, ...organization] },
