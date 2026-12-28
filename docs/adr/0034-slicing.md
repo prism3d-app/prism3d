@@ -57,16 +57,16 @@ When the editor does not support something in a 3MF, list it on opening. Save re
 
 ### Which slicer starts
 
-Our browser engine is the default for every printer it supports. A printer it does not support yet uses server slicing. The person can choose either.
+Our browser engine is the default for every printer it supports. For other printers, offer server slicing if an installed engine supports the target. The person explicitly starts a server slice. An unsupported target or a browser slicing failure never sends the plate automatically.
 
-For server slicing, Settings holds a preferred slicer for each printer. It starts as Bambu Studio for Bambu Lab printers, PrusaSlicer for Prusa printers and OrcaSlicer for all others. The person can switch to any slicer that supports the printer. That does not change the preference.
+For server slicing, Settings holds a preferred slicer for each printer. It starts as Bambu Studio for Bambu Lab printers, PrusaSlicer for Prusa printers and OrcaSlicer for all others. The person can switch to any enabled slicer that supports the printer. If the preferred slicer is unavailable, explain why rather than switching automatically. A choice for one job does not change the preference.
 
 A 3MF made in another slicer opens as it would in a desktop slicer. It starts with the preferred slicer, uses the settings that slicer supports and lists the rest. When the file says which slicer made it, and that slicer supports the printer, offer to switch.
 
 ### Slicing on the server
 
 - **Only the slicing runs on the server.** The browser sends the edited plate and settings, and receives the sliced file.
-- **The server runs existing slicers** through their command lines. [#1128](https://github.com/prism3d-app/prism3d/issues/1128) lists them.
+- **Bambu Studio, OrcaSlicer and PrusaSlicer can coexist.** The server runs them through their command lines. Each engine ships enabled by default where it has been qualified. Operators can disable individual engines or all server slicing through Compose or Helm.
 - **The target printer decides which slicer is used**, not the project.
 - **One slice is for one printer.** The person picks whole plates from a 3MF, or opens a single part. The server does not split a 3MF up for different printers. Using two printers means slicing twice.
 - **Each slicer uses its own profiles.** The person can choose any that fit the printer. Prism3D does not translate settings from one slicer to another.
@@ -79,6 +79,12 @@ for writing. Also require syscall filtering and private, size-limited scratch
 space. Check the running system, not the distribution name. If a requirement
 is missing, explain which one and leave only server slicing unavailable.
 Never require privileged mode, access to a container engine or a weaker host policy.
+
+Linux amd64 is the baseline for all three engines. On Apple Silicon, qualify
+each engine separately in a native Linux ARM64 container or VM. An engine
+with no qualified native build is unavailable on that platform; do not
+emulate it or choose another engine automatically. Raspberry Pi is not a
+supported server-slicing target.
 
 ### Slicing in the browser
 
