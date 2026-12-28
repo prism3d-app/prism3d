@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import { freshStorage } from "../../../drafts/__tests__/fresh";
+import { type Draft, keepDraft, listDrafts } from "../../../drafts/drafts";
 import { LocalWorker } from "../../../open/__tests__/workers";
+import { OpenDesign } from "../../../open/open-design";
 import { forged, saved } from "../../../package/__tests__/fixtures";
 import { element } from "../page";
 
@@ -26,6 +29,7 @@ function standIn(tag: string) {
 }
 
 beforeEach(() => {
+  freshStorage();
   workers = [];
   onStart = () => undefined;
   place = async (tag) => standIn(tag);
@@ -222,6 +226,97 @@ test("a design that is in the worker when access is lost is closed, and is not t
   await waitFor(() => expect(workers.map(({ isEnded }) => isEnded)).toEqual([true]));
   runtime.setSession({ epoch: 1, access: maker });
   expect(runtime.openWork.sessions).toEqual([]);
+});
+
+const guide: Draft = { id: "a", profile: "maker", name: "Cable guide", editedAt: 1, writer: "w", stamp: "s" };
+
+async function askFor(event: "cad-draft" | "cad-discard") {
+  runtime.setSession({ epoch: 1, access: maker });
+  visit();
+  const heading = await screen.findByRole("heading", { name: "cad-start" });
+  heading.dispatchEvent(new CustomEvent(event, { bubbles: true, detail: guide }));
+  return () => Reflect.get(heading.parentElement ?? {}, "status");
+}
+
+const addSize = { type: "parameter.add", name: "wall", kind: "length", value: "2 mm" };
+
+function openDesign() {
+  const design = runtime.openWork.find((session): session is OpenDesign => session instanceof OpenDesign);
+  if (!design) throw new Error("No design is open");
+  return design;
+}
+
+test("a changed blank design is kept for the profile that made it, also after signing out", async () => {
+  runtime.setSession({ epoch: 1, access: maker });
+  visit();
+  await startBlank();
+  await openDesign().opened;
+  void openDesign().run(addSize);
+  runtime.openWork.end();
+  await waitFor(async () => expect(await listDrafts("maker")).toMatchObject([{ name: "Untitled design" }]));
+  expect(await listDrafts("someone-else")).toEqual([]);
+});
+
+test("an unsaved design opens again under its own name", async () => {
+  await keepDraft(guide, await saved(), "x");
+  await askFor("cad-draft");
+  await screen.findByRole("heading", { name: "cad-editor" });
+  expect(document.title).toBe("Cable guide · CAD");
+});
+
+test("an unsaved design that is gone says so", async () => {
+  const status = await askFor("cad-draft");
+  await waitFor(() => expect(status()).toEqual({ name: "Cable guide", isDraft: true, reason: "discarded" }));
+});
+
+test("an unsaved design that the browser cannot read says so", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => undefined);
+  Object.assign(globalThis, { indexedDB: undefined });
+  const status = await askFor("cad-draft");
+  await waitFor(() => expect(status()).toMatchObject({ reason: "failed" }));
+  log.mockRestore();
+});
+
+test("Discard asks first, Cancel keeps the design, and going ahead deletes it", async () => {
+  await keepDraft(guide, await saved(), "x");
+  await askFor("cad-discard");
+  const prompt = await screen.findByRole("alertdialog", { name: "Discard Cable guide?" });
+  expect(prompt.querySelector("[autofocus]")?.textContent).toBe("Cancel");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(screen.queryAllByRole("alertdialog").length).toBe(0));
+  expect(await listDrafts("maker")).toHaveLength(1);
+  screen
+    .getByRole("heading", { name: "cad-start" })
+    .dispatchEvent(new CustomEvent("cad-discard", { bubbles: true, detail: guide }));
+  fireEvent.click(await screen.findByRole("button", { name: "Discard" }));
+  await waitFor(async () => expect(await listDrafts("maker")).toEqual([]));
+});
+
+test("the question goes away with the page", async () => {
+  await askFor("cad-discard");
+  await screen.findByRole("alertdialog");
+  document.querySelector("cad-page")?.remove();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+test("Open… asks before it loses changes that the browser could not keep", async () => {
+  const log = spyOn(console, "error").mockImplementation(() => undefined);
+  Object.assign(globalThis, { indexedDB: undefined });
+  runtime.setSession({ epoch: 1, access: maker });
+  visit();
+  await startBlank();
+  await openDesign().opened;
+  await openDesign().run(addSize);
+  await waitFor(() => expect(openDesign().isAtRisk).toBe(true));
+  fireEvent.click(screen.getByRole("button", { name: "Open…" }));
+  await screen.findByRole("alertdialog", { name: "Close Untitled design?" });
+  fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(runtime.openWork.sessions).toHaveLength(1);
+  fireEvent.click(screen.getByRole("button", { name: "Open…" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Close design" }));
+  await screen.findByRole("heading", { name: "cad-start" });
+  expect(runtime.openWork.sessions).toEqual([]);
+  log.mockRestore();
 });
 
 describe("in a window as narrow as a phone", () => {

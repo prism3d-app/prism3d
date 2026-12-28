@@ -43,6 +43,15 @@ A design in Library is chosen in [`projects-choose-file`](../../apps/projects/we
 
 A result that cannot be read is left out and the design still opens, because the result can be built again and the design may be the only copy.
 
+### A design that is not saved yet
+
+A design that is not in Library is kept in IndexedDB as the same `.cad` file, with the profile that made it. [`drafts/`](../../apps/cad/web/src/drafts/drafts.ts) stores and lists them.
+
+- The worker writes it, not the page: first the design as soon as it changes, then again with its shapes once they are built. A design that was never changed is not written.
+- Closing a design lets its worker finish the last write, for at most 10 seconds.
+- A write replaces only what the same open design wrote, or what it was opened from. Otherwise another tab has changed it, and both are kept.
+- When a write fails, the editor says so. Closing the design or the tab then asks first.
+
 ### Reading a shape without rebuilding
 
 The [shared package reader](../../shared/web/src/cad/package.ts) exposes

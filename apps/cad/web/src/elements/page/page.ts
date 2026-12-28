@@ -2,10 +2,15 @@ import { type BrowserRuntime, type OpenSession, runtimeFor } from "@prism3d/shar
 import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import { EMPTY_DESIGN } from "../../design/design";
-import { OpenDesign } from "../../open/open-design";
-import { type FileStatus, readSaved, type SavedDesign, whileSameAccess } from "../../open/saved-design";
+import { type Draft, discardDraft, readDraft } from "../../drafts/drafts";
+import { OpenDesign, type Origin } from "../../open/open-design";
+import { type FileStatus, profileOf, readSaved, type SavedDesign, whileSameAccess } from "../../open/saved-design";
+import { Confirm } from "./confirm";
 import { ScreenSize } from "./screen-size";
 import "./page.css";
+
+/** A file and where it is from, or why there is none. */
+type Read = (Origin & { readonly file: Blob }) | NonNullable<FileStatus["reason"]>;
 
 const isDesign = (session: OpenSession): session is OpenDesign => session instanceof OpenDesign;
 
@@ -21,6 +26,7 @@ export class CadPage extends LitElement {
   #loading: symbol | undefined;
   #hasFailed = false;
   #unwatch: (() => void) | undefined;
+  readonly #confirm = new Confirm(this);
   readonly #size = new ScreenSize(this, () => this.#fit());
 
   constructor() {
@@ -28,6 +34,8 @@ export class CadPage extends LitElement {
     this.addEventListener("cad-blank", this.#startBlank);
     this.addEventListener("cad-file", this.#openFile);
     this.addEventListener("cad-saved", this.#openSaved);
+    this.addEventListener("cad-draft", this.#openDraft);
+    this.addEventListener("cad-discard", this.#discard);
     this.addEventListener("cad-close", this.#close);
   }
 
@@ -43,6 +51,7 @@ export class CadPage extends LitElement {
   override disconnectedCallback() {
     this.#unwatch?.();
     this.#loading = undefined;
+    this.#confirm.close();
     super.disconnectedCallback();
   }
 
@@ -63,23 +72,56 @@ export class CadPage extends LitElement {
     return this.#runtime.openWork;
   }
 
-  #startBlank = () => this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN));
+  /** Unsaved designs are kept for whoever is signed in. */
+  get #profile() {
+    return profileOf(this.#runtime);
+  }
 
-  #openFile = ({ detail: file }: CustomEvent<File>) => this.#open({ name: file.name }, async () => file);
+  #startBlank = () => this.#work.hold(new OpenDesign("Untitled design", EMPTY_DESIGN, { profile: this.#profile }));
+
+  #openFile = ({ detail: file }: CustomEvent<File>) => {
+    const { name } = file;
+    return this.#open({ name }, async () => ({ file, profile: this.#profile }));
+  };
 
   #openSaved = ({ detail: saved }: CustomEvent<SavedDesign>) =>
-    this.#open({ name: saved.fileName, saved }, () => readSaved(this.#runtime, saved));
+    this.#open({ name: saved.fileName, saved }, async () => {
+      const file = await readSaved(this.#runtime, saved);
+      return typeof file === "string" ? file : { file, saved };
+    });
+
+  #openDraft = ({ detail: { id, name, profile } }: CustomEvent<Draft>) =>
+    this.#open({ name, isDraft: true }, async () => {
+      try {
+        const found = await readDraft(id, profile);
+        return found ? { ...found, profile } : "discarded";
+      } catch (error) {
+        console.error(error);
+        return "failed";
+      }
+    });
+
+  #discard = ({ detail: { id, name } }: CustomEvent<Draft>) =>
+    this.#confirm.ask(
+      {
+        title: `Discard ${name}?`,
+        detail: "This design is only in this browser. Discarding it deletes your only copy. You can’t undo this.",
+        action: "Discard",
+      },
+      () => void discardDraft(id).catch((error) => console.error(error)),
+    );
 
   /** Goes on when the page is left, as a design that is open does. */
-  async #open(status: FileStatus, read: () => ReturnType<typeof readSaved>) {
+  async #open(status: FileStatus, read: () => Promise<Read>) {
     const screen = this.#screen;
     const tell = (status: FileStatus | undefined) => screen && Object.assign(screen, { status });
     const isAllowed = whileSameAccess(this.#runtime);
     tell(status);
-    const file = await read();
+    const given = await read();
     if (!isAllowed()) return tell(undefined);
-    if (typeof file === "string") return tell({ ...status, reason: file });
-    const design = new OpenDesign(status.name.replace(/(?<=.)\.cad$/i, ""), file, status.saved);
+    if (typeof given === "string") return tell({ ...status, reason: given });
+    const { file, ...origin } = given;
+    const design = new OpenDesign(status.name.replace(/(?<=.)\.cad$/i, ""), file, origin);
     const reason = await design.opened;
     // Another visit can have opened one in the meantime.
     if (!reason && isAllowed() && !this.#work.find(isDesign)) return this.#work.hold(design);
@@ -88,7 +130,18 @@ export class CadPage extends LitElement {
   }
 
   #close = () => {
-    if (this.#design) this.#work.close(this.#design);
+    const design = this.#design;
+    if (!design) return;
+    const close = () => this.#work.close(design);
+    if (!design.isAtRisk) return close();
+    this.#confirm.ask(
+      {
+        title: `Close ${design.name}?`,
+        detail: "This browser couldn’t keep your changes. Closing the design deletes them. You can’t undo this.",
+        action: "Close design",
+      },
+      close,
+    );
   };
 
   #follow = () => {
@@ -151,6 +204,8 @@ declare global {
   interface HTMLElementEventMap {
     "cad-file": CustomEvent<File>;
     "cad-saved": CustomEvent<SavedDesign>;
+    "cad-draft": CustomEvent<Draft>;
+    "cad-discard": CustomEvent<Draft>;
   }
 }
 
