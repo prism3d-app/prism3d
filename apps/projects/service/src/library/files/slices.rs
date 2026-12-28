@@ -34,19 +34,17 @@ impl SliceLibrary {
     pub async fn check(&self, sources: &[(Uuid, Uuid, Uuid)]) -> Result<(), StatusCode> {
         let mut tx = store::snapshot(&self.0.pool)
             .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+            .or(Err(StatusCode::SERVICE_UNAVAILABLE))?;
         for &(project, file, revision) in sources {
             let query = store::revision_selection(project, revision)
                 .column(("f", "id"))
                 .and_where(Expr::col(("f", "id")).eq(file))
                 .take();
             let found: Option<Uuid> = query_tx!(&mut tx, query, query_scalar_with, fetch_optional)
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+                .or(Err(StatusCode::SERVICE_UNAVAILABLE))?;
             found.ok_or(StatusCode::NOT_FOUND)?;
         }
-        tx.commit()
-            .await
-            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+        tx.commit().await.or(Err(StatusCode::SERVICE_UNAVAILABLE))
     }
 
     /// Save a new revision with the ordinary Library idempotency key.
