@@ -1,3 +1,4 @@
+import { hasArea, readStl } from "@prism3d/shared/stl";
 import { checkSize, PreviewProblem, plainText } from "./limits";
 
 export const maxTriangles = 50_000;
@@ -18,75 +19,14 @@ function decimal(word: string) {
 }
 
 // Bound each record before splitting it into fields; never materialize all lines at once.
-function* records(bytes: Uint8Array, comments: boolean) {
+function* records(bytes: Uint8Array) {
   let count = 0;
   for (const [line] of plainText(bytes).matchAll(/[^\r\n]+/g)) {
     checkSize(++count, 400_000);
     checkSize(line.length, 4096);
-    const text = (comments ? (line.split("#", 1)[0] ?? "") : line).trim();
+    const text = (line.split("#", 1)[0] ?? "").trim();
     if (text) yield text.split(/\s+/);
   }
-}
-
-function asciiStl(bytes: Uint8Array) {
-  const lines = records(bytes, false);
-  function expectLine(first: string, second?: string) {
-    const { value } = lines.next();
-    valid(!!value && value[0] === first);
-    if (second) valid(value[1] === second);
-    return value.slice(second ? 2 : 1);
-  }
-
-  expectLine("solid");
-  const data: number[] = [];
-  for (const [tag, ...args] of lines) {
-    if (tag === "endsolid") {
-      valid(!!lines.next().done);
-      return new Float32Array(data);
-    }
-    checkSize(data.length / 9 + 1, maxTriangles);
-    valid(tag === "facet");
-    valid(args[0] === "normal");
-    valid(args.length === 4);
-    args.slice(1).forEach(decimal);
-    valid(!expectLine("outer", "loop").length);
-    for (let i = 0; i < 3; i++) {
-      const point = expectLine("vertex");
-      valid(point.length === 3);
-      data.push(...point.map(decimal));
-    }
-    valid(!expectLine("endloop").length);
-    valid(!expectLine("endfacet").length);
-  }
-  throw new PreviewProblem("This model is incomplete.");
-}
-
-function binary(view: DataView, count: number, start: number, stride: number) {
-  valid(Number.isInteger(count));
-  checkSize(count, maxTriangles);
-  const data = new Float32Array(count * 9);
-  for (let i = 0; i < count; i++) {
-    const offset = start + i * stride;
-    for (let j = 0; j < 9; j++) {
-      data[i * 9 + j] = coordinate(view.getFloat32(offset + j * 4, true));
-    }
-  }
-  return data;
-}
-
-function stl(bytes: Uint8Array, view: DataView) {
-  // A binary header can start with "solid". Check its exact record layout first.
-  if (bytes.length < 84) return asciiStl(bytes);
-  const count = view.getUint32(80, true);
-  if (count * 50 + 84 !== bytes.length) return asciiStl(bytes);
-  // Each record contains a normal, nine vertex coordinates, and an attribute word.
-  const data = binary(view, count, 84 + 12, 50);
-  for (let i = 84; i < bytes.length; i += 50) {
-    coordinate(view.getFloat32(i, true));
-    coordinate(view.getFloat32(i + 4, true));
-    coordinate(view.getFloat32(i + 8, true));
-  }
-  return data;
 }
 
 function index(word: string | undefined, count: number) {
@@ -169,29 +109,30 @@ function objRecord(obj: Obj, tag: string, args: string[]) {
 
 function wavefront(bytes: Uint8Array) {
   const obj: Obj = { v: [], vt: 0, vn: 0, data: [] };
-  for (const [tag = "", ...args] of records(bytes, true)) {
+  for (const [tag = "", ...args] of records(bytes)) {
     if (tag === "f") face(args, obj);
     else objRecord(obj, tag, args);
   }
   return new Float32Array(obj.data);
 }
 
-function parse(ext: string, bytes: Uint8Array) {
-  if (ext === "obj") return wavefront(bytes);
+function packed(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (ext === "3mf") return binary(view, view.byteLength / 36, 0, 36);
-  return stl(bytes, view);
-}
-
-function hasArea(data: Float32Array, i: number) {
-  const [x = 0, y = 0, z = 0, x1 = 0, y1 = 0, z1 = 0, x2 = 0, y2 = 0, z2 = 0] = data.subarray(i, i + 9);
-  const [ax, ay, az] = [x1 - x, y1 - y, z1 - z];
-  const [bx, by, bz] = [x2 - x, y2 - y, z2 - z];
-  return ax * by !== ay * bx || ay * bz !== az * by || az * bx !== ax * bz;
+  valid(bytes.length % 36 === 0);
+  checkSize(bytes.length, packedBytes);
+  const data = new Float32Array(bytes.length / 4);
+  for (let i = 0; i < data.length; i++) data[i] = coordinate(view.getFloat32(i * 4, true));
+  return data;
 }
 
 export function triangles(ext: string, bytes: Uint8Array) {
-  const data = parse(ext, bytes);
+  if (ext === "stl") {
+    const mesh = readStl(bytes, maxTriangles);
+    if (mesh.status === "too-large") throw new PreviewProblem("This file is too large to preview.", "too_large");
+    valid(mesh.status === "ready");
+    return mesh.points;
+  }
+  const data = ext === "obj" ? wavefront(bytes) : packed(bytes);
   valid(data.length > 0);
   for (let i = 0; i < data.length; i += 9) {
     valid(hasArea(data, i));
