@@ -115,3 +115,54 @@ cad-start .cad-start-download:focus-visible {
   outline: var(--space-2) solid var(--accent);
   outline-offset: var(--space-2);
 }
+
+cad-start .cad-start-unsaved {
+  display: grid;
+  gap: var(--space-8);
+  width: 100%;
+  padding-block-start: var(--space-20);
+  border-block-start: 1px solid var(--line);
+}
+
+cad-start .cad-start-unsaved-title {
+  font: var(--type-card-title);
+}
+
+cad-start .cad-start-unsaved-note {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+cad-start .cad-start-drafts {
+  max-height: 18rem;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+cad-start .cad-start-draft {
+  display: flex;
+  gap: var(--space-10);
+  align-items: center;
+  padding: var(--space-10) var(--space-4);
+}
+
+cad-start .cad-start-draft:not(:first-child) {
+  border-block-start: 1px solid var(--line);
+}
+
+cad-start .cad-start-draft-about {
+  flex: 1;
+  min-width: 0;
+}
+
+cad-start .cad-start-draft-name {
+  font: var(--type-body-strong);
+  overflow-wrap: anywhere;
+}
+
+cad-start .cad-start-draft-time {
+  color: var(--muted);
+  font: var(--type-secondary);
+}

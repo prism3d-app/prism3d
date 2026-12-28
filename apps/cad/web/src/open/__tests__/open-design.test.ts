@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
 import { OtherEngine, slotted, types } from "../../build/__tests__/steps";
 import { type Design, EMPTY_DESIGN } from "../../design/design";
+import { keepDraft } from "../../drafts/drafts";
 import { EngineFailure } from "../../engine/engine";
 import { digestOfDesign, encode, forged, pyramid } from "../../package/__tests__/fixtures";
 import { type PackageContent, writePackage } from "../../package/package";
@@ -107,8 +108,14 @@ test("a listener that left is not called", async () => {
 });
 
 test("a message before a design is opened is a fault", () => {
-  const given = { types, start: async () => new OtherEngine(), send: () => undefined, onFault: () => undefined };
-  expect(() => new WorkerSide(given).receive({ type: "undo" })).toThrow("before a design was opened");
+  const given = {
+    types,
+    start: async () => new OtherEngine(),
+    keep: keepDraft,
+    send: () => undefined,
+    onFault: () => undefined,
+  };
+  expect(() => new WorkerSide(given).receive({ type: "undo", id: 1 })).toThrow("before a design was opened");
 });
 
 /** A design saved with the pyramid as its last result. */
@@ -180,6 +187,7 @@ test("a fault while reading is not blamed on the file", async () => {
   const side = new WorkerSide({
     types,
     start: async () => new OtherEngine(),
+    keep: keepDraft,
     send: (message) => said.push(message),
     onFault: (error) => faults.push(error),
   });
