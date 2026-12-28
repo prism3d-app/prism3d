@@ -117,6 +117,14 @@ export interface Engine {
   edgeLength(body: Body, edge: number): number | undefined;
   /** Minimum distance between the selected parts, in millimetres, or undefined if it cannot be measured. */
   shortestDistance(first: MeasurePart, second: MeasurePart): number | undefined;
+  /** Extents along X, Y and Z in millimetres, independent of the drawing. */
+  bodySize(body: Body): Point | undefined;
+  /** Area of the selected face within its boundaries, in square millimetres. */
+  faceArea(part: MeasurePart): number | undefined;
+  /** Radius in millimetres, only for cylindrical faces and circular edges. */
+  radius(part: MeasurePart): number | undefined;
+  /** Smaller angle in degrees, only between two straight edges or two flat faces. */
+  angle(first: MeasurePart, second: MeasurePart): number | undefined;
   /** In cubic millimetres. */
   volume(body: Body): number;
   centre(body: Body): Point;

@@ -1,8 +1,31 @@
-import type { OcctKernel, ShapeHandle, Vec3 } from "occt-wasm";
-import type { MeasurePart, Point, Topology } from "./engine";
+import { type OcctError, OcctErrorCode, type OcctKernel, type ShapeHandle, type Vec3 } from "occt-wasm";
+import { EngineFailure, type MeasurePart, type Point, type Topology } from "./engine";
 import type { Named } from "./history";
 
 export type KeepShape = (shape: ShapeHandle) => ShapeHandle;
+
+const isOcct = (error: unknown): error is OcctError => error instanceof Error && error.name === "OcctError";
+
+/** Release temporary shapes even if a modeling step or a measurement fails. */
+export function withShapes<T>(
+  kernel: OcctKernel,
+  work: (keep: KeepShape) => T,
+  atFault: (error: OcctError) => string[] = () => [],
+): T {
+  const used: ShapeHandle[] = [];
+  try {
+    return work((shape) => {
+      used.push(shape);
+      return shape;
+    });
+  } catch (error) {
+    if (!isOcct(error)) throw error;
+    const reason = error.code === OcctErrorCode.OutOfMemory ? "memory" : "impossible";
+    throw new EngineFailure(reason, atFault(error), { cause: error });
+  } finally {
+    for (const shape of used) kernel.release(shape);
+  }
+}
 
 export const point = ({ x, y, z }: Vec3): Point => [x, y, z];
 

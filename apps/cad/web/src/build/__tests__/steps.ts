@@ -165,6 +165,23 @@ export class OtherEngine implements Engine {
     const b = this.#measurePart(second);
     return a === undefined || b === undefined ? undefined : real.shortestDistance(a, b);
   }
+  bodySize(body: Body) {
+    const own = this.#bodies.get(body);
+    return own === undefined ? undefined : real.bodySize(own);
+  }
+  faceArea(part: MeasurePart) {
+    const own = this.#measurePart(part);
+    return own === undefined ? undefined : real.faceArea(own);
+  }
+  radius(part: MeasurePart) {
+    const own = this.#measurePart(part);
+    return own === undefined ? undefined : real.radius(own);
+  }
+  angle(first: MeasurePart, second: MeasurePart) {
+    const a = this.#measurePart(first);
+    const b = this.#measurePart(second);
+    return a === undefined || b === undefined ? undefined : real.angle(a, b);
+  }
   volume = (body: Body) => real.volume(this.#real(body));
   centre = (body: Body) => real.centre(this.#real(body));
 

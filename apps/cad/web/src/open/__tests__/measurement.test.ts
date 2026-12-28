@@ -29,9 +29,10 @@ async function open(worker = local(), origin?: Origin) {
   return { design, worker };
 }
 
-function pick(design: OpenDesign, body: string, kind: "edge" | "corner", at: Point): ViewPart {
+function pick(design: OpenDesign, body: string, kind: "face" | "edge" | "corner", at: Point): ViewPart {
   const topology = design.drawing.selection.models.find(({ id }) => id === body)?.parts?.topology;
-  const parts = kind === "edge" ? topology?.edges : topology?.corners;
+  const groups = { face: "faces", edge: "edges", corner: "corners" } as const;
+  const parts = topology?.[groups[kind]];
   const index = parts?.findIndex(({ centre }) => centre.every((value, axis) => value === at[axis]));
   if (index === undefined || index < 0) throw new Error("Missing part");
   return { body, kind, index };
@@ -39,6 +40,29 @@ function pick(design: OpenDesign, body: string, kind: "edge" | "corner", at: Poi
 
 const leftFront = (design: OpenDesign) => pick(design, "s_first/1", "edge", [5, 0, 5]);
 const rightFront = (design: OpenDesign) => pick(design, "s_second/1", "edge", [37.5, 0, 5]);
+
+test("body properties and flat-face readings travel through the same read-only worker query", async () => {
+  const { design } = await open();
+  try {
+    const before = design.shown;
+    const size = await design.measure(1, [{ body: "s_first/1", kind: "body", index: 0 }]);
+    if (size?.kind !== "body") throw new Error("Missing body measurement");
+    expect(size.sizeMm[0]).toBeCloseTo(10, 6);
+    expect(size.sizeMm[1]).toBeCloseTo(20, 6);
+    expect(size.sizeMm[2]).toBeCloseTo(5, 6);
+    expect(size.volumeMm3).toBeCloseTo(1000, 6);
+    const top = pick(design, "s_first/1", "face", [5, 10, 5]);
+    const front = pick(design, "s_first/1", "face", [5, 0, 2.5]);
+    const area = await design.measure(1, [top]);
+    if (area?.kind !== "face") throw new Error("Missing face measurement");
+    expect(area.areaMm2).toBeCloseTo(200, 6);
+    expect(area.radiusMm).toBeUndefined();
+    expect(await design.measure(1, [top, front])).toEqual({ kind: "distance", degrees: 90, mm: 0 });
+    expect(design.shown).toBe(before);
+  } finally {
+    design.close();
+  }
+});
 
 test("the worker measures between parts on different bodies and does not reuse one body's handle for both", async () => {
   const { design } = await open();
