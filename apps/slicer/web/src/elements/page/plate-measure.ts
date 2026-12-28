@@ -2,6 +2,7 @@ import type { ViewBody, ViewportClick } from "@prism3d/shared/viewport";
 import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, render } from "lit";
 import { type MeasureValue, measurePanel } from "../../../../../../shared/web/src/viewport/measure-panel";
+import type { MeasurePick } from "../../measure/feature-reading";
 import { surfacePicker } from "../../measure/surface";
 import { measureMarks, measureValues, type PickKind, type Picks, pickNames, pickNote } from "./measure-presentation";
 
@@ -89,16 +90,23 @@ export class PlateMeasure {
       this.#setPicks(NO_PICKS);
       return;
     }
-    const kind = this.#kind;
-    const hit = kind === "point" ? this.#picker.pick(sight, detail) : this.#picker.pickFeature(sight, detail, kind);
-    if (!hit) {
+    const pick = this.#findPick(this.#picker, sight, detail);
+    if (pick) this.#setPicks(measuring.picks.length === 1 ? [measuring.picks[0], pick] : [pick]);
+    else {
       this.#measuring = { ...measuring, miss: true };
       this.#draw();
-      return;
     }
-    const pick = "kind" in hit ? hit : { kind: "point" as const, ...hit };
-    this.#setPicks(measuring.picks.length === 1 ? [measuring.picks[0], pick] : [pick]);
   };
+
+  #findPick(
+    picker: Extract<ReturnType<typeof surfacePicker>, { status: "ready" }>,
+    sight: NonNullable<ViewportView["sight"]>,
+    detail: ViewportClick,
+  ): MeasurePick | null {
+    if (this.#kind !== "point") return picker.pickFeature(sight, detail, this.#kind);
+    const point = picker.pick(sight, detail);
+    return point && { kind: "point", ...point };
+  }
 
   #viewUnavailable() {
     // The shared view reports a failed scene or renderer through its preview notice.

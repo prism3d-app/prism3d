@@ -124,8 +124,7 @@ function pickMeshFeature(
 ): EdgeFeature | FaceFeature | null {
   const coincident: MeshHit[] = [];
   const hit = frontmost(meshes, { at: sight.under(at.x, at.y), toward: sight.toward }, coincident);
-  if (!hit || coincident.some(({ body }) => body !== hit.body)) return null;
-  const region = planarRegion(hit.body, hit.triangle);
+  const region = hit && regionAtHit(hit, coincident);
   if (!region) return null;
   const snap = kind === "edge" ? nearestEdge(sight, at, region.outline) : null;
   // An exact click on a crease may hit both incident triangles, but not an unrelated patch.
@@ -137,6 +136,10 @@ function pickMeshFeature(
     triangles: region.triangles,
     outline: region.outline.map(({ ends }) => ends),
   };
+}
+
+function regionAtHit(hit: MeshHit, coincident: readonly MeshHit[]) {
+  return coincident.some(({ body }) => body !== hit.body) ? null : planarRegion(hit.body, hit.triangle);
 }
 
 interface EdgeSnap {
@@ -161,8 +164,8 @@ function nearestEdge(sight: Sight, at: Pixel, outline: readonly OutlineSegment[]
   let tied = false;
   for (const edge of outline) {
     if (!edge.sharp) continue;
-    const snap = projectEdge(sight, at, edge);
-    if (!snap || snap.distance > EDGE_REACH_PX) continue;
+    const snap = withinReach(projectEdge(sight, at, edge));
+    if (!snap) continue;
     if (nearest && Math.abs(snap.distance - nearest.distance) <= EDGE_TIE_PX) tied = true;
     else if (!nearest || snap.distance < nearest.distance) {
       nearest = snap;
@@ -171,6 +174,8 @@ function nearestEdge(sight: Sight, at: Pixel, outline: readonly OutlineSegment[]
   }
   return tied ? null : nearest;
 }
+
+const withinReach = (snap: EdgeSnap | null) => (snap && snap.distance <= EDGE_REACH_PX ? snap : null);
 
 function visibleEdge(
   meshes: readonly ViewBody[],

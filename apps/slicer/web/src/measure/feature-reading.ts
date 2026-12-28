@@ -24,6 +24,7 @@ const triangleEdges = ([a, b, c]: Triangle): readonly Segment[] => [
   [b, c],
   [c, a],
 ];
+const opposite = (a: number, b: number) => (a < 0 && b > 0) || (a > 0 && b < 0);
 
 function signedHeight([x, y, z]: Vector, [nx, ny, nz]: Vector) {
   const a = x * nx;
@@ -85,7 +86,7 @@ function segmentToTrianglePlane([start, end]: Segment, [a, b, c]: Triangle) {
   const to = subtract(end, a);
   const firstHeight = signedHeight(from, unitNormal);
   const secondHeight = signedHeight(to, unitNormal);
-  if ((firstHeight < 0 && secondHeight > 0) || (firstHeight > 0 && secondHeight < 0)) {
+  if (opposite(firstHeight, secondHeight)) {
     const t = firstHeight / (firstHeight - secondHeight);
     const hit: Vector = [(1 - t) * from[0] + t * to[0], (1 - t) * from[1] + t * to[1], (1 - t) * from[2] + t * to[2]];
     if (insideProjection(hit, ab, ac, unitNormal)) return 0;

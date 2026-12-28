@@ -48,6 +48,8 @@ function onPlane(reference: PlaneTriangle, candidate: PlaneTriangle) {
   );
 }
 
+const coplanar = (a: PlaneTriangle, b: PlaneTriangle) => onPlane(a, b) && onPlane(b, a);
+
 function joinAcross({ sides: [a, b] }: MeshEdge, index: number, triangle: PlaneTriangle, read: ReadTriangle): Join {
   if (!a || !b) return { kind: "outline", neighbor: null, sharp: true };
   const { triangle: neighbor } = a.triangle === index ? b : a;
@@ -56,7 +58,7 @@ function joinAcross({ sides: [a, b] }: MeshEdge, index: number, triangle: PlaneT
   // Orient both normals as for consistent winding along this edge. If nearly coplanar
   // triangles turn back instead of continuing across the edge, they overlap.
   const turn = dot(triangle.normal, next.normal) * (a.forward === b.forward ? -1 : 1);
-  if (onPlane(triangle, next) && onPlane(next, triangle)) {
+  if (coplanar(triangle, next)) {
     return turn > 0 ? { kind: "flat", neighbor } : { kind: "ambiguous" };
   }
   return { kind: "outline", neighbor, sharp: turn <= CREASE_COSINE };

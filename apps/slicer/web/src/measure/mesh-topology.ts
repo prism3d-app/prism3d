@@ -62,6 +62,21 @@ function joinEdge(edges: EdgeTable, from: Vertex, to: Vertex, triangle: number):
 }
 
 // Only called on a feature click after the picker has bounded the number of corners.
+function joinedTriangle(points: Triangle, index: number, vertices: Map<string, Vertex>, edges: EdgeTable) {
+  if (!points.every((point) => point.every(Number.isFinite))) return null;
+  const first = weld(vertices, points[0]);
+  const second = weld(vertices, points[1]);
+  const third = weld(vertices, points[2]);
+  if (new Set([first, second, third]).size !== 3) return null;
+  const ab = joinEdge(edges, first, second, index);
+  const bc = joinEdge(edges, second, third, index);
+  const ca = joinEdge(edges, third, first, index);
+  // A third incident triangle leaves no unambiguous face/crease across the edge.
+  return ab && bc && ca
+    ? ({ points: [first.point, second.point, third.point], edges: [ab, bc, ca] } satisfies MeshTriangle)
+    : null;
+}
+
 function buildTopology(geometry: Geometry): MeshTopology | null {
   const count = cornerCount(geometry);
   if (count % 3 !== 0) return null;
@@ -69,19 +84,9 @@ function buildTopology(geometry: Geometry): MeshTopology | null {
   const edges: EdgeTable = new Map();
   const triangles: MeshTriangle[] = [];
   for (let i = 0; i < count; i += 3) {
-    const [a, b, c] = triangleAt(geometry, i);
-    if (![a, b, c].every((point) => point.every(Number.isFinite))) return null;
-    const first = weld(vertices, a);
-    const second = weld(vertices, b);
-    const third = weld(vertices, c);
-    if (first === second || second === third || third === first) return null;
-    const index = triangles.length;
-    const ab = joinEdge(edges, first, second, index);
-    const bc = joinEdge(edges, second, third, index);
-    const ca = joinEdge(edges, third, first, index);
-    // A third incident triangle leaves no unambiguous face/crease across the edge.
-    if (!ab || !bc || !ca) return null;
-    triangles.push({ points: [first.point, second.point, third.point], edges: [ab, bc, ca] });
+    const triangle = joinedTriangle(triangleAt(geometry, i), triangles.length, vertices, edges);
+    if (!triangle) return null;
+    triangles.push(triangle);
   }
   return triangles;
 }

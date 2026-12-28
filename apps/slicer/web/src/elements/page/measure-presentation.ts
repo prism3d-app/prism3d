@@ -36,30 +36,33 @@ export function measureMarks(picks: Picks | undefined): Marks {
   return picks?.length ? { tints: [], strokes: picks.map(mark) } : NO_MARKS;
 }
 
+const misses = {
+  point: "No model surface at that location. ",
+  edge: "No visible mesh edge near that location. ",
+  face: "No visible planar face at that location. ",
+};
+const targets = {
+  point: "location on a visible model surface",
+  edge: "visible mesh edge",
+  face: "visible planar face",
+};
+
+function resultNote(picks: Picks, target: string, values: readonly MeasureValue[]) {
+  const notes = ["Approximate — measured from mesh triangles."];
+  if (picks.length === 2 && !values.some(({ label }) => label.endsWith("distance")))
+    notes.push("Shortest distance is unavailable for these picks.");
+  if (picks.length === 2 && picks.every(({ kind }) => kind === "point") && values.length === 1)
+    notes.push("Plane angle is unavailable for these points.");
+  notes.push(picks.length === 2 ? "Click to start a new pair." : `Click a ${target} to add a second pick.`);
+  return notes.join(" ");
+}
+
 export function pickNote(picks: Picks, kind: PickKind, miss: boolean, values: readonly MeasureValue[]) {
-  const prefixes = {
-    point: "No model surface at that location. ",
-    edge: "No visible mesh edge near that location. ",
-    face: "No visible planar face at that location. ",
-  };
-  const prefix = miss ? prefixes[kind] : "";
-  const target = {
-    point: "location on a visible model surface",
-    edge: "visible mesh edge",
-    face: "visible planar face",
-  }[kind];
+  const prefix = miss ? misses[kind] : "";
+  const target = targets[kind];
   if (!values.length && picks.length < 2) {
     const which = kind !== "point" ? "a" : picks.length ? "a second" : "the first";
     return `${prefix}Click ${which} ${target}.`;
   }
-  const distance =
-    picks.length === 2 && !values.some(({ label }) => label.endsWith("distance"))
-      ? " Shortest distance is unavailable for these picks."
-      : "";
-  const angle =
-    picks.length === 2 && picks.every(({ kind: picked }) => picked === "point") && values.length === 1
-      ? " Plane angle is unavailable for these points."
-      : "";
-  const next = picks.length === 2 ? "Click to start a new pair." : `Click a ${target} to add a second pick.`;
-  return `${prefix}Approximate — measured from mesh triangles.${distance}${angle} ${next}`;
+  return prefix + resultNote(picks, target, values);
 }
