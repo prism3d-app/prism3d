@@ -1,3 +1,5 @@
+import { list, object, path, text } from "./manifest-values.ts";
+
 export interface PageRoute {
   readonly path: string;
   readonly element: string;
@@ -27,6 +29,8 @@ export interface PublishedElement {
 
 export interface AppManifest {
   readonly id: string;
+  /** What people call an app that has no sidebar entry to name it. */
+  readonly label?: string;
   readonly routes: readonly Route[];
   readonly sidebar: readonly Destination[];
   readonly settingsSections: readonly string[];
@@ -63,18 +67,6 @@ export function isAppId(value: string) {
   return slug.test(value);
 }
 
-function object(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown): value is string {
-  return typeof value === "string" && value.trim().length > 0;
-}
-
-function path(value: unknown): value is string {
-  return typeof value === "string" && /^\/(?:[a-z0-9_{}-]+(?:\/[a-z0-9_{}-]+)*)?$/.test(value);
-}
-
 function pageRoute({ element, legacy, sidebarPath, returns = true, returnsWithout = [] }: Record<string, unknown>) {
   return (
     legacy === undefined &&
@@ -108,10 +100,6 @@ function element(value: unknown): value is { readonly tag: string } {
   return object(value) && text(value["tag"]);
 }
 
-function list<T>(value: unknown, item: (value: unknown) => value is T): value is T[] {
-  return Array.isArray(value) && value.every(item);
-}
-
 function helpDeclarations({ help = [], settingsHelp = {} }: Record<string, unknown>) {
   return (
     list(help, text) &&
@@ -120,11 +108,13 @@ function helpDeclarations({ help = [], settingsHelp = {} }: Record<string, unkno
   );
 }
 
+const isNamed = ({ id, label = id }: Record<string, unknown>) => text(id) && text(label);
+
 function manifestShape(value: unknown): value is AppManifest {
   if (!object(value)) return false;
-  const { id, routes, sidebar, settingsSections, elements, uses } = value;
+  const { routes, sidebar, settingsSections, elements, uses } = value;
   return (
-    text(id) &&
+    isNamed(value) &&
     list(routes, route) &&
     list(sidebar, destination) &&
     list(settingsSections, text) &&
@@ -133,6 +123,10 @@ function manifestShape(value: unknown): value is AppManifest {
     helpDeclarations(value)
   );
 }
+
+/** The name people know an app by: its first sidebar entry, or the label of an app without one. */
+export const appLabel = ({ id, label = id, sidebar }: Pick<AppManifest, "id" | "label" | "sidebar">) =>
+  sidebar[0]?.label ?? label;
 
 export function elementJob(id: string, tag: string) {
   const job = tag.slice(id.length + 1);

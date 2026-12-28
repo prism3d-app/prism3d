@@ -178,4 +178,4 @@ The [Library list](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=6
 
 ## Not on the screen yet
 
-Virtual printers and tag placement are not part of this workshop. Direct model-site connectors, in-browser slicing, and CAD come later.
+Virtual printers and tag placement are not part of this workshop. Direct model-site connectors and in-browser slicing come later.

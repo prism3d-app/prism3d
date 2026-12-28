@@ -1,4 +1,4 @@
-import type { PageRoute } from "../../../../shared/web/src/manifest";
+import { appLabel, type PageRoute } from "../../../../shared/web/src/manifest";
 import type { Access } from "../../../../shared/web/src/runtime";
 import { appHref } from "../app-path";
 import { ownerNeedsProfile, type ReleaseApp, type ReleaseManifest } from "../release-manifest";
@@ -37,7 +37,12 @@ function destinationOf({ sidebar }: ReleaseApp, route: PageRoute, path: string) 
 
 function toRoute(app: ReleaseApp, route: PageRoute, path: string): ReleaseRoute {
   const destination = destinationOf(app, route, path) ?? app.sidebar[0];
-  return { owner: app.id, tag: route.element, label: destination?.label ?? app.id, destination: destination?.path };
+  return {
+    owner: app.id,
+    tag: route.element,
+    label: destination?.label ?? appLabel(app),
+    destination: destination?.path,
+  };
 }
 
 function published({ apps }: ReleaseManifest, path: string) {

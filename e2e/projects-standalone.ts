@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { cadPath, expectNoCadOnPhone, startBlankDesign } from "./cad-page";
 import { leavePrompt } from "./leave-prompt";
 import { enroll } from "./owner-passkey";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
@@ -18,7 +19,7 @@ async function openUploadHelp(page: Page) {
   await help.click();
   await expect(page).toHaveURL("/help");
   await expect(page.getByRole("heading", { name: "Help", level: 1 })).toBeVisible();
-  await expect(page.getByRole("main").getByRole("region")).toHaveCount(3);
+  await expect(page.getByRole("main").getByRole("region")).toHaveCount(4);
   await expect(help).toHaveAttribute("aria-current", "page");
   const topics = page.getByRole("region", { name: "Library" }).getByRole("listitem");
   await topics.locator('a[href="/help/projects/import"]').click();
@@ -60,7 +61,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const forbidden = await page.request.get("/api/projects/library", { headers: forged });
   expect(forbidden.status()).toBe(401);
 
-  for (const path of ["/library", "/workspace/cad", "/workspace/slicer"]) {
+  for (const path of ["/library", "/workspace/slicer"]) {
     expect((await page.request.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
   }
 
@@ -78,7 +79,7 @@ test("standalone Projects uses verified identity, the release frame and its own 
   const nav = page.getByRole("navigation", { name: "Main" });
   await expect(workspaceButton(nav)).toHaveAttribute("aria-expanded", "true");
   await expect.poll(() => destinations(nav)).toEqual([library, discover]);
-  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "help", "settings"]);
+  expect((await releaseManifest(page)).apps.map(({ id }) => id)).toEqual(["projects", "cad", "help", "settings"]);
   expect((await page.request.get("/production", { maxRedirects: 0 })).status()).toBe(404);
   const same = samePage(page);
   await openUploadHelp(page);
@@ -109,6 +110,13 @@ test("standalone Projects uses verified identity, the release frame and its own 
     page.getByRole("navigation", { name: "Library", exact: true }).getByRole("link", { name: "Projects" }),
   ).toHaveAttribute("aria-current", "page");
   await expect(nav.getByRole("link", { name: "Library" })).toHaveAttribute("aria-current", "page");
+
+  await page.goto(cadPath);
+  await expect(page).toHaveTitle("CAD · Projects");
+  const size = page.viewportSize();
+  await startBlankDesign(page);
+  await expectNoCadOnPhone(page, library);
+  if (size) await page.setViewportSize(size);
 
   await page.goto(settings);
   const sections = page.getByRole("navigation", { name: "Settings categories" });
@@ -160,7 +168,7 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
       await route.fulfill(denied ? { status: 401 } : { json: { projects: [], storage_configured: true } });
     } else if (path === "/api/projects/discover/settings") {
       await route.fulfill({ json: { providers: [], credentials_available: true, communities: [] } });
-    } else if (path === library || path === importPage || path === discover) {
+    } else if ([library, importPage, discover, cadPath].includes(path)) {
       await route.fulfill({ contentType: "text/html; charset=utf-8", body: document });
     } else {
       await route.fulfill({ status: 404 });
@@ -189,6 +197,10 @@ test("standalone Library navigation and access checks stay beneath a Supervisor 
   await page.goBack();
   await expect(empty).toBeVisible();
   await expect(page).toHaveURL(`${prefix}${library}`);
+  await page.goto(`${prefix}${cadPath}`);
+  expect((await startBlankDesign(page)).startsWith(`${prefix}/projects/assets/apps/cad/`)).toBe(true);
+  await page.goto(`${prefix}${library}`);
+  await expect(empty).toBeVisible();
   denied = true;
   await page.reload();
   await expect(page.getByRole("alert").getByRole("button", { name: "Retry", exact: true })).toBeVisible();

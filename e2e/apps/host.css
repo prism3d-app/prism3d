@@ -4,7 +4,7 @@
   padding: clamp(1rem, 3vw, 2.5rem);
 }
 
-/* CAD uses the whole space beside the navigation. */
-#app:has(> cad-page) {
+/* As in the release frame. */
+#app:has(> [data-fill]) {
   padding: 0;
 }

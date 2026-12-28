@@ -37,6 +37,16 @@ const filament: PublishedApp = {
   settingsSections: [],
   uses: [],
 };
+const cad: PublishedApp = {
+  id: "cad",
+  label: "CAD",
+  help: ["cad.start-design"],
+  elements: [],
+  routes: [{ path: "/workspace/cad", legacy: true }],
+  sidebar: [],
+  settingsSections: [],
+  uses: [],
+};
 const workshopApp = { manifest: printers, base: "/assets/apps/printers/" };
 
 test("Workshop registers both owners with their own asset surfaces and one set of shared modules", () => {
@@ -98,4 +108,9 @@ test("Printers-only omits the Filament registration even when Printers declares 
   expect(document.manifest.apps.map(({ id }) => id)).toEqual(["printers"]);
   expect(document.manifest.apps.flatMap(({ elements }) => elements.map(({ tag }) => tag))).toEqual(["printers-card"]);
   expect(Object.keys(document.importMap.imports)).toEqual(["lit", "@prism3d/shared/runtime", "@prism3d/printers/card"]);
+});
+
+test("an app without a sidebar entry is known by its own label, in Help too", () => {
+  const { manifest } = releaseDocument([{ manifest: cad, base: "/projects/assets/apps/cad/" }], shared);
+  expect(manifest.apps.map(({ label, help }) => [label, help?.label])).toEqual([["CAD", "CAD"]]);
 });
