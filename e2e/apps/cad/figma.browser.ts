@@ -6,7 +6,10 @@ test("the start screen and editor use the Figma actions and chip", async ({ page
   await page.route("**/api/session/permissions", (route) => route.fulfill({ json: { role: "guest" } }));
   await page.goto("/workspace/cad");
   const blank = page.getByRole("button", { name: "Blank design" });
-  await checkControls(page, "cad-start", { primary: blank });
+  await checkControls(page, "cad-start", {
+    primary: blank,
+    secondary: page.getByRole("button", { name: "From this device" }),
+  });
   await blank.click();
   await expect(page.getByRole("complementary", { name: "Steps" })).toBeVisible();
   await checkControls(page, "cad-editor", {

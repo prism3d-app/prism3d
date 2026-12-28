@@ -5,13 +5,15 @@ import { type Design, EMPTY_DESIGN } from "../../../design/design";
 import { EngineFailure } from "../../../engine/engine";
 import { type Given, LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
+import { forged } from "../../../package/__tests__/fixtures";
+import { writePackage } from "../../../package/package";
 import { element } from "../editor";
 
 customElements.define("cad-editor", element);
 
 const withEngine: Given = { types, start: async () => new OtherEngine() };
 
-async function edit(design: Design, given = withEngine) {
+async function edit(design: Design | Blob, given = withEngine) {
   const opened = new OpenDesign("Bracket", design, () => new LocalWorker(given));
   const editor = new element();
   editor.design = opened;
@@ -34,7 +36,7 @@ test("an empty design has nothing to undo, no sizes, no steps and no bodies", as
 test("the panel lists the sizes, the steps in order and the bodies by name", async () => {
   const { view } = await edit({ ...slotted, bodies: [{ id: "s_plate/1", name: "Plate" }] });
   const rows = view.getAllByRole("listitem").map((row) => row.textContent?.replaceAll(/\s+/g, " ").trim());
-  expect(rows).toEqual(["width 40 mm", "slot 15 mm", "s_base 01", "s_plate 02", "s_line 03", "s_slot 04", "Plate"]);
+  expect(rows).toEqual(["width 40 mm", "slot 15 mm", "01 s_base", "02 s_plate", "03 s_line", "04 s_slot", "Plate"]);
   expect(view.getByText("1 body")).toBeTruthy();
 });
 
@@ -100,4 +102,36 @@ test("shows nothing without a design", async () => {
   document.body.append(editor);
   await editor.updateComplete;
   expect(editor.children).toHaveLength(0);
+});
+
+const needing = (...newer: readonly string[]) =>
+  writePackage({
+    design: {
+      ...slotted,
+      steps: slotted.steps.map((step) => (newer.includes(step.id) ? { ...step, version: 9 } : step)),
+    },
+  });
+
+test.each([
+  [["s_slot"], /the s_slot step/],
+  [["s_plate", "s_slot"], /2 of its steps/],
+])("a design that needs a newer version for %p can only be viewed", async (newer, reason) => {
+  const file = await needing(...newer);
+  if (!file) throw new Error("Too large");
+  const { view } = await edit(file);
+  await waitFor(() => expect(view.getByRole("note")).toBeTruthy());
+  expect(within(view.getByRole("note")).getByText(reason)).toBeTruthy();
+  expect(view.getByText("View only")).toBeTruthy();
+  expect(view.getByText("From this device")).toBeTruthy();
+  expect(view.queryByRole("button", { name: "Undo" })).toBeNull();
+  expect(view.getByText("15 mm")).toBeTruthy();
+});
+
+test("a newer format does not claim that the design has no steps", async () => {
+  const { view } = await edit(
+    await forged({ "design.json": JSON.stringify({ format: "prism3d.design", version: 2 }) }),
+  );
+  await waitFor(() => expect(view.getByRole("note")).toBeTruthy());
+  expect(view.queryByText("No steps yet")).toBeNull();
+  expect(view.getByText("0 bodies")).toBeTruthy();
 });

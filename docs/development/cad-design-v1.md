@@ -34,6 +34,8 @@ Treat every file as untrusted. Check the package, each path, each digest and the
 
 A package holds nothing else. Any other path, a path listed twice, a wrong checksum or a file that does not match the digest it is named after makes it damaged. A package that breaks a limit cannot be saved either.
 
+The [worker](../../apps/cad/web/src/open/worker-side.ts) reads the file, so a large one does not stop the page. It starts the engine only for a design that can be built.
+
 A result that cannot be read is left out and the design still opens, because the result can be built again and the design may be the only copy.
 
 Do not use the browser's own SHA-256 or `crypto.randomUUID` here. Browsers offer them only over HTTPS, and many home networks open Prism3D over plain HTTP.

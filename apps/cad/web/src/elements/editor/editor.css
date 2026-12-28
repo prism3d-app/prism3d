@@ -36,6 +36,10 @@ cad-editor .cad-editor-app {
   font: var(--type-headline);
 }
 
+cad-editor .cad-editor-app:focus {
+  outline: none;
+}
+
 cad-editor .cad-editor-document {
   flex: 1;
   min-width: 0;
@@ -151,7 +155,6 @@ cad-editor .cad-editor-rows {
 cad-editor .cad-editor-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-8);
   min-height: 2.375rem;
   font: var(--type-body);
@@ -163,8 +166,16 @@ cad-editor .cad-editor-row-name {
 }
 
 cad-editor .cad-editor-detail {
+  max-width: 50%;
+  margin-inline-start: auto;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+cad-editor .cad-editor-number {
   flex: none;
   color: var(--muted);
+  font: var(--type-secondary);
 }
 
 cad-editor .cad-editor-stopped {
@@ -182,6 +193,24 @@ cad-editor .cad-editor-stopped {
   background: var(--surface);
   font: var(--type-body);
   text-align: center;
+}
+
+cad-editor .cad-editor-limit {
+  position: absolute;
+  inset-block-start: var(--space-12);
+  inset-inline: 15.5rem var(--space-12);
+  max-width: 35rem;
+  margin-inline: auto;
+  padding: var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+}
+
+cad-editor .cad-editor-reason {
+  margin-block-start: var(--space-6);
+  color: var(--muted);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
 }
 
 @container cad-editor (width < 64rem) {

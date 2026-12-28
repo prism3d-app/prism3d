@@ -41,3 +41,57 @@ cad-start .cad-start-picture {
 cad-start .cad-start-title {
   font: var(--type-page-title);
 }
+
+cad-start .cad-start-title,
+cad-start .cad-start-note {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+
+cad-start .cad-start-app:focus,
+cad-start .cad-start-title:focus {
+  outline: none;
+}
+
+cad-start .cad-start-note {
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+cad-start .cad-start-refused {
+  display: grid;
+  gap: var(--space-20);
+  justify-items: center;
+  width: 100%;
+}
+
+cad-start .cad-start-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  justify-content: center;
+}
+
+cad-start .cad-start-progress {
+  width: min(22.5rem, 100%);
+  accent-color: var(--accent);
+}
+
+cad-start .cad-start-link {
+  padding: var(--space-10) var(--space-16);
+  border-radius: var(--radius-lg);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--type-body-strong);
+  text-decoration: none;
+}
+
+cad-start .cad-start-link:hover {
+  background: var(--accent-hover);
+}
+
+cad-start .cad-start-link:focus-visible {
+  outline: var(--space-2) solid var(--accent);
+  outline-offset: var(--space-2);
+}
