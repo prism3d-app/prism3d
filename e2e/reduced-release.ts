@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { reducedSandbox } from "./composed-sandbox";
 import { verifyWorkshopDatabases } from "./owner-database";
+import { expectEmptySlicer } from "./projects-release-storage";
 import { releaseManifest } from "./release-document";
 import { workspaceButton, workspaceLink } from "./shell-navigation";
 import { setUpWorkshop, setupCode } from "./sign-in";
@@ -25,6 +26,7 @@ test("the reduced Workshop omits Production and keeps the destinations it instal
     }
   });
   await setUpWorkshop(page, setupCode(sandbox.project));
+  if (sandbox.profile !== "without-projects") await expectEmptySlicer(page);
   verifyWorkshopDatabases(sandbox.profile);
   const nav = page.getByRole("navigation", { name: "Main" });
   async function expectSelection() {

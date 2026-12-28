@@ -7,18 +7,25 @@ export async function expectPrivateSlicer(page: Page) {
   expect(response.status()).toBe(401);
 }
 
-/** Read the real Projects Settings API with the package's verified session. */
-export async function expectDefaultLocalLibrary(page: Page) {
+export async function expectEmptySlicer(page: Page) {
   // The same Caddy admission protects Projects and its optional Slicer owner.
   // Database recovery may still be running when Library becomes available.
   await expect
-    .poll(async () => {
-      const result = await page.request.get("/api/slicer", {
-        headers: { "X-Prism3D-Profile": "not-a-profile", "X-Prism3D-Role": "guest" },
-      });
-      return { status: result.status(), content: await result.json() };
-    })
+    .poll(
+      async () => {
+        const result = await page.request.get("/api/slicer", {
+          headers: { "X-Prism3D-Profile": "not-a-profile", "X-Prism3D-Role": "guest" },
+        });
+        return { status: result.status(), content: await result.json() };
+      },
+      { timeout: 45_000 },
+    )
     .toEqual({ status: 200, content: { state: "empty", installed: [] } });
+}
+
+/** Read the real Projects Settings API with the package's verified session. */
+export async function expectDefaultLocalLibrary(page: Page) {
+  await expectEmptySlicer(page);
   const response = await page.request.get("/api/projects/storage/settings");
   expect(response.status()).toBe(200);
   expect(await response.json()).toMatchObject({
