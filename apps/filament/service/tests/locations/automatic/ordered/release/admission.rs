@@ -57,12 +57,7 @@ async fn database() -> test_support::HostDatabase {
     }
 }
 
-async fn record(mode: Mode, admission: MonitorAdmission, client: &Client) -> Rig {
-    let rig = Rig::using(mode == Mode::Bundled, Some((mode, admission))).await;
-    rig.bind(Capability::Power).await;
-    rig.bind(Capability::Energy).await;
-    rig.configure_as(client).await;
-    visits(&rig).await;
+async fn publish_cycle(rig: &Rig) -> PlaceMonitor {
     // Keep the worker clock in the trace. If it catches up after just the
     // first reading, the real 90-second silence limit must not expire it.
     *rig.server.clock.lock().unwrap() = rig.at(-300);
@@ -73,7 +68,7 @@ async fn record(mode: Mode, admission: MonitorAdmission, client: &Client) -> Rig
         watts: Some(50.),
         kwh: 1.,
     });
-    let mut monitor = rig.monitor();
+    let monitor = rig.monitor();
     let running = monitor.running().unwrap();
     let mut reports = running.reports();
     publication::accepted(&mut reports).await;
@@ -88,6 +83,16 @@ async fn record(mode: Mode, admission: MonitorAdmission, client: &Client) -> Rig
         publication::accepted(&mut reports).await;
     }
     rig.wait(4, false).await;
+    monitor
+}
+
+async fn record(mode: Mode, admission: MonitorAdmission, client: &Client) -> Rig {
+    let rig = Rig::using(mode == Mode::Bundled, Some((mode, admission))).await;
+    rig.bind(Capability::Power).await;
+    rig.bind(Capability::Energy).await;
+    rig.configure_as(client).await;
+    visits(&rig).await;
+    let mut monitor = publish_cycle(&rig).await;
     let result = expect(client.get(&rig.server.url), 200).await;
     let session = &result["sessions"][0];
     assert_eq!(session["status"], "recorded");
