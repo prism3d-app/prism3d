@@ -1,3 +1,4 @@
+import { defaultLibraryView, type LibraryView } from "./library-view";
 import {
   type ImportContext,
   inLibrary,
@@ -17,7 +18,7 @@ export interface Visit {
   importContext?: ImportContext | undefined;
 }
 
-export type LibraryLayout = "gallery" | "list";
+type RememberedPoint = ReturnPoint & { view: LibraryView };
 
 export function visit(page: Document, arrived: boolean): Visit {
   const path = projectPath(page.location.pathname, page);
@@ -26,33 +27,34 @@ export function visit(page: Document, arrived: boolean): Visit {
 }
 
 export class RouteMemory {
-  #positions = new Map<string, ReturnPoint>();
+  #positions = new Map<string, RememberedPoint>();
   #scope: string | undefined;
-  filter = "";
-  layout: LibraryLayout = "gallery";
+  view = defaultLibraryView;
 
   move(from: Visit, to: Visit, top: number, navigation?: ProjectNavigation) {
     if (navigation) {
       to.importContext = navigation.importContext;
-      this.#remember(from, to, { trigger: navigation.trigger, top, filter: this.filter });
+      this.#remember(from, to, { trigger: navigation.trigger, top, view: this.view });
     }
-    to.point = this.#positions.get(to.entry);
-    this.filter = to.point?.filter ?? "";
+    const point = this.#positions.get(to.entry);
+    to.point = point;
+    this.view = point?.view ?? { ...defaultLibraryView, layout: this.view.layout };
   }
 
   /** In-memory links and choices from the previous identity must not cross an owner scope change. */
   scope(visit: Visit, scope: string) {
-    if (this.#scope && this.#scope !== scope) {
+    const changed = this.#scope !== undefined && this.#scope !== scope;
+    if (changed) {
       this.#positions.clear();
-      this.filter = "";
-      this.layout = "gallery";
+      this.view = defaultLibraryView;
       visit.importContext = undefined;
       visit.point = undefined;
     }
     this.#scope = scope;
+    return changed;
   }
 
-  #remember(from: Visit, to: Visit, point: ReturnPoint) {
+  #remember(from: Visit, to: Visit, point: RememberedPoint) {
     if (isLibraryList(from.path) || from.path === UPLOADS) {
       this.#positions.set(from.entry, point);
     }

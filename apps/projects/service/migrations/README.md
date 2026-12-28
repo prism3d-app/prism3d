@@ -15,6 +15,7 @@ listening and fail if a migration fails.
 | `0006` Library ideas and saved links | [SQL](postgres/0006_library_starters.sql) | [SQL](sqlite/0006_library_starters.sql) |
 | `0007` Bind explicit slice saves to the original job and plate | [SQL](postgres/0007_slice_receipts.sql) | [SQL](sqlite/0007_slice_receipts.sql) |
 | `0008` Shared Library project organization | [SQL](postgres/0008_project_organization.sql) | [SQL](sqlite/0008_project_organization.sql) |
+| `0009` Track changes to Library project organization | [SQL](postgres/0009_project_recency.sql) | [SQL](sqlite/0009_project_recency.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty
@@ -48,6 +49,11 @@ does not move private designs into Library.
 `0008` adds Stage, Priority and Status to `projects`, independent of files and
 revisions. Existing and new shared Library projects default to no stage, normal
 priority and active status. No private design data is copied.
+
+`0009` adds a nullable `organization_updated_at` to `projects`. Only a change
+to Stage, Priority or Status stamps it. The migration does not backfill it or
+alter any creation or revision times. Existing projects sort by their creation
+and saved revisions until their organization changes.
 
 SQLite connections must enable foreign keys and register the `projects_fold`
 collation used by the case-insensitive location, model and snapshot name

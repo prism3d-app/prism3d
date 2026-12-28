@@ -1,7 +1,7 @@
-use sea_query::{Expr, ExprTrait, Query, Returning};
+use sea_query::{BinOper, Expr, ExprTrait, Query, Returning};
 use uuid::Uuid;
 
-use crate::database::{Pool, query_pool};
+use crate::database::{Pool, expressions, query_pool};
 use crate::library::organization::{Organization, Stage, Update};
 
 pub(super) const COLUMNS: [&str; 3] = ["stage", "priority", "status"];
@@ -21,11 +21,16 @@ pub(in crate::library) async fn set_organization(
         .from("project_library")
         .and_where(Expr::col("id").eq(project))
         .take();
-    // One statement updates only the chosen column and reads the resulting row
-    // under the same write lock, even when another profile is editing it.
+    let changed = Expr::col(column).binary(BinOper::Custom("IS DISTINCT FROM"), value);
+    let activity = "organization_updated_at";
+    // Compare and stamp under the same write lock that returns the merged row.
     let query = Query::update()
         .table("projects")
         .value(column, value)
+        .value(
+            activity,
+            Expr::case(changed, expressions::clock(pool.engine())).finally(Expr::col(activity)),
+        )
         .and_where(Expr::col("id").eq(project))
         .and_where(Expr::exists(listed))
         .returning(Returning::new().columns(COLUMNS))
