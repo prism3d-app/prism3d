@@ -59,8 +59,14 @@ In a stopped PostgreSQL logical restore, suppress `create_dryer_stream` and
 both before committing. Restore the captured inventory identity and journal
 instead of generating positions in import order. See the
 [disposable restore test](../../../../crates/prism3d/tests/drying_archives/restore.rs).
-A binary that knows only versions 1–4 cannot reopen this database; see the
-[rollback boundary](../../../../deploy/alpha/deployment.md#upgrade-and-restore).
+
+Version 6 adds [assisted temperature evidence](postgres/0006_assisted_channels.sql)
+on [both engines](sqlite/0006_assisted_channels.sql). Existing timers keep
+their local inbox; no entity, earlier peak or legacy assignment becomes a
+channel witness. Include `assisted_channel_temperatures` after `dryer_sessions`
+and `place_channels` in a logical restore. Keep retired assignments with their
+evidence. A binary that knows only versions 1–5 cannot reopen this database;
+see the [rollback boundary](../../../../deploy/alpha/deployment.md#upgrade-and-restore).
 
 Back up inventory independently of the Host. Keep pending samples, detector
 state and drying history together when backing up or restoring the Filament

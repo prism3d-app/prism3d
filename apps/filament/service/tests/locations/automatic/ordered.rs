@@ -1,6 +1,7 @@
 mod provider;
 mod races;
 mod recovery;
+mod temperature;
 
 use std::{
     future::Future,
