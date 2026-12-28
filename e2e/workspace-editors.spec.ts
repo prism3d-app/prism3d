@@ -4,23 +4,16 @@ import { signIn } from "./sign-in";
 
 test("installed editor links are available from the desktop group, but not its phone version", async ({ page }) => {
   await signIn(page);
-  const editor = {
-    id: "cad",
-    routes: [{ path: "/workspace/cad", element: "cad-page" }],
-    sidebar: [{ path: "/workspace/cad", label: "CAD", group: "workspace", desktopOnly: true }],
-    elements: [],
-    settingsSections: [],
-    apiBase: "/api/cad/",
-  } satisfies ReleaseManifest["apps"][number];
+  const sidebar = [{ path: "/workspace/cad", label: "CAD", group: "workspace" as const, desktopOnly: true }];
   const script = new RegExp(`(<script[^>]*id="${releaseManifestId}"[^>]*>)([^<]*)`);
-  // This only supplies the install facts. The release under test does not yet ship an editor.
+  // The release has CAD, which does not have its link in the navigation yet.
   await page.route(
     (url) => url.pathname === "/",
     async (route) => {
       const response = await route.fetch();
       const body = (await response.text()).replace(script, (_, tag: string, json: string) => {
         const { apps }: ReleaseManifest = JSON.parse(json);
-        return tag + JSON.stringify({ apps: [...apps, editor] });
+        return tag + JSON.stringify({ apps: apps.map((app) => (app.id === "cad" ? { ...app, sidebar } : app)) });
       });
       await route.fulfill({ response, body });
     },
