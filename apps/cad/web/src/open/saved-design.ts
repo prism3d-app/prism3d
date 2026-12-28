@@ -1,5 +1,5 @@
 import type { BrowserRuntime, Resource } from "@prism3d/shared/runtime";
-import type { Refused } from "./worker-side";
+import type { Refused, Shown } from "./worker-side";
 
 /** One exact revision in Library, as the chooser from Projects gives it. */
 export interface SavedDesign {
@@ -8,6 +8,14 @@ export interface SavedDesign {
   readonly revisionId: string;
   readonly revision: number;
   readonly fileName: string;
+}
+
+/** What the design is called, which is its file without the ending. */
+export const nameOf = (fileName: string) => fileName.replace(/(?<=.)\.cad$/i, "");
+
+export function bodyCount({ view }: Shown) {
+  const count = view?.bodies.length ?? 0;
+  return `${count} ${count === 1 ? "body" : "bodies"}`;
 }
 
 /** Why Library did not give the file. */

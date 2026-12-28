@@ -1,0 +1,18 @@
+import { LAST_WRITE, type OpenDesign } from "./open-design";
+
+/** Whether this browser has every change of the design, once that is known. */
+export function settled(design: OpenDesign) {
+  return new Promise<boolean>((resolve) => {
+    const finish = (isKept: boolean) => {
+      clearTimeout(limit);
+      unsubscribe();
+      resolve(isKept);
+    };
+    const look = () => {
+      if (design.isAtRisk || !design.isUnkept) finish(!design.isAtRisk);
+    };
+    const limit = setTimeout(() => finish(false), LAST_WRITE);
+    const unsubscribe = design.subscribe(look);
+    look();
+  });
+}

@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::plan::{Destination, Entry, Target};
 use super::{ApiError, Receipt, Request, SavedEntry, Staged, StagedFile, conflict, intake, store};
 use crate::database::{Transaction, query_tx};
-use crate::library::{Import, credit, files};
+use crate::library::{Import, credit, files, intake::Mode};
 
 struct DestinationIds {
     project: Uuid,
@@ -33,7 +33,15 @@ impl Request {
             Target::Model { model_id } => (Some(model_id), None),
             Target::Revision { parent_revision_id } => (None, Some(parent_revision_id)),
         };
-        files::Save::grouped(destination.project, self.profile, file, model, parent)
+        let is_own_design = self.plan.origin() == Mode::OwnDesign;
+        files::Save::grouped(
+            destination.project,
+            self.profile,
+            file,
+            model,
+            parent,
+            is_own_design,
+        )
     }
 
     pub(super) async fn check_targets(

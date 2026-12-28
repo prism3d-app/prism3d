@@ -1,6 +1,6 @@
-import { tips } from "../../project-files/catalog";
-import type { ProjectHistory } from "../../project-files/file-api";
-import type { Project } from "../../screen/library";
+import type { Project } from "../screen/library";
+import { tips } from "./catalog";
+import type { ProjectHistory } from "./file-api";
 
 /** The exact revision that was chosen, as `projects-file-chosen` gives it to the page. */
 export interface SavedFile {

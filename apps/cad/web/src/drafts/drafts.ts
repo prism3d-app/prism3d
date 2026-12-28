@@ -4,6 +4,8 @@ export interface Draft {
   /** Only this profile is offered it. */
   readonly profile: string;
   readonly name: string;
+  /** It began as a file from the device, so it was not made here. */
+  readonly isFromDevice?: boolean | undefined;
   /** In milliseconds since 1970. */
   readonly editedAt: number;
   /** The open design that wrote it last. */
@@ -68,6 +70,12 @@ async function transact<T>(mode: IDBTransactionMode, work: (transaction: IDBTran
   }
 }
 
+/** No other open design has written that one since it was opened here. */
+async function isOurs(drafts: IDBObjectStore, { id, writer, seen }: Pick<Keep, "id" | "writer" | "seen">) {
+  const before = await settled<Draft | undefined>(drafts.get(id));
+  return !before || before.writer === writer || before.stamp === seen;
+}
+
 function tellOthers() {
   const channel = new BroadcastChannel(CHANGES);
   channel.postMessage(null);
@@ -108,9 +116,7 @@ export async function keepDraft({ seen, ...draft }: Keep, file: Blob, otherwise:
   const bytes = await file.arrayBuffer();
   const id = await transact("readwrite", async (transaction) => {
     const drafts = transaction.objectStore(DRAFTS);
-    const before = await settled<Draft | undefined>(drafts.get(draft.id));
-    const isOurs = !before || before.writer === draft.writer || before.stamp === seen;
-    const id = isOurs ? draft.id : otherwise;
+    const id = (await isOurs(drafts, { ...draft, seen })) ? draft.id : otherwise;
     await settled(drafts.put({ ...draft, id }));
     await settled(transaction.objectStore(FILES).put(bytes, id));
     return id;
@@ -119,9 +125,18 @@ export async function keepDraft({ seen, ...draft }: Keep, file: Blob, otherwise:
   return id;
 }
 
+const remove = (transaction: IDBTransaction, id: string) =>
+  Promise.all([DRAFTS, FILES].map((store) => settled(transaction.objectStore(store).delete(id))));
+
 export async function discardDraft(id: string) {
-  await transact("readwrite", (transaction) =>
-    Promise.all([DRAFTS, FILES].map((store) => settled(transaction.objectStore(store).delete(id)))),
-  );
+  await transact("readwrite", (transaction) => remove(transaction, id));
+  tellOthers();
+}
+
+/** After it is saved. What another tab has made of that design since is not saved, so it stays. */
+export async function discardSaved(kept: Pick<Keep, "id" | "writer" | "seen">) {
+  await transact("readwrite", async (transaction) => {
+    if (await isOurs(transaction.objectStore(DRAFTS), kept)) await remove(transaction, kept.id);
+  });
   tellOthers();
 }

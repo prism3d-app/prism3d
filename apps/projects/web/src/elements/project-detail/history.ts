@@ -164,7 +164,7 @@ function revisionDetails(file: ProjectFile, revision: FileRevision, label: strin
 const origins: Partial<Record<FileRevision["origin"], string>> = {
   revision: "From a saved revision",
   attributed_import: "Imported file",
-  own_design: "Imported file",
+  own_design: "Created here",
   local_upload: "Local upload",
 };
 

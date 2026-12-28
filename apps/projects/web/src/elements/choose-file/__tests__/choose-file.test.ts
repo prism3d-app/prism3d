@@ -1,8 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
 import { fireEvent, screen, waitFor } from "@testing-library/dom";
+import type { SavedFile } from "../../../project-files/saved-file";
 import { cleanupProjectsFixture, projectsFixture } from "../../../screen/__tests__/fixture";
 import { element } from "../choose-file";
-import type { SavedFile } from "../saved-file";
 
 afterEach(cleanupProjectsFixture);
 

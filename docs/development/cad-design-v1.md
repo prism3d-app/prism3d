@@ -52,6 +52,17 @@ A design that is not in Library is kept in IndexedDB as the same `.cad` file, wi
 - A write replaces only what the same open design wrote, or what it was opened from. Otherwise another tab has changed it, and both are kept.
 - The tab asks before it closes from the moment something changes until that change is kept. When a write fails, the editor says so until a later write works.
 
+### The first save
+
+**Save** shows [`projects-save-file`](../../apps/projects/web/src/elements/save-file/save-file.ts), which Projects publishes, in a dialog of the page. Projects asks for the name and the project and does the transfer. CAD only gives the file.
+
+- The worker packs the design once nothing is building, so the file has the last good shapes. The answer says which state of the design it holds.
+- Once that state is in Library, the copy in this browser is discarded. If the design has changed since, or another tab has changed the same unsaved design, that copy stays.
+- The form belongs to the open design and not to the page. A save goes on while the person is in another section.
+- Every try uses the same import ID. Before it sends the design again, the form asks Library whether an earlier try arrived. If Library has it, that version is the one that was saved, even when the design has changed since.
+- A new project goes to the default storage location, or to the only one that is available.
+- The revision records `own_design` unless the design began as a file from the device.
+
 ### Reading a shape without rebuilding
 
 The [shared package reader](../../shared/web/src/cad/package.ts) exposes

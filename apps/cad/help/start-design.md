@@ -11,7 +11,18 @@ Add `/workspace/cad` to the address you use for this installation. For example, 
 2. Choose **From Library** to continue a design you've saved. Choose its project, then the design. CAD opens the latest revision of that file.
 3. Choose **From this device** to open a `.cad` file from your computer.
 
-CAD is new. It can open a design and list its sizes, steps and bodies. It can't draw, change or save one yet.
+CAD is new. It can open a design, list its sizes, steps and bodies, and save a new one to Library. It can't draw or change one yet.
+
+## Save a new design
+
+1. Choose **Save**. You need a member or admin profile.
+2. Name the design. This also becomes its filename.
+3. Choose **Existing project** and a project you can edit, or **New project** and name it.
+4. Confirm. A new project isn't created before that.
+
+The whole design becomes revision 1 in Library, and CAD shows its project and **Saved to Library**. The project's history says **Created here**, unless the design began as a file from your device.
+
+If CAD says **Could not save**, nothing in your design is lost. Choose **Try again**, or **Keep editing** and save later. Library never saves the design twice when the connection drops.
 
 ## Keep a design open
 
@@ -26,7 +37,8 @@ CAD keeps the changes to a new design, or to a file from your device, in this br
 1. Open CAD. **Not saved yet** lists your unsaved designs, the last edited first.
 2. Choose **Open** to go on with one, or **Discard** to delete it. You can't undo discarding.
 
-- Only you can open them, and only in this browser. Nothing is sent to Library.
+- Only you can open them, and only in this browser. Nothing is sent to Library until you save.
+- A design leaves this list once it's saved. If another tab has changed it too, that version stays.
 - Prism3D never deletes them. Clearing the browser's data does, and so does closing a private window. Safari can also delete them after seven days of use without a visit to this site.
 - If you change the same design in two tabs, CAD keeps both versions.
 - **This browser can’t keep your changes** means its storage is full or turned off. Keep the tab open until you've made room, then make another change.

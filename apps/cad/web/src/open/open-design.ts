@@ -1,32 +1,20 @@
 import type { OpenSession } from "@prism3d/shared/runtime";
 import { type Design, EMPTY_DESIGN, randomToken } from "../design/design";
 import type { Outcome } from "../design/refusal";
+import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
-import type { SavedDesign } from "./saved-design";
+import { type Origin, opening } from "./origin";
+import { Requests } from "./requests";
+import { nameOf, type SavedDesign } from "./saved-design";
+import { type DesignWorker, startWorker } from "./start-worker";
 import type { FromWorker, Refused, Shown, ToWorker } from "./worker-side";
 
 export const CAD_ADDRESS = "/workspace/cad";
 
-/** The part of a worker that is used here. */
-export type DesignWorker = Pick<Worker, "postMessage" | "terminate" | "addEventListener">;
-
-const startWorker = (): DesignWorker =>
-  new Worker(new URL("./design.worker.ts", import.meta.url), { type: "module", name: "cad" });
-
 type Answer = Outcome<readonly string[]>;
 
-/** Where the design comes from, and who to keep it for. */
-export interface Origin {
-  /** Where in Library its file is. */
-  readonly saved?: SavedDesign | undefined;
-  /** Whose changes to keep in this browser. Without it they are only in the open design. */
-  readonly profile?: string | undefined;
-  /** The unsaved design it goes on with, and its stamp. */
-  readonly draft?: { readonly id: string; readonly stamp: string } | undefined;
-}
-
-/** How long a closed design may take to keep its last change, in milliseconds. */
-const LAST_WRITE = 10_000;
+/** How long to wait for the last change to be kept, in milliseconds. */
+export const LAST_WRITE = 10_000;
 
 /** The handle to one open design. Its worker holds the design and the engine, and runs until this is closed. */
 export class OpenDesign implements OpenSession {
@@ -34,8 +22,10 @@ export class OpenDesign implements OpenSession {
   /** Only the agent works on or stops. A design that is building is still just open. */
   readonly state = "open";
   readonly #listeners = new Set<() => void>();
-  readonly #waiting = new Map<number, (answer: Answer | undefined) => void>();
-  #asked = 0;
+  readonly #changes = new Requests<Answer>();
+  readonly #files = new Requests<Blob>();
+  readonly #library: InLibrary;
+  #name: string;
   #worker: DesignWorker | undefined;
   #shown: Shown;
   #isClosed = false;
@@ -50,33 +40,46 @@ export class OpenDesign implements OpenSession {
 
   /** `source` is the design to start with, or a `.cad` file to read it from. */
   constructor(
-    readonly name: string,
+    name: string,
     private readonly source: Design | Blob,
     private readonly origin: Origin = {},
     private readonly start = startWorker,
   ) {
     const design = source instanceof Blob ? EMPTY_DESIGN : source;
-    this.#shown = {
-      state: { number: 1, design },
-      canUndo: false,
-      canRedo: false,
-      isBuilding: true,
-      failures: new Map(),
-    };
+    this.#shown = opening(design);
+    this.#name = name;
+    this.#library = new InLibrary(origin.saved);
     const { profile, draft } = origin;
     if (profile) {
-      this.#place = { id: draft?.id ?? randomToken(), profile, name, writer: randomToken(), seen: draft?.stamp };
+      const isFromDevice = !this.isOwnDesign;
+      const id = draft?.id ?? randomToken();
+      this.#place = { id, profile, name, isFromDevice, writer: randomToken(), seen: draft?.stamp };
       globalThis.addEventListener("beforeunload", this.#warn);
     }
     this.#open();
   }
 
+  get name() {
+    return this.#name;
+  }
+
+  /** The revision in Library that it was opened from or saved as. */
   get saved() {
-    return this.origin.saved;
+    return this.#library.revision;
+  }
+
+  /** Library has it as it is now. */
+  get isSaved() {
+    return this.#library.has(this.#shown.state.number);
   }
 
   get isFromDevice() {
     return this.source instanceof Blob && !this.origin.saved && !this.origin.draft;
+  }
+
+  /** It was started here, and not from a file. */
+  get isOwnDesign() {
+    return !(this.isFromDevice || this.origin.saved || this.origin.draft?.isFromDevice);
   }
 
   /** Has changes that this browser could not keep, so they end with this design. */
@@ -85,26 +88,9 @@ export class OpenDesign implements OpenSession {
   }
 
   /** The newest changes are not in this browser, or not yet. */
-  get #isUnkept() {
+  get isUnkept() {
     const { kept } = this.#shown;
-    return Boolean(this.#place) && (this.#waiting.size > 0 || kept === "writing" || kept === "failed");
-  }
-
-  /** Whether this browser has every change, once that is known. */
-  settled() {
-    return new Promise<boolean>((resolve) => {
-      const finish = (isKept: boolean) => {
-        clearTimeout(limit);
-        unsubscribe();
-        resolve(isKept);
-      };
-      const look = () => {
-        if (this.isAtRisk || !this.#isUnkept) finish(!this.isAtRisk);
-      };
-      const limit = setTimeout(() => finish(false), LAST_WRITE);
-      const unsubscribe = this.subscribe(look);
-      look();
-    });
+    return Boolean(this.#place) && (this.#changes.isWaiting || kept === "writing" || kept === "failed");
   }
 
   /** The same object until something changes. */
@@ -119,12 +105,10 @@ export class OpenDesign implements OpenSession {
 
   /** Undefined when the worker stopped or the design closed before it answered. */
   run(command: unknown) {
-    this.#asked += 1;
-    const id = this.#asked;
     if (!this.#worker) return Promise.resolve(undefined);
     this.#hasChanged = true;
-    this.#send({ type: "run", id, command, seen: this.#shown.state.number });
-    return new Promise<Answer | undefined>((resolve) => this.#waiting.set(id, resolve));
+    const seen = this.#shown.state.number;
+    return this.#changes.ask((id) => this.#send({ type: "run", id, command, seen }));
   }
 
   undo() {
@@ -137,17 +121,32 @@ export class OpenDesign implements OpenSession {
 
   #step(type: "undo" | "redo") {
     if (!this.#worker) return;
-    this.#asked += 1;
     this.#hasChanged = true;
-    this.#waiting.set(this.#asked, () => undefined);
-    this.#send({ type, id: this.#asked });
+    void this.#changes.ask((id) => this.#send({ type, id }));
+  }
+
+  /** Its `.cad` file as it is now, with its last shapes. Undefined when there cannot be one. */
+  pack() {
+    if (!this.#worker) return Promise.resolve(undefined);
+    return this.#files.ask((id) => this.#send({ type: "pack", id }));
+  }
+
+  /** `file` is in Library now as that revision. Changes since it was packed stay unsaved. */
+  setSaved(saved: SavedDesign, file: Blob) {
+    const number = this.#library.save(saved, file);
+    this.#name = nameOf(saved.fileName);
+    this.#place &&= { ...this.#place, name: this.#name };
+    this.#send({ type: "saved", number, name: this.#name });
+    this.#tell();
   }
 
   /** Try again after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
   retry() {
     if (this.#isClosed) return;
     if (this.#worker) return this.#send({ type: "retry" });
-    this.#show({ ...this.#shown, canUndo: false, canRedo: false, isBuilding: true, stopped: undefined });
+    this.#library.restart(this.#shown.state.number);
+    const state = { ...this.#shown.state, number: 1 };
+    this.#show({ ...this.#shown, state, canUndo: false, canRedo: false, isBuilding: true, stopped: undefined });
     this.#open(this.#shown.unavailable ? undefined : this.#shown.state.design);
   }
 
@@ -193,8 +192,12 @@ export class OpenDesign implements OpenSession {
       return this.#settle(undefined);
     }
     if (message.type === "refused") return this.#fail(message.reason);
-    this.#waiting.get(message.id)?.(message.outcome);
-    this.#waiting.delete(message.id);
+    if (message.type === "released") return this.#show({ ...this.#shown, kept: undefined });
+    if (message.type === "packed") {
+      if (message.file) this.#library.packed(message.file, message.number);
+      return this.#files.answer(message.id, message.file);
+    }
+    this.#changes.answer(message.id, message.outcome);
     this.#tell();
   }
 
@@ -222,13 +225,13 @@ export class OpenDesign implements OpenSession {
   }
 
   #dropAnswers() {
-    for (const answer of this.#waiting.values()) answer(undefined);
-    this.#waiting.clear();
+    this.#changes.drop();
+    this.#files.drop();
   }
 
   /** The browser asks before the tab closes or loads again. */
   #warn = (event: Event) => {
-    if (this.#isUnkept) event.preventDefault();
+    if (this.isUnkept) event.preventDefault();
   };
 
   #show(shown: Shown) {

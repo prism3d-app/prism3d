@@ -1,9 +1,9 @@
 import { type BrowserRuntime, type ReadValue, ResourceController, runtimeFor } from "@prism3d/shared/runtime";
 import { html, LitElement, nothing, type PropertyValues, type TemplateResult } from "lit";
 import { filesResource, type ProjectHistory } from "../../project-files/file-api";
+import { newestRevisions, type SavedFile } from "../../project-files/saved-file";
 import { type Library, LibraryReadError, libraryResource, type Project } from "../../screen/library";
 import { signInHref } from "../../screen/navigation";
-import { newestRevisions, type SavedFile } from "./saved-file";
 import "./choose-file.css";
 
 const savedDay = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });

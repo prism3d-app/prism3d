@@ -1,7 +1,7 @@
 import { digestOf, type Result } from "@prism3d/shared/cad/result";
 import type { Design } from "../design/design";
 import { writeDesign } from "../design/document";
-import type { Files } from "../package/package";
+import type { Files, PackageContent } from "../package/package";
 import type { DesignSession, Snapshot, View } from "../session/session";
 import type { Keeper } from "./keeper";
 
@@ -19,13 +19,14 @@ const resultOf = (view: View, design: Design): Result => ({
 
 /**
  * Keeps the design as soon as it changes, and again with its shapes when they are built. Until then the last good shapes
- * go with it, which say which design they are of.
+ * go with it, which say which design they are of. Gives what a file of the design has in it now.
  */
 export function followChanges(session: DesignSession, keeper: Keeper, { isChanged = false, result, files }: Before) {
   const given = files && { files };
   let last = result;
   let seen: Pick<Snapshot, "state" | "view" | "isBuilding"> = { ...session.snapshot, isBuilding: isChanged };
 
+  const content = (): PackageContent => ({ design: session.snapshot.state.design, result: last, ...given });
   const hasNews = ({ state, isBuilding }: Snapshot) => state !== seen.state || isBuilding !== seen.isBuilding;
   const look = () => {
     const now = session.snapshot;
@@ -34,9 +35,10 @@ export function followChanges(session: DesignSession, keeper: Keeper, { isChange
     if (view && view !== seen.view) last = resultOf(view, state.design);
     const isNew = hasNews(now) && (isChanged || state.number > 1);
     seen = now;
-    if (isNew) keeper.keep({ design: state.design, result: last, ...given });
+    if (isNew) keeper.keep(content());
   };
 
   session.subscribe(look);
-  if (isChanged) keeper.keep({ design: session.snapshot.state.design, result: last, ...given });
+  if (isChanged) keeper.keep(content());
+  return content;
 }
