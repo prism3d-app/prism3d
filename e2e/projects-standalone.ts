@@ -33,6 +33,7 @@ async function openUploadHelp(page: Page) {
 
 /** Returning through Workspace shows the open design without restarting its worker. */
 async function leaveDesignRunning(page: Page, nav: Locator) {
+  const libraryBookmark = page.url();
   const same = samePage(page);
   const cad = await workspaceLink(nav, "CAD");
   await cad.click();
@@ -43,7 +44,7 @@ async function leaveDesignRunning(page: Page, nav: Locator) {
   expect(workers).toHaveLength(1);
 
   await (await workspaceLink(nav, "Library")).click();
-  await expect(page).toHaveURL(library);
+  await expect(page).toHaveURL(libraryBookmark);
   const design = page.getByRole("region", { name: "Design", exact: true });
   await expect(design).toHaveCount(0);
   await expect(cad).not.toHaveAttribute("aria-current");
@@ -239,9 +240,10 @@ async function underPrefix(page: Page) {
   await page.goBack();
   await expect(empty).toBeVisible();
   await expect(page).toHaveURL(`${prefix}${library}`);
-  await page.goto(`${prefix}${cadPath}`);
+  const cad = await workspaceLink(nav, "CAD");
+  await cad.click();
   await expect(page).toHaveURL(`${prefix}${cadPath}`);
-  await expect(await workspaceLink(nav, "CAD")).toHaveAttribute("aria-current", "page");
+  await expect(cad).toHaveAttribute("aria-current", "page");
   const kernel = await startBlankDesign(page);
   expect(kernel.startsWith(`${prefix}/projects/assets/apps/cad/`)).toBe(true);
   await page.goto(`${prefix}/workspace/slicer`);
