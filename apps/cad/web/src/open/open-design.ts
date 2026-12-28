@@ -3,7 +3,7 @@ import { type Design, EMPTY_DESIGN } from "../design/design";
 import type { Outcome } from "../design/refusal";
 import { InLibrary } from "./in-library";
 import type { Place } from "./keeper";
-import { type Origin, opening, placeOf } from "./origin";
+import { type Origin, opening, placeOf, reopening } from "./origin";
 import { Requests } from "./requests";
 import { nameOf, type SavedDesign } from "./saved-design";
 import { type DesignWorker, startWorker } from "./start-worker";
@@ -103,8 +103,7 @@ export class OpenDesign implements OpenSession {
   /** Undefined when the worker stopped or the design closed before it answered. */
   run(command: unknown) {
     if (!this.#canChange()) return Promise.resolve(undefined);
-    const seen = this.#shown.state.number;
-    return this.#changes.ask((id) => this.#send({ type: "run", id, command, seen }));
+    return this.#changes.ask((id) => this.#send({ type: "run", id, command, seen: this.#shown.state.number }));
   }
 
   undo = () => this.#step("undo");
@@ -143,13 +142,19 @@ export class OpenDesign implements OpenSession {
     if (this.saved && !this.#shown.unavailable) void this.editing?.follow(this.saved, () => this.#tell());
   }
 
-  /** Try again after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
+  /** Stop building and leave the design as it is. The worker hears of it once the engine has done what it is doing. */
+  pause() {
+    if (!this.#shown.isBuilding) return;
+    this.#show({ ...this.#shown, isBuilding: false, isPaused: true });
+    this.#send({ type: "pause" });
+  }
+
+  /** Build again after a pause, or after the engine stopped. When the worker itself is gone, another one opens the design as it was. */
   retry() {
     if (this.#isClosed) return;
     if (this.#worker) return this.#send({ type: "retry" });
     this.#library.restart(this.#shown.state.number);
-    const state = { ...this.#shown.state, number: 1 };
-    this.#show({ ...this.#shown, state, canUndo: false, canRedo: false, isBuilding: true, stopped: undefined });
+    this.#show(reopening(this.#shown));
     this.#open(this.#shown.unavailable ? undefined : this.#shown.state.design);
   }
 
@@ -174,10 +179,7 @@ export class OpenDesign implements OpenSession {
       if (worker === this.#worker) this.#receive(data);
     });
     // It could not be loaded, or something in it broke. The browser has already logged why.
-    worker.addEventListener("error", () => {
-      if (worker !== this.#worker) return;
-      this.#fail("failed");
-    });
+    worker.addEventListener("error", () => worker === this.#worker && this.#fail("failed"));
     const { source } = this;
     const keeping = { place: this.#place, isChanged: this.#shown.kept !== undefined };
     if (source instanceof Blob) this.#send({ type: "read", file: source, design, ...keeping });
@@ -196,8 +198,8 @@ export class OpenDesign implements OpenSession {
       this.#follow();
       return this.#settle(undefined);
     }
+    if (message.type === "changed") return this.#show({ ...this.#shown, ...message.change });
     if (message.type === "refused") return this.#fail(message.reason);
-    if (message.type === "released") return this.#show({ ...this.#shown, kept: undefined });
     if (message.type === "packed") {
       if (message.file) this.#library.packed(message.file, message.number);
       return this.#files.answer(message.id, message.file);
@@ -218,7 +220,7 @@ export class OpenDesign implements OpenSession {
     if (this.#isClosed) return;
     // What was being written may not have been.
     const kept = this.#shown.kept === "writing" ? "failed" : this.#shown.kept;
-    this.#show({ ...this.#shown, isBuilding: false, stopped: "fault", kept });
+    this.#show({ ...this.#shown, isBuilding: false, canUndo: false, canRedo: false, stopped: "fault", kept });
     this.#settle(reason);
   }
 
@@ -235,9 +237,7 @@ export class OpenDesign implements OpenSession {
   }
 
   /** The browser asks before the tab closes or loads again. */
-  #warn = (event: Event) => {
-    if (this.isUnkept) event.preventDefault();
-  };
+  #warn = (event: Event) => this.isUnkept && event.preventDefault();
 
   #show(shown: Shown) {
     this.#shown = shown;

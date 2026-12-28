@@ -31,10 +31,11 @@ export type ToWorker =
   | ({ readonly type: "read"; readonly file: Blob; readonly design?: Design | undefined } & Keeping)
   | Change
   | { readonly type: "undo" | "redo"; readonly id: number }
+  | { readonly type: "pause" }
   | { readonly type: "retry" }
   /** Answered with `packed`, once what is building is built. */
   | { readonly type: "pack"; readonly id: number }
-  /** The state with this number is that revision. Answered with `released` unless the design has changed since. */
+  /** The state with this number is that revision. The design is let go of unless the design has changed since. */
   | { readonly type: "saved"; readonly number: number; readonly name: string; readonly revision: SavedDesign }
   /** Answered with `closed` once every change is kept. */
   | { readonly type: "close" };
@@ -51,6 +52,8 @@ export interface Shown extends Omit<Snapshot, "view"> {
    * a newer format, and then `state` has nothing of the design.
    */
   readonly unavailable?: readonly string[] | undefined;
+  /** The step that is being built. */
+  readonly step?: string | undefined;
   /** Set once the design has changes that are kept in this browser. */
   readonly kept?: Kept | undefined;
   /** The ID of the unsaved design that they are kept as. It changes when another tab has changed that design too. */
@@ -62,10 +65,10 @@ export type Refused = "damaged" | "not-a-design" | "too-large" | "failed";
 
 export type FromWorker =
   | { readonly type: "shown"; readonly shown: Shown }
+  /** Only this is different: the step that is being built, or that the design is no longer kept in this browser. */
+  | { readonly type: "changed"; readonly change: Pick<Shown, "step"> | Pick<Shown, "kept"> }
   | { readonly type: "refused"; readonly reason: Refused }
   | { readonly type: "closed" }
-  /** The design is no longer kept in this browser. */
-  | { readonly type: "released" }
   /** The `.cad` file of the state with that number. Without a file it is too large, or it could not be written. */
   | { readonly type: "packed"; readonly id: number; readonly number: number; readonly file?: Blob | undefined }
   /** An undo or redo has no outcome. */
@@ -117,6 +120,7 @@ export class WorkerSide {
   #keeper: Keeper | undefined;
   #content: (() => PackageContent) | undefined;
   #keeping: Pick<Shown, "kept" | "draft"> = {};
+  #step: string | undefined;
 
   constructor(private readonly options: WorkerSideOptions) {}
 
@@ -124,6 +128,8 @@ export class WorkerSide {
     if (message.type === "open") return this.#open(message.design, message);
     if (message.type === "read") return void this.#read(message);
     if (message.type === "close") return void this.#close();
+    // A file that is still being read has nothing to stop.
+    if (message.type === "pause") return this.#session?.pause();
     const session = this.#session;
     if (!session) throw new Error(`${message.type} came before a design was opened`);
     if (message.type === "retry") return session.retry();
@@ -164,7 +170,7 @@ export class WorkerSide {
     // A change in the meantime has been kept again, or is about to be.
     if (isChanged()) return;
     this.#keeping = {};
-    this.options.send({ type: "released" });
+    this.options.send({ type: "changed", change: { kept: undefined } });
   }
 
   async #read(message: Extract<ToWorker, { type: "read" }>) {
@@ -188,7 +194,7 @@ export class WorkerSide {
   }
 
   #showNewer(view: Shown["view"]) {
-    const nothing = { canUndo: false, canRedo: false, isBuilding: false, failures: new Map() };
+    const nothing = { canUndo: false, canRedo: false, isBuilding: false, isPaused: false, failures: new Map() };
     this.options.send({
       type: "shown",
       shown: { ...nothing, state: { number: 1, design: EMPTY_DESIGN }, view, unavailable: [] },
@@ -197,9 +203,21 @@ export class WorkerSide {
 
   #open(design: Design, { saved = {}, ...given }: Given) {
     const { send, keep, discard, onFault, ...options } = this.options;
-    const session = new DesignSession({ ...options, onFault, design, newId: randomId });
+    const session = new DesignSession({
+      ...options,
+      onFault,
+      design,
+      newId: randomId,
+      onStep: (step) => {
+        this.#step = step;
+        send({ type: "changed", change: { step } });
+      },
+    });
     this.#session = session;
-    const tell = () => send({ type: "shown", shown: { ...shown(session.snapshot, saved), ...this.#keeping } });
+    const tell = () => {
+      if (!session.snapshot.isBuilding) this.#step = undefined;
+      send({ type: "shown", shown: { ...shown(session.snapshot, saved), step: this.#step, ...this.#keeping } });
+    };
     const { place } = given;
     if (place) {
       const update = (kept: Kept, draft: string) => {

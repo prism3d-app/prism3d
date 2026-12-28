@@ -3,28 +3,16 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import { bodyCount, downloadHref } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
+import { messages } from "./messages";
 import { panel } from "./panel";
-import { readOnlyCard } from "./read-only";
+import { SlowBuild } from "./slow-build";
 import "./editor.css";
 
 const typing = "input, textarea, select, [contenteditable]";
-const stoppedMessage = {
-  memory: "CAD ran out of memory. Your design is safe.",
-  fault: "CAD stopped because of a problem. Your design is safe.",
-} as const;
 
 function isPanelShortcut({ key, shiftKey, ctrlKey, altKey, metaKey, repeat, target }: KeyboardEvent) {
   if (key !== "H" || !shiftKey || ctrlKey || altKey || metaKey || repeat) return false;
   return !(target instanceof Element && target.closest(typing));
-}
-
-/** Why a design can only be viewed. */
-function limit({ state, unavailable }: Shown) {
-  if (!unavailable) return undefined;
-  const [first, ...others] = state.design.steps.filter(({ id }) => unavailable.includes(id));
-  if (!first) return "It was saved in a newer format, so it can’t be changed here.";
-  const steps = others.length ? `${others.length + 1} of its steps` : `the ${first.name} step`;
-  return `This version can’t rebuild ${steps}, so the design can’t be changed here.`;
 }
 
 function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
@@ -59,6 +47,8 @@ export class CadEditor extends LitElement {
   declare canSave: boolean;
   declare hasPanel: boolean;
   #unwatch: (() => void) | undefined;
+  readonly #slow = new SlowBuild(this);
+  #hadFocus = false;
 
   constructor() {
     super();
@@ -86,6 +76,17 @@ export class CadEditor extends LitElement {
 
   protected override willUpdate(changed: PropertyValues) {
     if (changed.has("design") && this.isConnected) this.#watch();
+    const { activeElement } = this.ownerDocument;
+    this.#hadFocus = this.contains(activeElement) && Boolean(activeElement?.closest(".cad-editor-messages"));
+  }
+
+  /** The button that was used can be gone with its message. */
+  protected override updated() {
+    if (!this.#hadFocus || this.contains(this.ownerDocument.activeElement)) return;
+    const [next] = [".cad-editor-messages button", ".cad-editor-app"].flatMap((selector) => [
+      ...this.querySelectorAll<HTMLElement>(selector),
+    ]);
+    next?.focus();
   }
 
   #watch() {
@@ -154,50 +155,22 @@ export class CadEditor extends LitElement {
       </header>`;
   }
 
-  #notKept({ isAtRisk }: OpenDesign) {
-    if (!isAtRisk) return nothing;
-    return html`
-      <div class="cad-editor-limit" role="alert">
-        <h2 class="cad-editor-section-title">This browser can’t keep your changes.</h2>
-        <p class="cad-editor-reason">They are lost when you close the design or this tab.</p>
-      </div>`;
-  }
-
-  #viewOnly(shown: Shown) {
-    const reason = limit(shown);
-    if (!reason) return nothing;
-    return html`
-      <div class="cad-editor-limit" role="note">
-        <h2 class="cad-editor-section-title">View only · This design needs a newer version of Prism3D.</h2>
-        <p class="cad-editor-reason">${reason}</p>
-      </div>`;
-  }
-
-  #stopped(design: OpenDesign, reason: Shown["stopped"]) {
-    if (!reason) return nothing;
-    return html`
-      <div class="cad-editor-stopped" role="alert">
-        <p>${stoppedMessage[reason]}</p>
-        <button type="button" data-action="primary" @click=${() => design.retry()}>Try again</button>
-      </div>`;
-  }
-
   protected override render() {
     const { design, hasPanel } = this;
     if (!design) return nothing;
     const { shown } = design;
+    const isSlow = this.#slow.isSlow(shown.isBuilding);
     return html`
       ${this.#header(design, shown)}
       <div class="cad-editor-tools" role="toolbar" aria-label="Tools">
         <button type="button" class="chip" @click=${this.#togglePanel}>${hasPanel ? "Hide steps" : "Show steps"}</button>
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
-        ${hasPanel ? panel(shown) : nothing} ${this.#viewOnly(shown)} ${this.#stopped(design, shown.stopped)}
-        ${this.#notKept(design)} ${readOnlyCard(design, design.editing?.readOnly, this.#edit)}
+        ${hasPanel ? panel(shown) : nothing} ${messages(design, isSlow, this.#edit)}
       </section>
       <footer class="cad-editor-status">
         <p class="cad-editor-selection">No selection</p>
-        <p class="cad-editor-note">${bodyCount(shown)}</p>
+        <p class="cad-editor-note">${isSlow || shown.isPaused ? "Last built model" : bodyCount(shown)}</p>
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>
