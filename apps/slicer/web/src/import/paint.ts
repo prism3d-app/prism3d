@@ -4,6 +4,7 @@ import type { Model, Warning } from "./settings";
 type Mesh = PlacedPart["mesh"];
 type Channel = "filament" | "seam" | "supports" | "fuzzy-skin";
 type Column = Iterable<readonly [number, string]>;
+type Encoding = "bambu" | "1" | "2";
 interface DocumentPaint {
   readonly path: string;
   readonly versions: ReadonlyMap<Channel, string>;
@@ -59,24 +60,34 @@ function splitEdge(token: number) {
   return edge;
 }
 
+function extendedSlot(encoding: Encoding, digit: () => number) {
+  const slot = digit();
+  if (slot <= 13) return slot + 3;
+  if (encoding === "bambu") {
+    // One continuation covers slots 18–32; a second F already exceeds the producer's limit.
+    if (slot === 14) return 17;
+    if (slot !== 15) return NaN;
+    const last = digit();
+    return last < 15 ? 18 + last : NaN;
+  }
+  if (slot !== 14 || encoding !== "2") return NaN;
+  return 17 + digit() + 16 * digit();
+}
+
 // A face is a stream of hex digits starting at the rightmost one. Validate before visiting so a
 // truncated branch can never paint half a face. Pending node count replaces a recursive call stack.
-function walk(code: string, version: string, color: boolean, face: number, visitor?: Visitor) {
-  if (!/^[0-9a-f]+$/i.test(code)) return false;
+function walk(code: string, encoding: Encoding, color: boolean, face: number, visitor?: Visitor) {
   let cursor = code.length;
   const digit = () => Number.parseInt(code.charAt(--cursor), 16);
   function state(token: number) {
     if (token < 12) return token >> 2;
-    if (!color) return NaN;
-    const slot = digit();
-    if (slot <= 13) return slot + 3;
-    if (slot !== 14 || version !== "2") return NaN;
-    return 17 + digit() + 16 * digit();
+    return color ? extendedSlot(encoding, digit) : NaN;
   }
 
   let pending = 1;
   while (pending && cursor > 0) {
     const token = digit();
+    if (!Number.isFinite(token)) return false;
     const sides = token & 3;
     if (sides) {
       const edge = splitEdge(token);
@@ -93,12 +104,13 @@ function walk(code: string, version: string, color: boolean, face: number, visit
   return pending === 0 && cursor === 0;
 }
 
-function layer(kind: Channel, attribute: string, column: Column, version: string) {
-  const supported = version === "1" || version === "2";
+function layer(kind: Channel, attribute: string, column: Column, encoding: Encoding | null) {
+  const valid = (face: number, code: string) => encoding && walk(code, encoding, kind === "filament", face);
   let count = 0;
   let rejected = 0;
   for (const [face, code] of column) {
-    if (supported && walk(code, version, kind === "filament", face)) count++;
+    if (!code) continue;
+    if (valid(face, code)) count++;
     else rejected++;
   }
   // The mesh owns the compact source column. Decode again only when drawing or editing the layer;
@@ -108,9 +120,10 @@ function layer(kind: Channel, attribute: string, column: Column, version: string
     attribute,
     count,
     visit(visitor) {
+      if (!encoding) return;
       for (const [face, code] of column) {
-        if (rejected && !walk(code, version, kind === "filament", face)) continue;
-        walk(code, version, kind === "filament", face, visitor);
+        if (!code || (rejected && !valid(face, code))) continue;
+        walk(code, encoding, kind === "filament", face, visitor);
       }
     },
   };
@@ -125,8 +138,9 @@ function readMesh(mesh: Mesh, object: number, { path, versions, warnings, unknow
       unknown.add(attribute);
       continue;
     }
-    const version = column.namespace === PRUSA ? (versions.get(kind) ?? "1") : "1";
-    const parsed = layer(kind, attribute, column, version);
+    const version = versions.get(kind);
+    const prusaVersion = version === "1" || version === "2" ? version : null;
+    const parsed = layer(kind, attribute, column, column.namespace === PRUSA ? prusaVersion : "bambu");
     if (parsed.rejected) warnings.push({ kind: "paint", path, object, attribute, count: parsed.rejected });
     if (parsed.result.count) layers.push(parsed.result);
   }

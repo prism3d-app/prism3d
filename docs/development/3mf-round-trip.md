@@ -168,7 +168,10 @@ in source traversal order. The face number refers to the retained mesh.
 A split has one more child than the number of split sides. The edge
 opposite the named vertex is split for one side and left intact for two.
 Zero inherits the default. Other states identify a filament or mark an
-area to enforce (1) or block (2). Read the
+area to enforce (1) or block (2). Empty attributes mean no paint. For
+Bambu Studio and OrcaSlicer, a continuation digit extends the filament
+range up to 32 (`EC` = 17, `0FC` = 18, `EFC` = 32). A second continuation
+is already out of range. Use the separate
 [extended slot encoding](https://github.com/perspektive3D/paintport/blob/main/docs/FORMAT.md)
 for PrusaSlicer version 2 color painting. Don't collapse subdivisions
 to one color. Count malformed faces by object and attribute, skip their

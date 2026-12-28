@@ -100,10 +100,88 @@ test("split edges, nested branch order, unpainted areas and Prusa extended slots
   ]);
 });
 
+test("Bambu Studio and OrcaSlicer slots 1 through 32 stay distinct, including on child faces", async () => {
+  const codes = [
+    "4",
+    "8",
+    "0C",
+    "1C",
+    "2C",
+    "3C",
+    "4C",
+    "5C",
+    "6C",
+    "7C",
+    "8C",
+    "9C",
+    "AC",
+    "BC",
+    "CC",
+    "DC",
+    "EC",
+    "0FC",
+    "1FC",
+    "2FC",
+    "3FC",
+    "4FC",
+    "5FC",
+    "6FC",
+    "7FC",
+    "8FC",
+    "9FC",
+    "AFC",
+    "BFC",
+    "CFC",
+    "DFC",
+    "EFC",
+    "1FCEC1",
+  ];
+  const project = await paint(codes.map((code) => `paint_color="${code}"`));
+  expect(project.warnings).toEqual([]);
+  const states: number[] = [];
+  const splits: number[] = [];
+  for (const layers of project.paint.values()) {
+    for (const layer of layers)
+      layer.visit({
+        split(face) {
+          splits.push(face);
+        },
+        leaf(_face, state) {
+          states.push(state);
+        },
+      });
+  }
+  expect(splits).toEqual([32]);
+  expect(states).toEqual([
+    1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
+    32, 17, 19,
+  ]);
+});
+
+test("a slot above 32 or repeated continuation digits cannot consume the next face", async () => {
+  const project = await paint(['paint_color="0FFC"', `paint_color="${"F".repeat(100_000)}C"`, 'paint_color="EFC"']);
+  expect(project.warnings).toEqual([{ kind: "paint", path, object: 7, attribute: "paint_color", count: 2 }]);
+  expect([...project.paint.values()][0]?.[0]?.count).toBe(1);
+});
+
+test("an empty attribute leaves the face unpainted without losing adjacent paint", async () => {
+  const project = await paint(['paint_color="" paint_seam=""', 'paint_color="8"']);
+  expect(project.warnings).toEqual([]);
+  expect([...project.paint.values()][0]?.map((layer) => [layer.kind, layer.count])).toEqual([["filament", 1]]);
+});
+
+test("Prusa version 1 does not reinterpret unrecognised slots as Bambu continuations", async () => {
+  const project = await paint(['slic3rpe:mmu_segmentation="EC"', 'slic3rpe:mmu_segmentation="0FC"']);
+  expect(project.paint.size).toBe(0);
+  expect(project.warnings).toEqual([
+    { kind: "paint", path, object: 7, attribute: "slic3rpe:mmu_segmentation", count: 2 },
+  ]);
+});
+
 test("a damaged paint tree never leaks a partial split; other faces still have their paint", async () => {
-  const attributes = ["4", "1", "0GC", "84", "8D", "40", "8", "C", "EC"].map((code) => `paint_color="${code}"`);
+  const attributes = ["4", "1", "0GC", "84", "8D", "40", "8", "C", "FC", "G"].map((code) => `paint_color="${code}"`);
   const project = await paint(attributes);
-  expect(project.warnings).toEqual([{ kind: "paint", path, object: 7, attribute: "paint_color", count: 7 }]);
+  expect(project.warnings).toEqual([{ kind: "paint", path, object: 7, attribute: "paint_color", count: 8 }]);
   const faces: number[][] = [];
   for (const layers of project.paint.values()) {
     for (const layer of layers)
