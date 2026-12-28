@@ -9,6 +9,12 @@ Open **Workspace** to find **Library** and **Discover**. Opening the group does 
 the current page. With a keyboard, use Enter or Space to open it, Tab to reach a link,
 and Escape to close the group. At phone width, editor links are hidden.
 
+Library and Discover each remember where you left off in this tab. For example, you can
+open a project, visit Discover and Printers, then choose **Library** to return to the
+same project and scroll position. Choose the link for the destination you're already in
+to open its start page. Back and Forward still follow browser history. Forms aren't
+reopened by the sidebar, and signing out or changing profiles clears these return points.
+
 ## Find a missing destination
 
 If the sidebar shows only icons, choose **Expand sidebar** at the bottom to see **Help** and **Settings**.

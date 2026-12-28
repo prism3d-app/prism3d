@@ -38,20 +38,20 @@ async function orDamaged<T>(path: string, work: () => Promise<T>) {
   }
 }
 
-/**
- * Holds no more than the size the entry gives, which was checked against the limits. An entry that expands further does
- * not fit, so the copy fails and reading stops there.
- */
-function collector(size: number) {
-  const bytes = new Uint8Array(size);
+/** Never deliver more than the checked size, including when decoding in a stream without a destination buffer. */
+function consume(entry: FileEntry, receive: (chunk: Uint8Array, offset: number) => void) {
   let filled = 0;
   const stream = new WritableStream<Uint8Array>({
     write(chunk) {
-      bytes.set(chunk, filled);
+      if (filled + chunk.length > entry.uncompressedSize) throw new ArchiveError("damaged", entry.filename);
+      receive(chunk, filled);
       filled += chunk.length;
     },
+    close() {
+      if (filled !== entry.uncompressedSize) throw new ArchiveError("damaged", entry.filename);
+    },
   });
-  return { stream, bytes };
+  return orDamaged(entry.filename, () => entry.getData(stream, { checkSignature: true, checkOverlappingEntry: true }));
 }
 
 /** The files in a ZIP package. Nothing is expanded until it is read. */
@@ -96,13 +96,23 @@ export class Archive {
     return this.#entries.has(path);
   }
 
-  /** The bytes of a file, checked against its checksum. */
-  async read(path: string, limit = Number.POSITIVE_INFINITY) {
+  #entry(path: string) {
     const entry = this.#entries.get(path);
     if (!entry) throw new ArchiveError("damaged", path);
+    return entry;
+  }
+
+  /** A consumer must discard its provisional result if the final size or CRC check fails. */
+  async scan(path: string, receive: (chunk: Uint8Array) => void) {
+    await consume(this.#entry(path), receive);
+  }
+
+  /** The bytes of a file, checked against its checksum. */
+  async read(path: string, limit = Number.POSITIVE_INFINITY) {
+    const entry = this.#entry(path);
     if (entry.uncompressedSize > limit) throw new ArchiveError("too-large", path);
-    const { stream, bytes } = collector(entry.uncompressedSize);
-    await orDamaged(path, () => entry.getData(stream, { checkSignature: true, checkOverlappingEntry: true }));
+    const bytes = new Uint8Array(entry.uncompressedSize);
+    await consume(entry, (chunk, offset) => bytes.set(chunk, offset));
     return bytes;
   }
 }
