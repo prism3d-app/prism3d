@@ -290,6 +290,14 @@ async fn start_capture(
     (recorder, producer)
 }
 
+// Each owner opens its own pool. Retain the database lifetime, not three
+// extra idle clients per parallel Testcontainers case.
+async fn owner_database() -> Postgres {
+    let db = test_support::postgres().await;
+    db.pool.close().await;
+    db
+}
+
 impl Workshop {
     pub async fn new() -> Self {
         let files = tempfile::tempdir().unwrap();
@@ -299,9 +307,9 @@ impl Workshop {
         let servers = match common::machines::selected_engine() {
             Engine::Sqlite => None,
             Engine::Postgres => Some([
-                test_support::postgres().await,
-                test_support::postgres().await,
-                test_support::postgres().await,
+                owner_database().await,
+                owner_database().await,
+                owner_database().await,
             ]),
         };
         let (config, observations) = match &servers {
@@ -400,16 +408,7 @@ impl Workshop {
 
     pub async fn sample(&self, second: i64, value: Option<f64>) {
         self.clock.store(second, Ordering::SeqCst);
-        let observation = Observation {
-            series: scope().series,
-            id: id(1000 + u128::try_from(second).unwrap()).into(),
-            observed_at: at(second),
-            reading: value.map_or(m::Reading::Unavailable, |v| m::Reading::Available {
-                value: m::Finite::new(v).unwrap(),
-                quality: m::Quality::Measured,
-                target: None,
-            }),
-        };
+        let observation = observation(second, value);
         assert_eq!(
             self.recorder
                 .lock()
@@ -452,10 +451,14 @@ impl Workshop {
         assert_eq!(change.closed.unwrap().revision, scope().revision);
     }
 
+    pub async fn rebind(&mut self) {
+        self.producer = self.replace().await;
+    }
+
     // Simulate a committed owner rebind at a controlled instant. Use the
     // same physical series; neither a series check nor a graph key can tell
     // the two assignments apart.
-    pub async fn rebind(&mut self) {
+    pub async fn replace(&self) -> ProducerGrant {
         let _edit = self.edits.write().await;
         let mut next = consumer();
         next.scope.revision = id(52).into();
@@ -470,12 +473,24 @@ impl Workshop {
             "insert into place_channels (place_id,revision,role,source_id,generation,device_id,channel_id,assigned_at)
              select place_id,$1,role,source_id,generation,device_id,channel_id,retired_at from place_channels where revision=$2"
         ).bind(id(52)).bind(id(5))), 1);
-        self.producer = self
-            .recorder
+        self.recorder
             .lock()
             .await
             .register(scope().series, vec![next], Phase::Idle, at(2))
             .await
-            .unwrap();
+            .unwrap()
+    }
+}
+
+pub fn observation(second: i64, value: Option<f64>) -> Observation {
+    Observation {
+        series: scope().series,
+        id: id(1000 + u128::try_from(second).unwrap()).into(),
+        observed_at: at(second),
+        reading: value.map_or(m::Reading::Unavailable, |v| m::Reading::Available {
+            value: m::Finite::new(v).unwrap(),
+            quality: m::Quality::Measured,
+            target: None,
+        }),
     }
 }
