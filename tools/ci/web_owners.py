@@ -43,6 +43,8 @@ OWNERS = {
     "projects": app_suite("projects"),
     "production": app_suite("production", allow_empty=True),
     "settings": app_suite("settings"),
+    # The file readers ship no browser elements until the Slicer page (#1353).
+    "slicer": Suite("slicer", ("apps/slicer/web",), ELEMENT_PRELOAD),
     # Host and Shared ship through the separate composition and bare-host builds.
     "host": Suite("host", ("host/web/src",), ELEMENT_PRELOAD),
     "shared": Suite("shared", ("shared/web",), ELEMENT_PRELOAD),

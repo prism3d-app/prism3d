@@ -303,6 +303,28 @@ async fn only_the_matching_registration_and_exact_enabled_rule_can_replay() {
 }
 
 #[tokio::test]
+async fn reference_only_registration_checks_the_grant_and_cannot_open_a_feed() {
+    let (grant, verifier) = completions_v1::bind();
+    let feed = Feed::references_only(verifier);
+    let (foreign, _) = completions_v1::bind();
+    let hold = admin();
+    assert_eq!(feed.admin(&foreign, &hold).err(), Some(Error::Forbidden));
+    let admitted = feed.admin(&grant, &hold).unwrap();
+    let saved = status(FIRST);
+    assert_eq!(admitted.visible(saved.rule), Ok(()));
+    assert_eq!(admitted.open(saved).await.err(), Some(Error::Unavailable));
+    assert_eq!(
+        feed.execution(&grant, &run(saved)).await.err(),
+        Some(Error::Unavailable)
+    );
+    let policy = RecoveryWindow::new(TimeDelta::days(1), NonZeroU64::MIN).unwrap();
+    assert!(matches!(
+        feed.maintain_history(FIRST.into(), policy).await,
+        Err(sqlx::Error::Protocol(_))
+    ));
+}
+
+#[tokio::test]
 async fn maintenance_requires_both_bounds_and_preserves_the_session_revision_basis() {
     let (db, place) = setup().await;
     let (feed, grant) = bind(&db.pool);

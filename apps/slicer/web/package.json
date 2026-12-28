@@ -1,0 +1,8 @@
+{
+  "name": "@prism3d/slicer",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@prism3d/shared": "workspace:*"
+  }
+}

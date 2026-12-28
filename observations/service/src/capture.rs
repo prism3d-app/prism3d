@@ -231,7 +231,8 @@ impl Capture {
         at: DateTime<Utc>,
     ) -> Result<(), WriteError> {
         let stream = self.streams.get_mut(&series).ok_or(WriteError::Forbidden)?;
-        stream.transition(grant, series, &self.settings.configuration, phase, at)?;
+        stream.check_transition(grant, series, at)?;
+        stream.configure(series, &self.settings.configuration, phase, at);
         Ok(())
     }
 
