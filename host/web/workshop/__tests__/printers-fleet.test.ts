@@ -31,6 +31,105 @@ async function mount(routes: Parameters<typeof fakeApi>[0] = {}, tag = "printers
 const names = (page: ReturnType<typeof within>) =>
   page.queryAllByRole("article").map((card: HTMLElement) => card.getAttribute("aria-label"));
 
+const entry = { name: "Print history" };
+const recorded = { ...a, print_readings: true };
+
+function mountHistory() {
+  setReleaseSession({ epoch: 1, access: { role: "guest" } });
+  return mount(
+    {
+      [fleetRoute]: { body: [recorded, b] },
+      "GET /api/printers/prints": { body: { prints: [], next: null } },
+    },
+    "printers-workshop",
+  );
+}
+
+async function closeHistory(page: ReturnType<typeof within>) {
+  const history = await page.findByRole("region", { name: "History" });
+  await waitFor(() => expect(history.getAttribute("data-history-state")).toBe("empty"));
+  fireEvent.click(within(history).getByRole("button", { name: "Close" }));
+}
+
+async function openFromBed(page: ReturnType<typeof within>) {
+  const bed = await page.findByRole("button", { name: /^Bed / });
+  fireEvent.click(bed);
+  const dialog = await page.findByRole("dialog", { name: "Bed" });
+  fireEvent.click(await within(dialog).findByRole("button", entry));
+  return bed;
+}
+
+test("history returns to the opening reading tile, then to the header on a separate visit", async () => {
+  const { page } = await mountHistory();
+  const bed = await openFromBed(page);
+  await closeHistory(page);
+  await waitFor(() => expect(document.activeElement === bed).toBe(true));
+  expect(bed.getAttribute("aria-expanded")).toBe("false");
+  const header = page.getByRole("button", entry);
+  fireEvent.click(header);
+  await closeHistory(page);
+  await waitFor(() => expect(document.activeElement === header).toBe(true));
+});
+
+test("a return refresh that removes the opening tile moves focus to the fleet history button", async () => {
+  const { api, page } = await mountHistory();
+  const bed = await openFromBed(page);
+  const refresh = Promise.withResolvers<{ body: (typeof b)[] }>();
+  api.route(fleetRoute, () => refresh.promise);
+  await closeHistory(page);
+  await waitFor(() => expect(document.activeElement === bed).toBe(true));
+  refresh.resolve({ body: [{ ...recorded, bed_temp: null }] });
+  await waitFor(() => expect(bed.isConnected).toBe(false));
+  await waitFor(() => expect(document.activeElement === page.getByRole("button", entry)).toBe(true));
+});
+
+test("a return to a loading fleet focuses its heading until the advertised entry renders", async () => {
+  const refresh = Promise.withResolvers<{ body: (typeof a)[] }>();
+  const { node, page } = await mount({ [fleetRoute]: () => refresh.promise });
+  const heading = await page.findByRole("heading", { name: "Printers" });
+  const detail = { historyOpener: document.createElement("button") };
+  node.dispatchEvent(new CustomEvent("printers-fleet-return", { detail }));
+  await waitFor(() => expect(document.activeElement === heading).toBe(true));
+  refresh.resolve({ body: [recorded] });
+  const header = await page.findByRole("button", entry);
+  await waitFor(() => expect(document.activeElement === header).toBe(true));
+});
+
+test("history returns focus to the fleet heading if the restored list no longer offers history", async () => {
+  const { api, page } = await mountHistory();
+  fireEvent.click(await page.findByRole("button", entry));
+  api.route(fleetRoute, { body: [a] });
+  await closeHistory(page);
+  await waitFor(() => expect(names(page)).toEqual(["Atlas"]));
+  expect(page.queryByRole("button", entry)).toBeNull();
+  const heading = page.getByRole("heading", { name: "Printers" });
+  await waitFor(() => expect(document.activeElement === heading).toBe(true));
+});
+
+test.each([503, 429])("a %i list refresh preserves the advertised history route and return focus", async (status) => {
+  const { api, page, stream } = await mountHistory();
+  await page.findByRole("button", entry);
+  api.route(fleetRoute, { status });
+  stream.send("reset", {});
+  await page.findByRole("alert");
+  const header = page.getByRole("button", entry);
+  fireEvent.click(header);
+  await closeHistory(page);
+  await waitFor(() => expect(document.activeElement === header).toBe(true));
+});
+
+test.each([401, 403])("a %i list denial hides the retained history entry until recovery", async (status) => {
+  const { api, page, stream } = await mountHistory();
+  await page.findByRole("button", entry);
+  api.route(fleetRoute, { status });
+  stream.send("reset", {});
+  await waitFor(() => expect(page.queryByRole("button", entry) === null).toBe(true));
+  api.route(fleetRoute, { body: [recorded] });
+  stream.send("reset", {});
+  fireEvent.click(await page.findByRole("button", entry));
+  await closeHistory(page);
+});
+
 test("filters and group restrictions return after a whole-fleet search is cleared", async () => {
   const { page } = await mount();
   await page.findByRole("article", { name: "Atlas" });
@@ -69,6 +168,37 @@ test("independent Cards and Compact disclosures survive switching layout and the
   fireEvent.click(page.getByRole("button", { name: "Cards" }));
   await show();
   expect(api.sent("PUT", "/api/printers/display-preference")).toEqual([]);
+});
+
+test("a guest returns from recorded history to the filtered fleet, but a replacement session starts fresh", async () => {
+  setReleaseSession({ epoch: 1, access: { role: "guest" } });
+  const { api, page, stream } = await mount(
+    {
+      "GET /api/printers/prints": { body: { prints: [], next: null } },
+    },
+    "printers-workshop",
+  );
+  await page.findByRole("article", { name: "Atlas" });
+  expect(page.queryByRole("button", entry)).toBeNull();
+  fireEvent.click(page.getByRole("button", { name: "Idle: 1" }));
+  api.route(fleetRoute, { body: [a, b, { ...c, print_readings: true }] });
+  stream.send("reset", {});
+  const button = await page.findByRole("button", entry);
+  expect(names(page)).toEqual(["Atlas"]);
+  fireEvent.click(button);
+  const history = await page.findByRole("region", { name: "History" });
+  expect(page.queryByRole("region", { name: "Fleet" })).toBeNull();
+  await waitFor(() => expect(history.getAttribute("data-history-state")).toBe("empty"));
+  fireEvent.click(within(history).getByRole("button", { name: "Close" }));
+  await waitFor(() => expect(document.activeElement === button).toBe(true));
+  expect(names(page)).toEqual(["Atlas"]);
+  fireEvent.click(button);
+  expect((await page.findByRole("region", { name: "History" })) === history).toBe(false);
+  api.route(fleetRoute, { body: [a, b, c] });
+  setReleaseSession({ epoch: 2, access: { role: "guest" } });
+  await page.findByRole("article", { name: "Core" });
+  expect(page.queryByRole("region", { name: "History" })).toBeNull();
+  expect(page.queryByRole("button", entry)).toBeNull();
 });
 
 test("a fleet outage keeps the last card until a real SSE reset recovers it", async () => {

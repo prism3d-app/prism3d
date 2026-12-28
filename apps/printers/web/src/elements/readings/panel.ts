@@ -67,7 +67,7 @@ class ReadingPanel extends LitElement {
     const heading = this.restricted ? "Readings unavailable" : title;
     return html`
       <dialog class="printers-readings-panel" ?data-print-readings=${!!history.print} aria-label=${heading} tabindex="-1" @cancel=${this.cancel}
-        @printers-history-restricted=${this.restrict}>
+        @printers-history-restricted=${this.restrict} @printers-history-open=${this.openHistory}>
         <div class="printers-readings-panel-body">
           ${panelHeader(heading, this.restricted ? undefined : badge, this.done)}
           ${this.restricted ? nothing : panelValue(view)}
@@ -97,6 +97,14 @@ class ReadingPanel extends LitElement {
   private restrict(event: CustomEvent<boolean>) {
     this.restricted = event.detail;
     if (this.restricted) this.foldOpen = false;
+  }
+
+  private openHistory(event: Event) {
+    // The panel goes away with the fleet; its tile is the lasting return target.
+    event.stopPropagation();
+    this.dispatchEvent(
+      new CustomEvent("printers-history-open", { detail: { opener: this.opener }, bubbles: true, composed: true }),
+    );
   }
 
   private get dialog() {
