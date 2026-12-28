@@ -34,6 +34,7 @@ export class Picking implements ReactiveController {
   #isMoving = false;
   #box: ViewportBox | undefined;
   #preview: readonly Picked[] = [];
+  #focus: { readonly models: Selection["models"]; readonly part: Picked } | undefined;
   /** What the view shows. */
   #marked: Partial<Displayed> = {};
   #view: ViewportView | undefined;
@@ -55,6 +56,21 @@ export class Picking implements ReactiveController {
     return this.#box;
   }
 
+  get focused() {
+    const selection = this.#selection;
+    const focus = this.#focus;
+    if (!this.host.hasPanel || !focus || focus.models !== selection?.models) return undefined;
+    return !selection.pointed && selection.allows(focus.part.kind) ? focus.part : undefined;
+  }
+
+  focus = (part: Picked | undefined) => {
+    const selection = this.#selection;
+    if (part) selection?.point(undefined);
+    const models = selection?.models;
+    this.#focus = part && models ? { models, part } : undefined;
+    this.host.requestUpdate();
+  };
+
   hostConnected() {
     this.host.ownerDocument.addEventListener("keydown", this.#key);
   }
@@ -67,6 +83,7 @@ export class Picking implements ReactiveController {
     this.#isMoving = false;
     this.#box = undefined;
     this.#preview = [];
+    this.#focus = undefined;
     this.#selection?.point(undefined);
   }
 
@@ -74,7 +91,8 @@ export class Picking implements ReactiveController {
     const view = this.host.querySelector<ViewportView>("viewport-view") ?? undefined;
     const selection = this.#selection;
     if (!view || !selection) return;
-    const { models, picked, pointed, wanted } = selection;
+    const { models, picked, wanted } = selection;
+    const pointed = this.focused ?? selection.pointed;
     const appearance = this.inspection.appearance;
     const next: Displayed = { view, models, picked, pointed, wanted, preview: this.#preview, appearance };
     if (drawInputs.every((input) => next[input] === this.#marked[input])) return;
@@ -82,7 +100,7 @@ export class Picking implements ReactiveController {
     this.#follow(next);
     this.#view = view;
     this.#marked = next;
-    const marks = marksOf(selection, this.#preview);
+    const marks = marksOf(next, this.#preview);
     view.marks = appearance.outlines ? { ...marks, strokes: [...marks.strokes, ...appearance.outlines] } : marks;
   }
 

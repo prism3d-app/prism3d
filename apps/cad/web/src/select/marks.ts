@@ -77,7 +77,10 @@ function edgesOf(models: readonly Model[]): Stroke[] {
 }
 
 /** What is drawn over the model: its edges, what is selected, and what a click would select. */
-export function marksOf({ models, picked, pointed }: Selection, preview: readonly Picked[] = []): Marks {
+export function marksOf(
+  { models, picked, pointed }: Pick<Selection, "models" | "picked" | "pointed">,
+  preview: readonly Picked[] = [],
+): Marks {
   const selected = picked.flatMap((part) => stroke(models, part, { line: 3, dot: 11 }));
   const light = (pointed ? [pointed] : preview).flatMap((part) =>
     stroke(models, part, { line: 1.75, dot: 7, dash: 6 }),

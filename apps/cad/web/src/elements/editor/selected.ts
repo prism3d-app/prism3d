@@ -1,4 +1,3 @@
-import type { ViewportBox } from "@prism3d/shared/viewport";
 import { html } from "lit";
 import type { DrawStore } from "../../open/drawing";
 import type { OpenDesign } from "../../open/open-design";
@@ -10,6 +9,7 @@ import type { Picked } from "../../select/parts";
 import { hiddenNote, namedBodies } from "./bodies";
 import type { FaceRepair } from "./face-repair";
 import type { CadInspection } from "./inspection";
+import type { Picking } from "./picking";
 import { crossesBox } from "./selection-box";
 
 /** Longer lists end with how many more there are. */
@@ -41,10 +41,10 @@ export function selectionNames(shown: Shown, { selection: { models } }: DrawStor
 }
 
 /** What the status bar says of the parts that are selected and the one pointed at. */
-function selectionText(shown: Shown, drawing: DrawStore) {
+function selectionText(shown: Shown, drawing: DrawStore, focused: Picked | undefined) {
   const { picked } = drawing.selection;
   const { fullName, nameOf, bodyOf } = selectionNames(shown, drawing);
-  const pointing = hintsOf(drawing, fullName);
+  const pointing = hintsOf(drawing, fullName, focused);
   const [first, ...others] = picked;
   if (!first) return { title: "Nothing selected", details: pointing };
   if (!others.length) return { title: fullName(first), details: [countOf(picked), ...pointing] };
@@ -57,7 +57,12 @@ function selectionText(shown: Shown, drawing: DrawStore) {
   };
 }
 
-function hintsOf({ selection: { wanted, pointed } }: DrawStore, fullName: (part: Picked) => string) {
+function hintsOf(
+  { selection: { wanted, pointed } }: DrawStore,
+  fullName: (part: Picked) => string,
+  focused: Picked | undefined,
+) {
+  if (focused) return [`Focus on ${fullName(focused)}`, wanted ? "Space adds or removes" : "Space selects"];
   const hints: string[] = [];
   if (wanted) hints.push(`Click a ${wanted} to add or remove it`);
   if (pointed) hints.push(`Pointing at ${fullName(pointed)}`);
@@ -70,7 +75,7 @@ function modelNote({ shown, drawing }: OpenDesign, isSlow: boolean) {
   return isDrawn && shown.failures.size ? "Last good model" : bodyCount(shown);
 }
 
-function titleOf({ shown, drawing }: OpenDesign, box: ViewportBox | undefined, inspection: CadInspection) {
+function titleOf({ shown, drawing }: OpenDesign, { box, focused }: Picking, inspection: CadInspection) {
   if (box)
     return {
       title: "Box selection",
@@ -84,19 +89,19 @@ function titleOf({ shown, drawing }: OpenDesign, box: ViewportBox | undefined, i
       title: "Section view",
       details: [section.anchor.label, showDistance(section.distance, units)],
     };
-  return selectionText(shown, drawing);
+  return selectionText(shown, drawing, focused);
 }
 
 /** What the view is doing takes the place of how many bodies there are, but not of a warning. */
 export function selectionStatus(
   design: OpenDesign,
   isSlow: boolean,
-  box: ViewportBox | undefined,
+  picking: Picking,
   inspection: CadInspection,
   repair: FaceRepair,
 ) {
   const { shown, drawing } = design;
-  const { title, details } = repairTitle(repair) ?? titleOf(design, box, inspection);
+  const { title, details } = repairTitle(repair) ?? titleOf(design, picking, inspection);
   const note = modelNote(design, isSlow);
   const modes = inspection.seeThrough ? ["See-through on"] : [];
   const about = [...details, ...modes];

@@ -49,7 +49,7 @@ for (const [width, height] of [
     await page.setViewportSize({ width, height });
     await open(page, [caseBlock, insertBlock]);
     const panel = page.getByRole("complementary", { name: "Steps" });
-    await panel.getByText("Bodies", { exact: true }).click();
+    await panel.locator("summary").filter({ hasText: "Bodies" }).press("Enter");
     await panel.getByRole("button", { name: "Body 2", exact: true }).press("Enter");
     await expect.poll(() => picked(page)).toEqual([["s_insert/1", "body"]]);
     await panel.getByRole("button", { name: "Expand Body 2" }).press("Enter");
@@ -66,6 +66,47 @@ for (const [width, height] of [
     await expect(menu(page)).toBeHidden();
     await expect(edge).toBeFocused();
     await expect(edge).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test(`keyboard focus previews a part without selecting it at ${width}`, async ({ page, browserName }, info) => {
+    await page.setViewportSize({ width, height });
+    await open(page);
+    const panel = page.getByRole("complementary", { name: "Steps" });
+    await panel.locator("summary").filter({ hasText: "Bodies" }).press("Enter");
+    await panel.getByRole("button", { name: "Expand Body 1" }).press("Enter");
+    await panel.getByRole("button", { name: "Expand Top face" }).press("Enter");
+
+    const face = panel.getByRole("button", { name: "Top face", exact: true });
+    await page.keyboard.press("Tab");
+    await expect(face).toBeFocused();
+    const footer = editor(page).locator("footer");
+    await expect(footer.getByText("Focus on Top face, Body 1 · Space selects", { exact: true })).toBeVisible();
+    await expect(footer.getByRole("status", { name: "Selection" })).toHaveText("Nothing selected");
+    const previewed = () =>
+      view(page).evaluate(({ marks }: ViewportView) => marks.strokes.some(({ dash }) => dash !== undefined));
+    await expect.poll(previewed).toBe(true);
+    if (browserName === "chromium") {
+      const path = info.outputPath("keyboard-focus.png");
+      await page.screenshot({ path });
+      await info.attach("Keyboard focus", { path, contentType: "image/png" });
+    }
+
+    await page.keyboard.press("Space");
+    await expect(face).toHaveAttribute("aria-pressed", "true");
+    const edge = panel.getByRole("button", { name: "Front top edge", exact: true });
+    await edge.press("Shift+F10");
+    await menu(page).getByRole("menuitem", { name: "Front top edge, Body 1" }).press("Shift+Enter");
+    await expect(edge).toBeFocused();
+    await expect(edge).toHaveAttribute("aria-pressed", "true");
+    await expect(footer.getByRole("status", { name: "Selection" })).toHaveText("1 face, 1 edge");
+    await edge.press("Shift+Space");
+    await expect(edge).toHaveAttribute("aria-pressed", "false");
+    await expect(face).toHaveAttribute("aria-pressed", "true");
+
+    await view(page).getByRole("button", { name: "Fit", exact: true }).focus();
+    await expect(footer.getByText(/Focus on /)).toHaveCount(0);
+    await expect.poll(previewed).toBe(false);
+    await expect(footer.getByRole("status", { name: "Selection" })).toHaveText("Top face, Body 1");
   });
 }
 
