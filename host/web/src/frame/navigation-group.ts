@@ -138,15 +138,13 @@ export class NavigationGroups implements ReactiveController {
   #leave(id: string, event: PointerEvent) {
     if (event.pointerType !== "mouse") return;
     const group = this.#groupOf(event.currentTarget);
-    if (id === delayedGroup) {
-      this.#hover.leave(() => {
-        if (this.#open.get(id) === "preview" && group && !this.#focusInPanel(group)) this.#close(id);
-      });
-      return;
-    }
-    if (this.#open.get(id) !== "preview") return;
-    if (this.#layout === "expanded") this.#show(id, "open");
-    else if (!group || !this.#focusInPanel(group)) this.#close(id);
+    if (id === delayedGroup) this.#hover.leave(() => this.#closePreview(id, group));
+    else if (this.#layout === "expanded" && this.#open.get(id) === "preview") this.#show(id, "open");
+    else this.#closePreview(id, group);
+  }
+
+  #closePreview(id: string, group: HTMLElement | null) {
+    if (this.#open.get(id) === "preview" && (!group || !this.#focusInPanel(group))) this.#close(id);
   }
 
   #toggle(id: string, event: MouseEvent) {
@@ -172,15 +170,15 @@ export class NavigationGroups implements ReactiveController {
   #key(id: string, event: KeyboardEvent) {
     const trigger = this.#groupOf(event.currentTarget)?.querySelector<HTMLButtonElement>(triggerSelector);
     if (!trigger || event.defaultPrevented) return;
-    if (id === delayedGroup && closesGroup(event.key)) this.#hover.cancel();
-    if (event.key === "ArrowRight" && event.target === trigger) {
-      event.preventDefault();
-      this.#focusFirst = trigger;
-      this.#show(id, "open");
-    } else if (closesGroup(event.key) && this.#open.has(id)) {
+    if (closesGroup(event.key)) {
+      if (!this.#open.has(id)) return this.#close(id);
       event.preventDefault();
       this.#close(id);
       trigger.focus();
+    } else if (event.key === "ArrowRight" && event.target === trigger) {
+      event.preventDefault();
+      this.#focusFirst = trigger;
+      this.#show(id, "open");
     }
   }
 
