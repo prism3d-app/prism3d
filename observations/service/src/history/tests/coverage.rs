@@ -36,12 +36,24 @@ fn short_capture_breaks_split_means_but_not_the_raw_summary() {
             [
                 HistoryPoint::Mean {
                     over: TimeRange::new(at(0), at(1) + TimeDelta::nanoseconds(1)).unwrap(),
-                    value: Finite::new(3.0).unwrap(),
+                    summary: Summary {
+                        count: 2_u64.try_into().unwrap(),
+                        min: Finite::new(0.0).unwrap(),
+                        max: Finite::new(6.0).unwrap(),
+                        mean: Finite::new(3.0).unwrap(),
+                    },
+                    resolution: None,
                     last_target: None,
                 },
                 HistoryPoint::Mean {
                     over: TimeRange::new(at(3), at(5) + TimeDelta::nanoseconds(1)).unwrap(),
-                    value: Finite::new(44.0 / 3.0).unwrap(),
+                    summary: Summary {
+                        count: 3_u64.try_into().unwrap(),
+                        min: Finite::new(10.0).unwrap(),
+                        max: Finite::new(20.0).unwrap(),
+                        mean: Finite::new(44.0 / 3.0).unwrap(),
+                    },
+                    resolution: None,
                     last_target: None,
                 },
             ]
@@ -145,7 +157,13 @@ fn a_mean_ends_at_a_gap_in_the_following_leap_second() {
         slice.points,
         [HistoryPoint::Mean {
             over: TimeRange::new(at(58), leap).unwrap(),
-            value: Finite::new(5.0).unwrap(),
+            summary: Summary {
+                count: 2_u64.try_into().unwrap(),
+                min: Finite::new(2.0).unwrap(),
+                max: Finite::new(8.0).unwrap(),
+                mean: Finite::new(5.0).unwrap(),
+            },
+            resolution: None,
             last_target: None,
         }]
     );

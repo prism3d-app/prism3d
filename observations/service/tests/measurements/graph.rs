@@ -92,21 +92,13 @@ async fn week(db: &Fixture) {
         .unwrap();
     assert_eq!(graph.points.len(), 360);
     assert!(graph.gaps.is_empty());
-    let stats = graph.summary.unwrap();
-    assert_eq!(
-        (
-            stats.count.get(),
-            stats.min.get(),
-            stats.max.get(),
-            stats.mean.get()
-        ),
-        (10_080, 20.0, 300.0, 160.0)
-    );
+    assert_eq!(graph.summary, Some(stats(10_080, 20.0, 300.0, 160.0)));
     assert_eq!(
         graph.points[0],
         HistoryPoint::Mean {
             over: TimeRange::new(minute(0), minute(27) + TimeDelta::nanoseconds(1)).unwrap(),
-            value: Finite::new(155.0).unwrap(),
+            summary: stats(28, 20.0, 160.0, 155.0),
+            resolution: None,
             last_target: Finite::new(200.0),
         }
     );
@@ -115,7 +107,8 @@ async fn week(db: &Fixture) {
         HistoryPoint::Mean {
             over: TimeRange::new(minute(10_052), minute(10_079) + TimeDelta::nanoseconds(1))
                 .unwrap(),
-            value: Finite::new(165.0).unwrap(),
+            summary: stats(28, 160.0, 300.0, 165.0),
+            resolution: None,
             last_target: None,
         }
     );
@@ -225,16 +218,16 @@ async fn retained_week(db: &Fixture) {
             reason: GapReason::Expired,
         }]
     );
-    let stats = graph.summary.unwrap();
     assert_eq!(
-        (stats.count.get(), stats.min.get(), stats.max.get()),
-        (10_080, 160.0, 900.0)
+        graph.summary,
+        Some(stats(10_080, 160.0, 900.0, 1_613_680.0 / 10_080.0))
     );
     assert_eq!(
         graph.points[0],
         HistoryPoint::Mean {
             over: TimeRange::new(minute(6_305), minute(6_332) + TimeDelta::nanoseconds(1)).unwrap(),
-            value: Finite::new(160.0).unwrap(),
+            summary: stats(28, 160.0, 160.0, 160.0),
+            resolution: None,
             last_target: None,
         }
     );
@@ -368,29 +361,22 @@ async fn interrupted(db: &Fixture) {
         [
             HistoryPoint::Mean {
                 over: window(12, 17),
-                value: Finite::new(4.0).unwrap(),
+                summary: stats(3, 0.0, 9.0, 4.0),
+                resolution: None,
                 last_target: Finite::new(125.25)
             },
             HistoryPoint::Sample(estimate()),
             HistoryPoint::Sample(down(18)),
             HistoryPoint::Mean {
                 over: window(22, 25),
-                value: Finite::new(14.0).unwrap(),
+                summary: stats(2, 10.0, 18.0, 14.0),
+                resolution: None,
                 last_target: Finite::new(125.25)
             },
             HistoryPoint::Sample(down(26)),
         ]
     );
-    let stats = slice.summary.unwrap();
-    assert_eq!(
-        (
-            stats.count.get(),
-            stats.min.get(),
-            stats.max.get(),
-            stats.mean.get()
-        ),
-        (5, 0.0, 18.0, 8.0)
-    );
+    assert_eq!(slice.summary, Some(stats(5, 0.0, 18.0, 8.0)));
     let restricted = issuer
         .issue(
             BindingScope {
@@ -465,12 +451,14 @@ async fn silence(db: &Fixture) {
         [
             HistoryPoint::Mean {
                 over: TimeRange::new(start, boundary + tick).unwrap(),
-                value: Finite::new(30.0).unwrap(),
+                summary: stats(2, 20.0, 40.0, 30.0),
+                resolution: None,
                 last_target: Finite::new(125.25),
             },
             HistoryPoint::Mean {
                 over: TimeRange::new(resumed, last + tick).unwrap(),
-                value: Finite::new(110.0).unwrap(),
+                summary: stats(2, 100.0, 120.0, 110.0),
+                resolution: None,
                 last_target: Finite::new(125.25),
             }
         ]

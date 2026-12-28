@@ -77,10 +77,17 @@ async fn record(db: &Fixture, rows: &[Observation]) {
     }
 }
 
-fn mean(start: u32, end: u32, value: f64, target: Option<f64>) -> HistoryPoint {
+fn mean(
+    start: u32,
+    end: u32,
+    summary: Summary,
+    resolution: Option<TimeDelta>,
+    target: Option<f64>,
+) -> HistoryPoint {
     HistoryPoint::Mean {
         over: window(start, end),
-        value: Finite::new(value).unwrap(),
+        summary,
+        resolution,
         last_target: target.and_then(Finite::new),
     }
 }
@@ -96,27 +103,20 @@ async fn weighted(db: &Fixture) {
     let whole = window(0, 40);
     let aged = reader.at(&policy, at(40));
     let graph = aged.range(&grant, whole, NonZeroU32::MAX).await.unwrap();
-    assert_eq!(graph.resolution, Some(nanos(10)));
+    let coarse = Some(nanos(10));
+    let fine = Some(nanos(5));
+    assert_eq!(graph.resolution, coarse);
     assert_eq!(graph.latest, Some(rows[9]));
     assert_eq!(graph.last_value, Finite::new(80.0));
     assert_eq!(graph.sum, Finite::new(320.0));
     assert!(graph.slice.gaps.is_empty());
-    let stats = graph.slice.summary.unwrap();
-    assert_eq!(
-        (
-            stats.count.get(),
-            stats.min.get(),
-            stats.max.get(),
-            stats.mean.get()
-        ),
-        (10, 1.0, 80.0, 32.0)
-    );
+    assert_eq!(graph.slice.summary, Some(stats(10, 1.0, 80.0, 32.0)));
     assert_eq!(
         graph.slice.points,
         [
-            mean(0, 3, 2.0, Some(0.0)),
-            mean(10, 20, 47.0, Some(42.0)),
-            mean(20, 22, 15.0, Some(16.0)),
+            mean(0, 3, stats(3, 1.0, 3.0, 2.0), coarse, Some(0.0)),
+            mean(10, 20, stats(2, 42.0, 52.0, 47.0), coarse, Some(42.0)),
+            mean(20, 22, stats(2, 10.0, 20.0, 15.0), fine, Some(16.0)),
             HistoryPoint::Sample(rows[7]),
             HistoryPoint::Sample(rows[8]),
             HistoryPoint::Sample(rows[9]),
@@ -129,13 +129,28 @@ async fn weighted(db: &Fixture) {
     assert_eq!(
         reduced.slice.points,
         [
-            mean(0, 22, 130.0 / 7.0, Some(16.0)),
-            mean(25, 36, 190.0 / 3.0, Some(800.0)),
+            mean(0, 22, stats(7, 1.0, 52.0, 130.0 / 7.0), None, Some(16.0)),
+            mean(25, 36, stats(3, 50.0, 80.0, 190.0 / 3.0), None, Some(800.0)),
         ]
     );
     assert_eq!(reduced.slice.summary, graph.slice.summary);
     assert_eq!(reduced.sum, graph.sum);
-    assert_eq!(reduced.resolution, graph.resolution);
+    assert_eq!(reduced.resolution, coarse);
+
+    // Combining two equal-width buckets must not erase the next intact tier.
+    let mixed = aged
+        .range(&grant, window(0, 25), NonZeroU32::new(2).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(mixed.resolution, coarse);
+    assert_eq!(mixed.slice.summary, Some(stats(7, 1.0, 52.0, 130.0 / 7.0)));
+    assert_eq!(
+        mixed.slice.points,
+        [
+            mean(0, 20, stats(5, 1.0, 52.0, 20.0), None, Some(42.0)),
+            mean(20, 22, stats(2, 10.0, 20.0, 15.0), fine, Some(16.0)),
+        ]
+    );
 }
 
 async fn clock(db: &Fixture) {
@@ -153,7 +168,10 @@ async fn clock(db: &Fixture) {
         .range(&grant, whole, NonZeroU32::MAX)
         .await
         .unwrap();
-    assert_eq!(split.slice.points[0], mean(0, 3, 2.0, Some(0.0)));
+    assert_eq!(
+        split.slice.points[0],
+        mean(0, 3, stats(3, 1.0, 3.0, 2.0), Some(nanos(10)), Some(0.0))
+    );
     assert_eq!(
         split.slice.points[1..],
         rows[3..]
@@ -194,6 +212,8 @@ async fn edges(db: &Fixture) {
         ..scope()
     };
     let range = window(1, 35);
+    let coarse = Some(nanos(10));
+    let total = stats(8, 2.0, 60.0, 239.0 / 8.0);
     for binding in [scope(), narrow] {
         let grant = issuer.issue(binding, ReadPurpose::History).unwrap();
         let graph = aged.range(&grant, range, NonZeroU32::MAX).await.unwrap();
@@ -202,20 +222,16 @@ async fn edges(db: &Fixture) {
             [
                 HistoryPoint::Sample(rows[1]),
                 HistoryPoint::Sample(rows[2]),
-                mean(10, 20, 47.0, Some(42.0)),
-                mean(20, 26, 80.0 / 3.0, Some(16.0)),
+                mean(10, 20, stats(2, 42.0, 52.0, 47.0), coarse, Some(42.0)),
+                mean(20, 26, stats(3, 10.0, 50.0, 80.0 / 3.0), coarse, Some(16.0)),
                 HistoryPoint::Sample(rows[8]),
             ]
         );
-        let stats = graph.slice.summary.unwrap();
-        assert_eq!(
-            (stats.count.get(), stats.min.get(), stats.max.get()),
-            (8, 2.0, 60.0)
-        );
+        assert_eq!(graph.slice.summary, Some(total));
         assert_eq!(graph.sum, Finite::new(239.0));
         assert_eq!(graph.latest, Some(rows[8]));
         let small = aged.range(&grant, range, NonZeroU32::MIN).await.unwrap();
-        assert_eq!(small.slice.points, [mean(1, 31, 239.0 / 8.0, Some(16.0))]);
+        assert_eq!(small.slice.points, [mean(1, 31, total, None, Some(16.0))]);
     }
     let grant = issuer.issue(narrow, ReadPurpose::History).unwrap();
     let partial = aged
@@ -225,7 +241,7 @@ async fn edges(db: &Fixture) {
     assert_eq!(
         partial.slice.points,
         [
-            mean(10, 20, 47.0, Some(42.0)),
+            mean(10, 20, stats(2, 42.0, 52.0, 47.0), coarse, Some(42.0)),
             HistoryPoint::Sample(rows[5]),
             HistoryPoint::Sample(rows[6]),
         ]
@@ -316,7 +332,16 @@ async fn verify_expiry(owner: &Observations, rows: [Observation; 10]) {
         .range(&peer, window(0, 10), NonZeroU32::MIN)
         .await
         .unwrap();
-    assert_eq!(graph.slice.points, [mean(0, 3, 2.0, Some(0.0))]);
+    assert_eq!(
+        graph.slice.points,
+        [mean(
+            0,
+            3,
+            stats(3, 1.0, 3.0, 2.0),
+            Some(nanos(10)),
+            Some(0.0)
+        )]
+    );
     assert_eq!(graph.resolution, Some(nanos(10)));
     assert_eq!(owner.tick_expiry(key, &policy, at(70)).await, Ok(true));
     let expired = aged
@@ -494,18 +519,24 @@ async fn outages(db: &Fixture) {
     assert_eq!(
         small.slice.points,
         [
-            mean(1, 3, 4.0, Some(4.0)),
+            mean(1, 3, stats(2, 2.0, 6.0, 4.0), None, Some(4.0)),
             HistoryPoint::Sample(down(7)),
-            mean(10, 13, 12.0, None),
+            mean(10, 13, stats(2, 8.0, 16.0, 12.0), None, None),
             HistoryPoint::Sample(estimate),
-            mean(20, 22, 8.0, Some(12.0)),
+            mean(
+                20,
+                22,
+                stats(2, 4.0, 12.0, 8.0),
+                Some(nanos(10)),
+                Some(12.0)
+            ),
             HistoryPoint::Sample(down(30)),
         ]
     );
     assert_eq!(small.latest, Some(down(30)));
     assert_eq!(small.last_value, Finite::new(12.0));
     assert_eq!(small.sum, Finite::new(48.0));
-    assert_eq!(small.slice.summary.unwrap().count.get(), 6);
+    assert_eq!(small.slice.summary, Some(stats(6, 2.0, 16.0, 8.0)));
     assert_eq!(
         aged.range(&grant, whole, NonZeroU32::new(7).unwrap()).await,
         Err(ReadError::PointBudget)

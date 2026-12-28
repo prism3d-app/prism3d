@@ -36,6 +36,8 @@ use uuid::Uuid;
 
 use super::{WAIT, Workshop, add, common};
 
+#[path = "archives/http.rs"]
+mod http;
 #[path = "archives/live.rs"]
 mod live;
 
@@ -218,7 +220,11 @@ async fn recover(
 }
 
 async fn registry(root: &Path, database: Option<&test_support::Postgres>) -> LocalRegistry {
-    let roots = [("local".into(), root.join("objects"))].into();
+    let roots = [
+        ("local".into(), root.join("objects")),
+        ("cold".into(), root.join("cold")),
+    ]
+    .into();
     if let Some(db) = database {
         return LocalRegistry::postgres(db.pool.clone(), roots)
             .await
@@ -262,16 +268,35 @@ async fn publish(
     let (grant, access) = bind_owner(Uuid::from_u128(902).into());
     let port = storage.objects(access);
     let archives = w.owner.archives(&port, &grant);
-    archives.prepare(sealed.plan()).await.unwrap();
-    for chunk in sealed.chunks() {
-        archives.stage(chunk).await.unwrap();
-    }
+    stage(&archives, &sealed).await;
     let linked = archives.finalize(ARCHIVE).await.unwrap();
     assert_eq!(linked.plan.outcome, Outcome::Interrupted);
     w.owner
         .expire_graph(run.terminal.attempt.binding.into(), GraphExpiry::Clear)
         .await
         .unwrap();
+}
+
+async fn stage(archives: &Archives<'_>, sealed: &Sealed) {
+    archives.prepare(sealed.plan()).await.unwrap();
+    for chunk in sealed.chunks() {
+        archives.stage(chunk).await.unwrap();
+    }
+}
+
+async fn admin(w: &Workshop) -> Caller {
+    let cookie = common::admin_cookie(&w.db.host_pool, common::test_provider().id).await;
+    let mut headers = HeaderMap::new();
+    headers.insert("cookie", cookie.parse().unwrap());
+    let (caller, _) = w
+        .app
+        .state
+        .identity
+        .verified_session(&headers)
+        .await
+        .unwrap()
+        .unwrap();
+    caller
 }
 
 async fn member(w: &Workshop) -> (Caller, Uuid) {

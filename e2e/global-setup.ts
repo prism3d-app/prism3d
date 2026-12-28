@@ -2,6 +2,7 @@ import { expect, type FullConfig } from "@playwright/test";
 import { chromiumForSetup } from "./chromium-for-setup";
 import { connection } from "./place-sensors";
 import { required } from "./required";
+import { workspaceButton } from "./shell-navigation";
 import { requireWorkshopSignIn, setUpWorkshop, setupCode } from "./sign-in";
 
 /**
@@ -21,12 +22,12 @@ export default async function globalSetup(config: FullConfig) {
     // switched on anywhere else.
     await setUpWorkshop(page, code);
     // This is the only point before parallel tests where sign-in is optional
-    // and we have a signed-in profile. Both Projects gates must accept it.
-    await page.getByRole("link", { name: "Workspace", exact: true }).click();
+    // and we have a signed-in profile. The Projects gates must accept it.
+    await page.goto("/workspace/designs");
     await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
-    await page.getByRole("link", { name: "Library", exact: true }).click();
+    await page.goto("/workspace/library");
     await expect(page.getByRole("heading", { name: "No saved projects yet" })).toBeVisible();
-    await page.getByRole("link", { name: "Discover", exact: true }).click();
+    await page.goto("/workspace/discover");
     await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
     await page.goto("/settings?category=projects");
     await expect(page.getByRole("heading", { name: "Search providers" })).toBeVisible();
@@ -39,11 +40,21 @@ export default async function globalSetup(config: FullConfig) {
     await expect(guest.getByRole("link", { name: "Continue with Sandbox" })).toBeVisible();
     await guest.getByRole("link", { name: "Back to workshop" }).click();
     await expect(guest.getByRole("heading", { name: "Printers", exact: true })).toBeVisible();
-    for (const name of ["Library", "Workspace", "Production", "Settings"]) {
+    await expect(workspaceButton(guest.getByRole("complementary"))).toHaveCount(0);
+    for (const name of ["Workspace", "Library", "Discover", "Production", "Settings"]) {
       await expect(guest.getByRole("link", { name, exact: true })).toHaveCount(0);
     }
     await expect(guest.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
     await expect(guest.getByRole("button", { name: "Add printer", exact: true })).toHaveCount(0);
+    const desktop = required(guest.viewportSize() ?? undefined, "a desktop viewport");
+    await guest.setViewportSize({ width: 390, height: 620 });
+    await guest.getByRole("button", { name: "Menu", exact: true }).click();
+    const guestMenu = guest.getByRole("navigation", { name: "Main" });
+    await expect(guestMenu.getByRole("link", { name: "Sign in", exact: true })).toBeVisible();
+    await expect(workspaceButton(guestMenu)).toHaveCount(0);
+    await expect(guestMenu.getByRole("link", { name: /^(Workspace|Library|Discover)$/ })).toHaveCount(0);
+    await guest.getByRole("button", { name: "Close", exact: true }).click();
+    await guest.setViewportSize(desktop);
     const headers = { "X-Prism3D-Role": "admin", "X-Prism3D-Profile": "d4464fe5-f670-41c5-a3a0-becd71e938ff" };
     expect((await guest.request.get("/api/filament/spools", { headers })).status()).toBe(200);
     expect(

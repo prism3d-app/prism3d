@@ -4,9 +4,9 @@
 
 Approved [desktop](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7468&starting-point-node-id=750-7468&scaling=scale-down) and [phone](https://www.figma.com/proto/E9YEKj0NUFqlP2XJBoXli2/Prism3D-Design?page-id=750-7467&node-id=750-7469&starting-point-node-id=750-7469&scaling=scale-down) walkthroughs for [#363](https://github.com/prism3d-app/prism3d/issues/363). Use page 18 for destinations and personal work. The review guide, scenario switches and sample data are not product controls.
 
-In Prism3D, use **Printers**, **Filament**, **Library**, **Workspace**, **Settings**, in that order on desktop and in the phone menu. Keep the workshop landing on Printers. [Library](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7470) opens **Projects** with **Discover** alongside it. [Workspace](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7512) opens **My Designs**. Show **Production Queue** alongside it only when the shared workflow is available. Keep configuration in Settings and open tools from the work they act on.
+Keep the workshop landing on Printers. **Workspace** follows **Printers** and **Filament** in the primary destinations. It reveals **Library**, **Discover** and installed editors without changing the current screen. Keep configuration in Settings. Production remains separate from Workspace.
 
-[Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers Library, Workspace and a Settings link to the [host-provided `/settings`](../development/README.md#projects-service), not a separate settings screen. Keep personal work, available preparation tools and downloads usable without the workshop. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
+[Standalone Projects](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7580) offers the same Workspace group and a Settings link to the [host-provided `/settings`](../development/README.md#projects-service), not a separate settings screen. Omit fleet, physical inventory and dispatch controls rather than offering links that cannot work.
 
 The [workspace access rule](../adr/0023-project-app.md#workspace-library-access-transition)
 applies to Library in both releases. Tell people before saving that the workspace can
@@ -18,15 +18,15 @@ bookmark grants neither guest access nor authority to print.
 | Address | Destination |
 | --- | --- |
 | `/workspace` | Workspace entry, opens Library |
-| `/workspace/library` | Library → Projects |
-| `/workspace/discover` | Library → Discover |
+| `/workspace/library` | Workspace → Library |
+| `/workspace/discover` | Workspace → Discover |
 | `/workspace/library/import` | Import a project |
 | `/workspace/library/projects/{id}` | The requested project, not the list |
-| `/workspace/designs` | Workspace → My Designs, until the separate list is removed |
-| `/workspace/uploads` | Workspace → Print uploads |
+| `/workspace/designs` | My Designs link in Library, until the separate list is removed |
+| `/workspace/uploads` | Print uploads link in My Designs, until moved to Print queue |
 | `/workspace/uploads/{id}` | The requested print upload, only for the person who uploaded it |
 
-The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. Install CAD and Slicer before publishing their `/workspace/cad` and `/workspace/slicer` addresses. The existing flat navigation stays until [#1290](https://github.com/prism3d-app/prism3d/issues/1290); don't treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
+The [approved Workspace addresses](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) replace the old Projects and Library page paths without aliases. Install CAD and Slicer before publishing their `/workspace/cad` and `/workspace/slicer` addresses. Do not treat the address review screen as a product page. Explain on the sign-in screen that Library and Workspace need a profile even when the workshop is open, and offer a way back.
 
 Check [saved links](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7554) with direct loads, reload, Back and Forward. Mark the containing destination active, including on detail pages. Return a signed-out visitor to the requested destination after sign-in, even when the rest of the workshop is open. Do not turn an unavailable project into an unrelated Discover page. Restore selection, scroll position and focus to the invoking control when returning from a detail or cancelling an action. Test keyboard and phone navigation as well as pointer input.
 

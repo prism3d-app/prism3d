@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use prism3d_contracts::observations::measurements_v1::Capability;
+use prism3d_contracts::observations::measurements_v1::{BindingScope, Capability};
 use sea_query::{Expr, ExprTrait, Order};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{Binding, bindings, connection, current, display};
@@ -17,14 +17,18 @@ const MAX_CHANNELS: u64 = 256;
 
 #[derive(Serialize)]
 pub(in crate::printers) struct Channel {
-    id: Uuid,
-    capability: Reading,
+    pub id: Uuid,
+    pub capability: Reading,
     label: Option<String>,
+    #[serde(skip)]
+    pub key: String,
+    #[serde(skip)]
+    pub scope: BindingScope,
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
-enum Reading {
+pub(in crate::printers) enum Reading {
     Temperature,
     FanSpeed,
 }
@@ -73,6 +77,8 @@ pub(in crate::printers) async fn channels(
                 _ => continue,
             },
             label: display::caption(key),
+            key: key.to_owned(),
+            scope,
         });
     }
     Ok(result)

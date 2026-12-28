@@ -1,0 +1,76 @@
+.sidebar-navigation-group .sidebar-group-trigger {
+  box-sizing: border-box;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: start;
+  cursor: pointer;
+}
+
+.sidebar-navigation-group .sidebar-group-trigger:hover {
+  background: var(--sunken);
+}
+
+.sidebar-group-trigger:is([aria-expanded="true"], [data-current-group]) {
+  color: var(--ink);
+}
+
+.sidebar-group-links {
+  display: grid;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  margin-inline-start: var(--space-16);
+}
+
+@media (width >= 900px) {
+  [data-sidebar-collapsed] .sidebar-navigation-group {
+    align-self: center;
+    width: 2.75rem;
+  }
+
+  [data-sidebar-collapsed] .sidebar-navigation-group .sidebar-group-trigger {
+    justify-content: center;
+    padding: 0;
+  }
+
+  [data-sidebar-collapsed] .sidebar-group-trigger[data-current-group] {
+    background: var(--sunken);
+  }
+
+  [data-sidebar-collapsed] .sidebar-group-trigger .sidebar-group-label {
+    display: none;
+  }
+
+  [data-sidebar-collapsed] .sidebar-group-panel {
+    /* Fixed positioning escapes the middle scrollport without breaking the native tab order.
+       The transparent padding bridges the gap between the trigger and flyout. */
+    position: fixed;
+    z-index: 1;
+    inset-inline-start: calc((var(--sidebar-width) + 2.75rem) / 2 - 1px);
+    inset-block-start: clamp(
+      var(--space-8),
+      var(--sidebar-group-top, var(--space-8)),
+      calc(100dvh - var(--space-8) - var(--sidebar-group-height, 0px))
+    );
+    padding-inline-start: var(--space-10);
+  }
+
+  [data-sidebar-collapsed] .sidebar-group-links {
+    box-sizing: border-box;
+    width: 12rem;
+    max-height: calc(100dvh - 2 * var(--space-8));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    margin: 0;
+    padding: var(--space-6);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-lg);
+    background: var(--surface);
+  }
+}
+
+@media (width < 900px) {
+  .sidebar :is(.sidebar-link, .sidebar-navigation-group)[data-desktop-only] {
+    display: none;
+  }
+}
