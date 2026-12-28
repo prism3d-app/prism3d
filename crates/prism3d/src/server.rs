@@ -1,5 +1,5 @@
-//! The two ingress transports run the same app router. Only the private proxy
-//! socket admits the source address rewritten by Caddy.
+//! Only the private proxy socket admits the source address rewritten by
+//! Caddy. The Workspace socket serves a separate, read-only Machines check.
 
 use std::{future::IntoFuture, path::PathBuf, time::Duration};
 
@@ -21,13 +21,9 @@ impl Proxy {
         let Some(path) = path else { return Ok(None) };
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            clear_stale_socket(&path).await?;
-            let listener = tokio::net::UnixListener::bind(&path)
-                .map_err(|error| format!("cannot bind Filament proxy socket: {error}"))?;
-            tokio::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            let listener = bind_private(&path)
                 .await
-                .map_err(|error| format!("cannot restrict Filament proxy socket: {error}"))?;
+                .map_err(|error| format!("Filament proxy: {error}"))?;
             Ok(Some(Self { listener }))
         }
         #[cfg(not(unix))]
@@ -55,21 +51,59 @@ impl Proxy {
 }
 
 #[cfg(unix)]
-async fn clear_stale_socket(path: &std::path::Path) -> Result<(), String> {
-    use std::{io::ErrorKind, os::unix::fs::FileTypeExt};
+async fn bind_private(path: &std::path::Path) -> std::io::Result<tokio::net::UnixListener> {
+    use std::{
+        io::{Error, ErrorKind},
+        os::unix::fs::{FileTypeExt, PermissionsExt},
+    };
 
+    // A restart can leave a socket on a still-mounted private volume.
+    // Never replace another listener or a non-socket entry.
     match tokio::fs::symlink_metadata(path).await {
-        Ok(stat) if stat.file_type().is_socket() => {}
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-        Ok(_) => return Err("Filament proxy socket path is not a socket".into()),
-        Err(error) => return Err(format!("cannot inspect Filament proxy socket: {error}")),
+        Ok(stat) if stat.file_type().is_socket() => {
+            match tokio::net::UnixStream::connect(path).await {
+                Err(error) if error.kind() == ErrorKind::ConnectionRefused => {
+                    tokio::fs::remove_file(path).await?;
+                }
+                Ok(_) => return Err(ErrorKind::AddrInUse.into()),
+                Err(error) => return Err(error),
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => (),
+        Ok(_) => return Err(Error::other("socket path is not a socket")),
+        Err(error) => return Err(error),
     }
-    match tokio::net::UnixStream::connect(path).await {
-        Err(error) if error.kind() == ErrorKind::ConnectionRefused => tokio::fs::remove_file(path)
+    let listener = tokio::net::UnixListener::bind(path)?;
+    tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).await?;
+    Ok(listener)
+}
+
+#[cfg(unix)]
+async fn slice_targets(
+    directory: PathBuf,
+    router: Router,
+    signal: watch::Receiver<bool>,
+) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+
+    // A missing private mount disables connected selection, not the Workshop.
+    // Retry independently of the Projects worker and its storage.
+    const RETRY: Duration = Duration::from_secs(5);
+    let mut reported = false;
+    loop {
+        let private = tokio::fs::symlink_metadata(&directory)
             .await
-            .map_err(|error| format!("cannot remove stale Filament proxy socket: {error}")),
-        Ok(_) => Err("Filament proxy socket is already serving".into()),
-        Err(error) => Err(format!("cannot check Filament proxy socket: {error}")),
+            .is_ok_and(|m| m.is_dir() && m.permissions().mode() & 0o077 == 0);
+        if private && let Ok(socket) = bind_private(&directory.join("targets.sock")).await {
+            return axum::serve(socket, router)
+                .with_graceful_shutdown(stopped(signal))
+                .await;
+        }
+        if !reported {
+            tracing::warn!("private Machines slice target socket unavailable; retrying");
+            reported = true;
+        }
+        tokio::time::sleep(RETRY).await;
     }
 }
 
@@ -77,6 +111,7 @@ pub async fn serve(
     listener: TcpListener,
     proxy: Option<Proxy>,
     router: Router,
+    targets: Router,
 ) -> Result<(), String> {
     // Install the shutdown handler before announcing readiness. Docker sends SIGTERM.
     #[cfg(unix)]
@@ -95,7 +130,19 @@ pub async fn serve(
     tracing::info!(address = ?listener.local_addr(), "prism3d listening");
     let proxy_router = router.clone();
     let proxy_signal = signal.clone();
-    let server = axum::serve(listener, router).with_graceful_shutdown(stopped(signal));
+    let selection = async {
+        #[cfg(unix)]
+        if std::env::var("PRISM3D_SLICER").as_deref() == Ok("enabled")
+            && let Some(directory) =
+                std::env::var_os("PRISM3D_SLICE_TARGET_DIR").filter(|dir| !dir.is_empty())
+        {
+            return slice_targets(directory.into(), targets, signal.clone()).await;
+        }
+        #[cfg(not(unix))]
+        drop(targets);
+        std::future::pending::<std::io::Result<()>>().await
+    };
+    let server = axum::serve(listener, router).with_graceful_shutdown(stopped(signal.clone()));
     let proxy = async move {
         match proxy {
             Some(proxy) => proxy.serve(proxy_router, proxy_signal).await,
@@ -105,6 +152,7 @@ pub async fn serve(
     tokio::select! {
         result = server.into_future() => result.map_err(|error| format!("server failed: {error}")),
         result = proxy => result.map_err(|error| format!("Filament proxy server failed: {error}")),
+        result = selection => result.map_err(|error| format!("private slice target server failed: {error}")),
         () = shutdown => Ok(()),
     }
 }
