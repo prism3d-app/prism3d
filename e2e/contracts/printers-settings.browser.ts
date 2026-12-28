@@ -4,6 +4,20 @@ import { categories } from "./settings-assertions";
 
 const exact = { exact: true };
 
+for (const role of ["Power", "Cumulative energy"]) {
+  test(`Printers accepts a separately reviewed ${role} measurement`, async ({ host }) => {
+    const { page } = host;
+    await host.openSettings("devices");
+    const choose = (name: string) => page.getByRole("button", { name, exact: true }).click();
+    await choose("Find devices");
+    await choose("Bench meter");
+    await choose(`Bench meter · ${role}`);
+    await choose("Atlas");
+    await expect(page.getByRole("button", { name: "Replace link" })).toBeVisible();
+    await expect(page.locator('[data-capability="switch"]')).toHaveCount(0);
+  });
+}
+
 test("Settings places Printers accounts in General and retains the Printers pane when overlays opens", async ({
   host,
 }) => {

@@ -156,7 +156,8 @@ export function simulatedDevices(linked = true) {
     confirmSensors: async () => ({ data: null }),
     discover: async (connection) => {
       if (fault.discovery) return { error: fault.discovery };
-      const capabilities: Capability[] = connection.provider === "HomeKit" ? ["humidity"] : ["power", "energy"];
+      const capabilities: Capability[] =
+        connection.provider === "HomeKit" ? ["humidity", "temperature"] : ["power", "energy"];
       if (connection.source === plug.source) capabilities.push("switch");
       return { data: capabilities.map((capability) => candidate(connection, capability)) };
     },

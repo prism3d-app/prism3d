@@ -14,6 +14,8 @@ import { clearSecrets, type Setup } from "./providers";
 import { type Screen, screen } from "./view";
 
 export class SettingsDevices extends LocalSettingsSection {
+  static override properties = { ...LocalSettingsSection.properties, linking: { attribute: false } };
+  declare linking: boolean;
   private readonly reader = new ResourceController<Connections>(this);
   private lease: SectionSession | undefined;
   private port: DeviceSettings | undefined;
@@ -51,6 +53,11 @@ export class SettingsDevices extends LocalSettingsSection {
 
   protected override willUpdate() {
     this.bind();
+    // Browser Back has already moved the address. Don't push another entry
+    // or discard editors retained in unrelated Settings categories.
+    if (this.page.kind === "assignment" && this.settings?.visible && !this.linking) {
+      this.page = { kind: "home" };
+    }
     const result = this.reader.value;
     if (result?.status === "ready" && "error" in result.data && result.data.error === "denied") this.deny();
   }

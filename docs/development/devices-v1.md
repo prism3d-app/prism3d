@@ -359,7 +359,10 @@ The [browser projection](../../shared/web/src/devices/contracts.ts) is an
 opt-in `SettingsContext.devices` input, not an HTTP API. It is **not
 registered in any release**. The Workshop, standalone and ingress releases
 keep their existing Home Assistant cards and permissions. Only local Core
-setup in the new screen uses the existing Host settings request. Supervisor
+setup in the new screen uses the existing Host settings request. Devices
+sends `create_only: true` and a new token in the PUT body. Unlike General's
+explicit replacement, this can only insert into an empty slot; Host returns
+409 `home_assistant_connection_changed` if another Admin wins. Supervisor
 never offers that form. Tests supply the other operations in the isolated
 document, not in a released frontend. The browser never talks to a device.
 

@@ -105,6 +105,44 @@ test("a denied owner read clears the entire contribution", async () => {
   expect(screen.queryByRole("button", { name: "Spool shelf" })).toBeNull();
 });
 
+test("disconnect cancels an owner edit and its late refusal cannot clear a new review", async () => {
+  const kit = bindingTest(new Links(), "filament");
+  const started = Promise.withResolvers<AbortSignal>();
+  const reply = Promise.withResolvers<{ error: "denied" }>();
+  kit.open(candidate(core, "power"), undefined, {
+    ...kit.devices,
+    owners: {
+      filament: {
+        list: async () => ({ data: kit.records }),
+        edit: async (_, context) => {
+          started.resolve(context.signal);
+          return reply.promise;
+        },
+      },
+    },
+  });
+  await press("Sunlu dryer", "Replace link");
+  const signal = await started.promise;
+  kit.element.remove();
+  expect(signal.aborted).toBe(true);
+  kit.open();
+  document.body.append(kit.element);
+  await press("Spool shelf", "Remove link");
+  await screen.findByRole("button", { name: "Cancel" });
+  reply.resolve({ error: "denied" });
+  await kit.runtime.mutate(
+    {
+      owner: { id: "filament" },
+      record: () => ["device-links", kit.records[0]?.id],
+      write: async () => null,
+    },
+    undefined,
+  );
+  await kit.element.updateComplete;
+  expect(screen.getByRole("button", { name: "Cancel" }).isConnected).toBe(true);
+  expect(kit.edits).toEqual([]);
+});
+
 test("revocation during review clears the target, including a refused mutation", async () => {
   const kit = bindingTest(new Links(), "filament", candidate(meter, "power"));
   await press("Sunlu dryer");

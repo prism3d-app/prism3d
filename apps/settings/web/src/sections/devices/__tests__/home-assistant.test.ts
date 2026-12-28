@@ -8,14 +8,14 @@ afterEach(cleanup);
 const saved = { url: "https://core.example", revision: "saved", token_saved: true };
 const empty = { url: null, token_saved: false };
 
-async function connect(status: number, existing = false) {
+async function connect(status: number) {
   const kit = simulatedDevices(false);
   const section = new SettingsDevices();
   const writes: unknown[] = [];
   section.settings = settings(
     async (url, init) => {
       if (url !== "/api/settings/home-assistant") return new Response(null, { status: 404 });
-      if (init.method !== "PUT") return Response.json(existing ? saved : empty);
+      if (init.method !== "PUT") return Response.json(empty);
       writes.push(JSON.parse(String(init.body)));
       if (status === 200) kit.connections.push(core);
       return Response.json(status === 200 ? saved : { error: "synthetic" }, { status });
@@ -36,20 +36,47 @@ test("Core setup uses the existing Host save route and never exposes the token a
   const writes = await connect(200);
   await click("Home Assistant");
   await click("Manage connection");
-  expect(writes).toEqual([{ url: "https://core.example", token: "synthetic" }]);
+  expect(writes).toEqual([{ url: "https://core.example", token: "synthetic", create_only: true }]);
   expect(screen.queryByLabelText("Access token")).toBeNull();
   expect(document.body.textContent).not.toContain("synthetic"); // allow-text-assert: no credential on the saved card.
 });
 
-test("a connection saved by another Admin cannot be replaced by a new connection draft", async () => {
-  const writes = await connect(200, true);
+test("another Admin winning the create requires a reload, never an unconditional retry", async () => {
+  const writes = await connect(409);
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("changed");
-  expect(writes).toEqual([]);
+  await click("Reload");
+  await screen.findByRole("button", { name: "Add connection" });
+  expect(writes).toEqual([{ url: "https://core.example", token: "synthetic", create_only: true }]);
+});
+
+test("leaving Devices aborts the active Core PUT at the transport", async () => {
+  const section = new SettingsDevices();
+  const started = Promise.withResolvers<AbortSignal>();
+  const reply = Promise.withResolvers<Response>();
+  section.settings = settings(
+    async (_, init) => {
+      if (init.method !== "PUT") return Response.json(empty);
+      if (!init.signal) throw new Error("Missing request signal");
+      started.resolve(init.signal);
+      return reply.promise;
+    },
+    { devices: simulatedDevices(false).devices },
+  );
+  place(section);
+  await click("Add connection");
+  await click("Home Assistant");
+  await screen.findByLabelText("Access token");
+  enter("Home Assistant URL", "https://core.example/");
+  enter("Access token", "synthetic");
+  await submit("Test and save");
+  const signal = await started.promise;
+  section.remove();
+  reply.resolve(Response.json(saved));
+  expect(signal.aborted).toBe(true);
 });
 
 test.each([
   [403, "denied"],
-  [409, "changed"],
   [422, "invalid"],
   [500, "uncertain"],
 ] as const)("Core save refusal %i never echoes a secret", async (status, code) => {

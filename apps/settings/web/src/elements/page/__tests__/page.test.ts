@@ -285,7 +285,10 @@ test("Devices hands an exact target to an advertised owner and restores the assi
   await waitFor(() => expect(window.location.search).toBe("?category=filament&view=devices"));
   const opened = await contribution();
   expect(opened.candidate?.target.endpoint.source).toBe("direct");
-  opened.deny();
+  window.history.back();
+  await screen.findByRole("button", { name: "Add connection" });
+  expect((await contribution()).link).toBeUndefined();
+  (await contribution()).deny();
   expect((await screen.findByRole("alert")).dataset["code"]).toBe("denied");
 });
 

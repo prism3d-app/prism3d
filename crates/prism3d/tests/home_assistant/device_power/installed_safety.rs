@@ -1,6 +1,20 @@
 use super::*;
 
 #[tokio::test]
+async fn sqlite_host_enforces_create_only_before_a_probe() {
+    let mut w = Installed::new(Capability::Power).await;
+    crate::saved_connection::check_create_only(w.admin, &w.base).await;
+    startup::stop(&mut w.server).await;
+}
+
+#[tokio::test]
+async fn sqlite_host_enforces_create_only_through_commit() {
+    let mut w = Installed::new(Capability::Power).await;
+    crate::saved_connection::check_competing_create(w.admin, &w.base).await;
+    startup::stop(&mut w.server).await;
+}
+
+#[tokio::test]
 async fn a_busy_host_cannot_serve_a_cached_card_or_authorize_an_outlet() {
     let mut w = Installed::new(Capability::Switch).await;
     w.connect().await;

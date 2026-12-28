@@ -97,7 +97,7 @@ export class SettingsVisit extends LitElement {
       ${sections.notifications(this.sectionContext(active === "notifications", "notifications"), this.address.category === "notifications")}
       <div ?hidden=${!context.visible}>${sections.general(context, this.personalAccounts(context))}</div>
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay && !linking))}
-      ${sections.devices(this.sectionContext(active === "devices" || linking, "devices"), this.address.category === "devices")}
+      ${sections.devices(this.sectionContext(active === "devices" || linking, "devices"), this.address.category === "devices", linking)}
       ${enabled.has("capture") ? sections.capture(this.sectionContext(active === "capture", "capture")) : nothing}
       <settings-storage ?hidden=${active !== "storage"}
         .settings=${this.sectionContext(active === "storage" && !overlay, "storage")}></settings-storage>

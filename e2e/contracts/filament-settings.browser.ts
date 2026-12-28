@@ -4,6 +4,30 @@ import { categories } from "./settings-assertions";
 
 const exact = { exact: true };
 
+test("Filament accepts energy only on a dryer and temperature on both dryers and storage", async ({ host }) => {
+  const { page } = host;
+  await host.openSettings("devices");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Find devices").click();
+  await button("Bench meter").click();
+  await button("Bench meter · Cumulative energy").click();
+  await expect(button("Sunlu dryer")).toBeVisible();
+  await expect(button("Dry storage shelf")).toHaveCount(0);
+  await button("Cancel").click();
+  await button("Add connection").click();
+  await button("HomeKit").click();
+  await page.getByLabel("Connection name").fill("Climate");
+  await page.getByLabel("Device IPv4 address").fill("192.168.77.10");
+  await page.getByLabel("Accessory port").fill("8100");
+  await page.getByLabel("Eight-digit setup code").fill("01238888");
+  await button("Pair").click();
+  await button("Climate").click();
+  await button("Find devices").click();
+  await button("Climate · Temperature").click();
+  await expect(button("Sunlu dryer")).toBeVisible();
+  await expect(button("Dry storage shelf")).toBeVisible();
+});
+
 test("Devices pairs a direct shelf sensor into the owner without exposing power", async ({ host }) => {
   const { page } = host;
   await page.setViewportSize({ width: 390, height: 844 });

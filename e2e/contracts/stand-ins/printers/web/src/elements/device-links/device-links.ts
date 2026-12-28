@@ -6,6 +6,6 @@ export class element extends DeviceBindings {
   protected readonly owner = "printers";
 
   protected accepts(destination: Destination, { target }: Candidate) {
-    return destination.kind === "printer" && target.endpoint.capability === "switch";
+    return destination.kind === "printer" && ["power", "energy", "switch"].includes(target.endpoint.capability);
   }
 }

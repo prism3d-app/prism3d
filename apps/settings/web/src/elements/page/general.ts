@@ -29,14 +29,14 @@ export function capture(context: SectionContext) {
   return html`<settings-capture ?hidden=${!context.visible} .settings=${context}></settings-capture>`;
 }
 
-export function devices(context: SectionContext, requested: boolean) {
+export function devices(context: SectionContext, requested: boolean, linking: boolean) {
   if (!context.devices) return nothing;
   if (context.session.access.role !== "admin") {
     return requested
       ? html`<p role="status" data-code="devices_denied">Only an Admin can manage connections and links.</p>`
       : nothing;
   }
-  return html`<settings-devices ?hidden=${!context.visible} .settings=${context}></settings-devices>`;
+  return html`<settings-devices ?hidden=${!context.visible} .settings=${context} .linking=${linking}></settings-devices>`;
 }
 
 export function notifications(context: SectionContext, requested: boolean) {

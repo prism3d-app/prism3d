@@ -6,8 +6,9 @@ export class element extends DeviceBindings {
   protected readonly owner = "filament";
 
   protected accepts(place: Destination, { target }: Candidate) {
-    return (
-      target.endpoint.capability === "humidity" || (target.endpoint.capability === "power" && place.kind === "dryer")
-    );
+    if (place.kind === "printer") return false;
+    const accepted =
+      place.kind === "dryer" ? ["humidity", "temperature", "power", "energy"] : ["humidity", "temperature"];
+    return accepted.includes(target.endpoint.capability);
   }
 }

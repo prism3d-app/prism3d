@@ -15,7 +15,7 @@ async function empty(page: Page) {
   await page.route("**/api/settings/home-assistant", async (route) => {
     const request = route.request();
     if (request.method() === "PUT") {
-      expect(request.postDataJSON()).toEqual({ url: "https://core.example", token: "synthetic" });
+      expect(request.postDataJSON()).toEqual({ url: "https://core.example", token: "synthetic", create_only: true });
       saved = true;
     }
     return route.fulfill({
@@ -96,6 +96,17 @@ test("conflicting pairing stops without retrying; another connection can be chos
   await select(page, "Reload", "Add connection", "MQTT");
   await expect(page.getByLabel("Availability topic")).toBeVisible();
   await expect(page.getByLabel("Manual pairing code")).toHaveCount(0);
+});
+
+test("Back exits the owner assignment and restores the Devices overview", async ({ page }) => {
+  await openSettings(page, "admin", "devices", "filament=stand-in");
+  await deviceTab(page).click();
+  await select(page, "Sunlu dryer");
+  await expect(button(page, "Remove link")).toBeVisible();
+  await page.goBack();
+  await expect(deviceTab(page)).toHaveAttribute("aria-current", "page");
+  await expect(button(page, "Add connection")).toBeVisible();
+  await expect(button(page, "Remove link")).toHaveCount(0);
 });
 
 test("a stale rebind cannot substitute the Home Assistant outlet for a direct source", async ({ page }) => {

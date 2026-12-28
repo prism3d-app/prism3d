@@ -1,5 +1,20 @@
 import type { RequestContext } from "@prism3d/shared/runtime";
 
+/** Carry placement lifetime through both direct port work and runtime transport. */
+export function deviceRequest(context: RequestContext, lifetime: AbortSignal): RequestContext {
+  const signal = AbortSignal.any([context.signal, lifetime]);
+  signal.throwIfAborted();
+  return {
+    session: context.session,
+    signal,
+    request: (path, init) =>
+      context.request(path, {
+        ...init,
+        signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
+      }),
+  };
+}
+
 // Browser projections of devices_v1. The Host owns credentials and registry
 // identity; a consumer receives only a reviewed Target and display evidence.
 export type Capability = "temperature" | "humidity" | "power" | "energy" | "switch";

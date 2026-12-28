@@ -6,6 +6,7 @@ import type {
   DeviceSettings,
   Problem,
 } from "../../../../../../shared/web/src/devices/contracts";
+import { deviceRequest } from "../../../../../../shared/web/src/devices/contracts";
 import { connectionMutation, settingsResource } from "../home-assistant/connection-api";
 import { host } from "../sign-in/session";
 import type { Setup } from "./providers";
@@ -55,9 +56,8 @@ export async function run<T>(
         owner: host,
         record: () => record,
         write: (_, context) => {
-          signal.throwIfAborted();
           if (!execute) throw new Error("Device operation already finished");
-          return execute({ ...context, signal: AbortSignal.any([signal, context.signal]) });
+          return execute(deviceRequest(context, signal));
         },
         effects: (_, __, cache) => effects?.(cache),
       },
@@ -91,9 +91,7 @@ export function enroll(runtime: BrowserRuntime, port: DeviceSettings, signal: Ab
     signal,
     ["home-assistant", "settings"],
     async (context) => {
-      if (await settingsResource.read(context)) return { error: "changed" };
-      context.signal.throwIfAborted();
-      const result = await connectionMutation.write({ kind: "save", body: { url, token } }, context);
+      const result = await connectionMutation.write({ kind: "save", body: { url, token, create_only: true } }, context);
       if (result.ok) return { data: null };
       return { error: coreFailure(result.error.status) };
     },

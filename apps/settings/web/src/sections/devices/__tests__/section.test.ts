@@ -202,6 +202,37 @@ test("failed and empty discovery do not fall through to another provider", async
   expect(screen.queryByRole("button", { name: "Bench meter · Power" })).toBeNull();
 });
 
+test("a port can cancel one request without cancelling its discovery or losing the placement signal", async () => {
+  const kit = simulatedDevices();
+  const request = new AbortController();
+  const received = Promise.withResolvers<{ transport: AbortSignal; operation: AbortSignal }>();
+  let transport: AbortSignal | undefined;
+  const section = new SettingsDevices();
+  section.settings = settings(
+    async (_, init) => {
+      transport = init.signal ?? undefined;
+      return new Response(null, { status: 204 });
+    },
+    {
+      devices: {
+        ...kit.devices,
+        discover: async (_, context) => {
+          await context.request("probe", { signal: request.signal });
+          if (!transport) throw new Error("Missing transport signal");
+          received.resolve({ transport, operation: context.signal });
+          return { data: [] };
+        },
+      },
+    },
+  );
+  place(section);
+  await choose("Find devices", "Home Assistant");
+  const signals = await received.promise;
+  request.abort();
+  expect(signals.transport.aborted).toBe(true);
+  expect(signals.operation.aborted).toBe(false);
+});
+
 test("lost Admin authority clears setup and cancels discovery even if the provider replies late", async () => {
   const kit = simulatedDevices();
   const started = Promise.withResolvers<AbortSignal>();

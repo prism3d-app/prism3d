@@ -1,6 +1,6 @@
 import type { Mutation, Session } from "@prism3d/shared/runtime";
 import type { SettingsSession } from "../settings";
-import type { Answer, BindingEdit, BindingPort, Owner } from "./contracts";
+import { type Answer, type BindingEdit, type BindingPort, deviceRequest, type Owner } from "./contracts";
 
 export function currentAdmin(actual: Session | null, expected: SettingsSession): actual is Session {
   return (
@@ -21,8 +21,7 @@ export function bindingMutation(
     owner: { id: owner },
     record: ([first]) => ["device-links", first?.resource],
     write: async (input, context) => {
-      signal.throwIfAborted();
-      const request = { ...context, signal: AbortSignal.any([context.signal, signal]) };
+      const request = deviceRequest(context, signal);
       if (input.length === 1 && input[0]) return port.edit(input[0], request);
       if (input.length > 1 && port.detachGroup) return port.detachGroup(input, request);
       return { error: "unavailable" };
