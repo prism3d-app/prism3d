@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { Blob as NativeBlob } from "node:buffer";
 import { writeArchive } from "@prism3d/shared/archive";
 import { digestOf, writeResult } from "@prism3d/shared/cad/result";
+import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { ModelReader, OpenModel } from "../open-model";
 import { readModel } from "../read-model";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
@@ -97,6 +98,19 @@ test("a damaged file and an unrecognised format are distinct from a worker fault
   expect(await readModel("case.3mf", stl)).toMatchObject({ status: "damaged" });
 });
 
+test.each(["stl", "3mf", "cad"])("a removed %s file is unreadable rather than damaged", async (extension) => {
+  class Removed extends Blob {
+    override slice() {
+      return this;
+    }
+    override arrayBuffer(): Promise<ArrayBuffer> {
+      return Promise.reject(new DOMException("File changed", "NotReadableError"));
+    }
+  }
+  const result = await readModel(`part.${extension}`, new Removed([bytes("missing".repeat(40))]));
+  expect(result.status).toBe("unreadable");
+});
+
 test("oversized STL is refused before allocating a file buffer", async () => {
   class Oversized extends Blob {
     override get size() {
@@ -126,10 +140,72 @@ class ManualWorker extends EventTarget {
 
 const ready = { type: "opened", result: { status: "ready", format: "stl", warnings: 0, plates: [] } } as const;
 
+const work = () => new BrowserRuntime({ installed: [] }).openWork;
+
+test.each([false, true])(
+  "replacing a ready model closes the only held session, including after leaving: %s",
+  (leave) => {
+    const owner = work();
+    const first = new ManualWorker();
+    const reader = new ModelReader(owner);
+    const a = reader.open("first.stl", stl, () => first);
+    expect(reader.current).toBe(a);
+    first.send(ready);
+    if (leave) reader.leave();
+    const page = leave ? new ModelReader(owner) : reader;
+    expect(first.ended).toBe(false);
+    const b = page.open("next.stl", stl, () => new ManualWorker());
+    expect(page.current).toBe(b);
+    expect(owner.sessions).toEqual([b]);
+    expect(first.ended).toBe(true);
+    expect(a.state).toBe("stopped");
+    expect(a.shown.status).toBe("closed");
+    owner.end();
+    expect(b.shown.status).toBe("closed");
+  },
+);
+
+test("leaving a reading page removes its pending session from the real runtime", async () => {
+  const owner = work();
+  const worker = new ManualWorker();
+  const reader = new ModelReader(owner);
+  const session = reader.open("read.stl", stl, () => worker);
+  expect(owner.sessions).toEqual([session]);
+  reader.leave();
+  expect(owner.sessions).toEqual([]);
+  expect(worker.ended).toBe(true);
+  expect(session.shown.status).toBe("closed");
+  expect(session.state).toBe("stopped");
+  expect(await session.opened).toBeUndefined();
+});
+
+test("replacing the model leaves other apps alone, and sign-out stops the pending read", async () => {
+  const owner = work();
+  const reader = new ModelReader(owner);
+  const design = {
+    name: "CAD",
+    address: "/workspace/cad",
+    state: "open" as const,
+    subscribe: () => () => {},
+    close() {},
+  };
+  owner.hold(design);
+  const worker = new ManualWorker();
+  const session = reader.open("new.stl", stl, () => worker);
+  expect(owner.sessions).toEqual([design, session]);
+  owner.end();
+  worker.send(ready);
+  expect(worker.ended).toBe(true);
+  expect(session.shown.status).toBe("closed");
+  expect(session.state).toBe("stopped");
+  expect(await session.opened).toBeUndefined();
+  expect(reader.current).toBeUndefined();
+});
+
 test("replacement ends the old read before starting the next, and late messages are ignored", async () => {
   const first = new ManualWorker();
   const second = new ManualWorker();
-  const readers = new ModelReader();
+  const readers = new ModelReader(work());
   const a = readers.open("first.stl", stl, () => first);
   let notified = 0;
   a.subscribe(() => notified++);
@@ -142,20 +218,20 @@ test("replacement ends the old read before starting the next, and late messages 
   first.send(ready);
   first.dispatchEvent(new Event("error"));
   expect(await a.opened).toBeUndefined();
-  expect(a.shown.status).toBe("opening");
+  expect(a.shown.status).toBe("closed");
   expect(notified).toBe(0);
   expect(b.shown.status).toBe("opening");
   second.send(ready);
   expect(await b.opened).toEqual(ready.result);
   readers.leave();
   expect(second.ended).toBe(false);
-  b.close();
+  readers.cancel();
   expect(second.ended).toBe(true);
 });
 
 test.each(["cancel", "leave"] as const)("%s during opening immediately releases the worker", async (action) => {
   const worker = new ManualWorker();
-  const readers = new ModelReader();
+  const readers = new ModelReader(work());
   const session = readers.open("part.stl", stl, () => worker);
   readers[action]();
   expect(worker.ended).toBe(true);
@@ -165,20 +241,20 @@ test.each(["cancel", "leave"] as const)("%s during opening immediately releases 
 
 test.each(["error", "messageerror", "memory"] as const)("a worker %s permits opening another file", async (failure) => {
   const worker = new ManualWorker();
-  const readers = new ModelReader();
+  const readers = new ModelReader(work());
   const session = readers.open("bad.stl", stl, () => worker);
   const states: string[] = [];
   session.subscribe(() => states.push(session.state));
-  if (failure === "memory") worker.send({ type: "opened", result: { status: "memory" } });
+  if (failure === "memory") worker.send({ type: "opened", result: { status: "capacity" } });
   else worker.dispatchEvent(new Event(failure));
-  expect(await session.opened).toEqual({ status: failure === "memory" ? "memory" : "failed" });
+  expect(await session.opened).toEqual({ status: failure === "memory" ? "capacity" : "failed" });
   expect(states).toEqual(["stopped"]);
   expect(worker.ended).toBe(true);
   const next = readers.open("good.stl", stl);
   try {
     expect((await next.opened)?.status).toBe("ready");
   } finally {
-    next.close();
+    readers.cancel();
   }
 });
 
@@ -196,7 +272,7 @@ test("closing or crashing after opening settles all outstanding page requests", 
     expect(await pending).toEqual([undefined, undefined]);
     expect(told).toBe(0);
     expect(worker.ended).toBe(true);
-    expect(session.shown.status).toBe(close ? "ready" : "failed");
+    expect(session.shown.status).toBe(close ? "closed" : "failed");
   }
 });
 
@@ -218,7 +294,7 @@ test("a failed message releases the session and settles requests even after a su
   worker.send(ready);
   expect(await session.items(1, 0)).toBeUndefined();
   expect(worker.ended).toBe(true);
-  expect(session.shown.status).toBe("memory");
+  expect(session.shown.status).toBe("capacity");
 });
 
 test("one CAD body per list item, without copying mesh arrays into an answer", async () => {

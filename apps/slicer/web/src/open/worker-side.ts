@@ -21,7 +21,7 @@ export interface Item {
 export type Notice = Model["warnings"][number];
 export type Opened =
   | Refused
-  | { readonly status: "failed" | "memory" }
+  | { readonly status: "failed" | "capacity" }
   | {
       readonly status: "ready";
       readonly format: Model["format"];

@@ -76,18 +76,25 @@ of 100, using the plate number and a zero-based offset for items. Only
 display labels are shortened (256 code units). The original data stays
 intact.
 
-- Opening another file, cancelling or leaving while reading terminates
-  the worker. Results arriving after termination are ignored. An open
-  session can instead be held by the [runtime](../adr/0008-frontend-composition.md#one-worker-per-open-model-session)
-  when leaving the page. Closing it settles outstanding requests and
-  releases the worker. Worker and memory failures are separate from
-  damaged files. Opening another file starts fresh.
+- `ModelReader` uses the [runtime's OpenWork](../adr/0008-frontend-composition.md#one-worker-per-open-model-session)
+  as the sole owner, even while reading. Opening another file closes the
+  held Slicer session, including one opened on an earlier visit. Cancel
+  and leave during a read also close it through `OpenWork.close`. This
+  terminates its worker, settles pending requests and ignores late replies.
+  A ready session stays open when leaving the page.
+- A changed or removed file can be `unreadable`: ask the person to
+  choose it again. `capacity` means the browser couldn't handle the size
+  or complexity of the operation. A `RangeError` alone cannot diagnose
+  memory exhaustion. Other worker failures give `failed`, not a claim
+  that the file is damaged. Opening another file starts fresh.
 - A `.3mf` with only sliced data returns `sliced`, not an editable session.
   A `.cad` uses only [current saved bodies](cad-design-v1.md), in place
   on one plate. For `no-result` or `out-of-date`, open and save it in CAD.
   A `.stl` becomes one item. Allow 256 MiB and two million triangles before
-  discarding collapsed facets. This leaves room for the source bytes,
-  decoded text and output coordinates. Report omitted facets and binary
+  discarding collapsed facets. Two million binary facets fit; ASCII often
+  reaches the byte limit first (at two million, only about 134 bytes per
+  facet). The worker must hold the bytes, decoded text and output
+  coordinates together. Report omitted facets and binary
   attributes. No reader centers, scales to fit or uploads a file.
 
 ## Reading plates

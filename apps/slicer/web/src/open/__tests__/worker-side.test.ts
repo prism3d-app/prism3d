@@ -79,7 +79,7 @@ test("a toolpath-only package never creates editable plate data", async () => {
   await expect(side.receive({ type: "items", id: 2, plate: 1, offset: 0 })).rejects.toThrow();
 });
 
-test("the worker entry point translates a read allocation failure into a recoverable memory error", async () => {
+test("the worker entry point reports a capacity problem without diagnosing the cause of a RangeError", async () => {
   class Broken extends Blob {
     override arrayBuffer(): Promise<ArrayBuffer> {
       return Promise.reject(new RangeError("out of memory"));
@@ -92,7 +92,7 @@ test("the worker entry point translates a read allocation failure into a recover
     await import("../model.worker");
     const data: ToWorker = { type: "open", name: "mesh.stl", file: new Broken() };
     self.dispatchEvent(new MessageEvent("message", { data }));
-    expect(await sent.promise).toEqual({ type: "opened", result: { status: "memory" } });
+    expect(await sent.promise).toEqual({ type: "opened", result: { status: "capacity" } });
   } finally {
     for (const [name, fn] of hook.mock.calls) self.removeEventListener(name, fn);
     hook.mockRestore();

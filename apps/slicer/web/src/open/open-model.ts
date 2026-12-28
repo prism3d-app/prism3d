@@ -1,4 +1,4 @@
-import type { OpenSession } from "@prism3d/shared/runtime";
+import type { OpenSession, OpenWork } from "@prism3d/shared/runtime";
 import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
 
 type ModelWorker = Pick<Worker, "postMessage" | "addEventListener" | "terminate">;
@@ -6,24 +6,29 @@ const startWorker = (): ModelWorker =>
   new Worker(new URL("./model.worker.ts", import.meta.url), { type: "module", name: "slicer" });
 type Page = Exclude<FromWorker, { type: "opened" }>;
 
-/** A page owns its in-flight read. Once open, the session can outlive the page in runtime.openWork. */
+/** The runtime owns the session, including while it is reading. The page can leave a ready session running. */
 export class ModelReader {
-  #current: OpenModel | undefined;
+  constructor(private readonly work: OpenWork) {}
+
+  get current() {
+    return this.work.find((session): session is OpenModel => session instanceof OpenModel);
+  }
 
   open(name: string, file: Blob, start = startWorker) {
     this.cancel();
-    this.#current = new OpenModel(name, file, start);
-    return this.#current;
+    const session = new OpenModel(name, file, start);
+    this.work.hold(session);
+    return session;
   }
 
   cancel() {
-    this.#current?.close();
-    this.#current = undefined;
+    const session = this.current;
+    if (session) this.work.close(session);
   }
 
   leave() {
-    if (this.#current?.shown.status === "opening") this.cancel();
-    this.#current = undefined;
+    const session = this.current;
+    if (session?.shown.status === "opening") this.work.close(session);
   }
 }
 
@@ -33,7 +38,7 @@ export class OpenModel implements OpenSession {
   readonly #waiting = new Map<number, (answer?: Page) => void>();
   #worker: ModelWorker | undefined;
   #next = 0;
-  #shown: Opened | { readonly status: "opening" } = { status: "opening" };
+  #shown: Opened | { readonly status: "opening" | "closed" } = { status: "opening" };
   #settle: (result: Opened | undefined) => void = () => {};
   readonly opened = new Promise<Opened | undefined>((resolve) => {
     this.#settle = resolve;
@@ -60,7 +65,7 @@ export class OpenModel implements OpenSession {
       worker.addEventListener("messageerror", failed);
       worker.postMessage({ type: "open", name, file } satisfies ToWorker);
     } catch (error) {
-      this.#show({ status: error instanceof RangeError ? "memory" : "failed" });
+      this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
     }
   }
 
@@ -94,7 +99,7 @@ export class OpenModel implements OpenSession {
       try {
         worker.postMessage(message);
       } catch (error) {
-        this.#show({ status: error instanceof RangeError ? "memory" : "failed" });
+        this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
       }
     });
   }
@@ -114,6 +119,7 @@ export class OpenModel implements OpenSession {
   }
 
   close() {
+    this.#shown = { status: "closed" };
     this.#listeners.clear();
     this.#settle(undefined);
     this.#stop();

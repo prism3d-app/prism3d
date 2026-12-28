@@ -1,15 +1,23 @@
+import { unreadable } from "@prism3d/shared/archive";
 import { readSavedBodies } from "@prism3d/shared/cad";
 import { readStl } from "@prism3d/shared/stl";
 import { readPlates } from "../import/plates";
 
-// Enough for two million binary facets or a typical ASCII export of the same model.
-// ASCII also needs the decoded text and the output array in memory at the same time.
+// Two million binary facets fit. ASCII often hits the byte limit sooner: the worker needs room
+// for the decoded text and output array alongside the original bytes.
 const STL_BYTES = 256 * 1024 * 1024;
 const STL_TRIANGLES = 2_000_000;
 
 async function stl(file: Blob) {
   if (file.size > STL_BYTES) return { status: "too-large", limit: "file", at: "" } as const;
-  const mesh = readStl(new Uint8Array(await file.arrayBuffer()), STL_TRIANGLES);
+  let bytes: ArrayBuffer;
+  try {
+    bytes = await file.arrayBuffer();
+  } catch (error) {
+    if (unreadable(error)) return { status: "unreadable", at: "" } as const;
+    throw error;
+  }
+  const mesh = readStl(new Uint8Array(bytes), STL_TRIANGLES);
   if (mesh.status !== "ready") return mesh;
   const warnings = [];
   if (mesh.hasAttributes) warnings.push({ kind: "stl-attributes" } as const);
