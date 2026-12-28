@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { isRecord } from "@prism3d/shared/cad/shape";
 import { waitFor } from "@testing-library/dom";
 import { OtherEngine, raised, sketched, types } from "../../build/__tests__/steps";
@@ -85,6 +85,21 @@ test("a newer pick supersedes a pending measurement for the same view", async ()
   expect(await old).toBeUndefined();
   expect(await latest).toEqual({ kind: "length", mm: 15 });
   design.close();
+});
+
+test("a measurement that cannot be posted does not leave the next request stuck", async () => {
+  const { design, worker } = await open();
+  const edge = leftFront(design);
+  const sending = spyOn(worker, "postMessage").mockImplementationOnce(() => {
+    throw new DOMException("Cannot post measurement", "DataCloneError");
+  });
+  try {
+    expect(await design.measure(1, [edge])).toBeUndefined();
+    expect(await design.measure(1, [edge])).toEqual({ kind: "length", mm: 10 });
+  } finally {
+    sending.mockRestore();
+    design.close();
+  }
 });
 
 test("a measurement already computed by the worker is ignored if another view arrives first", async () => {
