@@ -85,10 +85,21 @@ impl Intent {
         printer: Uuid,
         calibration: Uuid,
         still: Uuid,
-    ) -> Option<Self> {
-        state.job_alerts.as_ref()?;
-        let caller = state.current_session(headers).await.ok()?;
-        let (access, hold) = caller.hold(Action::Administer).await.ok()??;
+    ) -> sqlx::Result<Option<Self>> {
+        if state.job_alerts.is_none() {
+            return Ok(None);
+        }
+        let Some((caller, profile_id)) = state.identity.session(headers).await? else {
+            return Ok(None);
+        };
+        let caller = SessionCaller {
+            authority: state.identity.clone(),
+            caller,
+            profile_id,
+        };
+        let Some((access, hold)) = caller.hold(Action::Administer).await? else {
+            return Ok(None);
+        };
         drop(hold);
         Self::begin(
             &state.pool,
@@ -107,7 +118,7 @@ impl Intent {
         still: Uuid,
         binding: Uuid,
         job: Uuid,
-    ) -> Option<Self> {
+    ) -> sqlx::Result<Option<Self>> {
         Self::begin(
             pool,
             printer,
@@ -124,21 +135,19 @@ impl Intent {
         calibration: Uuid,
         still: Uuid,
         origin: Origin,
-    ) -> Option<Self> {
-        let saved = store::read(pool).await.ok()?;
+    ) -> sqlx::Result<Option<Self>> {
+        let saved = store::read(pool).await?;
         if !saved.plate_check_enabled || saved.destinations.is_empty() {
-            return None;
+            return Ok(None);
         }
-        let mut tx = pool.begin_read_committed().await.ok()?;
-        let scope = Scope::read(&mut tx, printer, calibration, still, origin.trigger())
-            .await
-            .ok()??;
-        tx.commit().await.ok()?;
-        Some(Self {
+        let mut tx = pool.begin_read_committed().await?;
+        let scope = Scope::read(&mut tx, printer, calibration, still, origin.trigger()).await?;
+        tx.commit().await?;
+        Ok(scope.map(|scope| Self {
             scope,
             origin,
             policy: saved.revision,
-        })
+        }))
     }
 
     pub(in crate::printers) async fn enqueue(

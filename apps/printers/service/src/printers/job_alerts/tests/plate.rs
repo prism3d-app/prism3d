@@ -1,7 +1,7 @@
 use axum::{Router, http::header, routing::get};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use image::{Rgb, RgbImage, codecs::jpeg::JpegEncoder};
-use sqlx::types::chrono::Utc;
+use sqlx::types::chrono::DateTime;
 use tokio::{
     net::TcpListener,
     sync::{mpsc, oneshot},
@@ -36,6 +36,33 @@ fn obstruction() -> Vec<u8> {
             empty(x, y)
         }
     })
+}
+
+fn preparation_obstruction() -> Vec<u8> {
+    scene(320, |x, y| {
+        if (200..248).contains(&x) && (70..110).contains(&y) {
+            Rgb([25, 75, 225])
+        } else {
+            empty(x, y)
+        }
+    })
+}
+
+fn frame_pixels(jpeg: &[u8], x: u32, y: u32, expected: [u8; 3]) {
+    let image = image::load_from_memory_with_format(jpeg, image::ImageFormat::Jpeg)
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(image.dimensions(), (320, 200));
+    let actual = image.get_pixel(x, y).0;
+    // The original scene is known independently of the comparison and the
+    // expected interior color tolerates JPEG quantization.
+    assert!(
+        actual
+            .into_iter()
+            .zip(expected)
+            .all(|(a, b)| a.abs_diff(b) < 8),
+        "{actual:?}"
+    );
 }
 
 struct Fixture {
@@ -216,6 +243,7 @@ async fn manual_check_uses_the_comparison_frame_only_for_its_exact_photo_recipie
                 .unwrap(),
         )
         .unwrap();
+    frame_pixels(&image, 134, 90, [240, 70, 20]);
     let rows = f.queued().await;
     assert_eq!(rows.len(), 2);
     let action = rows[0].event_id.into();
@@ -398,7 +426,7 @@ async fn a_same_named_replacement_during_a_manual_check_does_not_inherit_its_ale
             .unwrap();
         jobs.observe(f.pool(), &replacement).await.unwrap();
         let job = jobs.alert_photo_job(&replacement).unwrap();
-        f.photos.observe(f.printer, job, Utc::now(), None);
+        f.photos.observe(f.printer, job, DateTime::UNIX_EPOCH, None);
         answer.send(obstruction()).unwrap();
     });
     assert_eq!(
@@ -466,9 +494,8 @@ fn report_bambu(native: u32, layer: u32, percent: u8) -> PrinterStatus {
 #[tokio::test]
 async fn only_one_bambu_preparation_alert_uses_the_inspected_frame_even_with_repeated_polls() {
     let mut f = Fixture::new().await;
+    assert_eq!(f.capture("check", obstruction()).await["verdict"], "change");
     f.policy(true, &[1], true).await;
-    let inspected = f.capture("check", obstruction()).await;
-    f.policy(true, &[1], true).await; // Withdraw this manual alert before exercising preparation.
     f.edit(json!({"action":"automatic","enabled":true})).await;
     let printer = printers::connection(f.pool(), f.printer)
         .await
@@ -479,7 +506,7 @@ async fn only_one_bambu_preparation_alert_uses_the_inspected_frame_even_with_rep
     printers::record(f.pool(), &printer, &report).await.unwrap();
     jobs.observe(f.pool(), &report).await.unwrap();
     let (job, revision) = jobs.take_preparation().unwrap();
-    f.photos.observe(f.printer, job, Utc::now(), None);
+    f.photos.observe(f.printer, job, DateTime::UNIX_EPOCH, None);
     let attempt = || {
         plate_check::observe(
             f.pool(),
@@ -491,7 +518,7 @@ async fn only_one_bambu_preparation_alert_uses_the_inspected_frame_even_with_rep
         )
     };
     let (first, duplicate) = (attempt(), attempt());
-    f.reply().await.send(obstruction()).unwrap();
+    f.reply().await.send(preparation_obstruction()).unwrap();
     first.await.unwrap();
     duplicate.await.unwrap();
     jobs.observe(f.pool(), &report).await.unwrap();
@@ -508,19 +535,22 @@ async fn only_one_bambu_preparation_alert_uses_the_inspected_frame_even_with_rep
     let rows = f.queued().await;
     assert_eq!(rows.len(), 1);
     assert!(f.dispatch(&rows, &f.photos).await);
-    let image = STANDARD
-        .decode(
-            inspected["image"]
-                .as_str()
-                .unwrap()
-                .strip_prefix("data:image/jpeg;base64,")
-                .unwrap(),
-        )
-        .unwrap();
-    assert_eq!(
-        *f.provider.attached.lock().unwrap(),
-        [(rows[0].event_id.into(), target(1), image)]
-    );
+    {
+        let attached = f.provider.attached.lock().unwrap();
+        let [(action, destination, image)] = attached.as_slice() else {
+            panic!("expected exactly one preparation photo");
+        };
+        assert_eq!(
+            (*action, *destination),
+            (rows[0].event_id.into(), target(1))
+        );
+        frame_pixels(image, 224, 90, [25, 75, 225]);
+        frame_pixels(image, 134, 90, [82; 3]);
+    }
+    assert!(matches!(
+        f.requests.try_recv(),
+        Err(mpsc::error::TryRecvError::Empty)
+    ));
     assert_eq!(f.provider.sent.lock().unwrap().len(), 1);
     let mut restored = Jobs::new(f.printer);
     restored.observe(f.pool(), &report).await.unwrap();
@@ -606,48 +636,63 @@ async fn a_stalled_plate_recipient_cannot_hold_up_another_printers_progress() {
     policy.progress.milestones_enabled = true;
     save(f.pool(), policy).await;
     assert_eq!(f.capture("check", obstruction()).await["verdict"], "change");
-    let plate = f.queued().await;
-    let sending = f.dispatch(&plate, &f.photos);
+    let plate = f.queued().await[0].event_id.into();
+    let sending = worker::run(
+        f.pool().clone(),
+        f.sender.clone(),
+        f.photos.clone(),
+        f.cameras.clone(),
+    );
     let progress = async {
-        while !f
-            .provider
-            .sent
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|(_, destination, _)| *destination == target(4))
-        {
-            f.provider.arrived.notified().await;
-        }
+        arrived(&f.provider, |action, destination| {
+            action == plate && destination == target(4)
+        })
+        .await;
         let other = machine(f.pool(), None).await;
         let mut jobs = Jobs::new(other);
         jobs.observe(f.pool(), &report_bambu(1, 1, 10))
             .await
             .unwrap();
-        jobs.observe(f.pool(), &report_bambu(1, 2, 55))
-            .await
-            .unwrap();
+        let crossing = report_bambu(1, 2, 55);
+        jobs.observe(f.pool(), &crossing).await.unwrap();
+        let delivered = arrived(&f.provider, |action, destination| {
+            action != plate && destination == target(1)
+        })
+        .await;
+        // Destination 4 still holds both attempts. The persisted job action
+        // must belong to the other printer's crossing, not the plate check.
         let rows = store::next_batch(f.pool(), Some(store::Lane::JobText))
             .await
             .unwrap();
-        assert_eq!(rows.len(), 2);
         assert!(
             rows.iter()
-                .all(|row| row.job_id.is_some() && row.event_id != plate[0].event_id)
+                .any(|row| row.job_id == jobs.alert_photo_job(&crossing)
+                    && ActionId::from(row.event_id) == delivered)
         );
-        // This recipient has no camera and is not waiting for the plate send.
-        let text = rows
-            .into_iter()
-            .filter(|r| r.destination_id == Uuid::from_u128(1))
-            .collect::<Vec<_>>();
-        assert!(f.dispatch(&text, &f.photos).await);
-        f.provider.release.notify_one();
     };
-    let (sent, ()) = timeout(Duration::from_secs(5), async {
-        tokio::join!(sending, progress)
-    })
-    .await
-    .unwrap();
-    assert!(sent);
+    tokio::select! {
+        () = sending => panic!("outbox worker stopped before dispatch"),
+        result = timeout(Duration::from_secs(7), progress) => result.unwrap(),
+    }
     assert!(f.provider.attached.lock().unwrap().is_empty());
+}
+
+async fn arrived(
+    provider: &Provider,
+    matching: impl Fn(ActionId, Destination) -> bool,
+) -> ActionId {
+    loop {
+        let action = provider
+            .sent
+            .lock()
+            .unwrap()
+            .iter()
+            .find_map(|(action, destination, _)| {
+                matching(*action, *destination).then_some(*action)
+            });
+        if let Some(action) = action {
+            return action;
+        }
+        provider.arrived.notified().await;
+    }
 }

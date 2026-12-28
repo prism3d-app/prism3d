@@ -179,6 +179,13 @@ impl Check {
     }
 }
 
+fn alert_intent(result: sqlx::Result<Option<Intent>>) -> Option<Intent> {
+    result.unwrap_or_else(|error| {
+        tracing::warn!(%error, "could not prepare plate check notification");
+        None
+    })
+}
+
 async fn capture(
     state: &AppState,
     headers: &HeaderMap,
@@ -189,7 +196,7 @@ async fn capture(
     let revision = settings.revision;
     let started = tokio::time::Instant::now();
     let intent = if check {
-        Intent::manual(state, headers, id, revision, settings.still_revision).await
+        alert_intent(Intent::manual(state, headers, id, revision, settings.still_revision).await)
     } else {
         None
     };

@@ -2,7 +2,7 @@
 //! Bambu preparation owns the job identity and rechecks it after camera I/O.
 use uuid::Uuid;
 
-use super::{Calibration, Check, Checks, Intent, PlateAdvisory, photograph, store};
+use super::{Calibration, Check, Checks, Intent, PlateAdvisory, alert_intent, photograph, store};
 use crate::database::Pool;
 #[cfg(unix)]
 use crate::database::Transaction;
@@ -113,15 +113,17 @@ async fn preparation(
         calibration: store::load(&mut tx, printer).await?,
     };
     tx.commit().await?;
-    let intent = Intent::preparation(
-        pool,
-        printer,
-        revision,
-        probe.calibration.still_revision,
-        binding,
-        job,
-    )
-    .await;
+    let intent = alert_intent(
+        Intent::preparation(
+            pool,
+            printer,
+            revision,
+            probe.calibration.still_revision,
+            binding,
+            job,
+        )
+        .await,
+    );
     let name = probe.calibration.name.clone();
     let check = probe.inspect(pool, cameras, job).await;
     let advisory = check
