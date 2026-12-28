@@ -153,6 +153,11 @@ test("filter changes preview their count until applied, and clearing search keep
   await screen.findByRole("link", { name: clip.title });
   expect(screen.queryByRole("link", { name: bracket.title })).toBeNull();
   expect(document.activeElement).toBe(search);
+  fireEvent.input(search, { target: { value: "no such project" } });
+  fireEvent.click(await screen.findByRole("button", { name: "Show all 2 projects" }));
+  await screen.findByRole("link", { name: bracket.title });
+  expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  expect(document.activeElement).toBe(search);
 });
 
 test("Escape discards draft sorting and restores focus to Sort & filter", async () => {
@@ -169,6 +174,8 @@ test("Escape discards draft sorting and restores focus to Sort & filter", async 
   fireEvent.click(toggle);
   const reopened = within(await screen.findByRole("region", { name: "Sort & filter" }));
   expect(reopened.getByRole("combobox", { name: "Sort" })).toHaveProperty("value", "recent");
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute("aria-expanded")).toBe("false"));
 });
 
 test("a verified profile change withdraws the previous Library view and draft", async () => {

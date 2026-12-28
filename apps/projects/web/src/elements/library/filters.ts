@@ -142,20 +142,25 @@ function filterField(field: string, label: string, change: (event: Event) => voi
   </label>`;
 }
 
+function filterSummary(filters: LibraryFilters) {
+  return [
+    filters.sort === "title" ? "A–Z" : librarySorts.recent,
+    filters.stage === "all" ? "" : choices.stage[filters.stage],
+    filters.priority === "all" ? "" : choices.priority[filters.priority],
+    filters.status === "all" ? "" : choices.status[filters.status],
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 export function libraryResultSummary(count: number, query: string, filters: LibraryFilters, clear: () => void) {
   const searching = query.trim() !== "";
   const match = searching || hasLibraryFilters(filters);
   const kind = match ? "match" : "project";
   const plural = match ? "matches" : "projects";
-  const summary = [
-    filters.sort === "title" ? "A–Z" : librarySorts.recent,
-    filters.stage === "all" ? "" : choices.stage[filters.stage],
-    filters.priority === "all" ? "" : choices.priority[filters.priority],
-    filters.status === "all" ? "" : choices.status[filters.status],
-  ].filter(Boolean);
   return html`<div class="projects-library-result-summary">
     <p class="projects-library-count" role="status">${count} ${count === 1 ? kind : plural}</p>
-    <span class="projects-library-sort-summary">${summary.join(" · ")}</span>
+    <span class="projects-library-sort-summary">${filterSummary(filters)}</span>
     ${
       searching
         ? html`<button type="button" class="projects-library-filter-button projects-library-clear-search"
