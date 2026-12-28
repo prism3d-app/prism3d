@@ -10,9 +10,14 @@ const encode = new TextEncoder();
 export const FACE_VALUE_LENGTH = 2 * 1024 * 1024;
 
 /** Pairs of triangle number and source text, in retained triangle order. */
-export type FaceValues = Iterable<readonly [number, string]>;
+export interface FaceValues extends Iterable<readonly [number, string]> {
+  /** The resolved XML namespace, or null if the same prefix was rebound in this mesh. */
+  readonly namespace: string | null;
+}
 
 class Column implements FaceValues {
+  constructor(public namespace: string | null) {}
+
   #rows = new Uint32Array(32);
   #data = new Uint8Array(32);
   #used = 0;
@@ -53,19 +58,21 @@ class Column implements FaceValues {
 
 export function faceAttributes(path: string, budget: FaceBudget) {
   const columns = new Map<string, Column>();
-  function create(name: string) {
-    budget.bytes -= encode.encode(name).length;
+  function create(name: string, uri: string) {
+    budget.bytes -= encode.encode(name).length + encode.encode(uri).length;
     if (--budget.columns < 0 || budget.bytes < 0) throw new LimitError(path, "paint");
-    const column = new Column();
+    const column = new Column(uri);
     columns.set(name, column);
     return column;
   }
   return {
     columns,
     append(tag: QualifiedTag, index: number) {
-      for (const { name, value } of Object.values(tag.attributes)) {
+      for (const { name, value, uri } of Object.values(tag.attributes)) {
         if (name === "v1" || name === "v2" || name === "v3") continue;
-        const column = columns.get(name) ?? create(name);
+        if (name === "xmlns" || name.startsWith("xmlns:")) continue;
+        const column = columns.get(name) ?? create(name, uri);
+        if (column.namespace !== uri) column.namespace = null;
         column.append(index, value, budget, path);
       }
     },

@@ -73,7 +73,7 @@ export function fixture(
       if (!source) throw new Error("Printers did not open a change stream");
       return source;
     },
-    mount({ printerId = "1", series = "bed", name = "Bed", unit = "°", printReadings = false } = {}) {
+    mount({ printerId = "1", series = "bed", name = "Bed", unit = "°", printReadings = false, recorded = false } = {}) {
       const panel = doc.createElement("printers-history");
       if (!(panel instanceof element)) throw new Error("Fixture did not mount the published element");
       panel.setAttribute("printer-id", printerId);
@@ -81,6 +81,7 @@ export function fixture(
       panel.setAttribute("name", name);
       panel.setAttribute("unit", unit);
       panel.toggleAttribute("print-readings", printReadings);
+      panel.toggleAttribute("recorded", recorded);
       doc.body.append(panel);
       const screen = within(panel);
       const state = () => screen.getByRole("region", { name: "History" }).getAttribute("data-history-state");
