@@ -17,7 +17,7 @@ export interface FacePick {
 const indexOfFace = (value: unknown): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 
-export function readFacePick(value: unknown): FacePick | undefined {
+function readFacePick(value: unknown): FacePick | undefined {
   const read = readShape(value, { body: isBodyId, index: indexOfFace });
   return read.ok ? read.value : undefined;
 }
@@ -48,7 +48,10 @@ export class FaceRepairSite {
     return this.#bodies.map(([id, body]) => ({ id, ...this.show(body) }));
   }
 
-  referenceFor({ body, index }: FacePick) {
+  referenceFor(pick: unknown) {
+    const part = readFacePick(pick);
+    if (!part) return undefined;
+    const { body, index } = part;
     const at = this.#bodies.findIndex(([id]) => id === body);
     const entry = this.#bodies[at];
     if (!entry || this.show(entry[1]).drawing.forms[index]?.kind !== "flat") return undefined;

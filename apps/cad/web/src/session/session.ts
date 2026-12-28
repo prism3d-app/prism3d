@@ -1,6 +1,6 @@
 import type { BuildStep } from "../build/build-step";
-import { Builder, type BuiltBody } from "../build/builder";
-import { type FaceRepair, type FaceRepairSite, readFacePick } from "../build/face-repair";
+import { Builder, type Built, type BuiltBody } from "../build/builder";
+import type { FaceRepair, FaceRepairSite } from "../build/face-repair";
 import type { Failure } from "../build/failure";
 import type { Context } from "../design/change";
 import type { Design, NewId } from "../design/design";
@@ -99,8 +99,7 @@ export class DesignSession {
     const step = design.steps.find(({ id }) => id === repair.target.step);
     const leaf = step && faceLeaf(this.#options.types.leaves(step), repair.target.field);
     if (!step || !leaf) return undefined;
-    const part = readFacePick(picked);
-    const face = part && repair.referenceFor(part);
+    const face = repair.referenceFor(picked);
     if (!face) return invalid("part");
     const input = replaceFaceInput(step.input, leaf, face);
     return this.run({ type: "step.change", step: step.id, input }, seen, "person");
@@ -190,16 +189,17 @@ export class DesignSession {
       const builder = await starting;
       if (!isWanted()) return;
       const built = await builder.build(design, this.#options.onStep);
-      if (!built || !isWanted()) return;
-      if (built.ok) this.#viewed = design;
-      const result = built.ok
-        ? { view: { number, bodies: built.bodies }, failures: new Map() }
-        : { failures: built.failures, repairSite: built.repair };
-      this.#publish({ isBuilding: false, ...result });
+      if (built && isWanted()) this.#built(number, design, built);
     } catch (error) {
       if (this.#builder === starting) this.#builder = undefined;
       if (isWanted()) this.#stop(error);
     }
+  }
+
+  #built(number: number, design: Design, built: Built) {
+    if (!built.ok) return this.#publish({ isBuilding: false, failures: built.failures, repairSite: built.repair });
+    this.#viewed = design;
+    this.#publish({ isBuilding: false, view: { number, bodies: built.bodies }, failures: new Map() });
   }
 
   #stop(error: unknown) {

@@ -101,8 +101,12 @@ export class Picking implements ReactiveController {
     if (!at || !sight || !selection) return undefined;
     const section = this.inspection.section;
     const part = pickAt(selection.models, sight, at, section ? "face" : selection.wanted, this.inspection.appearance);
-    if (this.repair.phase) return this.repair.allows(part) ? part : undefined;
-    return section && !this.inspection.canStartAt(part) ? undefined : part;
+    return this.#canPointAt(part) ? part : undefined;
+  }
+
+  #canPointAt(part: Picked | undefined) {
+    if (this.repair.phase) return this.repair.allows(part);
+    return !this.inspection.section || this.inspection.canStartAt(part);
   }
 
   /** At most once for each picture: a mouse can report its place far more often. */

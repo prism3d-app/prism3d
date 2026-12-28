@@ -30,10 +30,9 @@ export class FaceRepair implements ReactiveController {
   }
 
   get offer(): Offer | undefined {
-    const design = this.host.design;
-    if (!design || design.editing?.readOnly) return undefined;
-    const { repair, state, unavailable, isBuilding, isPaused, stopped } = design.shown;
-    if (!repair || unavailable || isBuilding || isPaused || stopped) return undefined;
+    const shown = this.host.design?.shown;
+    if (!shown?.repair) return undefined;
+    const { repair, state } = shown;
     const step = state.design.steps.find(({ id }) => id === repair.step);
     return step && { ...repair, name: step.name, seen: state.number };
   }
