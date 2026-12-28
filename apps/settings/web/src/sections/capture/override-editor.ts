@@ -1,9 +1,9 @@
 import { html, nothing } from "lit";
 import { phases, purposes } from "./api";
 import { currentInputs } from "./automation";
-import { deviceLabel, readingLabel } from "./channels";
 import { action, card, field, problem, type View } from "./controls";
 import { bindings } from "./device";
+import { profileLabel } from "./display";
 import { type Choice, describe, type Mode, modes, sample } from "./draft";
 import {
   assigned,
@@ -61,10 +61,10 @@ function savedChoices(view: View, draft: OverrideDraft) {
     <div class="settings-page-capture-change">
       <p>This reading: ${value("series")}</p>
       <p>This device: ${value("device")}</p>
-      ${profile ? html`<p>Profile ${profile.name}: ${describe(sample(profile.schedule, phase, purpose), false)}</p>` : nothing}
+      ${profile ? html`<p>Profile ${profileLabel(base, profile.id)}: ${describe(sample(profile.schedule, phase, purpose), false)}</p>` : nothing}
       <p>Workshop default: ${describe(sample(base.workshop, phase, purpose), true)}</p>
     </div>
-    ${bindings(channel)}
+    ${bindings(view, channel)}
     ${currentInputs(view, channel)}
   `,
     false,
@@ -84,8 +84,8 @@ export function overrideEditor(view: View, draft: OverrideDraft) {
   return html`${card(
     `${purposes[choice.purpose]} · ${phases[choice.phase]}`,
     html`
-    <p>${readingLabel(series)}</p>
-    <p class="quiet">${deviceLabel(series.device)}</p>
+    <p>${view.labels.reading(series)}</p>
+    <p class="quiet">${view.labels.device(series.device)}</p>
     ${scopeControls(view, draft)}
     <div class="settings-page-capture-actions" role="group" aria-label="Sampling mode">
       ${options.map(

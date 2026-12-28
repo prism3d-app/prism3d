@@ -3,6 +3,7 @@ import { type Phase, type Profile, type Purpose, phases, purposes, type Schedule
 import { archiveRow } from "./archive-editor";
 import { assignmentActions } from "./assignment";
 import { action, card, field, problem, row, type View } from "./controls";
+import { profileLabel } from "./display";
 import {
   type Choice,
   choice,
@@ -76,8 +77,12 @@ function profiles(view: View, first: boolean) {
     ${first ? nothing : row(view, "defaults", "Workshop defaults", "Off unless set for a state and purpose", defaults)}
     ${edit.profiles.map((profile) => {
       const count = edit.assignments.filter((item) => item.profile === profile.id).length;
-      return html`${row(view, profile.id, profile.name, `${count} ${count === 1 ? "assignment" : "assignments"}`, () =>
-        start(view, profile.id, profile),
+      return html`${row(
+        view,
+        profile.id,
+        profileLabel(edit, profile.id),
+        `${count} ${count === 1 ? "assignment" : "assignments"}`,
+        () => start(view, profile.id, profile),
       )}${assignmentActions(view, profile, count)}`;
     })}
     <div class="settings-page-capture-actions">
@@ -125,7 +130,7 @@ export function editor(view: View, draft: Draft) {
     view.review({ kind: "edit", draft }, proposal(draft));
   };
   return html`${card(
-    workshop ? "Workshop defaults" : (previous?.name ?? "New capture profile"),
+    workshop ? "Workshop defaults" : previous ? profileLabel(draft.base, previous.id) : "New capture profile",
     html`
     ${workshop ? nothing : field(view, "name", "Profile name", draft.name, rename)}
     ${problem(view)}

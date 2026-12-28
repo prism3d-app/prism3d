@@ -2,26 +2,17 @@ import { html, nothing } from "lit";
 import { type Edit, phases, purposes } from "./api";
 import { assignmentSummary } from "./assignment";
 import { affectedInputs } from "./automation";
-import {
-  type Channel,
-  deviceKey,
-  deviceLabel,
-  type Effective,
-  readingLabel,
-  type Series,
-  seriesKey,
-  type Target,
-  targetLabel,
-} from "./channels";
+import { type Channel, deviceKey, type Effective, type Series, seriesKey, type Target } from "./channels";
 import type { ProfileEditor, View } from "./controls";
 import { bindings } from "./device";
+import type { CaptureLabels } from "./display";
 import { effectiveLabel } from "./overrides";
 import { type Change, type Impact, type Preview, targetKey } from "./preview";
 import { retentionImpact } from "./retention-impact";
 
-function identity(series: Series) {
-  return html`<strong>${readingLabel(series)}</strong>
-    <p class="settings-page-capture-identity">${deviceLabel(series.device)}</p>`;
+function identity(labels: CaptureLabels, series: Series) {
+  return html`<strong>${labels.reading(series)}</strong>
+    <p class="settings-page-capture-identity">${labels.device(series.device)}</p>`;
 }
 
 function value(edit: Edit, { sampling, origin }: Effective) {
@@ -43,14 +34,14 @@ function difference(view: View, edit: Edit, channel: Channel, change: Change) {
 
 function reading(view: View, edit: Edit, row: Impact, channel: Channel) {
   return html`<div class="settings-page-capture-change">
-    ${identity(row.series)}
-    ${bindings(channel)}
+    ${identity(view.labels, row.series)}
+    ${bindings(view, channel)}
     ${row.changes.map((change) => difference(view, edit, channel, change))}
     ${"retention" in row ? retentionImpact(row.retention, view.data, edit) : nothing}
   </div>`;
 }
 
-function archiveAssignments(archives: NonNullable<Preview["archives"]>) {
+function archiveAssignments(labels: CaptureLabels, archives: NonNullable<Preview["archives"]>) {
   const targets = (values: readonly Target[]) => new Set(values.map(targetKey));
   const before = targets(archives.assigned_before);
   const after = targets(archives.assigned_after);
@@ -62,7 +53,7 @@ function archiveAssignments(archives: NonNullable<Preview["archives"]>) {
     <h3 class="settings-page-card-title">Archive assignments</h3>
     <ul>${changes.map(
       (target) => html`<li data-assigned=${after.has(targetKey(target))}>
-      ${targetLabel(target)} · ${after.has(targetKey(target)) ? "Dormant → Assigned" : "Assigned → Dormant"}
+      ${labels.archiveTarget(target)} · ${after.has(targetKey(target)) ? "Dormant → Assigned" : "Assigned → Dormant"}
     </li>`,
     )}</ul>
     <p>Assignment alone doesn’t guarantee recording, storage availability or access to an archive.</p>
@@ -81,13 +72,14 @@ export function matchesScope(editor: ProfileEditor, preview: Preview) {
   return !devices || preview.impacts.every(({ series }) => devices.has(deviceKey(series.device)));
 }
 
-function kept(edit: Edit, preserved: Preview["preserved"]) {
+function kept(labels: CaptureLabels, edit: Edit, preserved: Preview["preserved"]) {
   return html`<div role="group" aria-label="Preserved overrides" class="settings-page-capture-group">
     <h3 class="settings-page-card-title">Preserved overrides</h3>
     ${preserved.map(
-      (row) => html`<div class="settings-page-capture-change" role="group" aria-label=${row.series.device.device}
+      (row) => html`<div class="settings-page-capture-change" role="group"
+        aria-label=${labels.deviceName(row.series.device) ?? row.series.device.device}
         data-generation=${row.series.device.generation}>
-      ${identity(row.series)}
+      ${identity(labels, row.series)}
       <dl class="settings-page-capture-values">
         <dt>${phases[row.phase]} · ${purposes[row.purpose]}</dt>${value(edit, row)}
       </dl>
@@ -117,8 +109,8 @@ export function impact(view: View, editor: ProfileEditor, edit: Edit, preview: P
     </p>`
         : nothing
     }
-    ${preview.archives ? archiveAssignments(preview.archives) : nothing}
-    ${editor.kind === "assign" ? assignmentSummary(editor.draft) : nothing}
+    ${preview.archives ? archiveAssignments(view.labels, preview.archives) : nothing}
+    ${editor.kind === "assign" ? assignmentSummary(view.labels, editor.draft) : nothing}
     ${
       preview.impacts.length
         ? html`<div role="group" aria-label="Changed readings" class="settings-page-capture-group">
@@ -129,5 +121,5 @@ export function impact(view: View, editor: ProfileEditor, edit: Edit, preview: P
     </div>`
         : nothing
     }
-    ${preserved.length ? kept(edit, preserved) : nothing}`;
+    ${preserved.length ? kept(view.labels, edit, preserved) : nothing}`;
 }

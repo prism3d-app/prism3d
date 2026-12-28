@@ -1,8 +1,8 @@
 import { html, nothing } from "lit";
 import { listOf, record } from "../sign-in/session";
 import type { Capture, Edit } from "./api";
-import { profileLabel } from "./assignment";
 import { type Origin, origin } from "./channels";
+import { profileLabel } from "./display";
 import { bufferLabel, graphLabel } from "./retention";
 
 const sources = {

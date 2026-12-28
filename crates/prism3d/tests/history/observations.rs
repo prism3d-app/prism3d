@@ -184,6 +184,60 @@ async fn settings(request: reqwest::RequestBuilder) -> Value {
 }
 
 #[tokio::test]
+async fn capture_distinguishes_saved_printer_sensors_without_disclosing_connection_or_poll_data() {
+    let db = common::database().await;
+    let storage = workshop::Storage::new(&db).await;
+    let app = storage.serve_with_capture(&db).await;
+    let client = common::client();
+    let capture = format!("{}/api/settings/capture", app.url);
+    let (id, _printer) = printing(&app).await;
+    // Fleet publication can precede the independently committed poll.
+    super::until(async || {
+        settings(client.get(&capture)).await["channels"]
+            .as_array()
+            .unwrap()
+            .len()
+            == 4
+    })
+    .await;
+    let view = settings(client.get(&capture)).await;
+    let mut draft = view["edit"].clone();
+    draft["workshop"] = json!([{"phase":"print","purpose":"history","sampling":"full"}]);
+    let preview = settings(client.post(format!("{capture}/preview")).json(&draft)).await;
+    for response in [&view, &preview] {
+        let names = response["display"].as_array().unwrap();
+        assert_eq!(names.len(), 4);
+        for (sensor, reading) in [
+            ("bed", "Bed"),
+            ("moonraker:extruder", "Nozzle T1"),
+            ("chamber", "Chamber"),
+            ("moonraker:fan", "Part fan"),
+        ] {
+            let channel_id = Uuid::new_v5(
+                &Uuid::NAMESPACE_URL,
+                format!("prism3d:printers:{sensor}").as_bytes(),
+            );
+            let find = |row: &&Value| row["series"]["channel"] == json!(channel_id);
+            let channel = view["channels"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(find)
+                .unwrap();
+            assert_eq!(channel["series"]["device"]["device"], id);
+            assert_eq!(channel["bindings"][0]["resource"], json!({"machine":id}));
+            assert_eq!(
+                names.iter().find(find).unwrap(),
+                &json!({
+                    "series":channel["series"], "device":"Voron", "reading":reading,
+                    "bindings":[{"binding":channel["bindings"][0], "name":"Voron", "rules":[]}]
+                })
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn disabling_paused_capture_keeps_live_updates_and_the_print_recording_threshold() {
     let db = common::database().await;
     let storage = workshop::Storage::new(&db).await;

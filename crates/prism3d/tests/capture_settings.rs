@@ -5,6 +5,8 @@
 #[path = "capture_settings/archives.rs"]
 mod archives;
 mod common;
+#[path = "capture_settings/display.rs"]
+mod display;
 #[path = "capture_settings/fixture.rs"]
 mod fixture;
 #[path = "capture_settings/products.rs"]

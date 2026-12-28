@@ -1,5 +1,8 @@
 //! Read-only metadata is never accepted back as a grant or policy edit.
 
+mod display;
+pub(super) use display::{Named, display};
+
 use chrono::{DateTime, Utc};
 use prism3d_contracts::observations::{
     capture_v1::{

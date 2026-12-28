@@ -22,10 +22,13 @@ profile can affect every device using it.
 
 ## Assign or remove a profile
 
-Choose **Assign** beside a profile. Check the device, source and generation:
-replacing a device doesn’t transfer its assignment. Select individual devices
-or use **Select all**. The list shows the previous profile and available
-readings. A device can use only one profile at a time.
+Choose **Assign** beside a profile. Select individual devices or use
+**Select all**. Check the previous profile, readings and linked printer
+or place. A device can use only one profile at a time.
+
+If two devices have the same name, compare the identifiers beside them.
+Capture also shows identifiers when a name is missing. A replacement
+doesn’t inherit an assignment, even if you reuse the name.
 
 Choose **Unassign** to remove the profile from selected devices, including
 devices that no longer report readings. They return to workshop defaults
@@ -114,8 +117,9 @@ Losing access or changing profiles clears your draft.
 ## Change one reading or device
 
 Under **Devices**, choose the device, state and purpose for a reading.
-Check the source and generation before editing. A missing reading isn’t
-zero, and a new generation doesn’t take over the old one’s settings.
+Check which reading you’ve selected, such as the bed or nozzle. A missing
+reading isn’t zero, and a new generation doesn’t take over the old one’s
+settings.
 
 Choose **This reading** to override just that channel, or **This device**
 to change all its readings that don’t have their own override. For each
@@ -130,8 +134,8 @@ can keep a reading unchanged.
 ## Recover an automation input
 
 An input can be off or lack the detail a rule needs. Review **Ordered
-automation input** for that reading and state. Compare the required detail
-with the proposed setting before you apply it. Graph history isn’t a
+automation input** for that reading and state. Check the affected rule
+and compare its required detail with the proposed setting. Graph history isn’t a
 substitute. Capture never changes a rule or increases detail on its own.
 
 If evidence was interrupted, wait for a complete new sequence after the

@@ -100,6 +100,82 @@ async fn ingest(workshop: &Workshop, owners: &Owners) -> Recorder {
     ingest_with(workshop, owners, None).await
 }
 
+#[tokio::test]
+async fn capture_labels_follow_current_place_assignments_not_retired_meters() {
+    use prism3d_contracts::observations::capture_v1::PolicyError;
+
+    let w = Workshop::new().await;
+    let owners = w.open().await;
+    let db = &owners.inventory;
+    fixture::seed(db).await;
+    inventory!(db, sqlx::query(
+        "insert into place_channels (place_id,revision,role,source_id,generation,device_id,channel_id,assigned_at)
+         values ($1,$2,'humidity',$3,$4,$5,$6,'2025-01-01T00:00:00.000000Z'),
+                ($1,$7,'temperature',$3,$4,$5,$8,'2025-01-01T00:00:00.000000Z')")
+        .bind(id::<Uuid>(4)).bind(id::<Uuid>(20)).bind(id::<Uuid>(6)).bind(id::<Uuid>(7))
+        .bind(id::<Uuid>(21)).bind(id::<Uuid>(22)).bind(id::<Uuid>(23)).bind(id::<Uuid>(24)), execute);
+    let directory = filament_service::place_climate::capture_names(
+        db.clone(),
+        filament_service::Mode::Standalone,
+        w.identity.clone(),
+    );
+    let foreign = bind_caller_audience().0.issue(());
+    assert_eq!(
+        directory.names(&foreign).await.err(),
+        Some(PolicyError::Access(IdentityError::NotAdmitted))
+    );
+    let rows = directory.names(&w.admin).await.unwrap();
+    assert_eq!(rows.len(), 4);
+    for (revision, caption) in [
+        (5, "Power in watts"),
+        (10, "Cumulative energy"),
+        (20, "Relative humidity"),
+        (23, "Temperature"),
+    ] {
+        let row = rows
+            .iter()
+            .find(|row| row.scope.revision == id(revision))
+            .unwrap();
+        assert_eq!(row.scope.resource, Resource::Place(id(4)));
+        assert_eq!(row.target.as_deref(), Some("Box"));
+        assert_eq!(row.reading.as_deref(), Some(caption));
+        assert_eq!(row.device, None);
+    }
+    inventory!(
+        db,
+        sqlx::query(
+            "update place_channels set retired_at='2025-01-01T00:00:05.000000Z' where role <> 'power'"
+        ),
+        execute
+    );
+    inventory!(
+        db,
+        sqlx::query("update places set name='Sunlu dryer' where code='DRY'"),
+        execute
+    );
+    let rows = directory.names(&w.admin).await.unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].scope.revision, id(5));
+    assert_eq!(rows[0].target.as_deref(), Some("Sunlu dryer"));
+    owners.close_inventory().await;
+    assert_eq!(
+        directory.names(&w.admin).await.err(),
+        Some(PolicyError::Unavailable)
+    );
+    let reopened = w.open().await;
+    let directory = filament_service::place_climate::capture_names(
+        reopened.inventory,
+        filament_service::Mode::Bundled,
+        w.identity.clone(),
+    );
+    assert_eq!(
+        directory.names(&w.admin).await.unwrap()[0]
+            .target
+            .as_deref(),
+        Some("Sunlu dryer")
+    );
+}
+
 async fn ingest_with(
     workshop: &Workshop,
     owners: &Owners,

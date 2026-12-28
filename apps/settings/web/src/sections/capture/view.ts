@@ -44,7 +44,7 @@ function review(view: View, { editor, edit, preview }: Extract<Screen, { kind: "
     html`
     ${bulk ? nothing : profileSummary(view, editor.draft)}
     ${editor.kind === "retention" ? retentionSummary(editor, edit) : nothing}
-    ${editor.kind === "archive" ? archiveSummary(editor, edit, preview) : nothing}
+    ${editor.kind === "archive" ? archiveSummary(view.labels, editor, edit, preview) : nothing}
     ${impact(view, editor, edit, preview)}
     <div class="settings-page-capture-actions">
       ${action(bulk ? "Apply together" : "Apply change", "apply", view.apply, true)}

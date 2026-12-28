@@ -17,7 +17,9 @@ use axum::{
 };
 use prism3d_contracts::{
     host::identity_v1::{Action, Caller, Identity, IdentityError},
-    observations::capture_v1::{Administration, PolicyError, Revision, archives},
+    observations::capture_v1::{
+        Administration, PolicyError, Revision, archives, display::Directory,
+    },
 };
 use prism3d_identity::{error::ApiError, ingress::VerifiedUser};
 use serde::Serialize;
@@ -28,7 +30,7 @@ use crate::LocalIdentity;
 use edit::Edit;
 pub use ingress::Supervisor;
 pub use offer::Offer;
-use view::{Preview, View};
+use view::{Named, Preview, View, display};
 
 // One full sparse configuration, including fleet assignments; never samples or files.
 const EDIT_BYTES: usize = 1024 * 1024;
@@ -138,10 +140,20 @@ fn routes(gate: Gate, owner: Option<Owner>, offer: Offer) -> Router {
         .with_state(Capture { gate, owner, offer })
 }
 
+#[derive(Clone, Default)]
+struct Directories(Arc<[Arc<dyn Directory>]>);
+
+/// Bind installed owners to the capture routes only. A release without
+/// names still supports editing by exact registration identities.
+pub fn with_display(routes: Router, owners: Vec<Arc<dyn Directory>>) -> Router {
+    routes.layer(axum::Extension(Directories(owners.into())))
+}
+
 struct Admin {
     caller: Caller,
     gate: Gate,
     owner: Owner,
+    directories: Directories,
     offer: Offer,
 }
 
@@ -214,6 +226,11 @@ impl FromRequestParts<Capture> for Admin {
             caller,
             gate: state.gate.clone(),
             owner: state.owner.clone().ok_or(Failure::Unavailable)?,
+            directories: parts
+                .extensions
+                .get::<Directories>()
+                .cloned()
+                .unwrap_or_default(),
             offer: state.offer,
         })
     }
@@ -247,19 +264,21 @@ impl Admin {
     }
 }
 
-async fn read(admin: Admin) -> Result<Json<View>, Failure> {
+async fn read(admin: Admin) -> Result<Json<Named<View>>, Failure> {
     let snapshot = admin.offer.project(admin.inspect(None).await?);
+    let display = display(&admin, &snapshot.capture.channels).await?;
     let view = View::new(snapshot, admin.offer);
     admin.gate.check(&admin.caller).await?;
-    Ok(Json(view))
+    Ok(Json(Named { view, display }))
 }
 
-async fn preview(admin: Admin, body: Body) -> Result<Json<Preview>, Failure> {
+async fn preview(admin: Admin, body: Body) -> Result<Json<Named<Preview>>, Failure> {
     let mut edit = parse(body)?;
     let snapshot = admin.offer.project(admin.review(&mut edit).await?);
-    let preview = Preview::new(snapshot, edit, admin.offer);
+    let display = display(&admin, &snapshot.capture.channels).await?;
+    let view = Preview::new(snapshot, edit, admin.offer);
     admin.gate.check(&admin.caller).await?;
-    Ok(Json(preview))
+    Ok(Json(Named { view, display }))
 }
 
 #[derive(Serialize)]

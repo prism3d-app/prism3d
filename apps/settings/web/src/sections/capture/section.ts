@@ -6,6 +6,7 @@ import { matchesArchives } from "./archive-draft";
 import { receipt } from "./assignment";
 import type { Editor, Problem, Screen, View } from "./controls";
 import { captureLinks } from "./device";
+import { CaptureLabels } from "./display";
 import { matchesScope } from "./impact";
 import { matchesOverride } from "./override-review";
 import { currentPreview, type Preview } from "./preview";
@@ -204,6 +205,10 @@ export class SettingsCapture extends LocalSettingsSection {
     }
     const view: View = {
       data: value.data,
+      labels: new CaptureLabels(
+        value.data,
+        this.page.kind === "review" ? this.page.preview.display : value.data.display,
+      ),
       prefix: this.fieldPrefix,
       links: captureLinks(this.settings),
       problem: this.problem,

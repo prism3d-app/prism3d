@@ -1,6 +1,7 @@
 //! Capture choices for normalized measurements, never a polling or control request.
 
 pub mod archives;
+pub mod display;
 pub mod graph;
 pub mod keys;
 pub mod recovery;

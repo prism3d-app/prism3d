@@ -13,9 +13,8 @@ import {
   unchangedArchive,
 } from "./archive-draft";
 import { outcomes, type Policy, readingKey } from "./archives";
-import { profileLabel } from "./assignment";
-import { targetLabel } from "./channels";
 import { action, card, numericField, problem, row, type View } from "./controls";
+import { profileLabel } from "./display";
 import { type Draft, validName } from "./draft";
 import { targetKey } from "./preview";
 
@@ -51,7 +50,7 @@ export function archiveTargets(view: View, context: ArchiveContext) {
     ${choices.map((owner) => {
       const editor = startArchive(context, owner);
       const detail = editor.previous ? "Configured" : "Off";
-      return row(view, targetKey(owner), targetLabel(owner), detail, () => view.show(editor, "heading"));
+      return row(view, targetKey(owner), view.labels.archiveTarget(owner), detail, () => view.show(editor, "heading"));
     })}
     <div>${action("Cancel", "cancel", view.back)}</div>
   `,
@@ -110,8 +109,9 @@ function unavailablePolicies(view: View, page: ArchiveEditor) {
       const current = page.repairs.get(rule);
       const available = eligibleReadings({ target: rule.target, options: page.options });
       const bound = rule.channels.every((item) => available.has(readingKey(item)));
-      return html`<div role="group" aria-label=${targetLabel(rule.target)} class="settings-page-capture-change">
-        <strong>${targetLabel(rule.target)}</strong>
+      const target = view.labels.archiveTarget(rule.target);
+      return html`<div role="group" aria-label=${target} class="settings-page-capture-change">
+        <strong>${target}</strong>
         <p>${profileLabel(page.draft.base, rule.profile)}</p>
         <div class="settings-page-capture-actions">
           ${
@@ -139,7 +139,7 @@ export function archiveEditor(view: View, page: ArchiveEditor) {
   return html`${card(
     "Session archives",
     html`
-    <p class="quiet">${draft.name} · ${targetLabel(page.target)}. Only eligible recorded sessions can be archived.
+    <p class="quiet">${draft.name} · ${view.labels.archiveTarget(page.target)}. Only eligible recorded sessions can be archived.
       Print qualification is separate.</p>
     ${problem(view)}
     ${error ? html`<p class="banner" role="alert" tabindex="-1" id=${`${view.prefix}-limit`} data-code=${error}>${errors[error]}</p>` : nothing}

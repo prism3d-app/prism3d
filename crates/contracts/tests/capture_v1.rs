@@ -9,6 +9,19 @@ use prism3d_contracts::observations::{
 };
 use uuid::Uuid;
 
+#[test]
+fn conflicting_or_unusable_captions_do_not_label_a_registration() {
+    use prism3d_contracts::observations::capture_v1::display::unique_name;
+
+    let known = [" Nozzle ", "Nozzle", " "];
+    assert_eq!(unique_name(known.into_iter()).as_deref(), Some("Nozzle"));
+    assert_eq!(unique_name(["Bed", "Nozzle"].into_iter()), None);
+    assert_eq!(
+        unique_name(["", "a\nb", &"x".repeat(257)].into_iter()),
+        None
+    );
+}
+
 fn nozzle() -> Series {
     Series {
         source: Uuid::from_u128(1).into(),
