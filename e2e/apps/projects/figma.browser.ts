@@ -20,6 +20,7 @@ const project = {
   location_name: "Workshop Library",
   location_revision: "one",
   can_move: true,
+  organization: { stage: null, priority: "normal", status: "active" },
   details: { has_cover: true },
 } satisfies Project;
 

@@ -297,7 +297,7 @@ async fn the_binary_restarts_with_its_private_receipt_and_independent_storage_ca
         history
             .last()
             .map(|(version, success, _)| (*version, *success)),
-        Some((6, true))
+        Some((7, true))
     );
     assert!(owner_database::table_exists(&pool, "project_artifacts").await);
     assert!(!owner_database::table_exists(&pool, "storage_writes").await);
@@ -329,6 +329,59 @@ async fn the_binary_restarts_with_its_private_receipt_and_independent_storage_ca
     stop(&mut service).await;
     let pool = db.open_existing(storage.path()).await.unwrap();
     assert_eq!(owner_database::migration_history(&pool).await, history);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_standalone_binary_persists_shared_organization_across_restart() {
+    use serde_json::{Value, json};
+    use uuid::Uuid;
+
+    let db = BinaryDatabase::fresh().await;
+    let storage = storage_data();
+    let client = local_client();
+    let first = Uuid::new_v4().to_string();
+    let second = Uuid::new_v4().to_string();
+    let mut service = service_command(&db, storage.path()).spawn().unwrap();
+    let address = check_health(&mut service).await;
+    let location = deployed_location(&client, address, &first).await;
+    let library = format!("http://{address}/api/projects/library");
+    let response = client
+        .post(format!("{library}/start"))
+        .header("X-Prism3D-Profile", &first)
+        .header("X-Prism3D-Import-Scope", &first)
+        .header("X-Prism3D-Mutation", "1")
+        .json(&json!({"start_id": Uuid::new_v4(), "location_id": location, "title": "Bracket"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 201);
+    let receipt: Value = response.json().await.unwrap();
+    let project = receipt["project_id"].as_str().unwrap();
+    let response = client
+        .patch(format!("{library}/{project}/organization"))
+        .header("X-Prism3D-Profile", &second)
+        .json(&json!({"field": "status", "value": "completed"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let organization = json!({"stage": null, "priority": "normal", "status": "completed"});
+    assert_eq!(response.json::<Value>().await.unwrap(), organization);
+    stop(&mut service).await;
+
+    let mut service = service_command(&db, storage.path()).spawn().unwrap();
+    let address = check_health(&mut service).await;
+    let response = client
+        .get(format!("http://{address}/api/projects/library/{project}"))
+        .header("X-Prism3D-Profile", &first)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 200);
+    let saved: Value = response.json().await.unwrap();
+    assert_eq!(saved["organization"], organization);
+    stop(&mut service).await;
 }
 
 #[cfg(unix)]

@@ -18,6 +18,7 @@ const record: Project = {
   location_name: "Workshop Library",
   location_revision: "one",
   can_move: true,
+  organization: { stage: null, priority: "normal", status: "active" },
 };
 const current = { id: "workshop", name: "Workshop Library", revision: "one", available: true };
 const destination = { ...current, id: "archive", name: "Workshop archive" };

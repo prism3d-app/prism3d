@@ -41,7 +41,9 @@ impl Request {
     async fn destination(&self, tx: &mut Transaction<'_>) -> Result<(Uuid, &str), ApiError> {
         Ok(match &self.selection.destination {
             Destination::New { title } => {
-                let (id, _) = store::create_project(tx, title, self.selection.location_id).await?;
+                let id = store::create_project(tx, title, self.selection.location_id)
+                    .await?
+                    .id;
                 (id, "Model 1")
             }
             Destination::NewModel {

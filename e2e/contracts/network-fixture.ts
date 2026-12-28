@@ -48,6 +48,7 @@ const station = {
   location_revision: "location-1",
   location_name: "Workshop",
   can_move: false,
+  organization: { stage: null, priority: "normal", status: "active" },
 };
 
 /** Library holds one project, with one CAD design. */

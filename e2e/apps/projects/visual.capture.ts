@@ -40,6 +40,7 @@ const bracket = {
   location_name: "Workshop Library",
   location_revision: "one",
   can_move: true,
+  organization: { stage: "testing", priority: "high", status: "active" },
   details: { description: "Holds a shelf under a desk.", plate_count: 2 },
 } satisfies Project;
 const hook: Project = {
@@ -51,6 +52,7 @@ const hook: Project = {
   license: null,
   file_name: "hook.step",
   file_count: 1,
+  organization: { stage: null, priority: "normal", status: "active" },
   details: null,
 };
 

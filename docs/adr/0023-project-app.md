@@ -363,6 +363,12 @@ There is no per-project owner, invitation or visibility setting. The
 [Workshop access matrix](../development/workshop-permissions.md#workspace-library-access)
 defines admission and the separate checks that it does not replace.
 
+Organization is optional and belongs to the project, not a revision. New shared
+projects have no stage, Normal priority and Active status. Stage, priority and
+status are separate edits, so completing, setting aside, reopening or resuming
+a project preserves the other fields. These edits neither grant printer access
+nor act on a print job.
+
 **Fresh installation in alpha.** Earlier project records are not adopted. Startup refuses
 to change the access rules of a populated legacy Library. There is no opt-in conversion,
 project membership compatibility mode, or migration of private project history. Use a fresh

@@ -34,6 +34,7 @@ export const project: Project = {
   location_revision: "1",
   location_name: "Workshop Library",
   can_move: true,
+  organization: { stage: null, priority: "normal", status: "active" },
   original: { file_name: "plate.3mf", size: 1600, sha256: "a".repeat(64) },
 };
 

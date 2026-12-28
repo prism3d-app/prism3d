@@ -2,15 +2,25 @@
 use sea_query::{Expr, Query, Returning};
 use uuid::Uuid;
 
+use super::organization::COLUMNS as ORGANIZATION_COLUMNS;
 use super::{Discovery, Embedded, json_value};
 use crate::database::{Transaction, expressions, query_tx};
+use crate::library::organization::Organization;
 use crate::library::{ApiError, files, models};
+
+#[derive(sqlx::FromRow)]
+pub(in crate::library) struct Created {
+    pub(in crate::library) id: Uuid,
+    pub(super) location_revision: Uuid,
+    #[sqlx(flatten)]
+    pub(super) organization: Organization,
+}
 
 pub(in crate::library) async fn create_project(
     tx: &mut Transaction<'_>,
     title: &str,
     location: Uuid,
-) -> Result<(Uuid, Uuid), sqlx::Error> {
+) -> Result<Created, sqlx::Error> {
     let query = Query::insert()
         .into_table("projects")
         .columns(["id", "title", "location_id"])
@@ -19,7 +29,13 @@ pub(in crate::library) async fn create_project(
             Expr::val(title),
             Expr::val(location),
         ])
-        .returning(Returning::new().columns(["id", "location_revision"]))
+        .returning(
+            Returning::new().columns(
+                ["id", "location_revision"]
+                    .into_iter()
+                    .chain(ORGANIZATION_COLUMNS),
+            ),
+        )
         .take();
     query_tx!(tx, query, query_as_with, fetch_one)
 }

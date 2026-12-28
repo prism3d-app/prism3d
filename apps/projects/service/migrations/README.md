@@ -13,6 +13,7 @@ listening and fail if a migration fails.
 | `0004` Shared Library | [SQL](postgres/0004_shared_library.sql) | [SQL](sqlite/0004_shared_library.sql) |
 | `0005` File locks | [SQL](postgres/0005_file_locks.sql) | [SQL](sqlite/0005_file_locks.sql) |
 | `0006` Library ideas and saved links | [SQL](postgres/0006_library_starters.sql) | [SQL](sqlite/0006_library_starters.sql) |
+| `0007` Shared Library project organization | [SQL](postgres/0007_project_organization.sql) | [SQL](sqlite/0007_project_organization.sql) |
 
 The moved PostgreSQL files retain their bytes, checksums and
 `public._sqlx_migrations` history. The SQLite history starts with an empty
@@ -42,6 +43,10 @@ private usage-review evidence stay in their original tables.
 `0006` adds `project_starters` and includes those projects in `project_library`
 without a revision. It preserves existing Library projects and receipts and
 does not move private designs into Library.
+
+`0007` adds Stage, Priority and Status to `projects`, independent of files and
+revisions. Existing and new shared Library projects default to no stage, normal
+priority and active status. No private design data is copied.
 
 SQLite connections must enable foreign keys and register the `projects_fold`
 collation used by the case-insensitive location, model and snapshot name

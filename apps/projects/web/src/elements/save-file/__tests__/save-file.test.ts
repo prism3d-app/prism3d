@@ -23,6 +23,7 @@ const project = (id: string, title: string, can_move = true) => ({
   location_revision: "l1",
   location_name: "Workshop Library",
   can_move,
+  organization: { stage: null, priority: "normal", status: "active" },
 });
 const station = project("p1", "Weather station");
 const location = (id: string, is_default: boolean, available = true) => ({

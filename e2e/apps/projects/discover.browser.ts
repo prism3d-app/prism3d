@@ -300,6 +300,7 @@ test("a Discover result starts a shared Library project without visiting or fetc
     location_revision: "initial",
     location_name: "Workshop Library",
     can_move: false,
+    organization: { stage: null, priority: "normal", status: "active" },
   });
   await page.route(`**${libraryApi}/${id}/working-directory`, (route) => route.fulfill({ status: 404 }));
   await page.route(`**${libraryApi}/start`, (route) => {

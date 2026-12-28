@@ -11,6 +11,12 @@ Library opens in **Gallery**. Choose **List** for compact rows of the same proje
 2. Open the project from its card or row. When you go back to Library, focus returns to the item you opened. To search by filename instead, use **Find files** inside the project.
 3. Under **Files**, select a file to [open a preview or download an earlier revision](help:projects.revisions).
 
+## Organize a project
+
+On a saved project, **Project details** lets you choose a **Stage** and **Priority**. These settings are optional: a new project is **Active** with **Normal** priority and no stage, even if you import a file. Gallery and List show the same settings to everyone signed into the workspace.
+
+Choose **Set aside** to pause work or **Complete** when you're done. **Resume** and **Reopen** make the project active again without changing its stage or priority. **Ready** is a stage, not the same as completing the project. None of these actions starts, stops, or schedules a print.
+
 ## Where did I save it?
 
 - **Library** keeps the projects you [start from an idea, link or file](help:projects.import), along with their saved files and history. **Workspace → Discover** searches model sites, not your saved projects.

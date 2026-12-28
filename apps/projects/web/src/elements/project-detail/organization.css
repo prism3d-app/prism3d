@@ -1,0 +1,32 @@
+projects-project-detail .projects-project-detail-organization {
+  display: grid;
+  width: min(100%, 45rem);
+  box-sizing: border-box;
+  gap: var(--space-12);
+}
+
+projects-project-detail .projects-project-detail-organization-field {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+  padding: var(--space-12);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+}
+
+projects-project-detail .projects-project-detail-organization-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
+projects-project-detail .projects-project-detail-organization-action[aria-disabled="true"] {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+projects-project-detail .projects-project-detail-organization-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-secondary);
+}
