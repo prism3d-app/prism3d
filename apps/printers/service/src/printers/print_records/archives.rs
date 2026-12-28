@@ -10,7 +10,9 @@ use prism3d_contracts::{
         print_records_v1::{RecordedPrint, RecordingThreshold},
     },
     observations::{
-        archives_v1::{ArchiveAccess, ArchiveId, RecordedSession, Request, Scope},
+        archives_v1::{
+            ArchiveAccess, ArchiveId, ReadError, RecordedSession, Request, Scope, Slice,
+        },
         measurements_v1::{BindingScope, ResourceOwner, TimeRange},
         printer_v1::Reply,
     },
@@ -57,6 +59,20 @@ pub struct TerminalPrint {
 /// Read-only owner adapter for trusted release composition.
 pub struct PrintArchives {
     pool: Pool,
+}
+
+/// One request from Machines to the release-bound v1 reader. No Storage
+/// grant, archive ID or publication capability crosses back to the app.
+pub type Reopen = dyn for<'a> Fn(PrintRead<'a>) -> Reply<'a, Slice, ReadError> + Send + Sync;
+
+/// Trusted evidence for binding the verifier for just this read.
+pub struct PrintRead<'a> {
+    pub owner: &'a PrintArchives,
+    pub identity: &'a dyn Identity,
+    pub caller: &'a Caller,
+    pub terminal: TerminalPrint,
+    pub key: &'a str,
+    pub range: TimeRange,
 }
 
 impl PrintArchives {

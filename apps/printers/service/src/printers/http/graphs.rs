@@ -1,6 +1,8 @@
 //! Resolve a panel's graph against the session that was watching the printer
 //! when the read began. A replacement must never inherit a pending response.
 
+pub(super) mod print;
+
 use axum::{
     Extension, Json,
     extract::{Path, Query, State},

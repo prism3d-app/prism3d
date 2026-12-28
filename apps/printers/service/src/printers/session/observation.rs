@@ -113,6 +113,14 @@ impl Sessions {
         self
     }
 
+    /// Mount the read-only archive port on the selected Observations history.
+    /// Bind after `with_history`, before starting the registry.
+    #[must_use]
+    pub fn with_print_archives(mut self, reopen: Arc<crate::print_archives::Reopen>) -> Self {
+        self.history.archives = Some(reopen);
+        self
+    }
+
     pub(in crate::printers) fn files_port(&self) -> Option<u16> {
         self.bambu_files
     }
