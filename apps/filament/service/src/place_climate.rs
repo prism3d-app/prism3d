@@ -2,6 +2,7 @@
 
 pub mod archives;
 pub(crate) mod channels;
+mod devices;
 mod display;
 mod projection;
 mod publication;
@@ -29,6 +30,7 @@ use crate::Mode;
 use crate::access::Admin;
 
 pub use channels::PlaceChannels;
+pub use devices::{PlaceDevices, PlaceReading};
 pub use display::capture_names;
 pub use projection::Sensors;
 pub use publication::PublisherBindings;

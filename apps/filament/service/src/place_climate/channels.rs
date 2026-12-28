@@ -1,5 +1,7 @@
 //! Owner side of devices v1. Lock the place first, including for an empty role.
 
+use std::time::Duration;
+
 use chrono::{DateTime, Utc};
 use prism3d_contracts::{
     host::{
@@ -9,15 +11,19 @@ use prism3d_contracts::{
         },
         identity_v1::{Admission, Caller},
     },
-    observations::measurements_v1::Resource,
+    observations::measurements_v1::{PlaceId, Resource},
 };
 use sea_query::{Expr, ExprTrait, LockType, Query, SelectStatement};
 use uuid::Uuid;
 
 use crate::{
     Mode,
-    database::{Pool, Transaction, clock, query_tx},
+    database::{Engine, Pool, Transaction, clock, query_tx},
 };
+
+// Bound pool and place acquisition together. Keep both binding checks
+// within Host's one-minute grant margin.
+const OWNER_WAIT: Duration = Duration::from_secs(8);
 
 /// Register only with the Filament devices port, never as an HTTP authority.
 #[derive(Clone)]
@@ -45,33 +51,46 @@ impl PlaceChannels {
         edit: BindingEdit,
     ) -> Result<Transition, DeviceError> {
         let held = devices.hold_edit(grant, caller, edit).await?;
-        let owner = self.clone();
-        // A cancelled caller must not release Host guards during COMMIT.
-        tokio::spawn(async move { owner.commit(edit, held).await })
-            .await
-            .map_err(unavailable)?
-    }
-
-    async fn commit(&self, edit: BindingEdit, held: EditHold) -> Result<Transition, DeviceError> {
-        let mut db = self.pool.begin().await.map_err(unavailable)?;
-        super::projection::set_statement_timeout(&mut db)
-            .await
-            .map_err(unavailable)?;
         let place = place_id(edit.resource)?;
-        self.lock(&mut db, place, edit.capability).await?;
-        let current = find(&mut db, place, edit.capability).await?;
+        let (mut db, current) = self.locked(place, edit.capability).await?;
         let at = edit_time(&mut db, place, edit)
             .await
             .map_err(unavailable)?
             .ok_or(DeviceError::BindingChanged)?;
         let revision = edit.selection.map(|_| Uuid::new_v4().into());
         let change = held.transition(current, at, revision)?;
-        save(&mut db, place, change).await.map_err(unavailable)?;
-        crate::changes::queue_places(&mut db, None)
+        // Cancellation before writing abandons the edit. Once dispatched,
+        // both Host guards must survive to definitive commit or rollback.
+        tokio::spawn(commit(db, held, place, change))
             .await
-            .map_err(unavailable)?;
-        db.commit().await.map_err(unavailable)?;
-        Ok(change)
+            .map_err(unavailable)?
+    }
+
+    pub(super) async fn lookup(
+        &self,
+        place: PlaceId,
+        role: Capability,
+    ) -> Result<Option<Assignment>, DeviceError> {
+        let (_db, row) = self.locked(place.into(), role).await?;
+        Ok(row)
+    }
+
+    async fn locked(
+        &self,
+        place: Uuid,
+        role: Capability,
+    ) -> Result<(Transaction<'static>, Option<Assignment>), DeviceError> {
+        tokio::time::timeout(OWNER_WAIT, async {
+            let mut db = self.pool.begin().await.map_err(unavailable)?;
+            super::projection::set_statement_timeout(&mut db)
+                .await
+                .map_err(unavailable)?;
+            self.lock(&mut db, place, role).await?;
+            let row = find(&mut db, place, role).await?;
+            Ok((db, row))
+        })
+        .await
+        .map_err(unavailable)?
     }
 
     async fn lock(
@@ -99,18 +118,29 @@ impl BindingOwner for PlaceChannels {
         // All workshop viewers may see bound, visible place measurements.
         Box::pin(async move {
             let place = place_id(key.resource)?;
-            let mut db = self.pool.begin().await.map_err(unavailable)?;
-            super::projection::set_statement_timeout(&mut db)
-                .await
-                .map_err(unavailable)?;
-            self.lock(&mut db, place, key.capability).await?;
-            let row = find(&mut db, place, key.capability)
-                .await?
+            let (db, current) = self.locked(place, key.capability).await?;
+            let row = current
                 .filter(|row| row.key() == key)
                 .ok_or(DeviceError::BindingChanged)?;
             Ok(BindingHold::new(row, Outlet::ReadOnly, db))
         })
     }
+}
+
+async fn commit(
+    mut db: Transaction<'static>,
+    held: EditHold,
+    place: Uuid,
+    change: Transition,
+) -> Result<Transition, DeviceError> {
+    let result = save(&mut db, place, change).await;
+    if result.is_ok() {
+        db.commit().await.map_err(unavailable)?;
+    } else {
+        db.rollback().await.map_err(unavailable)?;
+    }
+    drop(held);
+    result.map(|()| change).map_err(unavailable)
 }
 
 fn unavailable(error: impl std::fmt::Display) -> DeviceError {
@@ -154,8 +184,14 @@ async fn edit_time(
             .take()
     };
     let mut query = Query::select();
+    // BEGIN IMMEDIATE already owns the SQLite writer. Use its microsecond
+    // timestamp, not SQLite's millisecond clock, for rapid same-target relinks.
+    let at = match db.engine() {
+        Engine::Sqlite => db.now(),
+        Engine::Postgres => clock(db.engine()),
+    };
     query
-        .expr(clock(db.engine()))
+        .expr(at)
         .and_where(Expr::not_exists(exists(super::store::BINDINGS)));
     if matches!(edit.capability, Capability::Power | Capability::Energy) {
         // Disable and drain under the same place lock before changing either
@@ -272,15 +308,19 @@ async fn find(
 
 async fn save(db: &mut Transaction<'_>, place: Uuid, change: Transition) -> sqlx::Result<()> {
     if let Some(previous) = change.closed {
-        query_tx!(
+        let updated = query_tx!(
             &mut *db,
             Query::update()
                 .table("place_channels")
                 .value("retired_at", previous.until)
+                .and_where(Expr::col("retired_at").is_null())
                 .and_where(Expr::col("revision").eq(Uuid::from(previous.revision))),
             query_with,
             execute
         )?;
+        if updated.rows_affected() != 1 {
+            return Err(sqlx::Error::RowNotFound);
+        }
     }
     if let Some(next) = change.opened {
         let endpoint = next.endpoint;
@@ -288,7 +328,7 @@ async fn save(db: &mut Transaction<'_>, place: Uuid, change: Transition) -> sqlx
         let role =
             role(channel.capability).map_err(|error| sqlx::Error::Encode(Box::new(error)))?;
         query_tx!(
-            db,
+            &mut *db,
             Query::insert()
                 .into_table("place_channels")
                 .columns(COLUMNS)
@@ -306,5 +346,5 @@ async fn save(db: &mut Transaction<'_>, place: Uuid, change: Transition) -> sqlx
             execute
         )?;
     }
-    Ok(())
+    crate::changes::queue_places(db, None).await
 }

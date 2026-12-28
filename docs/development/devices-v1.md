@@ -228,6 +228,43 @@ Run `cargo test --locked -p prism3d-home-assistant provider::` with
 `HOST_TEST_ENGINE=sqlite` and `HOST_TEST_ENGINE=postgres`. These tests use
 the production Host store and a loopback Core, not a workshop.
 
+## Filament place monitoring
+
+[`PlaceDevices::local`](../../apps/filament/service/src/place_climate/devices.rs)
+is the in-process human boundary for Workshop and standalone Filament.
+Register `ResourceOwner::Filament` and the supplied `PlaceChannels` callback
+with `bind_device_host` for `LocalHomeAssistant`, or `bind_devices` for
+`LocalIdentity` and an independent provider. Supply the original caller
+from that same Host audience. Do not register a second refresh loop.
+
+- `current` takes a place and role, never a provider name or arbitrary
+  target. It checks visibility even for an empty role, releases the lookup
+  guards and asks `Devices` to recheck the exact assignment under the source
+  fence. An admitted Guest can monitor. `Unbound` means no assignment;
+  `Waiting` means no sample in this interval. An observation carries its
+  time, unit and freshness. An outage is unavailable, not zero. A changed
+  source or binding, lost permission or failed dependency returns an error.
+- Only an Admin may `discover`, inspect `assignment` or `edit`. Use the
+  original binding revision and exact discovered target. Detach a dormant
+  assignment by revision without discovery. Reopening even the same target
+  starts a new interval. Disable the detector before changing either meter;
+  both must share a source generation. After a lost reply, read back the
+  assignment before editing again. Host refuses removal with HTTP 409
+  `home_assistant_climate_bound` while any current place assignment still
+  references that source, even offline. No place operation controls equipment.
+
+This is not the [installed handoff](observations-dryer-inputs-v1.md#filament-owner-integration).
+The current [Supervisor ingress](workshop-permissions.md#home-assistant-app)
+can verify an active account but cannot hold its grant against external
+revocation through disclosure or commit. Local registration in that mode
+returns `Unavailable`, even for a healthy Core. A future ingress registration
+needs a real permission fence, not local fallback or a second role check.
+Existing ingress routes and background publisher grants are unchanged.
+
+Run `cargo test --locked -p filament-service --test locations place_devices::`
+and `cargo test --locked -p filament-service --test application ingress::climate::`
+with `FILAMENT_TEST_ENGINE=sqlite` and `FILAMENT_TEST_ENGINE=postgres`.
+
 ## Machines power
 
 [`PowerDevices`](../../apps/printers/service/src/power.rs) is the in-process

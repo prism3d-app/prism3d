@@ -279,9 +279,10 @@ fn write_error(what: &'static str) -> impl FnOnce(store::WriteError) -> ApiError
         store::WriteError::UnverifiedPower => {
             ApiError::Unavailable("Printer power bindings could not be verified. Try again.")
         }
-        store::WriteError::ClimateBound => ApiError::Conflict(
-            "Remove place climate sensor bindings before removing the Home Assistant connection.",
-        ),
+        store::WriteError::ClimateBound => ApiError::CodedConflict {
+            code: "home_assistant_climate_bound",
+            reason: "Remove place climate sensor bindings before removing the Home Assistant connection.",
+        },
         store::WriteError::UnverifiedClimate => ApiError::Unavailable(
             "Filament place sensor bindings or readings could not be verified. Try again.",
         ),
