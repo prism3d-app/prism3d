@@ -95,8 +95,10 @@ failed at the machine template assertion as intended.
 
 ## Pinned native reference
 
-The [Rust native reference][native-test] uses the official direct ELF,
-`Sandbox::probe` and `Sandbox::run`, not a registration in the adapter.
+The [Rust native reference][native-test] uses the official direct ELF
+and mandatory sandbox without registering the adapter. The prepared 3MF
+case uses `Sandbox::run_prepared` and the same bounded `three_mf::stage`
+function as the adapter, rather than handing the original ZIP to Orca.
 Put the twelve unmodified presets and unmodified U1 model metadata in the
 ELF's existing read-only `resources/profiles` subtree. The two *test*
 indexes are projections of the same commit's vendor indexes. Pin their
@@ -116,18 +118,23 @@ machine model list. Preserve list order and serialize with `jq -S` (sorted
 object keys, standard indentation and final newline). The three additional
 digests in the test cover these projections and the model JSON.
 
-Build with `cargo test --locked -p slicer-service --test orca_u1 --no-run`.
-Put the test binary at an executable path in the offline container, the
-launcher at its compile-time executable path and the direct binary and
-library closure at `/opt/orca-proof`. Use the [same native sandbox
+Build with `cargo build --locked -p slicer-service --bin slicer-launch`
+and `cargo test --locked -p slicer-service --lib --no-run`. Put the
+test binary at an executable path in the offline container, the launcher
+at `/usr/local/bin/slicer-launch` and the direct binary and library closure
+at `/opt/orca-proof`. Use the [same native sandbox
 envelope](orca-server-slicer.md#proof-before-enablement): non-root UID
 10001, default container seccomp, no new privileges, no network or host
 mounts, a read-only root filesystem, private cgroup v2, two CPUs, 4 GiB
 memory and the separate 256 MiB private `/run/slicer` tmpfs. Use a
-separate private `/tmp` for the input. Run the test with
-`--ignored --exact upstream_u1_slices_in_the_mandatory_sandbox --nocapture`.
-The trial uses the original [`box_stl(3)` fixture][fixture] and a malformed
-STL control. No Desktop 3MF, Projects, queue or printer is involved.
+separate private `/tmp` for the input. Run the two reference tests with
+`--ignored --test-threads=1 orca::u1_reference:: --nocapture`.
+The tests use the original [`box_stl(3)` fixture][fixture], a malformed
+STL control, and the original translated [prepared 3MF geometry][prepared]
+previously owned by the Projects proof. The 3MF control carries a fake
+target and an embedded hook; preparation must reject the entire archive,
+not strip fields and continue. Neither test starts Projects, a queue, or a
+printer.
 
 Two native distinctions matter:
 
@@ -158,13 +165,32 @@ original box location, 55 °C bed heat, a bounded 4 × 4 mesh, and no tower
 paths. Each attempt left scratch empty when its result handle was dropped.
 Adding one newline to the pinned machine JSON made the test fail at the
 digest check before the sandbox was probed.
-The resolved-settings SHA-256 was
-`58c34c7bc67d32819dd3e2f138b445f6a337145efd3caae0ea646afb29bb93bf`;
-the toolpath SHA-256 for that run was
-`32531ac10905b91ab947cc79c8804e556e187dbcd66f5fda45a629c27f985fe0`.
+The exact STL reference at `1a8143dcf939e4843dae2ce0825873a946a245f0`
+passed on [native Linux amd64 RWX][amd64-stl]. The extended suite then
+passed both tests on [native amd64 RWX][amd64-prepared], with Linux
+`7.0.0-1021-aws`, private cgroup v2, Debian 13 and Rust 1.101.0.
+The resolved-settings SHA-256 was identical on both architectures:
+`58c34c7bc67d32819dd3e2f138b445f6a337145efd3caae0ea646afb29bb93bf`.
+
+The prepared 3MF reference passed on both native architectures. The
+vendor-settings archive returned `InvalidInput` from preparation,
+before Orca could read an input. The valid archive was unchanged on
+disk and produced a toolpath from the privately repacked geometry. The
+output reported the exact U1 / Standard / Generic PLA tuple, preserved
+the translated outer-wall deposition, and met the same bed, tool-0,
+relative-E, layer, and tower checks as STL. Both runs used the same
+original prepared 3MF SHA-256:
+`40e8b8b96971606eaa9f556967bbb1de55693f99db7569a531ae3cc17d1a9a22`.
+
+| Reference run | Toolpath SHA-256 |
+| --- | --- |
+| arm64 STL | `d22026ff531f352f0cca1fbff93232987617a8c08ce33167c9fefb51182f7af8` |
+| amd64 STL | `64d65963d967783caa85f185d84453b58b7afdc5e68a43ab3e8893d1ea4321a4` |
+| arm64 prepared 3MF | `7f09b893e730d6c250c7807501f40e0a0a060a92e437077cfb2977423c3942a5` |
+| amd64 prepared 3MF | `5041b808a27a427b7896137c94cfdb55ca4c941c3557e72ed7f81d2c352922b9` |
+
 Compare parsed settings and moves, not the whole toolpath digest across
-runs. No native amd64 U1 reference, prepared 3MF, or multi-tool transition
-was run.
+runs. These are single-filament, tool-0 results, not multi-tool qualification.
 
 ### Template bindings in this fixture
 
@@ -198,14 +224,13 @@ firmware behavior or authority to transfer or start the output.
 
 Before production review, pin the exact flattened machine, process and
 filament bytes and compare them with the reference. Qualify an explicit
-stock bed binding and the four-tool shape for this tuple only. Reuse the
-original translated [prepared 3MF geometry][prepared] to prove placement
-and refusal of embedded settings or hooks through the adapter's existing
-verified input path. Keep all current restrictions on unknown tuples,
-arbitrary overrides and caller-supplied config. Repeat the positive and
-negative trials on native Linux amd64 and native Linux arm64 (Apple
-Silicon is acceptable), recording the runtime, kernel and artifact
-digests. Do not use emulation or a Pi as qualification evidence.
+stock bed binding and the four-tool shape for this tuple only. The
+prepared 3MF reference exercises the bounded parser and launcher, not
+the full Projects or production engine path. Keep all current
+restrictions on unknown tuples, arbitrary overrides and caller-supplied
+config. Any production candidate must pass the positive and negative
+trials on native Linux amd64 and native Linux arm64 (Apple Silicon is
+acceptable). Do not use emulation or a Pi as qualification evidence.
 
 If the vendor-template and exact U1 tool shape review isn't approved, keep
 the U1 unsupported. A different real printer can be a separately reviewed
@@ -217,9 +242,11 @@ authorized by this checkpoint.
 [source]: https://github.com/OrcaSlicer/OrcaSlicer/tree/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/resources/profiles
 [checksums]: ../../apps/slicer/service/src/orca/preset/tests/u1.sha256
 [test]: ../../apps/slicer/service/src/orca/preset/tests/u1.rs
-[native-test]: ../../apps/slicer/service/tests/orca_u1.rs
+[native-test]: ../../apps/slicer/service/src/orca/u1_reference.rs
 [fixture]: ../../crates/test-support/src/slicer.rs
-[prepared]: ../../apps/projects/service/src/slicing/tests/orca.rs
+[prepared]: ../../crates/test-support/src/slicer.rs
+[amd64-stl]: https://cloud.rwx.com/prism3d/runs/01a2bea4760d77aeb366b031eef3e6f6
+[amd64-prepared]: https://cloud.rwx.com/prism3d/runs/01a2beaadce47ce49ff96548891f6e75
 [resolve]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PresetBundle.cpp#L762-L890
 [expand]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/GCode.cpp#L4411
 [post-process]: https://github.com/OrcaSlicer/OrcaSlicer/blob/3c88cf761ea11187b6b7fb48b2e0dd85ddf8a49a/src/libslic3r/PrintConfig.cpp#L6021-L6036

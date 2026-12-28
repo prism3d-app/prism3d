@@ -1,9 +1,9 @@
 //! Test-only reference against the pinned upstream resolver. No job or printer.
 
-#![cfg(target_os = "linux")]
+mod toolpath;
 
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     ffi::OsString,
     fmt::Write as _,
     path::{Path, PathBuf},
@@ -12,17 +12,20 @@ use std::{
 use prism3d_contracts::slicer_v2::Failure;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use slicer_service::sandbox::{ResultDirectory, Sandbox, Tool};
-use test_support::slicer::{Toolpath, box_stl};
+use test_support::slicer::{Prepared3mf, box_3mf, box_stl};
 use tokio::io::AsyncReadExt;
+
+use super::three_mf;
+use crate::sandbox::{ResultDirectory, RunError, Sandbox, Tool};
 
 const ROOT: &str = "/opt/orca-proof";
 const SCRATCH: &str = "/run/slicer";
+const LAUNCHER: &str = "/usr/local/bin/slicer-launch";
 const STOCK_BED: &str = "Textured PEI Plate";
 const MACHINE: &str = "Snapmaker/machine/Snapmaker U1 (0.4 nozzle).json";
 const PROCESS: &str = "Snapmaker/process/0.20 Standard @Snapmaker U1 (0.4 nozzle).json";
 const FILAMENT: &str = "Snapmaker/filament/Generic PLA @U1 0.4 nozzle.json";
-const SOURCES: &str = include_str!("../src/orca/preset/tests/u1.sha256");
+const SOURCES: &str = include_str!("preset/tests/u1.sha256");
 const INDEXES: &str = "\
 6af0555d8d318aaa0b0d26043e2d8cb2a75eaa237b53ba7895c62b7d3bfede0b  Snapmaker.json
 bb94a2b801a171301b8e9ad1f47ca4ddf2102be7372bb265ccf25a5c08b258b2  OrcaFilamentLibrary.json
@@ -65,13 +68,62 @@ async fn upstream_u1_slices_in_the_mandatory_sandbox() {
         .await
         .expect("the reviewed stock tuple slices the original box fixture");
     let gcode = read(&output, "plate_1.gcode").await;
-    check_u1_toolpath(&gcode);
+    toolpath::check(&gcode);
     println!(
         "stock fixture toolpath SHA-256: {}",
         hex(&Sha256::digest(&gcode))
     );
     drop(output);
     assert_empty();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "requires the pinned native OrcaSlicer runtime and isolated Linux container"]
+async fn upstream_u1_slices_only_checked_prepared_3mf() {
+    let sandbox = verified_sandbox().await;
+    let input = tempfile::tempdir().unwrap();
+    let bad = input.path().join("vendor-settings");
+    tokio::fs::write(&bad, box_3mf(3, Prepared3mf::VendorSettings))
+        .await
+        .unwrap();
+    assert!(matches!(
+        slice_prepared_3mf(&sandbox, bad).await,
+        Err(RunError::Sandbox(Failure::InvalidInput))
+    ));
+    assert_empty();
+
+    let original = input.path().join("plate-lease");
+    let bytes = box_3mf(3, Prepared3mf::GeometryOnly);
+    tokio::fs::write(&original, &bytes).await.unwrap();
+    let output = slice_prepared_3mf(&sandbox, original.clone())
+        .await
+        .expect("the adapter prepares geometry without importing desktop settings");
+    assert_eq!(tokio::fs::read(original).await.unwrap(), bytes);
+    let gcode = read(&output, "plate_1.gcode").await;
+    toolpath::check(&gcode);
+    println!(
+        "prepared 3MF input SHA-256: {}",
+        hex(&Sha256::digest(&bytes))
+    );
+    println!(
+        "prepared 3MF toolpath SHA-256: {}",
+        hex(&Sha256::digest(gcode))
+    );
+    drop(output);
+    assert_empty();
+}
+
+async fn slice_prepared_3mf(
+    sandbox: &Sandbox,
+    source: PathBuf,
+) -> Result<ResultDirectory, RunError> {
+    let name = Path::new("plate.3mf");
+    let args = arguments(name, Action::Slice);
+    sandbox
+        .run_prepared(source, &args, async |input, scratch| {
+            three_mf::stage(input, scratch.join(name)).await
+        })
+        .await
 }
 
 async fn resolve(sandbox: &Sandbox, stl: &Path, action: Action) -> Value {
@@ -134,105 +186,6 @@ async fn check_resolved_settings(settings: &Value) {
     }
 }
 
-fn check_u1_toolpath(gcode: &str) {
-    let path = Toolpath(gcode);
-    assert_eq!(path.orca_version(), Some("2.5.5"));
-    assert_eq!(path.count("PRINT_START"), 1);
-    assert_eq!(path.count("PRINT_END"), 1);
-    assert!(path.count("M83") > 0);
-    assert_eq!(path.count("M82"), 0);
-    assert!(path.count("T0") > 0);
-    for unused_tool in ["T1", "T2", "T3"] {
-        assert_eq!(path.count(unused_tool), 0);
-    }
-    assert_eq!(path.setting("filament_volume_type"), Some("standard"));
-    // Orca's normalizer switches the effective tower off for one regular
-    // filament with no smooth timelapse or wrapping detection. The input
-    // process must still resolve with its stock value of 1.
-    assert_eq!(path.setting("enable_prime_tower"), Some("0"));
-    check_layers(gcode);
-    check_vendor_start(gcode);
-}
-
-fn check_layers(gcode: &str) {
-    let layers: Vec<_> = gcode.split("\n;LAYER_CHANGE\n").skip(1).collect();
-    assert_eq!(layers.len(), 15);
-    for (index, layer) in layers.into_iter().enumerate() {
-        let height: f64 = layer
-            .lines()
-            .filter_map(|line| line.split_once(':'))
-            .find(|(key, _)| *key == ";HEIGHT")
-            .unwrap()
-            .1
-            .parse()
-            .unwrap();
-        assert_eq!(height, if index == 0 { 0.25 } else { 0.2 });
-        assert_eq!(
-            layer
-                .lines()
-                .filter(|line| words(line).eq(["G92", "E0"]))
-                .count(),
-            1
-        );
-    }
-
-    let mut role = "";
-    let mut deposited_box_wall = false;
-    for line in gcode.lines() {
-        if let Some((";TYPE", value)) = line.split_once(':') {
-            role = value;
-            assert_ne!(role, "Prime tower");
-        } else if role == "Outer wall" {
-            deposited_box_wall |= deposits_in_box(line);
-        }
-    }
-    assert!(deposited_box_wall);
-}
-
-fn deposits_in_box(line: &str) -> bool {
-    let mut tokens = words(line);
-    if tokens.next() != Some("G1") {
-        return false;
-    }
-    let number = |axis: char| {
-        tokens
-            .clone()
-            .find_map(|word| word.strip_prefix(axis))
-            .and_then(|value| value.parse::<f64>().ok())
-    };
-    number('E').is_some_and(|e| e > 0.0)
-        && number('X').is_some_and(|x| (33.0..=43.0).contains(&x))
-        && number('Y').is_some_and(|y| (27.0..=35.0).contains(&y))
-}
-
-fn check_vendor_start(gcode: &str) {
-    assert!(gcode.lines().any(|line| words(line).eq(["M190", "S55"])));
-    let mut mesh = gcode
-        .lines()
-        .map(words)
-        .find(|tokens| tokens.clone().next() == Some("BED_MESH_CALIBRATE"))
-        .unwrap();
-    mesh.next();
-    let arguments: BTreeMap<_, _> = mesh.map(|word| word.split_once('=').unwrap()).collect();
-    let point = |key| {
-        let (x, y) = arguments[key].split_once(',').unwrap();
-        (x.parse::<f64>().unwrap(), y.parse::<f64>().unwrap())
-    };
-    let (min_x, min_y) = point("mesh_min");
-    let (max_x, max_y) = point("mesh_max");
-    assert!((3.0..=33.0).contains(&min_x) && (43.0..=267.0).contains(&max_x));
-    assert!((3.0..=27.0).contains(&min_y) && (35.0..=267.0).contains(&max_y));
-    assert_eq!(arguments["ALGORITHM"], "bicubic");
-    assert_eq!(arguments["PROBE_COUNT"], "4,4");
-}
-
-fn words(line: &str) -> std::str::SplitAsciiWhitespace<'_> {
-    line.split(';')
-        .next()
-        .unwrap_or_default()
-        .split_ascii_whitespace()
-}
-
 fn assert_empty() {
     assert!(Path::new(SCRATCH).read_dir().unwrap().next().is_none());
 }
@@ -268,7 +221,7 @@ async fn verified_sandbox() -> Sandbox {
     }
     assert_exact_profile_tree(files).await;
     Sandbox::probe(
-        env!("CARGO_BIN_EXE_slicer-launch").into(),
+        LAUNCHER.into(),
         Tool {
             executable,
             runtime: ROOT.into(),

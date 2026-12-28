@@ -4,6 +4,8 @@
 mod preset;
 mod result;
 mod three_mf;
+#[cfg(test)]
+mod u1_reference;
 
 use std::{
     ffi::OsString,

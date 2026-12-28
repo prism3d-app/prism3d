@@ -94,6 +94,73 @@ pub fn box_stl(height_mm: u8) -> Vec<u8> {
     stl
 }
 
+/// Choose the geometry-only package or the same mesh with an untrusted vendor part.
+#[derive(Clone, Copy, Eq, PartialEq)]
+pub enum Prepared3mf {
+    /// The original prepared geometry with its build item translated to (33, 27, 0).
+    GeometryOnly,
+    /// The same geometry with a fake target and a harmless embedded hook.
+    VendorSettings,
+}
+
+/// A prepared 3MF cuboid with the same size and placement as [`box_stl`].
+///
+/// # Panics
+/// Panics if constructing the small in-memory package fails.
+#[must_use]
+pub fn box_3mf(height_mm: u8, kind: Prepared3mf) -> Vec<u8> {
+    use std::{fmt::Write as _, io::Write as _};
+    use zip::{ZipWriter, write::SimpleFileOptions};
+
+    let mut model = String::from(
+        r#"<model xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" unit="millimeter"><resources><object id="1" type="model"><mesh><vertices>"#,
+    );
+    for z in [0, height_mm] {
+        for (x, y) in [(0, 0), (10, 0), (10, 8), (0, 8)] {
+            write!(model, r#"<vertex x="{x}" y="{y}" z="{z}"/>"#).unwrap();
+        }
+    }
+    model.push_str("</vertices><triangles>");
+    for [a, b, c, d] in [
+        [0, 3, 2, 1],
+        [4, 5, 6, 7],
+        [0, 1, 5, 4],
+        [1, 2, 6, 5],
+        [2, 3, 7, 6],
+        [3, 0, 4, 7],
+    ] {
+        write!(
+            model,
+            r#"<triangle v1="{a}" v2="{b}" v3="{c}"/><triangle v1="{a}" v2="{c}" v3="{d}"/>"#
+        )
+        .unwrap();
+    }
+    model.push_str(
+        r#"</triangles></mesh></object></resources><build><item objectid="1" transform="1 0 0 0 1 0 0 0 1 33 27 0"/></build></model>"#,
+    );
+    let mut zip = ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in [
+        ("[Content_Types].xml", br#"<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="model" ContentType="application/vnd.ms-package.3dmanufacturing-3dmodel+xml"/></Types>"#.as_slice()),
+        ("_rels/.rels", br#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="start" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel" Target="/3D/3dmodel.model"/></Relationships>"#.as_slice()),
+        ("3D/3dmodel.model", model.as_bytes()),
+    ] {
+        zip.start_file(name, SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    if kind == Prepared3mf::VendorSettings {
+        zip.start_file(
+            "Metadata/project_settings.config",
+            SimpleFileOptions::default(),
+        )
+        .unwrap();
+        zip.write_all(
+            br#"{"printer_model":"Not selected","machine_start_gcode":"; fixture-note"}"#,
+        )
+        .unwrap();
+    }
+    zip.finish().unwrap().into_inner()
+}
+
 #[cfg(test)]
 mod tests {
     use super::Toolpath;
