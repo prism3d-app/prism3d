@@ -9,6 +9,14 @@ const MAX_BODIES = 2_048;
 
 export type SceneResult = "ready" | "invalid" | "too-large";
 
+function meshBytes({ points, triangles }: Geometry) {
+  return points.byteLength + (triangles?.byteLength ?? 0);
+}
+
+function meshTriangles({ points, triangles }: Geometry) {
+  return (triangles?.length ?? points.length / 3) / 3;
+}
+
 /** Owners can check a draw snapshot before copying buffers across a worker boundary. */
 export function fitsScene(bodies: readonly Pick<ViewBody, "geometry" | "visible">[]) {
   if (bodies.length > MAX_BODIES) return false;
@@ -17,14 +25,13 @@ export function fitsScene(bodies: readonly Pick<ViewBody, "geometry" | "visible"
   let triangles = 0;
   let segments = 0;
   for (const { geometry, visible } of bodies) {
-    const { points, triangles: indices, lines } = geometry;
     if (!seen.has(geometry)) {
       seen.add(geometry);
-      bytes += points.byteLength + (indices?.byteLength ?? 0);
+      bytes += meshBytes(geometry);
     }
     if (visible !== false) {
-      if (lines) segments += points.length / 6;
-      else triangles += (indices?.length ?? points.length / 3) / 3;
+      if (geometry.lines) segments += geometry.points.length / 6;
+      else triangles += meshTriangles(geometry);
     }
     if (bytes > MAX_DRAW_BYTES || triangles > MAX_VISIBLE_TRIANGLES || segments > MAX_VISIBLE_LINES) return false;
   }

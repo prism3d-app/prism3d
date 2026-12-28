@@ -59,6 +59,9 @@ for (const profile of [
     await expect(parts).toBeVisible();
     if (profile.colorScheme === "light") await expect(settings).toBeVisible();
     else await expect(settings).toHaveCount(0);
+    const image = info.outputPath(`slicer-${profile.width}-${profile.colorScheme}.png`);
+    await page.screenshot({ path: image });
+    await info.attach("Slicer with a real plate", { path: image, contentType: "image/png" });
 
     await canvas(page).focus();
     const framed = await camera(page);
@@ -91,9 +94,6 @@ for (const profile of [
     expect((await camera(page)).offset).not.toEqual(framed.offset);
     await page.getByRole("button", { name: "Reset" }).click();
     expect((await camera(page)).angles).toEqual(framed.angles);
-    const image = info.outputPath(`slicer-${profile.width}-${profile.colorScheme}.png`);
-    await page.screenshot({ path: image });
-    await info.attach("Slicer with a real plate", { path: image, contentType: "image/png" });
   });
 }
 
@@ -113,7 +113,7 @@ test("opening a model is independent of WebGL availability", async ({ page }) =>
   await expect(page.getByRole("button", { name: "From this device" })).toBeVisible();
 });
 
-test("a curved STL with 196,608 facets can be turned without another model request", async ({ page }, info) => {
+test("a curved STL with 196,608 facets can be turned using the same draw buffers", async ({ page }, info) => {
   await open(page, shell(384, 256));
   const view = plate(page);
   const evidence = await view.evaluate(async (element: ViewportView) => {

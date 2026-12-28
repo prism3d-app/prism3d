@@ -1,11 +1,13 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, mock, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { bodyId } from "@prism3d/shared/viewport";
+import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { FromWorker, Opened, ToWorker } from "../../../open/worker-side";
 import { element } from "../page";
 
 customElements.define("slicer-page", element);
+if (!customElements.get("viewport-view")) customElements.define("viewport-view", ViewportView);
 
 const { Worker } = globalThis;
 let runtime: BrowserRuntime;
@@ -374,4 +376,68 @@ test("only the newest selected plate is requested while a preview copy is in fli
   worker.reply({ type: "preview", id: current.id, settings, result: { status: "too-large" } });
   await waitFor(() => expect(screen.getByRole("status").getAttribute("data-preview")).toBe("too-large"));
   expect(button("Plate 03").getAttribute("aria-pressed")).toBe("true");
+});
+
+test("the placed view receives only the selected drawing and panels do not replace it", async () => {
+  const view = new ViewportView();
+  const fit = mock();
+  view.fit = fit;
+  runtime = new BrowserRuntime({
+    installed: [{ id: "host", apiBase: "/api/" }],
+    placeElement: async () => view,
+  });
+  const page = await visit();
+  select(new File([], "Bracket.3mf"));
+  worker.finish({
+    status: "ready",
+    format: "3mf",
+    warnings: 0,
+    plates: [{ number: 1, name: null, items: 1, outside: 0 }],
+  });
+  const request = worker.requests.find(({ type }) => type === "preview");
+  if (request?.type !== "preview") throw new Error("Missing preview request");
+  const geom = { points: new Float32Array([0, 0, 12, 20, 0, 0, 0, 20, 0]) };
+  worker.reply({
+    type: "preview",
+    id: request.id,
+    settings: { printer: "Fixture", surface: "Smooth", material: "PLA", process: "0.2 mm" },
+    result: {
+      status: "ready",
+      area: [
+        [0, 0, 0],
+        [80, 80, 12],
+      ],
+      bed: [
+        [0, 0],
+        [80, 0],
+        [80, 80],
+        [0, 80],
+      ],
+      bodies: [{ id: bodyId("frame"), geometry: geom }],
+    },
+  });
+  await waitFor(() => expect(view.bodies[0]?.geometry).toBe(geom));
+  await waitFor(() => expect(fit).toHaveBeenCalledTimes(1));
+  expect(view.label).toBe("3D plate");
+  const original = view.bodies;
+
+  fireEvent.click(button("Show settings"));
+  await page.updateComplete;
+  const settingsPanel = screen.getByRole("region", { name: "Settings" });
+  expect(within(settingsPanel).getByText("Fixture")).toBeDefined();
+  fireEvent.keyDown(view, { key: "H", shiftKey: true });
+  await page.updateComplete;
+  expect(screen.queryByRole("region", { name: "Plates and parts" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Settings" })).toBeNull();
+  fireEvent.keyDown(view, { key: "[" });
+  await page.updateComplete;
+  expect(screen.getByRole("region", { name: "Plates and parts" })).toBeDefined();
+  expect(document.activeElement).toBe(button("Hide plates"));
+  expect(view.bodies).toBe(original);
+
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: true }));
+  expect(page.hasAttribute("data-moving")).toBe(true);
+  view.dispatchEvent(new CustomEvent("viewport-motion", { bubbles: true, detail: false }));
+  expect(page.hasAttribute("data-moving")).toBe(false);
+  expect(fit).toHaveBeenCalledTimes(1);
 });

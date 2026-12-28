@@ -4,6 +4,7 @@ import { writeArchive } from "@prism3d/shared/archive";
 import { digestOf, writeResult } from "@prism3d/shared/cad/result";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
 import { ModelReader, OpenModel } from "../open-model";
+import { previewPlate, usablePreview } from "../preview";
 import { readModel } from "../read-model";
 import { type FromWorker, type ToWorker, WorkerSide } from "../worker-side";
 
@@ -75,6 +76,46 @@ test("CAD names and relative positions come from current placed bodies, not rebu
     ["s_base/1", "Base", 0],
     ["s_clip/1", "Clip", 30],
   ]);
+  const preview = previewPlate(result.model, 1);
+  if (preview.status !== "ready") throw new Error("Missing CAD bodies");
+  expect(preview.area[1][0]).toBeCloseTo(35.65);
+  expect(previewPlate(result.model, 2)).toEqual({ status: "unavailable" });
+});
+
+test("a model with extreme bounds or invalid preview data cannot position a view", async () => {
+  const result = await readModel("clip.stl", stl);
+  if (result.status !== "ready") throw new Error(result.status);
+  const preview = previewPlate(result.model, 1);
+  if (preview.status !== "ready") throw new Error("Missing preview");
+  expect(usablePreview(preview)).toBe(preview);
+  expect(
+    usablePreview({
+      ...preview,
+      area: [
+        [NaN, 0, 0],
+        [1, 1, 1],
+      ],
+    }),
+  ).toEqual({ status: "unavailable" });
+  expect(usablePreview({ ...preview, bed: [] })).toEqual({ status: "unavailable" });
+  const body = preview.bodies[0];
+  if (!body) throw new Error("Missing body");
+  expect(
+    usablePreview({
+      ...preview,
+      bodies: [
+        {
+          ...body,
+          transform: [
+            [1, 0, 0],
+            [0, 1, 0],
+            [0, 0, 1],
+            [Infinity, 0, 0],
+          ],
+        },
+      ],
+    }),
+  ).toEqual({ status: "unavailable" });
 });
 
 test("the worker can answer a later page of the object list without including any meshes", async () => {

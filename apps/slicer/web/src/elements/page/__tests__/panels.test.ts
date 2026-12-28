@@ -62,3 +62,19 @@ test("grid strokes stop at notches instead of tracing a guessed rectangular bed"
     [20, 30],
   ]);
 });
+
+test("an outline between grid lines does not produce an empty draw primitive", () => {
+  expect(
+    plateLines(
+      [
+        [2, 2],
+        [3, 2],
+        [2, 3],
+      ],
+      [
+        [2, 2, 0],
+        [3, 3, 0],
+      ],
+    ),
+  ).toHaveLength(1);
+});

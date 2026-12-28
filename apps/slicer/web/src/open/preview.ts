@@ -1,3 +1,4 @@
+import { isRecord } from "@prism3d/shared/cad/shape";
 import {
   type Bounds,
   bodyId,
@@ -48,55 +49,67 @@ function coordinates(value: unknown, length: number) {
   return Array.isArray(value) && value.length === length && value.every(Number.isFinite);
 }
 
-function drawBody(value: unknown) {
-  if (!value || typeof value !== "object" || !("id" in value) || typeof value.id !== "string") return false;
-  if (!("geometry" in value) || !value.geometry || typeof value.geometry !== "object") return false;
-  const mesh = value.geometry;
-  if (!("points" in mesh) || !(mesh.points instanceof Float32Array)) return false;
-  if ("triangles" in mesh && !(mesh.triangles instanceof Uint32Array)) return false;
+function geometry(value: unknown) {
   return (
-    !("transform" in value) ||
-    (Array.isArray(value.transform) &&
-      value.transform.length === 4 &&
-      value.transform.every((axis) => coordinates(axis, 3)))
+    isRecord(value) &&
+    value["points"] instanceof Float32Array &&
+    (value["triangles"] === undefined || value["triangles"] instanceof Uint32Array)
+  );
+}
+
+function placement(value: unknown) {
+  return (
+    value === undefined || (Array.isArray(value) && value.length === 4 && value.every((axis) => coordinates(axis, 3)))
+  );
+}
+
+function drawBody(value: unknown) {
+  return (
+    isRecord(value) && typeof value["id"] === "string" && geometry(value["geometry"]) && placement(value["transform"])
+  );
+}
+
+function boundedPolygon(bed: unknown) {
+  return Array.isArray(bed) && bed.length >= 3 && bed.length <= 256 && bed.every((value) => coordinates(value, 2));
+}
+
+function drawable(result: Extract<PlatePreview, { status: "ready" }>) {
+  const { bodies, bed, area } = result;
+  return (
+    Array.isArray(bodies) &&
+    bodies.every(drawBody) &&
+    fitsCopy(bodies) &&
+    boundedPolygon(bed) &&
+    Array.isArray(area) &&
+    area.length === 2 &&
+    area.every((value) => coordinates(value, 3))
   );
 }
 
 /** The reply is a projection, not a trusted source for layout or renderer input. */
 export function usablePreview(result: PlatePreview): PlatePreview {
   if (result?.status === "too-large") return result;
-  if (result?.status !== "ready") return { status: "unavailable" };
-  if (!Array.isArray(result.bodies) || !result.bodies.every(drawBody) || !fitsCopy(result.bodies))
-    return { status: "unavailable" };
-  if (!Array.isArray(result.area) || result.area.length !== 2 || !result.area.every((value) => coordinates(value, 3))) {
-    return { status: "unavailable" };
-  }
-  if (
-    !Array.isArray(result.bed) ||
-    result.bed.length < 3 ||
-    result.bed.length > 256 ||
-    !result.bed.every((value) => coordinates(value, 2))
-  )
-    return { status: "unavailable" };
-  return result;
+  return result?.status === "ready" && drawable(result) ? result : { status: "unavailable" };
 }
 
-function text(settings: Settings, key: string) {
-  const value = settings.get(key);
+function label(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim().slice(0, 80) : null;
 }
 
-export function sourceSettings(model: Model): SourceSettings {
-  const settings = model.format === "3mf" ? model.project.settings : new Map();
-  const values = settings.get("filament_type");
-  const material = Array.isArray(values) ? values[0] : values;
+function layer(settings: Settings) {
   const value = settings.get("layer_height");
   const height = typeof value === "number" || typeof value === "string" ? Number(value) : NaN;
+  return Number.isFinite(height) && height > 0 ? `${height} mm · From file` : label(settings.get("print_settings_id"));
+}
+
+export function sourceSettings(model: Model): SourceSettings {
+  const settings: Settings = model.format === "3mf" ? model.project.settings : new Map();
+  const material = settings.get("filament_type");
   return {
-    printer: text(settings, "printer_model") ?? text(settings, "printer_settings_id"),
-    surface: text(settings, "curr_bed_type"),
-    material: typeof material === "string" && material.trim() ? material.trim().slice(0, 80) : null,
-    process: Number.isFinite(height) && height > 0 ? `${height} mm · From file` : text(settings, "print_settings_id"),
+    printer: label(settings.get("printer_model")) ?? label(settings.get("printer_settings_id")),
+    surface: label(settings.get("curr_bed_type")),
+    material: label(Array.isArray(material) ? material[0] : material),
+    process: layer(settings),
   };
 }
 

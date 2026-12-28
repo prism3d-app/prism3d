@@ -55,20 +55,48 @@ test("only plate counts cross the worker boundary on opening, including a large 
 }, 20_000);
 
 test("the plate projection shares repeated geometry and does not clone raw 3MF paint", async () => {
-  const file = new NativeBlob([await (await archive(2)).arrayBuffer()]);
-  const session = new OpenModel("copies.3mf", file);
-  try {
-    expect((await session.opened)?.status).toBe("ready");
-    const preview = await session.preview(1);
-    if (preview?.result.status !== "ready") throw new Error("Missing plate preview");
-    const [first, second] = preview.result.bodies;
-    expect(first?.id).not.toBe(second?.id);
-    expect(first?.geometry).toBe(second?.geometry);
-    expect(Object.keys(first?.geometry ?? {})).toEqual(["points", "triangles"]);
-    expect(await session.preview(2)).toMatchObject({ result: { status: "unavailable" } });
-  } finally {
-    session.close();
-  }
+  const replies: FromWorker[] = [];
+  const side = new WorkerSide((reply) => replies.push(structuredClone(reply)));
+  await side.receive({ type: "open", name: "copies.3mf", file: await archive(2) });
+  await side.receive({ type: "preview", plate: 1, id: 1 });
+  const preview = replies.at(-1);
+  if (preview?.type !== "preview" || preview.result.status !== "ready") throw new Error("Missing plate preview");
+  const [first, second] = preview.result.bodies;
+  expect(first?.id).not.toBe(second?.id);
+  expect(first?.geometry).toBe(second?.geometry);
+  expect(Object.keys(first?.geometry ?? {})).toEqual(["points", "triangles"]);
+  expect(preview.settings.process).toBe("0.2 mm · From file");
+  await side.receive({ type: "preview", plate: 2, id: 2 });
+  expect(replies.at(-1)).toMatchObject({ id: 2, result: { status: "unavailable" } });
+});
+
+test.each([new RangeError("copy capacity"), new Error("copy refused")])(
+  "preview copy failure is local to the view: %s",
+  async (error) => {
+    const replies: FromWorker[] = [];
+    const side = new WorkerSide((reply) => {
+      if (reply.type === "preview" && reply.result.status === "ready") throw error;
+      replies.push(reply);
+    });
+    await side.receive({ type: "open", name: "copies.3mf", file: await archive(2) });
+    await side.receive({ type: "preview", plate: 1, id: 1 });
+    expect(replies.at(-1)).toMatchObject({
+      id: 1,
+      result: { status: error instanceof RangeError ? "too-large" : "unavailable" },
+    });
+    await side.receive({ type: "items", plate: 1, id: 2, offset: 0 });
+    expect(replies.at(-1)).toMatchObject({ type: "items", id: 2, rows: [{ index: 0 }, { index: 1 }] });
+  },
+);
+
+test("the draw budget refuses a plate without affecting its part list", async () => {
+  const replies: FromWorker[] = [];
+  const side = new WorkerSide((reply) => replies.push(reply));
+  await side.receive({ type: "open", name: "copies.3mf", file: await archive(2049) });
+  await side.receive({ type: "preview", plate: 1, id: 1 });
+  expect(replies.at(-1)).toMatchObject({ type: "preview", result: { status: "too-large" } });
+  await side.receive({ type: "items", id: 2, plate: 1, offset: 2048 });
+  expect(replies.at(-1)).toMatchObject({ type: "items", rows: [{ index: 2048 }] });
 });
 
 test("part and warning pages are bounded even with long source fields", async () => {

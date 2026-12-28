@@ -16,21 +16,21 @@ function crossings(bed: Bed, axis: 0 | 1, at: number) {
   return xs.sort((left, right) => left - right);
 }
 
-function strokes(bed: Bed, [low, high]: Bounds) {
+function parallel(bed: Bed, axis: 0 | 1, start: number, end: number, step: number) {
   const points: number[] = [];
-  const step = Math.max(10, Math.ceil(Math.max(high[0] - low[0], high[1] - low[1]) / 400) * 10);
-  for (const axis of [0, 1] as const) {
-    for (let at = Math.ceil(low[axis] / step) * step; at < high[axis]; at += step) {
-      const stops = crossings(bed, axis, at);
-      for (let i = 0; i + 1 < stops.length; i += 2) {
-        const a = stops[i] ?? 0;
-        const b = stops[i + 1] ?? 0;
-        if (axis === 0) points.push(at, a, 0, at, b, 0);
-        else points.push(a, at, 0, b, at, 0);
-      }
+  const pair = axis === 0 ? (a: number, b: number) => [a, b] : (a: number, b: number) => [b, a];
+  for (let at = Math.ceil(start / step) * step; at < end; at += step) {
+    const stops = crossings(bed, axis, at);
+    for (let i = 0; i + 1 < stops.length; i += 2) {
+      points.push(...pair(at, stops[i] ?? 0), 0, ...pair(at, stops[i + 1] ?? 0), 0);
     }
   }
   return points;
+}
+
+function strokes(bed: Bed, [low, high]: Bounds) {
+  const step = Math.max(10, Math.ceil(Math.max(high[0] - low[0], high[1] - low[1]) / 400) * 10);
+  return [...parallel(bed, 0, low[0], high[0], step), ...parallel(bed, 1, low[1], high[1], step)];
 }
 
 function outline(bed: Bed) {

@@ -30,10 +30,17 @@ export class Panels {
   }
 }
 
+function takesKeys(event: KeyboardEvent) {
+  const target = event.target;
+  return target instanceof Element && target.closest("input,textarea,select,[contenteditable],dialog") !== null;
+}
+
 export function panelKey(event: KeyboardEvent): Panel | "both" | undefined {
   if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-  const target = event.target;
-  if (target instanceof Element && target.closest("input,textarea,select,[contenteditable],dialog")) return;
+  return takesKeys(event) ? undefined : shortcut(event);
+}
+
+function shortcut(event: KeyboardEvent): Panel | "both" | undefined {
   if (event.shiftKey && event.key.toLowerCase() === "h") return "both";
   if (event.key === "[") return "plates";
   if (event.key === "]") return "settings";
