@@ -27,6 +27,7 @@ function configureSettings(page: HTMLElement, { product, runtime, apps }: PageHo
     installed: apps,
     ingressPath: appHref("/").slice(0, -1),
     standaloneFilament: product === "filament",
+    notifications: product !== "projects",
     climate: product !== "projects",
     invoiceAi: product !== "projects",
   };

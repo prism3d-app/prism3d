@@ -11,6 +11,7 @@ export const ownerCategories = [
 export const categories = [
   { id: "general", label: "General" },
   ...ownerCategories,
+  { id: "notifications", label: "Notifications" },
   { id: "capture", label: "Capture" },
   { id: "storage", label: "Storage" },
 ] as const;
@@ -43,11 +44,8 @@ export function readSettingsAddress(url: URL, installed: readonly InstalledApp[]
     const card = contributedCard(url.hash, installed);
     if (card) return card;
   }
-  const requested = target
-    ? target === "storage" || target === "capture"
-      ? target
-      : "general"
-    : url.searchParams.get("category");
+  // Shared category bookmarks use the category ID. Other shared cards resolve to General.
+  const requested = target ?? url.searchParams.get("category");
   return {
     category: categories.find(({ id }) => id === requested)?.id ?? "general",
     overlays: !target && url.searchParams.get("view") === "overlays",

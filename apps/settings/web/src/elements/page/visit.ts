@@ -1,6 +1,6 @@
 import { html, LitElement, nothing } from "lit";
 import type { SectionContext, SettingsContext, SignInPolicy } from "../../../../../../shared/web/src/settings";
-import { settingsRuntime } from "../../settings-runtime";
+import { contributes, settingsRuntime } from "../../settings-runtime";
 import {
   atSettings,
   type Category,
@@ -16,9 +16,9 @@ import {
   revealBookmark,
 } from "./address";
 import { observeColumns } from "./columns";
-import { capture, categoryUnavailable, general, settingsHeader } from "./general";
+import { capture, categoryUnavailable, general, notifications, settingsHeader, sharedCategories } from "./general";
 import { VisitHelp } from "./help";
-import { contributes, hasAccounts, placement, SettingsAccounts } from "./placement";
+import { hasAccounts, placement, SettingsAccounts } from "./placement";
 import "../../sections/storage/section";
 
 export type VisitContext = SettingsContext & Pick<SectionContext, "session">;
@@ -75,11 +75,9 @@ export class SettingsVisit extends LitElement {
 
   protected override render() {
     const enabled = new Set<Category>([
-      "general",
-      "storage",
+      ...sharedCategories(this.context),
       ...ownerCategories.filter((item) => this.offered(item)).map(({ id }) => id),
     ]);
-    if (this.context.capture && this.context.session.access.role === "admin") enabled.add("capture");
     const active = enabled.has(this.address.category) ? this.address.category : "general";
     const overlay = active === "printers" && this.overlaysAllowed && this.address.overlays;
     this.openedSettings ||= !overlay;
@@ -94,6 +92,7 @@ export class SettingsVisit extends LitElement {
     return html`<div ?hidden=${overlay}>
       ${settingsHeader(this.context.ingressPath, active, enabled)}
       ${categoryUnavailable(this.unavailableLabel(active))}
+      ${notifications(this.sectionContext(active === "notifications" && !overlay, "notifications"), this.address.category === "notifications")}
       <div ?hidden=${!context.visible}>${general(context, this.personalAccounts(context))}</div>
       ${ownerCategories.map((item) => this.ownerPane(item, active === item.id && !overlay))}
       ${enabled.has("capture") ? capture(this.sectionContext(active === "capture" && !overlay, "capture")) : nothing}

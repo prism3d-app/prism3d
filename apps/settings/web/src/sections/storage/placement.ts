@@ -1,7 +1,8 @@
 import { html, nothing } from "lit";
+import { card, row } from "../destination-controls";
 import type { DestinationId } from "./api";
 import { blocked } from "./capacity";
-import { card, editor, row, type Screen, type View } from "./controls";
+import { editor, type Screen, type View } from "./controls";
 
 function location(view: View, id: DestinationId | null) {
   return view.data.locations.find((item) => item.id === id);

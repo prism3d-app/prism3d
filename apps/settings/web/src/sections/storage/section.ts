@@ -1,8 +1,9 @@
 import { type Resource, ResourceController } from "@prism3d/shared/runtime";
 import { html, nothing } from "lit";
+import { clearKeys } from "../destination-controls";
 import { LocalSettingsSection, type SectionSession, SettingsReadError } from "../sign-in/session";
 import { type Change, type StorageSettings, save, storageResource } from "./api";
-import { clearKeys, type Problem, type Screen, type View } from "./controls";
+import type { Problem, Screen, View } from "./controls";
 import { syncPickers } from "./placement";
 import { failedRead, failedSave, member, screen } from "./view";
 import "./storage.css";
