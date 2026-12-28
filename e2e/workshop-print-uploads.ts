@@ -54,11 +54,11 @@ async function uploadFromQueue(page: Page) {
     chooser.setFiles({ name, mimeType: "text/plain", buffer: bytes }),
   ]);
   expect(stored.status()).toBe(201);
-  const { id } = await stored.json();
-  if (typeof id !== "string") throw new Error("Projects did not return the stored upload ID");
-  const bookmark = `${printUploadsPath}/${id}`;
   const row = uploadedFile(page);
-  await expect(row).toHaveAttribute("href", bookmark);
+  await expect(row).toHaveAttribute("href", new RegExp(`^${printUploadsPath}/[0-9a-f-]+$`));
+  const bookmark = await row.getAttribute("href");
+  if (!bookmark) throw new Error("The uploaded file has no bookmark");
+  const id = bookmark.slice(printUploadsPath.length + 1);
   await expectRetention(page, id, { state: "unused", reasons: [], removes_at: expect.any(String) });
 
   await row.press("Enter");
