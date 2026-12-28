@@ -314,6 +314,14 @@ A step fails with one of these. It leaves what was there before it, and later st
 
 While any step fails, the last good result stays in view. The list marks every step that failed. The message names the first one, because later ones can fail because of it.
 
+When that step has a missing or ambiguous face reference, **Choose face** requests a temporary
+drawing of the bodies immediately before the step. That is the geometry the step can reference;
+the last good result can contain faces made later or removed by the current edits. The repair
+preview is not a successful result and is never saved. Cancel discards it. At commit, the worker
+checks the design state number and the failed input again, resolves the chosen flat face against
+that same build stage, and replaces just that input leaf with a normal face reference. That is
+one `step.change` in history, followed by the usual rebuild.
+
 Running out of memory, or a fault in the engine or a step type, is not a failed step. The session stops building, says so and keeps the design. The next change, or a retry, starts a new engine.
 
 A step that makes a body names it after itself: `s_52de/1`. A body keeps its ID through later steps. What the pieces are called when a step leaves one body in several is settled by [#1215](https://github.com/prism3d-app/prism3d/issues/1215), whose cuts are the first that can do it. The pieces must not trade IDs when the design changes.

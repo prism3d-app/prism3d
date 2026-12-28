@@ -25,6 +25,7 @@ export function followChanges(session: DesignSession, keeper: Keeper, { isChange
   const given = files && { files };
   let last = result;
   let seen: Pick<Snapshot, "state" | "view" | "isBuilding"> = { ...session.snapshot, isBuilding: isChanged };
+  const opened = seen.state.number;
 
   const content = (): PackageContent => ({ design: session.snapshot.state.design, result: last, ...given });
   const hasNews = ({ state, isBuilding }: Snapshot) => state !== seen.state || isBuilding !== seen.isBuilding;
@@ -33,7 +34,7 @@ export function followChanges(session: DesignSession, keeper: Keeper, { isChange
     const { state, view } = now;
     // A view is published only while the design it was built from is the newest.
     if (view && view !== seen.view) last = resultOf(view, state.design);
-    const isNew = hasNews(now) && (isChanged || state.number > 1);
+    const isNew = hasNews(now) && (isChanged || state.number > opened);
     seen = now;
     if (isNew) keeper.keep(content());
   };

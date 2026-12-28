@@ -7,6 +7,7 @@ interface Row {
   readonly name: string;
   readonly value?: string;
   readonly isFailed?: boolean;
+  readonly isRepairing?: boolean;
 }
 
 const fold = svg`<path d="M6.75 13.5L11.25 9L6.75 4.5" />`;
@@ -19,8 +20,8 @@ const failedMark = html`
     Failed
   </span>`;
 
-const row = ({ number, name, value, isFailed }: Row) => html`
-  <li class="cad-editor-row">
+const row = ({ number, name, value, isFailed, isRepairing }: Row) => html`
+  <li class="cad-editor-row" ?data-repairing=${isRepairing}>
     ${number ? html`<span class="cad-editor-number">${number}</span>` : nothing}
     <span class="cad-editor-row-name">${name}</span>
     ${value ? html`<span class="cad-editor-detail">${value}</span>` : nothing}
@@ -47,7 +48,7 @@ function section(title: string, rows: readonly TemplateResult[], empty: string, 
 }
 
 /** The sizes, steps and bodies of the design, each in a section that folds. */
-export function panel(shown: Shown, bodies: readonly TemplateResult[]) {
+export function panel(shown: Shown, bodies: readonly TemplateResult[], repairing?: string) {
   const { design } = shown.state;
   const { unavailable, failures } = shown;
   // Nothing is known of a newer format but its last result, which is not the same as having no steps.
@@ -65,7 +66,12 @@ export function panel(shown: Shown, bodies: readonly TemplateResult[]) {
               section(
                 "Steps",
                 design.steps.map(({ id, name }, at) =>
-                  row({ number: String(at + 1).padStart(2, "0"), name, isFailed: failures.has(id) }),
+                  row({
+                    number: String(at + 1).padStart(2, "0"),
+                    name,
+                    isFailed: failures.has(id),
+                    isRepairing: id === repairing,
+                  }),
                 ),
                 "No steps yet",
               ),

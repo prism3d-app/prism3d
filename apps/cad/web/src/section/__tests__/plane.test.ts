@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { drawn, partAt, plate } from "../../select/__tests__/models";
+import { flatFace } from "../../select/face";
 import type { Model } from "../../select/parts";
-import { flatFace, handlePoint, planeOf, readDistance, showDistance, standardSection, visibleCenter } from "../plane";
+import { handlePoint, planeOf, readDistance, showDistance, standardSection, visibleCenter } from "../plane";
 
 function front() {
   const section = standardSection("front", [20, 10, 5]);

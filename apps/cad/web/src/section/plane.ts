@@ -2,7 +2,7 @@ import { type Bounds, boundsOf, type ClipPlane, type Vector } from "@prism3d/sha
 import type { Units } from "../design/design";
 import { quantityOf } from "../design/formula/evaluate";
 import { isKind, unit } from "../design/formula/quantity";
-import type { Model, Picked } from "../select/parts";
+import type { Model } from "../select/parts";
 
 const planes = {
   front: { normal: [0, -1, 0], label: "Front plane" },
@@ -67,15 +67,6 @@ export function standardSection(name: string, center: Vector | undefined): Secti
 
 function isStandard(name: string): name is Standard {
   return Object.hasOwn(planes, name);
-}
-
-export function flatFace(models: readonly Model[], part: Picked | undefined) {
-  if (part?.kind !== "face") return undefined;
-  const model = models.find(({ id }) => id === part.body);
-  if (!model || model.isHidden) return undefined;
-  const form = model.parts?.forms[part.index];
-  const face = model.parts?.topology.faces[part.index];
-  return form?.kind === "flat" && face ? { normal: form.normal, point: face.centre } : undefined;
 }
 
 export function planeOf({ anchor, distance, flipped }: Section): ClipPlane {

@@ -3,6 +3,7 @@ import type { ViewportView } from "@prism3d/shared/viewport-view";
 import { html, nothing, type ReactiveController } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import type { CadEditor } from "./editor";
+import type { FaceRepair } from "./face-repair";
 import type { CadInspection } from "./inspection";
 import "./viewport.css";
 
@@ -18,6 +19,7 @@ export class CadViewport implements ReactiveController {
   constructor(
     private readonly host: CadEditor,
     private readonly inspection: CadInspection,
+    private readonly repair: FaceRepair,
   ) {
     host.addController(this);
   }
@@ -53,8 +55,6 @@ export class CadViewport implements ReactiveController {
         // The release loader registered the constructor for this exact publication.
         this.#view = placed as ViewportView;
         this.#view.label = "3D model";
-        this.#view.boxSelection = true;
-        this.#view.partContext = true;
         this.#view.tools = this.inspection.tools;
         const region = this.host.querySelector(".cad-editor-view");
         this.#observer = new ResizeObserver(() => {
@@ -82,7 +82,9 @@ export class CadViewport implements ReactiveController {
 
   #update(view: ViewportView, design: OpenDesign) {
     this.#insets();
-    view.bodies = design.drawing.bodies;
+    view.bodies = (this.host.drawing ?? design.drawing).bodies;
+    view.boxSelection = !this.repair.phase;
+    view.partContext = !this.repair.phase;
     view.appearance = this.inspection.appearance;
     if (this.#hasFit || !view.bodies.length) return;
     this.#hasFit = true;
@@ -96,7 +98,7 @@ export class CadViewport implements ReactiveController {
   }
 
   render() {
-    const status = this.host.design?.drawing.status;
+    const status = this.host.drawing?.status;
     const notice =
       this.#failed || status === "unavailable"
         ? "3D preview is unavailable."

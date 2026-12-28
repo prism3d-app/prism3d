@@ -1,7 +1,7 @@
 import { isRecord } from "@prism3d/shared/cad/shape";
 import type { Json, QuantityKind } from "./design";
 import { MAX_FORMULA_LENGTH } from "./formula/tokens";
-import { type Reference, readReference } from "./references";
+import { type FaceReference, type Reference, readReference } from "./references";
 
 /** What a step's input may hold. A step type describes its input with these, so that every type is checked alike. */
 export type Field = { readonly optional?: true } & (
@@ -20,7 +20,15 @@ type Read<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; 
 /** Something in an input that depends on another part of the design. */
 export type Leaf =
   | { readonly kind: "formula"; readonly of: QuantityKind; readonly text: string; readonly field: string }
-  | { readonly kind: "reference"; readonly reference: Reference; readonly field: string };
+  | ReferenceLeaf;
+
+interface ReferenceLeaf {
+  readonly kind: "reference";
+  readonly reference: Reference;
+  readonly field: string;
+  readonly path: readonly [string, ...(string | number)[]];
+  readonly value: Json;
+}
 
 /** A reference that was read has only the fields that were given, so each is JSON. */
 const jsonOf = (reference: Reference) => ({ ...reference }) as { readonly [key: string]: Json };
@@ -76,23 +84,47 @@ export function readInput(fields: Fields, value: unknown, at = "input"): Read<In
   return { ok: true, value: input };
 }
 
-function* within(field: Field, value: Json, at: string): Generator<Leaf> {
+function* within(field: Field, value: Json, path: ReferenceLeaf["path"]): Generator<Leaf> {
+  const at = `input.${path.join(".")}`;
   if (field.kind === "formula" && typeof value === "string") yield { ...field, text: value, field: at };
   else if (field.kind === "reference") {
     const reference = readReference(value);
-    if (reference) yield { kind: "reference", reference, field: at };
-  } else if (field.kind === "group" && isRecord(value)) yield* leaves(field.fields, value, at);
+    if (reference) yield { kind: "reference", reference, field: at, path, value };
+  } else if (field.kind === "group" && isRecord(value)) yield* leaves(field.fields, value, path);
   else if (field.kind === "list" && Array.isArray(value)) {
-    for (const [index, item] of value.entries()) yield* within(field.of, item, `${at}.${index}`);
+    for (const [index, item] of value.entries()) yield* within(field.of, item, [...path, index]);
   }
 }
 
 /** Every formula and reference in an input that was read with the same fields. */
-export function* leaves(fields: Fields, input: Input, at = "input"): Generator<Leaf> {
+export function* leaves(fields: Fields, input: Input, path?: ReferenceLeaf["path"]): Generator<Leaf> {
   for (const [name, field] of Object.entries(fields)) {
     const value = input[name];
-    if (value !== undefined) yield* within(field, value, `${at}.${name}`);
+    if (value !== undefined) yield* within(field, value, path ? [...path, name] : [name]);
   }
+}
+
+/** A failure field must identify exactly one leaf, and that leaf must already be a face reference. */
+export function faceLeaf(leaves: readonly Leaf[], field: string) {
+  const [leaf, ...others] = leaves.filter((leaf) => leaf.field === field);
+  return !others.length && leaf?.kind === "reference" && leaf.reference.kind === "face" ? leaf : undefined;
+}
+
+function replaceAt(value: Json, [key, ...rest]: readonly (string | number)[], replacement: Json): Json {
+  if (key === undefined) return replacement;
+  if (typeof key === "number" && Array.isArray(value))
+    return value.map((item, index) => (index === key ? replaceAt(item, rest, replacement) : item));
+  if (typeof key === "string" && isRecord(value)) {
+    const item = value[key];
+    if (item !== undefined) return { ...value, [key]: replaceAt(item, rest, replacement) };
+  }
+  return value;
+}
+
+/** Keep every sibling and every formula as written, not as passed to the engine. */
+export function replaceFaceInput(input: Input, { path: [key, ...rest] }: ReferenceLeaf, face: FaceReference): Input {
+  const value = input[key];
+  return value === undefined ? input : { ...input, [key]: replaceAt(value, rest, jsonOf(face)) };
 }
 
 type Rewrite = (formula: string, of: QuantityKind) => string | number;

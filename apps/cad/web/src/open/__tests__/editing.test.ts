@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, expect, jest, setSystemTime, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
+import { brokenDesign, repairTarget, repairTypes } from "../../build/__tests__/face-steps";
+import { OtherEngine } from "../../build/__tests__/steps";
 import { EMPTY_DESIGN } from "../../design/design";
 import { Editing } from "../editing";
 import { OpenDesign } from "../open-design";
@@ -230,4 +232,25 @@ test("an open design takes the lock once it is in Library, and cannot change whi
   expect(design.shown.state.number).toBe(number);
   design.close();
   expect(library.holder).toMatchObject({ by: "jordan" });
+});
+
+test("losing the edit lock hides face repair and prevents both drawing and replacement", async () => {
+  const editing = new Editing(library.runtime());
+  const design = new OpenDesign(
+    "Sensor case",
+    brokenDesign,
+    { saved: revision, editing },
+    () => new LocalWorker({ types: repairTypes, start: async () => new OtherEngine() }),
+  );
+  await waitFor(() => expect(library.holder).toMatchObject({ by: "maker" }));
+  await waitFor(() => expect(design.shown.repair).toEqual(repairTarget));
+  library.jordanEdits();
+  setSystemTime(Date.now() + 31 * 60_000);
+  editing.touch();
+  await waitFor(() => expect(editing.readOnly?.holder.by).toBe("jordan"));
+  expect(design.shown.repair).toBeUndefined();
+  expect(await design.prepareFaceRepair(1)).toBeUndefined();
+  expect(await design.replaceFace(1, { body: "s_tube/1", index: 0 })).toBeUndefined();
+  expect(design.shown.state).toEqual({ number: 1, design: brokenDesign });
+  design.close();
 });

@@ -84,7 +84,11 @@ export class StepSite implements Site {
   }
 
   #lost(reason: "missing" | "ambiguous", reference: Reference): never {
-    const leaf = this.leaves.find((other) => other.kind === "reference" && sameReference(other.reference, reference));
-    throw new StepFailure({ reason, field: leaf?.field ?? "input" });
+    const direct = this.leaves.filter((leaf) => leaf.kind === "reference" && leaf.value === reference);
+    const [leaf, ...others] = direct.length
+      ? direct
+      : this.leaves.filter((leaf) => leaf.kind === "reference" && sameReference(leaf.reference, reference));
+    // A copied reference cannot identify which input to edit when several fields held the same value.
+    throw new StepFailure({ reason, field: !others.length && leaf ? leaf.field : "input" });
   }
 }

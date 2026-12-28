@@ -1,11 +1,12 @@
 import type { Design, Step } from "../design/design";
-import { type Input, type Leaf, rewriteFormulas } from "../design/fields";
+import { faceLeaf, type Input, type Leaf, rewriteFormulas } from "../design/fields";
 import { evaluate, type Values } from "../design/formula/evaluate";
 import { parameterValues } from "../design/formula/parameters";
 import { sourcesOf } from "../design/references";
 import type { StepTypes } from "../design/step-types";
 import { type Body, type BodyDrawing, type Engine, EngineFailure, type Topology } from "../engine/engine";
 import type { BuildStep } from "./build-step";
+import { FaceRepairSite } from "./face-repair";
 import { type Failure, StepFailure } from "./failure";
 import { NOTHING, type Shapes, StepSite } from "./site";
 
@@ -18,7 +19,11 @@ export interface BuiltBody {
 
 export type Built =
   | { readonly ok: true; readonly bodies: readonly BuiltBody[] }
-  | { readonly ok: false; readonly failures: ReadonlyMap<string, Failure> };
+  | {
+      readonly ok: false;
+      readonly failures: ReadonlyMap<string, Failure>;
+      readonly repair?: FaceRepairSite | undefined;
+    };
 
 /** A step that is ready to run. Two with the same key make the same thing from the same start. */
 interface Job {
@@ -91,7 +96,7 @@ export class Builder {
       if (run !== this.#runs) return undefined;
     }
     const failures = this.#layers.flatMap(({ id, failure }) => (failure ? [[id, failure] as const] : []));
-    if (failures.length) return { ok: false, failures: new Map(failures) };
+    if (failures.length) return { ok: false, failures: new Map(failures), repair: this.#repair(jobs) };
     const bodies: BuiltBody[] = [];
     for (const [id, body] of this.#after.bodies) {
       bodies.push({ id, ...this.#show(body) });
@@ -147,6 +152,22 @@ export class Builder {
       site.abandon();
       return { id, key, made: [], after: before, failure };
     }
+  }
+
+  #repair(jobs: readonly Job[]) {
+    const at = this.#layers.findIndex(({ failure }) => failure !== undefined);
+    const failure = this.#layers[at]?.failure;
+    const job = jobs[at];
+    if (!job || (failure?.reason !== "missing" && failure?.reason !== "ambiguous")) return undefined;
+    if (!faceLeaf(job.leaves, failure.field)) return undefined;
+    const before = this.#layers[at - 1]?.after ?? NOTHING;
+    const repair = new FaceRepairSite(
+      { step: job.id, field: failure.field },
+      before.bodies,
+      (body) => this.#topologyOf(body),
+      (body) => this.#show(body),
+    );
+    return repair.hasChoice() ? repair : undefined;
   }
 
   /** The first thing a step points at whose own step is not there or made nothing. */

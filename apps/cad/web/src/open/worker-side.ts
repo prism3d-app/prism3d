@@ -1,80 +1,17 @@
 import type { Result } from "@prism3d/shared/cad/result";
 import type { BuildStep } from "../build/build-step";
 import { type Design, EMPTY_DESIGN, randomId } from "../design/design";
-import type { Outcome } from "../design/refusal";
 import type { StepTypes } from "../design/step-types";
 import type { discardSaved, keepDraft } from "../drafts/drafts";
 import type { Engine } from "../engine/engine";
 import { type Files, type PackageContent, type ReadPackage, readPackage, writePackage } from "../package/package";
 import { DesignSession, type Snapshot } from "../session/session";
 import { followChanges } from "./changes";
-import { type Drawn, DrawPublication, drawnBody } from "./drawing";
-import { Keeper, type Kept, type Place } from "./keeper";
-import type { SavedDesign } from "./saved-design";
+import { DrawPublication, drawnBody, standaloneDrawing } from "./drawing";
+import { Keeper, type Kept } from "./keeper";
+import type { FromWorker, Keeping, Shown, ToWorker } from "./worker-messages";
 
-/** A step or a change of size, made from the state numbered `seen`. `id` pairs it with its answer. */
-export interface Change {
-  readonly type: "run";
-  readonly id: number;
-  readonly command: unknown;
-  readonly seen: number;
-}
-
-/** Where to keep its changes in this browser. `isChanged` when it has some already. */
-interface Keeping {
-  readonly place?: Place | undefined;
-  readonly isChanged?: boolean | undefined;
-}
-
-export type ToWorker =
-  | ({ readonly type: "open"; readonly design: Design } & Keeping)
-  /** A `.cad` file. It is copied only when it is read. `design` is what it has become since, when it was changed. */
-  | ({ readonly type: "read"; readonly file: Blob; readonly design?: Design | undefined } & Keeping)
-  | Change
-  | { readonly type: "undo" | "redo"; readonly id: number }
-  | { readonly type: "pause" }
-  | { readonly type: "retry" }
-  /** Answered with `packed`, once what is building is built. */
-  | { readonly type: "pack"; readonly id: number }
-  /** The state with this number is that revision. The design is let go of unless the design has changed since. */
-  | { readonly type: "saved"; readonly number: number; readonly name: string; readonly revision: SavedDesign }
-  /** Answered with `closed` once every change is kept. */
-  | { readonly type: "close" };
-
-/** What the page shows. The shapes stay in the worker: sending them with every update would be slow. */
-export interface Shown extends Omit<Snapshot, "view"> {
-  /**
-   * The bodies of the last good result, and the state it was built from. Until there is one, they are from the result
-   * saved in the file, and the number is 0 when that is older than the design.
-   */
-  readonly view?: { readonly number: number; readonly bodies: readonly string[] } | undefined;
-  /**
-   * Set when the design can be viewed but not changed: the steps this version cannot run. Empty when the whole file has
-   * a newer format, and then `state` has nothing of the design.
-   */
-  readonly unavailable?: readonly string[] | undefined;
-  /** The step that is being built. */
-  readonly step?: string | undefined;
-  /** Set once the design has changes that are kept in this browser. */
-  readonly kept?: Kept | undefined;
-  /** The ID of the unsaved design that they are kept as. It changes when another tab has changed that design too. */
-  readonly draft?: string | undefined;
-}
-
-/** Why a file was not opened. `failed` is a fault of CAD and not of the file. */
-export type Refused = "damaged" | "not-a-design" | "too-large" | "failed";
-
-export type FromWorker =
-  | { readonly type: "shown"; readonly shown: Shown }
-  | Drawn
-  /** Only this is different: the step that is being built, or that the design is no longer kept in this browser. */
-  | { readonly type: "changed"; readonly change: Pick<Shown, "step"> | Pick<Shown, "kept"> }
-  | { readonly type: "refused"; readonly reason: Refused }
-  | { readonly type: "closed" }
-  /** The `.cad` file of the state with that number. Without a file it is too large, or it could not be written. */
-  | { readonly type: "packed"; readonly id: number; readonly number: number; readonly file?: Blob | undefined }
-  /** An undo or redo has no outcome. */
-  | { readonly type: "answer"; readonly id: number; readonly outcome?: Outcome<readonly string[]> | undefined };
+export type { FromWorker, Refused, Shown, ToWorker } from "./worker-messages";
 
 export interface WorkerSideOptions {
   readonly types: StepTypes<BuildStep>;
@@ -96,8 +33,8 @@ interface Given extends Keeping {
 
 type Ready = Extract<ReadPackage, { status: "ready" }>;
 
-const viewOf = ({ result, isCurrent }: Pick<Ready, "result" | "isCurrent">): Shown["view"] =>
-  result && { number: isCurrent ? 1 : 0, bodies: result.bodies.map(({ id }) => id) };
+const viewOf = ({ result, isCurrent }: Pick<Ready, "result" | "isCurrent">, number: number): Shown["view"] =>
+  result && { number: isCurrent ? number : 0, bodies: result.bodies.map(({ id }) => id) };
 
 function shown({ view, ...rest }: Snapshot, saved: Saved): Shown {
   return { ...rest, ...saved, ...(view && { view: { number: view.number, bodies: view.bodies.map(({ id }) => id) } }) };
@@ -134,6 +71,8 @@ export class WorkerSide {
     // A file that is still being read has nothing to stop.
     if (message.type === "pause") return this.#session?.pause();
     const session = this.#session;
+    if (message.type === "prepare-face-repair") return this.#prepareFaceRepair(message.id, message.seen);
+    if (message.type === "replace-face") return this.#replaceFace(message);
     if (!session) throw new Error(`${message.type} came before a design was opened`);
     if (message.type === "retry") return session.retry();
     if (message.type === "pack") return void this.#pack(session, message.id);
@@ -144,6 +83,27 @@ export class WorkerSide {
     }
     session[message.type]();
     this.options.send(answer);
+  }
+
+  #prepareFaceRepair(id: number, seen: number) {
+    const { send, onFault } = this.options;
+    try {
+      const bodies = this.#session?.prepareFaceRepair(seen);
+      send({ type: "face-repair-drawn", id, drawing: bodies && standaloneDrawing(bodies) });
+    } catch (error) {
+      onFault(error);
+      send({ type: "face-repair-drawn", id, drawing: { type: "drawn", status: "unavailable" } });
+    }
+  }
+
+  #replaceFace({ id, seen, part }: Extract<ToWorker, { type: "replace-face" }>) {
+    const answer = { type: "answer", id } as const;
+    try {
+      this.options.send({ ...answer, outcome: this.#session?.replaceFace(seen, part) });
+    } catch (error) {
+      this.options.onFault(error);
+      this.options.send(answer);
+    }
   }
 
   async #close() {
@@ -181,7 +141,7 @@ export class WorkerSide {
     try {
       const read = await readPackage(message.file, types);
       if (read.status === "ready") this.#openRead(read, message);
-      else if (read.status === "newer") this.#showNewer(read);
+      else if (read.status === "newer") this.#showNewer(read, message.number ?? 1);
       else send({ type: "refused", reason: read.status });
     } catch (error) {
       onFault(error);
@@ -189,21 +149,21 @@ export class WorkerSide {
     }
   }
 
-  #openRead(read: Ready, { design: changed, place, isChanged }: Extract<ToWorker, { type: "read" }>) {
+  #openRead(read: Ready, { design: changed, place, isChanged, number = 1 }: Extract<ToWorker, { type: "read" }>) {
     const { design, unavailable, result, files } = read;
     // A replacement worker reads the file again, but its saved mesh can be older than the current drawing.
     if (result && !changed) this.#draw(result.bodies);
-    const view = viewOf({ result, isCurrent: read.isCurrent && !changed });
+    const view = viewOf({ result, isCurrent: read.isCurrent && !changed }, number);
     const saved = { view, unavailable: unavailable.length ? unavailable : undefined };
-    this.#open(changed ?? design, { place, isChanged, saved, result, files });
+    this.#open(changed ?? design, { place, isChanged, number, saved, result, files });
   }
 
-  #showNewer(read: Extract<ReadPackage, { status: "newer" }>) {
+  #showNewer(read: Extract<ReadPackage, { status: "newer" }>, number: number) {
     if (read.result) this.#draw(read.result.bodies);
     const nothing = { canUndo: false, canRedo: false, isBuilding: false, isPaused: false, failures: new Map() };
     this.options.send({
       type: "shown",
-      shown: { ...nothing, state: { number: 1, design: EMPTY_DESIGN }, view: viewOf(read), unavailable: [] },
+      shown: { ...nothing, state: { number, design: EMPTY_DESIGN }, view: viewOf(read, number), unavailable: [] },
     });
   }
 
@@ -213,6 +173,7 @@ export class WorkerSide {
       ...options,
       onFault,
       design,
+      number: given.number,
       newId: randomId,
       onStep: (step) => {
         this.#step = step;

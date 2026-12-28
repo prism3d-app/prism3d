@@ -15,14 +15,14 @@ const crossed = svg`<path d="m3 2.5 12 13" />`;
 const fold = svg`<path d="M6.75 13.5L11.25 9L6.75 4.5" />`;
 
 /** The bodies of the model in view, by the names the design gives them. */
-export function namedBodies({ state: { design }, view }: Shown) {
+export function namedBodies({ state: { design }, view }: Shown, ids = view?.bodies ?? []) {
   const names = new Map(design.bodies.map(({ id, name }) => [id, name]));
-  return (view?.bodies ?? []).map((id, at) => ({ id, name: names.get(id) ?? `Body ${at + 1}` }));
+  return ids.map((id, at) => ({ id, name: names.get(id) ?? `Body ${at + 1}` }));
 }
 
 /** Which bodies are left out of the view, in a few words. */
-export function hiddenNote(shown: Shown, drawing: DrawStore) {
-  const [first, ...others] = namedBodies(shown).filter(({ id }) => drawing.isHidden(id));
+export function hiddenNote(shown: Shown, drawing: DrawStore, ids?: readonly string[]) {
+  const [first, ...others] = namedBodies(shown, ids).filter(({ id }) => drawing.isHidden(id));
   if (!first) return "";
   return others.length ? `${others.length + 1} bodies are hidden` : `${first.name} is hidden`;
 }
@@ -30,6 +30,9 @@ export function hiddenNote(shown: Shown, drawing: DrawStore) {
 interface TreeOptions {
   readonly changed: () => void;
   readonly menu: (event: MouseEvent | KeyboardEvent, part: Picked) => void;
+  readonly allows: (part: Picked) => boolean;
+  /** True when a tool handled the click instead of selecting the part. */
+  readonly pick: (part: Picked) => boolean;
 }
 
 const facesToEdges = new WeakMap<Parts, readonly (readonly number[])[]>();
@@ -72,13 +75,15 @@ export class BodyTree {
   #choose(selection: Selection, part: Picked, name: string, hidden: boolean) {
     const picked = selection.has(part);
     const choose = (event: MouseEvent) => {
+      if (this.options.pick(part)) return;
       selection.click(part, event.shiftKey);
       this.options.changed();
     };
     const menu = (event: MouseEvent | KeyboardEvent) => this.options.menu(event, part);
     return html`
       <button class="cad-editor-part" type="button" aria-pressed=${picked}
-        ?disabled=${hidden || !selection.allows(part.kind)} @click=${choose} @contextmenu=${menu} @keydown=${menu}>
+        ?disabled=${hidden || !selection.allows(part.kind) || !this.options.allows(part)}
+        @click=${choose} @contextmenu=${menu} @keydown=${menu}>
         ${part.kind === "body" ? html`<svg class="cad-editor-glyph" viewBox="0 0 18 18" aria-hidden="true">${cube}</svg>` : nothing}
         <span class="cad-editor-row-name">${name}</span>
       </button>`;
@@ -138,8 +143,8 @@ export class BodyTree {
       </li>`;
   }
 
-  rows(shown: Shown, drawing: DrawStore) {
+  rows(shown: Shown, drawing: DrawStore, ids?: readonly string[]) {
     const models = new Map(drawing.selection.models.map((model) => [model.id, model]));
-    return namedBodies(shown).map(({ id, name }) => this.#body(drawing, id, name, models.get(id)));
+    return namedBodies(shown, ids).map(({ id, name }) => this.#body(drawing, id, name, models.get(id)));
   }
 }

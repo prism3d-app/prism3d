@@ -39,6 +39,14 @@ function unchanged(previous: ReadonlyMap<string, Mesh>, rows: readonly DrawBody[
   );
 }
 
+const fits = (bodies: readonly PublishedBody[]) => fitsScene(bodies.map(({ mesh }) => ({ geometry: mesh })));
+
+/** A repair drawing starts its own scene, with no IDs that rely on another packet. */
+export function standaloneDrawing(bodies: readonly BuiltBody[]): Drawn {
+  const rows = bodies.map(drawnBody);
+  return fits(rows) ? { type: "drawn", status: "ready", bodies: rows } : { type: "drawn", status: "too-large" };
+}
+
 /** One ordered stream per worker. Send once per changed draw result, not at every design update. */
 export class DrawPublication {
   #previous: ReadonlyMap<string, Mesh> = new Map();
@@ -64,7 +72,7 @@ export class DrawPublication {
     if (bodies === this.#last) return undefined;
     const hasLast = this.#last !== undefined;
     this.#last = bodies;
-    if (!fitsScene(bodies.map(({ mesh }) => ({ geometry: mesh })))) {
+    if (!fits(bodies)) {
       if (this.#refused) return undefined;
       this.#refused = true;
       this.#previous = new Map();

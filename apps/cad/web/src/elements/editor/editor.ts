@@ -5,6 +5,7 @@ import { downloadHref } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
 import type { PartKind } from "../../select/parts";
 import { BodyTree } from "./bodies";
+import { FaceRepair } from "./face-repair";
 import { CadInspection } from "./inspection";
 import { messages } from "./messages";
 import { panel } from "./panel";
@@ -56,13 +57,22 @@ export class CadEditor extends LitElement {
   declare hasPanel: boolean;
   #unwatch: (() => void) | undefined;
   readonly #slow = new SlowBuild(this);
+  readonly #repair = new FaceRepair(this);
   readonly #inspection = new CadInspection(this);
-  readonly #viewport = new CadViewport(this, this.#inspection);
+  readonly #viewport = new CadViewport(this, this.#inspection, this.#repair);
   readonly #menu = new PartMenu(this, this.#inspection);
-  readonly #picking = new Picking(this, this.#menu, this.#inspection);
+  readonly #picking = new Picking(this, this.#menu, this.#inspection, this.#repair);
   readonly #bodies = new BodyTree({
     changed: () => this.requestUpdate(),
-    menu: (event, part) => this.#menu.fromList(event, part),
+    menu: (event, part) => {
+      if (!this.#repair.phase) this.#menu.fromList(event, part);
+    },
+    allows: (part) => !this.#repair.phase || this.#repair.allows(part),
+    pick: (part) => {
+      if (!this.#repair.phase) return false;
+      this.#repair.pick(part);
+      return true;
+    },
   });
   #hadFocus = false;
 
@@ -77,6 +87,10 @@ export class CadEditor extends LitElement {
 
   protected override createRenderRoot() {
     return this;
+  }
+
+  get drawing() {
+    return this.#repair.drawing ?? this.design?.drawing;
   }
 
   override connectedCallback() {
@@ -205,16 +219,26 @@ export class CadEditor extends LitElement {
         ${this.#viewport.render()}
         <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
         ${this.#inspection.renderHandle(this.#viewport.view)}
-        ${hasPanel ? panel(shown, this.#bodies.rows(shown, design.drawing)) : nothing} ${messages(design, isSlow, this.#edit)}
+        ${hasPanel ? this.#panel(design) : nothing} ${messages(design, isSlow, this.#edit, this.#repair)}
         ${this.#menu.render()}
       </section>
       <footer class="cad-editor-status">
-        ${selectionStatus(design, isSlow, this.#picking.box, this.#inspection)}
+        ${selectionStatus(design, isSlow, this.#picking.box, this.#inspection, this.#repair)}
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>
         <p class="cad-editor-note">${shown.state.design.units}</p>
       </footer>`;
+  }
+
+  #panel(design: OpenDesign) {
+    const preview = this.#repair.drawing;
+    const rows = this.#bodies.rows(
+      design.shown,
+      preview ?? design.drawing,
+      preview?.bodies.map(({ id }) => id),
+    );
+    return panel(design.shown, rows, this.#repair.phase ? this.#repair.offer?.step : undefined);
   }
 }
 

@@ -1,10 +1,13 @@
 import type { BuildStep } from "../build/build-step";
 import { Builder, type BuiltBody } from "../build/builder";
+import { type FaceRepair, type FaceRepairSite, readFacePick } from "../build/face-repair";
 import type { Failure } from "../build/failure";
 import type { Context } from "../design/change";
 import type { Design, NewId } from "../design/design";
+import { faceLeaf, replaceFaceInput } from "../design/fields";
 import { DesignHistory, type DesignState } from "../design/history";
 import type { PartReference } from "../design/references";
+import { invalid, refuse } from "../design/refusal";
 import type { StepTypes } from "../design/step-types";
 import { type Engine, EngineFailure } from "../engine/engine";
 import { type Part, referenceTo } from "../engine/find";
@@ -26,14 +29,19 @@ export interface Snapshot {
   readonly view?: View | undefined;
   /** The steps that failed in the newest result, and why. */
   readonly failures: ReadonlyMap<string, Failure>;
+  /** The first failed step's repairable face, for this snapshot's design number only. */
+  readonly repair?: FaceRepair | undefined;
   /** The engine ran out of memory, could not start or broke. The design is safe, and a change or `retry` starts it. */
   readonly stopped?: "memory" | "fault" | undefined;
 }
 
-type Result = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "stopped">;
+type Result = Pick<Snapshot, "isBuilding" | "isPaused" | "view" | "failures" | "stopped"> & {
+  readonly repairSite?: FaceRepairSite | undefined;
+};
 
 export interface SessionOptions {
   readonly design: Design;
+  readonly number?: number | undefined;
   readonly types: StepTypes<BuildStep>;
   readonly newId: NewId;
   readonly start: () => Promise<Engine>;
@@ -57,7 +65,7 @@ export class DesignSession {
 
   constructor(options: SessionOptions) {
     this.#options = options;
-    this.#history = new DesignHistory(options.design, options);
+    this.#history = new DesignHistory(options.design, options, options.number);
     this.#snapshot = this.#now();
     this.#rebuild();
   }
@@ -77,6 +85,25 @@ export class DesignSession {
     const outcome = this.#history.run(command, seen, by);
     if (outcome.ok) this.#rebuild();
     return outcome;
+  }
+
+  prepareFaceRepair(seen: number) {
+    return this.#isClosed || seen !== this.#history.state.number ? undefined : this.#result.repairSite?.draw();
+  }
+
+  replaceFace(seen: number, picked: unknown) {
+    const { number, design } = this.#history.state;
+    if (seen !== number) return refuse({ code: "changed", state: number });
+    const repair = this.#result.repairSite;
+    if (this.#isClosed || !repair) return undefined;
+    const step = design.steps.find(({ id }) => id === repair.target.step);
+    const leaf = step && faceLeaf(this.#options.types.leaves(step), repair.target.field);
+    if (!step || !leaf) return undefined;
+    const part = readFacePick(picked);
+    const face = part && repair.referenceFor(part);
+    if (!face) return invalid("part");
+    const input = replaceFaceInput(step.input, leaf, face);
+    return this.run({ type: "step.change", step: step.id, input }, seen, "person");
   }
 
   undo() {
@@ -163,11 +190,11 @@ export class DesignSession {
       const builder = await starting;
       if (!isWanted()) return;
       const built = await builder.build(design, this.#options.onStep);
-      if (!built) return;
+      if (!built || !isWanted()) return;
       if (built.ok) this.#viewed = design;
       const result = built.ok
         ? { view: { number, bodies: built.bodies }, failures: new Map() }
-        : { failures: built.failures };
+        : { failures: built.failures, repairSite: built.repair };
       this.#publish({ isBuilding: false, ...result });
     } catch (error) {
       if (this.#builder === starting) this.#builder = undefined;
@@ -188,7 +215,8 @@ export class DesignSession {
 
   #now(): Snapshot {
     const { state, canUndo, canRedo } = this.#history;
-    return { state, canUndo, canRedo, ...this.#result };
+    const { repairSite, ...result } = this.#result;
+    return { state, canUndo, canRedo, ...result, repair: repairSite?.target };
   }
 
   /** A listener that throws is not a fault in the engine, and the others still hear. */
@@ -202,7 +230,7 @@ export class DesignSession {
 
   #publish(change: Partial<Result>) {
     if (this.#isClosed) return;
-    this.#result = { ...this.#result, ...change };
+    this.#result = { ...this.#result, repairSite: undefined, ...change };
     this.#snapshot = this.#now();
     for (const listener of this.#listeners) this.#tell(listener);
   }
