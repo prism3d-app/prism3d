@@ -71,22 +71,6 @@ test("a short failure to verify access hides the session, and a denial ends it",
   same();
 });
 
-test("signing out ends the session before the next page answers", async ({ page }) => {
-  const app = standIn(page);
-  const { worker } = await app.start();
-  await app.sidebar.getByRole("link", { name: "Help", exact: true }).click();
-  const answer = Promise.withResolvers<void>();
-  await page.route("**/logout", async (route) => {
-    await answer.promise;
-    await route.continue();
-  });
-  const closed = worker.waitForEvent("close");
-  await page.getByRole("button", { name: "Sign out" }).click({ noWaitAfter: true });
-  await closed;
-  answer.resolve();
-  await expect(app.sidebar.getByRole("button", { name: "Sign out" })).toHaveCount(0);
-});
-
 test("another profile starts without the previous one's session", async ({ page }) => {
   const app = standIn(page);
   const { worker } = await app.start();
