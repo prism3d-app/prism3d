@@ -50,6 +50,32 @@ test("Workshop opens the owner fleet with the correct navigation selected", asyn
   expect(within(screen.getByRole("main")).queryByRole("link", { name: "Timelapses" })).toBeNull();
 });
 
+test("every sidebar group and destination has its own icon, not a stand-in shared by unrelated groups", async () => {
+  fakeApi({ ...fleet, [permissions]: { body: admin } });
+  await open();
+  await screen.findByRole("heading", { name: "No printers yet" });
+  const sidebar = screen.getByRole("complementary");
+  const icon = (name: string) =>
+    within(sidebar).getByRole("button", { name }).querySelector("svg path")?.getAttribute("d") ?? "";
+  for (const name of ["Printers", "Filament", "Workspace"]) {
+    const group = within(sidebar).getByRole("button", { name });
+    if (group.getAttribute("aria-expanded") === "false") fireEvent.click(group);
+    await waitFor(() => expect(group.getAttribute("aria-expanded")).toBe("true"));
+  }
+  const link = (name: string) =>
+    within(sidebar).getByRole("link", { name }).querySelector("svg path")?.getAttribute("d");
+  expect(link("All printers")).toBe(icon("Printers"));
+  expect(link("My spools")).toBe(icon("Filament"));
+  expect(new Set(["Printers", "Filament", "Workspace"].map(icon)).size).toBe(3);
+  const destinations = within(sidebar)
+    .getAllByRole("link")
+    .filter((anchor) => anchor.hasAttribute("data-destination"));
+  expect(destinations.length).toBeGreaterThan(10);
+  expect(destinations.filter((anchor) => !anchor.querySelector("svg path")).map((anchor) => anchor.ariaLabel)).toEqual(
+    [],
+  );
+});
+
 test("an open workshop offers read-only monitoring and not private routes", async () => {
   fakeApi({ ...fleet, [permissions]: { body: guest } });
   await open();

@@ -95,29 +95,81 @@ async function passTime(frame: NavigationFixture, time: number) {
   await frame.updateComplete;
 }
 
-test.each([false, true])("Workspace only previews a deliberate hover and auto-closes (rail=%s)", async (rail) => {
-  const frame = await mount(null, rail);
-  jest.useFakeTimers();
-  const trigger = button(frame, "Workspace");
-  hover(trigger);
-  await passTime(frame, 100);
-  expect(expanded(trigger)).toBe("false");
-  pointerOverGroup(trigger, false);
-  await passTime(frame, 300);
-  expect(expanded(trigger)).toBe("false");
+test.each([
+  ["Equipment", "Tool list", "/equipment/list", false],
+  ["Equipment", "Tool list", "/equipment/list", true],
+  ["Workspace", "Library", "/workspace/library", false],
+  ["Workspace", "Library", "/workspace/library", true],
+] as const)(
+  "%s only previews a deliberate hover and auto-closes (%s, %s, rail=%s)",
+  async (group, name, path, rail) => {
+    const frame = await mount(null, rail);
+    jest.useFakeTimers();
+    const trigger = button(frame, group);
+    hover(trigger);
+    await passTime(frame, 100);
+    expect(expanded(trigger)).toBe("false");
+    pointerOverGroup(trigger, false);
+    await passTime(frame, 300);
+    expect(expanded(trigger)).toBe("false");
 
-  pointerOverGroup(trigger, true);
-  hover(trigger);
+    pointerOverGroup(trigger, true);
+    hover(trigger);
+    await passTime(frame, 250);
+    expect(getByRole(frame, "link", { name }).getAttribute("href")).toBe(path);
+    pointerOverGroup(trigger, false);
+    await passTime(frame, 50);
+    pointerOverGroup(trigger, true);
+    await passTime(frame, 250);
+    expect(expanded(trigger)).toBe("true");
+    pointerOverGroup(trigger, false);
+    await passTime(frame, 250);
+    expect(expanded(trigger)).toBe("false");
+  },
+);
+
+test.each([
+  [false, "true"],
+  [true, "false"],
+] as const)(
+  "moving to another group keeps the expanded preview until the pointer leaves both (rail=%s)",
+  async (rail, kept) => {
+    const frame = await mount(null, rail);
+    jest.useFakeTimers();
+    const equipment = button(frame, "Equipment");
+    const materials = button(frame, "Materials");
+    pointerOverGroup(equipment, true);
+    hover(equipment);
+    await passTime(frame, 250);
+    pointerOverGroup(equipment, false);
+    pointerOverGroup(materials, true);
+    hover(materials);
+    await passTime(frame, 200);
+    expect(expanded(equipment)).toBe("true");
+    await passTime(frame, 50);
+    expect(expanded(equipment)).toBe(kept);
+    expect(expanded(materials)).toBe("true");
+    pointerOverGroup(materials, false);
+    await passTime(frame, 250);
+    expect(expanded(equipment)).toBe("false");
+    expect(expanded(materials)).toBe("false");
+  },
+);
+
+test("opening a group from the keyboard does not strand a preview the pointer just left", async () => {
+  const frame = await mount();
+  jest.useFakeTimers();
+  const equipment = button(frame, "Equipment");
+  const materials = button(frame, "Materials");
+  materials.focus();
+  pointerOverGroup(equipment, true);
+  hover(equipment);
   await passTime(frame, 250);
-  expect(getByRole(frame, "link", { name: "Library" }).getAttribute("href")).toBe("/workspace/library");
-  pointerOverGroup(trigger, false);
-  await passTime(frame, 50);
-  pointerOverGroup(trigger, true);
+  pointerOverGroup(equipment, false);
+  fireEvent.keyDown(materials, { key: "ArrowRight" });
   await passTime(frame, 250);
-  expect(expanded(trigger)).toBe("true");
-  pointerOverGroup(trigger, false);
-  await passTime(frame, 250);
-  expect(expanded(trigger)).toBe("false");
+  expect(expanded(equipment)).toBe("false");
+  expect(expanded(materials)).toBe("true");
 });
 
 test("clicking Workspace pins it immediately and a route change cancels an unfinished hover", async () => {
@@ -180,7 +232,7 @@ test("the expanded sidebar can show separate groups until a page change closes t
   const frame = await mount();
   const equipment = button(frame, "Equipment");
   const materials = button(frame, "Materials");
-  hover(equipment);
+  equipment.click();
   await frame.updateComplete;
   expect(expanded(equipment)).toBe("true");
   materials.click();
@@ -204,9 +256,10 @@ test("expanding the rail reveals the group for the current destination", async (
 
 test("mouse preview followed by activation keeps the group open until the next activation", async () => {
   const frame = await mount(null, true);
+  jest.useFakeTimers();
   const trigger = button(frame, "Equipment");
   hover(trigger);
-  await frame.updateComplete;
+  await passTime(frame, 250);
   expect(expanded(trigger)).toBe("true");
   trigger.click();
   await frame.updateComplete;
@@ -216,26 +269,13 @@ test("mouse preview followed by activation keeps the group open until the next a
   expect(expanded(trigger)).toBe("false");
 });
 
-test.each([
-  [false, "true"],
-  [true, "false"],
-] as const)("a mouse leaving the group in collapsed=%s leaves aria-expanded at %s", async (rail, state) => {
-  const frame = await mount(null, rail);
-  const trigger = button(frame, "Equipment");
-  hover(trigger);
-  await frame.updateComplete;
-  expect(expanded(trigger)).toBe("true");
-  trigger.parentElement?.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
-  await frame.updateComplete;
-  expect(expanded(trigger)).toBe(state);
-});
-
 test("touch and pen hovering do not open a group", async () => {
   const frame = await mount(null, true);
+  jest.useFakeTimers();
   const trigger = button(frame, "Equipment");
   for (const pointer of ["touch", "pen"] satisfies readonly ("touch" | "pen")[]) {
     hover(trigger, pointer);
-    await frame.updateComplete;
+    await passTime(frame, 250);
     expect(expanded(trigger)).toBe("false");
   }
 });
@@ -248,9 +288,10 @@ test("the phone group opens by activation and Right focuses the first phone dest
   try {
     dom.setViewport({ width: 390 });
     const frame = await mount();
+    jest.useFakeTimers();
     const trigger = button(frame, "Equipment");
     hover(trigger);
-    await frame.updateComplete;
+    await passTime(frame, 250);
     expect(expanded(trigger)).toBe("false");
     trigger.focus();
     fireEvent.keyDown(trigger, { key: "ArrowRight" });
@@ -279,10 +320,14 @@ test("focus leaving a rail preview closes it without pulling focus back from the
   const frame = await mount(null, true);
   const outside = document.createElement("input");
   document.body.append(outside);
+  jest.useFakeTimers();
   const trigger = button(frame, "Equipment");
   hover(trigger);
-  await frame.updateComplete;
+  await passTime(frame, 250);
   getByRole(frame, "link", { name: "Tool editor" }).focus();
+  pointerOverGroup(trigger, false);
+  await passTime(frame, 250);
+  expect(expanded(trigger)).toBe("true");
   outside.focus();
   await frame.updateComplete;
   expect(expanded(trigger)).toBe("false");

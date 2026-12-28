@@ -208,6 +208,29 @@ test("the sidebar stays put and can reclaim width without changing the fleet", a
   expect(writes).toEqual([]);
 });
 
+test("moving between groups keeps their rows still, and leaving them closes every hover preview", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const [printers, filament, workspace] = [
+    groupButton(nav, "Printers"),
+    groupButton(nav, "Filament"),
+    workspaceButton(nav),
+  ];
+  await expect(printers).toHaveAttribute("aria-expanded", "true");
+  await filament.hover();
+  await expect(nav.getByRole("link", { name: "My spools", exact: true })).toBeVisible();
+  const top = (await bounds(workspace)).y;
+  await workspace.hover();
+  await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
+  await expect(filament).toHaveAttribute("aria-expanded", "true");
+  expect((await bounds(workspace)).y).toBe(top);
+  await page.getByRole("main").getByRole("heading", { name: "Printers", exact: true }).hover();
+  await expect(filament).toHaveAttribute("aria-expanded", "false");
+  await expect(workspace).toHaveAttribute("aria-expanded", "false");
+  await expect(printers).toHaveAttribute("aria-expanded", "true");
+});
+
 test("a short window can reach every rail link, and the rail survives reload and app navigation", async ({ page }) => {
   await page.setViewportSize({ width: 960, height: 210 });
   await page.emulateMedia({ colorScheme: "dark" });
