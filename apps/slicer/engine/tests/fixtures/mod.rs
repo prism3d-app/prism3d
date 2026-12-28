@@ -62,36 +62,82 @@ pub fn square_tube() -> Vec<Triangle> {
     mesh
 }
 
-/// A densely tessellated 64 × 64 × 50 mm block (513,024 triangles).
-pub fn dense_block() -> Vec<Triangle> {
-    let mut mesh = Vec::with_capacity(513_024);
-    for i in 0..128 {
-        let x = i * 500;
-        for (a, b) in [
-            (point(x, 0), point(x + 500, 0)),
-            (point(64_000, x), point(64_000, x + 500)),
-            (point(x + 500, 64_000), point(x, 64_000)),
-            (point(0, x + 500), point(0, x)),
-        ] {
-            let centre = point(32_000, 32_000);
-            mesh.push(Triangle([vertex(centre, 0), vertex(b, 0), vertex(a, 0)]));
-            for row in 0..500 {
-                let z = row * 100;
-                quad(
-                    &mut mesh,
-                    [
-                        vertex(a, z),
-                        vertex(b, z),
-                        vertex(b, z + 100),
-                        vertex(a, z + 100),
-                    ],
-                );
-            }
-            mesh.push(Triangle([
-                vertex(centre, 50_000),
-                vertex(a, 50_000),
-                vertex(b, 50_000),
-            ]));
+/// Rational quarter circles keep the fixture coordinates identical across targets.
+fn radial(centre: Point, radius: i32, index: i32, sides: i32) -> Point {
+    let quarter = sides / 4;
+    let t = i64::from(index % quarter);
+    let n = i64::from(quarter);
+    let scale = |v| i32::try_from(i64::from(radius) * v / (n * n + t * t)).unwrap();
+    let (x, y) = (scale(n * n - t * t), scale(2 * n * t));
+    let (dx, dy) = match (index / quarter) % 4 {
+        0 => (x, y),
+        1 => (-y, x),
+        2 => (-x, -y),
+        _ => (y, -x),
+    };
+    point(centre.x.0 + dx, centre.y.0 + dy)
+}
+
+fn knurled(
+    mesh: &mut Vec<Triangle>,
+    centre: Point,
+    sides: i32,
+    rows: i32,
+    step: i32,
+    radius: impl Fn(i32, i32) -> i32,
+) {
+    let at = |i, row| vertex(radial(centre, radius(i, row), i, sides), row * step);
+    for i in 0..sides {
+        mesh.push(Triangle([vertex(centre, 0), at(i + 1, 0), at(i, 0)]));
+        for row in 0..rows {
+            quad(
+                mesh,
+                [
+                    at(i, row),
+                    at(i + 1, row),
+                    at(i + 1, row + 1),
+                    at(i, row + 1),
+                ],
+            );
+        }
+        mesh.push(Triangle([
+            vertex(centre, rows * step),
+            at(i, rows),
+            at(i + 1, rows),
+        ]));
+    }
+}
+
+/// 100 mm high barrel with a bulging profile and staggered ridges.
+pub fn textured_barrel() -> Vec<Triangle> {
+    let mut mesh = Vec::with_capacity(2_050_048);
+    knurled(
+        &mut mesh,
+        point(60_000, 60_000),
+        1024,
+        1000,
+        100,
+        |i, row| 50_000 - (row - 500).pow(2) / 25 + (i + row / 5) % 2 * 300,
+    );
+    mesh
+}
+
+/// A 200 mm tall, fluted column with a constant cross-section.
+pub fn tall_column() -> Vec<Triangle> {
+    let mut mesh = Vec::new();
+    knurled(&mut mesh, point(40_000, 40_000), 768, 1, 200_000, |i, _| {
+        30_000 + i % 2 * 400
+    });
+    mesh
+}
+
+/// One hundred 8 mm high toothed dials on 24 mm centres.
+pub fn dial_plate() -> Vec<Triangle> {
+    let mut mesh = Vec::new();
+    for x in 0..10 {
+        for y in 0..10 {
+            let centre = point(12_000 + x * 24_000, 12_000 + y * 24_000);
+            knurled(&mut mesh, centre, 128, 1, 8000, |i, _| 9000 + i % 2 * 750);
         }
     }
     mesh

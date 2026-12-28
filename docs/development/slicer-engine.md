@@ -19,14 +19,20 @@ bottom and top, islands of material with any holes, and the endpoints of any gap
   thus rounds the height down by half a layer. Horizontal faces contribute no segments.
 - Compute intersections with integer arithmetic, keeping half-micron Z values exact.
   Round XY to the nearest micron, ties towards positive infinity. Discard point contacts.
-- Match directed endpoints exactly first. In XY order, join each remaining end to the
+- Match directed endpoints exactly first. If two edges both enter or both leave
+  a point, follow the ring without relying on direction. Report the first conflict
+  on that ring. Keep the majority winding so reversed faces do not change a nested
+  solid into a hole. On a tie, count enclosing rings: odd depth means a hole.
+  Stop with a location if that walk reaches a branch or open end.
+- In XY order, join each remaining end to the
   nearest unmatched start within 49 µm (Euclidean distance), breaking ties in XY order.
   Report each join on its layer. An unmatched end fails with its position and one-based
   layer number. No vertex of the input changes. This is not mesh repair: an opening
   between sampling planes, such as a missing flat cap, need not break a section.
 - Combine loops by nonzero winding. Overlapping or nested outward-wound solid shells
-  add material; a through-hole winds the other way. Inconsistent face winding is not
-  repaired. Output outer rings run counterclockwise and holes clockwise. Rings begin
+  add material; a through-hole winds the other way. Entirely inverted shells cannot
+  be distinguished from intentional cavities by this step. Output outer rings run
+  counterclockwise and holes clockwise. Rings begin
   at the least XY point without repeating it at the end. Holes and islands are sorted
   by their vertices, not input face order.
 
@@ -41,22 +47,26 @@ computes the entire result synchronously. The worker and its memory policy belon
 | Resource | Maximum |
 | --- | ---: |
 | Absolute XY, Z above bed, or layer height | 10,000 mm |
-| Input triangles | 1,000,000 |
+| Input triangles | 4,500,000 |
 | Layers | 10,000 |
-| Face-plane cuts, including point contacts | 2,000,000 |
-| Nonzero segments per plane before closing gaps | 8,192 |
+| Face-plane cuts, including point contacts | 32,000,000 |
+| Active faces per plane | 65,536 |
 | Gaps per layer | 128 |
-| Pairs with overlapping X spans per layer | 1,000,000 |
-| Pairs with overlapping XY boxes per layer | 32,768 |
-| Vertices in all output rings | 1,000,000 |
+| Rings with corrected winding per layer | 128 |
+| Pairs with overlapping XY boxes per layer | 262,144 |
+| Output rings | 300,000 |
+| Vertices in all output rings | 12,000,000 |
 
-The face pass checks for cancellation after 4,096 units of work (one per face and per cut),
-finishing the current face first. The contour pass checks before each layer. The pair
-limits bound the sweep and potential crossings before polygon union, so even a model
-with few faces can be refused as too complex. These are work and storage limits, not
-a guarantee of available browser memory. The input mesh occupies at most 36 MB, cuts
-32 MB before spare capacity and output coordinates 8 MB, plus ring, warning and
-temporary working storage.
+Index each face only at its first sampling plane and expire it after its last.
+Check for cancellation every 4,096 faces and before each layer. Only one layer
+of cuts is held at once. A sweep counts overlapping boxes in O(n log n) before
+polygon union. A large number of parallel edges with overlapping X ranges alone
+doesn't exhaust the pair budget. Dense crossings and coincident edges can.
+
+These are work and storage limits, not a guarantee of available browser memory.
+At the limits the input mesh occupies 162 MB, face records 36 MB before spare
+capacity, one plane of segments about 1 MB and output coordinates 96 MB, plus
+ring, warning and temporary working storage.
 
 ## Checks
 
@@ -68,10 +78,22 @@ cargo build --locked -p slicer-engine --tests --target wasm32-unknown-unknown
 
 The WebAssembly check links the same test executables but does not run a browser.
 The [original fixture builders](../../apps/slicer/engine/tests/fixtures/mod.rs)
-include a tube with a through-hole, tapered and straight blocks, and a dense block
-with 513,024 triangles. Run `cargo test --locked --release -p slicer-engine --test sections dense_mesh`
-to exercise 500 layers and 512,000 cuts. To measure memory without the compiler, run
-that test binary directly under the platform's `time` utility.
+include a tube with a through-hole, tapered and straight blocks, and three workloads
+at 0.1 mm layer height:
+
+| Test filter | Model | Layers | Cuts |
+| --- | --- | ---: | ---: |
+| `textured_barrel` | Curved, ridged surface with 2,050,048 triangles | 1,000 | 2,048,000 |
+| `dial_plate` | 100 separate toothed dials, 25,600 cuts per layer | 80 | 2,048,000 |
+| `tall_column` | Fluted column, 200 mm high | 2,000 | 3,072,000 |
+
+Run `cargo test --locked --release -p slicer-engine --test sections` with a filter above.
+To measure memory without the compiler, run the test binary directly under the
+platform's `time` utility. The same Rust suite runs under Wasmtime with
+`cargo build --locked --release -p slicer-engine --tests --target wasm32-wasip1`
+and `wasmtime run target/wasm32-wasip1/release/deps/sections-*.wasm textured_barrel`
+in a clean build. WASI lets the test harness accept a filter and print results;
+it's not the browser target.
 
 These tests compare section geometry with known model dimensions. They do not
 compare printer files or establish printer support; server slicer comparisons belong

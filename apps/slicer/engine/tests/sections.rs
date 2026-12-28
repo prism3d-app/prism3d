@@ -3,10 +3,12 @@ mod fixtures;
 use std::ops::ControlFlow;
 use std::task::{Context, Poll, Waker};
 
-use fixtures::{block, dense_block, point, rectangle, solid, square_tube, vertex};
+use fixtures::{
+    block, dial_plate, point, rectangle, solid, square_tube, tall_column, textured_barrel, vertex,
+};
 use slicer_engine::{
-    JoinedGap, LayerHeights, Limit, Microns, Progress, Region, Section, SectionError, Triangle,
-    sections,
+    LayerHeights, Limit, Microns, Progress, Region, Section, SectionError, SectionWarning,
+    Triangle, sections,
 };
 
 const HEIGHTS: LayerHeights = LayerHeights {
@@ -155,7 +157,7 @@ fn only_small_gaps_close_and_report_both_ends_without_editing_the_mesh() {
     let layers = slice(&mesh, HEIGHTS).unwrap();
     assert_eq!(
         layers[0].warnings,
-        [JoinedGap {
+        [SectionWarning::JoinedGap {
             from: point(0, 0),
             to: point(49, 0)
         }]
@@ -198,6 +200,53 @@ fn invalid_settings_empty_and_out_of_volume_are_distinct_failures() {
 }
 
 #[test]
+fn one_reversed_face_is_located_without_turning_a_hole_into_a_solid() {
+    let mut mesh = square_tube();
+    let mut expected = slice(&mesh, HEIGHTS).unwrap();
+    mesh[2].0.swap(0, 1);
+    for layer in &mut expected {
+        layer
+            .warnings
+            .push(SectionWarning::InconsistentWinding(point(5000, 5000)));
+    }
+    assert_eq!(slice(&mesh, HEIGHTS).unwrap(), expected);
+    mesh.reverse();
+    assert_eq!(slice(&mesh, HEIGHTS).unwrap(), expected);
+}
+
+#[test]
+fn alternating_directions_use_nesting_for_the_outside_and_the_hole() {
+    let mut mesh = square_tube();
+    let expected = slice(&mesh, HEIGHTS).unwrap();
+    for face in mesh.iter_mut().step_by(2) {
+        face.0.swap(0, 1);
+    }
+    let layers = slice(&mesh, HEIGHTS).unwrap();
+    assert_eq!(layers.len(), 5);
+    for (layer, original) in layers.iter().zip(&expected) {
+        assert_eq!(layer.regions, original.regions);
+        assert_eq!(
+            layer.warnings,
+            [
+                SectionWarning::InconsistentWinding(point(0, 0)),
+                SectionWarning::InconsistentWinding(point(5000, 5000)),
+            ]
+        );
+    }
+}
+
+#[test]
+fn inconsistent_winding_does_not_hide_a_missing_face() {
+    let mut mesh = block(0, 0, 4000, 200);
+    mesh[0].0.swap(0, 1);
+    mesh.remove(2);
+    assert!(
+        matches!(slice(&mesh, HEIGHTS), Err(SectionError::Open { layer:1, point:at })
+        if at == point(4000,0) || at == point(4000,2000))
+    );
+}
+
+#[test]
 fn cancellation_in_either_stage_discards_progress_and_the_mesh_can_be_reused() {
     let mesh = block(0, 0, 1000, 600);
     for stop in [
@@ -224,7 +273,7 @@ fn excessive_layers_and_dense_coincident_edges_stop_before_union() {
         slice(&block(0, 0, 1000, 2_000_200), HEIGHTS),
         Err(Limit::Layers.into())
     );
-    let mesh = block(0, 0, 1000, 200).repeat(100);
+    let mesh = block(0, 0, 1000, 200).repeat(400);
     assert_eq!(slice(&mesh, HEIGHTS), Err(Limit::Section.into()));
 }
 
@@ -238,7 +287,7 @@ fn too_many_unmatched_edges_require_repair_instead_of_guessing() {
 fn a_single_overloaded_layer_stops_during_cutting() {
     let triangle = block(0, 0, 1000, 200)[0];
     let result = run(sections(
-        &[triangle; 8193],
+        &vec![triangle; 65_537],
         HEIGHTS,
         async |progress| match progress {
             Progress::Faces { .. } => ControlFlow::Continue(()),
@@ -249,19 +298,78 @@ fn a_single_overloaded_layer_stops_during_cutting() {
 }
 
 #[test]
-fn dense_mesh_gives_the_same_outline_on_every_layer() {
-    let mesh = dense_block();
-    assert_eq!(mesh.len(), 513_024);
-    let heights = LayerHeights {
-        first: Microns(100),
-        subsequent: Microns(100),
-    };
-    let layers = slice(&mesh, heights).unwrap();
-    assert_eq!(layers.len(), 500);
+fn new_faces_must_fit_alongside_faces_carried_over_from_below() {
+    let mut mesh = block(0, 0, 1000, 400);
+    let mut triangle = mesh[0];
+    triangle.0[0].z = Microns(200);
+    triangle.0[1].z = Microns(200);
+    mesh.extend(std::iter::repeat_n(triangle, 65_536));
+    assert_eq!(slice(&mesh, HEIGHTS), Err(Limit::Section.into()));
+}
+
+#[test]
+fn many_broken_rings_stop_before_unbounded_winding_recovery() {
+    let mut mesh = Vec::new();
+    for i in 0..129 {
+        let mut part = block(i * 2000, 0, 1000, 200);
+        part[0].0.swap(0, 1);
+        mesh.extend(part);
+    }
+    assert_eq!(slice(&mesh, HEIGHTS), Err(Limit::Section.into()));
+}
+
+const FINE: LayerHeights = LayerHeights {
+    first: Microns(100),
+    subsequent: Microns(100),
+};
+
+#[test]
+fn textured_barrel_preserves_the_curved_profile_and_surface_ridges() {
+    let mesh = textured_barrel();
+    assert_eq!(mesh.len(), 2_050_048);
+    let layers = slice(&mesh, FINE).unwrap();
+    assert_eq!(layers.len(), 1000);
+    for (i, layer) in layers.iter().enumerate() {
+        assert_eq!(layer.regions.len(), 1);
+        let outline = &layer.regions[0];
+        assert!(outline.boundary.len() >= 1024, "lost ridges on layer {i}");
+        assert!(outline.holes.is_empty());
+        assert!(layer.warnings.is_empty());
+    }
+    for (i, expected) in [(0, 40_300), (500, 50_300), (999, 40_300)] {
+        let right = layers[i].regions[0]
+            .boundary
+            .iter()
+            .map(|p| p.x.0)
+            .max()
+            .unwrap();
+        assert!((right - 60_000 - expected).abs() <= 50);
+    }
+}
+
+#[test]
+fn tall_column_preserves_the_flutes_over_two_thousand_layers() {
+    let layers = slice(&tall_column(), FINE).unwrap();
+    assert_eq!(layers.len(), 2000);
+    assert_eq!(layers[1999].top, Microns(200_000));
     for layer in layers {
         assert_eq!(layer.regions.len(), 1);
-        assert_eq!(layer.regions[0].boundary, rectangle(0, 0, 64_000));
-        assert!(layer.regions[0].holes.is_empty());
+        assert!(layer.regions[0].boundary.len() >= 768);
+        assert!(layer.regions[0].boundary.contains(&point(70_000, 40_000)));
+        assert!(layer.warnings.is_empty());
+    }
+}
+
+#[test]
+fn dial_plate_keeps_all_teeth_on_one_hundred_separate_islands() {
+    let layers = slice(&dial_plate(), FINE).unwrap();
+    assert_eq!(layers.len(), 80);
+    for layer in layers {
+        assert_eq!(layer.regions.len(), 100);
+        for region in layer.regions {
+            assert!(region.boundary.len() >= 128);
+            assert!(region.holes.is_empty());
+        }
         assert!(layer.warnings.is_empty());
     }
 }
@@ -269,9 +377,12 @@ fn dense_mesh_gives_the_same_outline_on_every_layer() {
 #[test]
 fn faces_and_intersections_are_limited_independently() {
     let triangle = block(0, 0, 1000, 2_000_000)[0];
-    let result = slice(&vec![triangle; 1_000_001], HEIGHTS);
+    let result = slice(&vec![triangle; 4_500_001], HEIGHTS);
     assert_eq!(result, Err(Limit::Faces.into()));
-    assert_eq!(slice(&[triangle; 201], HEIGHTS), Err(Limit::Cuts.into()));
+    assert_eq!(
+        slice(&vec![triangle; 3201], HEIGHTS),
+        Err(Limit::Cuts.into())
+    );
 }
 
 #[test]

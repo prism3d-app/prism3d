@@ -8,22 +8,39 @@ use i_overlay::core::overlay_rule::OverlayRule;
 use i_overlay::i_float::int::point::IntPoint;
 
 use crate::cut::Segment;
-use crate::{JoinedGap, Limit, Microns, Point, Region, Section, SectionError};
+use crate::{Limit, Microns, Point, Region, Section, SectionError, SectionWarning};
 
-// Bound the non-yielding work of one section independently of model size.
-pub(super) const MAX_SEGMENTS: usize = 8192;
-// Each candidate pair can split two segments. Do not pass quadratic
-// arrangements of crossings to the polygon solver.
-const MAX_PAIRS: usize = 32_768;
-// Long stacks of parallel segments can share X but not Y. Limit the sweep
-// itself as well as the number of potential splits it finds.
-const MAX_COMPARISONS: usize = 1_000_000;
+mod orientation;
+mod sweep;
 // A section with more broken edges needs mesh repair, not gap matching.
 const MAX_GAPS: usize = 128;
 // Only bridge gaps smaller than the 0.05 mm dimensional tolerance.
 const MAX_GAP: Microns = Microns(49);
-// At least three points per ring, so this also bounds ring and island counts.
-const MAX_OUTPUT_POINTS: usize = 1_000_000;
+// Allow 96 MB of coordinates; separately limit per-island storage for
+// pathological inputs with millions of tiny disconnected triangles.
+const MAX_OUTPUT_POINTS: usize = 12_000_000;
+const MAX_RINGS: usize = 300_000;
+
+#[derive(Default)]
+pub(super) struct Output {
+    vertices: usize,
+    rings: usize,
+}
+
+impl Output {
+    pub(super) fn is_empty(&self) -> bool {
+        self.vertices == 0
+    }
+
+    fn reserve(&mut self, rings: &[Vec<IntPoint>]) -> Result<(), Limit> {
+        self.vertices += rings.iter().map(Vec::len).sum::<usize>();
+        self.rings += rings.len();
+        if self.vertices > MAX_OUTPUT_POINTS || self.rings > MAX_RINGS {
+            return Err(Limit::Output);
+        }
+        Ok(())
+    }
+}
 
 #[derive(Default)]
 struct Junction {
@@ -38,23 +55,23 @@ pub(super) fn section(
     layer: usize,
     bottom: Microns,
     top: Microns,
-    vertices: &mut usize,
+    output: &mut Output,
 ) -> Result<Section, SectionError> {
-    let mut edges = Edges::new();
-    for segment in &segments {
-        edges
-            .entry(segment.from)
-            .or_default()
-            .outgoing
-            .push(segment.to);
-        edges.entry(segment.to).or_default().incoming += 1;
+    let mut edges = junctions(&segments);
+    let mut warnings = Vec::new();
+    if let Some(at) = orientation::conflict(&edges) {
+        orientation::recover(&mut segments, layer, at, &mut warnings)?;
+        edges = junctions(&segments);
     }
-    let warnings = close_gaps(&mut edges, layer)?;
-    segments.extend(warnings.iter().map(|gap| Segment {
-        from: gap.from,
-        to: gap.to,
-    }));
-    bound_crossings(&mut segments)?;
+    let gaps = close_gaps(&mut edges, layer)?;
+    for gap in gaps {
+        warnings.push(SectionWarning::JoinedGap {
+            from: gap.from,
+            to: gap.to,
+        });
+        segments.push(gap);
+    }
+    sweep::bound_crossings(&segments)?;
     let mut overlay = Overlay::new(segments.len());
     for junction in edges.values_mut() {
         junction.outgoing.sort_unstable();
@@ -68,10 +85,7 @@ pub(super) fn section(
     let shapes = overlay.overlay(OverlayRule::Subject, FillRule::NonZero);
     let mut regions = Vec::new();
     for shape in shapes {
-        *vertices += shape.iter().map(Vec::len).sum::<usize>();
-        if *vertices > MAX_OUTPUT_POINTS {
-            return Err(Limit::Output.into());
-        }
+        output.reserve(&shape)?;
         let mut rings = shape.into_iter().map(canonical_ring);
         let boundary = rings.next().expect("overlay islands have an exterior");
         let mut holes: Vec<_> = rings.collect();
@@ -87,7 +101,20 @@ pub(super) fn section(
     })
 }
 
-fn close_gaps(edges: &mut Edges, layer: usize) -> Result<Vec<JoinedGap>, SectionError> {
+fn junctions(segments: &[Segment]) -> Edges {
+    let mut edges = Edges::new();
+    for segment in segments {
+        edges
+            .entry(segment.from)
+            .or_default()
+            .outgoing
+            .push(segment.to);
+        edges.entry(segment.to).or_default().incoming += 1;
+    }
+    edges
+}
+
+fn close_gaps(edges: &mut Edges, layer: usize) -> Result<Vec<Segment>, SectionError> {
     let mut starts = Vec::new();
     let mut ends = Vec::new();
     for (&point, junction) in edges.iter() {
@@ -121,7 +148,7 @@ fn close_gaps(edges: &mut Edges, layer: usize) -> Result<Vec<JoinedGap>, Section
             .expect("end is a junction")
             .outgoing
             .push(to);
-        warnings.push(JoinedGap { from, to });
+        warnings.push(Segment { from, to });
     }
     Ok(warnings)
 }
@@ -165,26 +192,4 @@ fn canonical_ring(ring: Vec<IntPoint>) -> Vec<Point> {
         .expect("a polygon has vertices");
     points.rotate_left(first);
     points
-}
-
-fn bound_crossings(segments: &mut [Segment]) -> Result<(), Limit> {
-    let left = |s: &Segment| s.from.x.min(s.to.x);
-    let bottom = |s: &Segment| s.from.y.min(s.to.y);
-    let top = |s: &Segment| s.from.y.max(s.to.y);
-    segments.sort_unstable_by_key(left);
-    let mut remaining = MAX_PAIRS;
-    let mut comparisons = MAX_COMPARISONS;
-    for (i, a) in segments.iter().enumerate() {
-        let right = a.from.x.max(a.to.x);
-        for b in &segments[i + 1..] {
-            if left(b) > right {
-                break;
-            }
-            comparisons = comparisons.checked_sub(1).ok_or(Limit::Section)?;
-            if bottom(b) <= top(a) && bottom(a) <= top(b) {
-                remaining = remaining.checked_sub(1).ok_or(Limit::Section)?;
-            }
-        }
-    }
-    Ok(())
 }

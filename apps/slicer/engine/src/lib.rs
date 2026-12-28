@@ -51,13 +51,18 @@ pub struct Region {
     pub holes: Vec<Vec<Point>>,
 }
 
-/// A gap closed in the slice only, not the source mesh.
+/// A local correction made only in the slice, never in the source mesh.
 #[derive(Debug, Eq, PartialEq)]
-pub struct JoinedGap {
-    /// End of the interrupted boundary.
-    pub from: Point,
-    /// Start of the next edge.
-    pub to: Point,
+pub enum SectionWarning {
+    /// A gap between two open endpoints was bridged.
+    JoinedGap {
+        /// End of the interrupted boundary.
+        from: Point,
+        /// Start of the next edge.
+        to: Point,
+    },
+    /// A closed ring had inconsistent face directions at this point.
+    InconsistentWinding(Point),
 }
 
 /// The material at the midpoint of a layer, before placing extrusion paths.
@@ -70,7 +75,7 @@ pub struct Section {
     /// Disjoint solid islands, ordered by boundary.
     pub regions: Vec<Region>,
     /// Located warnings for this layer.
-    pub warnings: Vec<JoinedGap>,
+    pub warnings: Vec<SectionWarning>,
 }
 
 /// Work completed at a point where the worker can yield or cancel.
@@ -154,12 +159,13 @@ pub async fn sections(
     heights: LayerHeights,
     mut checkpoint: impl AsyncFnMut(Progress) -> ControlFlow<()>,
 ) -> Result<Vec<Section>, SectionError> {
-    let cuts = cut::planes(mesh, heights, &mut checkpoint).await?;
-    let total = cuts.len();
+    let schedule = cut::planes(mesh, heights, &mut checkpoint).await?;
+    let total = schedule.len();
+    let mut active = Vec::new();
     let mut layers = Vec::with_capacity(total);
-    let mut vertices = 0;
+    let mut output = join::Output::default();
     let mut bottom = Microns(0);
-    for (done, segments) in cuts.into_iter().enumerate() {
+    for (done, starts) in schedule.into_iter().enumerate() {
         if checkpoint(Progress::Layers { done, total })
             .await
             .is_break()
@@ -167,11 +173,12 @@ pub async fn sections(
             return Err(SectionError::Cancelled);
         }
         let top = heights.top(done);
-        let section = join::section(segments, done + 1, bottom, top, &mut vertices)?;
+        let segments = cut::plane(mesh, heights, done, &mut active, starts)?;
+        let section = join::section(segments, done + 1, bottom, top, &mut output)?;
         layers.push(section);
         bottom = top;
     }
-    if vertices == 0 {
+    if output.is_empty() {
         return Err(SectionError::Empty);
     }
     Ok(layers)

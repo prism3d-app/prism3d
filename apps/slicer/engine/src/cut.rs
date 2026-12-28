@@ -6,13 +6,15 @@ use crate::{LayerHeights, Limit, Microns, Point, Progress, SectionError, Triangl
 
 // Ten metres leaves headroom for doubled heights and exact i64 interpolation.
 const EXTENT: i32 = 10_000_000;
-// Bound both the borrowed mesh (36 MB) and the independently growing cut
-// buffers (32 MB of segments, up to twice that with Vec capacity).
-const MAX_FACES: usize = 1_000_000;
-const MAX_CUTS: usize = 2_000_000;
+// The 2.05M-face barrel fits twice, with at most 162 MB of input mesh.
+const MAX_FACES: usize = 4_500_000;
+// Work, not storage: more than ten times the tall fluted column.
+const MAX_CUTS: usize = 32_000_000;
+// One plane can hold more than twice the 100-dial fixture's 25,600 cuts.
+const MAX_ACTIVE: usize = 65_536;
 // Bound empty layers too, including the work of a single tall face.
 const MAX_LAYERS: usize = 10_000;
-// Leave regular opportunities to cancel on both horizontal and tall faces.
+// Leave regular opportunities to cancel while indexing a large mesh.
 const CHUNK: usize = 4096;
 
 #[derive(Clone, Copy, Debug)]
@@ -60,58 +62,85 @@ impl LayerHeights {
     }
 }
 
+// Index each face once, at its first plane. The sweep carries only faces
+// that still cross the next plane, never a stack of intermediate sections.
+#[derive(Clone, Copy)]
+pub(super) struct Span {
+    face: u32,
+    end: u16,
+}
+
 pub(super) async fn planes(
     mesh: &[Triangle],
     heights: LayerHeights,
     checkpoint: &mut impl AsyncFnMut(Progress) -> ControlFlow<()>,
-) -> Result<Vec<Vec<Segment>>, SectionError> {
+) -> Result<Vec<Vec<Span>>, SectionError> {
     heights.validate()?;
     let total = mesh.len();
     if total > MAX_FACES {
         return Err(Limit::Faces.into());
     }
-    let mut planes = Vec::<Vec<Segment>>::new();
+    let mut planes = Vec::<Vec<Span>>::new();
     let mut remaining = MAX_CUTS;
-    let mut work = CHUNK;
     for (done, &triangle) in mesh.iter().enumerate() {
-        if work >= CHUNK {
-            if checkpoint(Progress::Faces { done, total }).await.is_break() {
-                return Err(SectionError::Cancelled);
-            }
-            work = 0;
+        if done.is_multiple_of(CHUNK)
+            && checkpoint(Progress::Faces { done, total }).await.is_break()
+        {
+            return Err(SectionError::Cancelled);
         }
         let range = triangle.layers(heights)?;
         remaining = remaining.checked_sub(range.len()).ok_or(Limit::Cuts)?;
-        work += 1 + range.len();
-        triangle.add_cuts(&mut planes, heights, range)?;
+        schedule(&mut planes, done, range)?;
     }
     Ok(planes)
 }
 
-impl Triangle {
-    fn add_cuts(
-        self,
-        planes: &mut Vec<Vec<Segment>>,
-        heights: LayerHeights,
-        range: std::ops::Range<usize>,
-    ) -> Result<(), Limit> {
-        if range.end > planes.len() {
-            planes.resize_with(range.end, Vec::new);
-        }
-        for index in range {
-            let cut = self.cut(heights.twice_midpoint(index));
-            if cut.from == cut.to {
-                continue;
-            }
-            let plane = &mut planes[index];
-            if plane.len() == crate::join::MAX_SEGMENTS {
-                return Err(Limit::Section);
-            }
-            plane.push(cut);
-        }
-        Ok(())
+fn schedule(
+    planes: &mut Vec<Vec<Span>>,
+    face: usize,
+    range: std::ops::Range<usize>,
+) -> Result<(), Limit> {
+    if range.is_empty() {
+        return Ok(());
     }
+    if range.end > planes.len() {
+        planes.resize_with(range.end, Vec::new);
+    }
+    let starts = &mut planes[range.start];
+    if starts.len() == MAX_ACTIVE {
+        return Err(Limit::Section);
+    }
+    starts.push(Span {
+        face: u32::try_from(face).expect("face budget fits in u32"),
+        end: u16::try_from(range.end).expect("layer budget fits in u16"),
+    });
+    Ok(())
+}
 
+pub(super) fn plane(
+    mesh: &[Triangle],
+    heights: LayerHeights,
+    index: usize,
+    active: &mut Vec<Span>,
+    starts: Vec<Span>,
+) -> Result<Vec<Segment>, Limit> {
+    active.retain(|span| usize::from(span.end) > index);
+    if active.len() + starts.len() > MAX_ACTIVE {
+        return Err(Limit::Section);
+    }
+    active.extend(starts);
+    let plane = heights.twice_midpoint(index);
+    Ok(active
+        .iter()
+        .map(|span| {
+            let face = usize::try_from(span.face).expect("face index came from this mesh");
+            mesh[face].cut(plane)
+        })
+        .filter(|cut| cut.from != cut.to)
+        .collect())
+}
+
+impl Triangle {
     fn layers(self, heights: LayerHeights) -> Result<std::ops::Range<usize>, SectionError> {
         let mut min = Microns(EXTENT);
         let mut max = Microns(0);
