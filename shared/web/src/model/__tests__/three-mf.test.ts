@@ -269,13 +269,10 @@ test("face attributes retain their XML namespace instead of trusting a prefix", 
   const result = await read({ [component]: painted });
   if (result.status !== "ready") throw new Error(result.status);
   const columns = result.items[0]?.parts[0]?.mesh.attributes;
-  expect(columns?.size).toBe(2);
-  expect(columns?.get("q:color")?.namespace).toBe("urn:q");
-  expect(columns?.get("m:color")?.namespace).toBeNull();
-  expect([...(columns?.get("m:color") ?? [])]).toEqual([
-    [0, "4"],
-    [1, "8"],
-  ]);
+  expect(columns?.size).toBe(3);
+  expect(columns?.get("{urn:q}color")?.namespace).toBe("urn:q");
+  expect([...(columns?.get("{urn:a}color") ?? [])]).toEqual([[0, "4"]]);
+  expect([...(columns?.get("{urn:b}color") ?? [])]).toEqual([[1, "8"]]);
 });
 
 test("do not follow undeclared production models, external paths or XML directives", async () => {

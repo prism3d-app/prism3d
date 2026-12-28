@@ -27,12 +27,15 @@ services:
       PROJECT_WEB_ROOT: /usr/share/projects/standalone-web
       PRISM3D_PUBLIC_URL: http://localhost:${PROJECTS_E2E_PORT:-18085}
       PROJECT_STORAGE_DATA_DIR: /var/lib/project-storage
+      SLICER_SCRATCH_MIB: ${SLICER_SCRATCH_MIB:-1024}
       PROJECT_STORAGE_ROOTS: '{"Test drive":"/mnt/archive","Tier drive":"/mnt/tier"}'
       PROJECT_INBOXES: '{"Downloads":{"path":"/mnt/inbox","access":"workshop"}}'
     volumes:
       - projects_storage:/var/lib/project-storage
       - ./fixtures/inbox:/mnt/inbox:ro
+    mem_limit: ${PROJECT_MEMORY_LIMIT:-6g}
     tmpfs:
+      - /run/slicer:size=${SLICER_SCRATCH_MIB:-1024}m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev
       - /mnt/archive:uid=10001,mode=0700
       - /mnt/tier:uid=10001,mode=0700
     healthcheck:

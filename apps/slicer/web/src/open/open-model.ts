@@ -1,0 +1,127 @@
+import type { OpenSession, OpenWork } from "@prism3d/shared/runtime";
+import type { FromWorker, Item, Notice, Opened, ToWorker } from "./worker-side";
+
+type ModelWorker = Pick<Worker, "postMessage" | "addEventListener" | "terminate">;
+const startWorker = (): ModelWorker =>
+  new Worker(new URL("./model.worker.ts", import.meta.url), { type: "module", name: "slicer" });
+type Page = Exclude<FromWorker, { type: "opened" }>;
+
+/** The runtime owns the session, including while it is reading. The page can leave a ready session running. */
+export class ModelReader {
+  constructor(private readonly work: OpenWork) {}
+
+  get current() {
+    return this.work.find((session): session is OpenModel => session instanceof OpenModel);
+  }
+
+  open(name: string, file: Blob, start = startWorker) {
+    this.cancel();
+    const session = new OpenModel(name, file, start);
+    this.work.hold(session);
+    return session;
+  }
+
+  cancel() {
+    const session = this.current;
+    if (session) this.work.close(session);
+  }
+
+  leave() {
+    const session = this.current;
+    if (session?.shown.status === "opening") this.work.close(session);
+  }
+}
+
+export class OpenModel implements OpenSession {
+  readonly address = "/workspace/slicer";
+  readonly #listeners = new Set<() => void>();
+  readonly #waiting = new Map<number, (answer?: Page) => void>();
+  #worker: ModelWorker | undefined;
+  #next = 0;
+  #shown: Opened | { readonly status: "opening" | "closed" } = { status: "opening" };
+  #settle: (result: Opened | undefined) => void = () => {};
+  readonly opened = new Promise<Opened | undefined>((resolve) => {
+    this.#settle = resolve;
+  });
+
+  constructor(
+    readonly name: string,
+    file: Blob,
+    start = startWorker,
+  ) {
+    try {
+      const worker = start();
+      this.#worker = worker;
+      worker.addEventListener("message", ({ data }: MessageEvent<FromWorker>) => {
+        if (worker !== this.#worker) return;
+        if (data.type === "opened") return this.#show(data.result);
+        this.#waiting.get(data.id)?.(data);
+        this.#waiting.delete(data.id);
+      });
+      const failed = () => {
+        if (worker === this.#worker) this.#show({ status: "failed" });
+      };
+      worker.addEventListener("error", failed);
+      worker.addEventListener("messageerror", failed);
+      worker.postMessage({ type: "open", name, file } satisfies ToWorker);
+    } catch (error) {
+      this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
+    }
+  }
+
+  get shown() {
+    return this.#shown;
+  }
+  get state() {
+    return this.shown.status === "ready" || this.shown.status === "opening" ? "open" : "stopped";
+  }
+
+  subscribe(listener: () => void) {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  async items(plate: number, offset: number): Promise<readonly Item[] | undefined> {
+    const answer = await this.#request({ type: "items", id: ++this.#next, plate, offset });
+    return answer?.type === "items" ? answer.rows : undefined;
+  }
+
+  async warnings(offset: number): Promise<readonly Notice[] | undefined> {
+    const answer = await this.#request({ type: "warnings", id: ++this.#next, offset });
+    return answer?.type === "warnings" ? answer.rows : undefined;
+  }
+
+  #request(message: Exclude<ToWorker, { type: "open" }>) {
+    if (!this.#worker || this.shown.status !== "ready") return undefined;
+    const worker = this.#worker;
+    return new Promise<Page | undefined>((resolve) => {
+      this.#waiting.set(message.id, resolve);
+      try {
+        worker.postMessage(message);
+      } catch (error) {
+        this.#show({ status: error instanceof RangeError ? "capacity" : "failed" });
+      }
+    });
+  }
+
+  #show(result: Opened) {
+    this.#shown = result;
+    this.#settle(result);
+    if (result.status !== "ready") this.#stop();
+    for (const listener of this.#listeners) listener();
+  }
+
+  #stop() {
+    this.#worker?.terminate();
+    this.#worker = undefined;
+    for (const resolve of this.#waiting.values()) resolve();
+    this.#waiting.clear();
+  }
+
+  close() {
+    this.#shown = { status: "closed" };
+    this.#listeners.clear();
+    this.#settle(undefined);
+    this.#stop();
+  }
+}

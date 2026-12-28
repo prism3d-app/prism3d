@@ -97,9 +97,10 @@ async fn a_populated_legacy_library_is_refused_before_binding_and_an_empty_retry
     .unwrap();
     start(&db).await;
     let after = migration_history(&db.pool).await;
-    let (applied, legacy) = after.split_last().unwrap();
+    let (legacy, applied) = after.split_at(before.len());
     assert_eq!(legacy, before);
-    assert_eq!((applied.0, applied.1), (4, true));
+    let applied: Vec<_> = applied.iter().map(|row| (row.0, row.1)).collect();
+    assert_eq!(applied, [(4, true), (5, true)]);
     assert!(!table_exists(&db.pool, "project_members").await);
 }
 
@@ -160,7 +161,7 @@ async fn snapshot_export_describes_the_cutover_schema_without_project_members() 
     };
     let grant = owner.grant(key, OwnerAction::Capture);
     let captured = owner.port.capture(&grant, key).await.unwrap();
-    assert_eq!(captured.image.image.schema_version, SchemaVersion(4));
+    assert_eq!(captured.image.image.schema_version, SchemaVersion(5));
 }
 
 #[tokio::test]
