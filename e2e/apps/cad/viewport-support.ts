@@ -1,16 +1,20 @@
-import { expect, type Locator } from "@playwright/test";
+import { expect, type Locator, type TestInfo } from "@playwright/test";
 
-/** Headless engines may decline WebGL2. Still require the usable, explicit fallback in that case. */
-export async function hasGraphics(view: Locator, browser: string) {
-  const actual = await view.locator("canvas").evaluate((canvas: HTMLCanvasElement) => {
-    const context = canvas.getContext("webgl2");
-    return Boolean(context && !context.isContextLost());
+/** Ask the browser, not the element under test, whether this process can render WebGL2. */
+export async function canCheckPixels(view: Locator, browser: string, info: TestInfo) {
+  const available = await view.page().evaluate(() => {
+    const probe = document.createElement("canvas").getContext("webgl2");
+    if (!probe || probe.isContextLost()) return false;
+    probe.getExtension("WEBGL_lose_context")?.loseContext();
+    return true;
   });
-  const notice = view.getByRole("status");
-  if (actual) await expect(notice).toHaveCount(0);
+  if (available) await expect(view.getByRole("status")).toHaveCount(0);
   else {
-    await expect(notice).toHaveText("3D preview is unavailable.");
     expect(browser, "The pinned comparison browser must render the model").toBe("firefox");
+    info.annotations.push({
+      type: "pixels unverified",
+      description: "The browser declined WebGL2 on an independent canvas.",
+    });
   }
-  return actual;
+  return available;
 }

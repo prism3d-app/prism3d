@@ -6,7 +6,7 @@ import type { CadEditor } from "../../../apps/cad/web/src/elements/editor/editor
 import { writePackage } from "../../../apps/cad/web/src/package/package";
 import { digestOf } from "../../../shared/web/src/cad/result";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
-import { hasGraphics } from "./viewport-support";
+import { canCheckPixels } from "./viewport-support";
 
 const saved: Design = {
   units: "mm",
@@ -23,7 +23,7 @@ for (const profile of [
   { width: 1360, height: 960, colorScheme: "light" },
   { width: 1024, height: 720, colorScheme: "dark" },
 ] as const) {
-  test(`a saved design draws without starting the kernel at ${profile.width} in ${profile.colorScheme}`, async ({
+  test(`saved geometry reaches the view without starting the kernel at ${profile.width} in ${profile.colorScheme}`, async ({
     page,
     browserName,
   }, info) => {
@@ -65,7 +65,7 @@ for (const profile of [
       .poll(() => model.evaluate((view: ViewportView) => view.bodies.map(({ id }) => id)))
       .toEqual(["s_case/1"]);
     await model.getByRole("button", { name: "Fit" }).click();
-    const graphics = await hasGraphics(model, browserName);
+    const graphics = await canCheckPixels(model, browserName, info);
     await canvas.focus();
     const fitted = graphics ? await canvas.screenshot() : null;
     const angle = await model.evaluate((view: ViewportView) => view.camera.angles);
@@ -84,7 +84,10 @@ for (const profile of [
 
 const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
 
-test("the real CAD worker replaces the displayed body while the editor stays open", async ({ page, browserName }) => {
+test("the real CAD worker replaces the displayed body while the editor stays open", async ({
+  page,
+  browserName,
+}, info) => {
   await page.addInitScript((worker) => {
     // The released editor starts the usual session with test-only feature steps and the real OCCT kernel.
     class WithBlockStep extends Worker {
@@ -101,7 +104,7 @@ test("the real CAD worker replaces the displayed body while the editor stays ope
   const canvas = model.locator("canvas");
   const region = editor.getByRole("region", { name: "Design", exact: true });
   await expect(region).toHaveAttribute("aria-busy", "false");
-  const graphics = await hasGraphics(model, browserName);
+  const graphics = await canCheckPixels(model, browserName, info);
   const empty = graphics ? await canvas.screenshot() : null;
   await editor.evaluate(async (editor: CadEditor) => {
     await editor.design?.run({ type: "step.add", step: "block", name: "Block", input: { size: "20 mm" } });

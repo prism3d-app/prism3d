@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { bodyId, type Transform } from "../../../shared/web/src/viewport";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
-import { hasGraphics } from "./viewport-support";
+import { canCheckPixels } from "./viewport-support";
 import type * as Timing from "./viewport-timings";
 
 const surface = (page: Page) => page.locator("viewport-view");
@@ -23,12 +23,12 @@ const placed: Transform = [
   [20, 0, 0],
 ];
 
-test("the published canvas keeps its framing through show, hide, highlight and replacement", async ({
+test("the published viewport keeps its camera through show, hide, highlight and replacement", async ({
   page,
   browserName,
-}) => {
+}, info) => {
   await open(page);
-  const graphics = await hasGraphics(surface(page), browserName);
+  const graphics = await canCheckPixels(surface(page), browserName, info);
   const image = () => (graphics ? canvas(page).screenshot() : Promise.resolve(null));
   const empty = await image();
   await surface(page).evaluate(
@@ -136,10 +136,10 @@ for (const rings of [280, 768]) {
     browserName,
   }, info) => {
     await open(page);
-    if (!(await hasGraphics(surface(page), browserName))) {
-      info.annotations.push({ type: "renderer unavailable", description: "This browser declined a WebGL2 context." });
-      return;
-    }
+    test.skip(
+      !(await canCheckPixels(surface(page), browserName, info)),
+      "No performance result: an independent canvas cannot open WebGL2.",
+    );
     const summary = await surface(page).evaluate(
       async (view: ViewportView, { workerUrl, timingUrl, id, rings }) => {
         const { measure }: typeof Timing = await import(timingUrl);
