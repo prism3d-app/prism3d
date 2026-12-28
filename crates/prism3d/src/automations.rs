@@ -33,9 +33,9 @@ pub trait Deployment: Send + Sync {
     /// may instead supply a recovery-only permit.
     fn custody(&self) -> Result<Custody, Error>;
 
-    fn now(&self) -> DateTime<Utc> {
-        Utc::now()
-    }
+    /// Release time for input freshness and scheduling. It must never
+    /// substitute for the observed history or establish continuity.
+    fn now(&self) -> DateTime<Utc>;
 }
 
 /// Request-local permissions. Hold visibility and destination fences
