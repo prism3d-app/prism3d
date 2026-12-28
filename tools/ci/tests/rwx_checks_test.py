@@ -14,6 +14,7 @@ from tools.ci.changes import FULL, Selection, select
 from tools.ci.check_inputs import CHECKS
 from tools.ci.check_steps import JOBS, selected_steps
 from tools.ci.rwx_checks import check_tasks, run_job
+from tools.ci.rwx_owners import rust_tasks
 from tools.process import ROOT, ToolError, run
 
 
@@ -82,13 +83,13 @@ class CheckExecution(unittest.TestCase):
             if bash is None:
                 self.fail("missing bash")
             (root / "bash").symlink_to(bash)
-            for tool in ("sudo", "pipx", "bun", "bunx", "python3", "docker", "curl", "sha256sum", "tar"):
+            for tool in ("sudo", "pipx", "bun", "bunx", "python3", "docker", "curl", "sha256sum", "tar", "cargo"):
                 (root / tool).write_text(STAND_IN)
                 (root / tool).chmod(0o755)
             log = root / "commands"
             env = {
                 **os.environ,
-                **task["env"],
+                **task.get("env", {}),
                 "PATH": directory,
                 "PYTHON": sys.executable,
                 "LOG": str(log),
@@ -97,6 +98,18 @@ class CheckExecution(unittest.TestCase):
             result = run(["bash", "-ec", task["run"]], env=env, cwd=ROOT, check=False, capture=True)
             self.assertEqual(result.returncode, 1 if fail else 0, result.stderr)
             return [tuple(line.split("\t")) for line in log.read_text().splitlines()]
+
+    def test_wasm_build_links_engine_tests_only_with_a_verified_sysroot(self) -> None:
+        plan = select(["apps/slicer/engine/src/cut.rs"], {})
+        (task,) = [t for t in rust_tasks(plan) if t["key"] == "slicer-wasm"]
+        commands = self.execute(task)
+        self.assertEqual([cmd[1] for cmd in commands], ["curl", "sha256sum", "tar", "cargo"])
+        self.assertEqual(
+            commands[-1][2:],
+            ("build", "--locked", "-p", "slicer-engine", "--tests", "--target", "wasm32-unknown-unknown"),
+        )
+        self.assertEqual(self.execute(task, fail="sha256sum"), commands[:2])
+        self.assertEqual(self.execute(task, fail="cargo"), commands)
 
     def test_a_change_to_the_generated_token_document_runs_only_the_token_check(self) -> None:
         scripts = tasks(select(["docs/design/tokens.md"], {}))["scripts"]

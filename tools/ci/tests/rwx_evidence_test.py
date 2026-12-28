@@ -23,6 +23,7 @@ class OwnerEvidence(unittest.TestCase):
                 [
                     "Cargo.lock",
                     "apps/printers/service/src/lib.rs",
+                    "apps/slicer/engine/src/cut.rs",
                     "observations/service/src/lib.rs",
                     "observations/service/tests/history.rs",
                     "observations/service/migrations/sqlite/0001_history.sql",
