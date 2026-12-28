@@ -168,11 +168,12 @@ ENTRYPOINT ["project-service"]
 
 FROM runtime AS projects-host-fixture
 COPY --link --chmod=0755 --from=identity-payload /usr/local/bin/projects-host /usr/local/bin/projects-host
-COPY --chmod=0644 --from=web-payload /projects-standalone/index.html /projects-standalone/login.html /usr/share/projects/standalone-web/
+COPY --chmod=a+rX --from=web-payload /projects-standalone/index.html /projects-standalone/login.html /usr/share/projects/standalone-web/
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin projects-host \
     && install -d -o projects-host -g projects-host -m 0700 /var/lib/projects-host/database
 USER projects-host
 ENV PRISM3D_WEB_ROOT=/usr/share/projects/standalone-web
+RUN test -r "$PRISM3D_WEB_ROOT/index.html" && test -r "$PRISM3D_WEB_ROOT/login.html"
 ENTRYPOINT ["projects-host"]
 
 # Both workshop images run the same service as an unprivileged user.
@@ -184,8 +185,7 @@ RUN apt-get update \
 COPY deploy/container/entrypoint.sh /entrypoint.sh
 COPY --link --chmod=0755 --from=workshop-payload /usr/local/bin/prism3d /usr/local/bin/
 COPY --chmod=a+rX --from=web-payload /workshop /app/web/dist
-COPY --chmod=0644 --from=web-payload /projects/index.html /app/web/dist/projects/index.html
-COPY --chmod=0644 --from=web-payload /projects/with-workflow.html /app/web/dist/projects/with-workflow.html
+COPY --chmod=a+rX --from=web-payload /projects/index.html /projects/with-workflow.html /app/web/dist/projects/
 COPY --from=filaments /out/ /usr/share/prism3d/
 COPY --from=filament-assets /usr/share/filament/ /usr/share/filament/
 RUN chmod +x /entrypoint.sh \
@@ -195,6 +195,7 @@ RUN chmod +x /entrypoint.sh \
 USER prism3d
 RUN ["prism3d", "check-filament-catalog", "/usr/share/filament/catalog"]
 ENV PRISM3D_WEB_ROOT=/app/web/dist
+RUN test -r "$PRISM3D_WEB_ROOT/projects/index.html" && test -r "$PRISM3D_WEB_ROOT/projects/with-workflow.html"
 ENV PRISM3D_BIND=0.0.0.0:8080
 ENV PRISM3D_FILAMENTS=/usr/share/prism3d/filaments.json
 ENV FILAMENT_CATALOG=/usr/share/filament/catalog
