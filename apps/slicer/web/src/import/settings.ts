@@ -57,14 +57,9 @@ function entriesOf(bytes: Uint8Array, format: "json" | "ini") {
   }
 }
 
-/** Read settings as inert source data. They are neither an active profile nor commands to execute. */
-export function settings(model: Model, warnings: Warning[]) {
+function profile(bytes: Uint8Array, path: string, format: "json" | "ini", warnings: Warning[]) {
   const values = new Map<string, Setting | readonly Setting[]>();
-  const config = model.metadata.get("metadata/project_settings.config");
-  const part = config ?? model.metadata.get("metadata/slic3r_pe.config");
-  if (!part) return values;
-  const path = part.path;
-  const entries = entriesOf(part.bytes, config ? "json" : "ini");
+  const entries = entriesOf(bytes, format);
   if (!entries) {
     warnings.push({ kind: "settings", path, key: null });
     return values;
@@ -74,6 +69,19 @@ export function settings(model: Model, warnings: Warning[]) {
     else values.set(key, value);
   }
   return values;
+}
+
+/** Read settings as inert source data. They are neither an active profile nor commands to execute. */
+export function settings(model: Model, warnings: Warning[]): { values: Settings; bed: Bed | null } {
+  const config = model.metadata.get("metadata/project_settings.config");
+  const part = config ?? model.metadata.get("metadata/slic3r_pe.config");
+  if (!part) return { values: new Map(), bed: null };
+  const { path, bytes } = part;
+  const values = profile(bytes, path, config ? "json" : "ini", warnings);
+  const key = values.has("printable_area") ? "printable_area" : "bed_shape";
+  const bed = bedShape(values.get(key));
+  if (!bed && values.has(key)) warnings.push({ kind: "settings", path, key });
+  return { values, bed };
 }
 
 function coordinate(word: string) {
@@ -91,8 +99,20 @@ function point(value: Setting): Point | null {
   return a !== null && b !== null ? [a, b] : null;
 }
 
-export function bedShape(values: Settings): Bed | null {
-  const value = values.get("printable_area") ?? values.get("bed_shape");
+// Sum signed triangle areas relative to the first point. A diagonal line can have a nonempty bounding box.
+function hasArea([origin, ...remaining]: Bed) {
+  if (!origin) return false;
+  const [x, y] = origin;
+  let previous = origin;
+  let area = 0;
+  for (const point of remaining) {
+    area += (previous[0] - x) * (point[1] - y) - (point[0] - x) * (previous[1] - y);
+    previous = point;
+  }
+  return area !== 0;
+}
+
+function bedShape(value: Setting | readonly Setting[] | undefined): Bed | null {
   const list = typeof value === "string" ? value.split(",") : value;
   if (!Array.isArray(list) || list.length < 3 || list.length > MAX_BED_POINTS) return null;
   const points: Point[] = [];
@@ -101,5 +121,5 @@ export function bedShape(values: Settings): Bed | null {
     if (!xy) return null;
     points.push(xy);
   }
-  return points;
+  return hasArea(points) ? points : null;
 }

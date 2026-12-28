@@ -2,7 +2,7 @@ import { ArchiveError } from "@prism3d/shared/archive";
 import { type ReadThreeMf, readThreeMf } from "@prism3d/shared/three-mf";
 import { assignments } from "./assignments";
 import { locatePlates, type Plate, prusaPlates, singlePlate } from "./layout";
-import { type Bed, bedShape, type Model, type Settings, settings, type Warning } from "./settings";
+import { type Bed, type Model, type Settings, settings, type Warning } from "./settings";
 import type { ObjectSettings } from "./volumes";
 
 export interface Project {
@@ -52,14 +52,7 @@ function layout(
 
 function project(source: Model): Project {
   const warnings: Warning[] = [];
-  const values = settings(source, warnings);
-  const bed = bedShape(values);
-  if (!bed && values.has("printable_area")) {
-    warnings.push({ kind: "settings", path: "Metadata/project_settings.config", key: "printable_area" });
-  }
-  if (!bed && values.has("bed_shape")) {
-    warnings.push({ kind: "settings", path: "Metadata/Slic3r_PE.config", key: "bed_shape" });
-  }
+  const { values, bed } = settings(source, warnings);
   const application = source.documents.get(source.model)?.metadata.get("Application") ?? null;
   const { listed, objects } = assignments(source, warnings);
   const plates = layout(source, bed, application, listed);

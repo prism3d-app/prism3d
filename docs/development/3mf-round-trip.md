@@ -68,8 +68,10 @@ The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
 application string, the original transforms, and the file's own bed outline.
 It reads Bambu Studio and OrcaSlicer project JSON and PrusaSlicer INI into
 inert source settings. A profile is not active merely because it was in a file.
-Malformed settings and unsupported values give notices. The reader neither
-runs scripts nor opens paths named in settings.
+Malformed settings and unsupported values give notices naming the original
+part. Ignore zero-area bed outlines for placement. JSON uses the standard
+parser's last value for a repeated key. The reader neither runs scripts nor
+opens paths named in settings.
 
 - A plain model or an ordinary one-bed project opens as a single plate.
   `isSlicerProject` distinguishes a file with project or model settings
@@ -89,7 +91,9 @@ runs scripts nor opens paths named in settings.
   grid: round the square root of the total plate count **up** to get the
   number of columns. Step right by 120% of bed width and down by 120% of
   depth. Use the outline's bounding box even for round or notched beds.
-  The first origin is always zero. Later origins need bed dimensions.
+  Plate one's origin is always zero. Later origins need bed dimensions.
+  After a gap in plate numbers, preserve membership but leave subsequent
+  origins unresolved rather than closing up the grid.
   An empty plate still has a position. Flag each overhang as outside;
   only report a [grid mismatch](https://github.com/OrcaSlicer/OrcaSlicer/issues/3852)
   if **none** of a later plate's parts overlap its expected bed at all.
@@ -100,7 +104,9 @@ runs scripts nor opens paths named in settings.
   Both gaps are 30% of the bed diagonal, capped at 100 mm. Before 2.9,
   the beds formed one row with a gap of 20% of the bed width. Use the
   application version when known. Otherwise accept a multi-bed layout
-  only if just one grid fits. Both grids agree on the first bed. Each
+  only if just one grid fits. A grid that misses any item is impossible;
+  an ambiguous overlap in either remaining grid prevents inference.
+  Both grids agree on the first bed. Each
   item must overlap exactly one bed. Keep an overhang on that bed and flag
   it as outside, even if it's the only item. If an item misses every bed
   or overlaps several, keep all positions together, flag outside items
