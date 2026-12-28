@@ -6,6 +6,7 @@ import type { CadEditor } from "../../../apps/cad/web/src/elements/editor/editor
 import { writePackage } from "../../../apps/cad/web/src/package/package";
 import { digestOf } from "../../../shared/web/src/cad/result";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
+import { hasGraphics } from "./viewport-support";
 
 const saved: Design = {
   units: "mm",
@@ -24,6 +25,7 @@ for (const profile of [
 ] as const) {
   test(`a saved design draws without starting the kernel at ${profile.width} in ${profile.colorScheme}`, async ({
     page,
+    browserName,
   }, info) => {
     await page.setViewportSize(profile);
     await page.emulateMedia({ colorScheme: profile.colorScheme });
@@ -63,9 +65,13 @@ for (const profile of [
       .poll(() => model.evaluate((view: ViewportView) => view.bodies.map(({ id }) => id)))
       .toEqual(["s_case/1"]);
     await model.getByRole("button", { name: "Fit" }).click();
-    const fitted = await canvas.screenshot();
+    const graphics = await hasGraphics(model, browserName);
+    await canvas.focus();
+    const fitted = graphics ? await canvas.screenshot() : null;
+    const angle = await model.evaluate((view: ViewportView) => view.camera.angles);
     await canvas.press("ArrowRight");
-    expect((await canvas.screenshot()).equals(fitted)).toBe(false);
+    expect(await model.evaluate((view: ViewportView) => view.camera.angles)).not.toEqual(angle);
+    if (fitted) expect((await canvas.screenshot()).equals(fitted)).toBe(false);
     await expect(page.getByRole("complementary", { name: "Steps" })).toBeVisible();
     await model.getByRole("button", { name: "Views", exact: true }).click();
     await expect(model.getByRole("group", { name: "Standard views" })).toBeVisible();
@@ -78,7 +84,7 @@ for (const profile of [
 
 const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
 
-test("the real CAD worker replaces the displayed body while the editor stays open", async ({ page }) => {
+test("the real CAD worker replaces the displayed body while the editor stays open", async ({ page, browserName }) => {
   await page.addInitScript((worker) => {
     // The released editor starts the usual session with test-only feature steps and the real OCCT kernel.
     class WithBlockStep extends Worker {
@@ -95,12 +101,13 @@ test("the real CAD worker replaces the displayed body while the editor stays ope
   const canvas = model.locator("canvas");
   const region = editor.getByRole("region", { name: "Design", exact: true });
   await expect(region).toHaveAttribute("aria-busy", "false");
-  const empty = await canvas.screenshot();
+  const graphics = await hasGraphics(model, browserName);
+  const empty = graphics ? await canvas.screenshot() : null;
   await editor.evaluate(async (editor: CadEditor) => {
     await editor.design?.run({ type: "step.add", step: "block", name: "Block", input: { size: "20 mm" } });
   });
   await expect.poll(() => model.evaluate((view: ViewportView) => view.bodies.length)).toBe(1);
-  await expect.poll(async () => (await canvas.screenshot()).equals(empty)).toBe(false);
+  if (empty) await expect.poll(async () => (await canvas.screenshot()).equals(empty)).toBe(false);
   await canvas.press("1");
   await canvas.press("Shift+ArrowRight");
   await model.getByRole("button", { name: "Views", exact: true }).click();

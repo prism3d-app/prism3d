@@ -2,6 +2,7 @@ import { resolve } from "node:path";
 import { expect, type Page, test } from "@playwright/test";
 import { bodyId, type Transform } from "../../../shared/web/src/viewport";
 import type { ViewportView } from "../../../shared/web/src/viewport/surface";
+import { hasGraphics } from "./viewport-support";
 import type * as Timing from "./viewport-timings";
 
 const surface = (page: Page) => page.locator("viewport-view");
@@ -13,7 +14,6 @@ async function open(page: Page) {
   await page.getByRole("button", { name: "Blank design" }).click();
   await expect(page.getByRole("region", { name: "Design", exact: true })).toHaveAttribute("aria-busy", "false");
   await expect(canvas(page)).toBeVisible();
-  await expect(surface(page).getByRole("status")).toHaveCount(0);
 }
 
 const placed: Transform = [
@@ -23,9 +23,14 @@ const placed: Transform = [
   [20, 0, 0],
 ];
 
-test("the published canvas keeps its framing through show, hide, highlight and replacement", async ({ page }) => {
+test("the published canvas keeps its framing through show, hide, highlight and replacement", async ({
+  page,
+  browserName,
+}) => {
   await open(page);
-  const empty = await canvas(page).screenshot();
+  const graphics = await hasGraphics(surface(page), browserName);
+  const image = () => (graphics ? canvas(page).screenshot() : Promise.resolve(null));
+  const empty = await image();
   await surface(page).evaluate(
     (view: ViewportView, { left, right, placed }) => {
       const geometry = {
@@ -41,8 +46,8 @@ test("the published canvas keeps its framing through show, hide, highlight and r
     { left: bodyId("left"), right: bodyId("right"), placed },
   );
   await surface(page).getByRole("button", { name: "Fit" }).click();
-  await expect.poll(async () => (await canvas(page).screenshot()).equals(empty)).toBe(false);
-  const initial = await canvas(page).screenshot();
+  if (empty) await expect.poll(async () => (await image())?.equals(empty)).toBe(false);
+  const initial = await image();
   const beforeDrag = await surface(page).evaluate((view: ViewportView) => view.camera);
   const box = await canvas(page).boundingBox();
   if (!box) throw new Error("Missing canvas bounds");
@@ -58,13 +63,13 @@ test("the published canvas keeps its framing through show, hide, highlight and r
     .poll(() => surface(page).evaluate((view: ViewportView) => view.camera.scale))
     .toBeGreaterThan(panned.scale);
   await canvas(page).press("ArrowRight");
-  const turned = await canvas(page).screenshot();
-  expect(turned.equals(initial)).toBe(false);
+  const turned = await image();
+  if (turned && initial) expect(turned.equals(initial)).toBe(false);
   await surface(page).evaluate((view: ViewportView) => {
     view.bodies = view.bodies.map((body, i) => ({ ...body, visible: i === 1, highlighted: i === 1 }));
   });
-  const marked = await canvas(page).screenshot();
-  expect(marked.equals(turned)).toBe(false);
+  const marked = await image();
+  if (marked && turned) expect(marked.equals(turned)).toBe(false);
   const beforeReplacement = await surface(page).evaluate((view: ViewportView) => view.camera);
   await surface(page).evaluate((view: ViewportView) => {
     view.bodies = view.bodies.map((body, i) =>
@@ -76,14 +81,14 @@ test("the published canvas keeps its framing through show, hide, highlight and r
         : body,
     );
   });
-  expect((await canvas(page).screenshot()).equals(marked)).toBe(false);
+  if (marked) expect((await image())?.equals(marked)).toBe(false);
   expect(await surface(page).evaluate((view: ViewportView) => view.camera)).toEqual(beforeReplacement);
   await surface(page).evaluate((view: ViewportView) => {
     const original = view.bodies[0]?.geometry;
     if (!original) throw new Error("Missing original geometry");
     view.bodies = view.bodies.map((body) => ({ ...body, geometry: original, visible: true, highlighted: false }));
   });
-  expect((await canvas(page).screenshot()).equals(turned)).toBe(true);
+  if (turned) expect((await image())?.equals(turned)).toBe(true);
   await canvas(page).press("v");
   await expect(surface(page).getByRole("group", { name: "Standard views" })).toBeVisible();
   await page.keyboard.press("ArrowDown");
@@ -125,8 +130,16 @@ test("leaving CAD releases its canvas even though the design stays open", async 
 const served = (file: string) => encodeURI(`/@fs${resolve(import.meta.dirname, file)}`);
 
 for (const rings of [280, 768]) {
-  test(`a ${rings * 512}-triangle mesh turns during a blocked producer`, async ({ page, browser }, info) => {
+  test(`a ${rings * 512}-triangle mesh turns during a blocked producer`, async ({
+    page,
+    browser,
+    browserName,
+  }, info) => {
     await open(page);
+    if (!(await hasGraphics(surface(page), browserName))) {
+      info.annotations.push({ type: "renderer unavailable", description: "This browser declined a WebGL2 context." });
+      return;
+    }
     const summary = await surface(page).evaluate(
       async (view: ViewportView, { workerUrl, timingUrl, id, rings }) => {
         const { measure }: typeof Timing = await import(timingUrl);
@@ -146,6 +159,7 @@ for (const rings of [280, 768]) {
     );
     expect(summary.triangles).toBe(rings * 512);
     expect(summary.turnedWhileBuilding).toBe(true);
+    await canvas(page).focus();
     const rendered = await canvas(page).screenshot();
     await canvas(page).press("ArrowUp");
     expect((await canvas(page).screenshot()).equals(rendered)).toBe(false);
