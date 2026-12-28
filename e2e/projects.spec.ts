@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 import { expectDefaultLocalLibrary } from "./projects-release-storage";
 import { addDiscoverCommunity, openDiscoverSettings } from "./projects-settings";
 import { required } from "./required";
+import { workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 test("the Projects gate sends an unsigned project bookmark to sign-in with its exact destination", async ({
@@ -55,8 +56,8 @@ test("a protected My Designs bookmark returns after sign-in and keeps mobile his
   const menu = page.getByRole("button", { name: "Menu", exact: true });
   const main = page.getByRole("navigation", { name: "Main" });
   await menu.click();
-  await expect(main.getByRole("link", { name: "Workspace" })).toHaveAttribute("aria-current", "page");
-  await page.keyboard.press("Escape");
+  await expect(await workspaceLink(main, "Library")).toHaveAttribute("aria-current", "page");
+  await page.getByRole("button", { name: "Close", exact: true }).click();
   await expect(menu).toBeFocused();
   const browse = page.getByRole("link", { name: "Browse Library" });
   await browse.click();
@@ -67,23 +68,28 @@ test("a protected My Designs bookmark returns after sign-in and keeps mobile his
   await expect(browse).toBeFocused();
   await page.goForward();
   await expect(page.getByRole("heading", { name: "Library", level: 1 })).toBeVisible();
-  await menu.click();
-  await main.getByRole("link", { name: "Workspace" }).click();
-  await expect(page).toHaveURL(bookmark);
-  await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
+  const designs = page.getByRole("main").getByRole("link", { name: "My Designs", exact: true });
+  await expect(designs).toHaveAttribute("href", "/workspace/designs");
+  await designs.click();
+  await expect(page).toHaveURL("/workspace/designs");
+  await expect(page.getByRole("link", { name: "Print uploads", exact: true })).toHaveAttribute(
+    "href",
+    "/workspace/uploads",
+  );
   await expect(main).toBeHidden();
 });
 
 test("Discover and its settings use the existing Prism3D sign-in", async ({ page }) => {
   await signIn(page);
   await expectDefaultLocalLibrary(page);
-  await page.getByRole("link", { name: "Library", exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await workspaceLink(nav, "Library")).click();
   await expect(page).toHaveURL("/workspace/library");
-  await page.getByRole("link", { name: "Discover", exact: true }).click();
+  await (await workspaceLink(nav, "Discover")).click();
   await expect(page).toHaveURL("/workspace/discover");
   await page.reload();
   await expect(page.getByRole("heading", { name: "Discover needs a search provider" })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Library", exact: true })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Discover", exact: true })).toHaveAttribute("aria-current", "page");
   await openDiscoverSettings(page);
   for (const name of ["Brave Search", "Tavily"]) {
     const provider = page.getByRole("group", { name });

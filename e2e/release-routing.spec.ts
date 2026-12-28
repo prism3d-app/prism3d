@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 import { expectProductionPlaceholder } from "./production-placeholder";
 import { publishedUrl } from "./release-document";
+import { workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
 
 test("the Host answers admitted Filament documents while keeping the app asset boundary", async ({ page }) => {
@@ -27,7 +28,9 @@ test("the Projects gate admits canonical Workspace documents without exposing it
   const pageResponse = await page.goto(bookmark);
   expect(pageResponse?.status()).toBe(200);
   expect(pageResponse?.headers()["x-prism3d-document"]).toBe("host");
-  await expect(page.getByRole("link", { name: "Library", exact: true }).first()).toBeVisible();
+  await expect(
+    page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Discover", exact: true }),
+  ).toHaveAttribute("aria-current", "page");
   await expect(page).toHaveURL(bookmark);
   for (const [path, owner] of [
     ["/workspace/library/projects/not-a-project-id", "projects"],
@@ -91,9 +94,9 @@ test("the workflow-enabled Workshop mounts the same Production publication from 
   await expect(destination).toHaveAttribute("aria-current", "page");
   expect(api).toEqual([]);
 
-  await nav.getByRole("link", { name: "Workspace" }).click();
-  await expect(page).toHaveURL("/workspace/designs");
-  await expect(page.getByRole("link", { name: "My Designs" })).toBeVisible();
+  await (await workspaceLink(nav, "Library")).click();
+  await expect(page).toHaveURL("/workspace/library");
+  await expect(page.getByRole("main").getByRole("link", { name: "My Designs", exact: true })).toBeVisible();
   await expect(destination).toHaveAttribute("href", "/production");
 
   await page.route(url, (route) => route.fulfill({ status: 503 }));

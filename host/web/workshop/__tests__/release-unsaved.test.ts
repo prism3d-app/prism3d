@@ -4,6 +4,7 @@ import { leaveWithoutAsking } from "../../../../shared/web/src/unsaved";
 import { openRelease } from "../../src/release/shell";
 import { fakeApi } from "./fake-api";
 import { TestHistory } from "./test-history";
+import { workspaceLink } from "./workspace-links";
 
 const permissions = "GET /api/session/permissions";
 const member = { role: "member", profile: "ada", version: 0, printer_ids: null };
@@ -56,7 +57,10 @@ const warns = () => !window.dispatchEvent(new Event("beforeunload", { cancelable
 
 test("a link asks first. Stay keeps the editor, and Leave opens the link once", async () => {
   const { page, field } = await editing();
-  fireEvent.click(destination("Library"));
+  const library = await workspaceLink("Library");
+  expect(asked()).toBe(false);
+  expect(location.pathname).toBe("/production");
+  fireEvent.click(library);
   await prompt();
   expect(screen.getByRole("button", { name: "Stay" }).hasAttribute("autofocus")).toBe(true);
   answer("Stay");
@@ -64,7 +68,7 @@ test("a link asks first. Stay keeps the editor, and Leave opens the link once", 
   expect(page.contains(field)).toBe(true);
   expect(location.pathname).toBe("/production");
 
-  fireEvent.click(destination("Library"));
+  fireEvent.click(await workspaceLink("Library"));
   await prompt();
   answer("Leave without saving");
   await placed("projects-page");
@@ -75,7 +79,7 @@ test("a link asks first. Stay keeps the editor, and Leave opens the link once", 
 
 test("Back and Forward ask at the editor's own address, and Leave goes where the person was going", async () => {
   const { page } = await editing();
-  fireEvent.click(destination("Library"));
+  fireEvent.click(await workspaceLink("Library"));
   answer("Leave without saving");
   await placed("projects-page");
   history.go(-1);
@@ -133,7 +137,7 @@ test("only a move that leaves the page asks", async () => {
 
   field.removeAttribute("data-unsaved");
   expect(warns()).toBe(false);
-  fireEvent.click(destination("Library"));
+  fireEvent.click(await workspaceLink("Library"));
   await placed("projects-page");
 });
 
@@ -161,7 +165,7 @@ test("a new document shows the browser's warning, unless the app itself has to l
 
 test("losing access closes the prompt and goes to sign-in at once", async () => {
   const { api, page } = await editing();
-  fireEvent.click(destination("Library"));
+  fireEvent.click(await workspaceLink("Library"));
   await prompt();
   using assign = spyOn(location, "assign").mockImplementation(() => {});
   api.route(permissions, { status: 401 });
@@ -174,7 +178,7 @@ test("losing access closes the prompt and goes to sign-in at once", async () => 
 
 test("the open page takes focus when the link that asked is gone", async () => {
   await editing();
-  const link = destination("Library");
+  const link = await workspaceLink("Library");
   link.focus();
   fireEvent.click(link);
   await prompt();

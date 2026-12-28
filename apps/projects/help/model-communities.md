@@ -12,7 +12,7 @@ Open **Settings → Library → Search providers**. Choose one way to search:
 - **Built-in search:** [Choose engines for SearXNG](help:projects.built-in-search), then use **Test connection**. Look for **Ready**. You don't need a personal key.
 - **Hosted search:** [Connect Brave Search or Tavily](help:projects.search-providers#set-up-a-provider) with your own API key. Check for **Connected** after **Test and save**. If your workshop offers **Serper**, check that you're eligible for its business service before connecting. Tests, searches and additional pages may use credits.
 
-In **Library → Discover**, select the provider under **Search with**, keep one site selected under **Search in**, and search for a public term such as `spool holder`. Check the provider shown with the results. Changing the provider doesn't send the query. Press **Search** to try another one.
+In **Workspace → Discover**, select the provider under **Search with**, keep one site selected under **Search in**, and search for a public term such as `spool holder`. Check the provider shown with the results. Changing the provider doesn't send the query. Press **Search** to try another one.
 
 > [!NOTE]
 > Built-in search isn't offline. The engines you selected receive the submitted search and site filters. With hosted search, your chosen provider receives them instead. Previews may load from Brave's image proxy. Don't include private project details in a search.
