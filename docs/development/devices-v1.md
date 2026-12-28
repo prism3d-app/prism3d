@@ -249,7 +249,9 @@ from that same Host audience. Do not register a second refresh loop.
   assignment by revision without discovery. Reopening even the same target
   starts a new interval. Disable the detector before changing either meter;
   both must share a source generation. After a lost reply, read back the
-  assignment before editing again. No place operation controls equipment.
+  assignment before editing again. Host refuses removal with HTTP 409
+  `home_assistant_climate_bound` while any current place assignment still
+  references that source, even offline. No place operation controls equipment.
 
 This is not the [installed handoff](observations-dryer-inputs-v1.md#filament-owner-integration).
 The current [Supervisor ingress](workshop-permissions.md#home-assistant-app)

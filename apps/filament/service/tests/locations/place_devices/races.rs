@@ -221,12 +221,25 @@ async fn cancelling_a_dispatched_save_keeps_the_credential_and_source_fenced_unt
     };
     match &core.workshop.inventory.pool {
         Database::Postgres(pg) => {
-            let mut blocker = pg.begin().await.unwrap();
-            sqlx::query("lock table filament_notices in share mode")
-                .execute(&mut *blocker)
+            // A deferred FK checks the new notice only at COMMIT. Hold its
+            // referenced row, not the notice INSERT or the place lock.
+            sqlx::query("create table commit_gate (notice text primary key)")
+                .execute(pg)
                 .await
                 .unwrap();
-            let pid = sqlx::query_scalar("select pg_backend_pid()")
+            sqlx::query("insert into commit_gate values ('places:')")
+                .execute(pg)
+                .await
+                .unwrap();
+            sqlx::query(
+                "alter table filament_notices add foreign key (notice)
+                 references commit_gate(notice) deferrable initially deferred not valid",
+            )
+            .execute(pg)
+            .await
+            .unwrap();
+            let mut blocker = pg.begin().await.unwrap();
+            let pid = sqlx::query_scalar("select pg_backend_pid() from commit_gate for update")
                 .fetch_one(&mut *blocker)
                 .await
                 .unwrap();

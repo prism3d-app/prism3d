@@ -220,29 +220,42 @@ async fn host_removal_sees_the_offline_channel_and_invalidates_a_probe_after_det
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
     let task = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
-    let url = format!(
-        "http://{address}/api/settings/home-assistant?revision={}",
-        Uuid::from_u128(2)
-    );
+    let settings = format!("http://{address}/api/settings/home-assistant");
+    let url = format!("{settings}?revision={}", Uuid::from_u128(2));
     let client = reqwest::Client::new();
     let remove = || client.delete(&url).headers(fixture::headers(10)).send();
-    assert_eq!(remove().await.unwrap().status(), 409);
+    let blocked = remove().await.unwrap();
+    assert_eq!(blocked.status(), 409);
+    let refusal: serde_json::Value = blocked.json().await.unwrap();
+    assert_eq!(refusal["code"], "home_assistant_climate_bound");
     assert_eq!(
         core.devices.assignment(&w.admin, dryer(), role).await,
         Ok(Some(row))
     );
     core.devices.edit(&w.admin, detach(row)).await.unwrap();
-    // This time the reverse check is clear. Even an authenticated snapshot
-    // of that source taken before removal must not reopen the assignment.
+    // Only capability discovery uses the full registry. Disarm before
+    // reconnecting the monitor and before discovery's second registry read.
     core.peer.change(|peer| peer.fault = Fault::Healthy);
-    let pause = core.peer.pause("get_states");
-    let (probe, ()) = tokio::join!(core.devices.discover(&w.admin), async {
-        timeout(Duration::from_secs(5), pause.waiting.notified())
+    let pause = core.peer.pause("config/entity_registry/list");
+    let reconnect_and_remove = async {
+        pause.waiting.notified().await;
+        core.peer.change(|peer| peer.wait_at = None);
+        let reconnect = client
+            .post(format!("{settings}/test"))
+            .headers(fixture::headers(10))
+            .json(&json!({"url":core.peer.address}))
+            .send()
             .await
             .unwrap();
+        assert_eq!(reconnect.status(), 204);
         assert_eq!(remove().await.unwrap().status(), 204);
         pause.resume.notify_one();
-    });
+    };
+    let (probe, ()) = timeout(Duration::from_secs(10), async {
+        tokio::join!(core.devices.discover(&w.admin), reconnect_and_remove)
+    })
+    .await
+    .expect("discovery must finish after concurrent reconnect and removal");
     assert_eq!(probe, Err(DeviceError::SourceChanged));
     assert_eq!(core.devices.discover(&w.admin).await, Ok(None));
     assert_eq!(
