@@ -123,10 +123,13 @@ reader distinguishes solid parts, negative volumes, settings modifiers,
 support blockers and support enforcers. It does not perform subtractions
 or generate supports.
 
-- In Bambu Studio and OrcaSlicer `model_settings.config`, match the
-  [part ID and subtype](https://clonecore.net/docs/3mf-guide/metadata) to
-  the mesh within the build object, not the part's position in the XML.
-  The same ID in different model documents is ambiguous.
+- In Bambu Studio and OrcaSlicer `model_settings.config`, pair each
+  [part record](https://clonecore.net/docs/3mf-guide/metadata) with the
+  component at the same position when the full sequence of IDs matches.
+  Copies can share a mesh or reuse an ID across documents while keeping
+  independent settings and roles. For reordered or partial lists, match
+  only IDs that occur once in each list. A missing component or ambiguous
+  record leaves the object's roles unresolved.
 - In PrusaSlicer `Metadata/Slic3r_PE_model.config`, `firstid` and `lastid`
   are inclusive, zero-based source triangle numbers. Apply
   [volume types](https://github.com/prusa3d/PrusaSlicer/issues/15694) even

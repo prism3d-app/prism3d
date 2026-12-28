@@ -34,6 +34,7 @@ const kinds = new Map<string, Role>([
 ]);
 
 interface Part {
+  readonly id: number;
   readonly fields: Fields;
   readonly subtype: string | null;
 }
@@ -49,7 +50,7 @@ type Region = Part | Range;
 export interface ObjectRecord {
   invalid: boolean;
   readonly fields: Fields;
-  readonly parts: Map<number, Part>;
+  readonly parts: Part[];
   readonly ranges: Range[];
 }
 
@@ -62,8 +63,7 @@ export function addRegion(record: ObjectRecord, tag: QualifiedTag) {
   const fields: Fields = new Map();
   if (tag.name === "part") {
     const part = id(tag.attributes["id"]?.value);
-    if (part < 1 || record.parts.has(part)) record.invalid = true;
-    record.parts.set(part, { fields, subtype: tag.attributes["subtype"]?.value ?? null });
+    record.parts.push({ id: part, fields, subtype: tag.attributes["subtype"]?.value ?? null });
   } else {
     const first = id(tag.attributes["firstid"]?.value);
     const last = id(tag.attributes["lastid"]?.value);
@@ -113,24 +113,29 @@ function ranges(part: PlacedPart, input: Range[]) {
   return next === total ? output : null;
 }
 
-// Part IDs are local to a model document. A repeated instance is fine, but an ID in two documents is ambiguous.
-function byPart(item: BuildItem, parts: ReadonlyMap<number, Part>) {
-  const ids = new Map<number, string>();
-  for (const part of item.parts) {
-    if (ids.has(part.id) && ids.get(part.id) !== part.document && parts.has(part.id)) return null;
-    ids.set(part.id, part.document);
+// ShareMesh writes one record per component, even when several components reuse a mesh.
+// Only a complete ordered match can disambiguate repeated IDs, including IDs local to different documents.
+function byPart(components: readonly PlacedPart[], records: readonly Part[]) {
+  if (records.length === components.length && records.every((record, i) => record.id === components[i]?.id)) {
+    return components.map((part, i) => volume(i, 0, part.mesh.triangles.length / 3, records[i]));
   }
-  for (const id of parts.keys()) {
-    if (!ids.has(id)) return null;
+  const indices = new Map<number, number | null>();
+  for (const [i, { id }] of components.entries()) indices.set(id, indices.has(id) ? null : i);
+  const matches = new Map<number, Part>();
+  for (const record of records) {
+    const index = indices.get(record.id);
+    if (typeof index !== "number") return null;
+    indices.delete(record.id);
+    matches.set(index, record);
   }
-  return item.parts.map((part, index) => volume(index, 0, part.mesh.triangles.length / 3, parts.get(part.id)));
+  return components.map((part, i) => volume(i, 0, part.mesh.triangles.length / 3, matches.get(i)));
 }
 
 function regions(item: BuildItem, record: ObjectRecord) {
   if (record.invalid) return null;
-  if (!record.ranges.length) return byPart(item, record.parts);
+  if (!record.ranges.length) return byPart(item.parts, record.parts);
   const [part] = item.parts;
-  if (!part || item.parts.length !== 1 || record.parts.size) return null;
+  if (!part || item.parts.length !== 1 || record.parts.length) return null;
   return ranges(part, record.ranges);
 }
 

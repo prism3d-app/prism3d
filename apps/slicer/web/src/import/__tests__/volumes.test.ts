@@ -29,6 +29,13 @@ const plate = (number: number, copy: number) => `<plate>
   <model_instance><metadata key="object_id" value="3"/><metadata key="instance_id" value="${copy}"/></model_instance>
 </plate>`;
 const part = (id: number, subtype: string, fields = "") => `<part id="${id}" subtype="${subtype}">${fields}</part>`;
+const component = (id: number, x: number, path = "") =>
+  `<component objectid="${id}" ${path && `p:path="${path}"`} transform="1 0 0 0 1 0 0 0 1 ${x} 0 0"/>`;
+const assembly = (children: string) => `<object id="3"><components>${children}</components></object>`;
+const external = {
+  "3D/other.model": `<model xmlns="${core}"><resources>${mesh(1, second)}</resources></model>`,
+  "3D/_rels/build.model.rels": links.replace("/3D/build.model", "/3D/other.model"),
+};
 const range = (first: number, last: number, kind: string) =>
   `<volume firstid="${first}" lastid="${last}">
      <metadata type="volume" key="name" value="Faces ${first}"/>
@@ -56,7 +63,7 @@ async function project(resources: string, config: string, path = bam, extra?: Re
   return result;
 }
 
-test("object and volume overrides stay separate, in mesh order and shared by both copies", async () => {
+test("reordered unique IDs match by ID, keeping object and volume overrides separate", async () => {
   const settings = `<object id="3"><metadata key="name" value="Bracket"/>
     <metadata key="extruder" value="1"/>
     <metadata face_count="3"/>
@@ -178,16 +185,66 @@ test("objects that have no instance are reported instead of overwriting another 
   ]);
 });
 
-test("two different model documents can reuse a part number, but cannot share an unqualified modifier", async () => {
-  const model = `${mesh(1, first)}<object id="3"><components>
-    <component objectid="1"/><component objectid="1" p:path="/3D/other.model"/>
-  </components></object>`;
-  const result = await project(model, `<object id="3">${part(1, "negative_part")}</object>`, bam, {
-    "3D/other.model": `<model xmlns="${core}"><resources>${mesh(1, second)}</resources></model>`,
-    "3D/_rels/build.model.rels": links.replace("/3D/build.model", "/3D/other.model"),
-  });
-  expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
-  expect(result.objects.get(3)?.volumes.map((v) => v.role)).toEqual(["unsupported", "unsupported"]);
+test("three screw holes share one cutter mesh but retain their own names and positions", async () => {
+  const copies = [5, 10, 15].map((x) => component(1, x)).join("");
+  const model = mesh(1, first) + mesh(2, second) + assembly(component(2, 0) + copies);
+  const holes = ["Left", "Middle", "Right"].map((name) =>
+    part(1, "negative_part", `<metadata key="name" value="${name}"/>`),
+  );
+  const result = await project(model, `<object id="3">${part(2, "normal_part")}${holes.join("")}</object>`);
+  expect(result.warnings).toEqual([]);
+  const item = result.source.items[0];
+  expect(item?.parts[1]?.mesh).toBe(item?.parts[3]?.mesh);
+  expect(result.objects.get(3)?.volumes.map((v) => [v.role, v.name, item?.parts[v.part]?.matrix[9]])).toEqual([
+    ["model", null, 0],
+    ["negative", "Left", 5],
+    ["negative", "Middle", 10],
+    ["negative", "Right", 15],
+  ]);
+});
+
+test.each(["", "/3D/other.model"])(
+  "a mesh shared by a solid and a modifier keeps separate settings (path %s)",
+  async (path) => {
+    const model = (path ? "" : mesh(1, first)) + assembly(component(1, 0, path) + component(1, 7, path));
+    const modifier = part(1, "modifier_part", '<metadata key="wall_loops" value="6"/>');
+    const result = await project(
+      model,
+      `<object id="3">${part(1, "normal_part")}${modifier}</object>`,
+      bam,
+      path ? external : {},
+    );
+    const [body, copy] = result.source.items[0]?.parts ?? [];
+    expect(body?.mesh).toBe(copy?.mesh);
+    expect(result.objects.get(3)?.volumes.map((v) => [v.role, v.settings.get("wall_loops")])).toEqual([
+      ["model", undefined],
+      ["modifier", "6"],
+    ]);
+    expect(result.warnings).toEqual([]);
+  },
+);
+
+test("matching positions distinguish the same part number in two model documents", async () => {
+  const model = mesh(1, first) + assembly(component(1, 0) + component(1, 3, "/3D/other.model"));
+  const records = part(1, "normal_part") + part(1, "negative_part");
+  const result = await project(model, `<object id="3">${records}</object>`, bam, external);
+  expect(result.warnings).toEqual([]);
+  expect(result.objects.get(3)?.volumes.map((v) => [v.part, v.role])).toEqual([
+    [0, "model"],
+    [1, "negative"],
+  ]);
+});
+
+test("reordered or incomplete records cannot assign a modifier by a repeated ID alone", async () => {
+  const model = mesh(1, first) + mesh(2, second) + assembly(component(1, 0) + component(2, 3) + component(1, 5));
+  for (const records of [
+    part(1, "normal_part") + part(1, "negative_part") + part(2, "normal_part"),
+    part(1, "negative_part"),
+  ]) {
+    const result = await project(model, `<object id="3">${records}</object>`);
+    expect(result.warnings).toEqual([{ kind: "modifier", object: 3 }]);
+    expect(result.objects.get(3)?.volumes.map((v) => v.role)).toEqual(["unsupported", "unsupported", "unsupported"]);
+  }
 });
 
 test("an excessive region list refuses the project instead of retaining a partial table", async () => {

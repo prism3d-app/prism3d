@@ -55,7 +55,7 @@ function modelSettings(path: string) {
     if (tag.name !== "object") return null;
     if (--slots < 0) throw new ArchiveError("too-large", path);
     const number = id(tag.attributes["id"]?.value);
-    const record: ObjectRecord = { fields: new Map(), parts: new Map(), ranges: [], invalid: records.has(number) };
+    const record: ObjectRecord = { fields: new Map(), parts: [], ranges: [], invalid: records.has(number) };
     records.set(number, record);
     return record;
   }
