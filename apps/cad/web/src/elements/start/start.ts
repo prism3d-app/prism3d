@@ -82,11 +82,14 @@ export class CadStart extends LitElement {
   /** What was pressed is gone, so the focus goes to what took its place. */
   protected override updated(changed: PropertyValues<this>) {
     if (changed.has("chooser") && !this.chooser && !this.status) return this.#fromLibraryButton?.focus();
-    if (changed.has("drafts") && this.#wasInList && this.ownerDocument.activeElement === this.ownerDocument.body) {
-      this.querySelector<HTMLElement>("h2")?.focus();
-    }
+    if (changed.has("drafts")) this.#focusAfterDiscard();
     if (!changed.has("status") || !this.status) return;
     this.querySelector<HTMLElement>(this.status.reason ? "button" : "h2")?.focus();
+  }
+
+  #focusAfterDiscard() {
+    const { activeElement, body } = this.ownerDocument;
+    if (this.#wasInList && activeElement === body) this.querySelector<HTMLElement>("h2")?.focus();
   }
 
   get #runtime() {

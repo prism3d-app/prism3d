@@ -45,7 +45,7 @@ export function unsavedList(drafts: readonly Draft[]) {
     event.target?.dispatchEvent(new CustomEvent(name, { bubbles: true, detail }));
   return html`
     <div class="cad-start-unsaved">
-      <h3 class="cad-start-unsaved-title" id="cad-start-unsaved" tabindex="-1">Not saved yet</h3>
+      <h2 class="cad-start-unsaved-title" id="cad-start-unsaved">Not saved yet</h2>
       <p class="cad-start-unsaved-note">
         Until you save, only you can open these designs, and only in this browser. They don’t expire. Clearing browser
         data deletes them.
