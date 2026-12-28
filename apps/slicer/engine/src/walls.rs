@@ -99,9 +99,9 @@ pub enum WallError {
     /// The geometry exceeded the work or output budget.
     #[error("wall plan too complex")]
     Limit,
-    /// The boundary samples could not form a planar diagram.
-    #[error("invalid wall boundary")]
-    Triangulation(#[source] spade::InsertionError),
+    /// A layer exceeded its bounded local diagram work or temporary storage.
+    #[error("wall network too complex on layer {0}")]
+    ComplexLayer(usize),
     /// The caller cancelled the step.
     #[error("cancelled")]
     Cancelled,
@@ -187,26 +187,31 @@ async fn place(
     let mut narrow = Vec::new();
     for (island, region) in regions.iter().enumerate() {
         budget.checkpoint(progress, checkpoint).await?;
-        let (wide, remainder) = separate(region, settings.width, budget)?;
-        let input = if remainder.is_empty() {
-            std::slice::from_ref(region)
+        let split = separate(region, settings.width, budget)?;
+        if split.remainder.is_empty() {
+            layer.loops(std::slice::from_ref(region), 0, settings, budget)?;
+        } else if !split.wide.is_empty() {
+            narrow::branches(region, &split.wide, island, settings, budget, &mut narrow)?;
+            // Offset directly from the opening's core. Re-insetting the
+            // expansion amplifies micron-length bevels into extra loops.
+            layer.loops(&split.core, settings.width.0 - 1, settings, budget)?;
         } else {
-            &wide
-        };
-        for feature in remainder {
-            budget.checkpoint(progress, checkpoint).await?;
-            narrow::candidates(feature, island, settings, budget, &mut narrow)?;
+            for feature in split.remainder {
+                budget.checkpoint(progress, checkpoint).await?;
+                narrow::candidates(feature, island, settings, budget, &mut narrow)?;
+            }
         }
-        layer.loops(input, settings, budget)?;
     }
     Ok((layer, narrow))
 }
 
-fn separate(
-    region: &Region,
-    width: Microns,
-    budget: &mut Budget,
-) -> Result<(Vec<Region>, Vec<Region>), WallError> {
+struct Opening {
+    core: Vec<Region>,
+    wide: Vec<Region>,
+    remainder: Vec<Region>,
+}
+
+fn separate(region: &Region, width: Microns, budget: &mut Budget) -> Result<Opening, WallError> {
     let input = std::slice::from_ref(region);
     // Opening by one width leaves areas that fit a pair of lines.
     // One grid step keeps a band exactly two lines wide from collapsing.
@@ -226,7 +231,11 @@ fn separate(
                 && !polygon::offset(std::slice::from_ref(feature), ROUNDING_INSET).is_empty()
         });
     }
-    Ok((wide, remainder))
+    Ok(Opening {
+        core,
+        wide,
+        remainder,
+    })
 }
 
 // A mitre clipped below 45 degrees is not a new feature. At a convex
@@ -255,16 +264,20 @@ impl Placement {
     fn loops(
         &mut self,
         wide: &[Region],
+        opening: i32,
         settings: WallSettings,
         budget: &mut Budget,
     ) -> Result<(), WallError> {
         if wide.is_empty() {
             return Ok(());
         }
-        let mut inset = 0;
+        let mut inset = -opening;
         for pass in 0..settings.count {
             let distance = inset + (settings.width.0 + 1) / 2;
-            let paths = polygon::offset(wide, Microns(-distance));
+            let mut paths = polygon::offset(wide, Microns(-distance));
+            if distance < 0 {
+                polygon::retain_clear_holes(&mut paths, settings.minimum_line);
+            }
             if paths.is_empty() {
                 break;
             }
@@ -282,7 +295,9 @@ impl Placement {
             );
             inset += settings.width.0;
         }
-        let interior = polygon::offset(wide, Microns(-inset));
+        let mut interior = polygon::offset(wide, Microns(-inset));
+        let half = Microns(-(settings.minimum_line.0 - 1) / 2);
+        interior.retain(|r| !polygon::offset(std::slice::from_ref(r), half).is_empty());
         budget.retain(&interior)?;
         self.interior.extend(interior);
         Ok(())
@@ -291,6 +306,7 @@ impl Placement {
 
 #[derive(Default)]
 struct Budget {
+    layer: usize,
     work: usize,
     points: usize,
     paths: usize,
@@ -302,7 +318,7 @@ const ROUNDING_INSET: Microns = Microns(-2);
 // Allow the busiest section from the contour stage, and bound the cost of
 // repeated offsets and segment comparisons independently of output size.
 const MAX_PLANE_POINTS: usize = 65_536;
-const MAX_WORK: usize = 128_000_000;
+const MAX_WORK: usize = 20_000_000;
 // A crowded plate can take much longer than an ordinary layer. Offer
 // checkpoints between islands and details too, not just at each new Z.
 const CHUNK: usize = 1024;
@@ -326,6 +342,9 @@ impl Budget {
     }
 
     fn validate(&mut self, section: &Section, layer: usize) -> Result<(), WallError> {
+        self.work = 0;
+        self.last_yield = 0;
+        self.layer = layer;
         self.work(&section.regions)?;
         for ring in section.regions.iter().flat_map(Region::rings) {
             if ring.len() < 3
@@ -354,7 +373,7 @@ impl Budget {
     fn charge(&mut self, count: usize) -> Result<(), WallError> {
         self.work = self.work.checked_add(count).ok_or(WallError::Limit)?;
         if self.work > MAX_WORK {
-            return Err(WallError::Limit);
+            return Err(WallError::ComplexLayer(self.layer));
         }
         Ok(())
     }

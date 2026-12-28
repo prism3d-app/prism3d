@@ -65,11 +65,16 @@ fn stack(n: i32, cell: i32, thickness: i32, count: i32) {
 fn check_branches(paths: &[Extrusion], n: i32, cell: i32, thickness: i32) {
     // A stop belongs only at a T or cross, not at a bend or sample.
     let at = |x, y| point(x * cell + thickness / 2, y * cell + thickness / 2);
+    // Each straight span must cross the midpoint of its cell at the
+    // specified width. At the junction the disc can grow and the path
+    // can curve, so counting all chords as full cells would be wrong.
     let mut expected = BTreeSet::new();
     for i in 0..=n {
         for j in 0..n {
-            expected.insert((at(i, j), at(i, j + 1)));
-            expected.insert((at(j, i), at(j + 1, i)));
+            let p = at(i, j);
+            expected.insert(point(p.x.0, p.y.0 + cell / 2));
+            let q = at(j, i);
+            expected.insert(point(q.x.0 + cell / 2, q.y.0));
         }
     }
     let corners = [at(0, 0), at(n, 0), at(0, n), at(n, n)];
@@ -80,10 +85,17 @@ fn check_branches(paths: &[Extrusion], n: i32, cell: i32, thickness: i32) {
         assert!(!corners.contains(&points[0]));
         assert!(!corners.contains(points.last().unwrap()));
         assert_eq!(line.widths.len() + 1, points.len());
+        let mut crossed = 0;
         for (a, b, w) in line.segments() {
+            if a.x.0.abs_diff(b.x.0).max(a.y.0.abs_diff(b.y.0)) < u32::try_from(cell / 2).unwrap() {
+                continue;
+            }
             assert_eq!(w, Microns(thickness));
-            assert!(expected.remove(&(a.min(b), a.max(b))));
+            assert!(a.x == b.x || a.y == b.y);
+            assert!(expected.remove(&point((a.x.0 + b.x.0) / 2, (a.y.0 + b.y.0) / 2)));
+            crossed += 1;
         }
+        assert!((1..=2).contains(&crossed));
     }
     assert!(expected.is_empty());
 }

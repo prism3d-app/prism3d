@@ -1,0 +1,125 @@
+//! Quantise the diagram only after clipping. A four-way tie can become
+//! two nearby three-way vertices when the mesh rotates on a micron grid.
+
+use super::{Budget, Chord, Point, Region, V, WallError, diagram};
+use crate::{Microns, WallSettings};
+use num_traits::ToPrimitive;
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug)]
+pub(in crate::walls::narrow) struct Span {
+    pub from: Point,
+    pub to: Point,
+    pub width: Microns,
+    pub pair: bool,
+}
+
+#[derive(Default)]
+struct Nodes(BTreeMap<(i32, i32), Vec<Point>>);
+
+impl Nodes {
+    fn node(&mut self, v: V) -> Result<Point, WallError> {
+        let x = v.0.round().to_i32().ok_or(WallError::Limit)?;
+        let y = v.1.round().to_i32().ok_or(WallError::Limit)?;
+        let key = (x.div_euclid(4), y.div_euclid(4));
+        let keys =
+            (key.0 - 1..=key.0 + 1).flat_map(|i| (key.1 - 1..=key.1 + 1).map(move |j| (i, j)));
+        if let Some(&p) = keys
+            .filter_map(|k| self.0.get(&k))
+            .flatten()
+            .find(|p| (p.x.0 - x).pow(2) + (p.y.0 - y).pow(2) <= 4 * 4)
+        {
+            return Ok(p);
+        }
+        let p = Point {
+            x: Microns(x),
+            y: Microns(y),
+        };
+        self.0.entry(key).or_default().push(p);
+        Ok(p)
+    }
+}
+
+pub(in crate::walls::narrow) fn spans(
+    region: &Region,
+    wide: &[Region],
+    settings: WallSettings,
+    budget: &mut Budget,
+) -> Result<Vec<Span>, WallError> {
+    let mut nodes = Nodes::default();
+    let mut out = Vec::new();
+    let chords = diagram(region, f64::from(settings.width.0 * 2), budget)?;
+    for chord in super::mask::unfilled(chords, wide, budget)? {
+        let a = nodes.node(chord.a)?;
+        let b = nodes.node(chord.b)?;
+        if a != b {
+            chord.convert(a, b, settings, &mut out)?;
+        }
+        if out.len() > super::MAX_CHORDS {
+            return Err(WallError::ComplexLayer(budget.layer));
+        }
+    }
+    out.sort_unstable_by_key(|s| (s.from, s.to, s.width));
+    out.dedup_by_key(|s| (s.from, s.to));
+    Ok(out)
+}
+
+impl Chord {
+    fn convert(
+        self,
+        a: Point,
+        b: Point,
+        settings: WallSettings,
+        out: &mut Vec<Span>,
+    ) -> Result<(), WallError> {
+        let mut cuts = vec![0., 1.];
+        let start = 2. * self.start;
+        let delta = 2. * (self.end - self.start);
+        if delta != 0. {
+            for threshold in [
+                settings.minimum_feature.0,
+                settings.minimum_line.0,
+                2 * settings.minimum_line.0,
+            ] {
+                let t = (f64::from(threshold) - start) / delta;
+                cuts.extend((t > 0. && t < 1.).then_some(t));
+            }
+            if self.opposing_lines {
+                let n = (delta.abs() / 20.)
+                    .ceil()
+                    .to_u32()
+                    .ok_or(WallError::Limit)?;
+                cuts.extend((1..n).map(|i| f64::from(i) / f64::from(n)));
+            }
+            cuts.sort_unstable_by(f64::total_cmp);
+        }
+        let mut p = a;
+        for pair in cuts.windows(2) {
+            let [t, u] = [pair[0], pair[1]];
+            let v = self.a + (self.b - self.a) * u;
+            let q = if u == 1. {
+                b
+            } else {
+                Point {
+                    x: Microns(v.0.round().to_i32().ok_or(WallError::Limit)?),
+                    y: Microns(v.1.round().to_i32().ok_or(WallError::Limit)?),
+                }
+            };
+            if p == q {
+                continue;
+            }
+            let width = (start + delta * (t + u) * 0.5)
+                .round()
+                .to_i32()
+                .ok_or(WallError::Limit)?;
+            out.push(Span {
+                from: p.min(q),
+                to: p.max(q),
+                width: Microns(width),
+                pair: self.opposing_lines && width >= 2 * settings.minimum_line.0,
+            });
+            p = q;
+        }
+        Ok(())
+    }
+}

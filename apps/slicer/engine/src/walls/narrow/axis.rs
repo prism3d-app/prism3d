@@ -1,183 +1,213 @@
-//! Approximate the medial axis of a narrow polygon by sampling every edge.
-//! Keep the finite Voronoi arcs between opposing sides of the material.
+//! A bounded medial diagram of directed polygon edges. Geometry left of
+//! each edge is solid. A vertex owns a cell only at a reflex corner.
 
-mod orthogonal;
+mod curve;
+mod index;
+mod mask;
+mod simplify;
+mod snap;
+#[cfg(test)]
+mod tests;
+pub(super) use snap::{Span, spans};
 
-use num_traits::ToPrimitive;
-use spade::{DelaunayTriangulation, HasPosition, Point2, Triangulation};
+use super::super::MAX_WORK;
+use super::{Budget, WallError};
+use crate::{Point, Region};
+use curve::Arc;
+use index::{Bounds, Index};
+use std::ops::{Add, Mul, Sub};
 
-use super::{Budget, Microns, Point, Region, WallError, WallSettings};
+// Dense local neighbourhoods benefit from a second search over candidate
+// discs. Sparse ones are cheaper to test directly.
+const DIRECT: usize = 32;
+const MAX_CHORDS: usize = 262_144;
 
-type Position = Point2<f64>;
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct V(pub(super) f64, pub(super) f64);
 
-// Each sample is also a triangulation vertex. Limit the temporary diagram
-// independently of the number of vertices in the source polygon.
-const MAX_SAMPLES: usize = 65_536;
-
-#[derive(Clone, Copy)]
-struct Site {
-    position: Position,
-    start: Point,
-    end: Point,
-}
-
-impl HasPosition for Site {
-    type Scalar = f64;
-
-    fn position(&self) -> Position {
-        self.position
+impl From<Point> for V {
+    fn from(p: Point) -> Self {
+        Self(p.x.0.into(), p.y.0.into())
     }
 }
 
-impl Site {
-    fn adjacent(self, other: Self) -> bool {
-        self.start == other.start || self.start == other.end || self.end == other.start
-    }
-
-    // Measure to the supporting edge, not the sample. Otherwise even a
-    // perfectly straight rib gets a wider line between each pair of sites.
-    fn distance(self, p: Position) -> f64 {
-        let dx = f64::from(self.end.x.0 - self.start.x.0);
-        let dy = f64::from(self.end.y.0 - self.start.y.0);
-        let x = p.x - f64::from(self.start.x.0);
-        let y = p.y - f64::from(self.start.y.0);
-        let t = ((x * dx + y * dy) / (dx * dx + dy * dy)).clamp(0.0, 1.0);
-        ((x - t * dx).powi(2) + (y - t * dy).powi(2)).sqrt()
+impl Add for V {
+    type Output = Self;
+    fn add(self, other: Self) -> Self {
+        Self(self.0 + other.0, self.1 + other.1)
     }
 }
-
-fn sample(region: &Region, pitch: i32, budget: &mut Budget) -> Result<Vec<Site>, WallError> {
-    let mut sites = Vec::new();
-    for ring in region.rings() {
-        let mut start = *ring.last().ok_or(WallError::Limit)?;
-        for &end in ring {
-            let dx = f64::from(end.x.0 - start.x.0);
-            let dy = f64::from(end.y.0 - start.y.0);
-            let length = (dx * dx + dy * dy).sqrt();
-            let count = (length / f64::from(pitch))
-                .ceil()
-                .to_u32()
-                .ok_or(WallError::Limit)?;
-            if sites.len() + usize::try_from(count).expect("bounded edge length") > MAX_SAMPLES {
-                return Err(WallError::Limit);
-            }
-            for i in 0..count {
-                let t = f64::from(i) / f64::from(count);
-                let position =
-                    Position::new(f64::from(start.x.0) + dx * t, f64::from(start.y.0) + dy * t);
-                sites.push(Site {
-                    position,
-                    start,
-                    end,
-                });
-            }
-            start = end;
-        }
+impl Sub for V {
+    type Output = Self;
+    fn sub(self, other: Self) -> Self {
+        Self(self.0 - other.0, self.1 - other.1)
     }
-    budget.charge(sites.len())?;
-    Ok(sites)
+}
+impl Mul<f64> for V {
+    type Output = Self;
+    fn mul(self, k: f64) -> Self {
+        Self(self.0 * k, self.1 * k)
+    }
+}
+impl V {
+    fn dot(self, b: Self) -> f64 {
+        self.0 * b.0 + self.1 * b.1
+    }
+    fn norm2(self) -> f64 {
+        self.dot(self)
+    }
+    fn left(self) -> Self {
+        Self(-self.1, self.0)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
-pub(super) struct Span {
-    pub from: Point,
-    pub to: Point,
-    pub width: Microns,
+struct Edge {
+    a: V,
+    b: V,
+    dir: V,
+    len: f64,
+    prev: V,
+    flank: [V; 2],
+    reflex: bool,
+    bounds: Bounds,
 }
 
-pub(super) fn spans(
-    region: &Region,
-    thickness: Microns,
-    settings: WallSettings,
+impl Edge {
+    fn new(ring: &[Point], i: usize) -> Self {
+        let n = ring.len();
+        let (prev, a, b) = (ring[(i + n - 1) % n], ring[i], ring[(i + 1) % n]);
+        let flank = [V::from(ring[(i + n - 2) % n]), V::from(ring[(i + 2) % n])];
+        let incoming = V::from(a) - V::from(prev);
+        let (a, b) = (V::from(a), V::from(b));
+        let len = (b - a).norm2().sqrt();
+        // With the workspace coordinate limit these integer differences
+        // and both products of the orientation test are exact in binary64.
+        Self {
+            a,
+            b,
+            dir: (b - a) * (1. / len),
+            len,
+            prev: incoming,
+            flank,
+            reflex: incoming.left().dot(b - a) < 0.,
+            bounds: Bounds::edge(a, b),
+        }
+    }
+    fn distance2(self, p: V) -> f64 {
+        let v = p - self.a;
+        (v - self.dir * v.dot(self.dir).clamp(0., self.len)).norm2()
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Chord {
+    pub a: V,
+    pub b: V,
+    pub start: f64,
+    pub end: f64,
+    pub opposing_lines: bool,
+}
+
+fn edges(s: &Region) -> Vec<Edge> {
+    let mut edges = vec![];
+    for ring in s.rings() {
+        let mut ring = ring.clone();
+        ring.dedup();
+        if ring.first() == ring.last() {
+            ring.pop();
+        }
+        if ring.len() < 3 {
+            continue;
+        }
+        let n = ring.len();
+        for i in 0..n {
+            edges.push(Edge::new(&ring, i));
+        }
+    }
+    edges
+}
+
+#[derive(Default)]
+struct Diagram {
+    local: Vec<usize>,
+    cuts: Vec<f64>,
+    spans: Vec<Chord>,
+}
+
+impl Diagram {
+    fn trace(
+        &mut self,
+        mut arc: Arc,
+        index: &Index,
+        edges: &[Edge],
+        near: &[usize],
+        work: &mut usize,
+    ) {
+        if near.len() <= DIRECT {
+            arc.trace(edges, near, &mut self.cuts, &mut self.spans, work);
+            return;
+        }
+        self.local.clear();
+        if arc.viable()
+            && arc.prune(edges, near, work)
+            && index.possible(&arc, edges, &mut self.local, work)
+        {
+            arc.trace(edges, &self.local, &mut self.cuts, &mut self.spans, work);
+        }
+    }
+}
+
+fn bisectors(a: Edge, b: Edge, first: bool, limit: f64) -> impl Iterator<Item = Arc> {
+    [
+        if first { Arc::lines(a, b, limit) } else { None },
+        if b.reflex {
+            Arc::parabola(a, b, limit)
+        } else {
+            None
+        },
+        if first && a.reflex && b.reflex {
+            Arc::points(a, b, limit)
+        } else {
+            None
+        },
+    ]
+    .into_iter()
+    .flatten()
+}
+
+pub(super) fn diagram(
+    s: &Region,
+    limit: f64,
     budget: &mut Budget,
-) -> Result<Vec<Span>, WallError> {
-    // For constant-width right-angle networks we can recover the exact
-    // graph at a cost that depends on corner count, not total edge length.
-    if let Some(spans) = orthogonal::collapse(region, thickness) {
-        budget.charge(spans.len())?;
-        return Ok(spans);
+) -> Result<Vec<Chord>, WallError> {
+    let mut work = budget.work;
+    let edges = simplify::simplified(s, &mut work).ok_or(WallError::ComplexLayer(budget.layer))?;
+    if edges.is_empty() {
+        return Ok(vec![]);
     }
-    // Sample at least twice across the smallest retained detail. The pitch
-    // floor bounds the diagram on profiles with unusually small thresholds.
-    let pitch = (settings.minimum_feature.0 / 2).clamp(10, 100);
-    let sites = sample(region, pitch, budget)?;
-    let graph =
-        DelaunayTriangulation::<Site>::bulk_load_stable(sites).map_err(WallError::Triangulation)?;
-    let edges = region.rings().map(Vec::len).sum();
-    let mut spans = Vec::new();
-    for edge in graph.undirected_voronoi_edges() {
-        let [a, b] = edge.as_delaunay_edge().vertices().map(|v| *v.data());
-        if a.adjacent(b) {
-            continue;
+    let index = Index::new(&edges);
+    let mut near = vec![];
+    let mut diagram = Diagram::default();
+    for (i, &a) in edges.iter().enumerate() {
+        near.clear();
+        index.near(a.bounds.expanded(2. * limit), &edges, &mut near);
+        work += near.len();
+        for &j in &near {
+            if j == i {
+                continue;
+            }
+            for arc in bisectors(a, edges[j], j > i, limit) {
+                diagram.trace(arc, &index, &edges, &near, &mut work);
+            }
+            if work > MAX_WORK || diagram.spans.len() > MAX_CHORDS {
+                return Err(WallError::ComplexLayer(budget.layer));
+            }
         }
-        let [Some(start), Some(end)] = edge.vertices().map(|v| v.position()) else {
-            continue;
-        };
-        let Some(span) = medial(start, end, a, b, settings.width) else {
-            continue;
-        };
-        budget.charge(edges)?;
-        if contains(region, span.from, span.to) {
-            spans.push(span);
+        if work > MAX_WORK {
+            return Err(WallError::ComplexLayer(budget.layer));
         }
     }
-    spans.sort_unstable_by_key(|s| (s.from, s.to, s.width));
-    spans.dedup_by_key(|s| (s.from, s.to));
-    Ok(spans)
-}
-
-fn snap(p: Position) -> Option<Point> {
-    // Nearly collinear triples can put a circumcentre arbitrarily far away.
-    // A candidate in the model must lie within the input bounds (plus the
-    // small margin used by the opening operation).
-    let limit = f64::from(crate::cut::EXTENT) * 2.0;
-    if p.x.abs() > limit || p.y.abs() > limit {
-        return None;
-    }
-    Some(Point {
-        x: Microns(p.x.round().to_i32()?),
-        y: Microns(p.y.round().to_i32()?),
-    })
-}
-
-fn medial(start: Position, end: Position, a: Site, b: Site, nominal: Microns) -> Option<Span> {
-    let mid = Position::new((start.x + end.x) * 0.5, (start.y + end.y) * 0.5);
-    let r2 = mid.distance_2(a.position);
-    // Sites very close together on the same side of a curved outline also
-    // have bisectors. Only a chord spanning at least one radius can support
-    // a ridge. A distant circumcentre is not a point in this narrow band.
-    if a.position.distance_2(b.position) < r2 || r2 > f64::from(nominal.0 * 2).powi(2) {
-        return None;
-    }
-    let x = snap(start)?;
-    let y = snap(end)?;
-    if x == y {
-        return None;
-    }
-    let width = (a.distance(mid) + b.distance(mid)).round().to_i32()?;
-    Some(Span {
-        from: x.min(y),
-        to: x.max(y),
-        width: Microns(width),
-    })
-}
-
-// Use the doubled midpoint and half-open crossings so a ray passing through
-// a boundary vertex toggles exactly once. The section has disjoint rings.
-fn contains(region: &Region, from: Point, to: Point) -> bool {
-    let x = i64::from(from.x.0) + i64::from(to.x.0);
-    let y = i64::from(from.y.0) + i64::from(to.y.0);
-    let mut inside = false;
-    for ring in region.rings() {
-        let mut a = ring[ring.len() - 1];
-        for &b in ring {
-            let ay = 2 * i64::from(a.y.0);
-            let by = 2 * i64::from(b.y.0);
-            let cross = (y - ay) * i64::from(b.x.0 - a.x.0)
-                - (x - 2 * i64::from(a.x.0)) * i64::from(b.y.0 - a.y.0);
-            inside ^= (ay > y) != (by > y) && (cross > 0) == (by > ay);
-            a = b;
-        }
-    }
-    inside
+    budget.work = work;
+    Ok(diagram.spans)
 }

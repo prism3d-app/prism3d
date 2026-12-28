@@ -4,6 +4,7 @@ use super::{
     Budget, Candidate, DetailChange, Extrusion, Microns, Path, Point, Region, Role, WallError,
     WallSettings, axis,
 };
+use crate::polygon;
 use num_traits::ToPrimitive;
 use std::collections::BTreeMap;
 
@@ -39,13 +40,17 @@ pub(super) fn length(path: &Path) -> f64 {
 
 pub(super) fn network(
     feature: &Region,
-    thickness: Microns,
+    wide: &[Region],
     island: usize,
     settings: WallSettings,
     budget: &mut Budget,
     out: &mut Vec<Candidate>,
 ) -> Result<(), WallError> {
-    let spans = axis::spans(feature, thickness, settings, budget)?;
+    let spans = axis::spans(feature, wide, settings, budget)?;
+    if spans.is_empty() && wide.is_empty() {
+        fallback(feature, island, settings, budget, out)?;
+        return Ok(());
+    }
     let mut links = BTreeMap::<Point, Vec<usize>>::new();
     for (i, span) in spans.iter().enumerate() {
         links.entry(span.from).or_default().push(i);
@@ -76,13 +81,47 @@ pub(super) fn network(
         .sum::<f64>();
     // Clipping a branch or an ambiguous end must never look like a complete
     // result. Allow for round ends and intersections counted by both lines.
-    if printed < 0.90 * area(feature) && !out[first..].iter().any(|part| part.stroke.is_none()) {
+    let needed = area(feature) - wide.iter().map(area).sum::<f64>();
+    if printed < 0.90 * needed && !out[first..].iter().any(|part| part.stroke.is_none()) {
         out.push(Candidate::omit(
             island,
             feature.boundary[0],
             DetailChange::Incomplete,
         ));
     }
+    Ok(())
+}
+
+// A short convex patch can have only adjacent pairs of edges. Without a
+// supported branch, use the longest edge of a safe inset for a single
+// minimum bead, if it fits. Keep a warning: this is partial coverage.
+fn fallback(
+    feature: &Region,
+    island: usize,
+    settings: WallSettings,
+    budget: &mut Budget,
+    out: &mut Vec<Candidate>,
+) -> Result<(), WallError> {
+    let at = feature.boundary[0];
+    let width = settings.minimum_line;
+    let safe = polygon::offset(std::slice::from_ref(feature), Microns(-(width.0 + 1) / 2));
+    budget.work(&safe)?;
+    let sides = safe
+        .iter()
+        .flat_map(|r| r.boundary.iter().zip(r.boundary.iter().cycle().skip(1)));
+    let longest = sides.max_by(|a, b| distance(*a.0, *a.1).total_cmp(&distance(*b.0, *b.1)));
+    if let Some((&a, &b)) = longest
+        && distance(a, b) >= f64::from(settings.minimum_feature.0)
+    {
+        out.push(Candidate::line(
+            island,
+            at,
+            Path::Open(vec![a, b]),
+            width,
+            settings,
+        ));
+    }
+    out.push(Candidate::omit(island, at, DetailChange::Incomplete));
     Ok(())
 }
 
@@ -118,25 +157,25 @@ fn place(
     out: &mut Vec<Candidate>,
 ) -> Result<(), WallError> {
     // Only a change in line count or a clearance check should split a run.
-    let class = |w: Microns| {
+    let class = |s: axis::Span| {
         (
-            w < settings.minimum_feature,
-            w < settings.minimum_line,
-            w.0 >= 2 * settings.minimum_line.0,
+            s.width < settings.minimum_feature,
+            s.width < settings.minimum_line,
+            s.pair,
         )
     };
     let mut start = 0;
     while start < chain.len() {
         let width = chain[start].width;
         let mut end = start + 1;
-        while end < chain.len() && class(width) == class(chain[end].width) {
+        while end < chain.len() && class(chain[start]) == class(chain[end]) {
             end += 1;
         }
         let run = &chain[start..end];
         let mut points = Vec::with_capacity(end - start + 1);
         points.push(chain[start].from);
         points.extend(run.iter().map(|s| s.to));
-        if width.0 >= 2 * settings.minimum_line.0 {
+        if chain[start].pair {
             pair(&points, island, run, settings, out)?;
         } else {
             let at = points[0];
@@ -156,8 +195,7 @@ fn place(
                     continues: false,
                 }
             };
-            candidate.continues =
-                start > 0 && chain[start - 1].width.0 < 2 * settings.minimum_line.0;
+            candidate.continues = start > 0 && !chain[start - 1].pair;
             out.push(candidate);
         }
         start = end;

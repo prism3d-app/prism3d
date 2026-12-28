@@ -1,5 +1,6 @@
 mod coverage;
 mod sizes;
+mod varied;
 
 use std::ops::ControlFlow;
 

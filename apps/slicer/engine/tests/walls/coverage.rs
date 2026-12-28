@@ -205,6 +205,17 @@ fn a_short_nonuniform_island_that_cannot_be_traced_gets_a_warning() {
 }
 
 #[test]
+fn an_ambiguous_triangle_gets_a_safe_inset_stroke_and_a_warning() {
+    let triangle = polygon(&[(0, 0), (800, 0), (400, 800)]);
+    let result = plan(&[layer(vec![triangle])], super::settings()).unwrap();
+    assert_eq!(result.details[0].change, DetailChange::Incomplete);
+    assert_eq!(result.layers[0].walls.len(), 1);
+    let stroke = &result.layers[0].walls[0];
+    assert_eq!(stroke.widths, [Microns(340)]);
+    assert!(length(&stroke.path) >= 100.);
+}
+
+#[test]
 fn local_width_changes_over_a_tapered_rib() {
     let tapered = polygon(&[(0, 0), (10000, 0), (10000, 600), (0, 400)]);
     let result = measure("taper", vec![tapered], 0.0);

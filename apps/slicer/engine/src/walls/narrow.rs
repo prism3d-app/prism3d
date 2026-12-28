@@ -84,10 +84,39 @@ pub(super) fn candidates(
         out.push(Candidate::line(island, at, path, thickness, settings));
         return Ok(());
     }
+    branches(&feature, &[], island, settings, budget, out)
+}
+
+pub(super) fn branches(
+    feature: &Region,
+    wide: &[Region],
+    island: usize,
+    settings: WallSettings,
+    budget: &mut Budget,
+    out: &mut Vec<Candidate>,
+) -> Result<(), WallError> {
     let start = out.len();
-    trace::network(&feature, thickness, island, settings, budget, out)?;
+    trace::network(feature, wide, island, settings, budget, out)?;
     for candidate in &mut out[start..] {
-        candidate.feature = at;
+        candidate.feature = if wide.is_empty() {
+            feature.boundary[0]
+        } else if candidate.change == Some(DetailChange::Widened) {
+            // Keep the note on the original shoulder rather than on the
+            // intersection of a centre line and the opened body.
+            budget.work(std::slice::from_ref(feature))?;
+            feature
+                .rings()
+                .flatten()
+                .copied()
+                .min_by_key(|p| {
+                    let dx = i64::from(p.x.0 - candidate.at.x.0);
+                    let dy = i64::from(p.y.0 - candidate.at.y.0);
+                    (dx * dx + dy * dy, *p)
+                })
+                .unwrap_or(candidate.at)
+        } else {
+            candidate.at
+        };
     }
     Ok(())
 }
