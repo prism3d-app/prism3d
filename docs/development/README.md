@@ -18,7 +18,7 @@ place it.
 
 ## Workshop permissions
 
-The [workshop permission contract](workshop-permissions.md) distinguishes admission from permission to act. In an open workshop, Guests can monitor Printers and Filament, not change inventory or operate equipment. Members can maintain inventory and operate authorized idle printers. Admins manage grants, equipment and shared integrations. Projects checks file access separately.
+The [workshop permission contract](workshop-permissions.md) specifies the private workshop in [#1414](https://github.com/prism3d-app/prism3d/issues/1414). It replaces today's optional sign-in and Guest monitoring. Read it alongside [trusted addresses](workshop-connectivity.md), [browser sessions and recovery](workshop-sessions.md) and [optional hosted sign-in](hosted-sign-in.md). These are implementation targets, not deployment instructions.
 
 ## Direct printing: Moonraker transfer
 
