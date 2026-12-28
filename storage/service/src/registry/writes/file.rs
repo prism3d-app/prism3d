@@ -85,7 +85,7 @@ pub(super) async fn stage(
     .await
 }
 
-pub(super) trait StageSink: Send {
+pub(in crate::registry) trait StageSink: Send {
     fn append<'a>(&'a mut self, bytes: &'a [u8]) -> Operation<'a, ()>;
 }
 
@@ -95,7 +95,7 @@ impl StageSink for tokio::fs::File {
     }
 }
 
-pub(super) async fn copy(
+pub(in crate::registry) async fn copy(
     mut remaining: u64,
     source: &mut dyn ByteStream,
     output: &mut dyn StageSink,
@@ -141,7 +141,7 @@ pub(super) async fn verify(
     .await
 }
 
-pub(super) fn digest(file: &File, size: u64) -> Result<[u8; 32], StorageError> {
+pub(in crate::registry) fn digest(file: &File, size: u64) -> Result<[u8; 32], StorageError> {
     let mut sha256 = IoWrapper(Sha256::new());
     let count = io::copy(&mut file.take(size.saturating_add(1)), &mut sha256).map_err(io_error)?;
     if count != size {
@@ -221,7 +221,7 @@ pub(in crate::registry) async fn blocking<T: Send + 'static>(
     tokio::task::spawn_blocking(work).await.map_err(uncertain)?
 }
 
-fn io_error(error: impl Into<io::Error>) -> StorageError {
+pub(in crate::registry) fn io_error(error: impl Into<io::Error>) -> StorageError {
     let error = error.into();
     tracing::warn!(%error, "local write I/O failed");
     if matches!(

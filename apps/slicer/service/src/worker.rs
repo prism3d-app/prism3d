@@ -3,15 +3,17 @@
 
 use std::{sync::Arc, time::Duration};
 
-use prism3d_contracts::slicer_v1::{Engine, Failure, Output, Plate, PlateId, Progress};
+use prism3d_contracts::slicer_v2::{Failure, Invocation, Plate, PlateId, Progress};
+use prism3d_contracts::storage::objects_v1::{ObjectId, StorageError};
 use tokio::{
     sync::watch,
     time::{Instant, sleep, sleep_until},
 };
 
 use crate::{
-    Error, Jobs,
-    model::{Attempt, Checksum, JobId, OUTPUT_BYTES, Record, ResultFile, State},
+    Error, Jobs, VerifiedInput,
+    files::{Generated, reference},
+    model::{Attempt, Checksum, JobId, Record, ResultFile, State},
 };
 
 // An abandoned request can miss its wake after committing. Bound that delay.
@@ -32,6 +34,7 @@ struct Work {
     id: JobId,
     plate: PlateId,
     attempt: Attempt,
+    input: ObjectId,
 }
 
 impl Worker {
@@ -60,7 +63,7 @@ impl Worker {
         let Some((record, work)) = self.next().await? else {
             return Ok(false);
         };
-        let result = self.execute(&record, work).await?;
+        let result = self.invoke(&record, work).await?;
         if let Some(result) = result {
             self.publish(work, result).await?;
         }
@@ -69,7 +72,7 @@ impl Worker {
 
     async fn next(&self) -> Result<Option<(Record, Work)>, Error> {
         let _gate = self.jobs.gate.lock().await;
-        self.jobs.store.expire(self.jobs.access.now()).await?;
+        self.jobs.expire(self.jobs.access.now()).await?;
         let Some(mut record) = self.jobs.store.list(None).await?.pop() else {
             return Ok(None);
         };
@@ -83,6 +86,11 @@ impl Worker {
             id: job.request.id,
             plate: plate.id,
             attempt: job.attempt,
+            input: self
+                .jobs
+                .store
+                .object(job.request.id, plate.id, "input_id")
+                .await?,
         };
         plate.restarted |= matches!(plate.state, State::Running(_));
         plate.state = State::Running(Progress::default());
@@ -90,11 +98,11 @@ impl Worker {
         Ok(Some((record, work)))
     }
 
-    async fn execute(
+    async fn invoke(
         &self,
         record: &Record,
         work: Work,
-    ) -> Result<Option<Result<Output, Failure>>, Error> {
+    ) -> Result<Option<Result<Generated, Failure>>, Error> {
         let job = &record.job;
         let request = &job.request;
         let input = job
@@ -107,35 +115,41 @@ impl Worker {
             return Ok(Some(Err(failure)));
         }
         let engine = self.jobs.engines.get(&job.server).ok_or(Error::Integrity)?;
-        let bytes = self.jobs.store.bytes(work.id, work.plate, "input").await?;
-        if Checksum::of(&bytes) != input.checksum {
-            return Ok(Some(Err(Failure::InvalidInput)));
-        }
-        let plate = Plate {
-            id: work.plate,
-            target: request.printer.target.clone(),
-            settings: input.settings.clone(),
-            input: input.encoding.input(bytes),
-        };
-        self.invoke(work, engine.as_ref(), plate).await
-    }
-
-    async fn invoke(
-        &self,
-        work: Work,
-        engine: &dyn Engine,
-        plate: Plate,
-    ) -> Result<Option<Result<Output, Failure>>, Error> {
         let (sender, mut receiver) = watch::channel(Progress::default());
         let report = |value| {
             sender.send_replace(value);
         };
         let deadline = Instant::now() + DEADLINE;
+        let verify = async {
+            self.jobs
+                .files
+                .open(reference(work.input, input.input_bytes, input.checksum))
+                .await
+                .map(VerifiedInput)
+                .map_err(|error| match error {
+                    StorageError::Missing | StorageError::Unverified => Failure::InvalidInput,
+                    _ => Failure::Stopped,
+                })
+        };
+        let verified = match self.watch(work, deadline, &mut receiver, verify).await? {
+            Some(Ok(stream)) => stream,
+            Some(Err(failure)) => return Ok(Some(Err(failure))),
+            None => return Ok(None),
+        };
+        let plate = Plate {
+            id: work.plate,
+            target: record.job.request.printer.target.clone(),
+            settings: input.settings.clone(),
+            encoding: input.encoding,
+            input_bytes: input.input_bytes,
+            sha256: input.checksum.0,
+            input: verified,
+        };
         let _gate = self.jobs.gate.lock().await;
         if self.running(work).await?.is_none() {
             return Ok(None);
         }
-        let mut invocation = engine.slice(plate, &report);
+        let mut invocation = Box::pin(self.transfer(engine.slice(plate, &report)));
         // Serialize launch against cancellation, not the entire slice.
         let first =
             std::future::poll_fn(|cx| std::task::Poll::Ready(invocation.as_mut().poll(cx))).await;
@@ -143,11 +157,22 @@ impl Worker {
         if let std::task::Poll::Ready(result) = first {
             return Ok(Some(result));
         }
+        self.watch(work, deadline, &mut receiver, invocation).await
+    }
+
+    async fn watch<T>(
+        &self,
+        work: Work,
+        deadline: Instant,
+        receiver: &mut watch::Receiver<Progress>,
+        operation: impl Future<Output = Result<T, Failure>>,
+    ) -> Result<Option<Result<T, Failure>>, Error> {
+        tokio::pin!(operation);
         loop {
             tokio::select! {
                 biased;
                 () = sleep_until(deadline) => return Ok(Some(Err(Failure::Timeout))),
-                result = &mut invocation => return Ok(Some(result)),
+                result = &mut operation => return Ok(Some(result)),
                 () = self.jobs.wake.notified() => {},
                 _ = receiver.changed() => {},
                 () = sleep(RECHECK) => {},
@@ -175,39 +200,41 @@ impl Worker {
         .then_some(current))
     }
 
-    async fn publish(&self, work: Work, result: Result<Output, Failure>) -> Result<(), Error> {
+    async fn transfer(&self, invocation: Invocation<'_>) -> Result<Generated, Failure> {
+        let output = invocation.await?;
+        let summary = serde_json::to_vec(&output.summary).or(Err(Failure::InvalidOutput))?;
+        if summary.len() > MESSAGE_BYTES {
+            return Err(Failure::Limit);
+        }
+        self.jobs.receive(output).await
+    }
+
+    async fn publish(&self, work: Work, result: Result<Generated, Failure>) -> Result<(), Error> {
         let _gate = self.jobs.gate.lock().await;
         let Some(mut current) = self.running(work).await? else {
             return Ok(());
         };
         let plate = current.job.plate(work.plate)?;
-        let result = result.and_then(check);
-        let bytes = match result {
+        let object = match result {
             Err(reason) => {
                 plate.state = State::Failed(reason);
                 None
             }
             Ok(output) => {
+                let saved = output.file.publish();
                 plate.state = State::Sliced(ResultFile {
-                    size: u64::try_from(output.bytes.len()).or(Err(Error::Space))?,
+                    size: saved.content.bytes,
                     summary: output.summary,
-                    checksum: Checksum::of(&output.bytes),
+                    checksum: Checksum(saved.content.sha256),
                 });
-                Some((work.plate, output.bytes))
+                Some((work.plate, saved.object))
             }
         };
         current.job.finish(self.jobs.access.now());
-        self.jobs.store.update(&current, bytes).await
-    }
-}
-
-fn check(output: Output) -> Result<Output, Failure> {
-    let summary = serde_json::to_vec(&output.summary).or(Err(Failure::InvalidOutput))?;
-    if output.bytes.is_empty() {
-        Err(Failure::InvalidOutput)
-    } else if output.bytes.len() > OUTPUT_BYTES || summary.len() > MESSAGE_BYTES {
-        Err(Failure::Limit)
-    } else {
-        Ok(output)
+        self.jobs.store.update(&current, object).await?;
+        self.jobs
+            .store
+            .sweep(self.jobs.files.as_ref(), self.jobs.access.now())
+            .await
     }
 }

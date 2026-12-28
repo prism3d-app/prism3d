@@ -12,6 +12,7 @@ mod root;
 pub mod settings;
 mod snapshot;
 mod store;
+mod temporary;
 mod warnings;
 mod workspace;
 mod writes;

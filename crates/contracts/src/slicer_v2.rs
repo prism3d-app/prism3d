@@ -6,10 +6,10 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod engine;
-pub use engine::{Engine, Invocation, Report};
+pub use engine::{Engine, Invocation, Read, Report, Stream};
 
 /// Version of the plate interface, independent of each slicer build.
-pub const VERSION: u16 = 1;
+pub const VERSION: u16 = 2;
 
 /// Stable identity in the editor, independent of plate order.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Serialize, Deserialize)]
@@ -61,22 +61,25 @@ pub enum Settings {
     Prism3d(Profiles),
 }
 
-/// One prepared whole plate, including the editor's unsaved changes.
-/// The adapter owns decoding the selected format and resolving native settings.
-#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
-pub struct Plate {
+/// One verified whole plate, including the editor's unsaved changes. The
+/// caller checks the exact byte count and SHA-256 before invoking the engine.
+/// `I` can be a browser source or an owner-protected local read lease.
+pub struct Plate<I: Stream> {
     pub id: PlateId,
     pub target: Target,
     pub settings: Settings,
-    pub input: Input,
+    pub encoding: Encoding,
+    pub input_bytes: u64,
+    pub sha256: [u8; 32],
+    pub input: I,
 }
 
-/// Prepared input, not a URL or reference to host files.
-#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+/// Encoding of the prepared plate, independent of how it is read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Input {
-    ThreeMf(Vec<u8>),
-    Stl(Vec<u8>),
+pub enum Encoding {
+    ThreeMf,
+    Stl,
 }
 
 /// Machine-readable cause for an unavailable slicer.
@@ -177,11 +180,12 @@ pub struct Summary {
     pub messages: Vec<Message>,
 }
 
-/// One complete sliced file. Partial process output is never a result.
-#[derive(Clone, Eq, PartialEq, Serialize, Deserialize)]
+/// The receiver must verify a clean EOF at exactly `size`, recording the
+/// digest before publication. Returning this value alone is not publication.
 pub struct Output {
     pub summary: Summary,
-    pub bytes: Vec<u8>,
+    pub size: u64,
+    pub stream: Box<dyn Stream>,
 }
 
 /// Stable failures, suitable for presentation without disclosing stderr.

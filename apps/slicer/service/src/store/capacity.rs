@@ -6,13 +6,13 @@ use sea_query::{Expr, ExprTrait, Query, UpdateStatement};
 use super::{JOBS, JobId, PlateId, Record, Store};
 use crate::{
     Error,
-    model::{Job, OUTPUT_BYTES, State},
+    model::{Job, State},
 };
 
 // Limit waiting work separately from the bytes kept after completion.
 const QUEUE: i64 = 32;
-// Inline storage ceiling for the controlled runner. Keep a reservation for
-// each pending output so a later submission cannot crowd out a live job.
+// Charge owner metadata and known bytes. Storage reserves physical blocks
+// for each generated file once the engine can declare its exact length.
 const BYTES: i64 = 4 * 1024 * 1024 * 1024;
 // In addition to bounded result metadata, allow room for state and expiry.
 const STATUS_GROWTH: u64 = 128 * 1024;
@@ -21,17 +21,21 @@ pub(super) fn charge(job: &Job, document: usize) -> Result<(i64, i64), Error> {
     let mut retained = u64::try_from(document).or(Err(Error::Space))?;
     let mut pending = 0;
     for plate in &job.plates {
-        if plate.state == State::Superseded {
+        if matches!(plate.state, State::Superseded | State::SliceAgain) {
             continue;
         }
         retained = retained.saturating_add(plate.input_bytes);
         let extra = match &plate.state {
             State::Waiting | State::Running(_) => {
                 pending += 1;
-                u64::try_from(OUTPUT_BYTES).or(Err(Error::Space))? + STATUS_GROWTH
+                STATUS_GROWTH
             }
             State::Sliced(file) => file.size,
-            State::Cancelled | State::Failed(_) | State::Edited | State::Superseded => 0,
+            State::Cancelled
+            | State::Failed(_)
+            | State::Edited
+            | State::Superseded
+            | State::SliceAgain => 0,
         };
         retained = retained.saturating_add(extra);
     }
@@ -98,7 +102,9 @@ impl Store {
             let Ok(previous) = row.job.plate(plate) else {
                 continue;
             };
-            if !previous.state.pending() && previous.state != State::Superseded {
+            if !previous.state.pending()
+                && !matches!(previous.state, State::Superseded | State::SliceAgain)
+            {
                 previous.state = State::Superseded;
                 older.push((row.job.request.id, update(&row)?));
             }
