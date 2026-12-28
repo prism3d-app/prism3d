@@ -233,7 +233,8 @@ class ProjectDetail extends LitElement {
       page: this.ownerDocument,
     });
     return html`
-      <div class="projects-project-detail-tags"><span class="projects-project-detail-tag">${source.name}</span>
+      <div class="projects-project-detail-tags">
+        ${project.revision_id !== null || source.href ? html`<span class="projects-project-detail-tag">${source.name}</span>` : nothing}
         <span class="projects-project-detail-tag">${projectKind(project)}</span></div>
       ${this.heading(project.title, action, project.creator ? `by ${project.creator}` : undefined)}
       ${

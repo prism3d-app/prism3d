@@ -1,8 +1,7 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import type { Design } from "../../../apps/projects/web/src/designs/model";
 import type { SearchResult } from "../../../apps/projects/web/src/discover/data";
 import type { DiscoverSettings } from "../../../apps/projects/web/src/settings/discover/api";
-import { answerDestinations, answerRead, designsApi, test } from "./fixtures";
+import { answerDestinations, answerRead, importScope, libraryApi, test } from "./fixtures";
 
 const domain = "printables.com";
 const thumbnail = "https://imgs.search.brave.com/projects-browser-preview";
@@ -284,47 +283,49 @@ test("Escape returns to the Discover import trigger and cancelling the file choo
   await expect(dialog.getByRole("button", { name: "Save to Library" })).toBeEnabled();
 });
 
-test("saving a private Discover link sends only the text to My Designs and never visits the listing", async ({
-  page,
-}) => {
-  const saved: Design = {
-    id: "private-globe-link",
-    status: "active",
-    details: {
-      title: "Globe fixture",
-      source_url: "https://www.printables.com/model/123",
-      notes: null,
-      stage: "idea",
-      priority: "normal",
-      printer_type: null,
-      material: null,
-    },
-    target: null,
-  };
-  let items: Design[] = [];
-  await page.route(`**${designsApi}`, (route) => {
-    const request = route.request();
-    if (request.method() === "GET") {
-      return route.fulfill({ json: { scope: "maker-scope", revision: items.length ? "saved" : "empty", items } });
-    }
-    if (request.method() !== "POST" || request.headers()["x-prism3d-design-scope"] !== "maker-scope") {
-      return route.fallback();
-    }
-    const json: unknown = request.postDataJSON();
-    expect(json).toEqual({ request_id: expect.any(String), details: saved.details });
-    items = [saved];
-    return route.fulfill({ status: 201, json: { id: saved.id } });
+test("a Discover result starts a shared Library project without visiting or fetching its listing", async ({ page }) => {
+  const { title, url } = result("Globe fixture", 123, "https://www.printables.com/untrusted.png");
+  const id = "saved-globe-link";
+  await answerDestinations(page);
+  await answerRead(page, `${libraryApi}/${id}`, {
+    id,
+    title,
+    source_url: url,
+    creator: null,
+    license: null,
+    kind: null,
+    revision_id: null,
+    file_name: null,
+    location_id: "workshop",
+    location_revision: "initial",
+    location_name: "Workshop Library",
+    can_move: false,
   });
-  await serveSearch(page, [result("Globe fixture", 123, "https://www.printables.com/untrusted.png")]);
+  await page.route(`**${libraryApi}/${id}/working-directory`, (route) => route.fulfill({ status: 404 }));
+  await page.route(`**${libraryApi}/start`, (route) => {
+    const request = route.request();
+    expect(request.method()).toBe("POST");
+    expect(request.headers()["x-prism3d-import-scope"]).toBe(importScope);
+    expect(request.postDataJSON()).toEqual({
+      start_id: expect.any(String),
+      location_id: "workshop",
+      title,
+      source_url: url,
+      creator: "",
+      license: "",
+    });
+    return route.fulfill({ status: 201, json: { project_id: id } });
+  });
+  await serveSearch(page, [result(title, 123, "https://www.printables.com/untrusted.png")]);
   const cards = await search(page);
   const bookmark = cards.getByRole("link", { name: "Save a link only" });
-  await expect(bookmark).toHaveAttribute("href", "/workspace/designs?new=link");
+  await expect(bookmark).toHaveAttribute("href", "/workspace/library/import?source=reference");
   await bookmark.click();
-  await expect(page).toHaveURL("/workspace/designs?new=link");
-  await expect(page.getByLabel("Address", { exact: true })).toHaveValue("https://www.printables.com/model/123");
-  await expect(page.getByLabel("Title", { exact: true })).toHaveValue("Globe fixture");
-  await page.getByRole("button", { name: "Save link", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "Globe fixture", level: 1 })).toBeVisible();
-  await expect(page).toHaveURL("/workspace/designs");
-  // Any listing, untrusted image or Library write would fail the fixture.
+  await expect(page.getByLabel("Web address", { exact: true })).toHaveValue(url);
+  await expect(page.getByLabel("Project title", { exact: true })).toHaveValue(title);
+  await page.getByRole("button", { name: "Save to Library", exact: true }).click();
+  await expect(page).toHaveURL(`/workspace/library/projects/${id}`);
+  await expect(page.getByRole("heading", { name: title, level: 2 })).toBeVisible();
+  await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", url);
+  // Any request to the listing, an untrusted image, or an upload fails the fixture.
 });

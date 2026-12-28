@@ -205,17 +205,23 @@ function withdrawal(status: Status, state: State, controls: Controls) {
 export function statusPage(status: Status, controls: Controls): Page {
   const state = outcome(status);
   const [title, note] = messages[state];
-  const choose = ["none", "unconfirmed", "stale", "switched"].includes(state);
+  const choose = status.has_retained_saves && ["none", "unconfirmed", "stale", "switched"].includes(state);
   // A receipt for an older operation cannot describe the newly selected rule.
   const summary = state === "unconfirmed" ? { ...status, receipt: null } : status;
   return {
     state,
     title,
-    content: html`${statusSummary(summary)}<p>${note}</p>`,
+    content: html`${statusSummary(summary)}<p>${note}</p>${placementEligibility(status)}`,
     actions: html`
       ${choose ? button(state === "none" || state === "switched" ? "Choose policy" : "Review again", controls.choose) : nothing}
       ${state !== "none" ? button("Check status", controls.check, choose || state === "interrupted") : nothing}
       ${withdrawal(summary, state, controls)}
       ${button("Back to project", controls.close, true)}`,
   };
+}
+
+function placementEligibility({ has_retained_saves }: Status) {
+  return has_retained_saves
+    ? nothing
+    : html`<p role="status" data-placement-eligibility="no_saves">Save a file to this project before choosing a policy. You can still move the project manually.</p>`;
 }
