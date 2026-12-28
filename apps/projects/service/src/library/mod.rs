@@ -14,6 +14,7 @@ mod managed;
 mod mesh;
 mod models;
 mod moves;
+mod notes;
 mod organization;
 mod original;
 mod policies;
@@ -164,6 +165,7 @@ fn public_routes() -> Router<Library> {
         .route("/api/projects/library", get(list))
         .route("/api/projects/library/{id}", get(detail))
         .route("/api/projects/library/{id}/usage", get(accounting::usage))
+        .merge(notes::routes())
         .merge(organization::routes())
         .route(
             "/api/projects/library/{id}/revisions/{revision}/usage",

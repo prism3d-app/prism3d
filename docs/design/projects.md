@@ -54,6 +54,16 @@ Start ideas and saved links in Library, and attach files to the same project whe
 
 Use the [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7526) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7527) **Sort & filter** panel. Title, creator, license and source search only saved Library metadata. Combine the search with Stage, Priority and Status. Default to **Recently updated** (creation, latest file save or an organization change), or choose **Title A–Z**. The panel previews the count on its apply button; Cancel discards the draft. In [no matches](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1471-26551), show an action that clears the query and filters, not the empty-Library invitation to add a first project. Restore applied choices, position and focus on return from a project.
 
+### Project notes
+
+In [#1302](https://github.com/prism3d-app/prism3d/issues/1302), the Projects service lists
+notes separately from shared project details. Notes start personal whether or not the
+author has shared another note. Sharing and making personal affect only one note, and
+neither action changes project organization, file history, or anyone's resume position.
+Use the current profile's note response for the controls in
+[#1303](https://github.com/prism3d-app/prism3d/issues/1303); discard that response on
+profile changes and access loss instead of keeping it with the shared project.
+
 ### Print uploads
 
 [Print uploads](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1140-8916) lists a person's own sliced files, how long each stays, and why one can't be discarded. Discarding asks first and can be undone for 7 days. The frames also show actions that need features Projects doesn't have yet: **Choose plates & copies**, **View print** and printer names arrive with [#31](https://github.com/prism3d-app/prism3d/issues/31). Don't show them, or tell people to print or attach a file, before they work. The frames for turning automatic removal off don't apply, because the periods are fixed.

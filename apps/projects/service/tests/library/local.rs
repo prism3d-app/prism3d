@@ -217,7 +217,7 @@ async fn listing_checks_the_destination_before_decoding_a_corrupt_package() {
     };
     let stale = api.import(profile, invalid(Uuid::new_v4())).await;
     let conflict = response_json(stale, 409).await;
-    assert!(conflict.get("code").is_none());
+    assert_eq!(conflict["code"], "conflict");
     let current = location(&api, profile).await;
     let rejected = response_json(api.import(profile, invalid(current)).await, 422).await;
     assert_eq!(rejected["code"], "invalid_file");
@@ -240,7 +240,7 @@ async fn committed_local_receipts_reject_changed_bytes_even_when_the_package_is_
     let saved = response_json(send(&api, profile, selection(&bytes)).await, 201).await;
     for changed in [&bytes[..8], &bytes[..0]] {
         let conflict = response_json(send(&api, profile, selection(changed)).await, 409).await;
-        assert!(conflict.get("code").is_none());
+        assert_eq!(conflict["code"], "conflict");
     }
     assert_eq!(
         response_json(send(&api, profile, selection(&bytes)).await, 200).await,

@@ -28,9 +28,10 @@ async fn a_clean_database_records_the_projects_migrations_and_restarts_without_r
         .collect();
     assert_eq!(
         versions,
-        [1, 2, 3, 4, 5, 6, 7, 8, 9].map(|version| (version, true))
+        [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map(|version| (version, true))
     );
     assert!(table_exists(&db.pool, "project_tier_moves").await);
+    assert!(table_exists(&db.pool, "project_notes").await);
     assert!(!table_exists(&db.pool, "project_members").await);
     assert!(!table_exists(&db.pool, "_project_migrations").await);
     let settings = storage_settings(&db.pool).await;
