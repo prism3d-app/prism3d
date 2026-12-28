@@ -46,6 +46,11 @@ function include(box: Bounds | null, points: ReturnType<typeof corners>): Bounds
   ];
 }
 
+function modelMatrix(transform: typeof IDENTITY) {
+  const matrix = new Float32Array(transform.flat());
+  return matrix.every(Number.isFinite) ? matrix.subarray(0, 9) : null;
+}
+
 /** Keeps only render snapshots, not model state. A refused snapshot leaves the last good view intact. */
 export class Scene {
   readonly #boxes = new WeakMap<Geometry, Bounds>();
@@ -74,8 +79,8 @@ export class Scene {
     for (const body of bodies) {
       const { geometry, transform = IDENTITY } = body;
       const box = this.#boxes.get(geometry) ?? boundsOf(geometry);
-      const matrix = new Float32Array(transform.slice(0, 3).flat());
-      if (!box || !matrix.every(Number.isFinite) || !transform[3].every(Number.isFinite)) return "invalid";
+      const matrix = modelMatrix(transform);
+      if (!box || !matrix) return "invalid";
       this.#boxes.set(geometry, box);
       if (body.visible === false) continue;
       bounds = include(

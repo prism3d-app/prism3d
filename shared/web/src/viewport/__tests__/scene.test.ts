@@ -73,6 +73,19 @@ test("a rejected draw snapshot never evicts the previous bodies", () => {
     expect(scene.replace([{ ...body, geometry }])).toBe("invalid");
   expect(scene.replace([body, body])).toBe("invalid");
   expect(scene.replace([{ ...body, id: bodyId("") }])).toBe("invalid");
+  expect(
+    scene.replace([
+      {
+        ...body,
+        transform: [
+          [1, 0, 0],
+          [0, 1, 0],
+          [0, 0, 1],
+          [Infinity, 0, 0],
+        ],
+      },
+    ]),
+  ).toBe("invalid");
   expect(scene.replace(new Array<ViewBody>(2_049).fill(body))).toBe("too-large");
   expect(scene.replace([{ ...body, geometry: { points: new Float32Array(18_000_009) } }])).toBe("too-large");
   expect(scene.visible).toBe(last);
