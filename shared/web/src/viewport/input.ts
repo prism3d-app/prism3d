@@ -74,7 +74,9 @@ export class ViewportInput {
 
   #down = (event: PointerEvent) => {
     this.#pressed = undefined;
-    if (event.defaultPrevented || this.#drag || (event.button !== 0 && event.button !== 1)) return;
+    if (event.defaultPrevented || this.#drag) return;
+    const mode = this.#pressMode(event);
+    if (!mode) return;
     event.preventDefault();
     this.canvas.focus({ preventScroll: true });
     this.canvas.setPointerCapture(event.pointerId);
@@ -87,11 +89,14 @@ export class ViewportInput {
       y: event.clientY,
       still: isPrimary ? STILL[kind] : 0,
     };
-    this.#drag =
-      isPrimary && event.shiftKey && this.#boxSelection
-        ? { ...tracking, mode: "box", from: this.#placeOf(event, kind) }
-        : { ...tracking, mode: isPrimary ? this.mode : "pan" };
+    this.#drag = mode === "box" ? { ...tracking, mode, from: this.#placeOf(event, kind) } : { ...tracking, mode };
   };
+
+  #pressMode({ button, shiftKey }: PointerEvent) {
+    if (button === 1) return "pan";
+    if (button !== 0) return undefined;
+    return shiftKey && this.#boxSelection ? "box" : this.mode;
+  }
 
   #placeOf({ clientX, clientY }: MouseEvent, pointer: ViewportPoint["pointer"]): ViewportPoint {
     const { left, top } = this.canvas.getBoundingClientRect();
@@ -173,15 +178,18 @@ export class ViewportInput {
       this.#cancelBox(this.#drag.id);
       return;
     }
-    if (this.partContext && isContextKey(event)) {
-      const { width, height } = this.canvas.getBoundingClientRect();
-      if (this.actions.context({ x: width / 2, y: height / 2, pointer: "mouse" })) event.preventDefault();
-      return;
-    }
+    if (this.#contextKey(event)) return;
     if (!keyboard(event, this.actions)) return;
     event.preventDefault();
     if (event.key !== "v") this.#pulse();
   };
+
+  #contextKey(event: KeyboardEvent) {
+    if (!this.partContext || !isContextKey(event)) return false;
+    const { width, height } = this.canvas.getBoundingClientRect();
+    if (this.actions.context({ x: width / 2, y: height / 2, pointer: "mouse" })) event.preventDefault();
+    return true;
+  }
 
   dispose() {
     this.#listeners.abort();

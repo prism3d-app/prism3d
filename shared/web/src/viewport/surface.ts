@@ -80,8 +80,8 @@ export class ViewportView extends LitElement {
       },
       openViews: () => this.#openViews(),
     });
-    if (mounting || changed.has("boxSelection")) this.#view.boxSelection = this.boxSelection;
-    if (mounting || changed.has("partContext")) this.#view.partContext = this.partContext;
+    this.#view.boxSelection = this.boxSelection;
+    this.#view.partContext = this.partContext;
     if (mounting) this.#view.setInsets(() => this.#fitInsets(canvas));
     if (mounting || changed.has("bodies")) {
       this.#scene = this.#view.setBodies(this.bodies);

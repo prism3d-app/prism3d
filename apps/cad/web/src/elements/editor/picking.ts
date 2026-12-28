@@ -12,6 +12,13 @@ import { boxParts } from "./selection-box";
 /** Escape belongs to whatever is open or being typed in first. */
 const busy = "input, textarea, select, dialog, [contenteditable]";
 
+type Displayed = Pick<Selection, "models" | "picked" | "pointed" | "wanted"> & {
+  readonly view: ViewportView;
+  readonly preview: readonly Picked[];
+};
+
+const drawInputs = ["view", "models", "picked", "pointed", "wanted", "preview"] as const;
+
 function isClear({ key, target, defaultPrevented }: KeyboardEvent) {
   return key === "Escape" && !defaultPrevented && !(target instanceof Element && target.closest(busy));
 }
@@ -23,9 +30,8 @@ export class Picking implements ReactiveController {
   #isMoving = false;
   #box: ViewportBox | undefined;
   #preview: readonly Picked[] = [];
-  #lastPreview: readonly Picked[] | undefined;
   /** What the view shows. */
-  #marked: Partial<Pick<Selection, "models" | "picked" | "pointed" | "wanted">> = {};
+  #marked: Partial<Displayed> = {};
   #view: ViewportView | undefined;
 
   constructor(
@@ -63,18 +69,12 @@ export class Picking implements ReactiveController {
     const selection = this.#selection;
     if (!view || !selection) return;
     const { models, picked, pointed, wanted } = selection;
-    const isShown =
-      view === this.#view &&
-      picked === this.#marked.picked &&
-      pointed === this.#marked.pointed &&
-      wanted === this.#marked.wanted &&
-      this.#preview === this.#lastPreview;
-    if (isShown && models === this.#marked.models) return;
+    const next: Displayed = { view, models, picked, pointed, wanted, preview: this.#preview };
+    if (drawInputs.every((input) => next[input] === this.#marked[input])) return;
     // What is under a resting pointer can be another part of another model now.
     if (models !== this.#marked.models || wanted !== this.#marked.wanted) this.#later();
     this.#view = view;
-    this.#marked = { models, picked, pointed, wanted };
-    this.#lastPreview = this.#preview;
+    this.#marked = next;
     view.marks = marksOf(selection, this.#preview);
   }
 
@@ -93,11 +93,16 @@ export class Picking implements ReactiveController {
     if ((!this.#at && !this.#box) || this.#isMoving) return;
     this.#frame ??= requestAnimationFrame(() => {
       this.#frame = undefined;
-      if (this.#box && this.#view && this.#selection) {
-        this.#preview = boxParts(this.#view, this.#selection, this.#box);
-        this.host.requestUpdate();
-      } else if (!this.#isMoving && !this.menu.isOpen) this.#show(this.#at);
+      this.#refresh();
     });
+  }
+
+  #refresh() {
+    if (this.#isMoving || this.menu.isOpen) return;
+    const selection = this.#selection;
+    if (!this.#box || !this.#view || !selection) return this.#show(this.#at);
+    this.#preview = boxParts(this.#view, selection, this.#box);
+    this.host.requestUpdate();
   }
 
   #show(at: ViewportPoint | undefined) {

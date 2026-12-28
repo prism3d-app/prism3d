@@ -98,14 +98,7 @@ function frontOf(bodies: readonly Drawn[], sight: Sight, x: number, y: number) {
 
 const isDrawn = (model: Model): model is Drawn => model.parts !== undefined && !model.isHidden;
 
-/** The corner, edge or face that a person sees at the pointer. Edges and corners win over the faces around them. */
-export function pickAt(
-  models: readonly Model[],
-  sight: Sight,
-  { x, y, pointer }: ViewportPoint,
-  kind?: PartKind,
-): Picked | undefined {
-  const bodies = models.filter(isDrawn);
+function pickKind(bodies: readonly Drawn[], sight: Sight, { x, y, pointer }: ViewportPoint, kind: PartKind) {
   if (kind === "face" || kind === "body") {
     const face = frontOf(bodies, sight, x, y)?.part;
     return kind === "body" && face ? wholeBody(face.body) : face;
@@ -114,17 +107,25 @@ export function pickAt(
   /** Within a pixel, because an edge lies on the faces beside it. */
   const isSeen = ({ at }: Near) =>
     at[2] >= (frontOf(bodies, sight, at[0], at[1])?.depth ?? -Infinity) - 1 / sight.scale;
-  const nearest = (near: readonly Near[]) =>
-    near
-      .toSorted((a, b) => a.away - b.away)
-      .slice(0, TRIED)
-      .find(isSeen)?.part;
-  if (kind !== "edge") {
-    const corner = nearest(bodies.flatMap((body) => cornersNear(body, sight, [x, y], reach * CORNER)));
-    if (corner || kind === "corner") return corner;
+  const near = bodies.flatMap((body) =>
+    kind === "corner" ? cornersNear(body, sight, [x, y], reach * CORNER) : edgesNear(body, sight, [x, y], reach),
+  );
+  return near
+    .sort((a, b) => a.away - b.away)
+    .slice(0, TRIED)
+    .find(isSeen)?.part;
+}
+
+const pickOrder: readonly PartKind[] = ["corner", "edge", "face"];
+
+/** The corner, edge or face that a person sees at the pointer. Edges and corners win over the faces around them. */
+export function pickAt(models: readonly Model[], sight: Sight, at: ViewportPoint, kind?: PartKind): Picked | undefined {
+  const bodies = models.filter(isDrawn);
+  for (const wanted of kind ? [kind] : pickOrder) {
+    const part = pickKind(bodies, sight, at, wanted);
+    if (part) return part;
   }
-  const edge = nearest(bodies.flatMap((body) => edgesNear(body, sight, [x, y], reach)));
-  return edge ?? (kind ? undefined : frontOf(bodies, sight, x, y)?.part);
+  return undefined;
 }
 
 /** Look past the front surface only when the person explicitly asks what's under the pointer. */

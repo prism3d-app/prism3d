@@ -143,6 +143,10 @@ const skips = (query: Shadows, first: number, end: number) =>
 /** In the renderer, later triangles win a depth tie; edges and corners still lie on their own faces. */
 const winsTieAt = (query: Shadows, end: number) => query.winsTie || (query.skip !== undefined && end > query.skip.end);
 
+function shadowQuery(region: Bounds, at: number, owner: number, skip: TriangleRange | undefined): Shadows {
+  return at === owner && skip ? { region, winsTie: false, skip } : { region, winsTie: at > owner };
+}
+
 function mayHide(bounds: Bounds, region: Bounds, winsTie: boolean) {
   const nearest = region.far + (winsTie ? -DEPTH_SLACK : DEPTH_SLACK);
   return bounds.near >= nearest && overlaps(bounds, region);
@@ -188,8 +192,9 @@ export class BoxSurfaces {
     for (let at = this.meshes.length - 1; at >= 0; at -= 1) {
       if (!this.#spend(1)) return;
       const mesh = this.meshes[at];
-      if (!mesh?.size || (at === owner && skip?.first === 0 && skip.end === mesh.size)) continue;
-      const query: Shadows = at === owner && skip ? { region, winsTie: false, skip } : { region, winsTie: at > owner };
+      if (!mesh?.size) continue;
+      const query = shadowQuery(region, at, owner, skip);
+      if (skips(query, 0, mesh.size)) continue;
       yield* this.#shadows(mesh, mesh.groups, query);
     }
   }
@@ -197,10 +202,11 @@ export class BoxSurfaces {
   *#shadows(mesh: ProjectedMesh, group: Group, query: Shadows): Generator<ReturnType<typeof shadowOf>> {
     if (!this.#spend(1) || skips(query, group.first, group.end)) return;
     if (!mayHide(group.bounds, query.region, winsTieAt(query, group.end))) return;
-    if (group.children) {
-      for (const child of group.children) yield* this.#shadows(mesh, child, query);
-      return;
-    }
+    if (!group.children) return yield* this.#leafShadows(mesh, group, query);
+    for (const child of group.children) yield* this.#shadows(mesh, child, query);
+  }
+
+  *#leafShadows(mesh: ProjectedMesh, group: Group, query: Shadows): Generator<ReturnType<typeof shadowOf>> {
     for (let at = group.first; at < group.end && this.#spend(1); at += 1) {
       if (skips(query, at, at + 1)) continue;
       const triangle = mesh.triangle(at);

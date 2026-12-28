@@ -34,13 +34,9 @@ export function selectionNames(shown: Shown, { selection: { models } }: DrawStor
 
 /** What the status bar says of the parts that are selected and the one pointed at. */
 export function selectionText(shown: Shown, drawing: DrawStore) {
-  const { picked, pointed } = drawing.selection;
-  const { wanted } = drawing.selection;
+  const { picked } = drawing.selection;
   const { fullName, nameOf, bodyOf } = selectionNames(shown, drawing);
-  const pointing = [
-    ...(wanted ? [`Click a ${wanted} to add or remove it`] : []),
-    ...(pointed ? [`Pointing at ${fullName(pointed)}`] : []),
-  ];
+  const pointing = hintsOf(drawing, fullName);
   const [first, ...others] = picked;
   if (!first) return { title: "Nothing selected", details: pointing };
   if (!others.length) return { title: fullName(first), details: [countOf(picked), ...pointing] };
@@ -51,4 +47,11 @@ export function selectionText(shown: Shown, drawing: DrawStore) {
     title: countOf(picked),
     details: [[...named, ...more].join(isOneBody ? ", " : "; "), ...(isOneBody ? [bodyOf(first)] : []), ...pointing],
   };
+}
+
+function hintsOf({ selection: { wanted, pointed } }: DrawStore, fullName: (part: Picked) => string) {
+  const hints: string[] = [];
+  if (wanted) hints.push(`Click a ${wanted} to add or remove it`);
+  if (pointed) hints.push(`Pointing at ${fullName(pointed)}`);
+  return hints;
 }

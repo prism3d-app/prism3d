@@ -37,11 +37,15 @@ function* piecesIn(candidate: Candidate, box: Rect): Generator<Piece> {
   }
 }
 
+function* clippedPieces(candidate: Candidate, { box, contains }: Window) {
+  for (const piece of piecesIn(candidate, box)) yield contains ? piece : inBox(piece, box);
+}
+
 function matches(candidate: Candidate, { box, contains, surfaces }: Window, owner: number) {
   if (surfaces.exhausted || (contains && !encloses(candidate, box))) return false;
   const skip = candidate.kind === "filled" ? candidate : undefined;
-  for (const piece of piecesIn(candidate, box)) {
-    if (surfaces.sees(contains ? piece : inBox(piece, box), owner, skip)) return true;
+  for (const piece of clippedPieces(candidate, { box, contains, surfaces })) {
+    if (surfaces.sees(piece, owner, skip)) return true;
     if (surfaces.exhausted) return false;
   }
   return false;
