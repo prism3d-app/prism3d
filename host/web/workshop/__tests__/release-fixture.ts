@@ -5,6 +5,7 @@ import printers from "../../../../apps/printers/web/manifest.json";
 import production from "../../../../apps/production/web/manifest.json";
 import projects from "../../../../apps/projects/web/manifest.json";
 import settings from "../../../../apps/settings/web/manifest.json";
+import slicer from "../../../../apps/slicer/web/manifest.json";
 import { moduleName, readAppManifest } from "../../../../shared/web/src/manifest";
 import { type ReleaseManifest, releaseManifestId } from "../../src/release-manifest";
 
@@ -13,7 +14,7 @@ export const helpIndex = "/filament/assets/apps/filament/help/index.json";
 export const helpArticles = filament.help.map((id) => ({ id, title: id, text: id }));
 
 export function releaseFixture(selection?: readonly string[]): ReleaseManifest {
-  const apps = [printers, filament, projects, cad, production, help, settings]
+  const apps = [printers, filament, projects, cad, slicer, production, help, settings]
     .map(readAppManifest)
     .filter(({ id }) => !selection || selection.includes(id))
     .map(({ id, routes, sidebar, settingsSections, elements, ...app }) => ({

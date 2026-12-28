@@ -30,7 +30,8 @@ test("a desktop-only link to the installed CAD editor is not offered on the phon
   const cad = nav.getByRole("link", { name: "CAD", exact: true });
   await workspace.hover();
   await expect(cad).toHaveAttribute("href", "/workspace/cad");
-  await expect(nav.getByRole("link", { name: "Slicer", exact: true })).toHaveCount(0);
+  const slicer = nav.getByRole("link", { name: "Slicer", exact: true });
+  await expect(slicer).toHaveAttribute("href", "/workspace/slicer");
   await cad.focus();
 
   await page.setViewportSize({ width: 390, height: 844 });
@@ -40,4 +41,5 @@ test("a desktop-only link to the installed CAD editor is not offered on the phon
   await workspace.click();
   await expect(nav.getByRole("link", { name: "Library", exact: true })).toBeVisible();
   await expect(cad).toHaveCount(0);
+  await expect(slicer).toHaveCount(0);
 });

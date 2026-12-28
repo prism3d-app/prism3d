@@ -4,6 +4,7 @@ import { expectPrintQueue } from "./production-placeholder";
 import { publishedUrl } from "./release-document";
 import { groupLink, workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
+import { openStep } from "./slicer-page";
 
 test("the Host answers admitted Filament documents while keeping the app asset boundary", async ({ page }) => {
   await signIn(page);
@@ -44,9 +45,9 @@ test("the Projects gate admits canonical Workspace documents without exposing it
   }
 });
 
-test("retired Projects pages and uninstalled Workspace editors return 404", async ({ page, request }) => {
+test("retired Projects pages and unknown Workspace paths return 404", async ({ page, request }) => {
   await signIn(page);
-  const paths = ["/library", "/projects/discover", "/workspace/slicer"];
+  const paths = ["/library", "/projects/discover", "/workspace/slicer/more"];
   for (const session of [request, page.request]) {
     for (const path of paths) {
       expect((await session.get(path, { maxRedirects: 0 })).status(), path).toBe(404);
@@ -65,6 +66,28 @@ test("CAD opens at its own address for a signed-in profile and fills the space b
   await expect(page).toHaveTitle("CAD · Prism3D");
   await startBlankDesign(page);
   await expectNoCadOnPhone(page, "/workspace/library");
+});
+
+test("a Slicer bookmark requires sign-in and keeps the device model across Workspace visits", async ({
+  page,
+  request,
+}) => {
+  const path = "/workspace/slicer";
+  const denied = await request.get(path, { maxRedirects: 0 });
+  expect([denied.status(), denied.headers()["location"]]).toEqual([302, `/login/return${path}`]);
+  await signIn(page);
+  await page.goto(path);
+  await expect(page).toHaveTitle("Slicer · Prism3D");
+  await openStep(page);
+  const nav = page.getByRole("navigation", { name: "Main" });
+  await (await workspaceLink(nav, "Library")).click();
+  await page.getByRole("link", { name: "Return to Pyramid.step", exact: false }).click();
+  await expect(page.getByRole("listitem").getByText("Pyramid", { exact: true })).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const main = page.getByRole("main");
+  await expect(main.getByRole("link", { name: "← Library" })).toHaveAttribute("href", "/workspace/library");
+  await expect(main.getByRole("link", { name: "Slicer guide" })).toHaveAttribute("href", "/help/slicer/open-model");
+  await expect(main.getByRole("button")).toHaveCount(0);
 });
 
 test("the frame, Settings and owner sections load the same Lit runtime", async ({ page }) => {

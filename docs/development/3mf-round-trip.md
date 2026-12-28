@@ -63,9 +63,15 @@ generates four model parts with 200,000 total triangles and 288 MiB of
 embedded toolpaths. It checks the returned placements and the retained
 sidecars. A separate test reads a million painted faces and places forty
 copies of the shared mesh. Neither test imposes a time threshold or proves
-GPU performance. These readers do not yet ship a Slicer screen.
+GPU performance.
 
 ## Opening a model in Slicer
+
+The [Slicer page](../../apps/slicer/web/src/elements/page/page.ts) at `/workspace/slicer`
+is installed with Projects. It needs a signed-in profile but no printer. A native
+single-file chooser supplies the file. The device copy lives only in this document:
+the page neither uploads it nor keeps a writable handle. A phone-width visit
+doesn't put a file input on screen. Narrowing the window keeps an open copy.
 
 The [model reader](../../apps/slicer/web/src/open/open-model.ts) starts a
 dedicated module worker per file. Send the `Blob` and file name, not a
@@ -81,13 +87,20 @@ intact.
   held Slicer session, including one opened on an earlier visit. Cancel
   and leave during a read also close it through `OpenWork.close`. This
   terminates its worker, settles pending requests and ignores late replies.
-  A ready session stays open when leaving the page.
+  A ready session stays open when leaving the page. The selected plate and
+  dismissed groups belong to that copy, not its name. Refusals are released
+  on leaving. A worker failure can be retried with the selected file.
+- The worker marks affected parts independently of the grouped warning text.
+  For STEP, keep the index of each solid with a shape warning before grouping
+  repeated names. For 3MF painting, match the document and mesh ID of each
+  placed part. Dismissal hides the group, not the marks. Asking for more
+  items reads the next page, not the entire assembly.
 - A changed or removed file can be `unreadable`: ask the person to
   choose it again. `capacity` means the browser couldn't handle the size
   or complexity of the operation. A `RangeError` alone cannot diagnose
   memory exhaustion. Other worker failures give `failed`, not a claim
   that the file is damaged. Opening another file starts fresh.
-- A `.3mf` with only sliced data returns `sliced`, not an editable session.
+- A `.3mf` with only sliced data or a `.gcode` file returns `sliced`, not an editable session.
   A `.cad` uses only [current saved bodies](cad-design-v1.md), in place
   on one plate. For `no-result` or `out-of-date`, open and save it in CAD.
   A `.stl` becomes one item. Allow 256 MiB and two million triangles before
@@ -96,6 +109,14 @@ intact.
   facet). The worker must hold the bytes, decoded text and output
   coordinates together. Report omitted facets and binary
   attributes. No reader centers, scales to fit or uploads a file.
+
+Build and run the isolated page with `bun run --cwd apps/slicer/web build`
+and `(cd e2e && PRISM3D_BROWSER_APP=slicer bunx playwright test -c apps.config.ts)`.
+The Projects standalone and Workshop browser suites also open a real STEP.
+Each editor builds its own standalone kernel asset. When assembling Workspace,
+the [release build](../../host/web/vite.release.ts) verifies that the hashed
+names and bytes match, then ships only CAD's copy. The host supplies its
+ingress-aware directory to Slicer; the isolated app uses its own file.
 
 ### STEP exchange files
 
@@ -112,7 +133,9 @@ available. No recentering or arrangement happens here.
   and trailing NUL padding. Decode UTF-8 first, falling back to
   Windows-1252 for older files. Refuse embedded NULs and external
   `REFERENCE` sections. Never load an external part.
-- Report loose faces, curves and points by kind, count and available name.
+- Count loose faces, curves and points by kind and available name. The
+  opening page groups loose surfaces by name and gives one note for all
+  loose lines and points.
   A file with no solids gives `no-solids`. Do not stitch surfaces or
   discard a solid because the kernel's validity check fails. If a solid
   has no usable mesh, refuse the whole file with `invalid-solid`, its

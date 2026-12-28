@@ -194,14 +194,14 @@ test.each([null, { role: "admin" }, { ...member, printer_ids: [1] }, { ...member
   },
 );
 
-test.each(["/settings", "/printers/queue", "/workspace/cad"])(
+test.each(["/settings", "/printers/queue", "/workspace/cad", "/workspace/slicer"])(
   "a guest never mounts a profile-required %s document",
   async (path) => {
     const api = fakeApi({ [permissions]: { body: guest } });
     await open(path);
     await waitFor(() => expect(api.navigations()).toEqual([`/login?next=${encodeURIComponent(path)}`]));
     expect(screen.queryByRole("navigation")).toBeNull();
-    expect(document.querySelector("settings-page,production-page,cad-page")).toBeNull();
+    expect(document.querySelector("settings-page,production-page,cad-page,slicer-page")).toBeNull();
   },
 );
 
