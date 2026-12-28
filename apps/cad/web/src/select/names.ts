@@ -1,5 +1,5 @@
 import type { FaceForm } from "../engine/engine";
-import type { Parts, Picked } from "./parts";
+import type { PartKind, Parts } from "./parts";
 
 const sides = [
   ["left", "right"],
@@ -71,7 +71,7 @@ function meetingNames(
   return numbered(names, outermost(met.map(({ faces }) => faces.reduce((sum, face) => sum + (out[face] ?? 0), 0))));
 }
 
-type Names = Readonly<Record<Picked["kind"], readonly string[]>>;
+type Names = Readonly<Record<Exclude<PartKind, "body">, readonly string[]>>;
 const known = new WeakMap<Parts, Names>();
 
 /** What to call the faces, edges and corners of a body, by how it lies in the standard views. No two are the same. */

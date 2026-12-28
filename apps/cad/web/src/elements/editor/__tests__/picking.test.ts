@@ -1,5 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { BrowserRuntime } from "@prism3d/shared/runtime";
+import type { ViewportBox, ViewportPoint } from "@prism3d/shared/viewport";
 import { ViewportView } from "@prism3d/shared/viewport-view";
 import { fireEvent, waitFor, within } from "@testing-library/dom";
 import { OtherEngine, raised, sketched, types } from "../../../build/__tests__/steps";
@@ -58,7 +59,7 @@ async function edit() {
     const title = page.getByRole("status", { name: "Selection" });
     return [title.textContent, title.nextElementSibling?.textContent];
   };
-  return { editor, view, canvas, design, status, point, click, settle };
+  return { editor, view, canvas, design, status, point, click, place, settle };
 }
 
 const [front, top, frontEdge, beside]: readonly Point[] = [
@@ -142,4 +143,162 @@ test("a long selection says how many more there are", async () => {
   expect(status()[1]?.split(", ")).toHaveLength(4);
   expect(status()[1]?.endsWith(", 2 more · Plate")).toBe(true);
   design.close();
+});
+
+test("a box previews the parts before release and cancellation keeps the previous selection", async () => {
+  const { editor, view, design, click, place, settle } = await edit();
+  await click(at(frontEdge));
+  const on = (point: Point): ViewportPoint => {
+    const { clientX, clientY } = place(point);
+    return { x: clientX, y: clientY, pointer: "mouse" };
+  };
+  const to = on([16, 14, 10]);
+  const from = on([24, 6, 10]);
+  const event = (detail?: ViewportBox) =>
+    view.dispatchEvent(new CustomEvent("viewport-box", { bubbles: true, detail }));
+  event({ from, to, done: false });
+  await settle();
+  const box = editor.querySelector(".cad-editor-selection-box");
+  expect(box?.hasAttribute("data-crossing")).toBe(true);
+  expect(view.marks.strokes.filter(({ dash }) => dash !== undefined)).toHaveLength(1);
+  expect(design.drawing.selection.picked.map(({ kind }) => kind)).toEqual(["edge"]);
+  event();
+  await settle();
+  expect(editor.querySelector(".cad-editor-selection-box")).toBeNull();
+  expect(view.marks.strokes.filter(({ dash }) => dash !== undefined)).toHaveLength(0);
+  event({ from: to, to: from, done: false });
+  await settle();
+  expect(editor.querySelector(".cad-editor-selection-box")?.hasAttribute("data-crossing")).toBe(false);
+  expect(view.marks.strokes.filter(({ dash }) => dash !== undefined)).toHaveLength(0);
+  event({ from, to, done: true });
+  await settle();
+  expect(design.drawing.selection.picked.map(({ kind }) => kind)).toEqual(["edge", "face"]);
+  design.close();
+});
+
+/** Happy DOM has no top layer. Browser tests exercise native positioning, focus and dismissal. */
+async function withPopover(run: () => Promise<void>) {
+  const keys = ["showPopover", "hidePopover"] as const;
+  const previous = keys.map((key) => Object.getOwnPropertyDescriptor(HTMLElement.prototype, key));
+  for (const key of keys)
+    Object.defineProperty(HTMLElement.prototype, key, {
+      configurable: true,
+      value() {},
+    });
+  try {
+    await run();
+  } finally {
+    keys.forEach((key, index) => {
+      const descriptor = previous[index];
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, key, descriptor);
+      else Reflect.deleteProperty(HTMLElement.prototype, key);
+    });
+  }
+}
+
+test("the menu reaches a covered face and Escape returns focus without clearing it", async () => {
+  await withPopover(async () => {
+    const { editor, canvas, view, design, place, click, settle } = await edit();
+    const request = (point: Point) => {
+      const { clientX, clientY } = place(point);
+      return view.dispatchEvent(
+        new CustomEvent("viewport-context", {
+          bubbles: true,
+          cancelable: true,
+          detail: { x: clientX, y: clientY, pointer: "mouse" },
+        }),
+      );
+    };
+    expect(request(at(beside))).toBe(true);
+    await click(at(top));
+    expect(request(at(top))).toBe(false);
+    await settle();
+    const menu = within(editor).getByRole("menu", { name: "Model selection" });
+    const items = within(menu);
+    const first = items.getByRole("menuitem", { name: "Select body" });
+    const back = items.getByRole("menuitem", { name: "Back face, Plate" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "End" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.keyDown(back, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(back);
+    fireEvent.keyDown(back, { key: "Home" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "Escape" });
+    await settle();
+    expect(document.activeElement).toBe(canvas);
+    expect(within(editor).queryByRole("menu")).toBeNull();
+    expect(design.drawing.selection.picked.map(({ kind }) => kind)).toEqual(["face"]);
+
+    request(at(top));
+    await settle();
+    const [topFace] = design.drawing.selection.picked;
+    fireEvent.click(within(editor).getByRole("menuitem", { name: "Back face, Plate" }));
+    await settle();
+    expect(design.drawing.selection.picked[0]?.index).not.toBe(topFace?.index);
+    request(at(top));
+    await settle();
+    fireEvent.click(within(editor).getByRole("menuitem", { name: "Select body" }));
+    await settle();
+    expect(design.drawing.selection.picked.map(({ kind }) => kind)).toEqual(["body"]);
+    request(at(top));
+    await settle();
+    fireEvent.click(within(editor).getByRole("menuitem", { name: "Show only this" }));
+    await settle();
+    request(at(top));
+    await settle();
+    fireEvent.click(within(editor).getByRole("menuitem", { name: "Hide" }));
+    await settle();
+    expect(view.bodies.map(({ visible }) => visible)).toEqual([false]);
+    expect(design.drawing.selection.picked).toEqual([]);
+
+    design.drawing.setHidden("s_plate/1", false);
+    editor.requestParts("edge");
+    await settle();
+    request(at(top));
+    await settle();
+    const limited = within(editor).getByRole("menu");
+    expect(
+      within(limited)
+        .getAllByRole("menuitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Hide", "Show only this"]);
+    design.close();
+  });
+});
+
+test("a list button opens its actions by keyboard and a rebuild closes the old menu", async () => {
+  await withPopover(async () => {
+    const { editor, design, settle } = await edit();
+    const page = within(editor);
+    const body = page.getByRole("button", { name: "Plate", hidden: true });
+    editor.requestParts("body");
+    fireEvent.keyDown(body, { key: "Enter" });
+    expect(page.queryByRole("menu")).toBeNull();
+    fireEvent.keyDown(body, { key: "F10", shiftKey: true });
+    await settle();
+    const first = page.getByRole("menuitem", { name: "Select body" });
+    expect(document.activeElement).toBe(first);
+    fireEvent.keyDown(first, { key: "Tab" });
+    await settle();
+    expect(page.queryByRole("menu")).toBeNull();
+    expect(document.activeElement).toBe(body);
+
+    fireEvent.contextMenu(body, { clientX: 30, clientY: 20 });
+    await settle();
+    expect(page.getByRole("menu")).not.toBeNull();
+    fireEvent.pointerDown(editor);
+    await settle();
+    expect(page.queryByRole("menu")).toBeNull();
+
+    fireEvent.contextMenu(body, { clientX: 30, clientY: 20 });
+    await settle();
+    const before = design.drawing.selection.models;
+    await design.run({ type: "parameter.change", parameter: "p_width", value: "60 mm" });
+    await waitFor(() => expect(design.drawing.selection.models).not.toBe(before));
+    expect(page.queryByRole("menu")).toBeNull();
+    design.close();
+  });
 });

@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
 import type { Point } from "../../engine/engine";
 import { namesOf } from "../names";
-import type { Picked } from "../parts";
 import { drawn, hole, partAt, partsOf, plate, slot } from "./models";
 
 const models = drawn([plate, slot, hole]);
 const names = namesOf(partsOf(models[0]));
-const nameAt = (kind: Picked["kind"], centre: Point) => names[kind][partAt(models, kind, centre).index];
+const nameAt = (kind: keyof typeof names, centre: Point) => names[kind][partAt(models, kind, centre).index];
 
 test("parts are named after the side they are on", () => {
   expect(nameAt("face", [0, 10, 5])).toBe("Left face");

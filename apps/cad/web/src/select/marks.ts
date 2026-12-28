@@ -33,6 +33,7 @@ function outlineOf(part: Picked, parts: Parts) {
 
 /** The lines along the part, or around it. A corner is one line without a length. */
 function linesAround({ kind, index }: Picked, { topology, lines }: Parts) {
+  if (kind === "body") return lines.points;
   if (kind === "corner") {
     const { centre = [0, 0, 0] } = topology.corners[index] ?? {};
     return new Float32Array([...centre, ...centre]);
@@ -76,9 +77,11 @@ function edgesOf(models: readonly Model[]): Stroke[] {
 }
 
 /** What is drawn over the model: its edges, what is selected, and what a click would select. */
-export function marksOf({ models, picked, pointed }: Selection): Marks {
+export function marksOf({ models, picked, pointed }: Selection, preview: readonly Picked[] = []): Marks {
   const selected = picked.flatMap((part) => stroke(models, part, { line: 3, dot: 11 }));
-  const light = pointed ? stroke(models, pointed, { line: 1.75, dot: 7, dash: 6 }) : [];
+  const light = (pointed ? [pointed] : preview).flatMap((part) =>
+    stroke(models, part, { line: 1.75, dot: 7, dash: 6 }),
+  );
   return {
     tints: tintsOf(models, picked),
     strokes: [

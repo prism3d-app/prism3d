@@ -24,6 +24,12 @@ CAD and Slicer use the same rendering and camera contract. Neither app imports t
   drags. `viewport-click` comes when the primary button is pressed and let go without a drag. It adds
   Shift and the browser's click count. A press becomes a drag after 3 pixels, or 8 for a pen or finger.
   The owner uses `sight` to turn a place into a line through its own model, and a point into a place.
+- An owner can opt into `boxSelection` for Shift+primary drag. `viewport-box` gives both endpoints
+  in canvas coordinates; `done` means the button was released, and no detail means it was canceled.
+  It neither moves the camera nor clicks. The owner draws the box and decides what it means.
+- With `partContext` the canvas sends `viewport-context` at a native context click or from the center
+  with Shift+F10 or the Context Menu key. A handler may prevent default; otherwise the browser keeps
+  its own menu. Both opt-ins are off for Slicer.
 - Set `marks` to draw over the bodies: `strokes` are lines and dots with a width in CSS pixels and
   optional dashes, and `tints` color some triangles of a visible body. Neither counts for Fit. Reuse a
   stroke's `points` array while its shape is the same, because the view uploads each array once.
@@ -45,10 +51,17 @@ lines of each edge. `apps/cad/web/src/select` uses these on the page, so that po
 for a step that is being built:
 
 - `pick.ts` finds what is at the pointer. A corner within reach wins over an edge, and an edge over a
-  face. A part that something else hides is never picked. Groups of triangles and edges far from the
-  pointer are skipped by their bounds.
+  face by default. Clicks reject hidden geometry. The explicit context menu uses the same projected
+  geometry to list parts along the sight line, front to back, without stopping at the first surface.
+  Groups of triangles and edges far from the pointer are skipped by their bounds.
 - `selection.ts` keeps what is selected, with the same references that steps save. After a rebuild it
-  finds each part again by its reference, and lets go of one that is missing or ambiguous.
+  finds each part again by its reference (or a body's ID), and lets go of one that is hidden, missing
+  or ambiguous. The Bodies list selects from the same topology and state as the view.
+  `CadEditor.requestParts(kind)` limits clicks, menu choices and boxes to that kind until the tool
+  releases its request. Regular clicks then toggle instead of replacing the selection.
+- `box.ts` tests the projected triangles or segments against the rectangle. Left to right requires
+  the whole part inside; right to left requires contact. Both require a place inside the box where
+  the part is not covered. The box adds faces unless a tool requests a different kind.
 - `names.ts` names parts after the standard views. The names are only for people and can change with
   the shape, so nothing saves or compares them.
 

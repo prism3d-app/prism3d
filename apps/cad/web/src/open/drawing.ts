@@ -148,6 +148,15 @@ export class DrawStore {
     this.#look();
   }
 
+  /** Show this body and hide the other drawn bodies, without changing their saved design. */
+  showOnly(id: string) {
+    for (const { view } of this.#bodies) {
+      if (view.id === id) this.#hidden.delete(view.id);
+      else this.#hidden.add(view.id);
+    }
+    this.#look();
+  }
+
   #look() {
     this.#seen = this.#bodies.map(({ view }) => (this.#hidden.has(view.id) ? { ...view, visible: false } : view));
     this.selection.follow(

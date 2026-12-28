@@ -1,11 +1,12 @@
 import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { type Camera, HOME, type Insets, type StandardView } from "./camera";
+import { viewportInputEvents } from "./events";
 import { type Bounds, type Marks, NO_MARKS, type ViewBody } from "./geometry";
 import { icon } from "./icons";
 import type { DragMode } from "./input";
 import type { SceneResult } from "./scene";
 import { type RenderStatus, Viewport } from "./viewport";
-import { compass, viewButtons } from "./views";
+import { compass, viewButtons, viewControlsHelp } from "./views";
 
 export class ViewportView extends LitElement {
   static override properties = {
@@ -13,6 +14,8 @@ export class ViewportView extends LitElement {
     marks: { attribute: false },
     insets: { attribute: false },
     fitBounds: { attribute: false },
+    boxSelection: { type: Boolean, attribute: "box-selection" },
+    partContext: { type: Boolean, attribute: "part-context" },
     label: { type: String },
   };
 
@@ -20,6 +23,8 @@ export class ViewportView extends LitElement {
   declare marks: Marks;
   declare insets: Insets;
   declare fitBounds: Bounds | undefined;
+  declare boxSelection: boolean;
+  declare partContext: boolean;
   declare label: string;
   #view: Viewport | undefined;
   #camera: Camera = HOME;
@@ -34,6 +39,8 @@ export class ViewportView extends LitElement {
     this.bodies = [];
     this.marks = NO_MARKS;
     this.insets = {};
+    this.boxSelection = false;
+    this.partContext = false;
     this.label = "3D view";
   }
 
@@ -61,6 +68,7 @@ export class ViewportView extends LitElement {
     canvas.setAttribute("aria-label", this.label);
     const mounting = !this.#view;
     this.#view ??= new Viewport(canvas, {
+      ...viewportInputEvents(this),
       fitBounds: () => this.fitBounds,
       camera: (camera) => {
         this.#camera = camera;
@@ -70,11 +78,10 @@ export class ViewportView extends LitElement {
         this.#status = status;
         this.requestUpdate();
       },
-      moving: (active) => this.#say("viewport-motion", active),
-      point: (at) => this.#say("viewport-point", at),
-      click: (click) => this.#say("viewport-click", click),
       openViews: () => this.#openViews(),
     });
+    if (mounting || changed.has("boxSelection")) this.#view.boxSelection = this.boxSelection;
+    if (mounting || changed.has("partContext")) this.#view.partContext = this.partContext;
     if (mounting) this.#view.setInsets(() => this.#fitInsets(canvas));
     if (mounting || changed.has("bodies")) {
       this.#scene = this.#view.setBodies(this.bodies);
@@ -85,10 +92,6 @@ export class ViewportView extends LitElement {
       this.#view.setDragMode(this.#mode);
       this.#view.reset();
     }
-  }
-
-  #say(event: string, detail: unknown) {
-    this.dispatchEvent(new CustomEvent(event, { bubbles: true, detail }));
   }
 
   /** The owner chooses when a new model should fit. Ordinary body updates preserve the camera. */
@@ -231,19 +234,7 @@ export class ViewportView extends LitElement {
           }
         </div>
       </div>
-      <dialog class="viewport-view-dialog" aria-label="View controls">
-        <h2 class="viewport-view-heading">View controls</h2>
-        <p class="viewport-view-intro">Camera moves never edit the model.</p>
-        <dl class="viewport-view-instructions">
-          <dt>Mouse</dt><dd class="viewport-view-description">Drag to orbit. Middle-drag to pan. Scroll to zoom.</dd>
-          <dt>Trackpad</dt><dd class="viewport-view-description">Drag to orbit. Slide two fingers to pan. Pinch to zoom.</dd>
-          <dt>Keyboard</dt><dd class="viewport-view-description">Focus the view. Arrows orbit, Shift + arrows pan, and + / − zoom. V opens Views.</dd>
-          <dt>Views and fit</dt><dd class="viewport-view-description">0 resets to 3D. 1 Top, 2 Front, 3 Right, 4 Back, 5 Left, 6 Bottom. Z fits at the current angle.</dd>
-        </dl>
-        <form method="dialog" class="viewport-view-close">
-          <button type="submit" data-action="primary">Close</button>
-        </form>
-      </dialog>`;
+      ${viewControlsHelp()}`;
   }
 }
 

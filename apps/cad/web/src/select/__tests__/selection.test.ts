@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { TestStep } from "../../engine/__tests__/model";
 import type { Point } from "../../engine/engine";
-import type { Model, Picked } from "../parts";
+import { type Model, type Picked, wholeBody } from "../parts";
 import { Selection } from "../selection";
 import { drawn, hole, partAt, partsOf, plate, slot } from "./models";
 
@@ -140,4 +140,42 @@ test("pointing says when it is at another part", () => {
   const selection = over(models);
   const said = [front, { ...front }, edge, undefined, undefined].map((part) => selection.point(part));
   expect(said).toEqual([true, false, true, true, false]);
+});
+
+test("a tool keeps only its kind and each click toggles one part", () => {
+  const selection = over(models);
+  selection.click(front, false);
+  selection.click(edge, true);
+  selection.request("edge");
+  expect(plain(selection)).toEqual([edge]);
+  expect(selection.point(front)).toBe(false);
+  selection.click(front, false);
+  selection.click(undefined, false);
+  expect(plain(selection)).toEqual([edge]);
+  selection.clickAgain(edge, false);
+  expect(plain(selection)).toEqual([]);
+  selection.click(edge, false);
+  selection.request(undefined);
+  selection.click(front, false);
+  expect(plain(selection)).toEqual([front]);
+});
+
+test("adding a box keeps prior parts and does not take out anything already in the box", () => {
+  const selection = over(models);
+  selection.click(front, false);
+  selection.add([edge, edge, front, { ...edge, index: -1 }]);
+  expect(plain(selection)).toEqual([front, edge]);
+});
+
+test("selecting a whole body follows its ID until it is hidden or removed", () => {
+  const selection = over(models);
+  const body = wholeBody("s_plate/1");
+  selection.click(body, false);
+  selection.follow(drawn([{ ...plate, width: 60 }, hole]));
+  expect(plain(selection)).toEqual([body]);
+  selection.follow([]);
+  expect(plain(selection)).toEqual([]);
+  selection.follow(models.map((model) => ({ ...model, isHidden: true })));
+  selection.click(body, false);
+  expect(plain(selection)).toEqual([]);
 });

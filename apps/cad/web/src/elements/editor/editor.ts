@@ -3,11 +3,14 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import type { OpenDesign } from "../../open/open-design";
 import { bodyCount, downloadHref } from "../../open/saved-design";
 import type { Shown } from "../../open/worker-side";
-import { hiddenNote } from "./bodies";
+import type { PartKind } from "../../select/parts";
+import { BodyTree, hiddenNote } from "./bodies";
 import { messages } from "./messages";
 import { panel } from "./panel";
+import { PartMenu } from "./part-menu";
 import { Picking } from "./picking";
 import { selectionText } from "./selected";
+import { boxView, crossesBox } from "./selection-box";
 import { SlowBuild } from "./slow-build";
 import { CadViewport } from "./viewport";
 import "./editor.css";
@@ -59,13 +62,19 @@ export class CadEditor extends LitElement {
   #unwatch: (() => void) | undefined;
   readonly #slow = new SlowBuild(this);
   readonly #viewport = new CadViewport(this);
+  readonly #menu = new PartMenu(this);
+  readonly #picking = new Picking(this, this.#menu);
+  readonly #bodies = new BodyTree({
+    changed: () => this.requestUpdate(),
+    menu: (event, part) => this.#menu.fromList(event, part),
+  });
   #hadFocus = false;
 
   constructor() {
     super();
     this.canSave = false;
     this.hasPanel = true;
-    this.addController(new Picking(this));
+    this.addController(this.#picking);
     for (const event of ["pointerdown", "keydown", "wheel"])
       this.addEventListener(event, this.#touch, { passive: true });
   }
@@ -90,7 +99,11 @@ export class CadEditor extends LitElement {
   }
 
   protected override willUpdate(changed: PropertyValues) {
-    if (changed.has("design") && this.isConnected) this.#watch();
+    if (changed.has("design") && this.isConnected) {
+      this.#bodies.clear();
+      this.#menu.close(false);
+      this.#watch();
+    }
     const { activeElement } = this.ownerDocument;
     this.#hadFocus = this.contains(activeElement) && Boolean(activeElement?.closest(".cad-editor-messages"));
   }
@@ -120,7 +133,11 @@ export class CadEditor extends LitElement {
     this.hasPanel = !this.hasPanel;
   };
 
-  #look = () => this.requestUpdate();
+  /** A tool can ask for a kind until it is finished or cancelled. */
+  requestParts(kind?: PartKind) {
+    this.design?.drawing.selection.request(kind);
+    this.requestUpdate();
+  }
 
   /** The panel fades while the camera moves. */
   #motion = (event: Event) => {
@@ -180,7 +197,15 @@ export class CadEditor extends LitElement {
   /** What is selected or pointed at takes the place of how many bodies there are, but not of a warning. */
   #status(design: OpenDesign, isSlow: boolean) {
     const { shown, drawing } = design;
-    const { title, details } = selectionText(shown, drawing);
+    const box = this.#picking.box;
+    const { title, details } = box
+      ? {
+          title: "Box selection",
+          details: crossesBox(box)
+            ? ["Right to left", "Also selects what the box touches"]
+            : ["Left to right", "Selects only what's inside"],
+        }
+      : selectionText(shown, drawing);
     const note = modelNote(design, isSlow);
     const about = details.length && note === bodyCount(shown) ? details : [...details, note];
     return html`
@@ -200,7 +225,9 @@ export class CadEditor extends LitElement {
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         ${this.#viewport.render()}
-        ${hasPanel ? panel(shown, design.drawing, this.#look) : nothing} ${messages(design, isSlow, this.#edit)}
+        <div class="cad-editor-box-layer">${boxView(this.#picking.box)}</div>
+        ${hasPanel ? panel(shown, this.#bodies.rows(shown, design.drawing)) : nothing} ${messages(design, isSlow, this.#edit)}
+        ${this.#menu.render()}
       </section>
       <footer class="cad-editor-status">
         ${this.#status(design, isSlow)}

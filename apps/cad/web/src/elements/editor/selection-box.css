@@ -1,0 +1,16 @@
+cad-editor .cad-editor-box-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+cad-editor .cad-editor-selection-box {
+  position: absolute;
+  border: 2px solid var(--on-scrim);
+  background: color-mix(in srgb, var(--on-scrim) 12%, transparent);
+}
+
+cad-editor .cad-editor-selection-box[data-crossing] {
+  border-style: dashed;
+}

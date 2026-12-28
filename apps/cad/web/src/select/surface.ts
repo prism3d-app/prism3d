@@ -90,16 +90,38 @@ export interface Hit {
   readonly depth: number;
 }
 
-/** The front face of the body at a place on the canvas. */
-export function frontAt(mesh: Mesh, faces: Parts["faces"], sight: Sight, x: number, y: number): Hit | undefined {
+function visitHits(
+  mesh: Mesh,
+  faces: Parts["faces"],
+  sight: Sight,
+  x: number,
+  y: number,
+  hit: (face: number, depth: number) => void,
+) {
   const from = sight.under(x, y);
-  let front: Hit | undefined;
   for (const { face, first, end, box } of groupsOf(mesh, faces)) {
     if (!crosses(box, from, sight.toward)) continue;
     for (let triangle = first; triangle < end; triangle += 1) {
       const depth = meets(mesh, triangle, from, sight.toward);
-      if (depth !== undefined && depth > (front?.depth ?? -Infinity)) front = { face, depth };
+      if (depth !== undefined) hit(face, depth);
     }
   }
+}
+
+/** The front face of the body at a place on the canvas. */
+export function frontAt(mesh: Mesh, faces: Parts["faces"], sight: Sight, x: number, y: number): Hit | undefined {
+  let front: Hit | undefined;
+  visitHits(mesh, faces, sight, x, y, (face, depth) => {
+    if (depth > (front?.depth ?? -Infinity)) front = { face, depth };
+  });
   return front;
+}
+
+/** A curved face can meet the sight line twice, but belongs in the menu only once, at its nearest point. */
+export function facesAt(mesh: Mesh, faces: Parts["faces"], sight: Sight, x: number, y: number): Hit[] {
+  const nearest = new Map<number, number>();
+  visitHits(mesh, faces, sight, x, y, (face, depth) => {
+    if (depth > (nearest.get(face) ?? -Infinity)) nearest.set(face, depth);
+  });
+  return [...nearest].map(([face, depth]) => ({ face, depth }));
 }

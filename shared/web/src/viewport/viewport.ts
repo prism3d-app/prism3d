@@ -10,21 +10,19 @@ import {
   standardView,
   zoom,
 } from "./camera";
+import type { ViewportInputEvents } from "./events";
 import { type Bounds, type Marks, NO_MARKS, type ViewBody } from "./geometry";
-import { type DragMode, type ViewportClick, ViewportInput, type ViewportPoint } from "./input";
+import { type DragMode, ViewportInput } from "./input";
 import { type Renderer, startRenderer } from "./render";
 import { Scene } from "./scene";
 
 export type RenderStatus = "ready" | "unavailable";
 
-interface ViewportEvents {
+interface ViewportEvents extends Partial<ViewportInputEvents> {
   readonly status?: (status: RenderStatus) => void;
-  readonly moving?: (active: boolean) => void;
   readonly camera?: (camera: Camera) => void;
   readonly openViews?: () => void;
   readonly fitBounds?: () => Bounds | undefined;
-  readonly point?: (at: ViewportPoint | undefined) => void;
-  readonly click?: (click: ViewportClick) => void;
 }
 
 const MAX_CANVAS_PIXELS = 4 * 1024 * 1024;
@@ -72,6 +70,8 @@ export class Viewport {
       moving: (value) => this.events.moving?.(value),
       point: (at) => this.events.point?.(at),
       click: (click) => this.events.click?.(click),
+      box: (box) => this.events.box?.(box),
+      context: (at) => this.events.context?.(at) ?? false,
     });
     this.#observer = new ResizeObserver(() => this.#schedule());
     this.#observer.observe(canvas);
@@ -92,6 +92,14 @@ export class Viewport {
 
   setDragMode(mode: DragMode) {
     this.#input.mode = mode;
+  }
+
+  set boxSelection(enabled: boolean) {
+    this.#input.boxSelection = enabled;
+  }
+
+  set partContext(enabled: boolean) {
+    this.#input.partContext = enabled;
   }
 
   /** One atomic draw snapshot. Even adding or removing every body never implicitly fits or resets. */
