@@ -10,8 +10,8 @@ use std::{
 use automations_service::{
     Automations,
     ports::{
-        Access, Admin, Admission, Custody, Execution, Feed, FeedId, Generation, Input, Mount,
-        MountGeneration, Notification, Position, Records,
+        Access, Admin, Admission, Custody, Execution, Feed, FeedId, Generation, Input, Inputs,
+        Mount, MountGeneration, Notification, Position, Records,
     },
 };
 use chrono::{DateTime, Utc};
@@ -33,6 +33,7 @@ use super::{ada_in, common, grace_joins, headers, login, permissions};
 mod grant_writes;
 
 const RULE: Rule = Rule {
+    condition: None,
     mode: Mode::Enabled,
     trigger: Trigger::Job {
         machine: Machine(Uuid::from_u128(1)),
@@ -80,16 +81,19 @@ impl Admin for Jobs {
         })
     }
 
-    fn input(&self, status: Status) -> Operation<'_, Input> {
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs> {
         Box::pin(async move {
             self.visible(status.rule).await?;
-            Ok(Input::Records {
-                feed: Feed {
-                    source: FeedId(Uuid::from_u128(7)),
-                    timeline: Generation(Uuid::from_u128(8)),
+            Ok(Inputs {
+                condition: None,
+                trigger: Input::Records {
+                    feed: Feed {
+                        source: FeedId(Uuid::from_u128(7)),
+                        timeline: Generation(Uuid::from_u128(8)),
+                    },
+                    tail: Position(u64::try_from(self.0.lock().unwrap().len()).unwrap()),
+                    port: Box::new(self.clone()),
                 },
-                tail: Position(u64::try_from(self.0.lock().unwrap().len()).unwrap()),
-                port: Box::new(self.clone()),
             })
         })
     }
@@ -137,7 +141,7 @@ impl Access for Release {
         Box::pin(async move {
             let status = hold.status();
             Ok(Execution {
-                input: self.jobs.input(status).await?,
+                inputs: self.jobs.inputs(status).await?,
                 destination: Box::new(Delivery(status.id, self.mail.clone())),
             })
         })

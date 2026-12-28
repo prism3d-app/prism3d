@@ -25,6 +25,7 @@ fn status() -> Status {
         id: RuleId(Uuid::from_u128(4)),
         revision: Revision(Uuid::from_u128(5)),
         rule: Rule {
+            condition: None,
             trigger: Trigger::Job {
                 machine: Machine(MACHINE),
                 outcome: None,

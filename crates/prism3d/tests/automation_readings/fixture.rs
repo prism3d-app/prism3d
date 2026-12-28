@@ -13,7 +13,7 @@ use std::{
 use automations_service::{
     Automations,
     ports::{
-        Access, Admin, Admission, Custody, Execution, Input, Mount, MountGeneration, Notification,
+        Access, Admin, Admission, Custody, Execution, Inputs, Mount, MountGeneration, Notification,
     },
     readings::{ReadingAdmin, Readings},
 };
@@ -74,6 +74,7 @@ fn mount() -> Mount {
 
 pub fn rule(seconds: u64) -> Rule {
     Rule {
+        condition: None,
         trigger: Trigger::Reading {
             resource: Resource::Location(Place(id(4))),
             binding: Binding(id(5)),
@@ -160,8 +161,13 @@ impl Admin for Interactive {
         })
     }
 
-    fn input(&self, status: Status) -> Operation<'_, Input> {
-        Box::pin(self.0.input(status))
+    fn inputs(&self, status: Status) -> Operation<'_, Inputs> {
+        Box::pin(async move {
+            Ok(Inputs {
+                trigger: self.0.input(status).await?,
+                condition: None,
+            })
+        })
     }
 }
 
@@ -194,7 +200,10 @@ impl Access for Release {
                 return Err(Problem::Missing.into());
             }
             Ok(Execution {
-                input: self.readings.execution(hold).await?,
+                inputs: Inputs {
+                    trigger: self.readings.execution(hold).await?,
+                    condition: None,
+                },
                 destination: Box::new(Bound(self.mail.clone())),
             })
         })

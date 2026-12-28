@@ -20,6 +20,7 @@ fn only_the_matching_registration_and_a_nonempty_enabled_dryer_scope_are_admissi
         id: RuleId(Uuid::from_u128(1)),
         revision: Revision(Uuid::from_u128(2)),
         rule: Rule {
+            condition: None,
             mode: Mode::Enabled,
             trigger: Trigger::DryingCompleted { place },
             notify: Destination {

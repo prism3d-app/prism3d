@@ -154,6 +154,7 @@ fn revision(state: &State, previous: Option<Revision>) -> Result<InsertStatement
         state.authority,
         state.enabled_at,
         state.checkpoint,
+        state.condition,
     ))?;
     Ok(Query::insert()
         .into_table(REVISIONS)

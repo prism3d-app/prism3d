@@ -20,7 +20,7 @@ pub use history::{
     TimeRange,
 };
 pub use replay::{
-    CommittedInput, Cursor, HistoryId, ReplayError, ReplayPage, ReplayReader, ReplayWindow,
+    AsOf, CommittedInput, Cursor, HistoryId, ReplayError, ReplayPage, ReplayReader, ReplayWindow,
     Timeline,
 };
 
