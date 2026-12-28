@@ -168,6 +168,9 @@ least 768 MiB for the child. The resident cutoff is three quarters of its
 address-space allowance, up to 3 GiB. Use `Sandbox::minimum_free_mib` for
 the minimum to **start**, not a prediction of model complexity. Report
 “Not enough memory on the server for this plate” on `memory`.
+If Linux drops the child’s resident field at exit, keep the headroom check
+and wait at most one sample interval for the actual exit. A live child
+without a sample, or one with a measured overrun, is stopped.
 
 The worker runs one plate at a time. Launch on a long-lived runtime thread:
 the Linux parent-death signal follows the thread that started the child,

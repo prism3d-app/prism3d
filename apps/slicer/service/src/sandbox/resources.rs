@@ -177,20 +177,36 @@ impl Memory {
     }
 }
 
-pub(super) async fn monitor(pid: u32, limits: Limits) -> Result<(), Failure> {
-    let status = tokio::fs::read_to_string(format!("/proc/{pid}/status"))
-        .await
-        .or(Err(Failure::Memory))?;
-    let resident = kibibytes(&status, "VmHWM:")?;
+pub(super) async fn monitor(pid: u32, limits: Limits) -> Result<Option<()>, Failure> {
+    let resident = match tokio::fs::read_to_string(format!("/proc/{pid}/status")).await {
+        Ok(status) => peak(&status)?,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(_) => return Err(Failure::Memory),
+    };
     let Memory { free, used, total } = Memory::read().await?;
     check_memory(resident, limits, free.min(total.saturating_sub(used)))
 }
 
-fn check_memory(resident: u64, limits: Limits, headroom: u64) -> Result<(), Failure> {
-    if resident > limits.resident || headroom < OWNER_RESERVE {
+fn peak(status: &str) -> Result<Option<u64>, Failure> {
+    // Linux drops the memory fields while tearing down the address space,
+    // before wait can necessarily observe the child's exit.
+    const FIELD: &str = "VmHWM:";
+    if status.lines().any(|line| line.starts_with(FIELD)) {
+        kibibytes(status, FIELD).map(Some)
+    } else {
+        Ok(None)
+    }
+}
+
+fn check_memory(
+    resident: Option<u64>,
+    limits: Limits,
+    headroom: u64,
+) -> Result<Option<()>, Failure> {
+    if headroom < OWNER_RESERVE || resident.is_some_and(|bytes| bytes > limits.resident) {
         return Err(Failure::Memory);
     }
-    Ok(())
+    Ok(resident.map(drop))
 }
 
 #[cfg(test)]
@@ -292,13 +308,16 @@ mod tests {
         let allowed = small.reserve(limits).unwrap();
         assert_eq!(allowed.address_space, 1024 * MIB);
         assert_eq!(allowed.resident, 768 * MIB);
-        assert_eq!(check_memory(700 * MIB, allowed, 1024 * MIB), Ok(()));
         assert_eq!(
-            check_memory(700 * MIB, allowed, 900 * MIB),
+            check_memory(Some(700 * MIB), allowed, 1024 * MIB),
+            Ok(Some(()))
+        );
+        assert_eq!(
+            check_memory(Some(700 * MIB), allowed, 900 * MIB),
             Err(Failure::Memory)
         );
         assert_eq!(
-            check_memory(769 * MIB, allowed, 1024 * MIB),
+            check_memory(Some(769 * MIB), allowed, 1024 * MIB),
             Err(Failure::Memory)
         );
         let low = Memory {
@@ -311,6 +330,19 @@ mod tests {
             kibibytes("VmHWM: unavailable", "VmHWM:"),
             Err(Failure::Memory)
         ));
+    }
+
+    #[test]
+    fn an_absent_peak_is_not_a_measured_overrun_or_a_waiver_of_headroom() {
+        let limits = Limits::new(256).unwrap();
+        assert_eq!(peak("State:\tZ (zombie)\n"), Ok(None));
+        assert_eq!(peak("VmHWM:\t348 kB\n"), Ok(Some(348 * 1024)));
+        assert_eq!(peak("VmHWM:\tmissing\n"), Err(Failure::Memory));
+        assert_eq!(check_memory(None, limits, OWNER_RESERVE), Ok(None));
+        assert_eq!(
+            check_memory(None, limits, OWNER_RESERVE - 1),
+            Err(Failure::Memory)
+        );
     }
 
     #[test]
