@@ -421,3 +421,13 @@ class SemgrepIssues(unittest.TestCase):
     def test_main_pushes_are_scanned_without_a_changed_path_filter(self) -> None:
         events = load(".github/workflows/semgrep.yml")["on"]
         self.assertEqual(events["push"], {"branches": ["main"]})
+
+    def test_only_main_runs_share_a_queue_and_the_active_run_finishes(self) -> None:
+        workflow = load(".github/workflows/semgrep.yml")
+        self.assertEqual(
+            workflow["concurrency"],
+            {
+                "group": "semgrep-${{ github.ref == 'refs/heads/main' && 'main' || github.run_id }}",
+                "cancel-in-progress": False,
+            },
+        )
