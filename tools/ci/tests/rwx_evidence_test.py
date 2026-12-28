@@ -37,7 +37,7 @@ class OwnerEvidence(unittest.TestCase):
             (web, ["bun.lock", "apps/printers/web/package.json", "shared/web/src/index.ts"]),
         ):
             baseline = fingerprint(producer, [])
-            for path in [*paths, ".rwx/benchmark.yml", "tools/ci/rwx_evidence.py"]:
+            for path in [*paths, "tools/ci/rwx_evidence.py"]:
                 with self.subTest(path=path):
                     entry = f"100644 blob old\t{path}"
                     self.assertNotEqual(

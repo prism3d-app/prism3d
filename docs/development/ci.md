@@ -124,8 +124,7 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 ## Today
 
 GitHub Actions runs the PR matrix and enforces coverage in [CI](#ci-check).
-After the [provider cutover](#provider-cutover), `Protect main` requires **CI passed** from
-GitHub Actions in place of **RWX: Prism3D**. Attribution, Semgrep, and the
+`Protect main` requires **CI passed** from GitHub Actions. Attribution, Semgrep, and the
 [Visual review published](#visual-review) receipt are unchanged. Actions also measures and
 [publishes Main coverage](#main-publication-on-actions).
 
@@ -136,7 +135,7 @@ The [selector](../../tools/ci/changes.py) selects jobs from the tested merge. Fo
 [check steps](../../tools/ci/check_steps.py) define the commands in execution order.
 The [runner](../../tools/ci/rwx_checks.py) prepares dependencies and stops at the first failure.
 Use `python3 -m tools.ci.local_plan` to preview the selected checks without installers or the
-Main baseline. The preview also prints the legacy RWX task names during the cutover.
+Main baseline. The preview still prints legacy RWX task names; it does not start any runs.
 
 - `selection`: selects checks before setting up any application toolchain. `migrations` checks migration numbers across the checkout when migration inputs or the validator change. `docs` checks [what the docs point at](#docs-check) when a Markdown file, the justfile or a `package.json` changes
 - `scripts`: selected shell syntax and ShellCheck, Ruff/mypy and tests for Python tooling, the source [ratchet](#ratchet), and the check that the design tokens are [generated from the Figma export](../design/figma-export.md)
@@ -641,21 +640,13 @@ gh api "repos/prism3d-app/prism3d/actions/runs/$RUN_ID/jobs?per_page=100" \
 
 ### Provider cutover
 
-1. Verify **CI passed** on the migration PR, including the Actions coverage verdict and
-   required job set. Land through the PR with the existing required checks. This switches
-   Main coverage and visual publication to Actions and removes the RWX `main` push trigger.
-2. In the [Protect main ruleset](https://github.com/prism3d-app/prism3d/settings/rules/28871781),
-   replace **RWX: Prism3D** (RWX Integration) with **CI passed** (GitHub Actions) in one save.
-   Keep attribution, Semgrep and **Visual review published** required. Confirm the saved rules
-   before disabling RWX.
-3. Immediately disable the remaining PR trigger in RWX or disconnect this repository, then
-   cancel outstanding runs that are no longer needed. Refresh open PRs whose current merges
-   do not have the Actions check yet. Old branches may still contain RWX triggers.
-4. Verify **Publish Main coverage** produces an artifact on the landed SHA. Check **CI passed**,
-   **Visual review published** and eligible Codecov uploads on a current PR and an approved fork.
-   Confirm that PR updates and `main` pushes no longer start RWX compute. Retire `.rwx/benchmark.yml`,
-   its legacy runner code and the environment's `RWX_ACCESS_TOKEN` separately. Keep the
-   `main-coverage` environment for visual review's model identity.
+[PR #1493](https://github.com/prism3d-app/prism3d/pull/1493) moved PR checks and Main coverage to
+Actions. The [Protect main ruleset](https://github.com/prism3d-app/prism3d/settings/rules/28871781)
+requires **CI passed** instead of **RWX: Prism3D**. Keep the `main-coverage` environment for
+visual review's model identity.
+
+If a PR still starts RWX, update the branch from `main` and check for an old `.rwx/benchmark.yml`.
+The organization-wide GitHub App installation is not a repository-specific switch.
 
 ### Fork pull requests
 
