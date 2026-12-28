@@ -59,6 +59,7 @@ flags:
   shared-service:
     paths:
       - apps/automations/service/src/
+      - apps/slicer/engine/src/
       - crates/contracts/
       - crates/observations-bench/
       - crates/test-support/
@@ -114,6 +115,7 @@ ignore:
   - "observations/service/tests/**"
   - "storage/service/tests/**"
   - "apps/*/service/tests/**"
+  - "apps/slicer/engine/tests/**"
   - "shared/*/tests/**"
   - "apps/*/web/**/__tests__/**"
   - "apps/*/web/**/*.test.ts"
