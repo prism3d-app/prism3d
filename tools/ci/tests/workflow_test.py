@@ -31,6 +31,14 @@ class RequiredChecks(unittest.TestCase):
         self.assertEqual(bun["schedule"]["interval"], "daily")
         self.assertEqual(bun["cooldown"]["default-days"], 7)
         self.assertCountEqual(bun["groups"]["bun"]["update-types"], ["minor", "patch"])
+        self.assertCountEqual(bun["groups"]["bun"]["exclude-patterns"], ["@biomejs/biome", "@playwright/test"])
+        self.assertCountEqual(
+            bun["ignore"],
+            [
+                {"dependency-name": name, "update-types": ["version-update:semver-major"]}
+                for name in ("typescript", "@types/node")
+            ],
+        )
 
     def test_short_lived_inputs_do_not_shorten_coverage_or_diagnostics(self) -> None:
         def uploads(workflow: str, job: str) -> list[int]:

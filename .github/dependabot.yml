@@ -41,9 +41,19 @@ updates:
       default-days: 7
     groups:
       bun:
+        # Formatting changes and browser image pins need separate review.
+        exclude-patterns:
+          - "@biomejs/biome"
+          - "@playwright/test"
         update-types:
           - minor
           - patch
+    # Migrate the compiler with its consumers and Node types with the CI runtime.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
 
   # The base images the Dockerfile builds from.
   - package-ecosystem: docker

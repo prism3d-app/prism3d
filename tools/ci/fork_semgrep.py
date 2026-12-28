@@ -1,4 +1,4 @@
-"""Scan fork source as data and publish the required check from trusted main jobs."""
+"""Scan fork and Dependabot changes as data and publish the required check from trusted main jobs."""
 
 import os
 import re
@@ -74,7 +74,7 @@ def publish(pr: MergeHead, result: str) -> None:
     summary = (
         "The trusted Semgrep Code and Supply Chain scan passed."
         if conclusion == "success"
-        else "The trusted Semgrep scan did not pass. See the Semgrep fork review workflow for details."
+        else "The trusted Semgrep scan did not pass. See the Semgrep fork and Dependabot review workflow for details."
     )
     github.publish_check(pr, CHECK, conclusion, CHECK, summary)
 

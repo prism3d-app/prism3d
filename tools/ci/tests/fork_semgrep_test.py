@@ -140,6 +140,26 @@ class ForkSemgrep(unittest.TestCase):
                 else:
                     publish.assert_not_called()
 
+    def test_forks_and_dependabot_hand_off_the_required_check_to_main(self) -> None:
+        direct = load(".github/workflows/semgrep.yml")["jobs"]["semgrep"]
+        trusted = load(".github/workflows/semgrep-fork.yml")["jobs"]["discover"]
+        self.assertEqual(
+            direct["if"],
+            "github.event_name != 'pull_request' || "
+            "(github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')",
+        )
+        self.assertIn(
+            "(github.event.pull_request.head.repo.full_name != github.repository || github.actor == 'dependabot[bot]')"
+            " && 'Semgrep trusted handoff' || 'semgrep/ci'",
+            direct["name"],
+        )
+        self.assertEqual(
+            trusted["if"],
+            f"github.repository == '{ENV['GITHUB_REPOSITORY']}' && github.ref == 'refs/heads/main' && "
+            "(github.event.workflow_run.head_repository.full_name != github.repository || "
+            "github.event.workflow_run.actor.login == 'dependabot[bot]')",
+        )
+
     def test_workflow_separates_untrusted_files_scanner_secret_and_check_writer(self) -> None:
         workflow = load(".github/workflows/semgrep-fork.yml")
         signal = load(".github/workflows/visual-review-request.yml")["name"]
