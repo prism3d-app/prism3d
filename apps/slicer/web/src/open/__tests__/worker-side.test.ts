@@ -81,18 +81,30 @@ test("a toolpath-only package never creates editable plate data", async () => {
 
 test("the worker entry point reports a capacity problem without diagnosing the cause of a RangeError", async () => {
   class Broken extends Blob {
+    override slice() {
+      return this;
+    }
     override arrayBuffer(): Promise<ArrayBuffer> {
-      return Promise.reject(new RangeError("out of memory"));
+      return Promise.reject(new RangeError("read exceeded a browser limit"));
     }
   }
   const hook = spyOn(self, "addEventListener");
-  const sent = Promise.withResolvers<FromWorker>();
+  let sent = Promise.withResolvers<FromWorker>();
   const send = spyOn(self, "postMessage").mockImplementation((message: FromWorker) => sent.resolve(message));
   try {
     await import("../model.worker");
-    const data: ToWorker = { type: "open", name: "mesh.stl", file: new Broken() };
-    self.dispatchEvent(new MessageEvent("message", { data }));
-    expect(await sent.promise).toEqual({ type: "opened", result: { status: "capacity" } });
+    const replies: FromWorker[] = [];
+    for (const name of ["mesh.stl", "part.cad", "plate.3mf"]) {
+      sent = Promise.withResolvers<FromWorker>();
+      const data: ToWorker = { type: "open", name, file: new Broken(["x".repeat(1024)]) };
+      self.dispatchEvent(new MessageEvent("message", { data }));
+      replies.push(await sent.promise);
+    }
+    expect(replies).toEqual([
+      { type: "opened", result: { status: "capacity" } },
+      { type: "opened", result: { status: "capacity" } },
+      { type: "opened", result: { status: "capacity" } },
+    ]);
   } finally {
     for (const [name, fn] of hook.mock.calls) self.removeEventListener(name, fn);
     hook.mockRestore();

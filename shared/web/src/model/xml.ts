@@ -25,7 +25,7 @@ function parse(path: string, work: () => void) {
   try {
     work();
   } catch (error) {
-    if (error instanceof ArchiveError) throw error;
+    if (error instanceof ArchiveError || error instanceof RangeError) throw error;
     throw new ArchiveError("damaged", path);
   }
 }

@@ -36,7 +36,8 @@ async function orDamaged<T>(path: string, work: () => Promise<T>) {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ArchiveError) throw error;
+    // Preserve runtime limits from the ZIP reader, decompressor or streaming consumer.
+    if (error instanceof ArchiveError || error instanceof RangeError) throw error;
     if (unreadable(error)) throw new ArchiveError("unreadable", path);
     const unsafe = error instanceof Error && error.message === ERR_UNSAFE_FILENAME;
     throw new ArchiveError(unsafe ? "unsafe" : "damaged", path);
