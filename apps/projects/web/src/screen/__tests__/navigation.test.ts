@@ -29,21 +29,24 @@ test.each(["/workspace", "/workspace/library"])(
   },
 );
 
-test("a scope change clears remembered link, focus and filter; checking the same scope does not", () => {
+test("a scope change clears remembered Library choices and links; checking the same scope does not", () => {
   const memory = new RouteMemory();
   const workspace = page(referenceAddress, "one");
   const bookmark = { url: "https://models.example/listing", title: "Personal link" };
   const library = page(LIBRARY, "initial");
   memory.scope(library, "ada");
   memory.filter = "private filter";
+  memory.layout = "list";
   memory.move(library, workspace, 40, { trigger: referenceAddress, importContext: { bookmark } });
   memory.scope(workspace, "ada");
   expect(workspace.importContext).toEqual({ bookmark });
+  expect(memory.layout).toBe("list");
   memory.scope(workspace, "bob");
   expect(workspace.importContext).toBeUndefined();
   memory.move(workspace, library, 0);
   expect(library.point).toBeUndefined();
   expect(memory.filter).toBe("");
+  expect(memory.layout).toBe("gallery");
 });
 
 test("the sign-in bookmark retains its encoded ID, query and fragment beneath ingress", () => {

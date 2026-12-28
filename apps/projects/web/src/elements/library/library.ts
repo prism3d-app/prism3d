@@ -3,8 +3,9 @@ import { html, LitElement, nothing, type PropertyValues } from "lit";
 import { type Library, LibraryReadError, libraryResource } from "../../screen/library";
 import { DISCOVER, projectLink, type ReturnPoint, restoreReturnFocus, signInHref } from "../../screen/navigation";
 import { projectsIngress } from "../../screen/owner";
+import type { LibraryLayout } from "../../screen/route-memory";
 import { banner, importLink, storageSetup } from "../../screen/ui";
-import { savedProjects } from "./rows";
+import { libraryToolbar, savedProjects } from "./results";
 import "./library.css";
 
 class ProjectsLibrary extends LitElement {
@@ -13,11 +14,13 @@ class ProjectsLibrary extends LitElement {
     arrived: { type: Boolean },
     point: { attribute: false },
     filter: { attribute: false },
+    layout: { attribute: false },
   };
   declare runtime: BrowserRuntime | undefined;
   declare arrived: boolean;
   declare point: ReturnPoint | undefined;
   declare filter: string | undefined;
+  declare layout: LibraryLayout | undefined;
 
   readonly #library = new ResourceController<Library>(this);
   #bound: BrowserRuntime | undefined;
@@ -49,6 +52,11 @@ class ProjectsLibrary extends LitElement {
 
   #input = (event: Event) => {
     if (event.target instanceof HTMLInputElement) this.#setFilter(event.target.value);
+  };
+
+  #setLayout = (layout: LibraryLayout) => {
+    this.layout = layout;
+    this.dispatchEvent(new CustomEvent("projects-layout", { detail: layout, bubbles: true }));
   };
 
   #clear = () => {
@@ -110,23 +118,25 @@ class ProjectsLibrary extends LitElement {
 
   #list(projects: Library["projects"]) {
     const query = this.filter ?? "";
+    const layout = this.layout ?? "gallery";
     const needle = query.trim().toLowerCase();
     const matches = projects.filter(({ title, creator, license, source_url }) =>
       [title, creator, license, source_url].some((value) => value?.toLowerCase().includes(needle)),
     );
     return html`<section class="projects-library-results" aria-label="Saved projects">
-      <label class="projects-library-search">Search projects
+      ${libraryToolbar(
+        layout,
+        this.#setLayout,
+        html`<label class="projects-library-search">Search projects
         <input class="projects-library-search-input" type="search"
           placeholder="Title, creator, license or source" .value=${query} @input=${this.#input}>
-      </label>
-      ${savedProjects(matches, this.#clear, {
+      </label>`,
+      )}
+      ${savedProjects(matches, layout, this.#clear, {
         page: this.ownerDocument,
         runtime: this.#bound,
-        thumbnail: true,
         failed: this.#failedCovers,
         onError: this.#coverFailed,
-        frameClass: "projects-library-cover",
-        imageClass: "projects-library-cover-image",
       })}
     </section>`;
   }

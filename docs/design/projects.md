@@ -34,6 +34,8 @@ The sidebar and phone menu remember Library and Discover independently by their 
 
 ### One Library
 
+Use the [desktop gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7470), [two-column gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1470-346260) and [phone gallery](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7471) for the default view. **List** uses compact rows ([desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1470-336073), [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=1470-347791)) over the same results. Each item is one link to the saved project and returns keyboard focus to that item. Keep attribution and file counts consistent. Ideas and saved links use dedicated artwork and never request a preview from the saved address.
+
 Start ideas and saved links in Library, and attach files to the same project when ready. Do not make a second personal item, migrate the old list, or use it as a source of access. The [desktop](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7506) and [phone](https://www.figma.com/design/E9YEKj0NUFqlP2XJBoXli2?node-id=750-7507) revisions and branches frames show experiments in context. Start from an exact earlier revision without rewriting its source. A revision or snapshot bookmark reopens that exact selection, not the latest save; a bookmark is not an access grant. Shared project organization and personal notes are separate work.
 
 ### Print uploads

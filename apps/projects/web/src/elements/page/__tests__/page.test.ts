@@ -55,6 +55,19 @@ test("Library no longer offers a separate personal list or Print uploads entry p
   expect(screen.queryByRole("link", { name: "Print uploads" })).toBeNull();
 });
 
+test("a project round trip places Library with the selected layout and search", async () => {
+  const api = projectsFixture({}, { placeElement: async (_, tag) => fakeModule(tag) });
+  api.mount("projects-page", element);
+  const link = await screen.findByRole("link", { name: "Open saved project" });
+  link.dispatchEvent(new CustomEvent("projects-layout", { detail: "list", bubbles: true }));
+  link.dispatchEvent(new CustomEvent("projects-filter", { detail: "bench", bubbles: true }));
+  fireEvent.click(link);
+  await screen.findByRole("heading", { name: "projects-project-detail" });
+  fireEvent.click(screen.getByRole("link", { name: "Back to Library" }));
+  const returned = await screen.findByRole("heading", { name: "projects-library" });
+  expect(returned.parentElement).toMatchObject({ layout: "list", filter: "bench" });
+});
+
 test("a canonical Library link stays beneath Supervisor, and unknown Library paths show a missing project", async () => {
   const prefix = "/api/hassio_ingress/fixture";
   const api = projectsFixture(

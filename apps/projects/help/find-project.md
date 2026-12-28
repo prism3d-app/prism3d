@@ -5,8 +5,10 @@ title: Find a saved project
 
 Open **Workspace → Library**. On a phone, open **Menu** first. Each project has one entry, even if it contains several files or many revisions.
 
+Library opens in **Gallery**. Choose **List** for compact rows of the same projects. Either view includes ideas and saved links, even when they have no files. Switching views keeps your search.
+
 1. Enter part of the title, creator, source address or initial file license in **Search projects**. If the license is shown as an address, you can search for part of it.
-2. Select the project title. To search by filename instead, use **Find files** inside the project.
+2. Open the project from its card or row. When you go back to Library, focus returns to the item you opened. To search by filename instead, use **Find files** inside the project.
 3. Under **Files**, select a file to [open a preview or download an earlier revision](help:projects.revisions).
 
 ## Where did I save it?
