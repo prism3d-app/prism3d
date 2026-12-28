@@ -38,6 +38,10 @@ impl Image {
         Self::within(bytes, MAX_PHOTO_BYTES)
     }
 
+    pub(super) fn jpeg(&self) -> Option<Bytes> {
+        (self.content_type == "image/jpeg").then(|| self.bytes.clone())
+    }
+
     fn within(bytes: Bytes, most: usize) -> Option<Self> {
         if bytes.len() > most {
             return None;

@@ -105,12 +105,14 @@ release registration and rejects non-Machines grants. Do not wire this port to
 Storage, Automations or HTTP. Machines owns authorization to use the original
 still and the recipient's opt-in for the selected destination revision. This
 contract does not select events, store preferences, acquire stills or start
-a sender. The producer in #1388 must call it from background work, with no
-machine session or owner writer held.
+a sender. `photo_destinations` lists exact enabled hosted revisions for the
+Machines Admin editor and save validation; it does not contact providers. The
+[producer](README.md#printer-job-alerts) calls delivery from background work,
+with no machine session or owner writer held.
 
 **Before opt-in:** Anyone with the provider-generated file link can fetch the
 photo while ntfy retains it, even if they cannot read the topic. Don't opt in
-for photos that need access controls. #1388 must show this warning before
+for photos that need access controls. Machines shows this warning before
 allowing opt-in. ntfy controls expiry (its published default is three hours;
 tier limits can differ); Prism3D cannot promise a retention period, revoke a
 forwarded link or recall a downloaded copy. No Prism3D or camera URL is created,

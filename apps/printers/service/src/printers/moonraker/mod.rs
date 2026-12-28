@@ -172,6 +172,10 @@ async fn status(
     if let (Some(stats), Some(readings)) = (&stats, &mut readings) {
         details::read_layers(&stats.info, &mut readings.details);
     }
+    let filament_flowed = stats
+        .as_ref()
+        .and_then(|stats| stats.filament_used.as_f64())
+        .is_some_and(|mm| mm > 0.0);
     Ok(PrinterStatus {
         state: "connected".to_string(),
         errors: stats
@@ -182,10 +186,8 @@ async fn status(
         job_name: stats.as_ref().and_then(|stats| stats.filename.clone()),
         job_id: None,
         job_progress: progress,
-        filament_flowed: stats
-            .as_ref()
-            .and_then(|stats| stats.filament_used.as_f64())
-            .is_some_and(|mm| mm > 0.0),
+        verified_printing: filament_flowed,
+        filament_flowed,
         print_duration: stats.as_ref().and_then(|stats| stats.print_duration),
         remaining_seconds: None,
         readings,

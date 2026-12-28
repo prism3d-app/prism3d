@@ -11,20 +11,30 @@ import {
   type Recipient,
   type Selection,
   selectable,
+  selectDestinations,
   TEMPLATE_BYTES,
   unavailable,
   validTemplate,
 } from "../../settings/job-alerts";
 import { banner, settingsHeading } from "../../settings/view";
+import {
+  cameraAccess,
+  type ProgressPanel,
+  photoChoices,
+  progressEditor,
+  progressPanel,
+  progressToggles,
+} from "./alert-progress";
 
 interface Template {
+  readonly kind: "template";
   readonly from: "events" | "templates";
   readonly event: PrintEvent;
   readonly value: string;
   readonly step: "edit" | "preview";
 }
 
-export type Panel = "overview" | "events" | "templates" | Template;
+export type Panel = "overview" | "events" | "templates" | Template | ProgressPanel;
 
 interface Editor {
   readonly id: string;
@@ -46,7 +56,7 @@ export function heading(panel: string, id: string, hint?: string) {
 }
 
 function option(editor: Editor, target: Panel, name: string, hint: string, disabled = false) {
-  const key = typeof target === "string" ? target : target.event;
+  const key = typeof target === "string" ? target : target.kind === "template" ? target.event : "progress";
   return html`<button type="button" class="printers-settings-option printers-settings-alert-option"
     aria-label=${name} aria-describedby=${`${editor.id}-${key}`} data-alert-focus=${key}
     ?disabled=${editor.busy || disabled} @click=${() => editor.open(target)}>
@@ -60,7 +70,7 @@ function eventRow(editor: Editor, event: PrintEvent, from: Template["from"]) {
   const value = draft[event];
   const off = value === null;
   const hint = off ? "Off in Print events" : value.replace("{printer}", "Atlas");
-  const target: Template = { event, value: value ?? samples[event], from, step: "edit" };
+  const target: Template = { kind: "template", event, value: value ?? samples[event], from, step: "edit" };
   const button = option(editor, target, `Print ${event}`, hint, off);
   if (from === "templates") return button;
   return html`<div class="printers-settings-event">
@@ -111,12 +121,25 @@ function template(editor: Editor, panel: Template) {
 export function alertPanel(editor: Editor) {
   const { draft, panel, id } = editor;
   const enabled = events.filter((event) => draft[event] !== null);
-  if (typeof panel !== "string") return template(editor, panel);
+  if (typeof panel !== "string") {
+    if (panel.kind === "template") return template(editor, panel);
+    return progressPanel(panel, {
+      id,
+      busy: editor.busy,
+      update: editor.open,
+      apply: (thresholds) => {
+        editor.edit({ ...draft, progress: { ...draft.progress, ...thresholds } });
+        editor.open("overview", "progress");
+      },
+      cancel: () => editor.open("overview", "progress"),
+    });
+  }
   if (panel === "overview") {
     return html`
       ${heading("Printer alerts", id, "Choose which print events go to enabled destinations. No printer command is sent.")}
       ${option(editor, "events", "Print events", enabled.length ? `On: ${enabled.join(", ")}` : "Started, failed and finished are off")}
-      ${option(editor, "templates", "Message templates", "Review text before saving")}`;
+      ${option(editor, "templates", "Message templates", "Review text before saving")}
+      ${option(editor, progressEditor(draft.progress), "Progress and photos", "Review progress thresholds")}`;
   }
   return html`
     ${
@@ -133,6 +156,7 @@ export function alertPanel(editor: Editor) {
           )
     }
     ${events.map((event) => eventRow(editor, event, panel))}
+    ${panel === "events" ? progressToggles(editor) : nothing}
     <div><button type="button" data-action="secondary" @click=${() => editor.open("overview", panel)}>Back</button></div>`;
 }
 
@@ -202,6 +226,7 @@ export function destinationChoices(editor: DestinationEditor, list: readonly Rec
 
 export function companion(editor: Editor, list: readonly Recipient[], manage: string | undefined) {
   const { draft, id } = editor;
+  if (typeof editor.panel !== "string" && editor.panel.kind === "progress") return cameraAccess();
   if (editor.panel === "templates" || typeof editor.panel !== "string") {
     return html`<section class="settings-page-card" aria-label="Safe content">
       ${settingsHeading("Safe content")}
@@ -212,7 +237,8 @@ export function companion(editor: Editor, list: readonly Recipient[], manage: st
     ${settingsHeading("Destinations", undefined, `${id}-destinations`)}
     <p class="quiet">${draft.destinations.length} of ${MAX_RECIPIENTS} selected.
       ${list.some(selectable) ? "Select a destination to receive alerts." : "No enabled destinations are available."}</p>
-    ${destinationChoices({ ...editor, choose: (destinations) => editor.edit({ ...draft, destinations }) }, list)}
+    ${destinationChoices({ ...editor, choose: (destinations) => editor.edit(selectDestinations(draft, destinations)) }, list)}
+    ${photoChoices(editor, list, recipientNames(list))}
     ${manage ? html`<div><a class="link-chip" href=${manage}>Manage destinations</a></div>` : nothing}
   </section>`;
 }

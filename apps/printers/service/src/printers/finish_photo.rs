@@ -66,6 +66,8 @@ impl Job {
 pub(super) struct Candidate {
     pub revision: Uuid,
     pub image: Image,
+    /// Optional exact run evidence for alerts, never used by the #7 capture.
+    pub alert_job: Option<Uuid>,
 }
 
 /// A snapshot being taken on its own task, so a slow camera never holds up the printer's polls.
@@ -109,6 +111,7 @@ impl Finish {
         printer: Uuid,
         update: &PrinterStatus,
         camera: Option<(&Pool, &Cameras)>,
+        alert_job: Option<Uuid>,
     ) -> Option<(String, Candidate)> {
         let finished = self.settle(photos, printer, update);
         if let (Some(job), Some((pool, cameras))) = (self.due(update, Instant::now()), camera) {
@@ -118,6 +121,7 @@ impl Finish {
                 Some(Candidate {
                     revision,
                     image: Image::photo(bytes)?,
+                    alert_job,
                 })
             });
             self.taking = Some(Taking { job, task });

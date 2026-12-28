@@ -2,8 +2,9 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
+use prism3d_contracts::host::notification_attachments_v1::Photo;
 use prism3d_contracts::host::notifications_v1::{
-    Access, ActionId, Caller, Content, Error, Operation, Receipt, bind,
+    Access, ActionId, Caller, Content, Error, Notifications, Operation, Receipt, bind,
 };
 use sea_query::{Expr, ExprTrait, Query};
 use serde_json::{Value, json};
@@ -16,6 +17,10 @@ use crate::database::{Pool, query_pool};
 use crate::printers::{jobs::Jobs, status::PrinterStatus};
 use crate::startup_tests::{IdentityFixture, listener, test_runtime};
 use crate::test_database::Database;
+
+mod events;
+mod photos;
+mod session;
 
 fn target(id: u128) -> Destination {
     Destination {
@@ -36,6 +41,7 @@ type Delivery = (ActionId, Destination, String);
 #[derive(Default)]
 struct Provider {
     sent: Mutex<Vec<Delivery>>,
+    attached: Mutex<Vec<(ActionId, Destination, Vec<u8>)>>,
     offline: AtomicBool,
     lost: AtomicBool,
     checking: Notify,
@@ -129,6 +135,35 @@ impl Notifications for Port {
     }
 }
 
+impl Attachments for Port {
+    fn photo_destinations<'a>(&'a self, grant: &'a Grant) -> Operation<'a, Vec<Destination>> {
+        Box::pin(async move {
+            assert_eq!(self.access.authorize(grant)?, Caller::Machines);
+            Ok(vec![target(1)])
+        })
+    }
+
+    fn deliver_with_photo<'a>(
+        &'a self,
+        grant: &'a Grant,
+        action: ActionId,
+        destination: Destination,
+        text: &'a str,
+        photo: Photo<'a>,
+    ) -> Operation<'a, Receipt> {
+        Box::pin(async move {
+            assert_eq!(destination, target(1));
+            self.provider.attached.lock().unwrap().push((
+                action,
+                destination,
+                photo.bounded_jpeg().unwrap().to_vec(),
+            ));
+            self.deliver(grant, action, destination, Content::Printer(text))
+                .await
+        })
+    }
+}
+
 async fn printer(pool: &Pool) -> Jobs {
     let id = Uuid::new_v4();
     let insert = Query::insert()
@@ -151,13 +186,11 @@ fn report(native: &str, state: &str) -> PrinterStatus {
 }
 
 async fn select(pool: &Pool, targets: &[u128]) {
-    let policy = Policy {
-        revision: store::read(pool).await.unwrap().revision,
-        destinations: targets.iter().map(|id| selection(*id)).collect(),
-        started: Some("S/{printer}".into()),
-        failed: Some("F/{printer}".into()),
-        finished: Some("C/{printer}".into()),
-    };
+    let mut policy = store::read(pool).await.unwrap();
+    policy.destinations = targets.iter().map(|id| selection(*id)).collect();
+    policy.started = Some("S/{printer}".into());
+    policy.failed = Some("F/{printer}".into());
+    policy.finished = Some("C/{printer}".into());
     let mut tx = pool.begin().await.unwrap();
     store::save(&mut tx, policy).await.unwrap().unwrap();
     tx.commit().await.unwrap();
@@ -360,6 +393,10 @@ async fn only_admins_can_choose_current_enabled_destinations_and_replace_the_lat
     let reply = client.get(&url).send().await.unwrap();
     assert_eq!(reply.headers()["cache-control"], "private, no-store");
     let mut edit: Value = reply.json().await.unwrap();
+    assert_eq!(
+        edit.as_object_mut().unwrap().remove("photo_destinations"),
+        Some(json!([selection(1)]))
+    );
     assert_eq!(edit["destinations"], json!([]));
     edit["started"] = json!("S/{printer}");
     edit["destinations"] = json!([selection(1)]);
@@ -374,7 +411,8 @@ async fn only_admins_can_choose_current_enabled_destinations_and_replace_the_lat
     provider.offline.store(true, Ordering::SeqCst);
     assert_eq!(put(&edit).await.unwrap().status(), 503);
     provider.offline.store(false, Ordering::SeqCst);
-    let saved: Value = put(&edit).await.unwrap().json().await.unwrap();
+    let mut saved: Value = put(&edit).await.unwrap().json().await.unwrap();
+    saved.as_object_mut().unwrap().remove("photo_destinations");
     assert_ne!(edit["revision"], saved["revision"]);
     let reply = put(&edit).await.unwrap();
     assert_eq!(reply.status(), 409);
@@ -426,17 +464,64 @@ async fn invalid_templates_and_destination_lists_cannot_change_saved_settings() 
     assert_eq!(put(&edit).await.unwrap().status(), 422);
     edit["token"] = json!("not-accepted");
     assert_eq!(put(&edit).await.unwrap().status(), 400);
+    let mut reloaded = client
+        .get(&url)
+        .send()
+        .await
+        .unwrap()
+        .json::<Value>()
+        .await
+        .unwrap();
+    reloaded
+        .as_object_mut()
+        .unwrap()
+        .remove("photo_destinations");
+    assert_eq!(reloaded, saved);
+    server.abort();
+}
+
+#[tokio::test]
+async fn photo_consent_is_exact_and_can_be_removed_without_turning_off_text() {
+    let db = Database::new().await;
+    let provider = Arc::default();
+    let (runtime, identity) = runtime(&db, &provider).await;
+    let (base, server) = listener(runtime.routes()).await;
+    let url = format!("{base}/api/printers/job-alerts");
+    let client = reqwest::Client::new();
+    identity.admin.store(true, Ordering::SeqCst);
+    let mut edit = serde_json::to_value(store::read(&db.pool).await.unwrap()).unwrap();
+    edit["destinations"] = json!([selection(1), selection(2)]);
+    edit["started"] = json!("S/{printer}");
+    edit["photos"] = json!([selection(2)]);
+    let rejected = client.put(&url).json(&edit).send().await.unwrap();
+    assert_eq!(rejected.status(), 409);
     assert_eq!(
-        client
-            .get(&url)
-            .send()
-            .await
-            .unwrap()
-            .json::<Value>()
-            .await
-            .unwrap(),
-        saved
+        rejected.json::<Value>().await.unwrap()["code"],
+        "notification_photo_destination_changed"
     );
+    edit["photos"] = json!([selection(1)]);
+    let enabled = client.put(&url).json(&edit).send().await.unwrap();
+    assert_eq!(enabled.status(), 200);
+    let enabled: Value = enabled.json().await.unwrap();
+    assert_eq!(enabled["photos"], json!([selection(1)]));
+    edit["revision"] = enabled["revision"].clone();
+    edit["photos"] = json!([]);
+    identity.admin.store(false, Ordering::SeqCst);
+    assert_eq!(
+        client.put(&url).json(&edit).send().await.unwrap().status(),
+        403
+    );
+    identity.admin.store(true, Ordering::SeqCst);
+    assert_eq!(
+        client.put(&url).json(&edit).send().await.unwrap().status(),
+        200
+    );
+    let reloaded: Value = client.get(&url).send().await.unwrap().json().await.unwrap();
+    assert_eq!(reloaded["photos"], json!([]));
+    assert_eq!(reloaded["destinations"], edit["destinations"]);
+    assert_eq!(reloaded["started"], edit["started"]);
+    assert!(provider.attached.lock().unwrap().is_empty());
+    assert!(provider.sent.lock().unwrap().is_empty());
     server.abort();
 }
 

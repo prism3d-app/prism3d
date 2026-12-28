@@ -8,6 +8,7 @@ use sea_query::{CaseStatement, Expr, ExprTrait, LockType, Order, Query};
 use uuid::Uuid;
 
 use super::errors;
+use super::job_alerts::{self, Event};
 use super::recording::Threshold;
 use super::status::PrinterStatus;
 use super::usage::{Sample, Subject, Usage};
@@ -284,6 +285,7 @@ pub(super) async fn insert_error(
     error: &errors::Shown,
 ) -> Result<(), sqlx::Error> {
     let mut tx = pool.begin().await?;
+    let event = Uuid::new_v4();
     let statement = Query::insert()
         .into_table("job_events")
         .columns([
@@ -298,7 +300,7 @@ pub(super) async fn insert_error(
             "said",
         ])
         .values([
-            Expr::val(Uuid::new_v4()),
+            Expr::val(event),
             Expr::val(job),
             Expr::val("error"),
             tx.now(),
@@ -311,6 +313,7 @@ pub(super) async fn insert_error(
         .expect("each job error column has one value")
         .take();
     query_tx!(&mut tx, statement, query_with, execute)?;
+    job_alerts::enqueue(&mut tx, event, job, Event::BambuError(error)).await?;
     tx.commit().await
 }
 
@@ -329,5 +332,11 @@ async fn insert_event(tx: &mut Transaction<'_>, job: Uuid, kind: &str) -> Result
         .expect("each job event column has one value")
         .take();
     query_tx!(tx, statement, query_with, execute)?;
-    super::job_alerts::enqueue(tx, event, job, kind).await
+    let alert = match kind {
+        "started" => Event::Started,
+        "failed" => Event::Failed,
+        "finished" => Event::Finished,
+        _ => return Ok(()),
+    };
+    job_alerts::enqueue(tx, event, job, alert).await
 }

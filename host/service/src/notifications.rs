@@ -302,6 +302,28 @@ impl Notifications for Delivery {
 }
 
 impl Attachments for Delivery {
+    fn photo_destinations<'a>(&'a self, grant: &'a Grant) -> Operation<'a, Vec<Destination>> {
+        Box::pin(async move {
+            if self.access.authorize(grant)? != Caller::Machines {
+                return Err(Error::Forbidden);
+            }
+            let Some(key) = self.key.as_deref() else {
+                return Ok(Vec::new());
+            };
+            let rows = store::enabled_ntfy(&self.pool).await.map_err(unavailable)?;
+            Ok(rows
+                .into_iter()
+                .filter(|(id, _, sealed)| {
+                    Ntfy::open(*id, key, sealed).is_some_and(|ntfy| ntfy.accepts_photo())
+                })
+                .map(|(id, revision, _)| Destination {
+                    id: id.into(),
+                    revision: revision.into(),
+                })
+                .collect())
+        })
+    }
+
     fn deliver_with_photo<'a>(
         &'a self,
         grant: &'a Grant,
