@@ -1,8 +1,8 @@
 # Slicer engine
 
 [`slicer-engine`](../../apps/slicer/engine/src/lib.rs) is the Rust library for Prism3D's
-browser slicer. It turns one placed mesh into layer outlines, then plans walls and solid
-tops and bottoms. There is no
+browser slicer. It turns one placed mesh into layer outlines, then plans walls, solid
+shells, interior infill and optional ironing. There is no
 file reader, worker, server job or printer output in the library. See
 [ADR 0034](../adr/0034-slicing.md) and [#1167](https://github.com/prism3d-app/prism3d/issues/1167).
 
@@ -244,6 +244,51 @@ the paths on a 50-layer dome, a stepped block and a straight control. Require
 less than 3% uncovered and less than 3% duplicate area per solid layer. Check
 both solid and whole-section material against area within 3%.
 
+## Remaining interior and ironing
+
+Call `infill` with the solid layers and `InfillSettings`, using the same bead settings as
+the walls and solid shells. Append each `InfillLayer` after the solid paths at that layer's
+top Z. It contains only new paths and keeps the same Z bounds. `moves()` resolves each
+move's width and volume per unit length using the actual layer height, including the first
+layer. There are no travel moves or motion settings.
+
+- Density is a whole percent. Zero leaves the remaining interior empty. At 100%, reuse
+  the solid hatch with `InternalSolid` paths, regardless of pattern. Never fill the solid
+  shell again. At intermediate densities, `minimum_sparse_area` can make an individual
+  connected interior solid if its outer area **minus** its holes is strictly below the
+  threshold. Use square micrometres (15 mm² is 15,000,000 µm²); zero disables it.
+- Rectilinear alternates X and Y from the bed, including empty layers in the count.
+  Grid prints X then Y on each island at half the requested density **per family**.
+  For width $w$ and density fraction $d$, round pitch to the nearest micron: $w/d$
+  for rectilinear and $2w/d$ for grid. Centre each lattice in its usable span. If
+  the final band is fractional, share its material across the family by reducing
+  flow, not by adding a full extra bead. Crossings still deposit both lines locally.
+- Concentric starts half a pitch in and offsets from the original mask by whole
+  pitches thereafter. Print each resulting exterior and its holes before the next
+  offset. The loops can split or disappear; there is no travel extrusion between
+  them. If the first pitch does not fit an otherwise printable pocket, use a close
+  contour and reduce its flow against that pocket's net area. A last band that
+  collapses to a line or point does not get a contour. Sparse patterns keep the
+  existing lengthwise strip fit in a narrow region that cannot hold two nominal
+  beads; scale the fitted strokes' volume by density rather than filling it solid.
+- Ordinary sparse and ironing centres run on masks inset by half their track width
+  (rounded out) plus 2 µm for grid rounding. There is no intentional overlap into
+  walls or solid backing. The dense strip fit uses the same coverage rules as
+  solid fill. Infill density estimates deposited volume, not the exact covered
+  area: finite bands, holes, corners and crossings affect that estimate.
+- Ironing is independent of infill density. Use only `exposed_top`, not the
+  area assigned to `Top` paths or other solid fill. A `Top` path can borrow backing;
+  an ironing path cannot. The pass uses 100 µm pitch, a track at most 100 µm wide
+  and 10% of that track's normal flow. Start along Y on the bed layer and alternate
+  thereafter, opposite the nominal solid hatch. A strip too small to fit this pass
+  stays as printed. Ironing follows all infill at the same Z under its own `Ironing`
+  role. Pair crossings around holes just as for the solid hatch.
+
+The [infill tests](../../apps/slicer/engine/tests/infill/mod.rs) check endpoints,
+alternation, grid volume, concentric offsets, narrow strips and disconnected regions.
+The [surface tests](../../apps/slicer/engine/tests/infill/surfaces.rs) check holes,
+exact terraces, flow, Z, and path order on rotated mesh fixtures with reversed faces.
+
 ## Progress and limits
 
 The async checkpoint reports completed faces or layers and the total for that stage.
@@ -298,6 +343,21 @@ crossings. The stack budget is 256 million geometry work units, 16 million
 retained polygon and path points, and two million paths. `SolidError` distinguishes
 bad input, a band that cannot fit legal widths, resource limits and cancellation.
 Discard the entire result on failure.
+
+Infill uses a fresh solid-fill budget with the same stack, path, point and hatch limits.
+It validates only the masks it uses. Before an inset, bound potential intersections
+of generated edges with expanded source boxes and charge their count to the work
+budget. This is conservative: complicated nearby edges can exhaust the 262,144-pair
+limit even if the actual offset would produce fewer crossings. Yield at each layer,
+before each inset or dense fit, every 128 hatch edges and rows, and at completion.
+Return the shared fill error on invalid geometry, limits or cancellation, with no
+partial stack. Browser memory policy still belongs to #1174.
+
+The [print-scale check](../../apps/slicer/engine/tests/infill/limits.rs) fills
+499 layers of a 200 × 200 mm interior at 15% grid density and irons the cap.
+It checks 76 sparse paths per layer within 1% of the target material and 1,999
+finishing paths, 39,923 paths in all. This starts with layer masks, not a mesh;
+the section tests below independently exercise multi-million-triangle inputs.
 
 ## Checks
 

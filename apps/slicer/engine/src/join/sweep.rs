@@ -14,7 +14,7 @@ enum Event {
     End,
 }
 
-pub(crate) fn bound_crossings(segments: &[Segment]) -> Result<(), Limit> {
+pub(crate) fn bound_crossings(segments: &[Segment]) -> Result<usize, Limit> {
     let mut ys = Vec::with_capacity(2 * segments.len());
     let mut events = Vec::with_capacity(2 * segments.len());
     for &Segment { from, to } in segments {
@@ -46,7 +46,7 @@ pub(crate) fn bound_crossings(segments: &[Segment]) -> Result<(), Limit> {
         bottoms.update(low, delta);
         tops.update(high, delta);
     }
-    Ok(())
+    Ok(MAX_PAIRS - remaining)
 }
 
 /// A Fenwick tree of active endpoint counts, indexed by compressed Y.
