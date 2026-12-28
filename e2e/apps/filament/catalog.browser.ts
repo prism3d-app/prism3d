@@ -115,9 +115,9 @@ test("Filament opens My spools and restores catalog search and material after Ba
   await expect(page).toHaveURL("/filament/spools");
   await expect(page.getByRole("navigation", { name: "Main", exact: true })).toHaveCount(0);
   await expect(page.getByRole("link", { name: "Settings", exact: true })).toHaveCount(0);
-  await page.getByRole("navigation", { name: "Filament" }).getByRole("link", { name: "Catalog" }).click();
-  await expect(page).toHaveURL("/filament/catalog");
-  await expect(page.getByRole("heading", { level: 1, name: "Filament" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "My spools" })).toBeVisible();
+  await page.goto("/filament/catalog");
+  await expect(page.getByRole("heading", { level: 1, name: "Catalog" })).toBeVisible();
   await expect(page.getByRole("listitem")).toHaveCount(2);
   const credit = page.getByRole("link", { name: "https://openfilamentdatabase.org", exact: true }).first();
   await expect(credit).toHaveAttribute("href", "https://openfilamentdatabase.org");

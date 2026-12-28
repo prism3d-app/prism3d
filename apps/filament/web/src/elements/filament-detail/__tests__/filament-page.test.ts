@@ -51,7 +51,7 @@ test("a card opens the filament's page, and Back and its back link return to the
   const opened = await screen.findByRole("heading", { level: 1, name: "PolyTerra PLA" });
   await waitFor(() => expect(document.activeElement).toBe(opened));
   window.history.back();
-  const back = await screen.findByRole("heading", { name: "Filament", level: 1 });
+  const back = await screen.findByRole("heading", { name: "Catalog", level: 1 });
   expect(document.activeElement).toBe(back);
   expect(window.location.search).toBe("?material=PLA");
   await user.click(await screen.findByRole("link", { name: "PolyTerra PLA" }));

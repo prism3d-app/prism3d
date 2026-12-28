@@ -23,7 +23,7 @@ test("the catalog shows its count and a card per filament", async () => {
     "25–60°",
     "55° · 6 h",
   ]);
-  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Filament");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Catalog");
   expect(screen.queryByRole("navigation", { name: "Main" })).toBeNull();
 });
 
@@ -277,7 +277,7 @@ test("an ended session goes to sign-in and comes back to the same search", async
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("← Catalog on a filament and the Catalog section return to what was shown", async () => {
+test("← Catalog on a filament returns to what was shown", async () => {
   const { user } = await open(`${catalog}?q=terra&material=PLA`, {
     [OVERVIEW]: { body: overview },
     [SEARCH]: { body: page([card("pla", "PolyTerra PLA")]) },
@@ -287,8 +287,5 @@ test("← Catalog on a filament and the Catalog section return to what was shown
   await screen.findByRole("heading", { name: "PolyTerra PLA", level: 1 });
   await user.click(screen.getByRole("link", { name: "← Catalog" }));
   expect((await screen.findByRole<HTMLInputElement>("searchbox")).value).toBe("terra");
-  expect(window.location.search).toBe("?q=terra&material=PLA");
-  await user.click(screen.getByRole("link", { name: "My spools" }));
-  await user.click(await screen.findByRole("link", { name: "Catalog" }));
   expect(window.location.search).toBe("?q=terra&material=PLA");
 });

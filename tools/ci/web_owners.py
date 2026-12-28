@@ -36,6 +36,7 @@ def app_suite(name: str, *, allow_empty: bool = False) -> Suite:
 
 
 OWNERS = {
+    "automations": app_suite("automations"),
     "cad": app_suite("cad"),
     "filament": app_suite("filament"),
     "help": app_suite("help"),

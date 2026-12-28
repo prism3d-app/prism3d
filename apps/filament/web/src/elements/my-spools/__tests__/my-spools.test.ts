@@ -33,7 +33,15 @@ test("/filament opens my spools, grouped by filament, with the counts", async ()
   await open("/filament", { [SHELF]: { body: shelf } }, { narrow: false });
   const group = within(await screen.findByRole("region", { name: "Polymaker PolyTerra PLA" }));
   expect(window.location.pathname).toBe(path);
-  expect(screen.getByRole("link", { name: "My spools" }).getAttribute("aria-current")).toBe("page");
+  expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("My spools");
+  const actions = ["Import spools", "Add from invoice", "Add a spool"].map((name) =>
+    screen.getByRole("link", { name }),
+  );
+  expect(actions.map((link) => link.getAttribute("href"))).toEqual([
+    "/filament/import",
+    "/filament/invoice",
+    `${path}/new`,
+  ]);
   expect(shown()).toEqual(["Aqua Blue", "Black", "Prusa Orange"]);
   expect(group.getAllByRole("listitem")).toHaveLength(2);
   expect(group.getByRole("link", { name: "Aqua Blue" }).getAttribute("href")).toBe(`${path}/K7Q2M`);

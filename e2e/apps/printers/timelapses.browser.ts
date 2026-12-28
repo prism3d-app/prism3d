@@ -40,7 +40,8 @@ for (const width of [390, 1356]) {
     });
 
     await openWorkshop(page);
-    await page.getByRole("link", { name: "Timelapses", exact: true }).click();
+    await expect(page.getByRole("link", { name: "Timelapses", exact: true })).toHaveCount(0);
+    await page.goto("/printers/timelapses");
     await page.getByRole("link", { name: "Capture settings" }).click();
     const mode = page.getByRole("combobox", { name: /Atlas/ });
     await expect(mode).toHaveValue("off");
