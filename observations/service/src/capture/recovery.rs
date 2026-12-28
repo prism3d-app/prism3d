@@ -138,15 +138,8 @@ impl ReplayReader for Held {
     ) -> Reply<'a, AsOf, ReplayError> {
         Box::pin(async move {
             let scope = self.authorize(grant)?;
-            let point = self.store.as_of(scope, checkpoint, at).await?;
-            // A previous registration may have sampled more coarsely. Its
-            // last retained value cannot prove no later input was skipped.
-            if point
-                .latest
-                .is_some_and(|sample| sample.observed_at < self.registered_at)
-            {
-                return Err(ReplayError::Gap);
-            }
+            let mut point = self.store.as_of(scope, checkpoint, at).await?;
+            point.covered_from = point.covered_from.max(self.registered_at);
             Ok(point)
         })
     }

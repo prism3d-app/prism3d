@@ -184,6 +184,7 @@ impl Measurements {
         &self,
         checkpoint: &mut Checkpoint,
         time: DateTime<Utc>,
+        max_age: chrono::TimeDelta,
     ) -> Result<Option<measurements::Observation>, Error> {
         let cursor = Cursor {
             position: checkpoint.position.0,
@@ -204,8 +205,19 @@ impl Measurements {
         {
             return Err(Problem::Gap.into());
         }
+        // Never use a previous sampler's evidence. If the complete freshness
+        // interval is covered, its absence here is known, not a capture gap.
+        let latest = match point.latest {
+            Some(sample) if sample.observed_at < point.covered_from => {
+                if time - point.covered_from < max_age {
+                    return Err(Problem::Gap.into());
+                }
+                None
+            }
+            candidate => candidate,
+        };
         checkpoint.position = Position(point.tail.position);
-        Ok(point.latest)
+        Ok(latest)
     }
 
     async fn replay(&self, mut after: Checkpoint) -> Result<Page, Error> {

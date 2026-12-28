@@ -448,14 +448,44 @@ async fn cancelled_send_keeps_the_original_authority_and_protects_historical_evi
     assert_eq!(w.sent(), [runs[0].evaluation.fact]);
 }
 
+async fn assert_original_positions(w: &Workshop) {
+    use sqlx::{ConnectOptions, Connection};
+    let query = "SELECT document FROM automation_rules WHERE id=$1";
+    let document: String = match &w.servers {
+        Some([_, _, rules]) => {
+            let mut db = sqlx::PgConnection::connect(&rules.url).await.unwrap();
+            sqlx::query_scalar(query)
+                .bind(RULE.0)
+                .fetch_one(&mut db)
+                .await
+                .unwrap()
+        }
+        None => {
+            let mut db = sqlx::sqlite::SqliteConnectOptions::new()
+                .filename(w.path())
+                .connect()
+                .await
+                .unwrap();
+            sqlx::query_scalar(query)
+                .bind(RULE.0)
+                .fetch_one(&mut db)
+                .await
+                .unwrap()
+        }
+    };
+    let state: serde_json::Value = serde_json::from_str(&document).unwrap();
+    assert_eq!(state["checkpoint"]["position"], 0);
+    assert_eq!(state["condition"]["position"], 0);
+}
+
 #[tokio::test]
-async fn a_new_capture_window_cannot_supply_an_old_pending_session() {
+async fn a_rebuilt_recorder_stops_the_pending_session_across_restarts_until_explicit_reenable() {
     let site = Site::new().await;
     let producer = site.shelf().await;
     let w = &site.workshop;
     let release = Installation::new(ReleaseProduct::Filament);
     let runtime = site.open(&release).await;
-    runtime
+    let saved = runtime
         .rules()
         .save(&w.admin, RULE, None, gated())
         .await
@@ -463,27 +493,49 @@ async fn a_new_capture_window_cannot_supply_an_old_pending_session() {
     site.finish_drying().await;
     site.publish(&producer, sample(1, Some(44.))).await;
     drop(runtime);
-    w.recorder
-        .lock()
+    // No durable gap between instants. The new recorder still cannot attest
+    // to the prior sampler's in-memory full-detail registration.
+    let mut rebuilt = w
+        .observations
+        .recorder(Arc::new(w.identity.clone()), 4.try_into().unwrap())
         .await
+        .unwrap();
+    let next = rebuilt
         .register(
             humidity().scope.series,
             vec![humidity()],
             Phase::Idle,
-            at(2),
+            at(1) + TimeDelta::nanoseconds(1),
         )
         .await
         .unwrap();
+    *w.recorder.lock().await = rebuilt;
+    for _ in 0..2 {
+        let runtime = site.open(&release).await;
+        let api = runtime.rules();
+        assert_eq!(api.preview(&w.admin, RULE).await, Err(Problem::Gap.into()));
+        runtime.reconcile().await.unwrap();
+        assert_eq!(
+            api.list(&w.admin).await.unwrap()[0].problem,
+            Some(Problem::Gap)
+        );
+        assert_eq!(api.history(&w.admin, RULE).await.unwrap(), []);
+        assert_original_positions(w).await;
+        assert_eq!(w.sent(), []);
+    }
     let runtime = site.open(&release).await;
     let api = runtime.rules();
-    assert_eq!(api.preview(&w.admin, RULE).await, Err(Problem::Gap.into()));
+    api.save(&w.admin, RULE, Some(saved.revision), gated())
+        .await
+        .unwrap();
+    assert_eq!(api.preview(&w.admin, RULE).await.unwrap(), []);
+    site.publish(&next, sample(2, Some(55.))).await;
+    site.complete(53, 2).await;
     runtime.reconcile().await.unwrap();
     assert_eq!(
-        api.list(&w.admin).await.unwrap()[0].problem,
-        Some(Problem::Gap)
+        w.sent().iter().map(|fact| fact.id).collect::<Vec<_>>(),
+        [FactId(id(53))]
     );
-    assert_eq!(api.history(&w.admin, RULE).await.unwrap(), []);
-    assert_eq!(w.sent(), []);
 }
 
 #[tokio::test]
@@ -518,6 +570,46 @@ async fn enabling_after_a_coarse_window_cannot_inherit_its_favorable_reading() {
         Some(Problem::Gap)
     );
     assert_eq!(w.sent(), []);
+}
+
+#[tokio::test]
+async fn a_fully_covered_minute_without_a_reading_settles_and_leaves_the_next_session_live() {
+    let site = Site::new().await;
+    let producer = site.shelf().await;
+    let w = &site.workshop;
+    site.publish(&producer, sample(1, Some(80.))).await;
+    let producer = w
+        .recorder
+        .lock()
+        .await
+        .register(
+            humidity().scope.series,
+            vec![humidity()],
+            Phase::Idle,
+            at(2),
+        )
+        .await
+        .unwrap();
+    let runtime = site
+        .open(&Installation::new(ReleaseProduct::Filament))
+        .await;
+    let api = runtime.rules();
+    api.save(&w.admin, RULE, None, gated()).await.unwrap();
+    site.complete(52, 62).await;
+    site.publish(&producer, sample(63, Some(65.))).await;
+    site.complete(53, 63).await;
+    w.clock.store(70, Ordering::SeqCst);
+    let preview = api.preview(&w.other, RULE).await.unwrap();
+    assert_eq!(preview[0].decision, Decision::Skip(Skip::Unknown));
+    assert_eq!(preview[0].condition, Some(ConditionResult::Missing));
+    runtime.reconcile().await.unwrap();
+    assert_eq!(w.sent(), []);
+    runtime.reconcile().await.unwrap();
+    let runs = api.history(&w.other, RULE).await.unwrap();
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0].evaluation, preview[0]);
+    assert_eq!(runs[1].evaluation.fact.id, FactId(id(53)));
+    assert_eq!(w.sent(), [runs[1].evaluation.fact]);
 }
 
 #[tokio::test]

@@ -46,7 +46,11 @@ impl Store {
             Some(row) => Some(row.record.decode(scope.series).ok_or(ReplayError::Gap)?),
             None => None,
         };
-        Ok(AsOf { tail, latest })
+        Ok(AsOf {
+            tail,
+            covered_from: scope.from,
+            latest,
+        })
     }
 }
 
