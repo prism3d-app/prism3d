@@ -169,3 +169,35 @@ contract tests, Host `sign_in` integration tests and bundled Playwright before
 shipping. No live registrations required. Production service ownership,
 provider approvals, retention policy and key custody need operational review
 before launch; they are not prerequisites for local sign-in.
+
+## First server-only increment
+
+The deployment-configured providers are not an implementation of this exchange.
+They use the workshop's callback, client registration and issuer/subject links.
+Keep their callback and local passkeys working unchanged. Tests for a direct
+provider outage or a withdrawn invitation at its callback are regression
+coverage, not evidence of hosted approval.
+
+Agree one broker/Host wire contract before adding either runtime endpoint:
+who owns verified installation registrations and pending-result storage; how
+the Host pins the broker issuer and key set; which library-backed assertion
+profile is used in each direction; and the exact audiences, payloads, deadlines
+and retry/acknowledgement outcomes. Specify which side can cancel after
+retrieval and what the Host can enforce before committing. A Host cancellation
+must race local completion in the same store.
+
+The first executable check can use two disposable pre-verified registrations
+with independent fixture keys, stand-in providers and an explicit confirmation
+event. Prove that one installation can retrieve the same bound result until
+acknowledgement and the other cannot retrieve or use it, including when private
+addresses overlap. Stop at a verified result, not a browser session. Fixture
+trust must not become a deployment mode.
+
+Before enabling a hosted sign-in route on the workshop, connect verified
+registration to the [trusted connection](workshop-connectivity.md#first-contact)
+and implement a single local completion transaction using the
+[session and enrollment contract](workshop-sessions.md). Do not reuse the
+direct callback's browser-wide state or its provider-only first setup.
+Keep the first Admin's passkey and local setup/invitation authority in that
+transaction; existing-profile link management is separate
+([#1440](https://github.com/prism3d-app/prism3d/issues/1440)).
