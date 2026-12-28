@@ -7,6 +7,8 @@ publish.workspace = true
 description = "Prism3D printer service library."
 
 [features]
+# Inert session registration for hardware-free release integration tests.
+job-fixture = []
 # Only the combined integration harness uses the old entity-name router
 # without a registered provider or supplies a simulated observation clock.
 power-fixture = []

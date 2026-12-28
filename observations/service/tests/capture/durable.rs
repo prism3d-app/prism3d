@@ -621,6 +621,9 @@ both!(
 );
 
 struct SharedMeter {
+    recorder: Arc<tokio::sync::Mutex<Recorder>>,
+    producer: ProducerGrant,
+    admin: Caller,
     port: Arc<dyn Recovery>,
     issuer: HistoryIssuer,
     scope: BindingScope,
@@ -684,8 +687,11 @@ async fn shared_meter(db: &Database) -> SharedMeter {
     }
     let (issuer, access) = bind_reader(ResourceOwner::Machines);
     let recorder = Arc::new(tokio::sync::Mutex::new(capture));
-    let port = prism3d_observations::capture::recovery(recorder, access);
+    let port = prism3d_observations::capture::recovery(recorder.clone(), access);
     SharedMeter {
+        recorder,
+        producer,
+        admin,
         port,
         issuer,
         scope: bound.scope,
@@ -693,6 +699,125 @@ async fn shared_meter(db: &Database) -> SharedMeter {
         requirement,
     }
 }
+
+async fn assert_pinned(shared: &SharedMeter, capture: &mut Recorder) {
+    let series = shared.scope.series;
+    let grant = &shared.producer;
+    let mut edit = capture.policy().settings(&shared.admin).await.unwrap();
+    edit.configuration.workshop.clear();
+    assert_eq!(
+        capture.apply(&shared.admin, edit, at(5)).await,
+        Err(CaptureError::Policy(PolicyError::Conflict))
+    );
+    assert_eq!(
+        capture
+            .register(series, vec![machine(1)], Phase::Idle, at(5))
+            .await
+            .err(),
+        Some(WriteError::Unavailable)
+    );
+    assert_eq!(
+        capture.retire(series, at(5)).await,
+        Err(WriteError::Unavailable)
+    );
+    let (foreign, _) = bind_producer(series);
+    assert_eq!(
+        capture
+            .transition(&foreign, series, Phase::Print, at(5))
+            .await,
+        Err(WriteError::Forbidden)
+    );
+    assert_eq!(
+        capture.transition(grant, series, Phase::Print, at(5)).await,
+        Err(WriteError::Unavailable)
+    );
+    assert_eq!(
+        capture.submit(grant, input(1, 5)).await,
+        Err(WriteError::Unavailable)
+    );
+}
+
+async fn recovery_contention(db: &Database) {
+    let shared = shared_meter(db).await;
+    let held = shared.read().await.unwrap();
+    let reader = held.reader.clone();
+    let window = held.window;
+    let tail = held.tail;
+    drop(held);
+
+    let mut capture = shared.recorder.try_lock().unwrap();
+    assert_pinned(&shared, &mut capture).await;
+    // A different device on the same source can start and advance a window.
+    let other = capture
+        .register(meter(2), vec![machine(2)], Phase::Idle, at(5))
+        .await
+        .unwrap();
+    assert_eq!(
+        capture.submit(&other, input(2, 6)).await,
+        Ok(Receipt::Committed)
+    );
+    let proof = shared
+        .issuer
+        .issue(shared.scope, ReadPurpose::Recovery)
+        .unwrap();
+    let page = reader
+        .catch_up(&proof, Some(tail), NonZeroU32::MIN)
+        .await
+        .unwrap();
+    assert_eq!(page.next(), tail);
+    assert!(page.inputs().is_empty());
+    drop(reader);
+
+    let grant = &shared.producer;
+    assert_eq!(
+        capture.submit(grant, input(1, 5)).await,
+        Ok(Receipt::Committed)
+    );
+    assert_eq!(
+        capture.submit(grant, input(1, 5)).await,
+        Ok(Receipt::Duplicate)
+    );
+    drop(capture);
+    let after = shared.read().await.unwrap();
+    assert_eq!(after.window, window);
+    assert_eq!(after.tail.position, 4);
+    let proof = shared
+        .issuer
+        .issue(shared.scope, ReadPurpose::Recovery)
+        .unwrap();
+    let page = after
+        .reader
+        .catch_up(&proof, Some(tail), NonZeroU32::MIN)
+        .await
+        .unwrap();
+    assert_eq!(page.next(), after.tail);
+    assert_eq!(page.inputs()[0].observation, input(1, 5));
+}
+
+async fn recovery_busy(db: &Database) {
+    let shared = shared_meter(db).await;
+    let _producer = shared.recorder.lock().await;
+    tokio::select! {
+        biased;
+        result = shared.read() => assert_eq!(
+            result.err(),
+            Some(Error::Replay(ReplayError::Read(ReadError::Unavailable)))
+        ),
+        () = std::future::ready(()) => panic!("background read queued behind the producer"),
+    }
+}
+
+both!(
+    recovery_busy,
+    sqlite_refuses_to_queue_under_a_binding_hold,
+    postgres_refuses_to_queue_under_a_binding_hold
+);
+
+both!(
+    recovery_contention,
+    sqlite_fences_only_the_held_series,
+    postgres_fences_only_the_held_series
+);
 
 async fn recovery_proof(db: &Database) {
     let shared = shared_meter(db).await;

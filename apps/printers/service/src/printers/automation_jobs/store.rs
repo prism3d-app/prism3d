@@ -11,7 +11,7 @@ use sea_query::{Expr, ExprTrait, Query};
 use uuid::Uuid;
 
 use crate::database::{Pool, Transaction, query_tx};
-use crate::printers::replay;
+use crate::printers::{Sessions, replay};
 
 pub(super) struct Scope {
     machine: Machine,
@@ -46,6 +46,15 @@ impl Scope {
                 ..verified
             },
         })
+    }
+
+    // A cancelled edit may commit without ever handing off to the new
+    // observer. Do not mistake its empty stream for a verified boundary.
+    pub(super) fn require_observer(&self, sessions: &Sessions) -> Result<(), ReadError> {
+        sessions
+            .observes_jobs(self.machine.0, self.binding)
+            .then_some(())
+            .ok_or(ReadError::Unavailable)
     }
 
     pub(super) async fn check_binding(&self, pool: &Pool) -> Result<(), ReadError> {
