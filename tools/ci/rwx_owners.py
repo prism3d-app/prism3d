@@ -107,9 +107,10 @@ export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--sysroot=$PWD/$archive/ru
 cargo build --locked -p slicer-engine --tests --target wasm32-unknown-unknown"""
 
 
-def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
-    tasks = [rust_lint(plan)] if plan.rust_lanes and not main else []
-    if "shared" in plan.rust_lanes and not main:
+def rust_checks(plan: Selection) -> list[Task]:
+    """Lint and cross-compilation are PR checks, not Main coverage producers."""
+    tasks = [rust_lint(plan)] if plan.rust_lanes else []
+    if "shared" in plan.rust_lanes:
         tasks.append(
             {
                 "key": "slicer-wasm",
@@ -119,6 +120,11 @@ def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
                 "run": WASM_BUILD,
             }
         )
+    return tasks
+
+
+def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
+    tasks = [] if main else rust_checks(plan)
     prefix = "main-" if main else ""
     report = "" if main else " --captain"
     for lane in sorted(plan.rust_lanes):

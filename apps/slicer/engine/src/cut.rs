@@ -83,25 +83,35 @@ pub(super) async fn planes(
         let range = triangle.layers(heights)?;
         remaining = remaining.checked_sub(range.len()).ok_or(Limit::Cuts)?;
         work += 1 + range.len();
-        if range.end > planes.len() {
-            planes.resize_with(range.end, Vec::new);
-        }
-        for index in range {
-            let cut = triangle.cut(heights.twice_midpoint(index));
-            if cut.from == cut.to {
-                continue;
-            }
-            let plane = &mut planes[index];
-            if plane.len() == crate::join::MAX_SEGMENTS {
-                return Err(Limit::Section.into());
-            }
-            plane.push(cut);
-        }
+        triangle.add_cuts(&mut planes, heights, range)?;
     }
     Ok(planes)
 }
 
 impl Triangle {
+    fn add_cuts(
+        self,
+        planes: &mut Vec<Vec<Segment>>,
+        heights: LayerHeights,
+        range: std::ops::Range<usize>,
+    ) -> Result<(), Limit> {
+        if range.end > planes.len() {
+            planes.resize_with(range.end, Vec::new);
+        }
+        for index in range {
+            let cut = self.cut(heights.twice_midpoint(index));
+            if cut.from == cut.to {
+                continue;
+            }
+            let plane = &mut planes[index];
+            if plane.len() == crate::join::MAX_SEGMENTS {
+                return Err(Limit::Section);
+            }
+            plane.push(cut);
+        }
+        Ok(())
+    }
+
     fn layers(self, heights: LayerHeights) -> Result<std::ops::Range<usize>, SectionError> {
         let mut min = Microns(EXTENT);
         let mut max = Microns(0);

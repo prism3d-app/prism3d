@@ -229,6 +229,26 @@ fn excessive_layers_and_dense_coincident_edges_stop_before_union() {
 }
 
 #[test]
+fn too_many_unmatched_edges_require_repair_instead_of_guessing() {
+    let triangle = block(0, 0, 1000, 200)[0];
+    assert_eq!(slice(&[triangle; 129], HEIGHTS), Err(Limit::Section.into()));
+}
+
+#[test]
+fn a_single_overloaded_layer_stops_during_cutting() {
+    let triangle = block(0, 0, 1000, 200)[0];
+    let result = run(sections(
+        &[triangle; 8193],
+        HEIGHTS,
+        async |progress| match progress {
+            Progress::Faces { .. } => ControlFlow::Continue(()),
+            Progress::Layers { .. } => ControlFlow::Break(()),
+        },
+    ));
+    assert_eq!(result, Err(Limit::Section.into()));
+}
+
+#[test]
 fn dense_mesh_gives_the_same_outline_on_every_layer() {
     let mesh = dense_block();
     assert_eq!(mesh.len(), 513_024);
