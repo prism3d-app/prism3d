@@ -25,8 +25,11 @@ with G-code and no build items has no editable geometry.
   Return `unsafe`, `damaged` or `too-large` and the affected path when known.
 - Follow the root model relationship and the Production extension's `path`
   references, never the order of the files. Each build item retains its
-  object ID, document, index and printable flag. Its parts share indexed
-  meshes. Multiply row vectors by the returned 4 by 3 matrices, in millimetres.
+  object ID, document, index and printable flag. `BuildItem.components`
+  lists direct occurrences in source order. `PlacedPart.component` indexes
+  that list, even deep within a nested assembly. A mesh built directly
+  is its own sole component. Its parts share indexed meshes.
+  Multiply row vectors by the returned 4 by 3 matrices, in millimetres.
   When `mirrored` is set the winding is reversed. Sparse triangle attributes
   refer to the retained faces after skipping any collapsed triangles.
 - The [geometry limits](../../shared/web/src/model/geometry.ts) allow three
@@ -68,8 +71,10 @@ The [Slicer reader](../../apps/slicer/web/src/import/plates.ts) keeps the
 application string, the original transforms, and the file's own bed outline.
 It reads Bambu Studio and OrcaSlicer project JSON and PrusaSlicer INI into
 inert source settings. A profile is not active merely because it was in a file.
-Malformed settings and unsupported values give notices. The reader neither
-runs scripts nor opens paths named in settings.
+Malformed settings and unsupported values give notices naming the original
+part. Ignore zero-area bed outlines for placement. JSON uses the standard
+parser's last value for a repeated key. The reader neither runs scripts nor
+opens paths named in settings.
 
 - A plain model or an ordinary one-bed project opens as a single plate.
   `isSlicerProject` distinguishes a file with project or model settings
@@ -89,7 +94,9 @@ runs scripts nor opens paths named in settings.
   grid: round the square root of the total plate count **up** to get the
   number of columns. Step right by 120% of bed width and down by 120% of
   depth. Use the outline's bounding box even for round or notched beds.
-  The first origin is always zero. Later origins need bed dimensions.
+  Plate one's origin is always zero. Later origins need bed dimensions.
+  After a gap in plate numbers, preserve membership but leave subsequent
+  origins unresolved rather than closing up the grid.
   An empty plate still has a position. Flag each overhang as outside;
   only report a [grid mismatch](https://github.com/OrcaSlicer/OrcaSlicer/issues/3852)
   if **none** of a later plate's parts overlap its expected bed at all.
@@ -100,12 +107,49 @@ runs scripts nor opens paths named in settings.
   Both gaps are 30% of the bed diagonal, capped at 100 mm. Before 2.9,
   the beds formed one row with a gap of 20% of the bed width. Use the
   application version when known. Otherwise accept a multi-bed layout
-  only if just one grid fits. Both grids agree on the first bed. Each
+  only if just one grid fits. A grid that misses any item is impossible;
+  an ambiguous overlap in either remaining grid prevents inference.
+  Both grids agree on the first bed. Each
   item must overlap exactly one bed. Keep an overhang on that bed and flag
   it as outside, even if it's the only item. If an item misses every bed
   or overlaps several, keep all positions together, flag outside items
   and report one unresolved layout. The bounding-box checks approximate
   the outline and transformed surfaces; they do not establish printability.
+
+### Object and part settings
+
+The [volume reader](../../apps/slicer/web/src/import/volumes.ts) keeps object
+and volume settings separate from plate and project settings. Copies of
+one build object share these records. Volume `part` indexes the instance's
+parts, and `first` and `count` select triangles in the retained mesh. The
+reader distinguishes solid parts, negative volumes, settings modifiers,
+support blockers and support enforcers. It does not perform subtractions
+or generate supports.
+
+- In Bambu Studio and OrcaSlicer `model_settings.config`, pair each
+  [part record](https://clonecore.net/docs/3mf-guide/metadata) with the
+  direct component at the same position when the full sequence of IDs matches.
+  Its mesh leaves share the same `component` index, role, name and settings.
+  Copies can share a mesh or reuse an ID across documents while keeping
+  independent settings and roles. For reordered or partial lists, match
+  only IDs that occur once in each list. A missing component or ambiguous
+  record leaves the object's roles unresolved. A missing role means an
+  ordinary part; an explicit empty role is unsupported. If a build object
+  ID occurs across documents, neither object settings nor plate assignments
+  can identify the right object by number. Report the affected records
+  instead of using the last occurrence.
+- In PrusaSlicer `Metadata/Slic3r_PE_model.config`, `firstid` and `lastid`
+  are inclusive, zero-based source triangle numbers. Apply
+  [volume types](https://github.com/prusa3d/PrusaSlicer/issues/15694) even
+  if the application name is missing. Translate the ranges using
+  `skippedFaces`, the ascending source indices of collapsed triangles.
+  Require complete, disjoint ranges on a single mesh. Keep a range of
+  collapsed faces as a zero-count span without changing adjacent roles.
+- Report unsupported roles, ambiguous matches and invalid ranges by object.
+  Keep the geometry, but do not treat an unresolved modifier as a solid.
+  A broken plate assignment doesn't erase valid modifiers, or vice versa.
+  The table allows 256 plates, 20,000 instance records, 40,000 object and
+  region records combined and 65,536 metadata fields.
 
 Run `bun test --preload ./shared/web/__tests__/setup.ts ./apps/slicer/web`
 for generated projects. These tests check reading, not the behavior of a

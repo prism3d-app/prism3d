@@ -114,6 +114,20 @@ test.each([
   expect(project.isSlicerProject).toBe(true);
 });
 
+test("missing plate numbers leave only the plates after the gap unresolved, without moving any copies", async () => {
+  const numbers = [1, 2, 4, 5];
+  const list = numbers.map((number, i) => plate(number, instance(1, i))).join("");
+  const items = item(1, 10, 10) + item(1, 250, 10) + item(1, 10, -115) + item(1, 250, -115);
+  const project = await opened(items, {
+    [modelSettings]: `<config>${list}</config>`,
+    [projectSettings]: profile,
+  });
+  expect(project.plates.map((p) => p.number)).toEqual(numbers);
+  expect(project.plates.map((p) => p.origin)).toEqual([[0, 0], [240, 0], null, null]);
+  expect(project.plates.map((p) => p.items[0]?.index)).toEqual([0, 1, 2, 3]);
+  expect(project.warnings).toEqual([{ kind: "layout", plates: [4, 5] }]);
+});
+
 test("a round bed still supplies the grid stride through its bounding box", async () => {
   const list = plate(1, instance(1, 0)) + plate(2, instance(1, 1));
   const circle = ["0x100", "60x80", "100x0", "60x-80", "0x-100", "-60x-80", "-100x0", "-60x80"];
@@ -269,6 +283,20 @@ test("a Prusa project with no version and two plausible grids stays unresolved",
   expect(project.warnings).toEqual([{ kind: "layout", plates: [1] }]);
 });
 
+test("a versionless overhang that spans two beds in one plausible grid stays unresolved", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,15x0,15x10,0x10" };
+  const project = await opened(item(1, 9, 0), file, "");
+  expect(project.plates[0]).toMatchObject({ origin: null, outside: [0] });
+  expect(project.warnings).toEqual([{ kind: "layout", plates: [1] }]);
+});
+
+test("an ambiguous row stops being plausible when another item could only be on the square grid", async () => {
+  const file = { [prusaSettings]: "bed_shape = 0x0,15x0,15x10,0x10" };
+  const project = await opened(item(1, 9, 0) + item(2, 1, 16), file, "");
+  expect(project.plates.map((p) => p.items.map((i) => i.index))).toEqual([[0], [], [1]]);
+  expect(project.warnings).toEqual([]);
+});
+
 test("Prusa files without a version can still have an unambiguous second row", async () => {
   const file = { [prusaSettings]: "bed_shape = 0x0,120x0,120x160,0x160" };
   const project = await opened(item(1, 0, 0) + item(2, 20, 230), file, "");
@@ -345,6 +373,33 @@ test("a damaged profile does not erase geometry, and unknown values are listed b
     { kind: "settings", path: projectSettings, key: "unsupported" },
     { kind: "feature", path: "3D/main.model", feature: "colorprofile" },
   ]);
+});
+
+test("zero-area outlines cannot put distinct explicit plates at the same origin", async () => {
+  const list = plate(1, instance(1, 0)) + plate(2, instance(1, 1));
+  for (const outline of [
+    ["0x0", "0x50", "0x100"],
+    ["0x0", "50x50", "100x100"],
+  ]) {
+    const project = await opened(item(1, 0, 1) + item(1, 0, 40), {
+      [projectSettings]: JSON.stringify({ printable_area: outline }),
+      [modelSettings]: `<config>${list}</config>`,
+    });
+    expect(project.bed).toBeNull();
+    expect(project.plates.map((p) => p.origin)).toEqual([[0, 0], null]);
+    expect(project.warnings).toEqual([
+      { kind: "settings", path: projectSettings, key: "printable_area" },
+      { kind: "layout", plates: [2] },
+    ]);
+  }
+});
+
+test.each([
+  ["METADATA/Project_Settings.config", "bed_shape", JSON.stringify({ bed_shape: "bad" })],
+  ["metadata/Slic3r_PE.CONFIG", "printable_area", "printable_area = bad"],
+] as const)("a bed warning names the original part %s, regardless of the key", async (path, key, value) => {
+  const project = await opened(item(1, 0, 0), { [path]: value });
+  expect(project.warnings).toEqual([{ kind: "settings", path, key }]);
 });
 
 test("invalid plate shapes are not used to infer positions", async () => {
