@@ -40,6 +40,12 @@ The grid uses the build area from the file when its location is known. Otherwise
 
 If 3D is unavailable or a plate is too large to draw, you can still check its parts, settings and warnings. For a 3D preview, use a current browser with WebGL2 enabled or a smaller model.
 
+## Measure on a model
+
+Choose **Measure** next to **Views** and click two locations on visible model surfaces. The card shows the straight-line distance between those clicked points in millimetres, not the shortest distance between whole faces. When both mesh triangles define a reliable plane, the card also shows the smaller angle between their planes, in degrees.
+
+Both readings are **Approximate** because they use the displayed mesh rather than the original analytic geometry. **Copy** includes the unit. Click another surface to start a new pair, **Clear** to remove both points, or **Close** or Escape to leave Measure. Changing plates or opening a different file clears the measurement and closes the card. Measure never changes parts, their positions or the file. It is not available in toolpath preview or on some dense meshes.
+
 ## Return or start over
 
 A file stays open while you visit other sections in this tab. Choose its name in the sidebar to return. **Open…** closes the browser copy so you can choose another file. Reloading or closing the tab, signing out or changing profile also closes it.

@@ -121,6 +121,7 @@ export class SlicerPage extends LitElement {
   };
 
   #panelKey = (event: KeyboardEvent) => {
+    this.#viewport.escape(event);
     if (this.#plates && !this.#size.isPhone) usePanelKey(this, this.#plates, event);
   };
 
