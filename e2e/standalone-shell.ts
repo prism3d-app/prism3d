@@ -141,13 +141,14 @@ export async function adminSettings(page: Page) {
   await expect(page).toHaveURL("/filament/places");
   await page.getByRole("link", { name: "Automations", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
-  await page.reload();
-  await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
   await (await groupLink(page.getByRole("navigation", { name: "Main" }), "Filament", "Places")).click();
   await expect(page.getByRole("region", { name: "Holding" })).toBeVisible();
   await page.getByRole("link", { name: "Settings" }).click();
   await expect(page.getByRole("heading", { name: "Network" })).toBeVisible();
   same();
+  await page.goto("/automations");
+  await expect(page.getByRole("heading", { level: 1, name: "Automations" })).toBeVisible();
+  await page.goto("/settings");
   await checkSettingsGuides(page);
   await expect(page.getByRole("button", { name: "Create invite code" })).toBeVisible();
   await expect(page.getByRole("link", { name: /^(Printers|Workspace|Library|Discover)$/ })).toHaveCount(0);

@@ -4,6 +4,7 @@ import { repeat } from "lit/directives/repeat.js";
 import type { ChartControls } from "./chart";
 import type { LivePrint, PrintView } from "./live-print";
 import { printChart } from "./print-chart";
+import type { Channel, PrintSelection } from "./print-data";
 import { channelName, printSummary, printTitle } from "./print-summary";
 import "./print-view.css";
 
@@ -42,21 +43,26 @@ export function printContent(view: PrintView, live: LivePrint, paused: boolean, 
   const current = "channel" in view ? view.channel : undefined;
   return html`<section aria-label="This print" class="printers-history-print" data-job=${print?.job_id ?? nothing}>
     ${print ? printTitle(print, paused) : nothing}
-    ${
-      print?.channels.length
-        ? html`<div role="group" aria-label="Reading" class="printers-history-options">
+    ${print ? channelButtons(print, current, (channel) => live.choose(print, channel)) : nothing}
+    ${view.status === "ready" ? results(view, live, plot) : notice(view, live)}
+  </section>`;
+}
+
+export function channelButtons(
+  print: PrintSelection,
+  current: Channel | undefined,
+  choose: (channel: Channel) => void,
+) {
+  if (!print.channels.length) return nothing;
+  return html`<div role="group" aria-label="Reading" class="printers-history-options">
         ${repeat(
           print.channels,
           (c) => `${c.capability}:${c.id}`,
           (channel) => html`
-          <button type="button" class="chip" aria-pressed=${channel === current}
-            @click=${() => live.choose(print, channel)}>${channelName(channel, print.channels)}</button>`,
+          <button type="button" class="chip" data-focus=${`${channel.capability}:${channel.id}`} aria-pressed=${channel === current}
+            @click=${() => choose(channel)}>${channelName(channel, print.channels)}</button>`,
         )}
-    </div>`
-        : nothing
-    }
-    ${view.status === "ready" ? results(view, live, plot) : notice(view, live)}
-  </section>`;
+    </div>`;
 }
 
 function notice(view: Exclude<PrintView, { status: "ready" }>, live: LivePrint) {

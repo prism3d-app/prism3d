@@ -1,4 +1,4 @@
-import { type ReadValue, ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
+import { ResourceController, runtimeFor, type Session } from "@prism3d/shared/runtime";
 import { html, LitElement } from "lit";
 import { type FleetView, fleetResults } from "../../fleet-data/fleet";
 import type { FleetPrinter } from "../../fleet-data/fleet-printer";
@@ -15,8 +15,9 @@ import {
 } from "../../settings/preferences";
 import { CameraState, cameraPlacement, floatingCamera } from "./camera-state";
 import { CloudDemand, cloudForVisit, readingExpiry } from "./cloud";
+import { HistoryFocus } from "./history-focus";
 import { Masonry } from "./masonry";
-import { fleetHeading, fleetNotices } from "./notices";
+import { answer, fleetHeading, fleetNotices } from "./notices";
 import { fleetCards } from "./placement";
 import { statusFilters, toolbar } from "./toolbar";
 import { FleetVisit } from "./visit";
@@ -25,13 +26,11 @@ import "./fleet.css";
 
 const emptyPersonal: PrusaPrinter[] = [];
 let instances = 0;
-function answer<T>(read: ReadValue<T> | undefined) {
-  return read?.status === "ready" || read?.status === "failed" ? read.data : undefined;
-}
 
 class PrintersFleet extends LitElement {
   private readonly searchId = `printers-search-${++instances}`;
   private readonly fleet = new ResourceController<Printer[]>(this);
+  private readonly historyFocus = new HistoryFocus(this);
   private readonly models = new ResourceController<PrinterModel[]>(this);
   private readonly viewPreference = new ResourceController<FleetPreference | null>(this);
   private readonly cameraPreference = new ResourceController<CameraPreferences | null>(this);
@@ -107,7 +106,9 @@ class PrintersFleet extends LitElement {
   }
 
   returned = (event: Event) => {
-    if (event instanceof CustomEvent) this.notice = event.detail?.notice;
+    const detail = event instanceof CustomEvent ? event.detail : undefined;
+    this.notice = detail?.notice;
+    this.historyFocus.opener = detail?.historyOpener;
     this.recheck();
   };
 
@@ -224,7 +225,7 @@ class PrintersFleet extends LitElement {
     const access = this.session.access;
     const cloudAvailable = this.personal.value?.status === "ready" && this.personal.value.data !== null;
     const loading = !fleet.length && (!answer(this.fleet.value) || this.personal.value?.status === "loading");
-    return html`${fleetHeading(access.role === "admin", this.add)}
+    return html`${fleetHeading(this, access.role === "admin", this.fleet.value, this.add)}
       ${fleetNotices({
         fleet: this.fleet.value,
         note: this.notice,

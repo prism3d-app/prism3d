@@ -24,9 +24,10 @@ function limit({ state, unavailable }: Shown) {
   return `This version can’t rebuild ${steps}, so the design can’t be changed here.`;
 }
 
-function origin({ saved, isFromFile }: OpenDesign) {
+function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
   if (saved) return `${saved.projectTitle} / Revision ${saved.revision}`;
-  return isFromFile ? "From this device" : "Only in this browser";
+  if (isAtRisk) return "Only in this tab";
+  return isFromDevice ? "From this device" : "Only in this browser";
 }
 
 const bodyCount = (count: number) => `${count} ${count === 1 ? "body" : "bodies"}`;
@@ -103,6 +104,15 @@ export class CadEditor extends LitElement {
       </header>`;
   }
 
+  #notKept({ isAtRisk }: OpenDesign) {
+    if (!isAtRisk) return nothing;
+    return html`
+      <div class="cad-editor-limit" role="alert">
+        <h2 class="cad-editor-section-title">This browser can’t keep your changes.</h2>
+        <p class="cad-editor-reason">They are lost when you close the design or this tab.</p>
+      </div>`;
+  }
+
   #viewOnly(shown: Shown) {
     const reason = limit(shown);
     if (!reason) return nothing;
@@ -133,6 +143,7 @@ export class CadEditor extends LitElement {
       </div>
       <section class="cad-editor-view" aria-label="Design" aria-busy=${shown.isBuilding}>
         ${hasPanel ? panel(shown) : nothing} ${this.#viewOnly(shown)} ${this.#stopped(design, shown.stopped)}
+        ${this.#notKept(design)}
       </section>
       <footer class="cad-editor-status">
         <p class="cad-editor-selection">No selection</p>

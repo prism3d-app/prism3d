@@ -89,12 +89,14 @@ test("sections and links open in the same page, and Back returns to where each o
   await page.setViewportSize({ width: 1280, height: 720 });
   await longFleet(page);
   const same = samePage(page);
+  const sidebar = page.getByRole("complementary");
+  const spools = await groupLink(sidebar, "Filament", "My spools");
+  await spools.evaluate((link) => link.focus({ preventScroll: true }));
   await page.evaluate(async () => {
     await document.fonts.ready;
     window.scrollTo(0, 900);
   });
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(900);
-  const sidebar = page.getByRole("complementary");
   for (const [name, group] of [
     ["My spools", "Filament"],
     ["Library", "Workspace"],
@@ -105,7 +107,8 @@ test("sections and links open in the same page, and Back returns to where each o
   ] as const) {
     if (group) await expandGroup(sidebar, group);
     const link = sidebar.getByRole("link", { name, exact: true });
-    await link.press("Enter");
+    await link.evaluate((target) => target.focus({ preventScroll: true }));
+    await page.keyboard.press("Enter");
     await expect(link).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("main")).toBeFocused();
     await expect(page).toHaveTitle(`${name} · Prism3D`);

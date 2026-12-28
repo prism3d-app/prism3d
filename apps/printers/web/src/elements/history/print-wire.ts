@@ -15,12 +15,16 @@ export class PrintReadError extends Error {
   }
 }
 
-function valid(condition: boolean): asserts condition {
+export function valid(condition: boolean): asserts condition {
   if (!condition) throw new PrintReadError("invalid");
 }
 
+function only(value: Record<string, unknown>, ...fields: string[]) {
+  return Object.keys(value).every((field) => fields.includes(field));
+}
+
 // Date alone normalizes impossible calendar dates and loses the one-nanosecond end of a display mean.
-function instant(value: string): bigint {
+export function instant(value: string): bigint {
   const match = RFC3339.exec(value);
   valid(match !== null);
   const [, local, fraction = "", zone] = match;
@@ -59,44 +63,53 @@ function directory(value: unknown): value is Channel[] {
   return true;
 }
 
-function opening(value: Record<string, unknown>) {
+function qualification(value: Record<string, unknown>, start: bigint) {
+  const { recorded_at, threshold, ended_at, outcome } = value;
+  valid(text(recorded_at));
+  const at = instant(recorded_at);
+  // A delayed first-flow report can qualify an already closed job.
+  valid(at >= start);
+  if (threshold === "acceptance") valid(at === start);
+  if (threshold === "completion") valid(outcome === "succeeded" && text(ended_at) && at === instant(ended_at));
+  return recorded_at;
+}
+
+function identity(value: Record<string, unknown>) {
+  const { printer_id, job_id, printer_name, name } = value;
+  valid(text(printer_id) && caption(printer_id) && printer_id !== "." && printer_id !== "..");
+  valid(text(job_id) && UUID.test(job_id));
+  valid(caption(name) && caption(printer_name));
+  valid(name === null || !/[/\\]/.test(name));
+  return { printer_id, job_id, printer_name, name };
+}
+
+export function readOpening(value: Record<string, unknown>) {
   const { started_at, recorded, recorded_at, threshold } = value;
-  valid(value["ended_at"] === null && value["outcome"] === null && text(started_at));
+  valid(text(started_at));
   const start = instant(started_at);
   valid(threshold === "acceptance" || threshold === "first_flow" || threshold === "completion");
   valid(typeof recorded === "boolean");
-  if (recorded) {
-    valid(text(recorded_at));
-    valid(threshold !== "completion");
-    const at = instant(recorded_at);
-    valid(threshold === "acceptance" ? at === start : at >= start);
-  } else {
-    valid(recorded_at === null && threshold !== "acceptance");
-  }
-  return { started_at, recorded, threshold } as const;
+  if (!recorded) valid(recorded_at === null && threshold !== "acceptance");
+  const at = recorded ? qualification(value, start) : null;
+  return { ...identity(value), started_at, threshold, recorded_at: at } as const;
 }
 
-function preferredChannel(value: Record<string, unknown>, channels: readonly Channel[]) {
+export function readChannels(value: Record<string, unknown>) {
+  const { channels } = value;
+  valid(directory(channels));
   const preferred = value["preferred"] ?? null;
   valid(preferred === null || (key(preferred) && hasChannel(channels, preferred)));
-  return preferred;
+  return {
+    channels: channels.map(({ id, capability, label }) => ({ id, capability, label })),
+    preferred: preferred && { id: preferred.id, capability: preferred.capability },
+  };
 }
 
 export function readSelection(value: unknown, printerId: string): PrintSelection {
   valid(record(value));
-  const { job_id, printer_id, name, printer_name, channels } = value;
-  valid(printer_id === printerId && printerId.length > 0 && text(job_id) && UUID.test(job_id));
-  valid(caption(name) && caption(printer_name) && directory(channels));
-  valid(name === null || !/[/\\]/.test(name));
-  return {
-    printer_id,
-    job_id,
-    printer_name,
-    name,
-    ...opening(value),
-    channels,
-    preferred: preferredChannel(value, channels),
-  };
+  valid(value["printer_id"] === printerId && value["ended_at"] === null && value["outcome"] === null);
+  const { recorded_at, ...opening } = readOpening(value);
+  return { ...opening, recorded: recorded_at !== null, ...readChannels(value) };
 }
 
 function resolution(value: unknown): value is number | null {
@@ -104,7 +117,7 @@ function resolution(value: unknown): value is number | null {
 }
 
 function stats(value: unknown): value is Stats {
-  if (!record(value)) return false;
+  if (!record(value) || !only(value, "count", "mean", "min", "max")) return false;
   const { count, mean, min, max } = value;
   if (!validCount(count)) return false;
   return number(mean) && number(min) && number(max) && min <= mean && mean <= max;
@@ -118,9 +131,9 @@ function optionalTarget(target: unknown) {
   return target === null || number(target);
 }
 
-function sample(value: unknown): value is Sample {
+export function sample(value: unknown): value is Sample {
   if (!record(value) || !text(value["at"])) return false;
-  if (["from", "to", "stats", "last_target", "resolution_seconds"].some((field) => field in value)) return false;
+  if (!only(value, "at", "quality", "value", "target")) return false;
   const { quality, target } = value;
   if (quality === "unavailable") return !("value" in value || "target" in value);
   return numericSample(quality, value["value"], target);
@@ -132,7 +145,7 @@ function numericSample(quality: unknown, value: unknown, target: unknown) {
 
 function mean(value: Record<string, unknown>) {
   const { from, to, last_target, resolution_seconds } = value;
-  if (["quality", "value", "target"].some((field) => field in value)) return false;
+  if (!only(value, "from", "to", "stats", "last_target", "resolution_seconds")) return false;
   return (
     text(from) && text(to) && stats(value["stats"]) && optionalTarget(last_target) && resolution(resolution_seconds)
   );
@@ -140,13 +153,13 @@ function mean(value: Record<string, unknown>) {
 
 function point(value: unknown): value is PrintPoint {
   if (!record(value)) return false;
-  const { break_before } = value;
+  const { break_before, ...data } = value;
   if (break_before !== undefined && typeof break_before !== "boolean") return false;
-  return "at" in value ? sample(value) : mean(value);
+  return "at" in data ? sample(data) : mean(data);
 }
 
 function gap(value: unknown): value is Gap {
-  if (!record(value) || "at" in value) return false;
+  if (!record(value) || !only(value, "from", "to", "reason")) return false;
   const { from, to, reason } = value;
   return (
     text(from) &&
@@ -196,23 +209,33 @@ function lastSample(value: Record<string, unknown>, start: bigint, end: bigint, 
   return { latest, age_seconds };
 }
 
-function scope(value: Record<string, unknown>, print: PrintSelection, selected: Channel) {
-  const { printer_id, job_id, channel } = value;
+export function readScope(value: Record<string, unknown>, print: PrintSelection, selected: Channel) {
+  const { printer_id, job_id, channel, from, to } = value;
   const { capability } = selected;
   const unit = capability === "temperature" ? "celsius" : "percent";
   valid(printer_id === print.printer_id && job_id === print.job_id);
   valid(channel === selected.id && value["capability"] === capability && value["unit"] === unit);
-  return { printer_id, job_id, channel, capability, unit } as const;
-}
-
-export function readGraph(value: unknown, print: PrintSelection, selected: Channel): PrintGraph {
-  valid(record(value));
-  const identity = scope(value, print, selected);
-  const { from, to, as_of } = value;
-  valid(text(from) && text(to) && text(as_of));
+  valid(text(from) && text(to));
   const start = instant(from);
   const end = instant(to);
-  valid(start === instant(print.started_at) && start < end && end === instant(as_of));
+  valid(start === instant(print.started_at) && start < end);
+  return { scope: { printer_id, job_id, channel, capability, unit, from, to }, start, end } as const;
+}
+
+export function readGraph(
+  value: unknown,
+  print: PrintSelection,
+  selected: Channel,
+  endedAt?: string | null,
+): PrintGraph {
+  valid(record(value));
+  const { scope, start, end } = readScope(value, print, selected);
+  const { as_of } = value;
+  valid(text(as_of));
+  const now = instant(as_of);
+  // An active recorded job can close between selection and graph. Reopen that job, never current.
+  if (endedAt === null && end < now) throw new PrintReadError("changed");
+  valid(end <= now && end === (endedAt ? instant(endedAt) : now));
   const series = display(value, start, end);
-  return { ...identity, from, to, as_of, ...series, ...lastSample(value, start, end, series.points.length === 0) };
+  return { ...scope, as_of, ...series, ...lastSample(value, start, end, series.points.length === 0) };
 }
