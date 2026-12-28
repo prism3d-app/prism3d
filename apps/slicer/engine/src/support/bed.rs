@@ -15,8 +15,9 @@ const MAX_XY_GAP: i32 = 40_000;
 pub struct BedSupportSettings {
     /// Growth of the model that does not require support.
     pub slope: OverhangSlope,
-    /// Minimum lateral gap from the model on every occupied support layer.
-    pub xy_gap: Microns,
+    /// Minimum lateral gap from the supplied section masks on each support layer.
+    /// This is not a clearance measurement against actual model bead footprints.
+    pub section_xy_gap: Microns,
     /// Minimum distance from support top to the overhang's layer bottom.
     pub z_gap: Microns,
 }
@@ -45,7 +46,7 @@ pub struct SupportFootprint {
     pub regions: Arc<[Region]>,
 }
 
-/// Bed-only contacts and the mask of each layer in the original stack.
+/// Bed-only contacts and layer masks measured against model sections, not toolpaths.
 #[derive(Debug, Eq, PartialEq)]
 pub struct BedSupportPlan {
     contacts: Vec<BedSupportContact>,
@@ -64,11 +65,21 @@ impl BedSupportPlan {
     }
 }
 
-/// Plan straight support columns from the bed without landing on the model.
+/// Plan straight columns from the bed that avoid the supplied section masks.
 ///
 /// The geometry occupies only existing layers. A ceiling is the highest layer
 /// that leaves the requested Z gap, not a claim that a bead can fit there.
 /// Unreachable area is reported on the original overhang, not routed elsewhere.
+///
+/// # Integration precondition
+///
+/// Supply the original model sections. This step does not see extrusions:
+/// even a reached column may collide with a model bead that extends beyond
+/// its section, such as a widened thin wall. Before using these masks for a
+/// print, verify the resulting support beads against the actual model bead
+/// footprints and enforce the requested clearance there. If that check
+/// cannot be made, do not expose this plan as printable. Inflating the input
+/// sections is not a substitute: that also changes overhang detection.
 ///
 /// # Errors
 ///
@@ -79,7 +90,9 @@ pub async fn bed_supports(
     settings: BedSupportSettings,
     mut checkpoint: impl AsyncFnMut(Progress) -> ControlFlow<()>,
 ) -> Result<BedSupportPlan, SupportError> {
-    if !(0..=MAX_XY_GAP).contains(&settings.xy_gap.0) || !(0..=EXTENT).contains(&settings.z_gap.0) {
+    if !(0..=MAX_XY_GAP).contains(&settings.section_xy_gap.0)
+        || !(0..=EXTENT).contains(&settings.z_gap.0)
+    {
         return Err(SupportError::InvalidClearance);
     }
     // Give the caller monotonic progress across detection, reachability
@@ -126,7 +139,7 @@ async fn contacts(
             prefix
                 .advance(
                     &previous[..ceiling],
-                    settings.xy_gap,
+                    settings.section_xy_gap,
                     budget,
                     progress,
                     checkpoint,

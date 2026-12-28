@@ -64,8 +64,9 @@ failure and retry.
 
 `bed_supports` computes demand, then finds the highest existing support layer
 whose top is at or below the overhang's layer bottom minus the resolved Z gap.
-Do not move the model, round the gap down or invent an extra layer. The XY
-gap is 0–40 mm; the Z gap is nonnegative and at most the engine's Z extent.
+Do not move the model, round the gap down or invent an extra layer.
+`section_xy_gap` is 0–40 mm from the original model section masks; the Z gap
+is nonnegative and at most the engine's Z extent.
 An XY column must be clear from the bed through that layer, and no model
 material may block it in the remaining Z gap. On occupied layers expand the
 model keep-out by the XY gap with a limited mitre. For a positive gap add
@@ -96,10 +97,17 @@ rounding half-width down to the grid and not crediting the end caps. The
 shortfall includes intentional gaps in sparse rows; it is not the same as
 unreachable geometry, and neither mask is a simulation or a printability
 verdict. Speed, material, interfaces, painting, tree supports, and rafts
-remain separate. The caller still checks placed geometry against the build area.
-Clearance is measured against the supplied section masks, not model toolpaths;
-integration must also account for any walls intentionally widened outside those
-masks before exposing support paths for such parts.
+remain separate.
+
+**Integration precondition:** This planner does not see the model's actual
+extrusions. A widened thin wall can extend outside its section and into a
+column that the planner reports as reachable. Before exposing the result for
+printing, the caller must verify the requested clearance between swept support
+beads and actual model bead footprints, including any model plastic outside
+the section, and check the build area. If that check is unavailable, do not
+offer the result as printable. Do not inflate the demand sections to stand
+in for model bead keep-outs: that would also change which overhangs request
+support.
 
 The reachability and hatch stages each bound mask and overlay input at
 65,536 points and use the section sweep's pair bound. They allow 32 million

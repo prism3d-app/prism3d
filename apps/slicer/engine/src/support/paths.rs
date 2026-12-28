@@ -68,12 +68,16 @@ pub struct SupportPathPlan {
     pub contacts: Vec<SupportBeadContact>,
 }
 
-/// Hatch the verified bed-only footprint without shifting rows between layers.
+/// Hatch a bed-only section-mask plan without shifting rows between layers.
 ///
 /// Bead centres inset from the footprint, preserving room for their widths
 /// and end caps. Above the bed, keep only intervals with a scheduled stroke
 /// directly below. The coverage estimate uses grid-conservative interior
 /// strips between endpoints (no credit for end caps), not a deposition simulation.
+///
+/// This does not check clearance from actual model beads. The
+/// [integration precondition](super::bed_supports#integration-precondition)
+/// still applies to the returned paths, including around widened model walls.
 ///
 /// # Errors
 ///

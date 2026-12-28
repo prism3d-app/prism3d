@@ -5,7 +5,7 @@ use super::*;
 fn settings(xy_gap: i32, z_gap: i32) -> BedSupportSettings {
     BedSupportSettings {
         slope: OverhangSlope::try_new(0).unwrap(),
-        xy_gap: Microns(xy_gap),
+        section_xy_gap: Microns(xy_gap),
         z_gap: Microns(z_gap),
     }
 }

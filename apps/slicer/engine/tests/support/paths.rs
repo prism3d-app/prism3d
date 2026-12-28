@@ -20,7 +20,7 @@ fn paths(
         stack,
         BedSupportSettings {
             slope: OverhangSlope::try_new(0).unwrap(),
-            xy_gap: Microns(xy_gap),
+            section_xy_gap: Microns(xy_gap),
             z_gap: Microns(z_gap),
         },
         async |_| ControlFlow::Continue(()),
@@ -168,7 +168,7 @@ fn cancellation_during_hatching_or_before_return_discards_the_paths() {
         &stack,
         BedSupportSettings {
             slope: OverhangSlope::try_new(0).unwrap(),
-            xy_gap: Microns(0),
+            section_xy_gap: Microns(0),
             z_gap: Microns(0),
         },
         async |_| ControlFlow::Continue(()),
