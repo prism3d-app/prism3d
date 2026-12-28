@@ -69,37 +69,21 @@ pub(super) fn candidates(
         out.push(Candidate::omit(island, at, DetailChange::BelowMinimum));
         return Ok(());
     }
-    let width = thickness.max(settings.minimum_line);
-    if let [hole] = feature.holes.as_slice()
-        && thickness < settings.minimum_line
-        && let Some(path) = annular(hole, thickness, &feature, width)
-    {
-        out.push(Candidate::line(island, at, path, thickness, settings));
+    if thickness.0 >= 2 * settings.minimum_line.0 && uniform(&feature, &spine, thickness) {
+        let width = Microns((thickness.0 + 1) / 2);
+        let contours = polygon::offset(std::slice::from_ref(&feature), Microns((width.0 + 1) / -2));
+        budget.work(&contours)?;
+        let paths = contours
+            .into_iter()
+            .flat_map(|r| std::iter::once(r.boundary).chain(r.holes));
+        out.extend(
+            paths.map(|path| Candidate::line(island, at, Path::Closed(path), width, settings)),
+        );
         return Ok(());
     }
-    if uniform(&feature, &spine, thickness) {
-        if thickness.0 >= 2 * settings.minimum_line.0 {
-            let width = Microns((thickness.0 + 1) / 2);
-            let contours = polygon::offset(&[feature], Microns((width.0 + 1) / -2));
-            budget.work(&contours)?;
-            for path in contours
-                .into_iter()
-                .flat_map(|r| std::iter::once(r.boundary).chain(r.holes))
-            {
-                out.push(Candidate::line(
-                    island,
-                    at,
-                    Path::Closed(path),
-                    width,
-                    settings,
-                ));
-            }
-            return Ok(());
-        }
-        if let Some(path) = simple(&feature, &spine, width) {
-            out.push(Candidate::line(island, at, path, thickness, settings));
-            return Ok(());
-        }
+    if let Some(path) = simple(&feature, &spine, thickness, settings) {
+        out.push(Candidate::line(island, at, path, thickness, settings));
+        return Ok(());
     }
     let start = out.len();
     trace::network(&feature, island, settings, budget, out)?;
@@ -123,11 +107,24 @@ fn uniform(feature: &Region, spine: &[Region], thickness: Microns) -> bool {
     (trace::area(restored) - target).abs() <= target * 0.01
 }
 
-fn simple(feature: &Region, spine: &[Region], width: Microns) -> Option<Path> {
-    let [ridge] = spine else { return None };
+fn simple(
+    feature: &Region,
+    spine: &[Region],
+    thickness: Microns,
+    settings: WallSettings,
+) -> Option<Path> {
+    if thickness.0 >= 2 * settings.minimum_line.0 {
+        return None;
+    }
+    let width = thickness.max(settings.minimum_line);
     match feature.holes.as_slice() {
-        [] if feature.boundary.len() <= 6 => Some(Path::Open(centre_line(ridge.boundary.clone()))),
-        [hole] => annular(hole, width, feature, width),
+        [] if feature.boundary.len() <= 6 && uniform(feature, spine, thickness) => {
+            let [ridge] = spine else { return None };
+            Some(Path::Open(centre_line(ridge.boundary.clone())))
+        }
+        [hole] if width > thickness || uniform(feature, spine, thickness) => {
+            annular(hole, thickness, feature, width)
+        }
         _ => None,
     }
 }
