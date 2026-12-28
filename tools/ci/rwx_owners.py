@@ -16,6 +16,8 @@ OWNER_INPUTS = [*PYTHON, ".rwx/benchmark.yml", "tools/ci/rwx_evidence.py"]
 RUST_INPUTS = [
     *OWNER_INPUTS,
     "tools/ci/rust_owners.py",
+    "tools/ci/orca_proof.py",
+    "docker/orca-proof.Dockerfile",
     "tools/ci/rust_fixtures.py",
     "tools/ci/rust_postgres.py",
     "tools/ci/rust_results.py",
@@ -123,10 +125,9 @@ def rust_checks(plan: Selection) -> list[Task]:
     return tasks
 
 
-def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
+def rust_tasks(plan: Selection, *, main: bool = False, orca_proof: bool = True) -> list[Task]:
     tasks = [] if main else rust_checks(plan)
     prefix = "main-" if main else ""
-    report = "" if main else " --captain"
     for lane in sorted(plan.rust_lanes):
         tasks.append(
             {
@@ -140,10 +141,16 @@ def rust_tasks(plan: Selection, *, main: bool = False) -> list[Task]:
                 "env": {"CARGO_PROFILE_TEST_DEBUG": "line-tables-only", "CARGO_INCREMENTAL": "0"},
                 "filter": RUST_INPUTS,
                 "outputs": {"filesystem": False},
-                "run": f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs"{report}',
+                "run": rust_test_command(lane, main=main, orca_proof=orca_proof),
             }
         )
     return tasks
+
+
+def rust_test_command(lane: str, *, main: bool, orca_proof: bool) -> str:
+    report = "" if main else " --captain"
+    proof = " --orca-proof" if lane == "shared" and orca_proof else ""
+    return f'python3 -B -m tools.ci.rust_owners test {lane} "$RWX_ARTIFACTS/rust-inputs"{report}{proof}'
 
 
 def release_commands(plan: Selection, *, main: bool) -> list[str]:

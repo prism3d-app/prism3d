@@ -7,6 +7,7 @@ pub mod dryer_trace;
 mod host;
 mod retired;
 mod rustfs;
+pub mod slicer;
 
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
