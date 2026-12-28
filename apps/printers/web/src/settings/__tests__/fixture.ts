@@ -1,5 +1,5 @@
 import { afterEach } from "bun:test";
-import { type BrowserRuntime, installRuntime } from "@prism3d/shared/runtime";
+import { type BrowserRuntime, type InstalledApp, installRuntime } from "@prism3d/shared/runtime";
 import { within } from "@testing-library/dom";
 import type { SectionContext } from "../../../../../../shared/web/src/settings";
 
@@ -41,6 +41,7 @@ export function fixture<T extends HTMLElement & { settings: SectionContext | und
   Element: new () => T,
   initial: Record<string, Route>,
   input: Partial<SectionContext> = {},
+  peers: readonly InstalledApp[] = [],
 ) {
   const frame = document.createElement("iframe");
   // The Happy DOM preload disables all iframe loading by default. Temporarily allow only this local about:blank.
@@ -61,10 +62,7 @@ export function fixture<T extends HTMLElement & { settings: SectionContext | und
   const availability: boolean[] = [];
   const streams: TestStream[] = [];
   const runtime = installRuntime(doc, {
-    installed: [
-      { id: "host", apiBase: "/api/" },
-      { id: "printers", apiBase: "/api/printers/" },
-    ],
+    installed: [{ id: "host", apiBase: "/api/" }, { id: "printers", apiBase: "/api/printers/" }, ...peers],
     ingressPath: input.ingressPath ?? "",
     openChanges: (url) => {
       const stream = new TestStream(url);

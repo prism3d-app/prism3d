@@ -84,6 +84,60 @@ printers-settings .printers-settings-option {
   text-align: start;
 }
 
+printers-settings .printers-settings-alert-row,
+printers-settings .printers-settings-alert-option {
+  min-height: 2.75rem;
+  padding: var(--space-12);
+  background: var(--sunken);
+  border-radius: var(--radius-lg);
+}
+
+printers-settings .printers-settings-alert-option {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--space-4) var(--space-12);
+  font: var(--type-body-strong);
+}
+
+printers-settings .printers-settings-event {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  border-radius: var(--radius-lg);
+  background: var(--sunken);
+}
+
+printers-settings .printers-settings-opt-in {
+  padding-inline-start: var(--space-12);
+  min-width: 2.75rem;
+}
+
+printers-settings .printers-settings-alert-option:disabled {
+  color: var(--muted);
+}
+
+printers-settings .printers-settings-alert-option:hover:enabled {
+  background: var(--bg);
+}
+
+printers-settings .printers-settings-arrow {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  font: var(--type-card-title);
+}
+
+printers-settings .printers-settings-note {
+  display: block;
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+}
+
+printers-settings .printers-settings-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8);
+}
+
 printers-settings .printers-settings-select {
   max-inline-size: 100%;
   margin-inline-start: auto;
