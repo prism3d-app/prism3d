@@ -172,6 +172,26 @@ test("a failed refresh locks stale rows, and loss of access removes them", async
   expect(screen.queryByRole("button")).toBeNull();
 });
 
+test("a pending first read never presents an empty configuration and is released on disconnect", async () => {
+  const { api, read, element } = open();
+  const started = Promise.withResolvers<AbortSignal | null | undefined>();
+  const pending = Promise.withResolvers<{ body: typeof workshop }>();
+  api.route(read, (_, init) => {
+    started.resolve(init?.signal);
+    return pending.promise;
+  });
+  const signal = await started.promise;
+  expect((await screen.findByRole("status")).dataset["code"]).toBe("loading");
+  expect(screen.queryByRole("button", { name: "Add destination" })).toBeNull();
+  element.remove();
+  expect(signal?.aborted).toBe(true);
+  pending.resolve({ body: workshop });
+  api.route(read, { body: empty });
+  document.body.append(element);
+  await screen.findByRole("button", { name: "Add destination" });
+  expect(screen.queryByRole("button", { name: "Kitchen" })).toBeNull();
+});
+
 test("a denied save clears the secret, form and cached summary", async () => {
   const { api, write } = open(workshop);
   api.route(write, { status: 403 });

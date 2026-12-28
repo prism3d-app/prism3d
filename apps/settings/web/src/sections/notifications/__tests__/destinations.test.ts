@@ -132,6 +132,22 @@ test("a stale removal loads the replacement but never targets it by name", async
   expect(writes()).toEqual([{ action: "remove", id: "one", revision: "r1" }]);
 });
 
+test("a refreshed revision cancels an open confirmation instead of updating its target", async () => {
+  const { api, element, settings, read, writes } = open({ ...empty, destinations: [phone] });
+  await click("Phone");
+  await click("Remove");
+  await screen.findByRole("button", { name: "Remove destination" });
+  element.settings = { ...settings, visible: false };
+  await element.updateComplete;
+  api.route(read, { body: { ...empty, destinations: [{ ...phone, revision: "r2", enabled: true }] } });
+  element.settings = settings;
+  await notice("conflict");
+  expect(screen.queryByRole("button", { name: "Remove destination" })).toBeNull();
+  await click("Phone");
+  await screen.findByRole("switch", { checked: true });
+  expect(writes()).toEqual([]);
+});
+
 test("duplicate submits are locked and a lost reply is reconciled without retry", async () => {
   const { api, read, write, writes } = open();
   const put = Promise.withResolvers<never>();

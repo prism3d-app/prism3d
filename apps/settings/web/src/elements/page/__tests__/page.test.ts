@@ -236,7 +236,9 @@ test("Notifications opens from Help without Printers and clears the editor on pe
   await waitFor(() => expect(document.activeElement?.id).toBe("notifications"));
   fireEvent.click(screen.getByRole("button", { name: "Learn more" }));
   await waitFor(() =>
-    expect(placed.find(({ tag }) => tag === "help-panel")?.element.getAttribute("entry")).toBe("settings.notifications"),
+    expect(placed.find(({ tag }) => tag === "help-panel")?.element.getAttribute("entry")).toBe(
+      "settings.notifications",
+    ),
   );
   fireEvent.click(add);
   fireEvent.click(await screen.findByRole("button", { name: "ntfy" }));
