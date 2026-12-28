@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { waitFor } from "@testing-library/dom";
 import { OtherEngine, slotted, types } from "../../build/__tests__/steps";
 import { type Design, EMPTY_DESIGN } from "../../design/design";
-import { keepDraft } from "../../drafts/drafts";
+import { discardSaved, keepDraft } from "../../drafts/drafts";
 import { EngineFailure } from "../../engine/engine";
 import { digestOfDesign, encode, forged, pyramid } from "../../package/__tests__/fixtures";
 import { type PackageContent, writePackage } from "../../package/package";
@@ -112,6 +112,7 @@ test("a message before a design is opened is a fault", () => {
     types,
     start: async () => new OtherEngine(),
     keep: keepDraft,
+    discard: discardSaved,
     send: () => undefined,
     onFault: () => undefined,
   };
@@ -188,6 +189,7 @@ test("a fault while reading is not blamed on the file", async () => {
     types,
     start: async () => new OtherEngine(),
     keep: keepDraft,
+    discard: discardSaved,
     send: (message) => said.push(message),
     onFault: (error) => faults.push(error),
   });

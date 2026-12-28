@@ -1,4 +1,5 @@
 mod provider;
+mod publication;
 mod races;
 mod recovery;
 mod temperature;
@@ -32,9 +33,8 @@ use prism3d_contracts::{
     },
     observations::{
         dryer_inputs_v1::{
-            DryerInput, DryerInputCursor, DryerInputGrant, DryerInputPage, DryerInputReplay,
-            DryerInputWriter, DryerReplayError, DryerWriteOutcome, EnergyKwh, PowerReading, Watts,
-            bind_dryer_reader, bind_dryer_writer,
+            DryerInputCursor, DryerInputGrant, DryerInputPage, DryerInputReplay, DryerReplayError,
+            bind_dryer_reader,
         },
         measurements_v1::{BindingRevision, Reading, Resource, ResourceOwner, Unit},
     },
@@ -193,9 +193,10 @@ struct Rig {
     caller: CallerIssuer,
     targets: Vec<Target>,
     observations: Observations,
-    bindings: PublisherBindings,
-    source: SensorBindingGrant,
+    bindings: Arc<PublisherBindings>,
+    source: Arc<SensorBindingGrant>,
     server: Server,
+    _postgres: Option<test_support::Postgres>,
     _directory: tempfile::TempDir,
 }
 
@@ -207,9 +208,21 @@ impl Rig {
             installation: id(10),
             timeline: id(11),
         };
-        let observations = Observations::sqlite(&directory.path().join("obs"), history)
-            .await
-            .unwrap();
+        let (observations, postgres) = match db.pool.engine() {
+            filament_service::Engine::Sqlite => (
+                Observations::sqlite(&directory.path().join("obs"), history)
+                    .await
+                    .unwrap(),
+                None,
+            ),
+            filament_service::Engine::Postgres => {
+                let pg = test_support::postgres().await;
+                (
+                    Observations::postgres(&pg.url, history).await.unwrap(),
+                    Some(pg),
+                )
+            }
+        };
         observations.activate(id(1), None, id(3)).await.unwrap();
         let server = Server::start(&db, &observations).await;
         owner_sql!(
@@ -261,9 +274,10 @@ impl Rig {
             caller,
             targets,
             observations,
-            bindings,
-            source,
+            bindings: Arc::new(bindings),
+            source: Arc::new(source),
             server,
+            _postgres: postgres,
             _directory: directory,
         }
     }
@@ -333,58 +347,34 @@ impl Rig {
     }
 
     async fn submit(&self, samples: &[(i64, Option<f64>, f64)]) {
-        let before = self.bindings.current(&self.source).await.unwrap();
-        let scope = before.dryers()[0];
-        let (producer, access) = bind_dryer_writer(&self.source);
-        let writer = self.observations.dryer_writer(access);
-        for &(second, watts, kwh) in samples {
-            let at = self.at(second);
-            self.peer.report(Point { at, watts, kwh }).await;
-            let power = self.read(Capability::Power).await;
-            assert_eq!(power.observed_at(), at);
-            let evidence = measurement(power, Unit::Watts).map_or(PowerReading::Unavailable, |n| {
-                PowerReading::Available(Watts::try_new(n).unwrap())
-            });
-            let energy = if scope.binding().energy().is_some() {
-                let counter = self.read(Capability::Energy).await;
-                assert_eq!(counter.observed_at(), at);
-                measurement(counter, Unit::KilowattHours).map(|n| EnergyKwh::try_new(n).unwrap())
-            } else {
-                None
-            };
-            let input = DryerInput::try_new(
-                scope.binding(),
-                Uuid::from(power.id()).into(),
-                at,
-                evidence,
-                energy,
-            )
-            .unwrap();
-            let hold = self
-                .bindings
-                .hold_unchanged(&self.source, &before)
-                .await
-                .unwrap();
-            let grant = producer.issue(&hold, scope).unwrap();
-            assert_eq!(
-                writer.submit(&grant, &hold, input).await,
-                Ok(DryerWriteOutcome::Committed)
-            );
-            assert_eq!(
-                writer.submit(&grant, &hold, input).await,
-                Ok(DryerWriteOutcome::Duplicate)
-            );
-        }
+        self.submit_points(samples.iter().map(|&(second, watts, kwh)| Point {
+            at: self.at(second),
+            watts,
+            kwh,
+        }))
+        .await;
     }
 
-    async fn read(&self, role: Capability) -> Sample {
-        self.peer
-            .provider
-            .hold(self.target(role).endpoint)
-            .await
-            .unwrap()
-            .latest()
-            .unwrap()
+    async fn submit_points(&self, mut points: impl Iterator<Item = Point>) {
+        self.peer.report(points.next().unwrap());
+        let monitor = self.publisher().start();
+        let mut reports = monitor.reports();
+        publication::accepted(&mut reports).await;
+        for point in points {
+            self.peer.report(point);
+            monitor.changed();
+            publication::accepted(&mut reports).await;
+        }
+        assert_eq!(
+            monitor
+                .shutdown()
+                .await
+                .unwrap()
+                .unresolved_dryers()
+                .count(),
+            0
+        );
+        self.peer.assert_no_commands();
     }
 
     async fn checkpoint(&self) -> (u64, bool) {
@@ -462,9 +452,10 @@ async fn both_providers_record_the_same_cycle_visits_outage_and_unassigned_run()
             (-300, Some(0.), 100.25),
             (-250, Some(50.), 101.),
             (-240, Some(55.), 101.),
-            (-235, None, 101.),
-            (-234, Some(70.), 101.),
-            (-220, Some(80.), 101.),
+        ])
+        .await;
+        publication::interrupted(&rig).await;
+        rig.submit(&[
             (-200, Some(0.), 101.),
             (-180, Some(0.), 101.),
             (-60, Some(42.), 102.),

@@ -48,8 +48,12 @@ pub(super) struct Saved {
 enum Source {
     Upload(Uuid, Option<(Uuid, Uuid)>),
     Grouped(Uuid),
+    /// A new file that the person designed.
+    OwnDesign,
     Artifact(Uuid),
-    External { automatic: bool },
+    External {
+        automatic: bool,
+    },
 }
 
 impl Source {
@@ -101,6 +105,7 @@ impl<'a> Save<'a> {
         file: &'a StagedFile,
         model: Option<Uuid>,
         parent: Option<Uuid>,
+        is_own_design: bool,
     ) -> Self {
         Self {
             project,
@@ -109,7 +114,10 @@ impl<'a> Save<'a> {
             model,
             parent,
             // The group, not a client-supplied per-file save ID, owns replay.
-            source: Source::Grouped(Uuid::new_v4()),
+            source: match parent {
+                None if is_own_design => Source::OwnDesign,
+                _ => Source::Grouped(Uuid::new_v4()),
+            },
             source_url: None,
             derivation: None,
             // A group comes from the intake screen and never from the editor that holds a file.

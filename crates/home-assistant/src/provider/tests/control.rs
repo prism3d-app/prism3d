@@ -9,10 +9,8 @@ use prism3d_contracts::{
     observations::measurements_v1::ResourceOwner,
 };
 
-#[tokio::test]
-async fn a_removed_switch_does_not_invalidate_a_quiet_meter() {
-    let w = Workshop::new(outlet().await, assignment(Capability::Switch));
-    w.fixture.peer.change(|core| {
+async fn add_meter(fixture: &Installation) -> Target {
+    fixture.peer.change(|core| {
         core.registry.push(json!({
             "device_id": Uuid::from_u128(4), "id": Uuid::from_u128(8), "entity_id": "sensor.power"
         }));
@@ -21,11 +19,48 @@ async fn a_removed_switch_does_not_invalidate_a_quiet_meter() {
             "attributes":{"device_class":"power","unit_of_measurement":"W"}
         }));
     });
-    let catalog = w.fixture.discover().await.unwrap().unwrap();
-    let meter = catalog
+    let catalog = fixture.discover().await.unwrap().unwrap();
+    catalog
         .targets()
         .find(|t| t.endpoint.channel.capability == Capability::Power)
-        .unwrap();
+        .unwrap()
+}
+
+#[tokio::test]
+async fn failed_preflight_preserves_the_meter_outage_without_resurrecting_an_old_report() {
+    let w = Workshop::new(outlet().await, assignment(Capability::Switch));
+    let meter = add_meter(&w.fixture).await;
+    w.fixture.time(30);
+    w.fixture.peer.change(|core| core.fault = Fault::Disconnect);
+    assert_eq!(
+        w.switch(&w.admin, target(Capability::Switch)).await,
+        Err(DeviceError::Unavailable)
+    );
+    w.fixture.peer.change(|core| core.fault = Fault::Healthy);
+    let adapter = w.fixture.adapter.read().await;
+    let reconnected = adapter.poll().await.unwrap().unwrap();
+    assert!(reconnected.samples.is_empty());
+    assert_eq!(reconnected.prior_outages.len(), 1);
+    let lost = reconnected.prior_outages[0];
+    assert_eq!(lost.target(), meter);
+    assert_eq!(lost.observed_at(), at(30));
+    assert_eq!(lost.freshness(at(30)), Freshness::Unavailable);
+    assert!(
+        adapter
+            .poll()
+            .await
+            .unwrap()
+            .unwrap()
+            .prior_outages
+            .is_empty()
+    );
+    assert_eq!(w.fixture.sent(), []);
+}
+
+#[tokio::test]
+async fn a_removed_switch_does_not_invalidate_a_quiet_meter() {
+    let w = Workshop::new(outlet().await, assignment(Capability::Switch));
+    let meter = add_meter(&w.fixture).await;
     w.fixture.peer.change(|core| {
         core.registry.remove(0);
         core.states.remove(0);

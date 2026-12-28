@@ -7,6 +7,18 @@ export interface Question {
   readonly action: string;
 }
 
+export const discarding = (name: string): Question => ({
+  title: `Discard ${name}?`,
+  detail: "This design is only in this browser. Discarding it deletes your only copy. You can’t undo this.",
+  action: "Discard",
+});
+
+export const closing = (name: string): Question => ({
+  title: `Close ${name}?`,
+  detail: "This browser couldn’t keep your changes. Closing the design deletes them. You can’t undo this.",
+  action: "Close design",
+});
+
 /** Asks before the only copy of a design is deleted. Escape means Cancel. */
 export class Confirm {
   readonly #dialog: HTMLDialogElement;

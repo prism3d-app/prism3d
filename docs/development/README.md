@@ -289,6 +289,7 @@ Send multipart text field `plan` (JSON, at most 64 KiB), a file part named by ea
 }
 ```
 
+- **Origin:** `"storage_basis":"own_design"` says that the person made these designs here, and every new file in the plan records that. CAD sends it with the first save of a new design. Leave it out for files from elsewhere.
 - **New:** the initial entry belongs to `initial_model` and supplies the Library presentation. Omit `title` for the usual fallback. Other files may join that model or use `{"type":"project"}` to stay unassigned.
 - **Existing:** set `destination` to `{"type":"existing","project_id":"…","location_revision":"…","generation":3}` using current project details and `/files`. Use `project`, `{"type":"model","model_id":"…"}` or `{"type":"revision","parent_revision_id":"…"}`. Only the last updates a file. Choose at most one update per logical file and keep its extension. A changed generation, location or audience requires fresh review.
 - **Inbox:** an entry can specify `"inbox":{"name":"Downloads","file_name":"clip.3mf","version":"…"}` instead of a loose part or `member`. Use the exact folder name and 3MF name and version returned to this profile. A plan with only Inbox entries needs no file parts. The service checks the receipt before opening the Inbox. A new import requires the listed version to still be accessible and unchanged. Credit records `method: "inbox"`, not the folder or version.

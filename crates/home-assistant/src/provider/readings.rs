@@ -22,6 +22,33 @@ use crate::{
 // Three missed 30-second refreshes, as for existing place sensors.
 const FRESH_FOR: TimeDelta = TimeDelta::seconds(90);
 
+/// Registry result and evidence copied under one source fence. Only
+/// `samples` were validated in the publisher's own request.
+pub struct DevicePoll {
+    pub catalog: Result<Catalog, DeviceError>,
+    pub captured_at: DateTime<Utc>,
+    pub samples: Vec<Sample>,
+    /// Discovery and control have no pre-I/O assignment snapshot.
+    pub prior_outages: Vec<Sample>,
+    pub outages_lost: bool,
+}
+
+impl DevicePoll {
+    pub(super) fn new(
+        catalog: Result<Catalog, DeviceError>,
+        captured_at: DateTime<Utc>,
+        samples: Vec<Sample>,
+    ) -> Self {
+        Self {
+            catalog,
+            captured_at,
+            samples,
+            prior_outages: Vec::new(),
+            outages_lost: false,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Live {
     version: Option<SourceVersion>,
@@ -30,9 +57,33 @@ pub(super) struct Live {
     retired_through: Option<DateTime<Utc>>,
     slots: HashMap<Channel, Current>,
     invalid: Option<DeviceError>,
+    deferred: Vec<Sample>,
+    overflow: bool,
 }
 
 impl Live {
+    pub(super) fn defer(&mut self, samples: Vec<Sample>) {
+        // Bound unpublished meter outages even if there is no publisher.
+        // Never displace an earlier outage or retain an available reading.
+        const LIMIT: usize = 1024;
+        for sample in samples.into_iter().filter(meter_outage) {
+            if self.deferred.len() == LIMIT {
+                self.overflow = true;
+                break;
+            }
+            self.deferred.push(sample);
+        }
+    }
+
+    pub(super) fn route(&mut self, poll: &mut DevicePoll, publishing: bool) {
+        if publishing {
+            poll.prior_outages = std::mem::take(&mut self.deferred);
+            poll.outages_lost = std::mem::take(&mut self.overflow);
+        } else {
+            self.defer(std::mem::take(&mut poll.samples));
+        }
+    }
+
     fn select(&mut self, version: SourceVersion, generation: SourceGeneration) {
         if self.version == Some(version) {
             return;
@@ -46,7 +97,12 @@ impl Live {
             }
             self.invalid = Some(DeviceError::Unavailable);
         } else {
-            *self = Self::default();
+            // A replacement does not erase unpublished history. Its original
+            // targets will still have to pass the publication fence.
+            self.slots.clear();
+            self.high_water = None;
+            self.retired_through = None;
+            self.invalid = None;
         }
         self.version = Some(version);
     }
@@ -57,11 +113,12 @@ impl Live {
         generation: SourceGeneration,
         result: Result<Snapshot, DeviceError>,
         now: DateTime<Utc>,
+        samples: &mut Vec<Sample>,
     ) -> Result<Catalog, DeviceError> {
         self.select(version, generation);
         // UTC can move backwards. Never retire less on the next rotation.
         self.high_water = self.high_water.max(Some(now));
-        let snapshot = result.inspect_err(|&error| self.failed(error, now))?;
+        let snapshot = result.inspect_err(|&error| *samples = self.failed(error, now))?;
         let mut next = HashMap::new();
         for report in snapshot.reports() {
             let channel = channel(report);
@@ -75,14 +132,14 @@ impl Live {
                 .retired_through
                 .is_none_or(|old| input.observed_at() > old)
             {
-                record(&mut slot, input, now)?;
+                record(&mut slot, input, now, samples)?;
             }
             next.insert(channel, slot);
         }
         // A missing state is an outage, not removal or a new channel.
         for (channel, mut slot) in self.slots.drain() {
             if snapshot.silent(channel.device.into(), channel.id.into()) {
-                disconnect(&mut slot, now)?;
+                samples.extend(disconnect(&mut slot, now)?);
                 next.insert(channel, slot);
             }
         }
@@ -91,16 +148,22 @@ impl Live {
         Catalog::new(version, generation, self.slots.keys().copied())
     }
 
-    pub(super) fn failed(&mut self, error: DeviceError, now: DateTime<Utc>) {
+    pub(super) fn failed(&mut self, error: DeviceError, now: DateTime<Utc>) -> Vec<Sample> {
         self.high_water = self.high_water.max(Some(now));
+        let mut samples = Vec::new();
         if error != DeviceError::Unavailable {
             self.invalid = Some(error);
         }
         for slot in self.slots.values_mut() {
-            if let Err(error) = disconnect(slot, now) {
-                self.invalid = Some(error);
+            match disconnect(slot, now) {
+                Ok(outage) => samples.extend(outage),
+                Err(error) => self.invalid = Some(error),
             }
         }
+        if self.invalid.is_some() {
+            samples.clear();
+        }
+        samples
     }
 
     pub(super) fn retire(&mut self, channel: Channel) {
@@ -130,19 +193,22 @@ impl Live {
         Catalog::new(version, endpoint.generation, self.slots.keys().copied())
     }
 
-    pub(super) fn samples(&self) -> Vec<Sample> {
-        if self.invalid.is_some() {
-            return Vec::new();
-        }
-        self.slots.values().filter_map(Current::latest).collect()
-    }
-
     pub(super) fn latest(&self, target: Target) -> Option<Sample> {
         self.slots
             .get(&target.endpoint.channel)?
             .latest()
             .filter(|sample| sample.target() == target)
     }
+}
+
+fn meter_outage(sample: &Sample) -> bool {
+    matches!(
+        sample.evidence(),
+        Evidence::Measurement {
+            unit: Unit::Watts | Unit::KilowattHours,
+            reading: Reading::Unavailable,
+        }
+    )
 }
 
 fn target(version: SourceVersion, generation: SourceGeneration, channel: Channel) -> Target {
@@ -156,21 +222,37 @@ fn target(version: SourceVersion, generation: SourceGeneration, channel: Channel
     }
 }
 
-fn record(slot: &mut Current, input: Sample, now: DateTime<Utc>) -> Result<(), DeviceError> {
-    match slot.update(input) {
-        Ok(()) | Err(DeviceError::NotFresh) => Ok(()),
+fn record(
+    slot: &mut Current,
+    input: Sample,
+    now: DateTime<Utc>,
+    samples: &mut Vec<Sample>,
+) -> Result<(), DeviceError> {
+    let accepted = match slot.update(input) {
+        Ok(()) => input,
+        // An older report did not update the slot. Its newer occupant
+        // belongs to a different poll, even if another channel has that time.
+        Err(DeviceError::NotFresh) => return Ok(()),
         // A changed retransmission is not a trusted reading.
-        Err(DeviceError::InvalidReading) => slot.update(outage(input.target(), now)?),
-        Err(error) => Err(error),
-    }
+        Err(DeviceError::InvalidReading) => {
+            let lost = outage(input.target(), now)?;
+            slot.update(lost)?;
+            lost
+        }
+        Err(error) => return Err(error),
+    };
+    samples.push(accepted);
+    Ok(())
 }
 
-fn disconnect(slot: &mut Current, now: DateTime<Utc>) -> Result<(), DeviceError> {
+fn disconnect(slot: &mut Current, now: DateTime<Utc>) -> Result<Option<Sample>, DeviceError> {
     // Even a previously unavailable device now has a later outage boundary.
     if let Some(previous) = slot.latest() {
-        slot.update(outage(previous.target(), now.max(previous.observed_at()))?)?;
+        let lost = outage(previous.target(), now.max(previous.observed_at()))?;
+        slot.update(lost)?;
+        return Ok(Some(lost));
     }
-    Ok(())
+    Ok(None)
 }
 
 pub(super) fn channel(report: &Report) -> Channel {

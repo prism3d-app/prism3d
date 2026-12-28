@@ -22,7 +22,7 @@ use prism3d_contracts::host::{
 use prism3d_home_assistant::{HomeAssistantMonitor, PowerPause};
 use prism3d_host::{
     LocalHomeAssistant, LocalIdentity,
-    power::{PowerMonitor, PowerRefresh},
+    power::{DryerStatus, PowerMonitor, PowerRefresh, ShutdownError},
 };
 use prism3d_http::{ApiError, ApiResult, internal};
 use serde_json::{Value, json};
@@ -160,14 +160,32 @@ impl Owner {
 }
 
 async fn stop(monitor: PowerMonitor) -> Result<PowerRefresh, String> {
-    let refresh = monitor
-        .shutdown()
-        .await
-        .map_err(|e| format!("power refresh interrupted: {e}"))?;
-    if refresh.unresolved().next().is_some() {
-        return Err("power history requires reconciliation".into());
+    checked_drain(monitor.shutdown().await).map_err(|error| error.to_string())
+}
+
+#[derive(Debug, thiserror::Error)]
+enum DrainError {
+    #[error("power monitor stopped without confirming a drain")]
+    Monitor,
+    #[error("power history requires reconciliation")]
+    Reconciliation,
+}
+
+fn checked_drain(result: Result<PowerRefresh, ShutdownError>) -> Result<PowerRefresh, DrainError> {
+    // This live-only release cannot reconcile an interrupted writer. Even
+    // a drained owner with an empty backlog is not proof of a clean receipt.
+    match result {
+        Err(ShutdownError::Monitor(_)) => Err(DrainError::Monitor),
+        Err(ShutdownError::Publication { .. }) => Err(DrainError::Reconciliation),
+        Ok(refresh)
+            if refresh.unresolved().next().is_some()
+                || refresh.unresolved_dryers().next().is_some()
+                || !matches!(refresh.dryer_status(), None | Some(DryerStatus::Idle)) =>
+        {
+            Err(DrainError::Reconciliation)
+        }
+        Ok(refresh) => Ok(refresh),
     }
-    Ok(refresh)
 }
 
 async fn wake(
@@ -241,6 +259,41 @@ mod tests {
     enum Failure {
         WorkerInterrupted,
         ServerStopped,
+    }
+
+    #[tokio::test]
+    async fn an_interrupted_publication_never_returns_the_owner_for_normal_reuse() {
+        let identity = LocalIdentity::new(prism3d_identity::Host {
+            product: prism3d_identity::Product::Prism3D,
+            pool: prism3d_host::HostPool::Sqlite(
+                sqlx::SqlitePool::connect_lazy("sqlite::memory:").unwrap(),
+            ),
+            grant_fences: Default::default(),
+            session_key: Arc::new([0; 32]),
+            public_url: "http://localhost".into(),
+            providers: Arc::default(),
+            http: reqwest::Client::new(),
+            web_index: None,
+        });
+        let (owner, _) = PowerRefresh::home_assistant(identity.installed_home_assistant());
+        let owner = checked_drain(Ok(owner)).unwrap();
+        let interrupted = || async {
+            let task = tokio::spawn(std::future::pending::<()>());
+            task.abort();
+            task.await.unwrap_err()
+        };
+        let failure = ShutdownError::Publication {
+            cause: interrupted().await,
+            owner: Box::new(owner),
+        };
+        assert!(matches!(
+            checked_drain(Err(failure)),
+            Err(DrainError::Reconciliation)
+        ));
+        assert!(matches!(
+            checked_drain(Err(ShutdownError::Monitor(interrupted().await))),
+            Err(DrainError::Monitor)
+        ));
     }
 
     #[tokio::test(start_paused = true)]

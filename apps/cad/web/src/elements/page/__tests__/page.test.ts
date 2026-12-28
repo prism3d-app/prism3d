@@ -5,10 +5,11 @@ import { freshStorage } from "../../../drafts/__tests__/fresh";
 import { type Draft, keepDraft, listDrafts } from "../../../drafts/drafts";
 import { LocalWorker } from "../../../open/__tests__/workers";
 import { OpenDesign } from "../../../open/open-design";
+import { settled } from "../../../open/settled";
 import { forged, saved } from "../../../package/__tests__/fixtures";
 import { element } from "../page";
 
-customElements.define("cad-page", element);
+customElements.get("cad-page") ?? customElements.define("cad-page", element);
 
 const { Worker } = globalThis;
 let workers: LocalWorker[] = [];
@@ -353,7 +354,7 @@ test("a design that closes while its last change is awaited asks nothing", async
   void design.run(addSize);
   fireEvent.click(screen.getByRole("button", { name: "Open…" }));
   document.querySelector("cad-page")?.remove();
-  expect(await design.settled()).toBe(true);
+  expect(await settled(design)).toBe(true);
   expect(runtime.openWork.sessions).toEqual([design]);
 });
 

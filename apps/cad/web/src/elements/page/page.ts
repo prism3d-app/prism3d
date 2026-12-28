@@ -3,9 +3,19 @@ import { html, LitElement, nothing } from "lit";
 import { appHref } from "../../../../../../shared/web/src/app-path";
 import { EMPTY_DESIGN } from "../../design/design";
 import { type Draft, discardDraft, readDraft } from "../../drafts/drafts";
-import { OpenDesign, type Origin } from "../../open/open-design";
-import { type FileStatus, profileOf, readSaved, type SavedDesign, whileSameAccess } from "../../open/saved-design";
-import { Confirm } from "./confirm";
+import { OpenDesign } from "../../open/open-design";
+import type { Origin } from "../../open/origin";
+import {
+  type FileStatus,
+  nameOf,
+  profileOf,
+  readSaved,
+  type SavedDesign,
+  whileSameAccess,
+} from "../../open/saved-design";
+import { settled } from "../../open/settled";
+import { Confirm, closing, discarding } from "./confirm";
+import { SaveDialog } from "./save-dialog";
 import { ScreenSize } from "./screen-size";
 import "./page.css";
 
@@ -13,7 +23,7 @@ import "./page.css";
 type Read = (Origin & { readonly file: Blob }) | NonNullable<FileStatus["reason"]>;
 
 /** An unsaved design already has the name of a design, and any other file ends in `.cad`. */
-const titleOf = ({ name, isDraft }: FileStatus) => (isDraft ? name : name.replace(/(?<=.)\.cad$/i, ""));
+const titleOf = ({ name, isDraft }: FileStatus) => (isDraft ? name : nameOf(name));
 
 const isDesign = (session: OpenSession): session is OpenDesign => session instanceof OpenDesign;
 
@@ -32,6 +42,11 @@ export class CadPage extends LitElement {
   #hasFailed = false;
   #unwatch: (() => void) | undefined;
   readonly #confirm = new Confirm(this);
+  readonly #saving = new SaveDialog(this, () => {
+    this.#nameWindow();
+    // The Save button had the focus, and it is gone.
+    void this.#focusHeading();
+  });
   readonly #size = new ScreenSize(this, () => this.#fit());
 
   constructor() {
@@ -41,6 +56,7 @@ export class CadPage extends LitElement {
     this.addEventListener("cad-saved", this.#openSaved);
     this.addEventListener("cad-draft", this.#openDraft);
     this.addEventListener("cad-discard", this.#discard);
+    this.addEventListener("cad-save", this.#save);
     this.addEventListener("cad-close", this.#close);
   }
 
@@ -57,6 +73,7 @@ export class CadPage extends LitElement {
     this.#unwatch?.();
     this.#loading = undefined;
     this.#confirm.close();
+    this.#saving.close();
     super.disconnectedCallback();
   }
 
@@ -65,7 +82,7 @@ export class CadPage extends LitElement {
     // The host leaves out its padding around a page with this attribute.
     this.toggleAttribute("data-fill", !this.#size.isPhone);
     // The host takes the page away while it checks access, and then puts the same one back.
-    if (this.#screen && this.#design === this.#work.find(isDesign)) return;
+    if (this.#screen && this.#design === this.#work.find(isDesign)) return this.#resumeSaving();
     if (!this.#size.isPhone) void this.#show();
   }
 
@@ -107,14 +124,7 @@ export class CadPage extends LitElement {
     });
 
   #discard = ({ detail: { id, name } }: CustomEvent<Draft>) =>
-    this.#confirm.ask(
-      {
-        title: `Discard ${name}?`,
-        detail: "This design is only in this browser. Discarding it deletes your only copy. You can’t undo this.",
-        action: "Discard",
-      },
-      () => void discardDraft(id).catch((error) => console.error(error)),
-    );
+    this.#confirm.ask(discarding(name), () => void discardDraft(id).catch((error) => console.error(error)));
 
   /** Goes on when the page is left, as a design that is open does. */
   async #open(status: FileStatus, read: () => Promise<Read>) {
@@ -134,35 +144,41 @@ export class CadPage extends LitElement {
     tell(reason && isAllowed() ? { ...status, reason } : undefined);
   }
 
+  #save = () => {
+    const design = this.#design;
+    if (design) void this.#saving.open(this.#runtime, design, () => this.isConnected && this.#design === design);
+  };
+
+  #resumeSaving() {
+    if (this.#design && !this.#size.isPhone) this.#saving.resume(this.#design);
+  }
+
   #close = async () => {
     const design = this.#design;
     if (!design || this.#closing === design) return;
     const close = () => this.#work.close(design);
     this.#closing = design;
-    const isKept = await design.settled();
+    const isKept = await settled(design);
     this.#closing = undefined;
     // It can be closed, or the page left, in the meantime.
     if (!this.isConnected || this.#design !== design) return;
     if (isKept) return close();
-    this.#confirm.ask(
-      {
-        title: `Close ${design.name}?`,
-        detail: "This browser couldn’t keep your changes. Closing the design deletes them. You can’t undo this.",
-        action: "Close design",
-      },
-      close,
-    );
+    this.#confirm.ask(closing(design.name), close);
   };
 
   #follow = () => {
     if (!this.#size.isPhone && this.#design !== this.#work.find(isDesign)) void this.#show();
   };
 
+  #nameWindow() {
+    this.ownerDocument.title = [this.#design?.name, "CAD", this.getAttribute("product")].filter(Boolean).join(" · ");
+  }
+
   #show = async () => {
     const loading = Symbol("screen");
     this.#loading = loading;
     this.#design = this.#work.find(isDesign);
-    this.ownerDocument.title = [this.#design?.name, "CAD", this.getAttribute("product")].filter(Boolean).join(" · ");
+    this.#nameWindow();
     let screen: HTMLElement | undefined;
     try {
       screen = await this.#runtime.place("cad", this.#design ? "cad-editor" : "cad-start");
@@ -170,14 +186,22 @@ export class CadPage extends LitElement {
       console.error(error);
     }
     if (this.#loading !== loading) return;
-    if (screen) Object.assign(screen, this.#design ? { design: this.#design } : { runtime: this.#runtime });
+    if (screen) Object.assign(screen, this.#given());
     const hadFocus = this.contains(this.ownerDocument.activeElement);
     this.#screen = screen;
     this.#hasFailed = !screen;
     this.requestUpdate();
     await this.updateComplete;
     if (hadFocus) await this.#focusHeading();
+    this.#resumeSaving();
   };
+
+  /** What the screen needs. */
+  #given() {
+    const runtime = this.#runtime;
+    if (!this.#design) return { runtime };
+    return { design: this.#design, canSave: Boolean(this.#profile && runtime.apiBase("projects")) };
+  }
 
   /** What had the focus is gone, so a screen reader would otherwise start again from the top of the document. */
   async #focusHeading() {

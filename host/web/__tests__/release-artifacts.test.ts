@@ -220,6 +220,7 @@ test("standalone Projects publishes Workspace destinations without other worksho
     "@prism3d/projects/my-designs",
     "@prism3d/projects/print-uploads",
     "@prism3d/projects/choose-file",
+    "@prism3d/projects/save-file",
     "@prism3d/projects/settings",
     "@prism3d/projects/connected-account",
     "@prism3d/cad/page",
