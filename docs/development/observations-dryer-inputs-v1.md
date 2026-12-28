@@ -58,7 +58,7 @@ ordered inputs instead:
    Admin configuration enables the assigned power meter, optionally paired
    with cumulative energy from the same source generation. Disable detection
    before editing either meter. Each assignment retains its own revision.
-3. Give each trusted projection publisher a
+3. Register the [paired publisher](#paired-refresh) with
    [`PublisherBindings`](../../apps/filament/service/src/place_climate/publication.rs)
    and matching source grant. Use the before/after protocol below. The
    second read holds the original places against edits, disablement and
@@ -94,13 +94,52 @@ the ordered release still owns inventory. Verify those changes before
 starting the old monitor. If switched prematurely, remount the ordered
 registration to finish the handoff. Never run the two writers together.
 
+### Paired refresh
+
+After activating the Observations generation, give the existing
+[`PowerRefresh`](../../host/service/src/power.rs) one
+[`capture_dryers`](../../host/service/src/power/dryer.rs) registration:
+the `Arc<SensorBindingGrant>` from `bind_sensor_source`, the matching
+`Arc<PublisherBindings>` and `|access| observations.dryer_writer(access)`.
+This does not require a graph selection, Machines or a browser.
+Use `home_assistant` for the shared local identity transaction, `tasmota`
+for a direct plug, or `independent` for a `PowerProvider` with separate
+admission. Never start a second monitor to collect the other meter.
+
+- The refresh takes the assignment snapshot before one provider request.
+  The [projection](../../host/service/src/power/projection.rs) accepts a
+  counter only from that validated batch, with matching source revision,
+  fresh measured kWh and exactly the power report instant. Separate Core
+  devices with clock skew can therefore lose optional energy, not watts.
+  A rejected older report cannot supply the retained live value, even if
+  its timestamp matches. An energy update never amends an earlier power ID.
+- Each attempt holds the original power target (and checks the counter
+  target if used), retains that configuration without locking live slots,
+  then intersects the original snapshot under Filament's lock. A closed
+  scope cannot pass its projection to a new assignment. The monitor owns
+  submissions until they finish even when the shutdown waiter goes away.
+  Release composition can use the same registration, pre-poll snapshot and
+  immutable batch for assisted temperature **before** paired dispatch.
+  Use a separate source hold and finish that local transaction before
+  acquiring the pair's binding hold; never nest inventory writers.
+- Inspect `Refresh::dryers` on the latest report separately from transport
+  health. `Refused` retries the exact input at the next poll. Recovery stays
+  behind a refused outage. A single FIFO retains up to 64 polls per source,
+  including the in-flight head. It never coalesces detector transitions.
+  Overflow, unverifiable capture or a permanent refusal latches `Gap`:
+  stop, account for lost coverage and require review before resuming.
+  `Gap` is a publisher signal, not a durable reader policy or an outage.
+  After `shutdown` check both `dryer_status()` and `unresolved_dryers()`
+  before retiring or replacing the owner. Restart the same owner for
+  transient refusals. Pending evidence is not durable across process loss.
+
 Run `cargo test --locked -p filament-service --test locations automatic::ordered`
-on both Filament engines. The test publisher exercises an authenticated
-loopback Core and a direct stand-in, real Observations pair storage without
-graph capture, and simulated capture-gap and expiry responses. It does not
-establish a release recovery budget, restore witness, live publisher,
-device picker or assisted temperature capture. Do not switch packaged
-deployments until those paths and the Host permission fences are wired.
+with `FILAMENT_TEST_ENGINE=sqlite` and `postgres`. The production publisher
+exercises an authenticated loopback Core and a direct stand-in, real
+Observations pair storage without graph capture, refused and lost receipts,
+and simulated reader gap and expiry responses. This does not establish a
+release recovery budget, restore witness or installed wiring. Do not switch
+packaged deployments until those paths and the Host permission fences are wired.
 
 ## Packaged local inbox
 

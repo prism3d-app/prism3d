@@ -47,6 +47,9 @@ type Clock = Arc<dyn Fn() -> DateTime<Utc> + Send + Sync>;
 /// A failed transport can still produce outage observations for known slots.
 pub struct DevicePoll {
     pub catalog: Result<Catalog, DeviceError>,
+    /// Provider clock at validation, not a new observation timestamp.
+    pub captured_at: DateTime<Utc>,
+    /// Only reports validated in this poll, never retained live slots.
     pub samples: Vec<Sample>,
 }
 
@@ -138,12 +141,18 @@ impl HomeAssistantDevices {
         let result = Snapshot::read(&saved.credentials).await.map_err(provider);
         let mut fence = bounded(self.fence(&saved)).await?;
         let now = (self.clock)();
-        let catalog = fence
-            .live
-            .refresh(version(&saved), self.generation(&saved), result, now);
+        let mut samples = Vec::new();
+        let catalog = fence.live.refresh(
+            version(&saved),
+            self.generation(&saved),
+            result,
+            now,
+            &mut samples,
+        );
         Ok(Some(DevicePoll {
             catalog,
-            samples: fence.live.samples(),
+            captured_at: now,
+            samples,
         }))
     }
 

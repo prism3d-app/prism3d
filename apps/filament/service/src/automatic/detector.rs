@@ -37,6 +37,8 @@ pub(super) struct Run {
     pub meter: Uuid,
     start: Boundary,
     last: Boundary,
+    // Used for reset detection only, never as a replacement boundary.
+    last_counter: Option<(Uuid, f64)>,
     pub watts: f64,
     pub peak_watts: f64,
     standby: Option<Boundary>,
@@ -57,11 +59,13 @@ impl Run {
         let next = sample.boundary();
         // A reset can be hidden by a later increase above the initial
         // counter. Once observed, do not report a misleading difference.
-        if let (Some((previous, before)), Some((current, after))) = (self.last.energy, next.energy)
+        let previous_counter = self.last.energy.or(self.last_counter).or(self.start.energy);
+        if let (Some((previous, before)), Some((current, after))) = (previous_counter, next.energy)
             && (previous != current || after < before)
         {
             self.start.energy = None;
         }
+        self.last_counter = next.energy.or(previous_counter);
         self.last = next;
     }
 
@@ -182,6 +186,7 @@ impl Detector {
                 meter: sample.meter,
                 start: sample.boundary(),
                 last: sample.boundary(),
+                last_counter: None,
                 watts,
                 peak_watts: watts,
                 standby: None,
