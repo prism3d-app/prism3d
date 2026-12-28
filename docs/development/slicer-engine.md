@@ -58,7 +58,8 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   shrink and re-expand by the requested wall depth plus half the minimum line,
   rounding down just inside the threshold. Check the remaining width on a
   doubled grid so a 0.339 mm strip does not pass a 0.34 mm minimum.
-  Ignore rounding slivers up to 4 µm thick, never detached islands.
+  Ignore rounding slivers up to 4 µm thick only below the configured
+  minimum feature size, never detached islands.
 - Elsewhere choose the nearest whole number of nominal lines across the local
   thickness (ties up), at most twice the requested wall count. Use two if two
   minimum lines fit, even below two nominal widths. Never add a line that
@@ -84,8 +85,9 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   such a strip, not short zigzags across it.
 - For a uniform tube, derive thickness from area divided by mean perimeter,
   then verify that growing the hole back by that width reconstructs the tube.
-  If this fails and any part fits two lines, go straight to local widths:
-  searching for the last surviving inset cannot yield a single-line annulus.
+  Reject any local difference that can contain a minimum feature, even
+  when the total error is small. If this fails and any part fits a
+  minimum line, trace local widths instead of using the mean again.
   For uniform ribbons, find the last nonempty inset on a doubled grid and check
   that expanding it restores the area and holes. Simple straight and bent ribs can
   follow that ribbon. A narrow annulus follows the opening, offset outwards by
@@ -117,8 +119,8 @@ start. The step does not choose a seam, travel move, material, speed or printer.
   micron grid and coalesce nodes within 4 µm to keep a nearly tied junction
   together. Trace from ends and junctions, then trace closed circuits. Split
   a taper at width thresholds and give each move its mean bead width.
-  Apply count hysteresis from the narrow end of a monotone taper, not
-  from whichever end happens to sort first in XY. Keep
+  Apply count hysteresis outwards from the narrowest part of each
+  branch, not from whichever end happens to sort first in XY. Keep
   branches continuous through bends and width changes; a gap or a change of
   line count starts new paths.
 - At a junction, measure each entering strip away from its shared disc.
@@ -135,7 +137,8 @@ start. The step does not choose a seam, travel move, material, speed or printer.
 - With a 0.4 mm nozzle a 0.09 mm rib is skipped with a warning, a 0.15 mm rib gets a
   0.34 mm line with a note, and a 0.34 mm rib keeps its width. Before widening, check
   the footprint against holes, other islands and earlier strokes. Keep original-width
-  strokes first, then consider widened strokes in XY order. Restore branch order
+  strokes first, then consider widened strokes in XY order. Identify
+  connected runs by their branch, not by the note's location. Restore branch order
   and join accepted widenings to their neighbours. Skip an unsafe widening with
   a distinct warning. If no wall survives, fail rather than return an empty plan.
 - A change names its first position and inclusive one-based layer range. Match it once
@@ -155,7 +158,9 @@ checks 0.35–3 mm in 0.05 mm steps on an 80 mm rib, square tube and 360-edge
 round tube, each at 0° and 17° and counts 1–4. Require 97–103% material
 including fill. Independently sweep the paths at double resolution and
 compare the union with the input: measure uncovered material, overlap
-and spill separately. Check the taper every 0.05 mm. Check the 1.3 mm
+and spill separately. Each move uses its own width up to the shared
+mitre. Check the taper every 0.05 mm for gaps and overlaps; sample all
+six sectors at each of 49 junctions. Check the 1.3 mm
 rib/block join every micron for 1 mm on either side of the cut, requiring
 no gap or overlap. These are geometric estimates, not a
 simulation of deposited plastic.
@@ -211,8 +216,10 @@ At the limits the input mesh occupies 162 MB, face records 36 MB before spare
 capacity, one plane of segments about 1 MB and output coordinates 96 MB, plus
 ring, warning and temporary working storage.
 
-Wall planning checks for cancellation before each layer and between islands or details
-after 1,024 units of geometry work. It limits one polygon input
+Wall planning checks for cancellation before each layer, between islands or details
+and during clearance after 1,024 units of geometry work, and once before
+returning. Matching reports charges each prior location inspected and
+tracks different change kinds at the same point separately. It limits one polygon input
 to 65,536 points and each temporary diagram to 262,144 chords. The 20 million
 point and geometry comparison budget resets on each layer. `ComplexLayer`
 identifies the layer that exhausted it. The entire plan retains at most
@@ -265,23 +272,25 @@ The [rotation tests](../../apps/slicer/engine/tests/walls/varied.rs) start at
 10° and 37°. At each angle, plan 250 identical sections, then another 250
 turning by 0.1° each layer. Debug builds use only three layers for the turning
 case. All walls are 0.6 mm. The tests compare path counts, detail reports and
-material balance to the unrotated part, not to a time limit.
+material balance to the unrotated part, not to a time limit. Transform the
+wall centres back to model coordinates and require each to be within
+50 µm of a reference segment, independent of its subdivision.
 
 Run the release binaries under `/usr/bin/time -l` with the filters below,
 one test thread and `--nocapture`. Measurements on macOS arm64 (18 cores,
-load average 13–15), Rust 1.99.1, Wasmtime 52.0.1. Times include startup,
+load average 7–8), Rust 1.99.1, Wasmtime 52.0.1. Times include startup,
 fixture creation and checks. CPU is user plus system time. Peak RSS includes
 the runtime, not just WASI linear memory, which was capped at 128 MiB with
 `-W max-memory-size=134217728 -W trap-on-grow-failure=y`.
 
 | Filter | Native elapsed s / CPU s / MiB | WASI elapsed s / CPU s / MiB |
 | --- | ---: | ---: |
-| `walls::sizes::` | 0.11 / 0.09 / 63.9 | 0.69 / 1.08 / 156.1 |
-| `walls::varied::` | 23.15 / 22.33 / 126.6 | 29.16 / 27.03 / 95.0 |
+| `walls::sizes::` | 0.09 / 0.09 / 63.1 | 0.39 / 1.05 / 163.2 |
+| `walls::varied::` | 27.67 / 24.42 / 138.2 | 24.98 / 24.84 / 94.5 |
 
 Across 6,000 layers in the rotation tests, the largest change in material
 balance was 0.069%. Path counts stayed constant for each model: 36 for
-straight organisers, 450 and 258 for the 60 and 200 mm rounded organisers,
+straight organisers, 450 and 222 for the 60 and 200 mm rounded organisers,
 and 353 and 1,601 for the 8×8 and 20×20 honeycombs. Rounded junctions require
 additional starts where the number of printable lines changes.
 

@@ -309,23 +309,21 @@ fn normals(points: &[Point], half: f64) -> Vec<(f64, f64)> {
 
 fn position(packs: &[Pack], pass: u8, i: usize, closed: bool) -> f64 {
     let last = packs.len() - 1;
+    let offset = |j: usize| f64::from(packs[j].line(pass).1) / 2.;
+    if closed {
+        return (offset((i + last) % packs.len()) + offset(i % packs.len())) / 2.;
+    }
     // End all lanes in the same cross-section: on the last move
     // keep the offset constant so the butt ends are parallel.
-    if !closed && last > 2 {
+    if last > 2 {
         if i == 1 {
-            return f64::from(packs[0].line(pass).1) / 2.;
+            return offset(0);
         }
         if i == last {
-            return f64::from(packs[last].line(pass).1) / 2.;
+            return offset(last);
         }
     }
-    let before = if closed && i == 0 {
-        last
-    } else {
-        i.saturating_sub(1)
-    };
-    let after = if closed && i > last { 0 } else { i.min(last) };
-    f64::from(packs[before].line(pass).1 + packs[after].line(pass).1) / 4.
+    (offset(i.saturating_sub(1)) + offset(i.min(last))) / 2.
 }
 
 pub(super) fn place(

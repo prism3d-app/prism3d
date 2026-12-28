@@ -99,27 +99,11 @@ pub(super) fn tube(
     if thickness < settings.minimum_line {
         return Ok(false);
     }
-    let void = Region {
-        boundary: hole.iter().rev().copied().collect(),
-        holes: vec![],
-    };
     let shell = Region {
         boundary: feature.boundary.clone(),
         holes: vec![],
     };
-    let grown = polygon::offset(&[void], thickness);
-    budget.work(&grown)?;
-    let excess = polygon::difference(&grown, std::slice::from_ref(&shell));
-    let missing = polygon::difference(std::slice::from_ref(&shell), &grown);
-    budget.work(&excess)?;
-    budget.work(&missing)?;
-    let error = excess.iter().chain(&missing).map(trace::area).sum::<f64>();
-    if error > p
-        || excess
-            .iter()
-            .chain(&missing)
-            .any(|r| r.fits(settings.minimum_feature))
-    {
+    if !reconstructs(&shell, hole, thickness, p, settings.minimum_feature, budget)? {
         return Ok(false);
     }
     let pack = Pack::new(thickness, settings.lines(thickness), settings);
@@ -152,6 +136,33 @@ pub(super) fn tube(
     }
     out.extend(paths);
     Ok(true)
+}
+
+fn reconstructs(
+    shell: &Region,
+    hole: &[Point],
+    thickness: Microns,
+    perimeter_sum: f64,
+    minimum: Microns,
+    budget: &mut Budget,
+) -> Result<bool, WallError> {
+    let void = Region {
+        boundary: hole.iter().rev().copied().collect(),
+        holes: vec![],
+    };
+    let grown = polygon::offset(&[void], thickness);
+    budget.work(&grown)?;
+    let excess = polygon::difference(&grown, std::slice::from_ref(shell));
+    let missing = polygon::difference(std::slice::from_ref(shell), &grown);
+    budget.work(&excess)?;
+    budget.work(&missing)?;
+    let mut differences = excess.iter().chain(&missing);
+    // The average tolerance accounts for rounding on both sides.
+    // It must never hide a local fin or slot on a long perimeter.
+    Ok(
+        differences.clone().map(trace::area).sum::<f64>() <= perimeter_sum
+            && !differences.any(|r| r.fits(minimum)),
+    )
 }
 
 pub(super) fn passes(
