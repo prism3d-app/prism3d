@@ -1,19 +1,7 @@
 import { html, nothing } from "lit";
+import { card, field, row } from "../destination-controls";
 import type { Policy, Rule, Transition } from "./api";
-import {
-  action,
-  back,
-  card,
-  check,
-  editor,
-  field,
-  type Problem,
-  radio,
-  row,
-  type Screen,
-  type View,
-  value,
-} from "./controls";
+import { action, back, check, editor, type Problem, radio, type Screen, type View, value } from "./controls";
 import { allowed, defaults, name, picker, unavailable } from "./placement";
 import { ageInput, gibInput, parseAge, parseGib } from "./units";
 

@@ -2,8 +2,6 @@ import { html, type TemplateResult } from "lit";
 import { card, clearKeys } from "../destination-controls";
 import type { Capacity, Change, Destination, Policy, Rule, StorageSettings, Transition, Warning } from "./api";
 
-export { card, clearKeys, field, row } from "../destination-controls";
-
 export type Screen =
   | { kind: "overview" | "add" | "mount" | "s3" | "moves" }
   | { kind: "destination"; id: string }
