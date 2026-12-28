@@ -2,6 +2,7 @@ import { ArchiveError } from "@prism3d/shared/archive";
 import { type ReadThreeMf, readThreeMf } from "@prism3d/shared/three-mf";
 import { assignments } from "./assignments";
 import { locatePlates, type Plate, prusaPlates, singlePlate } from "./layout";
+import { type Painting, painting } from "./paint";
 import { type Bed, type Model, type Settings, settings, type Warning } from "./settings";
 import type { ObjectSettings } from "./volumes";
 
@@ -13,6 +14,7 @@ export interface Project {
   readonly bed: Bed | null;
   readonly settings: Settings;
   readonly objects: ReadonlyMap<number, ObjectSettings>;
+  readonly paint: Painting;
   readonly plates: readonly Plate[];
   readonly warnings: readonly Warning[];
 }
@@ -55,6 +57,7 @@ function project(source: Model): Project {
   const { values, bed } = settings(source, warnings);
   const application = source.documents.get(source.model)?.metadata.get("Application") ?? null;
   const { listed, objects } = assignments(source, warnings);
+  const paint = painting(source, warnings);
   const plates = layout(source, bed, application, listed);
   const unknown = plates.filter(({ origin }) => !origin).map(({ number }) => number);
   if (unknown.length) warnings.push({ kind: "layout", plates: unknown });
@@ -69,6 +72,7 @@ function project(source: Model): Project {
     bed,
     settings: values,
     objects,
+    paint,
     plates,
     warnings,
   };
