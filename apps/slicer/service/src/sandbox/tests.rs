@@ -7,6 +7,8 @@ use tokio::io::AsyncReadExt;
 
 use super::*;
 
+mod descriptors;
+
 fn tool(executable: &str) -> Tool {
     #[cfg(target_arch = "x86_64")]
     let (runtime, loader) = ("/lib/x86_64-linux-gnu", "/lib64/ld-linux-x86-64.so.2");
@@ -86,6 +88,7 @@ fn confined_child() {
         },
         "file" => fs::write("work/oversized", [0_u8; 4097]).unwrap(),
         "policy" => check_policy(),
+        "descriptors" => descriptors::check_kernel(),
         _ => unreachable!(),
     }
 }
@@ -285,7 +288,9 @@ async fn policy_probe_errors_and_resource_failures_remain_distinct() {
     .await;
     assert!(matches!(
         absent,
-        Err(Failure::Unavailable(Unavailable::Scratch))
+        Err(ProbeError::Policy(Failure::Unavailable(
+            Unavailable::Scratch
+        )))
     ));
     assert_eq!(
         test_sandbox("/no-launcher").test_policy().await,

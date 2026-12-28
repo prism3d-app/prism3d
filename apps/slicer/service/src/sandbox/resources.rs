@@ -1,5 +1,6 @@
 use std::{path::Path, time::Duration};
 
+use super::ProbeError;
 use nix::sys::statfs::{TMPFS_MAGIC, statfs};
 use prism3d_contracts::slicer_v1::{Failure, KernelVersion, Unavailable};
 use serde::{Deserialize, Serialize};
@@ -38,7 +39,9 @@ impl Limits {
             resident: 3072 * MIB,
             scratch,
             file_bytes: scratch / 2,
-            cpu: Duration::from_secs(900),
+            // Two CPUs for the full wall-clock window. CPU time is summed
+            // across threads, not measured separately for each core.
+            cpu: Duration::from_secs(3600),
             wall: Duration::from_secs(1800),
         })
     }
@@ -98,24 +101,58 @@ fn kibibytes(text: &str, field: &str) -> Result<u64, Failure> {
         .ok_or(Failure::Memory)
 }
 
-async fn metric(name: &str) -> Result<u64, Failure> {
-    let value = tokio::fs::read_to_string(name)
-        .await
-        .or(Err(Failure::Memory))?;
-    match value.trim() {
-        "max" => Ok(u64::MAX),
-        number => number.parse().or(Err(Failure::Memory)),
-    }
+const ACCOUNTING: Failure = Failure::Unavailable(Unavailable::Isolation);
+const CGROUP: &str = "/sys/fs/cgroup";
+
+async fn accounting(path: impl AsRef<Path>) -> Result<String, Failure> {
+    tokio::fs::read_to_string(path).await.or(Err(ACCOUNTING))
 }
 
 impl Memory {
-    pub async fn read() -> Result<Self, Failure> {
-        let meminfo = tokio::fs::read_to_string("/proc/meminfo")
+    pub async fn probe() -> Result<(), ProbeError> {
+        // Root counters in a host cgroup namespace describe the host, not
+        // Projects. Only trust the private v2 view supplied by the package.
+        let membership = accounting("/proc/self/cgroup")
             .await
-            .or(Err(Failure::Memory))?;
-        let free = kibibytes(&meminfo, "MemAvailable:")?;
-        let total = metric("/sys/fs/cgroup/memory.max").await?;
-        let used = metric("/sys/fs/cgroup/memory.current").await?;
+            .or(Err(ProbeError::MemoryAccounting))?;
+        Self::probe_at(&membership, Path::new(CGROUP)).await
+    }
+
+    async fn probe_at(membership: &str, path: &Path) -> Result<(), ProbeError> {
+        if !membership.lines().any(|line| line == "0::/") {
+            return Err(ProbeError::MemoryAccounting);
+        }
+        Self::read_at(path)
+            .await
+            .map(drop)
+            .or(Err(ProbeError::MemoryAccounting))
+    }
+
+    pub async fn read() -> Result<Self, Failure> {
+        Self::read_at(Path::new(CGROUP)).await
+    }
+
+    async fn read_at(path: &Path) -> Result<Self, Failure> {
+        let meminfo = accounting("/proc/meminfo").await?;
+        let free = kibibytes(&meminfo, "MemAvailable:").or(Err(ACCOUNTING))?;
+        let total = match accounting(path.join("memory.max")).await?.trim() {
+            "max" => u64::MAX,
+            value => value.parse().or(Err(ACCOUNTING))?,
+        };
+        let current = accounting(path.join("memory.current"))
+            .await?
+            .trim()
+            .parse::<u64>()
+            .or(Err(ACCOUNTING))?;
+        let stats = accounting(path.join("memory.stat")).await?;
+        // Inactive file cache is reclaimable; tmpfs/shmem is not. Counters
+        // are separate samples, so inactive_file can briefly exceed current.
+        let inactive = stats
+            .lines()
+            .find_map(|line| line.strip_prefix("inactive_file "))
+            .and_then(|bytes| bytes.parse().ok())
+            .ok_or(ACCOUNTING)?;
+        let used = current.saturating_sub(inactive);
         Ok(Self { free, total, used })
     }
 
@@ -157,9 +194,73 @@ fn check_memory(resident: u64, limits: Limits, headroom: u64) -> Result<(), Fail
 mod tests {
     use super::*;
 
+    #[tokio::test]
+    async fn probe_requires_local_readable_v2_counters_even_without_a_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let probe = || Memory::probe_at("0::/\n", root);
+        let unavailable = Err(ProbeError::MemoryAccounting);
+        assert_eq!(probe().await, unavailable);
+        tokio::fs::write(root.join("memory.max"), "max\n")
+            .await
+            .unwrap();
+        tokio::fs::write(root.join("memory.current"), "100")
+            .await
+            .unwrap();
+        let stats = root.join("memory.stat");
+        tokio::fs::create_dir(&stats).await.unwrap();
+        assert_eq!(probe().await, unavailable);
+        tokio::fs::remove_dir(&stats).await.unwrap();
+        tokio::fs::write(&stats, "inactive_file 110\n")
+            .await
+            .unwrap();
+        assert_eq!(probe().await, Ok(()));
+        assert_eq!(
+            Memory::probe_at("0::/system.slice/service", root).await,
+            unavailable
+        );
+        assert_eq!(Memory::probe_at("2:memory:/", root).await, unavailable);
+        let memory = Memory::read_at(root).await.unwrap();
+        assert_eq!((memory.used, memory.total), (0, u64::MAX));
+        tokio::fs::write(&stats, "inactive_anon 25\n")
+            .await
+            .unwrap();
+        assert_eq!(probe().await, unavailable);
+        tokio::fs::write(&stats, "inactive_file 50\n")
+            .await
+            .unwrap();
+        tokio::fs::write(root.join("memory.current"), "max")
+            .await
+            .unwrap();
+        assert_eq!(probe().await, unavailable);
+    }
+
+    #[tokio::test]
+    async fn reclaimable_file_cache_is_not_charged_to_the_plate_but_shmem_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        tokio::fs::write(root.join("memory.max"), "4294967296")
+            .await
+            .unwrap();
+        tokio::fs::write(root.join("memory.current"), "4194304000")
+            .await
+            .unwrap();
+        tokio::fs::write(
+            root.join("memory.stat"),
+            "file 4194304000\nshmem 104857600\ninactive_file 3670016000\n",
+        )
+        .await
+        .unwrap();
+        let memory = Memory::read_at(root).await.unwrap();
+        assert_eq!(memory.used, 500 * MIB);
+        assert_eq!(memory.total - memory.used, 3596 * MIB);
+    }
+
     #[test]
     fn the_smaller_of_node_and_container_capacity_keeps_room_for_workspace_and_scratch() {
         let limits = Limits::new(1024).unwrap();
+        assert_eq!(limits.cpu, Duration::from_secs(3600));
+        assert_eq!(limits.wall, Duration::from_secs(1800));
         let roomy = Memory {
             free: 16 * 1024 * MIB,
             total: 16 * 1024 * MIB,

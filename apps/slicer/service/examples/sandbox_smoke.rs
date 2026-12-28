@@ -48,6 +48,15 @@ mod smoke {
             Some(Path::new("/run/slicer"))
         );
         match mode {
+            "threads" => {
+                use nix::sys::resource::{Resource, getrlimit};
+                assert_eq!(getrlimit(Resource::RLIMIT_CPU).unwrap(), (3600, 3601));
+                assert_eq!(getrlimit(Resource::RLIMIT_NPROC).unwrap(), (1024, 1024));
+                std::thread::spawn(|| fs::write("proof", b"worker thread"))
+                    .join()
+                    .unwrap()
+                    .unwrap();
+            }
             "memory" => exhaust_memory(),
             "disk" => exhaust_scratch(),
             _ => std::process::exit(3),
@@ -123,7 +132,53 @@ mod smoke {
         fs::set_permissions(&library_dir, fs::Permissions::from_mode(0o700)).unwrap();
         let input = root.path().join("input");
         fs::write(&input, b"selected").unwrap();
+        fill_file_cache(root.path());
         root
+    }
+
+    fn fill_file_cache(root: &Path) {
+        // Only the disposable container's overlay. Leave less than the
+        // 1 GiB monitor threshold if reclaimable pages were charged as RSS.
+        let mut cache = fs::File::create(root.join("cached")).unwrap();
+        let block = vec![1_u8; MIB];
+        for _ in 0..1664 {
+            cache.write_all(&block).unwrap();
+        }
+        cache.sync_all().unwrap();
+        let stats = fs::read_to_string("/sys/fs/cgroup/memory.stat").unwrap();
+        let inactive = stats
+            .lines()
+            .find_map(|line| line.strip_prefix("inactive_file "))
+            .unwrap()
+            .parse::<usize>()
+            .unwrap();
+        assert!(
+            inactive > 1536 * MIB,
+            "not enough inactive file data to exercise the working-set calculation"
+        );
+    }
+
+    async fn busy_uid(sandbox: &Sandbox, input: &Path) {
+        use std::{sync::mpsc, thread};
+        // The caller and the tool have the same non-root real UID. Each
+        // receiver remains alive until the test releases its sender.
+        let mut waiting = Vec::new();
+        for _ in 0..160 {
+            let (send, receive) = mpsc::channel::<()>();
+            let worker = thread::spawn(move || receive.recv());
+            waiting.push((send, worker));
+        }
+        let output = sandbox.run(input, &["threads".into()]).await.unwrap();
+        let mut file = output.open(std::ffi::OsStr::new("proof")).await.unwrap();
+        let mut bytes = Vec::new();
+        tokio::io::AsyncReadExt::read_to_end(&mut file, &mut bytes)
+            .await
+            .unwrap();
+        assert_eq!(bytes, b"worker thread");
+        for (send, worker) in waiting {
+            send.send(()).unwrap();
+            worker.join().unwrap().unwrap();
+        }
     }
 
     pub async fn run(root: &Path) {
@@ -166,6 +221,7 @@ mod smoke {
             .await
             .unwrap();
         assert_eq!(sandbox.minimum_free_mib(), 2048);
+        busy_uid(&sandbox, &input).await;
         for (mode, expected) in [("disk", Failure::DiskFull), ("memory", Failure::Memory)] {
             let failure = timeout(
                 Duration::from_secs(10),

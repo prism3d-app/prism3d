@@ -96,9 +96,10 @@ fn hard_limits(limits: Limits) -> Result<(), Error> {
         (Resource::RLIMIT_AS, limits.address_space),
         (Resource::RLIMIT_FSIZE, limits.file_bytes),
         (Resource::RLIMIT_CORE, 0),
-        // Bound kernel memory held by descriptors and thread stacks too.
         (Resource::RLIMIT_NOFILE, 128),
-        (Resource::RLIMIT_NPROC, 128),
+        // Linux counts all threads of this real UID, including Workspace
+        // and unrelated containers without separate user namespaces.
+        (Resource::RLIMIT_NPROC, 1024),
     ] {
         setrlimit(resource, limit, limit)?;
     }
@@ -158,7 +159,6 @@ const ALLOWED: &[&str] = &[
     // Language runtimes check the three standard descriptors on startup.
     "ppoll",
     "lseek",
-    "fcntl",
     "openat",
     "newfstatat",
     "fstat",
@@ -212,8 +212,44 @@ const ALLOWED: &[&str] = &[
     "exit",
     "exit_group",
 ];
+
+// Even an ordinary file descriptor can be used to request asynchronous
+// signals to another process. No owner, lease, notification or ioctl
+// operations. F_SETFL is handled separately to reject O_ASYNC as well.
+pub(super) const FILE_COMMANDS: &[i32] = &[
+    libc::F_GETFD,
+    libc::F_SETFD,
+    libc::F_GETFL,
+    libc::F_DUPFD,
+    libc::F_DUPFD_CLOEXEC,
+    libc::F_GETLK,
+    libc::F_SETLK,
+    libc::F_SETLKW,
+    libc::F_OFD_GETLK,
+    libc::F_OFD_SETLK,
+    libc::F_OFD_SETLKW,
+];
+
+fn descriptor_rules(filter: &mut ScmpFilterContext) -> Result<(), Error> {
+    let fcntl = ScmpSyscall::from_name("fcntl")?;
+    let command =
+        |cmd: i32| ScmpArgCompare::new(1, ScmpCompareOp::Equal, u64::from(cmd.cast_unsigned()));
+    for &op in FILE_COMMANDS {
+        filter.add_rule_conditional(ScmpAction::Allow, fcntl, &[command(op)])?;
+    }
+    let asynchronous = u64::from(libc::O_ASYNC.cast_unsigned());
+    let synchronous = ScmpArgCompare::new(2, ScmpCompareOp::MaskedEqual(asynchronous), 0);
+    filter.add_rule_conditional(
+        ScmpAction::Allow,
+        fcntl,
+        &[command(libc::F_SETFL), synchronous],
+    )?;
+    Ok(())
+}
+
 pub(super) fn syscalls() -> Result<(), Error> {
     let mut filter = ScmpFilterContext::new(ScmpAction::Errno(libc::EPERM))?;
+    descriptor_rules(&mut filter)?;
     for name in ALLOWED {
         filter.add_rule(ScmpAction::Allow, ScmpSyscall::from_name(name)?)?;
     }

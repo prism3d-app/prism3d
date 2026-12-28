@@ -55,6 +55,16 @@ pub struct Sandbox {
     limits: Limits,
 }
 
+/// Installation diagnostics belong to Workspace, not the versioned plate
+/// contract. Missing accounting is not a shortage of memory for one model.
+#[derive(Debug, Eq, PartialEq, thiserror::Error)]
+pub enum ProbeError {
+    #[error("Server slicing needs readable cgroup v2 memory accounting for Workspace.")]
+    MemoryAccounting,
+    #[error(transparent)]
+    Policy(#[from] Failure),
+}
+
 /// Isolated output directory. The trusted adapter verifies and streams the
 /// selected file before dropping this handle. Never expose the path over HTTP.
 pub struct ResultDirectory(TempDir);
@@ -113,7 +123,7 @@ impl Sandbox {
         tool: Tool,
         scratch: PathBuf,
         scratch_mib: u32,
-    ) -> Result<Self, Failure> {
+    ) -> Result<Self, ProbeError> {
         let limits = Limits::new(scratch_mib)?;
         let sandbox = Self {
             launcher,
@@ -122,12 +132,15 @@ impl Sandbox {
             limits,
         };
         sandbox.test_policy().await?;
+        Memory::probe().await?;
         Ok(sandbox)
     }
 
     async fn test_policy(&self) -> Result<(), Failure> {
         let dir = self.directory().await?;
-        let mut child = self.spawn(&self.tool.executable, &[], &dir, true, self.limits)?;
+        let mut child = self
+            .spawn(&self.tool.executable, &[], &dir, true, self.limits)
+            .await?;
         let status = tokio::time::timeout(PROBE_LIMIT, child.wait())
             .await
             .or(Err(Failure::Timeout))?
@@ -166,7 +179,7 @@ impl Sandbox {
         .or(Err(Failure::Stopped))?
     }
 
-    fn spawn(
+    async fn spawn(
         &self,
         input: &Path,
         args: &[OsString],
@@ -182,7 +195,8 @@ impl Sandbox {
             probe,
         };
         let request = serde_json::to_string(&invocation).or(Err(Failure::InvalidInput))?;
-        tokio::process::Command::new(&self.launcher)
+        let mut command = tokio::process::Command::new(&self.launcher);
+        command
             .env_clear()
             .current_dir(dir.path())
             .stdin(Stdio::null())
@@ -190,8 +204,13 @@ impl Sandbox {
             .stderr(Stdio::null())
             .arg(request)
             .args(args)
-            .kill_on_drop(true)
-            .spawn()
+            .kill_on_drop(true);
+        // PR_SET_PDEATHSIG tracks the spawning *thread*. Schedule on the
+        // long-lived Workspace runtime even if a caller used Handle::block_on
+        // from a temporary thread. Never spawn inside the blocking I/O pool.
+        tokio::spawn(async move { command.spawn() })
+            .await
+            .or(Err(Failure::Stopped))?
             .or(Err(Failure::Unavailable(Unavailable::NotInstalled)))
     }
 
@@ -213,7 +232,7 @@ impl Sandbox {
         dir: TempDir,
         limits: Limits,
     ) -> Result<ResultDirectory, Failure> {
-        let mut child = self.spawn(input, args, &dir, false, limits)?;
+        let mut child = self.spawn(input, args, &dir, false, limits).await?;
         let result = supervise(&mut child, limits).await;
         if result.is_err() {
             let _stopped = child.kill().await;

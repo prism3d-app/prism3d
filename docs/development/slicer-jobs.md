@@ -90,6 +90,10 @@ ability to gain privileges and installs both controls before `exec`:
   exists is not secret.
 - The syscall allowlist denies network and local sockets, process creation,
   inspection of other processes, privilege changes and unneeded I/O interfaces.
+  File-descriptor control permits duplication, descriptor and status flags,
+  and ordinary record locks. It rejects `O_ASYNC`, owner and signal selection,
+  notifications, leases and all `ioctl` operations. Sharing a UID with Projects
+  does not authorize sending it signals.
   Only the thread form of `clone` is permitted. A wrapper that needs to
   launch a helper is not a supported tool. The child never inherits an API,
   printer, database or Storage connection.
@@ -102,8 +106,17 @@ mount) and `not_installed` (missing program or runtime). No failure may prevent
 Library startup. A tested package must still prove these checks with its
 actual tool and deployment.
 
+Check `ProbeError::MemoryAccounting` separately from plate errors. It means
+“Server slicing needs readable cgroup v2 memory accounting for Workspace.”
+Require the private cgroup root (`0::/`), `memory.max`, `memory.current` and
+`inactive_file` in `memory.stat`. A `max` ceiling means unbounded, not missing.
+Never substitute host-wide counters when the container's own group is hidden.
+
 The supervisor samples process peak resident memory and node and cgroup
-headroom every 100 ms. At admission reserve the full tmpfs and another 1 GiB
+headroom every 100 ms. At admission and while running, use the group's working
+set: `memory.current` minus `inactive_file`, floored at zero. This discounts
+reclaimable file cache, not the scratch tmpfs. At admission reserve the full
+tmpfs and another 1 GiB
 for Workspace out of the lesser of node available and container remaining
 memory. The hard address-space cap is the remainder, up to 8 GiB. Require at
 least 768 MiB for the child. The resident cutoff is three quarters of its
@@ -111,9 +124,14 @@ address-space allowance, up to 3 GiB. Use `Sandbox::minimum_free_mib` for
 the minimum to **start**, not a prediction of model complexity. Report
 “Not enough memory on the server for this plate” on `memory`.
 
-The worker runs one plate at a time. Pin the child to at most two of the
-available CPUs, use two allocator arenas, bound CPU time to 900 seconds and
-elapsed time to 30 minutes. Limit open descriptors and threads, disable core
+The worker runs one plate at a time. Launch on a long-lived runtime thread:
+the Linux parent-death signal follows the thread that started the child,
+not just the process. Pin the child to at most two available CPUs, use two
+allocator arenas, and bound elapsed time to 30 minutes. CPU time sums across
+threads, so the backstop allows 3600 CPU seconds. `RLIMIT_NPROC` is a
+1024-thread **per-real-UID** backstop, not a private worker quota: it counts
+Workspace and can count unrelated containers using the same UID.
+Limit open descriptors to 128, disable core
 dumps and cap each file at half the mount. A full mount is `disk_full`, even
 if the command exits successfully. Reject non-regular results and clean up on
 completion, cancellation and failure. The owner and child still share a
@@ -138,7 +156,9 @@ Copy the three executables side by side. Use a non-root UID 10001, no new
 privileges, a 2560 MiB memory limit and a dedicated empty tmpfs at `/run/slicer`
 (`size=256m,uid=10001,gid=10001,mode=0700,noexec,nosuid,nodev`). Run
 `sandbox_smoke`. It starts the real Projects program with disposable databases
-in the same container and checks Library while a controlled tool allocates
+in the same container. The fixture writes 1664 MiB to disposable local disk
+to exercise reclaimable cache, and verifies the tool can create a thread while
+160 other threads of the same UID are alive. It checks Library while a controlled tool allocates
 memory and after both the memory and scratch failures. This checks shared
 resource behavior, not release routing or authorization.
 

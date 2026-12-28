@@ -25,7 +25,8 @@ slicer yet. The following requirements apply only to server slicing, not
 Library, the rest of Workspace or browser slicing.
 
 - Linux 6.2 or newer with Landlock ABI 3 or later enabled, seccomp filtering
-  and cgroup v2 memory accounting. Runtime checks decide availability, not
+  and readable cgroup v2 memory accounting in a private cgroup namespace.
+  Missing accounting disables server slicing, not Library. Runtime checks decide availability, not
   the distribution name. Do not grant privileged mode or mount a Docker socket.
 - A dedicated memory-backed mount at `/run/slicer` in Projects. Compose's
   `SLICER_SCRATCH_MIB` and Helm's `projects.slicerScratchMiB` set both the
