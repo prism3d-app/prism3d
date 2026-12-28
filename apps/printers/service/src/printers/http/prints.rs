@@ -1,5 +1,6 @@
 //! Select a committed job before asking Observations for any reading.
 
+mod archive;
 pub(super) mod reading;
 
 use axum::{
@@ -28,7 +29,7 @@ pub(super) fn routes(sessions: &Sessions) -> Router<AppState> {
     if sessions.history().observed().is_none() {
         return Router::new();
     }
-    Router::new()
+    archive::routes(sessions)
         .route("/api/printers/prints", get(list))
         .route("/api/printers/{id}/prints/current", get(current))
         .route("/api/printers/{id}/prints/{job}", get(recorded))
