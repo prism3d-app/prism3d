@@ -116,12 +116,13 @@ function helpDeclarations({ help = [], settingsHelp = {} }: Record<string, unkno
   );
 }
 
+const isNamed = ({ id, label = id }: Record<string, unknown>) => text(id) && text(label);
+
 function manifestShape(value: unknown): value is AppManifest {
   if (!object(value)) return false;
-  const { id, label, routes, sidebar, settingsSections, elements, uses } = value;
+  const { routes, sidebar, settingsSections, elements, uses } = value;
   return (
-    text(id) &&
-    (label === undefined || text(label)) &&
+    isNamed(value) &&
     list(routes, route) &&
     list(sidebar, destination) &&
     list(settingsSections, text) &&
