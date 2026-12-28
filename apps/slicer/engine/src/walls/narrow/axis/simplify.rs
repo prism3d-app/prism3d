@@ -84,6 +84,18 @@ pub(super) fn simplified(s: &super::Region, work: &mut usize) -> Option<Vec<Edge
     Some(result)
 }
 
+fn next(ring: &[Point], i: usize, work: &mut usize) -> Option<usize> {
+    let mut j = i + 1;
+    while j + 1 < ring.len() && fits(&ring[i..=j + 1]) {
+        *work += j + 2 - i;
+        if *work > super::MAX_WORK {
+            return None;
+        }
+        j += 1;
+    }
+    Some(j)
+}
+
 fn reduce(
     ring: &[Point],
     offset: usize,
@@ -97,14 +109,7 @@ fn reduce(
     let mut i = 0;
     while i < n {
         reduced.push(ring[i]);
-        let mut j = i + 1;
-        while j + 1 < n && fits(&ring[i..=j + 1]) {
-            *work += j + 2 - i;
-            if *work > super::MAX_WORK {
-                return None;
-            }
-            j += 1;
-        }
+        let mut j = next(ring, i, work)?;
         if j > i + 1 {
             let a = V::from(ring[i]);
             let b = V::from(ring[j]);

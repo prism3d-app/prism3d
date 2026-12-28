@@ -193,10 +193,7 @@ pub(super) fn diagram(
         near.clear();
         index.near(a.bounds.expanded(2. * limit), &edges, &mut near);
         work += near.len();
-        for &j in &near {
-            if j == i {
-                continue;
-            }
+        for &j in near.iter().filter(|&&j| j != i) {
             for arc in bisectors(a, edges[j], j > i, limit) {
                 diagram.trace(arc, &index, &edges, &near, &mut work);
             }
@@ -204,10 +201,7 @@ pub(super) fn diagram(
                 return Err(WallError::ComplexLayer(budget.layer));
             }
         }
-        if work > MAX_WORK {
-            return Err(WallError::ComplexLayer(budget.layer));
-        }
     }
-    budget.work = work;
+    budget.charge(work - budget.work)?;
     Ok(diagram.spans)
 }

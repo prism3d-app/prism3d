@@ -172,10 +172,14 @@ impl Arc {
         self.y.value(t).powi(2) + if self.points { t * t } else { 0. }
     }
     pub(super) fn incident(&self, e: Edge) -> bool {
-        e.a == self.first.a && (self.points || e.b == self.first.b)
-            || e.a == self.second.a && (self.curved || self.points || e.b == self.second.b)
-            || self.points && e.b == self.first.a
-            || (self.points || self.curved) && e.b == self.second.a
+        let touches = |site: Edge, point: bool| {
+            if point {
+                e.a == site.a || e.b == site.a
+            } else {
+                e.a == site.a && e.b == site.b
+            }
+        };
+        touches(self.first, self.points) || touches(self.second, self.curved || self.points)
     }
     fn check(&self, p: V, r2: f64, e: Edge) -> bool {
         self.incident(e) || e.distance2(p) >= r2
@@ -265,14 +269,7 @@ impl Arc {
             (r + 2. * extent).powi(2),
         )
     }
-    pub(super) fn trace(
-        &self,
-        edges: &[Edge],
-        near: &[usize],
-        cuts: &mut Vec<f64>,
-        out: &mut Vec<Chord>,
-        work: &mut usize,
-    ) {
+    fn partition(&self, edges: &[Edge], near: &[usize], cuts: &mut Vec<f64>) {
         let Range { lo, hi } = self.interval;
         cuts.clear();
         let mut add = |x| {
@@ -292,10 +289,21 @@ impl Arc {
                 self.contact(e, &mut add);
             }
         }
-        *work += near.len();
         cuts.push(lo);
         cuts.push(hi);
         cuts.sort_unstable_by(f64::total_cmp);
+    }
+
+    pub(super) fn trace(
+        &self,
+        edges: &[Edge],
+        near: &[usize],
+        cuts: &mut Vec<f64>,
+        out: &mut Vec<Chord>,
+        work: &mut usize,
+    ) {
+        self.partition(edges, near, cuts);
+        *work += near.len();
         let mut from = None;
         for w in cuts.windows(2) {
             if *work > super::MAX_WORK {
@@ -319,7 +327,7 @@ impl Arc {
             }
         }
         if let Some(start) = from {
-            self.emit(start, hi, out);
+            self.emit(start, self.interval.hi, out);
         }
     }
     fn emit(&self, lo: f64, hi: f64, out: &mut Vec<Chord>) {

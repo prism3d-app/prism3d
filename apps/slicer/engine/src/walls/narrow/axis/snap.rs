@@ -64,6 +64,37 @@ pub(in crate::walls::narrow) fn spans(
     Ok(out)
 }
 
+fn cuts(
+    start: f64,
+    delta: f64,
+    settings: WallSettings,
+    varying: bool,
+) -> Result<Vec<f64>, WallError> {
+    let mut cuts = vec![0., 1.];
+    if delta == 0. {
+        return Ok(cuts);
+    }
+    for threshold in [
+        settings.minimum_feature.0,
+        settings.minimum_line.0,
+        2 * settings.minimum_line.0,
+    ] {
+        let t = (f64::from(threshold) - start) / delta;
+        cuts.extend((t > 0. && t < 1.).then_some(t));
+    }
+    if varying {
+        // The segment carries its mean width. Keep each end of a linear
+        // taper within 10 µm of that value without subdividing by length.
+        let n = (delta.abs() / 20.)
+            .ceil()
+            .to_u32()
+            .ok_or(WallError::Limit)?;
+        cuts.extend((1..n).map(|i| f64::from(i) / f64::from(n)));
+    }
+    cuts.sort_unstable_by(f64::total_cmp);
+    Ok(cuts)
+}
+
 impl Chord {
     fn convert(
         self,
@@ -72,27 +103,9 @@ impl Chord {
         settings: WallSettings,
         out: &mut Vec<Span>,
     ) -> Result<(), WallError> {
-        let mut cuts = vec![0., 1.];
         let start = 2. * self.start;
         let delta = 2. * (self.end - self.start);
-        if delta != 0. {
-            for threshold in [
-                settings.minimum_feature.0,
-                settings.minimum_line.0,
-                2 * settings.minimum_line.0,
-            ] {
-                let t = (f64::from(threshold) - start) / delta;
-                cuts.extend((t > 0. && t < 1.).then_some(t));
-            }
-            if self.opposing_lines {
-                let n = (delta.abs() / 20.)
-                    .ceil()
-                    .to_u32()
-                    .ok_or(WallError::Limit)?;
-                cuts.extend((1..n).map(|i| f64::from(i) / f64::from(n)));
-            }
-            cuts.sort_unstable_by(f64::total_cmp);
-        }
+        let cuts = cuts(start, delta, settings, self.opposing_lines)?;
         let mut p = a;
         for pair in cuts.windows(2) {
             let [t, u] = [pair[0], pair[1]];

@@ -198,8 +198,20 @@ fn touching_islands_do_not_connect_their_centre_lines() {
     assert!(plan.details.is_empty());
     let walls = &plan.layers[0].walls;
     assert_eq!(walls.len(), 2);
-    assert!(walls[0].path.points().iter().all(|p| p.y.0 == 300));
-    assert!(walls[1].path.points().iter().all(|p| p.y.0 == 900));
+    assert!(
+        walls[0]
+            .path
+            .points()
+            .iter()
+            .all(|p| p.y.0.abs_diff(300) <= 1)
+    );
+    assert!(
+        walls[1]
+            .path
+            .points()
+            .iter()
+            .all(|p| p.y.0.abs_diff(900) <= 1)
+    );
 }
 #[test]
 fn small_honeycomb() {

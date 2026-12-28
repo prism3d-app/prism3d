@@ -51,13 +51,38 @@ pub(super) fn network(
         fallback(feature, island, settings, budget, out)?;
         return Ok(());
     }
+    let first = out.len();
+    walk(&spans, island, settings, out)?;
+    let printed = out[first..]
+        .iter()
+        .filter_map(|part| part.stroke.as_ref())
+        .flat_map(Extrusion::segments)
+        .map(|(a, b, w)| distance(a, b) * f64::from(w.0))
+        .sum::<f64>();
+    // Allow for round ends and intersections counted by both lines.
+    let needed = area(feature) - wide.iter().map(area).sum::<f64>();
+    if printed < 0.90 * needed && !out[first..].iter().any(|part| part.stroke.is_none()) {
+        out.push(Candidate::omit(
+            island,
+            feature.boundary[0],
+            DetailChange::Incomplete,
+        ));
+    }
+    Ok(())
+}
+
+fn walk(
+    spans: &[axis::Span],
+    island: usize,
+    settings: WallSettings,
+    out: &mut Vec<Candidate>,
+) -> Result<(), WallError> {
     let mut links = BTreeMap::<Point, Vec<usize>>::new();
     for (i, span) in spans.iter().enumerate() {
         links.entry(span.from).or_default().push(i);
         links.entry(span.to).or_default().push(i);
     }
     let mut visited = vec![false; spans.len()];
-    let first = out.len();
     // Start at every terminal and junction. Remaining degree-two components
     // are cycles around holes, not duplicates of the outside.
     for (&start, edges) in links
@@ -69,25 +94,9 @@ pub(super) fn network(
             if visited[edge] {
                 continue;
             }
-            let chain = follow(start, edge, &spans, &links, &mut visited);
+            let chain = follow(start, edge, spans, &links, &mut visited);
             place(&chain, island, settings, out)?;
         }
-    }
-    let printed = out[first..]
-        .iter()
-        .filter_map(|part| part.stroke.as_ref())
-        .flat_map(Extrusion::segments)
-        .map(|(a, b, w)| distance(a, b) * f64::from(w.0))
-        .sum::<f64>();
-    // Clipping a branch or an ambiguous end must never look like a complete
-    // result. Allow for round ends and intersections counted by both lines.
-    let needed = area(feature) - wide.iter().map(area).sum::<f64>();
-    if printed < 0.90 * needed && !out[first..].iter().any(|part| part.stroke.is_none()) {
-        out.push(Candidate::omit(
-            island,
-            feature.boundary[0],
-            DetailChange::Incomplete,
-        ));
     }
     Ok(())
 }

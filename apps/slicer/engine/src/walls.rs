@@ -275,8 +275,8 @@ impl Placement {
         for pass in 0..settings.count {
             let distance = inset + (settings.width.0 + 1) / 2;
             let mut paths = polygon::offset(wide, Microns(-distance));
-            if distance < 0 {
-                polygon::retain_clear_holes(&mut paths, settings.minimum_line);
+            if opening > 0 {
+                polygon::retain_printable_loops(&mut paths, settings.minimum_line);
             }
             if paths.is_empty() {
                 break;
