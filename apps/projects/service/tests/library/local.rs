@@ -561,6 +561,7 @@ async fn the_list_can_keep_only_projects_with_a_file_of_the_requested_types() {
         .client
         .put(format!("{}?extension=cad,step", case.api.endpoint))
         .header("X-Prism3D-Profile", profile.to_string())
+        .header("X-Prism3D-Role", "user")
         .send()
         .await
         .unwrap();
