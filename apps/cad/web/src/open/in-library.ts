@@ -4,9 +4,15 @@ import type { SavedDesign } from "./saved-design";
 export class InLibrary {
   /** The state that each file was made from. */
   #packed = new WeakMap<Blob, number>();
-  #number = 1;
+  #number: number;
 
-  constructor(public revision: SavedDesign | undefined) {}
+  /** `isChanged` when what is opened has changes that the revision does not. */
+  constructor(
+    public revision: SavedDesign | undefined,
+    isChanged: boolean,
+  ) {
+    this.#number = isChanged ? 0 : 1;
+  }
 
   /** It has the state with that number. */
   has(number: number) {

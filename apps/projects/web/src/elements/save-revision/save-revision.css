@@ -1,0 +1,37 @@
+projects-save-revision {
+  display: grid;
+  gap: var(--space-16);
+  min-width: 0;
+}
+
+projects-save-revision .projects-save-revision-title {
+  font: var(--type-card-title);
+}
+
+projects-save-revision .projects-save-revision-title:focus {
+  outline: none;
+}
+
+projects-save-revision .projects-save-revision-about {
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+projects-save-revision .projects-save-revision-note {
+  margin: 0;
+  color: var(--muted);
+  font: var(--type-body);
+  overflow-wrap: anywhere;
+}
+
+projects-save-revision .projects-save-revision-failed {
+  display: grid;
+  gap: var(--space-16);
+}
+
+projects-save-revision .projects-save-revision-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-12);
+  justify-content: flex-end;
+}

@@ -5,7 +5,7 @@ import type { Shown } from "./worker-side";
 
 /** Where the design comes from, and who to keep it for. */
 export interface Origin {
-  /** Where in Library its file is. */
+  /** The revision in Library that it is, or that the unsaved design was made from. */
   readonly saved?: SavedDesign | undefined;
   /** Whose changes to keep in this browser. Without it they are only in the open design. */
   readonly profile?: string | undefined;

@@ -9,6 +9,7 @@ import { type Files, type PackageContent, type ReadPackage, readPackage, writePa
 import { DesignSession, type Snapshot } from "../session/session";
 import { followChanges } from "./changes";
 import { Keeper, type Kept, type Place } from "./keeper";
+import type { SavedDesign } from "./saved-design";
 
 /** A step or a change of size, made from the state numbered `seen`. `id` pairs it with its answer. */
 export interface Change {
@@ -33,8 +34,8 @@ export type ToWorker =
   | { readonly type: "retry" }
   /** Answered with `packed`, once what is building is built. */
   | { readonly type: "pack"; readonly id: number }
-  /** The state with this number is in Library. Answered with `released` unless the design has changed since. */
-  | { readonly type: "saved"; readonly number: number; readonly name: string }
+  /** The state with this number is that revision. Answered with `released` unless the design has changed since. */
+  | { readonly type: "saved"; readonly number: number; readonly name: string; readonly revision: SavedDesign }
   /** Answered with `closed` once every change is kept. */
   | { readonly type: "close" };
 
@@ -154,10 +155,11 @@ export class WorkerSide {
     this.options.send({ type: "packed", id, number, file });
   }
 
-  async #release(session: DesignSession, { number, name }: Extract<ToWorker, { type: "saved" }>) {
-    this.#keeper?.rename(name);
+  async #release(session: DesignSession, { number, name, revision }: Extract<ToWorker, { type: "saved" }>) {
+    this.#keeper?.follow(name, revision);
     const isChanged = () => session.snapshot.state.number !== number;
-    if (isChanged()) return;
+    // What is in the browser still belongs to the revision before it.
+    if (isChanged()) return this.#content && this.#keeper?.keep(this.#content());
     await this.#keeper?.discard();
     // A change in the meantime has been kept again, or is about to be.
     if (isChanged()) return;
