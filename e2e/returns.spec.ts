@@ -1,4 +1,5 @@
 import { expect, type Page, test } from "@playwright/test";
+import { importClip, originalLink } from "./projects-owner-files";
 import { samePage } from "./same-page";
 import { workspaceLink } from "./shell-navigation";
 import { signIn } from "./sign-in";
@@ -116,6 +117,51 @@ test("My Designs and Print uploads do not replace Library's section return or ca
   await expect(page).toHaveURL(bookmark);
   await expect(library).toHaveAttribute("aria-current", "page");
   await library.click();
+  await expect(page).toHaveURL("/workspace/library");
+  same();
+});
+
+test("Library returns to the exact project and scroll position after visiting Discover and Printers", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 430 });
+  await signIn(page);
+  const title = "Workspace return clip";
+  await importClip(page, "return-clip.3mf", title);
+  const { project, revision } = await originalLink(page);
+  const bookmark = `/workspace/library/projects/${project}?from=return#revision-${revision}`;
+  await page.goto(bookmark);
+  const same = samePage(page);
+  const main = page.getByRole("main");
+  const nav = page.getByRole("navigation", { name: "Main" });
+  const savedRevision = main.getByRole("group", { name: "return-clip.3mf, revision 1", exact: true });
+  await expect(savedRevision).toBeVisible();
+
+  await page.evaluate(() => window.scrollTo(0, 120));
+  await expect.poll(() => scrollTop(page)).toBe(120);
+  const discover = main.getByRole("link", { name: "Discover", exact: true });
+  // A mouse click on the offscreen chip would first scroll the source page back to its header.
+  await discover.evaluate((link) => link.focus({ preventScroll: true }));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL("/workspace/discover");
+  await expect(nav.getByRole("link", { name: "Discover", exact: true })).toHaveAttribute("aria-current", "page");
+  await nav.getByRole("link", { name: "Printers", exact: true }).click();
+  await expect(page).toHaveURL("/");
+
+  const library = await workspaceLink(nav, "Library");
+  await expect(library).toHaveAttribute("href", "/workspace/library");
+  await library.click();
+  await expect(page).toHaveURL(bookmark);
+  await expect(savedRevision).toBeVisible();
+  await expect.poll(() => scrollTop(page)).toBe(120);
+
+  await library.click();
+  await expect(page).toHaveURL("/workspace/library");
+  expect(await scrollTop(page)).toBe(0);
+  await page.goBack();
+  await expect(page).toHaveURL(bookmark);
+  await expect(main.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await page.goForward();
   await expect(page).toHaveURL("/workspace/library");
   same();
 });

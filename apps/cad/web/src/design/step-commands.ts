@@ -1,10 +1,10 @@
+import { isBodyId, isFlag, isGiven, isLabel, isText, MAX_BODY_NAMES, oneOf, optional } from "@prism3d/shared/cad/shape";
 import { type Change, type Context, changed, command, placed, replace, without } from "./change";
 import { brokenSteps } from "./checks";
-import { bodyStep, type Design, isBodyId, isStepId, MAX_BODY_NAMES, MAX_STEPS, type Step } from "./design";
+import { bodyStep, type Design, isStepId, MAX_STEPS, type Step } from "./design";
 import { type Leaf, readInput } from "./fields";
 import { type Reference, sameReference, sourcesOf, stepsNamedBy } from "./references";
 import { invalid, type Outcome, refuse } from "./refusal";
-import { isFlag, isGiven, isLabel, isText, oneOf, optional } from "./shape";
 import type { StepTypes } from "./step-types";
 
 const missing = refuse({ code: "not-found", field: "step" });

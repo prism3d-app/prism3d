@@ -8,6 +8,7 @@ export interface ReleaseRoute {
   readonly tag: string;
   /** The sidebar destination this address belongs to. */
   readonly label: string;
+  readonly destination: string | undefined;
 }
 
 const adminTags = new Set(["printers-timelapses", "printers-plate-check"]);
@@ -35,7 +36,13 @@ function destinationOf({ sidebar }: ReleaseApp, route: PageRoute, path: string) 
 }
 
 function toRoute(app: ReleaseApp, route: PageRoute, path: string): ReleaseRoute {
-  return { owner: app.id, tag: route.element, label: destinationOf(app, route, path)?.label ?? appLabel(app) };
+  const destination = destinationOf(app, route, path) ?? app.sidebar[0];
+  return {
+    owner: app.id,
+    tag: route.element,
+    label: destination?.label ?? appLabel(app),
+    destination: destination?.path,
+  };
 }
 
 function published({ apps }: ReleaseManifest, path: string) {
@@ -64,7 +71,7 @@ export function returnsTo(manifest: ReleaseManifest, path: string, search: strin
   const found = published(manifest, path);
   if (!found || found.route.returns === false) return undefined;
   const destination = destinationOf(found.app, found.route, path);
-  return destination && { label: destination.label, search: without(search, found.route.returnsWithout ?? []) };
+  return destination && { path: destination.path, search: without(search, found.route.returnsWithout ?? []) };
 }
 
 function without(search: string, names: readonly string[]) {

@@ -1,10 +1,12 @@
 import { writeArchive } from "@prism3d/shared/archive";
+import { digestOf, type Mesh, type Result } from "@prism3d/shared/cad/result";
 import { plate } from "../../design/__tests__/fixtures";
-import { digestOf, digestOfDesign } from "../digest";
+import type { Design } from "../../design/design";
+import { writeDesign } from "../../design/document";
 import { type PackageContent, writePackage } from "../package";
-import type { Mesh, Result } from "../result";
 
 export const encode = (text: string) => new TextEncoder().encode(text);
+export const digestOfDesign = (design: Design) => digestOf(encode(writeDesign(design)));
 
 /** The smallest closed surface. */
 export const pyramid: Mesh = {

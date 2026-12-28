@@ -6,7 +6,6 @@
     "build": "vite build"
   },
   "dependencies": {
-    "@noble/hashes": "2.5.1",
     "@prism3d/shared": "workspace:*",
     "lit": "3.3.3",
     "occt-wasm": "5.29.0"

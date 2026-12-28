@@ -22,7 +22,6 @@
     "apps/cad/web": {
       "name": "@prism3d/cad",
       "dependencies": {
-        "@noble/hashes": "2.5.1",
         "@prism3d/shared": "workspace:*",
         "lit": "3.3.3",
         "occt-wasm": "5.29.0",
@@ -114,6 +113,7 @@
     "shared/web": {
       "name": "@prism3d/shared",
       "dependencies": {
+        "@noble/hashes": "2.5.1",
         "@tanstack/query-core": "5.108.7",
         "@zip.js/zip.js": "2.27.0",
         "sax": "2.0.1",

@@ -1,5 +1,5 @@
+import type { Mesh } from "@prism3d/shared/cad/result";
 import type { FaceName } from "../design/names";
-import type { Mesh } from "../package/result";
 
 /** x, y and z in millimetres. */
 export type Point = readonly [number, number, number];

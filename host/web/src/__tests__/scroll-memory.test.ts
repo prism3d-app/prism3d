@@ -11,7 +11,7 @@ afterEach(() => {
   globalThis.ResizeObserver = original;
 });
 
-function fixture() {
+function fixture(admitted = () => true) {
   const observed = new Set<() => void>();
   class Observer {
     constructor(private readonly changed: () => void) {}
@@ -25,7 +25,7 @@ function fixture() {
   Object.assign(globalThis, { ResizeObserver: Observer });
   const height = { value: 0 };
   Object.defineProperty(document.documentElement, "scrollHeight", { configurable: true, get: () => height.value });
-  const memory = new ScrollMemory(window, document.createElement("main"), visit.signal);
+  const memory = new ScrollMemory(window, document.createElement("main"), visit.signal, admitted);
   const grow = (value: number) => {
     height.value = value;
     for (const changed of [...observed]) changed();
@@ -67,4 +67,29 @@ test("it gives way to the person's own scrolling, a later move and the end of th
   memory.restore(700);
   visit.abort();
   expect(observed.size).toBe(0);
+});
+
+test("revision anchors have independent scroll positions, which are cleared when admission ends", () => {
+  let admitted = true;
+  const { memory, observed } = fixture(() => admitted);
+  const detail = "/workspace/library/projects/clip";
+  window.history.replaceState(null, "", `${detail}#revision-first`);
+  window.scrollTo(0, 120);
+  memory.remember();
+  window.history.replaceState(null, "", `${detail}#revision-second`);
+  window.scrollTo(0, 200);
+  memory.remember();
+  const first = new URL(`${detail}#revision-first`, location.origin);
+  expect(memory.at(first)).toBe(120);
+  expect(memory.at(location)).toBe(200);
+
+  memory.restore(120);
+  expect(observed.size).toBe(1);
+  admitted = false;
+  memory.forget();
+  expect(observed.size).toBe(0);
+  window.scrollTo(0, 47);
+  window.dispatchEvent(new Event("scroll"));
+  expect(memory.at(first)).toBe(0);
+  expect(memory.at(location)).toBe(0);
 });

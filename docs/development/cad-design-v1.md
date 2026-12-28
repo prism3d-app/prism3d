@@ -23,7 +23,10 @@ A design is one `.cad` file, a ZIP package. Projects stores it as a `source` fil
 
 The result lets Library and the slicer show and use a design without starting the engine. It can be rebuilt, so it is never the source of a value. If its digest does not match `design.json`, for example because the newest step fails, say that the result is older than the design.
 
-Treat every file as untrusted. Check the package, each path, each digest and the whole of `design.json` before using any of it. Refuse a file that is damaged, too large, or expands past the limit, and say why. Never run or fetch anything a design names.
+Treat every file as untrusted. Check the package, each path and each digest.
+Before rebuilding or editing, CAD checks the whole of `design.json`. Refuse a
+file that is damaged, too large, or expands past the limit, and say why. Never
+run or fetch anything a design names.
 
 | Limit | Size |
 | --- | --- |
@@ -39,6 +42,28 @@ The [worker](../../apps/cad/web/src/open/worker-side.ts) reads the file, so a la
 A design in Library is chosen in [`projects-choose-file`](../../apps/projects/web/src/elements/choose-file/choose-file.ts), which Projects publishes. CAD gets the project and the exact revision from it, and [reads that revision's original bytes](../../apps/cad/web/src/open/saved-design.ts) from the Projects API. A design that is still opening when the person loses access, or when someone else signs in, is thrown away and never shown. A file that cannot be opened can still be downloaded as it is.
 
 A result that cannot be read is left out and the design still opens, because the result can be built again and the design may be the only copy.
+
+### Reading a shape without rebuilding
+
+The [shared package reader](../../shared/web/src/cad/package.ts) exposes
+`readSavedBodies` from `@prism3d/shared/cad` to a local worker. Use it when
+the consumer cannot rebuild the design, as in Slicer. It verifies the saved
+meshes and compares the digest of the original design bytes, not a reserialized
+copy. It reads only the format, version and body names from the design, never
+the meaning of a step or formula. CAD owns that interpretation.
+
+- Use each result body separately, in result order. Its coordinates already
+  include its placement in millimetres, even when the design displays inches.
+  Match names by ID. A missing name or newer design format gives `null`;
+  supply a plain name for display, not the ID.
+- `no-result` means the design has no finished bodies. Open and save it in CAD.
+  `out-of-date` means the design changed since those bodies were built. Fix
+  any failed step in CAD and save it first. Neither case returns meshes.
+  A corrupt result is `damaged`, not an empty design. CAD can still recover
+  the design itself as described above.
+- Count each placement against the consumer's drawing budget even if several
+  bodies share the same mesh. The package reader enforces file and expansion
+  limits, not the capacity of a particular renderer.
 
 Do not use the browser's own SHA-256 or `crypto.randomUUID` here. Browsers offer them only over HTTPS, and many home networks open Prism3D over plain HTTP.
 
