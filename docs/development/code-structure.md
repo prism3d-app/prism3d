@@ -138,6 +138,8 @@ Give each Lit element a folder named for its job. Keep together:
 
 For example, Filament publishes its spool element in its manifest. A printer card asks the runtime to load that tag and passes a spool code. The card neither reads the spool nor imports Filament. The element and its CSS, data access and tests stay in Filament, not `shared/`.
 
+Projects publishes `projects-choose-file` for an app that opens saved files. Give it `extension` (no dot) and `noun`, what that app calls such a file. The person chooses a project and then a file. The element dispatches `projects-file-chosen` with the exact revision, or `projects-choose-cancel`. It never reads the file itself.
+
 ### Publishing elements
 
 An app declares its folder ID, routes, sidebar entries, Settings section IDs, published tags and optional app dependencies in `manifest.json`. A route names a tag published by that app. The manifest does not register or authorize an HTTP route. A sidebar entry uses one of the app's routes. Set `"returns": false` on a route that [choosing its section again](../adr/0008-frontend-composition.md#one-worker-per-open-model-session) must not open, such as a form. List query names that open a form or finish a one-time action in `returnsWithout`; the page is returned to without them. Dependencies name apps, not modules; they need not be installed in the bare host.
@@ -208,8 +210,6 @@ Filament publishes its inventory layout and screens from one build. The same pub
 ### Worked example: Filament in the bare host
 
 The [Filament manifest](../../apps/filament/web/manifest.json) declares inventory routes, sidebar and Settings entries, and publishes `filament-spool` independently from the inventory layout. **Show filament-spool** places an unassigned spool; choosing it again creates another instance without loading the module or stylesheet again. The host does not supply a fake spool. In the workshop a printer card supplies `spool-code`; Filament reads the stock, owns the loading, missing, failed and signed-out states, and ignores stale reads when the code changes or the element is removed.
-
-Projects publishes `projects-choose-file` for an app that opens saved files. Give it `extension` (no dot) and `noun`, what that app calls such a file. The person chooses a project and then a file. The element dispatches `projects-file-chosen` with the exact revision, or `projects-choose-cancel`. It never reads the file itself.
 
 From the repository root, run `bun install --frozen-lockfile`, `bun run build:bare`, then `bun run --filter @prism3d/host preview --host 127.0.0.1`. Open the local URL printed by Vite. See the [component and browser commands](testing.md#web-component-tests) for tests that supply a fixture session and API. The build runs TypeScript, Lit template analysis, and dependency checks. `python3 -m tools.ci.lit_build` proves the gates reject broken builds in a disposable copy. The bare host uses `host/web/dist`; packaged builds are separate under `host/web/dist-release`.
 

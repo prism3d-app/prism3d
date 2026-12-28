@@ -59,7 +59,8 @@ class StandInChooseFile extends LitElement {
   #list() {
     const { value } = this.#library;
     if (value?.status !== "ready") return nothing;
-    if (!value.data.projects.length) return html`<p role="status">No project in Library has a ${this.noun} yet.</p>`;
+    if (!value.data.projects.length)
+      return html`<p role="status">No projects in Library contain a ${this.noun} yet.</p>`;
     return value.data.projects.map((project) => {
       const open = () => {
         this.project = project;

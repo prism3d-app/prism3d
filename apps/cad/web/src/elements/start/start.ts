@@ -57,7 +57,7 @@ export class CadStart extends LitElement {
   }
 
   get #fromLibraryButton() {
-    return this.querySelector<HTMLElement>("[data-library]");
+    return this.querySelector<HTMLElement>("[data-from-library]");
   }
 
   #blank = () => this.dispatchEvent(new CustomEvent("cad-blank", { bubbles: true }));
@@ -146,7 +146,7 @@ export class CadStart extends LitElement {
         <button type="button" data-action="primary" @click=${this.#blank}>Blank design</button>
         ${
           hasProjects
-            ? html`<button type="button" data-action="secondary" data-library @click=${this.#fromLibrary}>
+            ? html`<button type="button" data-action="secondary" data-from-library @click=${this.#fromLibrary}>
               From Library
             </button>`
             : nothing
@@ -167,7 +167,7 @@ export class CadStart extends LitElement {
   protected override render() {
     return html`
       <header class="cad-start-bar"><h1 class="cad-start-app" tabindex="-1">CAD</h1></header>
-      <section class="cad-start-card" aria-labelledby=${this.chooser ? nothing : "cad-start-title"}>
+      <section class="cad-start-card" ?data-library=${Boolean(this.chooser)} aria-labelledby=${this.chooser ? nothing : "cad-start-title"}>
         ${this.#content()}
         ${
           this.isSupported

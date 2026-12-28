@@ -73,7 +73,10 @@ test("it asks for the projects that have such a file, and search narrows them by
   fireEvent.input(search, { target: { value: " LAMP " } });
   await waitFor(() => expect(buttons()).toEqual(["Desk lamp", "Cancel"]));
   fireEvent.input(search, { target: { value: "boat" } });
-  expect(await screen.findByText("No matching projects.")).toBeTruthy();
+  expect(await screen.findByText("No projects match “boat”.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Clear search" }));
+  await screen.findByRole("button", { name: "Weather station" });
+  expect(document.activeElement).toBe(search);
 });
 
 test("the newest revision of each branch can be chosen, newest first, and only of that type", async () => {
@@ -82,10 +85,10 @@ test("the newest revision of each branch can be chosen, newest first, and only o
   await screen.findByRole("button", { name: /Revision 3/ });
   const names = buttons().map((name) => name?.split(" · ")[0]);
   expect(names).toEqual([
+    "Back",
     "Sensor case.cad Revision 3",
     "Lid.CAD Revision 1",
     "Sensor case.cad Revision 2",
-    "All projects",
     "Cancel",
   ]);
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Weather station" }));
@@ -101,19 +104,20 @@ test("the newest revision of each branch can be chosen, newest first, and only o
   ]);
 });
 
-test("All projects goes back to the list, and Cancel tells the page", async () => {
+test("Back goes back to the list, and Cancel tells the page", async () => {
   const { events } = choose({ [library]: list(station), [filesOf("p1")]: { body: { files: [] } } });
   fireEvent.click(await screen.findByRole("button", { name: "Weather station" }));
-  expect(await screen.findByText("This project no longer has a CAD design.")).toBeTruthy();
-  fireEvent.click(screen.getByRole("button", { name: "All projects" }));
+  expect(await screen.findByText("This project no longer contains a CAD design.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Back" }));
   await screen.findByRole("button", { name: "Weather station" });
+  expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Open from Library" }));
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(events).toEqual(["cancel"]);
 });
 
 test("a Library without such a file says so and has nothing to search", async () => {
   choose({ [library]: list() });
-  expect(await screen.findByText("No project in Library has a CAD design yet.")).toBeTruthy();
+  expect(await screen.findByText("No projects in Library contain a CAD design yet.")).toBeTruthy();
   expect(screen.queryByRole("searchbox")).toBeNull();
 });
 

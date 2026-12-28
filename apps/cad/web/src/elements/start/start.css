@@ -29,6 +29,11 @@ cad-start .cad-start-card {
   background: var(--surface);
 }
 
+cad-start .cad-start-card[data-library] {
+  width: min(34.5rem, 100% - var(--space-32));
+  padding-block: var(--space-24);
+}
+
 cad-start .cad-start-picture {
   display: grid;
   place-items: center;

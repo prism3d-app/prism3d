@@ -32,7 +32,7 @@ test("choosing a project and then a file gives the page that exact revision", as
 test("a Library without a file of that type says so, and Cancel tells the page", async ({ host }) => {
   const { page } = host;
   const events = await mount(host, "stl", "mesh");
-  await expect(page.getByRole("status")).toContainText("No project in Library has a mesh yet.");
+  await expect(page.getByRole("status")).toContainText("No projects in Library contain a mesh yet.");
   await button(page, "Cancel").click();
   expect(await events()).toEqual(["cancel"]);
 });
