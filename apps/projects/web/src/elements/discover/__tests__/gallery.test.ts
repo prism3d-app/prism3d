@@ -77,14 +77,14 @@ test("model details skip broken previews, preserve the query, and return focus t
   expect(document.activeElement).toBe(trigger);
 });
 
-test("without storage both import controls are absent, but the private draft link remains", async () => {
+test("without storage Library writes are absent but the listing still opens", async () => {
   mount({ [`GET ${libraryPath}`]: { body: { storage_configured: false, projects: [] } } });
   await submit("spool");
   const card = within(await screen.findByRole("article", { name: first.title }));
   expect(screen.queryByRole("link", { name: "Import 3MF" })).toBeNull();
   expect(card.queryByRole("button", { name: "Import this model" })).toBeNull();
-  const link = card.getByRole("link", { name: "Save a link only" });
-  expect(link.getAttribute("href")).toBe("/workspace/designs?new=link");
+  expect(card.queryByRole("link", { name: "Save a link only" })).toBeNull();
+  expect(card.getByRole("link", { name: "Open on site" }).getAttribute("href")).toBe(first.url);
 });
 
 test("configured storage offers manual 3MF import and an in-place listing action", async () => {

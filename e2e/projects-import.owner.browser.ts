@@ -163,32 +163,44 @@ async function findWallHook(page: Page, title: string, site = printables) {
   return { search, trigger, dialog, requests };
 }
 
-test("saving a private Discover link transfers only text and never opens the listing", async ({ page }) => {
+test("saving a Discover link creates a shared project without files or a listing fetch", async ({ page }) => {
   const title = "Bookmark wall hook";
   const { requests } = await findWallHook(page, title, {
     ...printables,
     thumbnail: `https://www.printables.com/untrusted.png`,
   });
-  const imports: string[] = [];
+  const writes: string[] = [];
   page.on("request", (req) => {
-    if (req.method() === "POST" && req.url().includes("/api/projects/library")) imports.push(req.url());
+    const { pathname } = new URL(req.url());
+    if (req.method() === "POST" && pathname.startsWith("/api/projects/")) writes.push(pathname);
   });
-  await page.getByRole("link", { name: "Save a link only" }).click();
-  await expect(page.getByLabel("Address", { exact: true })).toHaveValue(listing);
-  await expect(page.getByLabel("Title", { exact: true })).toHaveValue(title);
-  await page.getByRole("button", { name: "Save link", exact: true }).click();
+  await page.getByRole("link", { name: "Save a link only", exact: true }).click();
+  await expect(page.getByLabel("Web address", { exact: true })).toHaveValue(listing);
+  await expect(page.getByLabel("Project title", { exact: true })).toHaveValue(title);
+  const endpoint = "/api/projects/library/start";
+  const saved = page.waitForResponse(
+    (response) => response.request().method() === "POST" && new URL(response.url()).pathname === endpoint,
+  );
+  await page.getByRole("button", { name: "Save to Library", exact: true }).click();
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  expect(response.request().postDataJSON()).toEqual({
+    start_id: expect.any(String),
+    location_id: expect.any(String),
+    title,
+    source_url: listing,
+    creator: "",
+    license: "",
+  });
+  const { project_id: id } = await response.json();
+  await expect(page).toHaveURL(`/workspace/library/projects/${id}`);
   await expect(page.getByRole("heading", { name: title, exact: true })).toBeVisible();
-  try {
-    expect(requests).toEqual([]);
-    expect(imports).toEqual([]);
-  } finally {
-    // The signed-in owner is shared with the two-item My Designs ordering scenario.
-    const remove = page.getByRole("button", { name: "Remove", exact: true });
-    await remove.click();
-    await expect(page.getByRole("heading", { name: "Remove from My Designs?" })).toBeVisible();
-    await remove.click();
-    await expect(page.getByRole("heading", { name: "Workspace", exact: true })).toBeVisible();
-  }
+  await expect(page.getByRole("link", { name: "View on Printables" })).toHaveAttribute("href", listing);
+  const files = await page.request.get(`/api/projects/library/${id}/files`);
+  expect(files.status()).toBe(200);
+  expect(await files.json()).toMatchObject({ files: [] });
+  expect(requests).toEqual([]);
+  expect(writes).toEqual([endpoint]);
 });
 
 test("MakerWorld keeps the profile link and only visits the site on a user action", async ({ page }) => {

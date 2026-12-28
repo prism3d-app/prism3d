@@ -21,7 +21,8 @@ export function presentProject(project: Project): Project {
 
 const labels = { source: "Source", mesh: "Mesh", exchange: "Exchange", print: "3MF" };
 
-export function projectKind({ kind = "print" }: Project) {
+export function projectKind({ kind = "print", source_url }: Project) {
+  if (kind === null) return source_url ? "Saved link" : "Idea";
   return labels[kind];
 }
 

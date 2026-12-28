@@ -62,7 +62,7 @@ pub(super) fn revisions<'a>(
 }
 
 pub(super) fn revision_query(engine: Engine, project: Uuid, lock: bool) -> SelectStatement {
-    let mut query = Query::select();
+    let mut query = revision_scope(project);
     query
         .columns([
             ("r", "id"),
@@ -71,6 +71,21 @@ pub(super) fn revision_query(engine: Engine, project: Uuid, lock: bool) -> Selec
             ("r", "manifest"),
             ("r", "original"),
         ])
+        .order_by(("r", "id"), Order::Asc);
+    if lock && engine == Engine::Postgres {
+        query.lock_with_tables(LockType::Update, ["r"]);
+    }
+    query
+}
+
+pub(super) async fn has_revisions(tx: &mut Transaction<'_>, project: Uuid) -> sqlx::Result<bool> {
+    let revisions = revision_scope(project).expr(1_i32).take();
+    let query = Query::select().expr(Expr::exists(revisions)).take();
+    query_tx!(tx, query, query_scalar_with, fetch_one)
+}
+
+fn revision_scope(project: Uuid) -> SelectStatement {
+    Query::select()
         .from_as("project_files", "f")
         .join_as(
             JoinType::InnerJoin,
@@ -79,11 +94,7 @@ pub(super) fn revision_query(engine: Engine, project: Uuid, lock: bool) -> Selec
             Expr::col(("r", "file_id")).equals(("f", "id")),
         )
         .and_where(Expr::col(("f", "project_id")).eq(project))
-        .order_by(("r", "id"), Order::Asc);
-    if lock && engine == Engine::Postgres {
-        query.lock_with_tables(LockType::Update, ["r"]);
-    }
-    query
+        .take()
 }
 
 pub(super) async fn switch(

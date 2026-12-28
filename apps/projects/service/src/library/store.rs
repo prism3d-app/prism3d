@@ -2,6 +2,7 @@
 //! still identify receipt owners and revision authors, not project access.
 mod creation;
 mod listing;
+pub(super) mod starter;
 
 pub(super) use creation::{anchor, create_project, initial_file};
 pub(super) use listing::{get, list, receipt};
@@ -52,8 +53,8 @@ pub(super) fn is_not_distinct_from(left: Expr, right: impl Into<Expr>) -> Expr {
     left.binary(BinOper::Custom("IS NOT DISTINCT FROM"), right.into())
 }
 
-fn is_print(kind: &str) -> bool {
-    kind == "print"
+fn is_print(kind: &Option<String>) -> bool {
+    kind.as_deref() == Some("print")
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -68,16 +69,16 @@ pub(super) struct Project {
     pub(super) title: String,
     pub(super) source_url: Option<String>,
     #[serde(skip_serializing_if = "is_print")]
-    pub(super) kind: String,
+    pub(super) kind: Option<String>,
     pub(super) creator: Option<String>,
     pub(super) license: Option<String>,
     #[serde(skip)]
     license_url: Option<String>,
-    pub(super) file_name: String,
+    file_name: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) file_id: Option<Uuid>,
     file_count: i64,
-    pub(super) revision_id: Uuid,
+    pub(super) revision_id: Option<Uuid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     original: Option<Json<Original>>,
     #[serde(skip)]
@@ -97,7 +98,8 @@ impl Project {
         if let Some(Json(embedded)) = &self.embedded {
             // Even a title matching the old filename stem is explicit on a restore.
             if !self.restored
-                && let Some(title) = legacy_title(embedded, &self.title, &self.file_name)
+                && let Some(file_name) = &self.file_name
+                && let Some(title) = legacy_title(embedded, &self.title, file_name)
             {
                 self.title = title.to_owned();
             }
@@ -222,13 +224,18 @@ pub(super) struct FirstFile<'a> {
     pub intent: Option<&'a [u8]>,
 }
 
+pub(super) struct CreatedProject {
+    pub project: Project,
+    pub revision_id: Uuid,
+}
+
 /// Call only after all blobs have been stored, under the storage settings row lock.
 pub(super) async fn insert(
     tx: &mut Transaction<'_>,
     profile: Uuid,
     input: FirstFile<'_>,
     location_id: Uuid,
-) -> Result<Project, super::ApiError> {
+) -> Result<CreatedProject, super::ApiError> {
     let FirstFile {
         upload,
         embedded,
@@ -259,6 +266,7 @@ pub(super) async fn insert(
         .unwrap_or_else(|| filename_title(&file_name));
     let (id, location_revision) = create_project(tx, &title, location_id).await?;
     let (_, file) = initial_file(tx, id, "Model 1", &file_name).await?;
+    let revision_id = Uuid::new_v4();
     let project = Project {
         id,
         location_id,
@@ -271,39 +279,42 @@ pub(super) async fn insert(
         creator,
         license,
         license_url: None,
-        kind: super::files::kind(&file_name).to_owned(),
-        file_name,
+        kind: Some(super::files::kind(&file_name).to_owned()),
+        file_name: Some(file_name),
         file_id: (mode != super::intake::Mode::Listing).then_some(file),
         file_count: 1,
-        revision_id: Uuid::new_v4(),
+        revision_id: Some(revision_id),
         original: Some(Json(staged.original.clone())),
         embedded: embedded.map(Json),
         discovery: discovery.map(Json),
         details: None,
         details_pending: false,
     };
-    insert_revision(tx, profile, &project, file, manifest, mode.origin()).await?;
+    insert_revision(
+        tx,
+        profile,
+        &project,
+        (file, revision_id),
+        manifest,
+        mode.origin(),
+    )
+    .await?;
     let presentation = project
         .embedded
         .as_deref()
         .map(|info| (info, project.discovery.as_deref()));
-    anchor(
-        tx,
-        profile,
-        import_id,
-        project.revision_id,
-        intent,
-        presentation,
-    )
-    .await?;
-    Ok(project.with_presentation())
+    anchor(tx, profile, import_id, revision_id, intent, presentation).await?;
+    Ok(CreatedProject {
+        project: project.with_presentation(),
+        revision_id,
+    })
 }
 
 async fn insert_revision(
     tx: &mut Transaction<'_>,
     profile: Uuid,
     project: &Project,
-    file: Uuid,
+    (file, revision): (Uuid, Uuid),
     manifest: Option<&Manifest>,
     origin: &str,
 ) -> Result<(), super::ApiError> {
@@ -326,7 +337,7 @@ async fn insert_revision(
             "original",
         ])
         .values_panic([
-            Expr::val(project.revision_id),
+            Expr::val(revision),
             Expr::val(file),
             Expr::val(profile),
             Expr::val(origin),
