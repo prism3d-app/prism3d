@@ -27,7 +27,14 @@ const offline: Policy = {
     value: "1073741824",
   },
 };
-const empty: Status = { current, policies: [rule, offline], location_revision: "one", assignment: null, receipt: null };
+const empty: Status = {
+  current,
+  has_retained_saves: true,
+  policies: [rule, offline],
+  location_revision: "one",
+  assignment: null,
+  receipt: null,
+};
 const chosen = { location_revision: "one", previous: null, policy_id: "first", policy_revision: "third" };
 const assessment: Assessment = {
   current,
@@ -60,6 +67,18 @@ test("Library readers get neither a manual move nor access to the placement pick
   await ui.findByRole("heading", { name: project.title });
   expect(ui.queryByRole("button", { name: "Placement" })).toBeNull();
   expect(ui.queryByRole("button", { name: "Move project" })).toBeNull();
+});
+
+test("an empty project cannot choose a placement policy but can move manually", async () => {
+  const { state, ui, click, route } = await open({ ...empty, has_retained_saves: false, policies: [] });
+  await state("none");
+  expect(ui.getByRole("status").dataset["placementEligibility"]).toBe("no_saves");
+  expect(ui.queryByRole("button", { name: "Choose policy" })).toBeNull();
+  await click("Back to project");
+  expect(await ui.findByRole("button", { name: "Move project" })).toBeTruthy();
+  route(read, { body: empty });
+  await click("Placement");
+  expect(await ui.findByRole("button", { name: "Choose policy" })).toBeTruthy();
 });
 
 test("a writer downgraded on return to the project loses both placement and manual move actions", async () => {
