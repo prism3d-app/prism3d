@@ -14,7 +14,7 @@ from tools.ci.visual_review import github
 from tools.process import ToolError
 
 SHA = re.compile(r"[0-9a-f]{40}")
-REPOSITORY_WORKFLOW = ".github/workflows/repository.yml"
+CI_WORKFLOW = ".github/workflows/ci.yml"
 MAIN_WORKFLOW = ".github/workflows/main-coverage.yml"
 
 
@@ -88,7 +88,7 @@ def runs(workflow: str, event: str, sha: str, *, branch: str = "") -> list[githu
 def pr_run(pr: github.PullHead, run: github.Document, pull: github.Document) -> bool:
     source: dict[str, Any] = run.get("head_repository") or {}
     return (
-        workflow_run(run, REPOSITORY_WORKFLOW, "pull_request")
+        workflow_run(run, CI_WORKFLOW, "pull_request")
         and github.matching_head(pr, pull)
         and (run["head_sha"], run["head_branch"], source.get("full_name"))
         == (pr.head, pull["head"]["ref"], pull["head"]["repo"]["full_name"])
@@ -97,7 +97,7 @@ def pr_run(pr: github.PullHead, run: github.Document, pull: github.Document) -> 
 
 def latest(pr: github.PullHead) -> github.Document | None:
     pull = github.request(f"pulls/{pr.number}")
-    candidates = [run for run in runs(REPOSITORY_WORKFLOW, "pull_request", pr.head) if pr_run(pr, run, pull)]
+    candidates = [run for run in runs(CI_WORKFLOW, "pull_request", pr.head) if pr_run(pr, run, pull)]
     return max(candidates, key=lambda run: int(run["id"]), default=None)
 
 
@@ -117,7 +117,7 @@ def requested(name: str, event: github.Document) -> tuple[github.PullHead, githu
     if name == "workflow_run":
         run = event["workflow_run"]
         # Discover failures too, so the visual reviewer can distinguish a failed render from a skip.
-        if not workflow_run(run, REPOSITORY_WORKFLOW, "pull_request") or run["status"] != "completed":
+        if not workflow_run(run, CI_WORKFLOW, "pull_request") or run["status"] != "completed":
             return None
         if not (fork := run.get("head_repository")):
             return None

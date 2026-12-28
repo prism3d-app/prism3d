@@ -170,7 +170,11 @@ class OwnerPlan(unittest.TestCase):
             {"LLVM_PROFILE_FILE": "/coverage"},
         )
         proof.assert_called_once_with(
-            Path("/target/slicer-launch"), Path("/target/orca_sandbox"), Path(project[0]), Path("/coverage")
+            Path("/target/slicer-launch"),
+            Path("/target/orca_sandbox"),
+            Path(project[0]),
+            Path("/coverage"),
+            library=None,
         )
         self.assertEqual(binaries[project[0]], project[1])
 

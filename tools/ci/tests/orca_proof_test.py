@@ -42,6 +42,11 @@ class NativeOrcaProof(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as temp:
             directory = Path(temp)
+            with (
+                patch("tools.ci.orca_proof.output", return_value="\n".join(names)),
+                self.assertRaisesRegex(ToolError, "library proof produced no coverage"),
+            ):
+                collect("container", directory, library=True)
             for entries in [[], names[:1], [*names, "../outside.profraw"]]:
                 with (
                     patch("tools.ci.orca_proof.output", return_value="\n".join(entries)),

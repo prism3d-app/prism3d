@@ -56,7 +56,7 @@ class ImageHandoff(unittest.TestCase):
         self.assertEqual(len(images.build_plan("projects", FULL.sandboxes)["target"]), 1)
 
     def test_only_immutable_ids_from_the_required_producers_are_selected(self) -> None:
-        record = step(load(".github/workflows/repository.yml")["jobs"]["images"], step_id="record")
+        record = step(load(".github/workflows/ci.yml")["jobs"]["images"], step_id="record")
         groups = images.groups(FULL.sandboxes)
         for i, group in enumerate(groups, 1):
             run(["bash", "-e", "-c", record["run"]], env={**os.environ, "GROUP": group, "ARTIFACT_ID": str(i)})

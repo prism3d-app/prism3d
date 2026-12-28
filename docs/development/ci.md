@@ -103,7 +103,7 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 - **Test what a workflow does, not its text.** Evaluate the condition or run the step with each input that matters. Do not assert that a YAML value contains an expression.
 - **Pin every action to a commit SHA**, with the release in a comment. Pin tool versions the same way.
 - **Least privilege.** Set `permissions` on every workflow and widen it per job. A job that needs no token uses `permissions: {}`.
-- **Pull requests only read.** A pull request never writes a cache, publishes an image or package, or receives a secret. Do not use `pull_request_target`.
+- **Pull requests only read.** A pull request never writes a cache, publishes an image or package, or receives a secret. Only the isolated [Codecov uploader](#advisory-pr-comments-on-codecov) may request an OIDC token; it runs the publisher from the trusted base. Do not use `pull_request_target`.
 - **Secrets stay out of logs and arguments.** Prefer GitHub OIDC to a stored token. Pass a secret through `env`, never in a command line or an artifact.
 - **Every required task counts.** Test which inputs select it. Do not allow failure or cancellation to count as success.
 - **Cancel superseded runs** with a `concurrency` group per pull request. Do not cancel a run that publishes.
@@ -123,8 +123,8 @@ bunx --no-install ast-grep scan --config tools/ci/ast-grep/sgconfig.yml apps/pro
 
 ## Today
 
-GitHub Actions runs the PR matrix and enforces coverage in [Repository](#repository-check).
-After the [provider cutover](#provider-cutover), `Protect main` requires **Repository** from
+GitHub Actions runs the PR matrix and enforces coverage in [CI](#ci-check).
+After the [provider cutover](#provider-cutover), `Protect main` requires **CI passed** from
 GitHub Actions in place of **RWX: Prism3D**. Attribution, Semgrep, and the
 [Visual review published](#visual-review) receipt are unchanged. Actions also measures and
 [publishes Main coverage](#main-publication-on-actions).
@@ -185,7 +185,7 @@ Independent policy workflows are not part of this selector. Selection uses both 
 | Web owner runner, Lit build checks or web LCOV tooling | Web owners, the shared release build and coverage. No Rust, browser or package jobs. |
 | Shared coverage tooling, publishing action, Main coverage workflow or `codecov.yml` | Both languages' coverage producers and coverage, without browsers or packages. |
 | `tools/e2e/sandbox.py` | All six owner jobs and the composed Workshop, not the app browsers that run Playwright directly. Changes to Python tests of the sandbox or coverage tools run tooling tests, not the suites those tools manage. |
-| Repository workflow, selector or check definitions | Exercise all applicable jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
+| CI workflow, selector or check definitions | Exercise all applicable jobs together. Unknown build inputs, unknown contract modules and empty diffs also select all checks, with a diagnostic. |
 
 Selections combine across the whole PR. The applicable tooling checks still run in each case.
 Selection never queries Codecov. A late Main report cannot add unrelated lint, builds or tests.
@@ -252,7 +252,7 @@ bun run build:site
 bun test site/__tests__
 ```
 
-Repository runs those checks via the [lint steps](../../tools/ci/check_steps.py)
+CI runs those checks via the [lint steps](../../tools/ci/check_steps.py)
 on [site inputs](../../tools/ci/check_inputs.py), including help, manifests, shared styles,
 the full release's sidebar order and both Filament OpenAPI documents. The developer
 reference builds one page per operation under `/developers/api/{api}/{operationId}/`.
@@ -604,24 +604,24 @@ To exercise the preview locally, use the same environment for the build and brow
 
 Rebuild without those variables for the default output.
 
-## Repository check
+## CI check
 
-[`repository.yml`](../../.github/workflows/repository.yml) uses GitHub-hosted Ubuntu runners,
-read-only permissions and no secrets. It cancels superseded runs of the same PR. The depth-two
+[`ci.yml`](../../.github/workflows/ci.yml) uses GitHub-hosted Ubuntu runners,
+read-only repository permissions and no secrets. It cancels superseded runs of the same PR. The depth-two
 checkout must be GitHub's tested merge with the PR head as its second parent. Selection compares
 the merge against its first parent before setting up any application tools.
 
-The final **Repository** check recomputes that plan, requires each selected job to succeed and
+The final **CI passed** check recomputes that plan, requires each selected job to succeed and
 each unselected job to skip, and checks the exact list of browser and sandbox completion receipts
 for the merge. A missing matrix cell, failed or cancelled job, unexpected skip, or wrong-commit
-receipt is not a pass. No PR run writes a shared cache or publishes coverage. Test results are
+receipt is not a pass. No PR run writes a shared cache. Codecov publication is advisory. Test results are
 in GitHub Actions logs and artifacts; Actions does not send them to Captain.
 
 ### Ten-minute PR target
 
 Measure from the PR run's `created_at` through the **last required check** on that tested merge,
-including queues, assembly, the Repository gate and **Visual review published**. Do not count
-the later advisory Codecov upload as merge latency. Compare first attempts separately for
+including queues, assembly, **CI passed** and **Visual review published**. Include any delay
+before visual publication while the CI workflow finishes its advisory upload. Compare first attempts separately for
 narrow web, service, and broad/shared changes. Record cold builds, snapshot hits, waits for
 the exact Main baseline, failures and retries separately. Check total runner minutes as well
 as wall time before adding more parallel jobs.
@@ -638,13 +638,13 @@ gh api "repos/prism3d-app/prism3d/actions/runs/$RUN_ID/jobs?per_page=100" \
 
 ### Provider cutover
 
-1. Keep **RWX: Prism3D** required while the migration PR runs both providers. Verify **Repository**
+1. Keep **RWX: Prism3D** required while the migration PR runs both providers. Verify **CI passed**
    passes on the migration PR, including the Actions coverage verdict and required job set.
 2. Land through a pull request. Verify **Publish Main coverage** produces an artifact from Actions
-   on the landed SHA. On a current PR verify **Repository**, **Visual review published**, and, for
+   on the landed SHA. On a current PR verify **CI passed**, **Visual review published**, and, for
    an eligible change, Codecov publication. Validate the same check sources on an approved fork PR.
 3. In the [Protect main ruleset](https://github.com/prism3d-app/prism3d/settings/rules/28871781),
-   replace **RWX: Prism3D** (RWX Integration) with **Repository** (GitHub Actions) in one save.
+   replace **RWX: Prism3D** (RWX Integration) with **CI passed** (GitHub Actions) in one save.
    Keep attribution, Semgrep and **Visual review published** required. Refresh open PRs whose
    current merges do not have the Actions check yet.
 4. Disable the Prism3D PR and push triggers in RWX or disconnect this repository from RWX, then
@@ -673,7 +673,7 @@ The existing `semgrep.yml` job is named `Semgrep fork handoff` on forks so its s
 satisfy `semgrep/ci`.
 
 Verify a docs-only fork PR and a small UI fork PR from a non-member account. Check attribution,
-**Repository**, `semgrep/ci` and **Visual review published** on the current PR. If GitHub changes
+**CI passed**, `semgrep/ci` and **Visual review published** on the current PR. If GitHub changes
 the tested merge, start a new run on that merge; retrying an old run doesn't update its checkout.
 
 ## Local preflight
@@ -813,7 +813,7 @@ file serves the Mock Service Worker handlers. It is not a substitute for
 - Arguments go to Playwright: `sh e2e/run.sh people.spec.ts --grep "invite"`. Give two runs from the same checkout different `--output` directories. The [screenshot wrapper](#documentation-screenshots) always runs the whole capture set in its pinned browser container and accepts only `--write` locally.
 
 `sh e2e/run-components.sh` shares the sandbox turn and uses the isolated app hosts, not Compose.
-Pass owner names to narrow it, for example `sh e2e/run-components.sh printers settings`. Repository
+Pass owner names to narrow it, for example `sh e2e/run-components.sh printers settings`. CI
 already runs each `figma.browser.ts` with that app's browser tests. A spec or budget edit selects
 all five mapped apps. This check needs neither a Figma account nor a rendered image.
 
@@ -905,7 +905,7 @@ The JSON beside each PNG records computed styles and bounding boxes in CSS pixel
 element ID. A missing mapped element has `null` properties. Changing the list of targets
 in a scenario changes both sides of the comparison.
 
-The local command renders both trees every time. On a pull request, [Repository](#repository-check)
+The local command renders both trees every time. On a pull request, [CI](#ci-check)
 selects the comparison for changes under `apps/*/web`, `host/web`, `shared/web` or to the root
 `package.json` or `bun.lock`. It skips docs, unit tests and declarations. A change to a service,
 an app's help pages, `site/`, browser scenarios or CI tooling alone doesn't select it, even if
@@ -913,18 +913,18 @@ the same change selects web owners or the full test matrix.
 
 `visual-report` exports the tested merge's first parent, verifies its SHA, then builds and
 renders both trees on the same runner with the same Chromium and capture harness. It retains
-`visual-report-<tested-merge-SHA>` for seven days in the **Repository** run's artifacts. The job
+`visual-report-<tested-merge-SHA>` for seven days in the **CI** run's artifacts. The job
 must produce a report when selected; it has no verdict. A missing or expired artifact isn't an
 empty report. Treat PR output as untrusted data.
 
 #### Visual review
 
-The [reviewer](../../.github/workflows/visual-review.yml) starts when **Repository** completes
+The [reviewer](../../.github/workflows/visual-review.yml) starts when **CI** completes
 or by manual dispatch. Both jobs check out `refs/heads/main` without persisted credentials.
 Neither checks out or runs the PR.
 
 The read-only job matches an open PR by source repository, branch and exact head, and
-requires the latest completed Repository attempt to have the receipt for the current merge.
+requires the latest completed CI attempt to have the receipt for the current merge.
 Writers serialize per PR and recheck freshness before writing. A build, coverage or browser
 failure doesn't prevent review of a valid report, but a superseded run can't publish.
 The writer keeps the `main`-only `main-coverage` environment for the optional model's OIDC subject;
@@ -979,7 +979,7 @@ Fail takes precedence over neutral and pass. Unverifiable evidence (including an
 artifact) gives **neutral** with a reason, never a clean bill of health. It still counts as
 published once the check and comment are visible. Retry the workflow after recovering evidence;
 a superseded request must not publish against a stale head.
-If Repository didn't render files that `main` counts as visual, check whether the PR itself
+If CI didn't render files that `main` counts as visual, check whether the PR itself
 changes the selector. The reviewer uses the trusted selector from `main`.
 
 ##### Enable the visual judge
@@ -1183,13 +1183,13 @@ PRISM3D_CONTRACT_USE_SANDBOX=1 sh e2e/run.sh --config contracts.config.ts \
   --project=filament-owner --project=printers-owner
 ```
 
-Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green **Repository** check is not evidence that any of the wider local suites ran.
+Use freshly built images from the candidate, not previously published images. In the PR, record the tested commit SHA, exact commands and results (including failures or skips); link or attach relevant Playwright reports, traces or recovery logs where available. State which suites were not run and why. A green **CI passed** check is not evidence that any of the wider local suites ran.
 
 Hosted Workshop jobs run in parallel and require both engines to finish the same scenarios.
 Each job verifies the full six-store Workshop, including spool and Discover settings after
 application restarts. It runs the same reduced-release checks without Projects (three stores)
 and without the workflow (five stores) in separate projects using the matched image builds.
-Repository checks both completion receipts against the selection checkout. A mixed-engine package is not
+CI checks both completion receipts against the selection checkout. A mixed-engine package is not
 a substitute for either lane. Owner suites keep their own disposable databases.
 
 ## E2E build cache
@@ -1234,14 +1234,15 @@ packages and their production budgets. It runs in parallel so a service's tests 
 
 On both Main and PRs, [Actions](../../tools/ci/rust_shards.py) divides the selected owners into
 parallel jobs. The `prism3d` harness has three groups: printer protocols and controls, devices
-and automation, and the remaining Workshop tests. Filament separates inventory, locations and
-public API tests from its core job. Each group runs on **both** database engines without
+and automation, and the remaining Workshop tests. Filament separates inventory and locations
+from the core and API tests. Each group runs on **both** database engines without
 exchanging binaries. The remaining group includes new integration targets from Cargo metadata.
 Removing a named target requires updating the split.
 
 The shared owner has four jobs: shared infrastructure, `slicer-engine`, `slicer-service` and
-`slicer-orca`. Only the last job runs the offline native Orca proof, including the Projects
-test binary. These are execution boundaries, not new coverage flags: any shared selection
+`slicer-orca`. The last job runs the Slicer library tests and both native Orca proofs, including the Projects
+test binary, inside the same offline container. The library needs its private cgroup v2 memory
+counters, which the bare Actions runner lacks. These are execution boundaries, not new coverage flags: any shared selection
 still needs all four jobs. The LLVM merger derives the expected shard directories from
 the selected owners and rejects missing, empty or extra shard inputs.
 
@@ -1417,12 +1418,12 @@ by scope: that experiment ran Library alone, not the full Projects owner.
 
 ## Coverage
 
-### Required in Repository
+### Required in CI
 
 The [coverage job](../../tools/ci/coverage/actions.py) uses the verified two-parent checkout and
 this run's `pr-coverage-<merge SHA>`. It applies the existing ignore rules and targets in
 `codecov.yml`. A missing selected report, a changed production file without coverage, invalid
-counts, or a threshold failure fails **Repository**.
+counts, or a threshold failure fails **CI passed**.
 
 - Patch: at least 95% of measured lines added or changed in production files against the merge's
   first parent. Compare renamed files to their original blobs. No changed executable lines means
@@ -1442,31 +1443,33 @@ refresh it. Never substitute a report from a different commit.
 
 ### Advisory PR comments on Codecov
 
-[Publish PR coverage](../../.github/workflows/pr-coverage.yml) reuses Repository's measured LCOV;
-it doesn't run tests or decide whether a PR can merge. A successful **Repository** completion
-starts the trusted workflow for both same-repository and fork PRs. The collector matches the
-workflow, latest run attempt, exact PR head and current tested merge, then requires a successful
-coverage job. An intentional skip needs no report; a pending, cancelled, failed, superseded or
-stale run does not publish.
+On same-repository PRs, **Upload to Codecov** runs inside [CI](../../.github/workflows/ci.yml)
+after `coverage` passes, in parallel with any remaining checks. It reads the exact merge's
+validated owner LCOV from this run, and checks out the publisher from the trusted base SHA.
+Only this job can request OIDC; it doesn't execute PR code. During migration the existing
+default-branch publisher still owns uploads until `main` contains the new publisher.
 
-The collector matches the tested merge and both parents against GitHub, then passes only
-validated owner LCOV to a separate GitHub OIDC job. That job checks out only trusted workflow
-code. It indexes the tested Git tree for Codecov's file list without checking out PR files.
+For forks and Dependabot, the [fallback workflow](../../.github/workflows/pr-coverage.yml)
+runs from `main` after successful CI. Its read-only collector validates the evidence before
+passing it to a separate OIDC job. Neither path uses an RWX status webhook. Both check the
+current PR, tested merge, parents and run attempt. An intentional skip needs no report.
+
+The uploader indexes the tested Git tree for Codecov's file list without checking out PR files.
 It uploads one report per selected owner, with the PR number and exact tested first parent.
 Codecov's native PR comment needs coverage on the **PR head SHA**. The publisher uses that
 SHA only if the head has the identical tested tree and its merge base is the tested first
 parent. If either differs, the publisher uploads to the tested merge SHA instead of
 misattributing coverage. For a native PR comment in that case, update the PR branch from
-`main` and rerun Repository on the new merge. For partial uploads, the collector waits for complete coverage on that
+`main` and rerun CI on the new merge. For partial uploads, the uploader waits for complete coverage on that
 exact first parent so that unselected flags can carry forward.
 
-The publisher rechecks the open PR's merge and successful Repository attempt before uploading
+The publisher rechecks the open PR's merge and current CI attempt before uploading
 and again before requesting evaluation. Codecov posts the advisory comment according to
 `codecov.yml`; unchanged coverage can suppress it. PR coverage is not sent to Repowise.
 
 If an upload fails for the current merge, retry the failed job while the LCOV artifact is
-available. To republish without rerunning Repository, use **Run workflow** on `main` with the
-PR number. If GitHub generated a different test merge, start a new Repository run for that
+available. To republish without rerunning CI, use **Run workflow** on `main` with the
+PR number. If GitHub generated a different test merge, start a new CI run for that
 merge first.
 
 ### Main publication on Actions

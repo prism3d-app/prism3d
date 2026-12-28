@@ -8,7 +8,7 @@ from tools.ci import rust_owners as rust
 from tools.process import run
 
 # Each group takes whole integration executables. The original scope keeps all other
-# targets, including new ones. Balance the slow groups against Actions run 51803016425.
+# targets, including new ones. See Actions runs 51803016425 and 52365410150 for timings.
 GROUPS = {
     "prism3d": {
         "prism3d-printers": {"bambu", "controls", "moonraker", "printer_events", "prusa_accounts", "prusalink"},
@@ -24,11 +24,13 @@ GROUPS = {
             "home_assistant",
         },
     },
-    "filament": {"filament-inventory": {"inventory", "locations", "public_api"}},
+    "filament": {"filament-inventory": {"inventory", "locations"}},
     "slicer-service": {"slicer-orca": {"orca_sandbox"}},
 }
 REMAINDER = {"prism3d": "prism3d-workshop", "filament": "filament-core"}
 SLICER = ("slicer-engine", "slicer-service")
+# The Slicer library exercises memory accounting at the root of a private cgroup v2 namespace.
+LIBRARY_CELL = {"slicer-service": "slicer-orca"}
 
 
 def scopes(lane: str) -> dict[str, tuple[str, ...]]:
@@ -75,12 +77,13 @@ def partition(scope: str, cell: str, targets: Sequence[rust.Target]) -> tuple[li
     """Produce the Cargo target flags and the independent inventory to check after compilation."""
     if scope not in GROUPS:
         return ["--tests"], list(targets)
-    remainder = cell == REMAINDER.get(scope, scope)
+    remainder = REMAINDER.get(scope, scope)
     names = integration_groups(scope, targets)[cell]
-    selected = [target for target in targets if (target[2] in names if target[1] == ("test",) else remainder)]
+    kinds: dict[tuple[str, ...], str] = {("lib",): LIBRARY_CELL.get(scope, remainder), ("bin",): remainder}
+    selected = [t for t in targets if (t[2] in names if t[1] == ("test",) else kinds[t[1]] == cell)]
     if not selected:
         raise rust.PlanError(f"Empty Rust shard for {cell}")
-    flags = ["--lib", "--bins"] if remainder else []
+    flags = [flag for kind, flag in [(("lib",), "--lib"), (("bin",), "--bins")] if kinds[kind] == cell]
     for name in sorted(names):
         flags.extend(["--test", name])
     return flags, selected
@@ -109,9 +112,11 @@ def test(cell: str, root: Path) -> None:
     print(shlex.join(command), flush=True)
     directory = root.resolve() / cell
     with rust.instrumented_tests(command, targets, directory) as (env, binaries):
-        rust.run_tests(lane, command, env)
         if cell == "slicer-orca":
-            rust.run_orca_proof(binaries, packages, env, directory)
+            (library,) = [Path(path) for path, target in binaries.items() if target and target[1] == ("lib",)]
+            rust.run_orca_proof(binaries, packages, env, directory, library=library)
+        else:
+            rust.run_tests(lane, command, env)
 
 
 def report(lanes: Sequence[str], root: Path) -> None:

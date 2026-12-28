@@ -12,7 +12,7 @@ from tools.ci import actions_artifacts as artifacts
 from tools.ci.actions import emit
 from tools.ci.coverage import codecov, pr_publish
 from tools.ci.coverage.from_rwx import REPOSITORY
-from tools.ci.coverage.owners import Owner, owners_at, read_owners
+from tools.ci.coverage.owners import Owner, owners_at, read_owners, select
 from tools.ci.coverage.reports import validated
 from tools.ci.coverage.rwx import evaluate
 from tools.ci.visual_review import github
@@ -114,7 +114,7 @@ def collect() -> None:
     merge, run = measurement
     report = artifacts.find(run["id"], f"pr-coverage-{merge.merge}")
     if not report:
-        print("No coverage artifact for the current tested merge; rerun Repository on this PR.")
+        print("No coverage artifact for the current tested merge; rerun CI on this PR.")
         return
     base = tested_base(merge)
     configured = read_owners()
@@ -136,20 +136,71 @@ def collect() -> None:
         )
 
 
+def direct_merge() -> github.MergeHead:
+    """Only same-repository pull requests can publish from the in-progress CI run."""
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    pull = event["pull_request"]
+    if (
+        os.environ["GITHUB_EVENT_NAME"] != "pull_request"
+        or os.environ["GITHUB_ACTOR"] == "dependabot[bot]"
+        or pull["head"]["repo"]["full_name"] != REPOSITORY
+        or (pull["base"]["repo"]["full_name"], pull["base"]["ref"]) != (REPOSITORY, "main")
+        or os.environ["GITHUB_REF"] != f"refs/pull/{pull['number']}/merge"
+    ):
+        raise ToolError("Expected a same-repository CI pull request to main")
+    return github.MergeHead(pull["number"], pull["head"]["sha"], os.environ["GITHUB_SHA"])
+
+
+def current_direct(merge: github.MergeHead) -> bool:
+    if merge != direct_merge() or github.current_merge(merge, settle=True) != merge:
+        return False
+    run = artifacts.latest(merge)
+    return bool(
+        run
+        and run["status"] == "in_progress"
+        and run["id"] == int(os.environ["GITHUB_RUN_ID"])
+        and run["run_attempt"] == int(os.environ["GITHUB_RUN_ATTEMPT"])
+    )
+
+
+def direct() -> None:
+    merge = direct_merge()
+    if not current_direct(merge):
+        return
+    artifact = artifacts.find(int(os.environ["GITHUB_RUN_ID"]), f"pr-coverage-{merge.merge}")
+    if not artifact:
+        raise ToolError("Missing owner reports for the successful coverage job")
+    configured = read_owners()
+    owners = select(os.environ["COVERAGE_OWNERS"], configured)
+    unpack(artifact, Path(os.environ["RUNNER_TEMP"]) / "pr-coverage", owners)
+    base = tested_base(merge)
+    if len(owners) < len(configured):
+        codecov.wait_for_baseline(
+            codecov.commits_endpoint(REPOSITORY), base, REPOSITORY, list(configured), codecov.http_get
+        )
+    if current_direct(merge):
+        emit({"owners": json.dumps([owner.flag for owner in owners]), "target": publication_target(merge, base)})
+
+
 def current_target(target: github.Document) -> github.MergeHead | None:
     pr = pr_publish.pull_head(str(target["number"]), target["head"])
     merge = target["merge"]
     if not artifacts.SHA.fullmatch(merge):
         raise ValueError("Invalid coverage merge")
     tested = github.MergeHead(pr.number, pr.head, merge)
+    if os.environ["GITHUB_EVENT_NAME"] == "pull_request":
+        return tested if current_direct(tested) else None
     receipt = target["actions"]
     return tested if artifacts.current(tested, receipt["id"], receipt["attempt"], success=True) else None
 
 
+def publication_target(merge: github.MergeHead, base: str) -> str:
+    return pr_publish.publication_target(merge, {**os.environ, "PR_BASE": base})
+
+
 def prepare(target: github.Document) -> None:
     if merge := current_target(target):
-        verified = json.loads(pr_publish.prepare(merge, {}, {**os.environ, "PR_BASE": target["base"]}))
-        del verified["rwx"]
+        verified = json.loads(publication_target(merge, target["base"]))
         emit({"target": json.dumps(verified | {"actions": target["actions"]})})
 
 
@@ -161,25 +212,38 @@ def notify(target: github.Document) -> None:
         emit({"commit": commit})
 
 
+def publish(command: str) -> None:
+    if os.environ["GITHUB_REPOSITORY"] != REPOSITORY:
+        raise ToolError("Unexpected repository for PR coverage")
+    event = os.environ["GITHUB_EVENT_NAME"]
+    if event == "pull_request":
+        if command not in ("direct", "notify"):
+            raise ToolError("Only direct Codecov publication is allowed from CI")
+    elif os.environ["GITHUB_REF"] != "refs/heads/main" or event not in ("workflow_run", "workflow_dispatch"):
+        raise ToolError("Coverage recovery requires the trusted main workflow")
+    dispatch(command)
+
+
+def dispatch(command: str) -> None:
+    if command == "direct":
+        direct()
+    elif command == "collect":
+        collect()
+    elif command == "prepare":
+        prepare(json.loads(os.environ["PR_TARGET"]))
+    elif command == "notify":
+        notify(json.loads(os.environ["PR_TARGET"]))
+    else:
+        raise ToolError("Expected gate, direct, collect, prepare or notify")
+
+
 def main() -> None:
     try:
-        match sys.argv[1:]:
-            case ["gate"]:
-                gate()
-            case [command] if command in ("collect", "prepare", "notify"):
-                if (os.environ["GITHUB_REPOSITORY"], os.environ["GITHUB_REF"]) != (
-                    REPOSITORY,
-                    "refs/heads/main",
-                ):
-                    raise ToolError("PR coverage publication requires the trusted main workflow")
-                if command == "collect":
-                    collect()
-                elif command == "prepare":
-                    prepare(json.loads(os.environ["PR_TARGET"]))
-                else:
-                    notify(json.loads(os.environ["PR_TARGET"]))
-            case _:
-                raise ToolError("Expected gate, collect, prepare or notify")
+        (command,) = sys.argv[1:]
+        if command == "gate":
+            gate()
+        else:
+            publish(command)
     except (OSError, BadZipFile, ValueError, KeyError, TypeError) as error:
         raise ToolError(f"Invalid Actions coverage evidence ({type(error).__name__})") from error
 

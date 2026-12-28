@@ -1,7 +1,7 @@
-name: Publish PR coverage
+name: Fork and manual Codecov uploads
 on:
   workflow_run:
-    workflows: [Repository]
+    workflows: [CI]
     types: [completed]
   workflow_dispatch:
     inputs:
@@ -19,7 +19,9 @@ jobs:
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.event == 'pull_request' &&
-      github.event.workflow_run.conclusion == 'success'))
+      github.event.workflow_run.conclusion == 'success' &&
+      (github.event.workflow_run.head_repository.full_name != github.repository ||
+      github.event.workflow_run.actor.login == 'dependabot[bot]')))
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:

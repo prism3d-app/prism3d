@@ -47,7 +47,7 @@ INTEGRATIONS = frozenset({COMPOSITION, *PEER_TESTS})
 
 # Exercise all checks when the selector or the commands it dispatches change.
 WORKFLOW_CANARY = (
-    ".github/workflows/repository.yml",
+    ".github/workflows/ci.yml",
     ".github/workflows/measure-coverage.yml",
     ".github/actions/ci-rust/*",
     "tools/ci/actions.py",

@@ -78,22 +78,26 @@ class Shards(unittest.TestCase):
                     tests.reset_mock()
 
     def test_only_orca_runs_the_native_proof_with_the_verified_harness(self) -> None:
+        binaries = {"/target/slicer_service": ("slicer-service", ("lib",), "slicer_service")}
         with (
-            patch.object(rust, "instrumented_tests", return_value=nullcontext(({}, {}))) as build,
+            patch.object(rust, "instrumented_tests", return_value=nullcontext(({}, binaries))) as build,
             patch.object(rust, "run_tests") as tests,
             patch.object(rust, "run_orca_proof") as proof,
         ):
             for cell in shards.cells(["shared"]):
                 shards.test(cell, Path("rust"))
-                self.assertEqual(tests.call_args.args[0], "shared")
-                self.assertEqual(tests.call_args.args[1], build.call_args.args[0])
                 if cell == "slicer-orca":
-                    self.assertEqual([t[2] for t in build.call_args.args[1]], ["orca_sandbox"])
+                    tests.assert_not_called()
+                    self.assertCountEqual([t[2] for t in build.call_args.args[1]], ["orca_sandbox", "slicer_service"])
                     proof.assert_called_once()
                     self.assertEqual(proof.call_args.args[-1], Path("rust/slicer-orca").resolve())
+                    self.assertEqual(proof.call_args.kwargs["library"], Path("/target/slicer_service"))
                 else:
+                    self.assertEqual(tests.call_args.args[0], "shared")
+                    self.assertEqual(tests.call_args.args[1], build.call_args.args[0])
                     proof.assert_not_called()
                 proof.reset_mock()
+                tests.reset_mock()
 
     def test_engine_shard_adds_wasm_only_on_pull_requests(self) -> None:
         with (

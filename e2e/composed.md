@@ -83,6 +83,6 @@ local commands above. When comparing timings, include archive upload, download a
 not just Bake and Playwright.
 
 The two jobs run in parallel with separate projects and databases. `composed-sqlite` maps to
-the local `composed` sandbox. Repository verifies each engine's `ci-result-*` artifact on the
+the local `composed` sandbox. CI verifies each engine's `ci-result-*` artifact on the
 tested merge independently.
 Neither a mixed run nor a previous commit's receipt can replace a missing engine.

@@ -122,7 +122,7 @@ class Workflow(unittest.TestCase):
     def test_trusted_checkouts_only_and_no_write_or_environment_access_during_lookup(self) -> None:
         config = load(".github/workflows/visual-review.yml")
         self.assertEqual(set(config["on"]), {"workflow_run", "workflow_dispatch"})
-        repository = load(".github/workflows/repository.yml")
+        repository = load(".github/workflows/ci.yml")
         self.assertEqual(config["on"]["workflow_run"], {"workflows": [repository["name"]], "types": ["completed"]})
         jobs = config["jobs"]
         for job in jobs.values():

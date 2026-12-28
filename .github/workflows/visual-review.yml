@@ -2,7 +2,7 @@ name: Visual review
 
 on:
   workflow_run:
-    workflows: [Repository]
+    workflows: [CI]
     types: [completed]
   workflow_dispatch:
     inputs:

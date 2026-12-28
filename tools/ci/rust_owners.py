@@ -256,6 +256,8 @@ def run_orca_proof(
     packages: list[dict[str, Any]],
     env: dict[str, str],
     coverage: Path,
+    *,
+    library: Path | None = None,
 ) -> None:
     """Exercise the real tool and include supplied and peer coverage maps."""
     launcher, direct = orca_binaries(binaries)
@@ -266,7 +268,7 @@ def run_orca_proof(
         env,
     )
     project = next(Path(path) for path, target in projects.items() if target is not None)
-    orca_proof.prove(launcher, direct, project, coverage)
+    orca_proof.prove(launcher, direct, project, coverage, library=library)
     binaries.update(projects)
 
 

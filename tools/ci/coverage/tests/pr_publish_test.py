@@ -412,7 +412,7 @@ class Workflow(unittest.TestCase):
         workflow = load(".github/workflows/pr-coverage.yml")
         self.assertEqual(
             workflow["on"]["workflow_run"],
-            {"workflows": [load(".github/workflows/repository.yml")["name"]], "types": ["completed"]},
+            {"workflows": [load(".github/workflows/ci.yml")["name"]], "types": ["completed"]},
         )
         jobs = workflow["jobs"]
         self.assertEqual(workflow["permissions"], {})
