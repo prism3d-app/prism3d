@@ -22,6 +22,8 @@ type Frame = LitElement & { readonly current: string | null; readonly navigation
 const groupSelector = ".sidebar-navigation-group";
 const triggerSelector = ".sidebar-group-trigger";
 const panelSelector = ".sidebar-group-panel";
+const isGroup = (item: NavigationItem): item is NavigationGroup => "items" in item;
+const closesGroup = (key: string) => key === "Escape" || key === "ArrowLeft";
 
 /** Inline disclosures share the same DOM and tab order as the rail's floating disclosures. */
 export class NavigationGroups implements ReactiveController {
@@ -91,24 +93,22 @@ export class NavigationGroups implements ReactiveController {
     this.#sync(items, collapsed);
     return repeat(
       items,
-      (item) => ("items" in item ? item.id : item.path),
-      (item) => ("items" in item ? this.#group(navId, item, link) : link(item, { tip: this.#layout === "rail" })),
+      (item) => (isGroup(item) ? item.id : item.path),
+      (item) => (isGroup(item) ? this.#group(navId, item, link) : link(item, { tip: this.#layout === "rail" })),
     );
   }
 
   #sync(items: readonly NavigationItem[], collapsed: boolean) {
     const { current, navigationPath } = this.frame;
     const layout = this.#viewport?.matches ? "phone" : collapsed ? "rail" : "expanded";
-    const active = items.find((item) => "items" in item && item.items.some(({ label }) => label === current));
-    const group = active && "items" in active ? active.id : undefined;
-    const pageChanged = current !== this.#current || navigationPath !== this.#path || group !== this.#activeGroup;
-    if (!pageChanged && layout === this.#layout) return;
+    if (current === this.#current && navigationPath === this.#path && layout === this.#layout) return;
+    const active = items.filter(isGroup).find(({ items }) => items.some(({ label }) => label === current));
     this.#open.clear();
     this.#layout = layout;
     this.#current = current;
     this.#path = navigationPath;
-    this.#activeGroup = group;
-    if (layout === "expanded" && group !== undefined) this.#open.set(group, "open");
+    this.#activeGroup = active?.id;
+    if (layout === "expanded" && active) this.#open.set(active.id, "open");
   }
 
   #group(navId: string, { id, label, items }: NavigationGroup, link: RenderLink) {
@@ -166,16 +166,13 @@ export class NavigationGroups implements ReactiveController {
   }
 
   #key(id: string, event: KeyboardEvent) {
-    const trigger =
-      event.currentTarget instanceof HTMLElement
-        ? event.currentTarget.querySelector<HTMLButtonElement>(triggerSelector)
-        : null;
+    const trigger = this.#groupOf(event.currentTarget)?.querySelector<HTMLButtonElement>(triggerSelector);
     if (!trigger || event.defaultPrevented) return;
     if (event.key === "ArrowRight" && event.target === trigger) {
       event.preventDefault();
       this.#focusFirst = trigger;
       this.#show(id, "open");
-    } else if ((event.key === "Escape" || event.key === "ArrowLeft") && this.#open.has(id)) {
+    } else if (closesGroup(event.key) && this.#open.has(id)) {
       event.preventDefault();
       this.#close(id);
       trigger.focus();

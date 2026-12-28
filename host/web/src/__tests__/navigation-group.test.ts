@@ -133,6 +133,20 @@ test("mouse preview followed by activation keeps the group open until the next a
   expect(expanded(trigger)).toBe("false");
 });
 
+test.each([
+  [false, "true"],
+  [true, "false"],
+] as const)("a mouse leaving the group in collapsed=%s leaves aria-expanded at %s", async (rail, state) => {
+  const frame = await mount(null, rail);
+  const trigger = button(frame, "Equipment");
+  hover(trigger);
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe("true");
+  trigger.parentElement?.dispatchEvent(new PointerEvent("pointerleave", { pointerType: "mouse" }));
+  await frame.updateComplete;
+  expect(expanded(trigger)).toBe(state);
+});
+
 test("touch and pen hovering do not open a group", async () => {
   const frame = await mount(null, true);
   const trigger = button(frame, "Equipment");

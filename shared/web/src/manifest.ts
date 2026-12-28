@@ -11,10 +11,12 @@ export interface PageRoute {
 
 type Route = PageRoute | { readonly path: string; readonly legacy: true };
 
+const sidebarGroups = ["workspace", "printers", "filament"] as const;
+
 export interface Destination {
   readonly path: string;
   readonly label: string;
-  readonly group?: "workspace" | "printers" | "filament";
+  readonly group?: (typeof sidebarGroups)[number];
   readonly desktopOnly?: boolean;
 }
 
@@ -98,7 +100,7 @@ function destination(value: unknown): value is Destination {
   return (
     path(routePath) &&
     text(label) &&
-    (group === undefined || group === "workspace" || group === "printers" || group === "filament") &&
+    (group === undefined || sidebarGroups.some((name) => name === group)) &&
     (desktopOnly === undefined || typeof desktopOnly === "boolean")
   );
 }
