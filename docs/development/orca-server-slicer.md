@@ -48,6 +48,18 @@ measured profiles are included in the owner artifact. Failure to prepare the
 runtime, enforce the policy, run the tests or collect their profiles fails
 the lane rather than substituting another test.
 
+The `slicer-orca` job builds the `orca-runtime` stage before compiling the
+test harness. BuildKit reuses the runtime layers from a native-architecture
+Actions cache. Only this repository's `main` pushes and manual Main coverage
+runs write the cache. On a miss the download retries transient failures and
+the build checks both the AppImage and extracted executable against the
+pinned digests. The exported runtime excludes the download and extraction tools.
+
+CI loads this stage into the runner's Docker daemon, then builds the proof
+with the current checkout's launcher and instrumented test binaries. No test
+executable, profile or result is restored from the runtime cache. Leave
+`PRISM3D_ORCA_RUNTIME` unset locally to build both stages together.
+
 Native ARM64 proof: Debian 13 on Linux `7.2.12-orbstack-00394-gbecdd6130068`.
 The release's direct ELF refused a malformed STL, then produced bounded G-code
 with extrusion moves from an original 10 × 8 × 3 mm fixture. Both attempts

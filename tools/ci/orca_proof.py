@@ -1,5 +1,6 @@
 """Run the real Orca Rust tests in a disposable offline native container."""
 
+import os
 import platform
 import re
 import shutil
@@ -68,6 +69,18 @@ def collect(container: str, directory: Path, *, library: bool = False) -> None:
             raise ToolError(f"Empty offline Orca coverage profile: {name}")
 
 
+def build_image(image: str, launcher: Path, context: Path) -> None:
+    command: list[str | Path] = ["docker", "build", "-f", DOCKERFILE, "--build-arg", f"LAUNCHER={launcher}"]
+    if runtime := os.environ.get("PRISM3D_ORCA_RUNTIME"):
+        # Use only the image loaded on this runner. Never resolve a missing tag
+        # against a registry or let the cache builder see the test executables.
+        run(["docker", "image", "inspect", runtime], capture=True)
+        command.extend(
+            ["--builder", "default", "--network", "none", "--build-context", f"orca-runtime=docker-image://{runtime}"]
+        )
+    run([*command, "-t", image, context])
+
+
 def prove(launcher: Path, direct: Path, projects: Path, directory: Path, *, library: Path | None = None) -> None:
     """Use the actual Cargo test binaries, never a wrapper or mocked slicer."""
     architecture(platform.machine(), output(["docker", "info", "--format", "{{.Architecture}}"]).strip())
@@ -79,7 +92,7 @@ def prove(launcher: Path, direct: Path, projects: Path, directory: Path, *, libr
             shutil.copyfile(library, context / "slicer-service-tests")
         image = f"prism3d-orca-proof-{nonce}"
         try:
-            run(["docker", "build", "-f", DOCKERFILE, "--build-arg", f"LAUNCHER={launcher}", "-t", image, context])
+            build_image(image, launcher, context)
             container = output(
                 [
                     "docker",
