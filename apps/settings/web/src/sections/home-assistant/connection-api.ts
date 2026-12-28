@@ -50,8 +50,7 @@ export const statusResource: Resource<Status> = {
 };
 
 export type ConnectionInput =
-  | { url: string; token?: string; create_only?: false }
-  | { url: string; token: string; create_only: true };
+  { url: string; token?: string; create_only?: false } | { url: string; token: string; create_only: true };
 
 export type Draft = { url: string; token: string; replacing: boolean };
 export type Problem = { code: string; message: string };
@@ -103,9 +102,7 @@ export class StatusPoll {
 }
 
 export type ConnectionAction =
-  | { kind: "save"; body: ConnectionInput }
-  | { kind: "test"; url: string }
-  | { kind: "remove"; revision: string };
+  { kind: "save"; body: ConnectionInput } | { kind: "test"; url: string } | { kind: "remove"; revision: string };
 
 export type ConnectionResult = Outcome<Saved | null> & { snapshot?: Outcome<Saved | null> };
 

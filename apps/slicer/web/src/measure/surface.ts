@@ -61,8 +61,7 @@ function surfacePoint({ at, toward }: SightLine, { depth, normal, edgeLengths }:
 type SurfacePick = (sight: Sight, point: Pick<ViewportPoint, "x" | "y">) => SurfacePoint | null;
 
 type SurfacePicker =
-  | { readonly status: "empty" | "too-dense" }
-  | { readonly status: "ready"; readonly pick: SurfacePick };
+  { readonly status: "empty" | "too-dense" } | { readonly status: "ready"; readonly pick: SurfacePick };
 
 /** Test the actual displayed mesh triangles, not the plate grid or a part's bounding box. */
 export function surfacePicker(bodies: readonly ViewBody[]): SurfacePicker {

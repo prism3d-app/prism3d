@@ -61,8 +61,7 @@ export interface Profile {
 
 /** What a face is like. A flat one looks along its normal, away from the body. */
 export type FaceForm =
-  | { readonly kind: "flat"; readonly normal: Point }
-  | { readonly kind: "hole" | "round" | "curved" };
+  { readonly kind: "flat"; readonly normal: Point } | { readonly kind: "hole" | "round" | "curved" };
 
 /** How the edges of a body are drawn. The lists are in the order of the topology. */
 export interface EdgeLines {

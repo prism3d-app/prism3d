@@ -5,9 +5,7 @@ import { type Axis, mayJog } from "./motion";
 import { type PlugState, switchPlug } from "./power";
 
 type PrinterAction =
-  | { kind: "control"; control: Control }
-  | { kind: "jog"; axis: Axis; distance: number }
-  | { kind: "home" };
+  { kind: "control"; control: Control } | { kind: "jog"; axis: Axis; distance: number } | { kind: "home" };
 export type Action = PrinterAction | { kind: "power"; state: PlugState; revision: string } | { kind: "remove" };
 
 export function bindingOf(printer: Printer) {

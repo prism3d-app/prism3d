@@ -14,10 +14,7 @@ import type { RetentionEditor } from "./retention-editor";
 
 export type Problem = "name" | "interval" | "invalid" | "failed";
 export type ProfileEditor =
-  | { kind: "edit"; draft: Draft }
-  | { kind: "assign"; draft: AssignmentDraft }
-  | ArchiveEditor
-  | RetentionEditor;
+  { kind: "edit"; draft: Draft } | { kind: "assign"; draft: AssignmentDraft } | ArchiveEditor | RetentionEditor;
 export type Editor = { kind: "override"; draft: OverrideDraft } | ProfileEditor;
 export type Screen =
   | ({ kind: "archive-targets" } & ArchiveContext)

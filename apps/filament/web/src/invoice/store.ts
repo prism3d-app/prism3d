@@ -6,9 +6,7 @@ import { confirmedImport, type Imported, type Purchase } from "./purchase";
 
 type Save = { purchase: Purchase; signal: AbortSignal; spoolCount: number };
 type SaveOutcome =
-  | { kind: "confirmed"; imported: Imported }
-  | { kind: "refused"; error: string }
-  | { kind: "unconfirmed" };
+  { kind: "confirmed"; imported: Imported } | { kind: "refused"; error: string } | { kind: "unconfirmed" };
 
 function refusal(body: unknown) {
   return typeof body === "object" && body !== null && "error" in body && typeof body.error === "string"

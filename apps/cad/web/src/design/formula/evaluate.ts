@@ -11,8 +11,7 @@ export interface FormulaProblem {
 }
 
 export type Evaluated =
-  | { readonly ok: true; readonly value: number }
-  | { readonly ok: false; readonly problem: FormulaProblem };
+  { readonly ok: true; readonly value: number } | { readonly ok: false; readonly problem: FormulaProblem };
 
 export type Values = ReadonlyMap<string, Quantity>;
 

@@ -38,8 +38,7 @@ interface Omitted {
 }
 
 type Notice =
-  | Omitted
-  | { readonly kind: "step-gaps" | "step-shape"; readonly name: string | null; readonly number: number };
+  Omitted | { readonly kind: "step-gaps" | "step-shape"; readonly name: string | null; readonly number: number };
 
 type Step =
   | {

@@ -42,8 +42,7 @@ export type PageProblem = { readonly line: number } & (
 );
 
 export type Conversion =
-  | { readonly ok: true; readonly page: HelpPage }
-  | { readonly ok: false; readonly problems: readonly PageProblem[] };
+  { readonly ok: true; readonly page: HelpPage } | { readonly ok: false; readonly problems: readonly PageProblem[] };
 
 const name = "[a-z][a-z0-9]*(?:-[a-z0-9]+)*";
 /** An app's manifest ID, a dot and a name. */
