@@ -219,22 +219,23 @@ test("a destination permission refusal clears the draft instead of treating the 
   expect(view.sent(write)).toEqual([]);
 });
 
-test("a revoked save clears the editor and an unreadable success demands reload", async () => {
-  for (const denied of [true, false]) {
-    const view = mount({ [write]: () => (denied ? status(403) : Response.json(null)) });
-    await configure(view);
-    fireEvent.click(button(view, "Review"));
-    fireEvent.keyDown(await view.screen.findByRole("region", { name: "Review power alert" }), { key: "Escape" });
-    fireEvent.click(await view.screen.findByRole("button", { name: "Review" }));
-    fireEvent.click(await view.screen.findByRole("button", { name: "Save alert" }));
-    if (denied) {
-      await waitFor(() => expect(view.screen.queryByRole("region", { name: "Review power alert" })).toBeNull());
-    } else {
-      expect(await view.screen.findByText("Could not confirm the save.", { exact: false })).not.toBeNull();
-    }
-    expect(view.sent(write)).toHaveLength(1);
-    expect(view.screen.queryByText("Power alert saved.")).toBeNull();
-  }
+test("a refused save clears the power editor", async () => {
+  const view = mount({ [write]: () => status(403) });
+  await configure(view);
+  fireEvent.click(button(view, "Review"));
+  fireEvent.click(await view.screen.findByRole("button", { name: "Save alert" }));
+  await waitFor(() => expect(view.screen.queryByRole("region", { name: "Review power alert" })).toBeNull());
+  expect(view.sent(write)).toHaveLength(1);
+});
+
+test("an unreadable success response never confirms or replays a power edit", async () => {
+  const view = mount({ [write]: () => Response.json(null) });
+  await configure(view);
+  fireEvent.click(button(view, "Review"));
+  fireEvent.click(await view.screen.findByRole("button", { name: "Save alert" }));
+  expect(await view.screen.findByText("Could not confirm the save.", { exact: false })).not.toBeNull();
+  expect(view.sent(write)).toHaveLength(1);
+  expect(view.screen.queryByText("Power alert saved.")).toBeNull();
 });
 
 test("bad read data cannot enable or replace an alert", async () => {

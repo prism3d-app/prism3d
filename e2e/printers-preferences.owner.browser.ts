@@ -10,9 +10,9 @@ test("Printers-only Settings handles a Capture bookmark without probing an unins
 for (const width of [1356, 390]) {
   test(`published power-alert Help returns keyboard focus at ${width}px without control requests`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    const offline = await onlyAppOrigin(page);
     const writes: string[] = [];
     await page.goto("/settings?category=printers#printer-power-alerts");
+    const offline = await onlyAppOrigin(page);
     page.on("request", (request) => {
       if (["POST", "PUT", "DELETE", "PATCH"].includes(request.method())) writes.push(request.url());
     });

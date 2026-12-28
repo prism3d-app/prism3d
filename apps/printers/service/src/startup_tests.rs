@@ -220,7 +220,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
             "power assignments",
             "job alerts",
             "power labels",
-            "terminal jobs"
+            "terminal jobs",
+            "power alerts",
         ]
     );
     let tables: Vec<String> = match &db.pool {
@@ -239,6 +240,8 @@ async fn machines_migrate_twice_without_host_or_production_schema() {
     };
     assert!(tables.iter().any(|name| name == "printers"));
     assert!(tables.iter().any(|name| name == "printer_change_outbox"));
+    assert!(tables.iter().any(|name| name == "power_alert_policy"));
+    assert!(tables.iter().any(|name| name == "power_alert_outbox"));
     assert!(!tables.iter().any(|name| matches!(
         name.as_str(),
         "profiles" | "home_assistant_connection" | "production_queue" | "spools" | "projects"

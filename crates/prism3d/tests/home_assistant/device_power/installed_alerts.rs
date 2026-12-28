@@ -46,16 +46,9 @@ async fn the_binary_sends_measured_watts_from_the_existing_meter_monitor_without
 
     // The release does not run a second poller for alerts. Wait for the
     // regular meter refresh of its simulated Core (30 seconds).
-    let sent = timeout(Duration::from_secs(40), async {
-        loop {
-            if let Some(first) = w.peer.core.lock().unwrap().sent.first().cloned() {
-                break first;
-            }
-            tokio::time::sleep(Duration::from_millis(50)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let sent = timeout(Duration::from_secs(40), notification(&w.peer))
+        .await
+        .unwrap();
     assert_eq!(sent["type"], "call_service");
     assert_eq!(sent["domain"], "persistent_notification");
     assert_eq!(sent["service"], "create");
@@ -65,4 +58,13 @@ async fn the_binary_sends_measured_watts_from_the_existing_meter_monitor_without
     );
     startup::stop(&mut w.server).await;
     assert_eq!(w.peer.core.lock().unwrap().sent.as_slice(), &[sent]);
+}
+
+async fn notification(peer: &Peer) -> Value {
+    loop {
+        if let Some(first) = peer.core.lock().unwrap().sent.first().cloned() {
+            return first;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
 }

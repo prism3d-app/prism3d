@@ -136,7 +136,7 @@ fn candidate(
         && Uuid::from(sample.target().revision) == policy.source_revision
         && at > policy.after_ns
         && sample.observed_at() >= assignment.from;
-    Some((sample, at, measured(sample)?)).filter(|_| valid)
+    valid.then_some((sample, at, measured(sample)?))
 }
 
 impl Inputs {
