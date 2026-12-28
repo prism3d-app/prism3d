@@ -25,6 +25,11 @@ function origin({ saved, isFromDevice, isAtRisk }: OpenDesign) {
   return isFromDevice ? "From this device" : "Only in this browser";
 }
 
+function modelNote(shown: Shown, isSlow: boolean) {
+  if (shown.view && (isSlow || shown.isPaused)) return "Last built model";
+  return shown.view && shown.failures.size ? "Last good model" : bodyCount(shown);
+}
+
 function status({ saved, isSaved }: OpenDesign) {
   if (!saved) return "Not saved yet";
   if (!isSaved) return "Unsaved changes";
@@ -160,7 +165,6 @@ export class CadEditor extends LitElement {
     if (!design) return nothing;
     const { shown } = design;
     const isSlow = this.#slow.isSlow(shown.isBuilding);
-    const isOld = shown.view && (isSlow || shown.isPaused);
     return html`
       ${this.#header(design, shown)}
       <div class="cad-editor-tools" role="toolbar" aria-label="Tools">
@@ -171,7 +175,7 @@ export class CadEditor extends LitElement {
       </section>
       <footer class="cad-editor-status">
         <p class="cad-editor-selection">No selection</p>
-        <p class="cad-editor-note">${isOld ? "Last built model" : bodyCount(shown)}</p>
+        <p class="cad-editor-note">${modelNote(shown, isSlow)}</p>
         <p class="cad-editor-note cad-editor-shortcut">
           <kbd class="cad-editor-key">Shift+H</kbd> ${hasPanel ? "Hide panels" : "Show panels"}
         </p>

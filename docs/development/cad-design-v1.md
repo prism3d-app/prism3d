@@ -312,7 +312,7 @@ A step fails with one of these. It leaves what was there before it, and later st
 | `missing`, `ambiguous` | What a field points at is gone, or could be several things. It names the field |
 | `impossible` | The engine cannot make the shape. It lists the items at fault, when the engine can tell |
 
-While any step fails, the last good result stays in view.
+While any step fails, the last good result stays in view. The list marks every step that failed. The message names the first one, because later ones can fail because of it.
 
 Running out of memory, or a fault in the engine or a step type, is not a failed step. The session stops building, says so and keeps the design. The next change, or a retry, starts a new engine.
 
