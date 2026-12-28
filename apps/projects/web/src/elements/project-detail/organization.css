@@ -5,6 +5,13 @@ projects-project-detail .projects-project-detail-organization {
   gap: var(--space-12);
 }
 
+projects-project-detail .projects-project-detail-organization-title {
+  margin: 0;
+  font: var(--type-headline);
+  letter-spacing: normal;
+  text-transform: none;
+}
+
 projects-project-detail .projects-project-detail-organization-field {
   display: grid;
   gap: var(--space-4);
@@ -18,6 +25,19 @@ projects-project-detail .projects-project-detail-organization-actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-8);
+}
+
+projects-project-detail .projects-project-detail-organization-action {
+  min-height: 44px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-lg);
+}
+
+projects-project-detail .projects-project-detail-organization-action.secondary {
+  border-color: var(--line);
+  color: var(--ink);
+  background: var(--surface);
+  cursor: pointer;
 }
 
 projects-project-detail .projects-project-detail-organization-action[aria-disabled="true"] {

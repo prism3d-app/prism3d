@@ -55,7 +55,7 @@ export class OrganizationEditor {
   render({ organization }: Project) {
     const { pending } = this;
     return html`<section class="card projects-project-detail-organization" aria-labelledby=${this.headingId}>
-      <h3 id=${this.headingId} class="projects-project-detail-section-title">Project details</h3>
+      <h3 id=${this.headingId} class="projects-project-detail-organization-title">Project details</h3>
       <p class="projects-project-detail-organization-note">Shared with the workspace. Organization is optional.</p>
       ${choice("stage", "Stage", stages, this.changeStage, Boolean(pending))}
       ${choice("priority", "Priority", priorities, this.changePriority, Boolean(pending))}
@@ -87,7 +87,7 @@ export class OrganizationEditor {
     <div class="projects-project-detail-organization-actions">
       ${statusActions[status].map(
         ({ label, value }, index) => html`<button type="button"
-        class=${`btn ${index === 0 ? "btn-primary" : "btn-secondary"} projects-project-detail-organization-action`}
+        class=${`projects-project-detail-organization-action${index === 0 ? "" : " secondary"}`}
         aria-disabled=${Boolean(this.pending)} @click=${() => void this.save({ field: "status", value })}>
         ${label}</button>`,
       )}
