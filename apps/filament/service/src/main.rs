@@ -26,33 +26,22 @@ async fn main() -> ExitCode {
         .init();
     // `filament-service check-catalog <folder>`: the image build checks the catalog it bundles.
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if let [command, folder] = args.as_slice()
-        && command == "check-catalog"
-    {
-        return match filament_service::check_catalog(std::path::Path::new(folder)) {
-            Ok(summary) => {
-                tracing::info!("{summary}");
-                ExitCode::SUCCESS
-            }
-            Err(message) => {
-                tracing::error!("{message}");
-                ExitCode::from(1)
-            }
-        };
+    match args.as_slice() {
+        [] => finish(
+            filament_service::run_from_env()
+                .await
+                .map_err(|error| error.to_string()),
+        ),
+        [command, folder] if command == "check-catalog" => finish(
+            filament_service::check_catalog(std::path::Path::new(folder))
+                .map(|summary| tracing::info!("{summary}"))
+                .map_err(|error| error.to_string()),
+        ),
+        [command] if command == "workshop-address" => {
+            finish(workshop_address().and_then(|output| answer(&output)))
+        }
+        _ => permissions(&args).await,
     }
-    if let [command] = args.as_slice()
-        && command == "workshop-address"
-    {
-        return finish(workshop_address().and_then(|output| answer(&output)));
-    }
-    if !args.is_empty() {
-        return permissions(&args).await;
-    }
-    finish(
-        filament_service::run_from_env()
-            .await
-            .map_err(|error| error.to_string()),
-    )
 }
 
 fn workshop_address() -> Result<String, String> {
