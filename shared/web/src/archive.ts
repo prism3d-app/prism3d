@@ -19,7 +19,7 @@ export interface Limits {
 
 export class ArchiveError extends Error {
   constructor(
-    readonly reason: "too-large" | "damaged" | "unsafe",
+    readonly reason: "too-large" | "damaged" | "unsafe" | "unreadable",
     /** The path of the entry at fault, or empty for the file as a whole. */
     readonly path = "",
   ) {
@@ -27,12 +27,18 @@ export class ArchiveError extends Error {
   }
 }
 
-/** Anything the library reports is a fault in the file. */
+/** A selected file can disappear or change before the browser reads it. Its contents aren't necessarily damaged. */
+export function unreadable(error: unknown) {
+  return error instanceof DOMException && (error.name === "NotReadableError" || error.name === "NotFoundError");
+}
+
 async function orDamaged<T>(path: string, work: () => Promise<T>) {
   try {
     return await work();
   } catch (error) {
-    if (error instanceof ArchiveError) throw error;
+    // Preserve runtime limits from the ZIP reader, decompressor or streaming consumer.
+    if (error instanceof ArchiveError || error instanceof RangeError) throw error;
+    if (unreadable(error)) throw new ArchiveError("unreadable", path);
     const unsafe = error instanceof Error && error.message === ERR_UNSAFE_FILENAME;
     throw new ArchiveError(unsafe ? "unsafe" : "damaged", path);
   }

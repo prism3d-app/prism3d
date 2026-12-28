@@ -4,9 +4,18 @@ import type { FaceBudget } from "./attributes";
 import { type Budget, integer, type Mesh, meshReader, spend } from "./geometry";
 import { required, target } from "./package";
 import { type Instance, instance, PRODUCTION } from "./placement";
-import { xmlReader } from "./xml";
+import { expandedName, xmlReader } from "./xml";
 
 const CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02";
+
+function metadataName(tag: QualifiedTag, path: string) {
+  const name = required(tag, "name", path);
+  const separator = name.indexOf(":");
+  if (separator < 1) return name;
+  const namespace = tag.ns[name.slice(0, separator)];
+  return namespace ? expandedName(namespace, name.slice(separator + 1)) : name;
+}
+
 const millimeters = new Map([
   ["micron", 0.001],
   ["millimeter", 1],
@@ -137,7 +146,7 @@ class ModelReader {
       if (this.#build || !this.#resources) this.#invalid();
       this.#build = true;
     } else if (tag.local === "metadata") {
-      this.#field = required(tag, "name", this.path);
+      this.#field = metadataName(tag, this.path);
       spend(this.budget, "metadata", this.path, this.#field.length);
       spend(this.budget, "annotations", this.path);
     } else this.#geometry(tag);

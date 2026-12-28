@@ -118,7 +118,8 @@ export function readStl(bytes: Uint8Array, maxTriangles: number): ReadStl {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
     return { status: "damaged" };
   }
   if (/(?![\r\n\t])\p{Cc}/u.test(text)) return { status: "damaged" };

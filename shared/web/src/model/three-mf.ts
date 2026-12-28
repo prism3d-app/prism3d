@@ -33,7 +33,7 @@ export type ReadThreeMf =
       readonly documents: ReadonlyMap<string, ModelDocument>;
     })
   | { readonly status: "too-large"; readonly at: string; readonly limit: ModelLimit }
-  | { readonly status: "unsafe" | "damaged"; readonly at: string };
+  | { readonly status: "unsafe" | "damaged" | "unreadable"; readonly at: string };
 
 // The XML depth limit alone doesn't bound the component graph: references can form cycles or double at each level.
 const MAX_DEPTH = 32;

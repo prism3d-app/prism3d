@@ -26,7 +26,8 @@ export const isExpected = (path: string) =>
 export function textOf(bytes: Uint8Array) {
   try {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
     // The caller says what the file should have been.
     return undefined;
   }
@@ -35,7 +36,8 @@ export function textOf(bytes: Uint8Array) {
 function json(bytes: Uint8Array, path: string): unknown {
   try {
     return JSON.parse(textOf(bytes) ?? "");
-  } catch {
+  } catch (error) {
+    if (error instanceof RangeError) throw error;
     throw new ArchiveError("damaged", path);
   }
 }
